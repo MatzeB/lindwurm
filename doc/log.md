@@ -8570,3 +8570,50 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   uses, formulas, cost selection and native expansion still remain for the
   general strength-reduction solver. Full-suite/broad pass-output replay was
   not repeated for this analysis-only chunk; pass-output coverage is unchanged.
+
+
+## 2026-10-17 — Proof-aware widened recurrence reads
+
+- Added describe_extended/describe_extended_any for scalar signed/unsigned wider
+  reads, with checked widths, no-op equal-width behavior and pointer/vector
+  declines. Ordinary sext/zext instructions use the same native analysis path.
+- Unified ordinary, extended and enclosing-loop queries on the iterative event
+  stack. Cache/provisional-PHI identities include header/value/extension; a
+  separate bootstrap cache phase prepares count facts before proof-enabled
+  descriptions. This replaces eager ancestor-PHI scans and prevents provisional
+  range failures from hiding later proved descriptions.
+- Typed NSW/NUW flags distribute widening through add/sub/mul/shl and PHI
+  updates, including symbolic invariant multipliers. Compatible cast chains
+  collapse; whole-value extensions preserve unproved arithmetic and truncation
+  barriers. Count/range proofs widen bounded counters and enclosing recurrences.
+  Signed-boundary crossings and unproved unsigned decrements remain opaque;
+  flagged NUW subtraction handles proved decrementing counters.
+- Direct-query comparison caught an escaping-PHI precision regression in the
+  initial implementation: merging an opaque local input pulled it past the
+  exit. Extended exit PHIs now retain their own SSA value when the recurrence
+  cannot be proved, and comparison covers the fix in both query orders.
+- Added an LLVM 21.1.8-verified extension fixture. Ordinary Python descriptions
+  grow from 254 to 327 (654 forward/reverse checks); range observations grow
+  from 418 to 539 (1,078 checks), retaining one documented native precision
+  refinement. Existing 924 algebra observations remain current.
+- Added 594 direct sign/zero-extended Python queries checked in both orders
+  (1,188 checks): 526 exact matches and 68 explicitly recorded invariant folds.
+  The companion alternatives are derived using Python's ordinary strict
+  descriptions, range proofs and algebra, never Rust output. The original
+  reference TSV remains intact. These conservative differences are not Python
+  correctness defects; no new Python bug was recorded or source modified.
+- Independent tests check defined narrow execution of flagged symbolic
+  arithmetic, all input bounds of a bounded 8-bit loop, a signed-boundary
+  crossing, unsigned decrement declines/NUW proofs, mutually dependent PHIs,
+  width/scope/no-op contracts and an 8,192-instruction extended update queried
+  before its PHI. Focused gates pass 48 tests across five targets:
+  /tmp/llparse_extensions_focused_tests.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_extensions_clippy.log. Formatting/diff checks pass.
+- Main/validation description and range examples were rebuilt. Live ordinary,
+  extended and range comparisons pass: /tmp/llparse_extensions_ordinary_live.log,
+  /tmp/llparse_extensions_final_extended_live.log and
+  /tmp/llparse_extensions_ranges_live.log. All expectation generators' --check
+  pass. Full-suite/broad transformation replays were not repeated because this
+  analysis still is not connected to transformation execution; pass-output
+  coverage is unchanged. Shifted PHIs, additional nonnegative refinements and
+  the general use/formula/cost/expansion solver remain open.

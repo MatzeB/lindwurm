@@ -44,14 +44,15 @@ case. Those numbers do not establish general strength-reduction parity.
    GEPs with matching pointer/index widths. describe_any retains opaque terms;
    describe filters loop-local opaque terms. has_zero_step, has_variant_terms and
    is_loop_invariant distinguish modeled progress from unmodeled local values.
-   The 254 Python reference descriptions are checked in both query orders;
+   The 327 ordinary Python reference descriptions are checked in both query orders;
    native 8,192-instruction update evaluation is stack safe (Python PY-008).
    Invariant min/max intrinsics and ordered compare/select forms are modeled.
    Enclosing header PHIs now become explicit recurrence terms, with outside-in
    iterative analysis and pointer bases preserved. Range queries now provide
    entry guards, conservative maximum backedge counts and mathematical bounds
-   for all current term kinds. Next use these proofs in guarded/no-wrap extension
-   descriptions, then complete shifted PHIs. General GEPs
+   for all current term kinds. Sign/zero-extended reads now use typed nsw/nuw
+   arithmetic proofs and bounded recurrence ranges. Next complete shifted PHIs
+   and additional nonnegative-counter refinements. General GEPs
    still belong to preparation; unmatched expressions stay opaque rather than
    becoming false affine facts. The new analysis is not wired into pass execution.
 
@@ -176,8 +177,8 @@ progressing inputs and local opaque terms remain unsupported. Unrelated calls,
 malformed intrinsic signatures and unrelated selects stay opaque.
 
 Independent tests exhaust all 8-bit operand pairs for each of the four kinds.
-The ordinary Python inventory has 156 descriptions, checked in both query
-orders; the intentional truncation difference has separate native regressions.
+The ordinary Python inventory includes min/max descriptions, checked in both
+query orders; the intentional truncation difference has separate regressions.
 These analysis additions are not yet connected to transformation execution.
 
 
@@ -202,7 +203,7 @@ extensions remain to be ported.
 
 The nested-loop fixture covers scalar and pointer counters through three loop
 levels, same-loop cancellation, symbolic strides, products, truncation, unsigned
-quotients and min/max. The reference inventory now contains 254 descriptions,
+quotients and min/max. The reference inventory now contains 327 descriptions,
 checked in both query orders and through the live diagnostic. Independent native
 arithmetic checks use separate iteration counts, widths 1–257, unrelated loops
 and local factors. This remains analysis groundwork; general pass execution and
@@ -231,8 +232,8 @@ overshoot, must fit. Python misses these conditions (PY-012/PY-013); the native
 regressions remain separate from ordinary parity expectations.
 
 The new recurrence_ranges diagnostic and pinned generator expose guards, counts,
-start ranges and full modeled-counter ranges. There are 418 reference
-observations: 417 exact matches plus one explicit native precision improvement.
+start ranges and full modeled-counter ranges. There are 539 reference
+observations: 538 exact matches plus one explicit native precision improvement.
 For the guarded masked sign extension, native analysis retains the guard-refined
 expression and proves [0, 96] in both interpretations. Python conservatively
 reports signed [-128, 120] and no unsigned bound. The manifest records both, and
@@ -243,7 +244,53 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ~/dev/llparse/.venv/bin/python scripts/generate_recurrence_range_expectations.py --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/recurrence_ranges
 ```
 
-These range APIs are available to analyses and future expansion. Widened
-counter/flag-aware arithmetic descriptions still need to be wired through
-separate extension queries and caches. The existing ordinary descriptions and
-transformation execution remain unchanged.
+These range APIs now also support widened counter/flag-aware descriptions.
+Bootstrap count preparation and proof-enabled descriptions use separate cache
+phases, preventing provisional unavailable proofs from becoming final results.
+Transformation execution remains unchanged.
+
+
+## Widened reads and no-wrap arithmetic
+
+`describe_extended` and `describe_extended_any` read a scalar integer at an
+explicit signed/unsigned wider width. The strict form filters opaque local
+values; the any form retains an exact whole-value extension when no proof is
+available. Equal widths reuse the ordinary description; narrowing/invalid widths
+are errors, and pointer/vector extension requests decline.
+
+Ordinary sext/zext instructions now use the same iterative query engine. Query
+identity includes loop header, SSA value, signedness and width; provisional PHIs
+of different reads cannot alias. Enclosing-loop queries run on the same event
+stack, replacing ancestor-wide eager preparation. PHI-dependent intermediates
+are not cached before their PHI resolves. A separate bootstrap phase computes
+safe count facts without recursively requesting those same range proofs.
+
+NSW and NUW permit distributing the corresponding extension through add, sub,
+mul and shl, including symbolic invariant products and header-PHI updates. Nested
+sext/sext, zext/zext and sext/zext casts collapse where their integer semantics
+permit it. Bounded counters widen without flags only if the start/step span fits
+the narrow interpretation. Signed-boundary crossings and unproved unsigned
+negative strides remain opaque; NUW subtraction can prove a decrement directly.
+Enclosing recurrences widen their starts and signed steps only with the required
+range proof. Truncations remain barriers. Escaping PHIs retain their exit value
+rather than pulling an opaque loop-local operand past the exit.
+
+Direct extended-query expectations preserve 594 original Python observations.
+526 match exactly; 68 have separately recorded invariant refinements, derived
+without Rust output by extending a strictly invariant ordinary description in
+Python's algebra after its range query succeeds. The primary reference TSV is
+unchanged by this policy; a companion refinement TSV and manifest hash record
+every alternative. These are conservative reference differences, not Python
+correctness bugs. Tests check both query orders, strict/any behavior and the
+ordinary invariance precondition. Independent bitvector checks cover flagged
+symbolic arithmetic, bounded loops and signed boundaries; reference cases also
+cover truncations and cast chains. 8,192-instruction flagged updates stay iterative.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example recurrence_descriptions
+~/dev/llparse/.venv/bin/python scripts/generate_loop_recurrence_expectations.py --extended --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/recurrence_descriptions
+```
+
+Shifted PHIs and further known-nonnegative normalization remain. The general
+use/formula/cost/expansion solver is still unported; this analysis is not yet
+connected to transformation execution.

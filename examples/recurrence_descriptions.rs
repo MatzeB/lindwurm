@@ -73,7 +73,8 @@ fn linear(context: &RecurrenceExpressions<'_>, module: &Module, form: &Linear) -
 fn main() -> Result<(), String> {
     let path = std::env::args()
         .nth(1)
-        .ok_or("usage: recurrence_descriptions FILE.ll")?;
+        .ok_or("usage: recurrence_descriptions FILE.ll [--extended]")?;
+    let extended = std::env::args().nth(2).as_deref() == Some("--extended");
     let source = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
     let module = llvm_parse::parse_module(&source).map_err(|error| format!("{error:?}"))?;
     let layout = DataLayout::for_module_with_default(
@@ -110,24 +111,53 @@ fn main() -> Result<(), String> {
                 let Some(name) = module.name(value).unwrap() else {
                     continue;
                 };
-                let Some(expression) = analysis
-                    .describe_any(header, value)
-                    .map_err(|error| format!("{error:?}"))?
-                else {
-                    continue;
+                let queries = if extended {
+                    if !matches!(
+                        module
+                            .resolve_type(&module.value(value).unwrap().ty)
+                            .unwrap(),
+                        llparse::llvm_ir::Type::Integer(_)
+                    ) {
+                        continue;
+                    }
+                    let bits = analysis
+                        .expressions()
+                        .value_bits(value)
+                        .map_err(|error| error.to_string())?
+                        .unwrap()
+                        * 2
+                        + 1;
+                    vec![Some((true, bits)), Some((false, bits))]
+                } else {
+                    vec![None]
                 };
-                let base = expression
-                    .base
-                    .and_then(|value| module.name(value).unwrap())
-                    .unwrap_or("-");
-                println!(
-                    "{function_name}\t{header_name}\t{name}\t{}\t{base}\t{}\t{}",
-                    analysis
-                        .has_variant_terms(header, &expression)
-                        .map_err(|error| format!("{error:?}"))?,
-                    linear(analysis.expressions(), &module, &expression.start),
-                    linear(analysis.expressions(), &module, &expression.step)
-                );
+                for query in queries {
+                    let expression = match query {
+                        Some((signed, bits)) => {
+                            analysis.describe_extended_any(header, value, signed, bits)
+                        }
+                        None => analysis.describe_any(header, value),
+                    }
+                    .map_err(|error| format!("{error:?}"))?;
+                    let Some(expression) = expression else {
+                        continue;
+                    };
+                    let base = expression
+                        .base
+                        .and_then(|value| module.name(value).unwrap())
+                        .unwrap_or("-");
+                    let prefix = query
+                        .map(|(signed, bits)| format!("{signed}\t{bits}\t"))
+                        .unwrap_or_default();
+                    println!(
+                        "{function_name}\t{header_name}\t{name}\t{prefix}{}\t{base}\t{}\t{}",
+                        analysis
+                            .has_variant_terms(header, &expression)
+                            .map_err(|error| format!("{error:?}"))?,
+                        linear(analysis.expressions(), &module, &expression.start),
+                        linear(analysis.expressions(), &module, &expression.step)
+                    );
+                }
             }
         }
     }

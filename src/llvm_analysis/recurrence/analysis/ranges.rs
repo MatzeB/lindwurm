@@ -216,10 +216,19 @@ impl LoopRecurrences<'_> {
             &self.range_counts,
         )
     }
-    fn prepare_ranges(&mut self) -> Result<(), RecurrenceError> {
-        if self.ranges_prepared {
+    pub(super) fn prepare_ranges(&mut self) -> Result<(), RecurrenceError> {
+        if self.ranges_prepared || self.ranges_preparing {
             return Ok(());
         }
+        self.ranges_preparing = true;
+        let result = self.compute_ranges();
+        self.ranges_preparing = false;
+        if result.is_ok() {
+            self.ranges_prepared = true;
+        }
+        result
+    }
+    fn compute_ranges(&mut self) -> Result<(), RecurrenceError> {
         let mut loops: Vec<_> = self
             .loops
             .loops()
@@ -259,7 +268,6 @@ impl LoopRecurrences<'_> {
             }
             self.range_counts.insert(header, best);
         }
-        self.ranges_prepared = true;
         Ok(())
     }
     fn exit_count(

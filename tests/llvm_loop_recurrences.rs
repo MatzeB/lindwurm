@@ -135,6 +135,10 @@ fn describe(
 fn symbolic_pointer_and_merged_recurrences_match_python_in_forward_and_reverse_query_order() {
     let cases = [
         (
+            "recurrence_extensions.ll",
+            include_str!("fixtures/recurrence_extensions.ll"),
+        ),
+        (
             "recurrence_enclosing.ll",
             include_str!("fixtures/recurrence_enclosing.ll"),
         ),
@@ -452,4 +456,397 @@ fn minmax_ir_description_keeps_the_narrow_value_as_one_operand() {
         analysis.expressions().term(narrow.terms()[0].0).unwrap(),
         Term::MinMax { bits: 16, .. }
     ));
+}
+
+#[test]
+fn direct_extended_queries_match_reference_and_proven_invariant_refinements_in_both_orders() {
+    use std::collections::{HashMap, HashSet};
+    let rows: Vec<_> = include_str!("fixtures/python_extended_recurrences.tsv")
+        .lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .collect();
+    let refinements: HashMap<_, _> =
+        include_str!("fixtures/python_extended_recurrence_refinements.tsv")
+            .lines()
+            .map(|line| {
+                let row: Vec<_> = line.split('\t').collect();
+                (row[..6].to_vec(), row)
+            })
+            .collect();
+    let files: HashSet<_> = rows.iter().map(|row| row[0]).collect();
+    let mut checked = 0;
+    let mut refined = 0;
+    for file in files {
+        let source = std::fs::read_to_string(format!(
+            "{}/tests/fixtures/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let module = llvm_parse::parse_module(&source).unwrap();
+        for (function, data) in module.functions().filter(|(_, data)| !data.declaration) {
+            let name = module.name(data.value).unwrap().unwrap();
+            for reverse in [false, true] {
+                let mut analysis =
+                    LoopRecurrences::new(&module, function, x86_default_data_layout()).unwrap();
+                let mut queries: Vec<_> = rows
+                    .iter()
+                    .filter(|row| row[0] == file && row[1] == name)
+                    .collect();
+                if reverse {
+                    queries.reverse();
+                }
+                for reference in queries {
+                    let row = refinements.get(&reference[..6]).unwrap_or(reference);
+                    let header = block(&module, function, row[2]);
+                    let id = value(&module, function, row[3]);
+                    let signed = row[4].parse().unwrap();
+                    let bits = row[5].parse().unwrap();
+                    let expression = analysis
+                        .describe_extended_any(header, id, signed, bits)
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(
+                        describe(&analysis, &module, header, &expression),
+                        row[6..].join("\t"),
+                        "{file} {name} {} signed={signed} bits={bits} reverse={reverse}",
+                        row[3]
+                    );
+                    let strict = analysis
+                        .describe_extended(header, id, signed, bits)
+                        .unwrap();
+                    assert_eq!(strict.is_none(), row[6] == "true");
+                    if let Some(strict) = strict {
+                        assert_eq!(strict, expression);
+                    }
+                    if row != reference {
+                        let normal = analysis.describe(header, id).unwrap().unwrap();
+                        assert!(analysis.is_loop_invariant(header, &normal).unwrap());
+                        assert!(normal.base.is_none());
+                        refined += 1;
+                    }
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(checked, rows.len() * 2);
+    assert_eq!(refined, refinements.len() * 2);
+}
+
+fn evaluate_extended_linear(
+    context: &RecurrenceExpressions<'_>,
+    form: &Linear,
+    values: &[(ValueId, BigInt)],
+) -> BigInt {
+    use llparse::llvm_analysis::recurrence::{Factor, TermId};
+    fn term(
+        context: &RecurrenceExpressions<'_>,
+        id: TermId,
+        values: &[(ValueId, BigInt)],
+    ) -> BigInt {
+        match context.term(id).unwrap() {
+            Term::Value(value) => values.iter().find(|(id, _)| id == value).unwrap().1.clone(),
+            Term::Extended { value, signed, .. } => {
+                let value_read = evaluate_extended_linear(context, value, values);
+                if *signed {
+                    value_read
+                } else {
+                    value_read & ((BigInt::from(1) << value.bits()) - 1)
+                }
+            }
+            Term::Product { factors, .. } => {
+                factors.iter().fold(BigInt::from(1), |result, factor| {
+                    result
+                        * match factor {
+                            Factor::Term(id) => term(context, *id, values),
+                            Factor::Sum(value) => evaluate_extended_linear(context, value, values),
+                        }
+                })
+            }
+            other => panic!("arithmetic extension test encountered an unsupported term {other:?}"),
+        }
+    }
+    let result = form
+        .terms()
+        .iter()
+        .fold(form.constant().to_bigint(), |result, (id, coefficient)| {
+            result + coefficient.to_bigint() * term(context, *id, values)
+        });
+    let modulus = BigInt::from(1) << form.bits();
+    let unsigned = result & (&modulus - 1);
+    if unsigned >= (&modulus >> 1) {
+        unsigned - modulus
+    } else {
+        unsigned
+    }
+}
+
+#[test]
+fn widened_flagged_arithmetic_agrees_with_defined_narrow_bitvector_execution() {
+    let module =
+        llvm_parse::parse_module(include_str!("fixtures/recurrence_extensions.ll")).unwrap();
+    let f = function(&module, "flagged");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let names = [
+        "signed",
+        "unsigned",
+        "sum_wide",
+        "sub_wide",
+        "product_wide",
+        "symbolic_wide",
+        "shift_wide",
+        "constant_wide",
+    ];
+    let expressions: Vec<_> = names
+        .iter()
+        .map(|name| {
+            analysis
+                .describe(header, value(&module, f, name))
+                .unwrap()
+                .unwrap()
+        })
+        .collect();
+    let start_id = value(&module, f, "start");
+    let stride_id = value(&module, f, "stride");
+    let scale_id = value(&module, f, "scale");
+    for start in [0_i64, 1, 7, 30] {
+        for stride in [1_i64, 2, 3] {
+            for scale in [0_i64, 2, 3] {
+                let values = [
+                    (start_id, start.into()),
+                    (stride_id, stride.into()),
+                    (scale_id, scale.into()),
+                ];
+                for iteration in 0..=31 {
+                    let iv = start + iteration * stride;
+                    if iv > 31 {
+                        break;
+                    } // Every checked nsw/nuw operation is defined.
+                    for (index, expression) in expressions.iter().enumerate() {
+                        if index == 7 && iv != 0 {
+                            continue;
+                        } // add nuw iv, 255.
+                        let expected = match index {
+                            0 | 1 => iv,
+                            2 => iv + 3,
+                            3 => iv - 2,
+                            4 | 6 => iv * 4,
+                            5 => iv * scale,
+                            7 => 255,
+                            _ => unreachable!(),
+                        };
+                        let result = evaluate_extended_linear(
+                            analysis.expressions(),
+                            &expression.start,
+                            &values,
+                        ) + BigInt::from(iteration)
+                            * evaluate_extended_linear(
+                                analysis.expressions(),
+                                &expression.step,
+                                &values,
+                            );
+                        assert_eq!(
+                            result,
+                            BigInt::from(expected),
+                            "{} iv={iv} stride={stride} scale={scale}",
+                            names[index]
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        analysis
+            .describe(header, value(&module, f, "wrong_wide"))
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn bounded_extensions_preserve_signed_boundaries_and_unproved_decrements() {
+    let module =
+        llvm_parse::parse_module(include_str!("fixtures/recurrence_extensions.ll")).unwrap();
+    let f = function(&module, "bounded");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let names = ["signed", "unsigned", "product_wide", "complement_wide"];
+    let expressions: Vec<_> = names
+        .iter()
+        .map(|name| {
+            analysis
+                .describe(header, value(&module, f, name))
+                .unwrap()
+                .unwrap()
+        })
+        .collect();
+    for n in 0..=255_i64 {
+        let mut iv = 3_i64;
+        let mut iteration = 0;
+        loop {
+            for (index, expression) in expressions.iter().enumerate() {
+                assert!(expression.start.is_constant() && expression.step.is_constant());
+                let result = expression.start.constant().to_bigint()
+                    + BigInt::from(iteration) * expression.step.constant().to_bigint();
+                let expected = match index {
+                    0 | 1 => iv,
+                    2 => iv * 3,
+                    3 => i64::from((iv as i8) ^ -1),
+                    _ => unreachable!(),
+                };
+                assert_eq!(
+                    result,
+                    BigInt::from(expected),
+                    "{} n={n} iteration={iteration}",
+                    names[index]
+                );
+            }
+            iv += 2;
+            if iv >= (n & 15) {
+                break;
+            }
+            iteration += 1;
+        }
+    }
+    let f = function(&module, "sign_boundary");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let signed = analysis
+        .describe_any(header, value(&module, f, "signed"))
+        .unwrap()
+        .unwrap();
+    assert!(analysis.has_variant_terms(header, &signed).unwrap());
+    let unsigned = analysis
+        .describe(header, value(&module, f, "unsigned"))
+        .unwrap()
+        .unwrap();
+    for iteration in 0..20_i64 {
+        let iv = 120 + iteration;
+        let values = [(value(&module, f, "iv"), BigInt::from(iv))];
+        assert_eq!(
+            evaluate_extended_linear(analysis.expressions(), &signed.start, &values),
+            BigInt::from(iv as i8)
+        );
+        assert_eq!(
+            unsigned.start.constant().to_bigint()
+                + BigInt::from(iteration) * unsigned.step.constant().to_bigint(),
+            BigInt::from(iv)
+        );
+    }
+    let f = function(&module, "falling_bounded");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    assert!(
+        analysis
+            .describe(header, value(&module, f, "signed"))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        analysis
+            .describe(header, value(&module, f, "unsigned"))
+            .unwrap()
+            .is_none()
+    );
+    let f = function(&module, "flagged_falling");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let result = analysis
+        .describe(header, value(&module, f, "unsigned"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(result.start.constant().to_bigint(), BigInt::from(100));
+    assert_eq!(result.step.constant().to_bigint(), BigInt::from(-2));
+}
+
+#[test]
+fn extended_reads_validate_width_scope_and_noop_contracts_and_reject_mutual_phis() {
+    let module = llvm_parse::parse_module("define void @f(ptr %p) {\nentry: br label %loop\nloop:\n%a = phi i8 [ 0, %entry ], [ %an, %loop ]\n%b = phi i8 [ 0, %entry ], [ %bn, %loop ]\n%an = add nuw nsw i8 %b, 1\n%bn = add nuw nsw i8 %a, 2\nbr label %loop\n}\n").unwrap();
+    let f = function(&module, "f");
+    let header = block(&module, f, "loop");
+    let a = value(&module, f, "a");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    assert_eq!(
+        analysis.describe_extended_any(header, a, true, 7),
+        Err(E::InvalidExtension { from: 8, to: 7 })
+    );
+    assert_eq!(
+        analysis.describe_extended_any(header, a, true, 0),
+        Err(E::InvalidWidth(0))
+    );
+    assert!(
+        analysis
+            .describe_extended_any(header, value(&module, f, "p"), true, 64)
+            .unwrap()
+            .is_none()
+    );
+    for name in ["a", "b", "an", "bn"] {
+        for signed in [true, false] {
+            assert!(
+                analysis
+                    .describe_extended(header, value(&module, f, name), signed, 64)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+    let ordinary = analysis.describe_any(header, a).unwrap();
+    assert_eq!(
+        analysis.describe_extended_any(header, a, true, 8).unwrap(),
+        ordinary
+    );
+    assert_eq!(
+        analysis.describe_extended_any(header, a, false, 8).unwrap(),
+        ordinary
+    );
+    assert_eq!(
+        analysis.describe_extended_any(block(&module, f, "entry"), a, true, 64),
+        Err(E::InvalidLoop(block(&module, f, "entry")))
+    );
+}
+
+#[test]
+fn extended_long_flagged_updates_remain_iterative_and_query_order_independent() {
+    let length = 8192;
+    let mut source = format!(
+        "define void @f() {{\nentry: br label %loop\nloop:\n%iv = phi i64 [ 0, %entry ], [ %v{}, %loop ]\n",
+        length - 1
+    );
+    for index in 0..length {
+        let operand = if index == 0 {
+            "iv".into()
+        } else {
+            format!("v{}", index - 1)
+        };
+        source.push_str(&format!("%v{index} = add nsw i64 %{operand}, 1\n"));
+    }
+    source.push_str("br label %loop\n}\n");
+    let module = llvm_parse::parse_module(&source).unwrap();
+    let f = function(&module, "f");
+    let header = block(&module, f, "loop");
+    let mut analysis = LoopRecurrences::new(&module, f, x86_default_data_layout()).unwrap();
+    let update_id = value(&module, f, &format!("v{}", length - 1));
+    let update = analysis
+        .describe_extended(header, update_id, true, 129)
+        .unwrap()
+        .unwrap();
+    assert_eq!(update.start.constant().to_bigint(), BigInt::from(length));
+    assert_eq!(update.step.constant().to_bigint(), BigInt::from(length));
+    let phi = analysis
+        .describe_extended(header, value(&module, f, "iv"), true, 129)
+        .unwrap()
+        .unwrap();
+    assert!(phi.start.is_zero());
+    assert_eq!(phi.step, update.step);
+    assert!(
+        analysis
+            .describe_extended(header, update_id, false, 129)
+            .unwrap()
+            .is_none()
+    );
+    let normal = analysis.describe(header, update_id).unwrap().unwrap();
+    assert_eq!(normal.start.constant().to_bigint(), BigInt::from(length));
+    assert_eq!(normal.step.constant().to_bigint(), BigInt::from(length));
 }

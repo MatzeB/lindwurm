@@ -6,6 +6,7 @@ use crate::llvm_ir::{
 };
 use num_traits::ToPrimitive;
 use std::collections::HashSet;
+mod extensions;
 mod ranges;
 
 /// `base + start + iteration * step`, modulo the scalar width. A pointer
@@ -37,11 +38,11 @@ impl Expression {
 pub struct LoopRecurrences<'m> {
     expressions: RecurrenceExpressions<'m>,
     loops: LoopInfo<'m>,
-    cache: HashMap<(BlockId, ValueId), Option<Expression>>,
-    prepared_headers: HashSet<BlockId>,
+    cache: HashMap<(bool, Read), Option<Expression>>,
     range_guards: HashMap<BlockId, super::ranges::Guards>,
     range_counts: super::ranges::Counts,
     ranges_prepared: bool,
+    ranges_preparing: bool,
 }
 impl<'m> LoopRecurrences<'m> {
     pub fn new(
@@ -53,10 +54,10 @@ impl<'m> LoopRecurrences<'m> {
             expressions: RecurrenceExpressions::new(module, layout),
             loops: module.loop_info(function)?,
             cache: HashMap::new(),
-            prepared_headers: HashSet::new(),
             range_guards: HashMap::new(),
             range_counts: HashMap::new(),
             ranges_prepared: false,
+            ranges_preparing: false,
         })
     }
     /// Extend the shared algebra without changing cached descriptions or IR.
@@ -457,28 +458,6 @@ impl<'m> LoopRecurrences<'m> {
                 step: self.expressions.truncate(&a.step, bits)?,
                 base: None,
             })),
-            Opcode::SExt | Opcode::ZExt if a.base.is_none() => {
-                // Without a range/no-wrap proof, extending a progressing
-                // recurrence must retain the original narrow SSA value.
-                let source = if a.has_zero_step() && !self.expressions.contains_recurrence(&a.start)
-                {
-                    a.start.clone()
-                } else {
-                    self.expressions
-                        .unknown(self.input(instruction.operands()[0])?)?
-                        .unwrap()
-                };
-                Ok(Some(Expression {
-                    ty,
-                    start: self.expressions.extend(
-                        &source,
-                        instruction.opcode == Opcode::SExt,
-                        bits,
-                    )?,
-                    step: self.expressions.constant(bits, 0)?,
-                    base: None,
-                }))
-            }
             Opcode::PtrToInt => {
                 let mut start = a.start.clone();
                 if let Some(base) = a.base {
@@ -643,140 +622,173 @@ impl<'m> LoopRecurrences<'m> {
             .collect::<Result<Vec<_>, _>>()
             .map(Some)
     }
-    /// Iterative evaluation keeps long instruction chains off the Rust stack.
-    /// PHI-dependent intermediates are never cached before that PHI resolves.
+    /// Iterative evaluation keeps ordinary and extended instruction chains off
+    /// the Rust stack. Range preparation uses its own cache phase.
     pub fn describe_any(
         &mut self,
         header: BlockId,
         value: ValueId,
     ) -> Result<Option<Expression>, RecurrenceError> {
-        self.check_header(header)?;
-        if self
-            .expressions
-            .module
-            .value_function(value)?
-            .is_some_and(|function| function != self.loops.function())
-        {
-            return Err(IrError::CrossFunction.into());
-        }
-        // Populate enclosing headers outside-in. Each evaluation is iterative,
-        // avoiding recursive analysis calls along deeply nested loop forests.
-        let mut ancestors = Vec::new();
-        let mut parent = self.loops.loop_for_header(header)?.unwrap().parent();
-        while let Some(outer) = parent {
-            if self.prepared_headers.contains(&outer) {
-                break;
+        self.describe_read(Read {
+            header,
+            value,
+            extension: None,
+        })
+    }
+    fn describe_read(&mut self, read: Read) -> Result<Option<Expression>, RecurrenceError> {
+        self.check_header(read.header)?;
+        self.local(read.header, read.value)?; // Validate function ownership.
+        let Some(bits) = self.expressions.value_bits(read.value)? else {
+            return Ok(None);
+        };
+        if let Some(extension) = read.extension {
+            RecurrenceExpressions::width(extension.bits)?;
+            if !matches!(
+                self.expressions
+                    .module
+                    .resolve_type(&self.expressions.module.value(read.value)?.ty)?,
+                Type::Integer(_) | Type::Byte(_)
+            ) {
+                return Ok(None);
             }
-            ancestors.push(outer);
-            parent = self.loops.loop_for_header(outer)?.unwrap().parent();
-        }
-        for outer in ancestors.into_iter().rev() {
-            let phis: Vec<_> = self
-                .expressions
-                .module
-                .block(outer)?
-                .instructions()
-                .iter()
-                .filter_map(|&id| {
-                    let instruction = self.expressions.module.instruction(id).unwrap();
-                    (instruction.opcode == Opcode::Phi)
-                        .then_some(instruction.result)
-                        .flatten()
-                })
-                .collect();
-            for phi in phis {
-                if !self.cache.contains_key(&(outer, phi)) {
-                    self.describe_iterative(outer, phi)?;
-                }
+            if extension.bits < bits {
+                return Err(RecurrenceError::InvalidExtension {
+                    from: bits,
+                    to: extension.bits,
+                });
             }
-            self.prepared_headers.insert(outer);
         }
-        self.describe_iterative(header, value)
+        self.prepare_ranges()?;
+        self.describe_iterative(read, self.ranges_prepared)
     }
     fn describe_iterative(
         &mut self,
-        header: BlockId,
-        value: ValueId,
+        root: Read,
+        with_ranges: bool,
     ) -> Result<Option<Expression>, RecurrenceError> {
-        let mut events = vec![Event::Enter(value)];
+        let mut events = vec![Event::Enter(root)];
         let mut results = Vec::<Option<Expression>>::new();
         let mut visiting = HashSet::new();
         let mut pending_phis = HashSet::new();
         let mut active_phis = 0_usize;
         while let Some(event) = events.pop() {
             match event {
-                Event::Enter(value) => {
-                    if let Some(result) = self.cache.get(&(header, value)) {
+                Event::Enter(read) => {
+                    let Read {
+                        header,
+                        value,
+                        extension,
+                    } = read;
+                    if let Some(result) = self.cache.get(&(with_ranges, read)) {
                         results.push(result.clone());
                         continue;
                     }
-                    if pending_phis.contains(&value) || visiting.contains(&(value, active_phis)) {
-                        results.push(self.opaque(value)?);
+                    if pending_phis.contains(&read) || visiting.contains(&(read, active_phis)) {
+                        results.push(self.opaque_read(read)?);
                         continue;
                     }
-                    let Some(bits) = self.expressions.value_bits(value)? else {
+                    self.local(header, value)?;
+                    let Some(own_bits) = self.expressions.value_bits(value)? else {
                         results.push(None);
                         continue;
                     };
                     let node = self.expressions.module.value(value)?;
+                    let bits = extension.map_or(own_bits, |extension| extension.bits);
+                    if let Some(extension) = extension {
+                        if !matches!(
+                            self.expressions.module.resolve_type(&node.ty)?,
+                            Type::Integer(_) | Type::Byte(_)
+                        ) {
+                            results.push(None);
+                            continue;
+                        }
+                        if bits < own_bits {
+                            return Err(RecurrenceError::InvalidExtension {
+                                from: own_bits,
+                                to: bits,
+                            });
+                        }
+                        if bits == own_bits {
+                            events.push(Event::Alias(read));
+                            events.push(Event::Enter(Read {
+                                extension: None,
+                                ..read
+                            }));
+                            continue;
+                        }
+                        debug_assert_eq!(extension.bits, bits);
+                    }
                     if node.kind == ValueKind::Constant {
                         let number = if matches!(node.constant, Some(Constant::Null)) {
                             Some(BigInt::zero())
-                        } else if matches!(node.ty, Type::Integer(_) | Type::Byte(_)) {
-                            self.constant_integer(value)?
                         } else {
-                            None
+                            self.constant_integer(value)?
                         };
-                        if let Some(number) = number {
-                            results.push(Some(Expression {
-                                ty: node.ty.clone(),
-                                start: self.expressions.constant(bits, number)?,
-                                step: self.expressions.constant(bits, 0)?,
-                                base: None,
-                            }));
+                        if let Some(mut number) = number {
+                            if extension.is_some_and(|extension| !extension.signed) {
+                                number = RecurrenceExpressions::unsigned(number, own_bits);
+                            }
+                            events.push(Event::Store(
+                                read,
+                                Some(Expression {
+                                    ty: extension
+                                        .map_or_else(|| node.ty.clone(), |_| Type::Integer(bits)),
+                                    start: self.expressions.constant(bits, number)?,
+                                    step: self.expressions.constant(bits, 0)?,
+                                    base: None,
+                                }),
+                            ));
                             continue;
                         }
                     }
                     let ValueKind::Instruction(id) = node.kind else {
-                        results.push(self.opaque(value)?);
+                        events.push(Event::Finish(read, None));
                         continue;
                     };
                     let instruction = self.expressions.module.instruction(id)?;
-                    if instruction.opcode == Opcode::Phi
+                    visiting.insert((read, active_phis));
+                    let is_phi = instruction.opcode == Opcode::Phi;
+                    events.push(Event::Leave(read, active_phis, is_phi));
+                    if is_phi {
+                        pending_phis.insert(read);
+                    }
+                    if is_phi
                         && instruction.parent != header
                         && self
                             .loops
                             .loop_for_header(instruction.parent)?
                             .is_some_and(|outer| outer.contains(header))
-                        && let Some(Some(outer)) =
-                            self.cache.get(&(instruction.parent, value)).cloned()
-                        && !outer.has_zero_step()
-                        && !self.has_variant_terms(instruction.parent, &outer)?
                     {
-                        let start = self.expressions.recurrence(
-                            instruction.parent,
-                            &outer.start,
-                            &outer.step,
-                        )?;
-                        let result = Some(Expression {
-                            step: self.expressions.constant(start.bits, 0)?,
-                            start,
-                            ty: outer.ty,
-                            base: outer.base,
-                        });
-                        if active_phis == 0 {
-                            self.cache.insert((header, value), result.clone());
-                        }
-                        results.push(result);
+                        events.push(Event::Enclosing(read, instruction.parent));
+                        events.push(Event::Enter(Read {
+                            header: instruction.parent,
+                            ..read
+                        }));
                         continue;
                     }
-                    visiting.insert((value, active_phis));
-                    let is_phi = instruction.opcode == Opcode::Phi;
-                    events.push(Event::Leave(value, active_phis, is_phi));
-                    if is_phi {
-                        pending_phis.insert(value);
+                    if matches!(instruction.opcode, Opcode::SExt | Opcode::ZExt)
+                        && extension.is_none_or(|extension| {
+                            instruction.opcode == Opcode::ZExt || extension.signed
+                        })
+                    {
+                        let operand = self.input(
+                            *instruction
+                                .operands()
+                                .first()
+                                .ok_or(IrError::InvalidOperandCount)?,
+                        )?;
+                        events.push(Event::Alias(read));
+                        events.push(Event::Enter(Read {
+                            value: operand,
+                            extension: Some(Extension {
+                                signed: instruction.opcode == Opcode::SExt,
+                                bits,
+                            }),
+                            ..read
+                        }));
+                        continue;
                     }
-                    if instruction.opcode == Opcode::Phi {
+                    if is_phi {
                         let mut entries = vec![];
                         let mut backs = vec![];
                         for incoming in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
@@ -810,11 +822,13 @@ impl<'m> LoopRecurrences<'m> {
                                 }
                             }
                             if agree {
-                                events.push(Event::StartPhi(value, backs));
-                                events.push(Event::Enter(first));
+                                events.push(Event::StartPhi(read, backs));
+                                events.push(Event::Enter(read.value(first)));
                                 continue;
                             }
-                        } else if self.loops.loop_for_header(instruction.parent)?.is_none() {
+                        } else if self.loops.loop_for_header(instruction.parent)?.is_none()
+                            && (extension.is_none() || self.local(header, value)?)
+                        {
                             let incoming: Vec<_> = instruction
                                 .phi_incomings()
                                 .unwrap()
@@ -825,32 +839,54 @@ impl<'m> LoopRecurrences<'m> {
                                 .collect();
                             if !incoming.is_empty() {
                                 active_phis += 1;
-                                events.push(Event::MergePhi(value, incoming.len()));
-                                events.extend(incoming.into_iter().rev().map(Event::Enter));
+                                events.push(Event::MergePhi(read, incoming.len()));
+                                events.extend(
+                                    incoming
+                                        .into_iter()
+                                        .rev()
+                                        .map(|value| Event::Enter(read.value(value))),
+                                );
                                 continue;
                             }
                         }
-                        events.push(Event::Finish(value, None));
-                    } else if let Some(inputs) = self.dependencies(id)? {
-                        events.push(Event::Structural(value, id, inputs.len()));
-                        events.extend(inputs.into_iter().rev().map(Event::Enter));
+                        events.push(Event::Finish(read, None));
                     } else {
-                        events.push(Event::Finish(value, None));
+                        let inputs = if let Some(extension) = extension {
+                            self.extended_dependencies(id, extension)?
+                        } else {
+                            self.dependencies(id)?
+                        };
+                        if let Some(inputs) = inputs {
+                            events.push(Event::Structural(read, id, inputs.len()));
+                            events.extend(
+                                inputs
+                                    .into_iter()
+                                    .rev()
+                                    .map(|value| Event::Enter(read.value(value))),
+                            );
+                        } else {
+                            events.push(Event::Finish(read, None));
+                        }
                     }
                 }
-                Event::StartPhi(value, backs) => {
+                Event::StartPhi(read, backs) => {
                     let start = results.pop().unwrap();
                     if let Some(start) = start.filter(Expression::has_zero_step) {
                         active_phis += 1;
-                        events.push(Event::HeaderPhi(value, start, backs.len()));
-                        events.extend(backs.into_iter().rev().map(Event::Enter));
+                        events.push(Event::HeaderPhi(read, start, backs.len()));
+                        events.extend(
+                            backs
+                                .into_iter()
+                                .rev()
+                                .map(|value| Event::Enter(read.value(value))),
+                        );
                     } else {
-                        events.push(Event::Finish(value, None));
+                        events.push(Event::Finish(read, None));
                     }
                 }
-                Event::HeaderPhi(value, start, count) => {
+                Event::HeaderPhi(read, start, count) => {
                     let updates = results.split_off(results.len() - count);
-                    let itself = self.opaque(value)?.unwrap();
+                    let itself = self.opaque_read(read)?.unwrap();
                     let mut step: Option<Linear> = None;
                     let mut valid = true;
                     for update in updates {
@@ -864,7 +900,7 @@ impl<'m> LoopRecurrences<'m> {
                         };
                         if !difference.has_zero_step()
                             || difference.base.is_some()
-                            || self.linear_varies(header, &difference.start)?
+                            || self.linear_varies(read.header, &difference.start)?
                             || step.as_ref().is_some_and(|step| step != &difference.start)
                         {
                             valid = false;
@@ -878,36 +914,86 @@ impl<'m> LoopRecurrences<'m> {
                     } else {
                         None
                     };
-                    events.push(Event::Finish(value, result));
+                    events.push(Event::Finish(read, result));
                 }
-                Event::MergePhi(value, count) => {
+                Event::MergePhi(read, count) => {
                     let incoming = results.split_off(results.len() - count);
                     let first = incoming[0].clone();
                     let valid = incoming.iter().all(|input| input == &first)
                         && first
                             .as_ref()
-                            .is_some_and(|expression| !self.mentions(expression, value));
+                            .is_some_and(|expression| !self.mentions(expression, read.value));
                     active_phis -= 1;
-                    events.push(Event::Finish(value, if valid { first } else { None }));
+                    events.push(Event::Finish(read, if valid { first } else { None }));
                 }
-                Event::Structural(value, id, count) => {
+                Event::Enclosing(read, outer) => {
+                    let result = results.pop().unwrap();
+                    let result = if let Some(result) =
+                        result.filter(|result| !result.has_zero_step())
+                    {
+                        if !self.has_variant_terms(outer, &result)? {
+                            let start =
+                                self.expressions
+                                    .recurrence(outer, &result.start, &result.step)?;
+                            Some(Expression {
+                                step: self.expressions.constant(start.bits, 0)?,
+                                start,
+                                ..result
+                            })
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    events.push(Event::Finish(read, result));
+                }
+                Event::Alias(read) => {
+                    let result = results.pop().unwrap();
+                    events.push(Event::Finish(read, result));
+                }
+                Event::Structural(read, id, count) => {
                     let inputs = results.split_off(results.len() - count);
-                    let result = self.structural(header, value, id, &inputs)?;
-                    events.push(Event::Finish(value, result));
+                    let result = if let Some(extension) = read.extension {
+                        self.extended_structural(read.header, id, extension, &inputs)?
+                    } else {
+                        self.structural(read.header, read.value, id, &inputs)?
+                    };
+                    events.push(Event::Finish(read, result));
                 }
-                Event::Leave(value, depth, is_phi) => {
-                    visiting.remove(&(value, depth));
+                Event::Leave(read, depth, is_phi) => {
+                    visiting.remove(&(read, depth));
                     if is_phi {
-                        pending_phis.remove(&value);
+                        pending_phis.remove(&read);
                     }
                 }
-                Event::Finish(value, result) => {
+                Event::Finish(read, result) => {
+                    if result.is_none() && read.extension.is_some() && with_ranges {
+                        events.push(Event::Ranged(read));
+                        events.push(Event::Enter(Read {
+                            extension: None,
+                            ..read
+                        }));
+                    } else {
+                        let result = match result {
+                            Some(result) => Some(result),
+                            None => self.opaque_read(read)?,
+                        };
+                        events.push(Event::Store(read, result));
+                    }
+                }
+                Event::Ranged(read) => {
+                    let narrow = results.pop().unwrap();
+                    let result = self.extend_by_range(read, narrow.as_ref())?;
                     let result = match result {
                         Some(result) => Some(result),
-                        None => self.opaque(value)?,
+                        None => self.opaque_read(read)?,
                     };
+                    events.push(Event::Store(read, result));
+                }
+                Event::Store(read, result) => {
                     if active_phis == 0 {
-                        self.cache.insert((header, value), result.clone());
+                        self.cache.insert((with_ranges, read), result.clone());
                     }
                     results.push(result);
                 }
@@ -964,12 +1050,32 @@ impl<'m> LoopRecurrences<'m> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Extension {
+    signed: bool,
+    bits: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Read {
+    header: BlockId,
+    value: ValueId,
+    extension: Option<Extension>,
+}
+impl Read {
+    fn value(self, value: ValueId) -> Self {
+        Self { value, ..self }
+    }
+}
 enum Event {
-    Enter(ValueId),
-    Leave(ValueId, usize, bool),
-    Structural(ValueId, InstructionId, usize),
-    StartPhi(ValueId, Vec<ValueId>),
-    HeaderPhi(ValueId, Expression, usize),
-    MergePhi(ValueId, usize),
-    Finish(ValueId, Option<Expression>),
+    Enter(Read),
+    Leave(Read, usize, bool),
+    Structural(Read, InstructionId, usize),
+    StartPhi(Read, Vec<ValueId>),
+    HeaderPhi(Read, Expression, usize),
+    MergePhi(Read, usize),
+    Enclosing(Read, BlockId),
+    Alias(Read),
+    Finish(Read, Option<Expression>),
+    Ranged(Read),
+    Store(Read, Option<Expression>),
 }
