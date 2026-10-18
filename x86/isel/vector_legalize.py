@@ -413,6 +413,7 @@ def _shuffle_plans(operation: Operation) -> list[Plan] | None:
     lanes = 256 // width
     count = source_type.num_elements
     plans: list[Plan] = []
+    folded = False
     for start in range(0, len(mask), lanes):
         pieces: list[tuple[Value, int]] = []
         piece_mask: list[int | None] = []
@@ -428,12 +429,37 @@ def _shuffle_plans(operation: Operation) -> list[Plan] | None:
             # An undefined upper half: what reads it needs the lower half
             # only, which 128-bit pieces give, as a reduction tree's steps.
             return None
-        for step in _fold_steps(piece_mask, lanes):
+        steps = _fold_steps(piece_mask, lanes)
+        folded = folded or len(steps) > 1
+        for step in steps:
             plan = plan_shuffle(step, width)
             if plan is None:
                 return None
             plans.append(plan)
+    if folded and _halves_cost(mask, inputs, lanes) <= sum(map(shuffle_cost, plans)):
+        # 128-bit halves do better (`narrow_lanes()`).
+        return None
     return plans
+
+
+def _halves_cost(mask: tuple[int | None, ...], inputs: list[Value], lanes: int) -> int:
+    """The instructions of a shuffle on 128-bit halves: one `vextracti128`
+    per upper source half it reads, per result half a 128-bit shuffle of two
+    of them and two more for each further one, and a `vinserti128` per
+    256-bit result piece."""
+    half = lanes // 2
+    count = g.value_type(inputs[0]).num_elements  # ty: ignore[unresolved-attribute]
+    upper: set[tuple[int, int]] = set()
+    total = len(mask) // lanes
+    for start in range(0, len(mask), half):
+        read = {
+            (lane // count, lane % count // half)
+            for lane in mask[start : start + half]
+            if lane is not None and not g.is_undef_or_poison(inputs[lane // count])
+        }
+        upper.update(chunk for chunk in read if chunk[1] % 2)
+        total += 1 + 2 * max(len(read) - 2, 0)
+    return total + len(upper)
 
 
 def _fold_steps(mask: list[int | None], lanes: int) -> list[tuple[int | None, ...]]:

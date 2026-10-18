@@ -600,8 +600,9 @@ time a change before keeping it.
    and shuffles reading more than two pieces have plans. Left: lane splats
    other than lane 0 as one `vpermps`/`vpermpd` of the XMM register read as
    YMM; integer lane-0 inserts as
-   `vmovq`+`vpblendd`; s116's `vmulsd` folds the wrong operand's load (llc
-   commutes to fold the one with no other reader).
+   `vmovq`+`vpblendd`; s116's `vmulsd` could fold the load that only it
+   reads, but that load comes before the vector store, which llc's alias
+   analysis proves to be elsewhere and our state chain does not.
 9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects
    in XMM registers (doc/x86_isel.md). Signed `cvtsi2ss`/`cvtsi2sd` loads
    now fold, and VEX memory forms share the untouched-register policy for
