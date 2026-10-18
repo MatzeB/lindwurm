@@ -748,9 +748,23 @@ The functions behind the largest changes:
 | ReedSolomon `rsenc_204` | 10,049,082,753 | 8,870,177,877 | 2,455,820,603 |
 | HACCKernels `GravityForceKernel4` | 999,314,111 | 438,554,502 | 384,493,314 |
 
-ReedSolomon's remaining gap is its masked gathers. No cycle check has been
-run yet: Ir overstates the cost of masked moves, and timing waits for a
-quiet window.
+ReedSolomon's remaining gap is its masked gathers.
+
+A quiet-window perf check measured user-space cycles on P-core CPU 6 (its
+SMT sibling, CPU 7, watched for other work), one code position, the median
+of three runs. Every configuration passed the output checks. The sibling
+was busy for at most 1% of a run, except HACCKernels before (3.1%) and with
+llc (5.0%), and Expansion-flt after (2.8%). The cycles follow the Ir: the
+masked moves cost no more than the instruction counts suggest, and
+HACCKernels' branch misses drop from 9.37M to 183K.
+
+| Program | Before cycles | After cycles | After ÷ before | llc cycles |
+|---|---:|---:|---:|---:|
+| TSVC/ControlFlow-flt | 9.94G | 2.63G | 0.26 | 2.62G |
+| TSVC/ControlFlow-dbl | 9.55G | 3.86G | 0.40 | 3.83G |
+| DOE-ProxyApps-C++/HACCKernels | 1.12G | 583M | 0.52 | 536M |
+| TSVC/Expansion-flt | 2.91G | 2.51G | 0.86 | 2.24G |
+| TSVC/Expansion-dbl | 4.46G | 4.12G | 0.92 | 3.86G |
 
 ## 2026-10-17: AVX2 gathers and per-lane address arithmetic
 
