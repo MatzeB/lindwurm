@@ -5,13 +5,15 @@
 //! during analysis. Consuming it into ExpressionData releases that borrow
 //! while retaining owned terms for expansion.
 use crate::llvm_ir::{
-    DataLayout, IntegerValue, IrError, LayoutError, Module, Type, TypeQueryError, ValueId,
+    BlockId, DataLayout, FunctionId, IntegerValue, IrError, LayoutError, LoopInfo, Module, Type,
+    TypeQueryError, ValueId,
 };
 use num_bigint::BigInt;
 use num_traits::Zero;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 mod analysis;
+mod enclosing;
 pub use analysis::{Expression, LoopRecurrences};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +24,7 @@ pub enum RecurrenceError {
     InvalidWidth(u32),
     EmptyOperands,
     InvalidLoop(crate::llvm_ir::BlockId),
+    VariantRecurrence(BlockId),
     WidthMismatch { left: u32, right: u32 },
     ForeignExpression,
     InvalidExtension { from: u32, to: u32 },
@@ -111,6 +114,12 @@ pub enum Factor {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Term {
     Value(ValueId),
+    /// The value of an enclosing loop at its current iteration.
+    Recurrence {
+        header: BlockId,
+        start: Linear,
+        step: Linear,
+    },
     MinMax {
         kind: MinMaxKind,
         bits: u32,
@@ -197,6 +206,7 @@ pub struct RecurrenceExpressions<'m> {
     data: ExpressionData,
     interned: HashMap<Term, TermId>,
     ranks: HashMap<Factor, usize>,
+    loop_forests: HashMap<FunctionId, LoopInfo<'m>>,
 }
 impl<'m> RecurrenceExpressions<'m> {
     pub fn new(module: &'m Module, layout: &'m DataLayout) -> Self {
@@ -216,6 +226,7 @@ impl<'m> RecurrenceExpressions<'m> {
             },
             interned: HashMap::new(),
             ranks: HashMap::new(),
+            loop_forests: HashMap::new(),
         }
     }
     /// Consume the context, releasing its module/layout borrows and moving the
@@ -320,6 +331,7 @@ impl<'m> RecurrenceExpressions<'m> {
             });
             combined[index].1 += factor;
         }
+        let (constant, combined) = self.normalize_recurrences(bits, constant, combined)?;
         let combined = self.factorize(bits, combined)?;
         let mut terms: Vec<_> = combined
             .into_iter()
@@ -409,8 +421,10 @@ impl<'m> RecurrenceExpressions<'m> {
             return Ok((coefficient.to_bigint(), factors.clone()));
         }
         let factor = if self.data.term_bits(*term)? != value.bits
-            || matches!(self.term(*term)?, Term::Product { .. })
-        {
+            || matches!(
+                self.term(*term)?,
+                Term::Product { .. } | Term::Recurrence { .. }
+            ) {
             Factor::Sum(self.linear(value.bits, BigInt::zero(), [(*term, BigInt::from(1))])?)
         } else {
             Factor::Term(*term)
@@ -434,6 +448,9 @@ impl<'m> RecurrenceExpressions<'m> {
         if b.is_constant() {
             return self.scale(a, b.constant.to_bigint());
         }
+        if let Some(result) = self.multiply_recurrence(a, b)? {
+            return Ok(result);
+        }
         let (ac, mut factors) = self.factors(a)?;
         let (bc, rest) = self.factors(b)?;
         factors.extend(rest);
@@ -441,6 +458,7 @@ impl<'m> RecurrenceExpressions<'m> {
         for factor in factors {
             let complexity = match &factor {
                 Factor::Term(term) if matches!(self.term(*term)?, Term::Quotient { .. }) => 2,
+                Factor::Sum(value) if self.contains_recurrence(value) => 3,
                 Factor::Sum(_) => 1,
                 Factor::Term(term) if matches!(self.term(*term)?, Term::Extended { .. }) => 0,
                 _ => 4,
@@ -538,6 +556,9 @@ impl<'m> RecurrenceExpressions<'m> {
                     let left = self.scale(&rest, coefficient.clone())?;
                     let right = self.scale(&other_rest, other_coefficient)?;
                     let inner = self.add(&left, &right, 1)?;
+                    if self.contains_recurrence(&inner) {
+                        continue;
+                    }
                     rewrite = Some((*product, other, *common_term, inner));
                     break 'products;
                 }

@@ -31,7 +31,7 @@ case. Those numbers do not establish general strength-reduction parity.
    widening beyond them, signed boundaries, cancellation and quotient failures.
    Invariant products now flatten nested products, retain sums as factors and
    extract common factors. Unsigned quotients, contiguous masks and signed/unsigned
-   min/max now have typed forms. Enclosing recurrences remain to be ported.
+   min/max and enclosing-loop recurrences now have typed forms.
    Algebra operations can intern terms during canonicalization and therefore
    take a mutable expression context.
 
@@ -44,11 +44,12 @@ case. Those numbers do not establish general strength-reduction parity.
    GEPs with matching pointer/index widths. describe_any retains opaque terms;
    describe filters loop-local opaque terms. has_zero_step, has_variant_terms and
    is_loop_invariant distinguish modeled progress from unmodeled local values.
-   The 156 Python reference descriptions are checked in both query orders;
+   The 254 Python reference descriptions are checked in both query orders;
    native 8,192-instruction update evaluation is stack safe (Python PY-008).
    Invariant min/max intrinsics and ordered compare/select forms are modeled.
-   Next complete guarded/no-wrap extensions, shifted PHIs and enclosing-loop
-   recurrence terms. General GEPs
+   Enclosing header PHIs now become explicit recurrence terms, with outside-in
+   iterative analysis and pointer bases preserved. Next complete guarded/no-wrap
+   extensions, ranges and shifted PHIs. General GEPs
    still belong to preparation; unmatched expressions stay opaque rather than
    becoming false affine facts. The new analysis is not wired into pass execution.
 
@@ -176,3 +177,31 @@ Independent tests exhaust all 8-bit operand pairs for each of the four kinds.
 The ordinary Python inventory has 156 descriptions, checked in both query
 orders; the intentional truncation difference has separate native regressions.
 These analysis additions are not yet connected to transformation execution.
+
+
+## Enclosing-loop recurrences
+
+A Recurrence term holds a native loop header, start and step. Construction checks
+natural-loop membership, expression ownership, widths, function scope and that
+both forms are invariant in that loop. Zero steps collapse to the start.
+Canonical sums combine recurrences of the same loop, cancel zero strides and
+fold constants/invariant terms into starts. In a nested sum the innermost
+recurrence takes in the enclosing ones; unrelated recurrences remain separate.
+Truncation applies to both start and step. Multiplication distributes into a
+recurrence only when the other factor is invariant in its loop; nonlinear
+products retain grouped recurrence factors.
+
+Per-loop analysis prepares enclosing header PHIs outside-in without recursive
+analysis calls. An outer counter becomes a zero-step invariant in a nested loop,
+while retaining its own loop identity, progression and separate pointer base.
+Unproved widening of a progressing or truncated recurrence retains an extension
+of the original narrow SSA value. Range/no-wrap proofs for distributing such
+extensions remain to be ported.
+
+The nested-loop fixture covers scalar and pointer counters through three loop
+levels, same-loop cancellation, symbolic strides, products, truncation, unsigned
+quotients and min/max. The reference inventory now contains 254 descriptions,
+checked in both query orders and through the live diagnostic. Independent native
+arithmetic checks use separate iteration counts, widths 1–257, unrelated loops
+and local factors. This remains analysis groundwork; general pass execution and
+its output parity numbers are unchanged.

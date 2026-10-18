@@ -8491,3 +8491,40 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   pass-output replay were not repeated, and general solver/output coverage has
   not changed. Enclosing recurrences, guarded extensions, uses/formulas, costs
   and native expansion remain work toward the general strength-reduction port.
+
+
+## 2026-10-17 — Enclosing-loop recurrence terms and nested descriptions
+
+- Added typed Recurrence terms carrying native header/start/step handles. Shared
+  algebra validates loop membership, widths, context/function ownership and
+  invariant start/step forms; invalid constructors do not allocate terms.
+  Loop forests are cached per function and released with the immutable borrow.
+- Canonicalization combines same-loop recurrences, cancels zero strides, folds
+  invariant additions into starts and groups nested sums under the innermost
+  loop. Truncation narrows both forms. Multiplication distributes only invariant
+  factors; unrelated recurrences and nonlinear products retain separate terms.
+  Product complexity/order and common-factor guards now include recurrences.
+  Forms without recurrences bypass recurrence normalization without cloning DAGs.
+- Per-loop description prepares ancestor header PHIs outside-in and caches each
+  header preparation, keeping analysis calls iterative. Nested scalar counters
+  and pointer offsets retain enclosing loop identities and pointer bases. Term
+  scope/variation and PHI-dependency walkers understand the new representation.
+- Unproved extensions of progressing/truncated recurrences retain the original
+  narrow SSA operand rather than distributing widening across wrapped arithmetic.
+  Guarded/no-wrap extensions, ranges and shifted PHIs remain open. No additional
+  Python defect was inferred from the supported nested-loop cases.
+- Added an LLVM 21.1.8-verified fixture with two/three loop levels. Pinned Python
+  descriptions expand from 156 to 254, checked in both query orders (508
+  comparisons). Existing 924 algebra observations remain current. Independent
+  native tests evaluate 1,500 nested arithmetic cases across widths 1–257, 512
+  unrelated-loop sum/product cases, scope errors, opaque local factors, stride
+  cancellation and owned arena handoff.
+- Focused gates pass 35 tests across four targets:
+  /tmp/llparse_enclosing_frozen_tests.log. All-target Clippy with warnings denied,
+  formatting and diff checks pass: /tmp/llparse_enclosing_frozen_clippy.log.
+  Main/validation description examples were rebuilt; live Python comparison
+  matches all 254 values: /tmp/llparse_enclosing_frozen_live.log. Both expectation
+  generators' --check pass. No Python checkout sources were modified.
+- This new analysis still is not connected to transformation execution. No
+  full-suite or broad pass-output replay was repeated for this chunk; the general
+  strength-reduction solver and its use/formula/cost/expansion port remain open.

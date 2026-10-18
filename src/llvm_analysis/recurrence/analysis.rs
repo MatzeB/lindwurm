@@ -37,6 +37,7 @@ pub struct LoopRecurrences<'m> {
     expressions: RecurrenceExpressions<'m>,
     loops: LoopInfo<'m>,
     cache: HashMap<(BlockId, ValueId), Option<Expression>>,
+    prepared_headers: HashSet<BlockId>,
 }
 impl<'m> LoopRecurrences<'m> {
     pub fn new(
@@ -48,6 +49,7 @@ impl<'m> LoopRecurrences<'m> {
             expressions: RecurrenceExpressions::new(module, layout),
             loops: module.loop_info(function)?,
             cache: HashMap::new(),
+            prepared_headers: HashSet::new(),
         })
     }
     /// Extend the shared algebra without changing cached descriptions or IR.
@@ -96,6 +98,17 @@ impl<'m> LoopRecurrences<'m> {
             match self.expressions.term(term)? {
                 Term::Value(value) if self.local(header, *value)? => varies = true,
                 Term::Value(_) => {}
+                Term::Recurrence { header: outer, .. } => {
+                    if *outer == header
+                        || !self
+                            .loops
+                            .loop_for_header(*outer)?
+                            .unwrap()
+                            .contains(header)
+                    {
+                        varies = true;
+                    }
+                }
                 Term::MinMax { operands, .. } => {
                     for operand in operands {
                         pending.extend(operand.terms.iter().map(|(term, _)| *term));
@@ -437,11 +450,21 @@ impl<'m> LoopRecurrences<'m> {
                 step: self.expressions.truncate(&a.step, bits)?,
                 base: None,
             })),
-            Opcode::SExt | Opcode::ZExt if a.has_zero_step() && a.base.is_none() => {
+            Opcode::SExt | Opcode::ZExt if a.base.is_none() => {
+                // Without a range/no-wrap proof, extending a progressing
+                // recurrence must retain the original narrow SSA value.
+                let source = if a.has_zero_step() && !self.expressions.contains_recurrence(&a.start)
+                {
+                    a.start.clone()
+                } else {
+                    self.expressions
+                        .unknown(self.input(instruction.operands()[0])?)?
+                        .unwrap()
+                };
                 Ok(Some(Expression {
                     ty,
                     start: self.expressions.extend(
-                        &a.start,
+                        &source,
                         instruction.opcode == Opcode::SExt,
                         bits,
                     )?,
@@ -629,6 +652,45 @@ impl<'m> LoopRecurrences<'m> {
         {
             return Err(IrError::CrossFunction.into());
         }
+        // Populate enclosing headers outside-in. Each evaluation is iterative,
+        // avoiding recursive analysis calls along deeply nested loop forests.
+        let mut ancestors = Vec::new();
+        let mut parent = self.loops.loop_for_header(header)?.unwrap().parent();
+        while let Some(outer) = parent {
+            if self.prepared_headers.contains(&outer) {
+                break;
+            }
+            ancestors.push(outer);
+            parent = self.loops.loop_for_header(outer)?.unwrap().parent();
+        }
+        for outer in ancestors.into_iter().rev() {
+            let phis: Vec<_> = self
+                .expressions
+                .module
+                .block(outer)?
+                .instructions()
+                .iter()
+                .filter_map(|&id| {
+                    let instruction = self.expressions.module.instruction(id).unwrap();
+                    (instruction.opcode == Opcode::Phi)
+                        .then_some(instruction.result)
+                        .flatten()
+                })
+                .collect();
+            for phi in phis {
+                if !self.cache.contains_key(&(outer, phi)) {
+                    self.describe_iterative(outer, phi)?;
+                }
+            }
+            self.prepared_headers.insert(outer);
+        }
+        self.describe_iterative(header, value)
+    }
+    fn describe_iterative(
+        &mut self,
+        header: BlockId,
+        value: ValueId,
+    ) -> Result<Option<Expression>, RecurrenceError> {
         let mut events = vec![Event::Enter(value)];
         let mut results = Vec::<Option<Expression>>::new();
         let mut visiting = HashSet::new();
@@ -672,8 +734,36 @@ impl<'m> LoopRecurrences<'m> {
                         results.push(self.opaque(value)?);
                         continue;
                     };
-                    visiting.insert((value, active_phis));
                     let instruction = self.expressions.module.instruction(id)?;
+                    if instruction.opcode == Opcode::Phi
+                        && instruction.parent != header
+                        && self
+                            .loops
+                            .loop_for_header(instruction.parent)?
+                            .is_some_and(|outer| outer.contains(header))
+                        && let Some(Some(outer)) =
+                            self.cache.get(&(instruction.parent, value)).cloned()
+                        && !outer.has_zero_step()
+                        && !self.has_variant_terms(instruction.parent, &outer)?
+                    {
+                        let start = self.expressions.recurrence(
+                            instruction.parent,
+                            &outer.start,
+                            &outer.step,
+                        )?;
+                        let result = Some(Expression {
+                            step: self.expressions.constant(start.bits, 0)?,
+                            start,
+                            ty: outer.ty,
+                            base: outer.base,
+                        });
+                        if active_phis == 0 {
+                            self.cache.insert((header, value), result.clone());
+                        }
+                        results.push(result);
+                        continue;
+                    }
+                    visiting.insert((value, active_phis));
                     let is_phi = instruction.opcode == Opcode::Phi;
                     events.push(Event::Leave(value, active_phis, is_phi));
                     if is_phi {
@@ -837,6 +927,9 @@ impl<'m> LoopRecurrences<'m> {
             match self.expressions.term(term).expect("owned expression") {
                 Term::Value(value) if *value == wanted => return true,
                 Term::Value(_) => {}
+                Term::Recurrence { start, step, .. } => {
+                    pending.extend(start.terms.iter().chain(&step.terms).map(|(term, _)| *term));
+                }
                 Term::MinMax { operands, .. } => {
                     for operand in operands {
                         pending.extend(operand.terms.iter().map(|(term, _)| *term));

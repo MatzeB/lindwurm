@@ -19,6 +19,19 @@ fn render_term(
             if *signed { "s" } else { "u" },
             linear(context, module, value)
         ),
+        Term::Recurrence {
+            header,
+            start,
+            step,
+        } => format!(
+            "r{}({};{})",
+            module
+                .name(module.block(*header).unwrap().value)
+                .unwrap()
+                .unwrap(),
+            linear(context, module, start),
+            linear(context, module, step)
+        ),
         Term::MinMax {
             kind,
             bits,

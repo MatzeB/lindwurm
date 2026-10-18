@@ -35,6 +35,19 @@ fn render_term(
             if *signed { "s" } else { "u" },
             encode(context, module, value)
         ),
+        Term::Recurrence {
+            header,
+            start,
+            step,
+        } => format!(
+            "r{}({};{})",
+            module
+                .name(module.block(*header).unwrap().value)
+                .unwrap()
+                .unwrap(),
+            encode(context, module, start),
+            encode(context, module, step)
+        ),
         Term::MinMax {
             kind,
             bits,
@@ -86,16 +99,30 @@ fn evaluate_term(
     context: &RecurrenceExpressions<'_>,
     id: llparse::llvm_analysis::recurrence::TermId,
     values: &[(ValueId, BigInt)],
+    iterations: &[(llparse::llvm_ir::BlockId, BigInt)],
 ) -> BigInt {
     use llparse::llvm_analysis::recurrence::Factor;
     match context.term(id).unwrap() {
         Term::Value(value) => values.iter().find(|(id, _)| id == value).unwrap().1.clone(),
         Term::Extended { value, signed, .. } => {
-            let mut result = evaluate(context, value, values);
+            let mut result = evaluate_at(context, value, values, iterations);
             if !signed && result < BigInt::zero() {
                 result += BigInt::from(1) << value.bits();
             }
             result
+        }
+        Term::Recurrence {
+            header,
+            start,
+            step,
+        } => {
+            let iteration = &iterations
+                .iter()
+                .find(|(block, _)| block == header)
+                .unwrap()
+                .1;
+            evaluate_at(context, start, values, iterations)
+                + iteration * evaluate_at(context, step, values, iterations)
         }
         Term::MinMax {
             kind,
@@ -103,7 +130,7 @@ fn evaluate_term(
             operands,
         } => {
             let values = operands.iter().map(|operand| {
-                let value = evaluate(context, operand, values);
+                let value = evaluate_at(context, operand, values, iterations);
                 if kind.is_signed() {
                     value
                 } else {
@@ -117,7 +144,7 @@ fn evaluate_term(
             }
         }
         Term::Quotient { numerator, divisor } => {
-            let signed = evaluate(context, numerator, values);
+            let signed = evaluate_at(context, numerator, values, iterations);
             let unsigned = signed & ((BigInt::from(1) << numerator.bits()) - 1);
             unsigned / divisor
         }
@@ -125,26 +152,35 @@ fn evaluate_term(
             factors.iter().fold(BigInt::from(1), |product, factor| {
                 product
                     * match factor {
-                        Factor::Term(term) => evaluate_term(context, *term, values),
-                        Factor::Sum(value) => evaluate(context, value, values),
+                        Factor::Term(term) => evaluate_term(context, *term, values, iterations),
+                        Factor::Sum(value) => evaluate_at(context, value, values, iterations),
                     }
             }),
             *bits,
         ),
     }
 }
-fn evaluate(
+fn evaluate_at(
     context: &RecurrenceExpressions<'_>,
     form: &Linear,
     values: &[(ValueId, BigInt)],
+    iterations: &[(llparse::llvm_ir::BlockId, BigInt)],
 ) -> BigInt {
     let sum = form
         .terms()
         .iter()
         .fold(form.constant().to_bigint(), |sum, (term, coefficient)| {
-            sum + coefficient.to_bigint() * evaluate_term(context, *term, values)
+            sum + coefficient.to_bigint() * evaluate_term(context, *term, values, iterations)
         });
     wrap(sum, form.bits())
+}
+
+fn evaluate(
+    context: &RecurrenceExpressions<'_>,
+    form: &Linear,
+    values: &[(ValueId, BigInt)],
+) -> BigInt {
+    evaluate_at(context, form, values, &[])
 }
 
 #[test]
@@ -753,4 +789,241 @@ fn minmax_normalization_folds_constants_deduplicates_and_preserves_truncation_ba
         Err(E::WidthMismatch { left: 16, right: 8 })
     );
     assert_eq!(context.term_count(), count);
+}
+
+#[test]
+fn enclosing_recurrences_normalize_and_evaluate_across_independent_iterations() {
+    let module =
+        llparse::llvm_parse::parse_module(include_str!("fixtures/recurrence_enclosing.ll"))
+            .unwrap();
+    let (function, data) = module
+        .functions()
+        .find(|(_, data)| module.name(data.value).unwrap() == Some("three_levels"))
+        .unwrap();
+    let info = module.loop_info(function).unwrap();
+    let header = |name| {
+        info.loops()
+            .iter()
+            .find(|natural| {
+                module
+                    .name(module.block(natural.header()).unwrap().value)
+                    .unwrap()
+                    == Some(name)
+            })
+            .unwrap()
+            .header()
+    };
+    let outer = header("outer");
+    let middle = header("middle");
+    let inner = header("inner");
+    let stride_id = data.arguments()[1];
+    let layout = DataLayout::default();
+    let mut context = RecurrenceExpressions::new(&module, &layout);
+    let unknown = context.unknown(stride_id).unwrap().unwrap();
+    let local_id = module
+        .block(inner)
+        .unwrap()
+        .instructions()
+        .iter()
+        .find_map(|&id| module.instruction(id).unwrap().result)
+        .unwrap();
+    let local = context.unknown(local_id).unwrap().unwrap();
+    let one = context.constant(64, 1).unwrap();
+    let recurrence = context.recurrence(outer, &one, &one).unwrap();
+    let local_product = context.multiply(&recurrence, &local).unwrap();
+    assert!(matches!(
+        context.term(local_product.terms()[0].0).unwrap(),
+        Term::Product { .. }
+    ));
+    assert!(
+        !context
+            .invariant_in(local_product.terms()[0].0, inner)
+            .unwrap()
+    );
+    assert_eq!(
+        evaluate_at(
+            &context,
+            &local_product,
+            &[(local_id, 13.into())],
+            &[(outer, 5.into())]
+        ),
+        BigInt::from(78)
+    );
+    for bits in [1, 8, 32, 64, 257] {
+        let stride = if bits <= 64 {
+            context.truncate(&unknown, bits).unwrap()
+        } else {
+            context.extend(&unknown, true, bits).unwrap()
+        };
+        let nine = context.constant(bits, 9).unwrap();
+        let three = context.constant(bits, 3).unwrap();
+        let two = context.constant(bits, 2).unwrap();
+        let five = context.constant(bits, 5).unwrap();
+        let zero = context.constant(bits, 0).unwrap();
+        let a = context.recurrence(outer, &nine, &stride).unwrap();
+        let b = context.recurrence(middle, &two, &three).unwrap();
+        let sum = context.add(&a, &b, 1).unwrap();
+        assert_eq!(sum, context.add(&b, &a, 1).unwrap());
+        assert_eq!(sum.terms().len(), 1);
+        assert!(
+            matches!(context.term(sum.terms()[0].0).unwrap(), Term::Recurrence { header, .. } if *header == middle)
+        );
+        let offset = context.add(&a, &five, 1).unwrap();
+        let scaled = context.scale(&sum, -7).unwrap();
+        let product = context.multiply(&sum, &stride).unwrap();
+        let cancellation = context.add(&scaled, &scaled, -1).unwrap();
+        assert_eq!(cancellation, zero);
+        let other = context.recurrence(outer, &two, &stride).unwrap();
+        let difference = context.add(&a, &other, -1).unwrap();
+        assert!(difference.is_constant());
+        assert_eq!(difference.constant().to_bigint(), wrap(7.into(), bits));
+        assert!(!context.invariant_in(a.terms()[0].0, outer).unwrap());
+        assert!(context.invariant_in(a.terms()[0].0, middle).unwrap());
+        assert!(context.invariant_in(sum.terms()[0].0, inner).unwrap());
+        for value in [-129, -1, 0, 3, 255] {
+            for i in [0, 1, 7, 33] {
+                for j in [0, 1, 9] {
+                    let values = [(stride_id, BigInt::from(value))];
+                    let iterations = [(outer, BigInt::from(i)), (middle, BigInt::from(j))];
+                    let av = BigInt::from(9) + BigInt::from(i) * BigInt::from(value);
+                    let bv = BigInt::from(2 + j * 3);
+                    for (form, expected) in [
+                        (&a, av.clone()),
+                        (&sum, &av + &bv),
+                        (&offset, &av + 5),
+                        (&scaled, (&av + &bv) * -7),
+                        (&product, (&av + &bv) * BigInt::from(value)),
+                    ] {
+                        assert_eq!(
+                            evaluate_at(&context, form, &values, &iterations),
+                            wrap(expected, bits),
+                            "bits={bits} i={i} j={j} stride={value}"
+                        );
+                    }
+                }
+            }
+        }
+        let narrow = context.truncate(&sum, 1).unwrap();
+        assert_eq!(narrow.bits(), 1);
+        assert_eq!(context.recurrence(outer, &nine, &zero).unwrap(), nine);
+    }
+}
+
+#[test]
+fn enclosing_recurrence_constructors_validate_scope_widths_and_ownership() {
+    let module =
+        llparse::llvm_parse::parse_module(include_str!("fixtures/recurrence_enclosing.ll"))
+            .unwrap();
+    let (function, data) = module
+        .functions()
+        .find(|(_, data)| module.name(data.value).unwrap() == Some("three_levels"))
+        .unwrap();
+    let entry = data.blocks()[0];
+    let info = module.loop_info(function).unwrap();
+    let outer = info
+        .loops()
+        .iter()
+        .find(|natural| natural.depth() == 1)
+        .unwrap()
+        .header();
+    let inner = info
+        .loops()
+        .iter()
+        .find(|natural| natural.depth() == 3)
+        .unwrap()
+        .header();
+    let local = module
+        .block(inner)
+        .unwrap()
+        .instructions()
+        .iter()
+        .find_map(|&id| module.instruction(id).unwrap().result)
+        .unwrap();
+    let layout = DataLayout::default();
+    let mut context = RecurrenceExpressions::new(&module, &layout);
+    let mut foreign = RecurrenceExpressions::new(&module, &layout);
+    let foreign_zero = foreign.constant(64, 0).unwrap();
+    let zero = context.constant(64, 0).unwrap();
+    let one = context.constant(64, 1).unwrap();
+    let byte = context.constant(8, 0).unwrap();
+    let opaque = context.unknown(local).unwrap().unwrap();
+    let before = context.term_count();
+    assert_eq!(
+        context.recurrence(outer, &foreign_zero, &zero),
+        Err(E::ForeignExpression)
+    );
+    assert_eq!(
+        context.recurrence(entry, &zero, &one),
+        Err(E::InvalidLoop(entry))
+    );
+    assert_eq!(
+        context.recurrence(outer, &zero, &byte),
+        Err(E::WidthMismatch { left: 64, right: 8 })
+    );
+    assert_eq!(
+        context.recurrence(outer, &opaque, &zero),
+        Err(E::VariantRecurrence(outer))
+    );
+    assert_eq!(
+        context.recurrence(outer, &zero, &opaque),
+        Err(E::VariantRecurrence(outer))
+    );
+    assert_eq!(context.term_count(), before);
+    let other = module
+        .functions()
+        .find(|(_, data)| module.name(data.value).unwrap() == Some("nested"))
+        .unwrap()
+        .1
+        .arguments()[0];
+    let cross_function = context.unknown(other).unwrap().unwrap();
+    assert_eq!(
+        context.recurrence(outer, &cross_function, &zero),
+        Err(E::Ir(IrError::CrossFunction))
+    );
+    let rec = context.recurrence(outer, &zero, &one).unwrap();
+    let retained = rec.terms()[0].0;
+    let owned = context.into_data();
+    assert!(owned.owns(&rec));
+    assert!(
+        matches!(owned.term(retained).unwrap(), Term::Recurrence { header, .. } if *header == outer)
+    );
+}
+
+#[test]
+fn unrelated_recurrences_and_local_factors_remain_separate() {
+    let source = "define void @siblings(i1 %again) {\nentry: br label %first\nfirst: br i1 %again, label %first, label %second\nsecond: br i1 %again, label %second, label %exit\nexit: ret void\n}\n";
+    let module = llparse::llvm_parse::parse_module(source).unwrap();
+    let function = module.functions().next().unwrap().0;
+    let info = module.loop_info(function).unwrap();
+    let a_header = info.loops()[0].header();
+    let b_header = info.loops()[1].header();
+    let layout = DataLayout::default();
+    let mut context = RecurrenceExpressions::new(&module, &layout);
+    let two = context.constant(8, 2).unwrap();
+    let three = context.constant(8, 3).unwrap();
+    let five = context.constant(8, 5).unwrap();
+    let seven = context.constant(8, 7).unwrap();
+    let a = context.recurrence(a_header, &two, &three).unwrap();
+    let b = context.recurrence(b_header, &five, &seven).unwrap();
+    let sum = context.add(&a, &b, 1).unwrap();
+    let product = context.multiply(&a, &b).unwrap();
+    assert_eq!(sum.terms().len(), 2);
+    assert!(!context.invariant_in(a.terms()[0].0, b_header).unwrap());
+    assert!(matches!(
+        context.term(product.terms()[0].0).unwrap(),
+        Term::Product { .. }
+    ));
+    for i in 0..16 {
+        for j in 0..16 {
+            let iterations = [(a_header, i.into()), (b_header, j.into())];
+            assert_eq!(
+                evaluate_at(&context, &sum, &[], &iterations),
+                wrap((2 + 3 * i + 5 + 7 * j).into(), 8)
+            );
+            assert_eq!(
+                evaluate_at(&context, &product, &[], &iterations),
+                wrap(((2 + 3 * i) * (5 + 7 * j)).into(), 8)
+            );
+        }
+    }
 }

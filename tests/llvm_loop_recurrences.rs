@@ -62,6 +62,19 @@ fn render_term(
             if *signed { "s" } else { "u" },
             linear(context, module, value)
         ),
+        Term::Recurrence {
+            header,
+            start,
+            step,
+        } => format!(
+            "r{}({};{})",
+            module
+                .name(module.block(*header).unwrap().value)
+                .unwrap()
+                .unwrap(),
+            linear(context, module, start),
+            linear(context, module, step)
+        ),
         Term::MinMax {
             kind,
             bits,
@@ -121,6 +134,10 @@ fn describe(
 #[test]
 fn symbolic_pointer_and_merged_recurrences_match_python_in_forward_and_reverse_query_order() {
     let cases = [
+        (
+            "recurrence_enclosing.ll",
+            include_str!("fixtures/recurrence_enclosing.ll"),
+        ),
         (
             "recurrence_minmax.ll",
             include_str!("fixtures/recurrence_minmax.ll"),
