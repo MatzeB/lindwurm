@@ -1,10 +1,8 @@
-#!/usr/bin/env python3
-"""Drive reconcile_edge() over hand-built edges and print what it emits.
+"""Reconcile parallel edge transfers with target-independent stub registers.
 
-The allocator's edge handling is target independent, so it can be exercised
-with made up registers and stubbed out spill/reload/copy hooks -- no
-instruction tables, no real function. Every case below is one edge: a state on
-each side, and the list of values that have to get from one to the other.
+The trace checks the emitted copies, spills, reloads and rematerializations;
+operand checks ensure the new SSA definitions retain the target registers.
+The helpers also support other allocator unit tests.
 """
 
 from __future__ import annotations
@@ -12,10 +10,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+import pytest
+
 from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, Value
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from mir.register import Register, RegisterClass
+from mir.registers import assigned_register
 from regalloc.regalloc import (
     AllocState,
     CommutationInfo,
@@ -169,53 +170,6 @@ type Edge = tuple[AllocState, AllocState, list[Transfer], set[Register]]
 """The two ends of an edge, what has to cross it, and untouchable registers."""
 
 type Case = Callable[[RegAllocContext, Trace], Edge]
-
-
-def _run(title: str, build: Case, *, can_swap: bool = True) -> None:
-    """Run one case and print the edge and everything it emitted."""
-    trace = Trace()
-    ctx = _context(trace, can_swap=can_swap)
-    source, target, transfers, reserved = build(ctx, trace)
-
-    print(f"== {title}")
-    print(f"  source: {_describe(trace, source)}")
-    print(f"  target: {_describe(trace, target)}")
-    for transfer in transfers:
-        rename = ""
-        if transfer.source is not transfer.target:
-            rename = f" -> {trace.name(transfer.target)}"
-        operand = " (operand)" if transfer.operand is not None else ""
-        print(f"  transfer: {trace.name(transfer.source)}{rename}{operand}")
-
-    at = Operation(STUB_OP)
-    reconcile_edge(ctx, source, target, transfers, at, reserved)
-
-    if not trace.emitted:
-        print("  emits: nothing")
-    for line in trace.emitted:
-        print(f"  emits: {line}")
-    for transfer in transfers:
-        operand = transfer.operand
-        if operand is None:
-            continue
-        value = operand.value
-        print(
-            f"  operand now: {trace.name(transfer.target)} <- "
-            f"{trace.name(value)}:{trace.register(value)}"
-        )
-
-
-def _describe(trace: Trace, state: AllocState) -> str:
-    parts = [
-        f"{trace.name(value)}:${register.name}"
-        for value, register in state.register.items()
-    ]
-    parts += [
-        f"{trace.name(value)}:mem"
-        for value in state.in_memory
-        if value not in state.register
-    ]
-    return " ".join(parts) if parts else "(empty)"
 
 
 def _operand(value: Value) -> BlockEdgeOperand:
@@ -398,27 +352,101 @@ def case_reserved_register(ctx: RegAllocContext, trace: Trace) -> Edge:
     )
 
 
-def main() -> None:
-    _run("nothing to do", case_nothing_to_do)
-    _run("store one, load the other", case_store_and_load)
-    _run("already in its slot", case_already_in_memory)
-    _run("block argument changes register", case_block_argument_move)
-    _run("block argument demoted to memory", case_block_argument_demoted)
-    _run("two block arguments swap registers", case_swap)
-    _run("a swap with no free register", case_swap_without_scratch)
-    _run(
-        "a swap with no free register, no swap instruction",
-        case_swap_without_scratch,
-        can_swap=False,
-    )
-    _run("a chain and a cycle", case_chain_and_cycle)
-    _run("memory to memory", case_memory_to_memory)
-    _run("rematerialize into a block argument", case_rematerialize)
-    _run(
-        "memory to memory with no free register", case_memory_to_memory_without_scratch
-    )
-    _run("memory to memory with a reserved register", case_reserved_register)
-
-
-if __name__ == "__main__":
-    main()
+@pytest.mark.parametrize(
+    ("build", "can_swap", "expected"),
+    [
+        pytest.param(case_nothing_to_do, True, (), id="nothing-to-do"),
+        pytest.param(
+            case_store_and_load,
+            True,
+            ("store slot2, %a:$r0", "load %l4, slot.b"),
+            id="store-one-load-the-other",
+        ),
+        pytest.param(case_already_in_memory, True, (), id="already-in-its-slot"),
+        pytest.param(
+            case_block_argument_move,
+            True,
+            ("mov %c1, %out:$r0",),
+            id="block-argument-changes-register",
+        ),
+        pytest.param(
+            case_block_argument_demoted,
+            True,
+            ("store slot1, %out:$r0",),
+            id="block-argument-demoted-to-memory",
+        ),
+        pytest.param(
+            case_swap,
+            True,
+            ("mov %c1, %a:$r0", "mov %c2, %b:$r1", "mov %c3, %c1:$r2"),
+            id="two-block-arguments-swap-registers",
+        ),
+        pytest.param(
+            case_swap_without_scratch,
+            True,
+            ("swap %x1 %x2, %a:$r0 %b:$r1",),
+            id="a-swap-with-no-free-register",
+        ),
+        pytest.param(
+            case_swap_without_scratch,
+            False,
+            ("store slot1, %a:$r0", "mov %c3, %b:$r1", "load %l4, slot1"),
+            id="a-swap-with-no-free-register-no-swap-instruction",
+        ),
+        pytest.param(
+            case_chain_and_cycle,
+            True,
+            (
+                "mov %c1, %a:$r0",
+                "mov %c2, %b:$r1",
+                "mov %c3, %c:$r2",
+                "mov %c4, %c2:$r0",
+            ),
+            id="a-chain-and-a-cycle",
+        ),
+        pytest.param(
+            case_memory_to_memory,
+            True,
+            ("load %l3, slot.out", "store slot2, %l3:$r1"),
+            id="memory-to-memory",
+        ),
+        pytest.param(
+            case_rematerialize,
+            True,
+            ("remat %r1, %constant",),
+            id="rematerialize-into-a-block-argument",
+        ),
+        pytest.param(
+            case_memory_to_memory_without_scratch,
+            True,
+            (
+                "store slot3, %v0:$r0",
+                "load %l5, slot.out",
+                "store slot2, %l5:$r0",
+                "mov %c7, %v3:$r3",
+                "mov %c8, %v2:$r2",
+                "mov %c9, %v1:$r1",
+                "load %l10, slot3",
+            ),
+            id="memory-to-memory-with-no-free-register",
+        ),
+        pytest.param(
+            case_reserved_register,
+            True,
+            ("load %l3, slot.out", "store slot2, %l3:$r1"),
+            id="memory-to-memory-with-a-reserved-register",
+        ),
+    ],
+)
+def test_reconcile(build: Case, can_swap: bool, expected: tuple[str, ...]) -> None:
+    trace = Trace()
+    ctx = _context(trace, can_swap=can_swap)
+    source, target, transfers, reserved = build(ctx, trace)
+    reconcile_edge(ctx, source, target, transfers, Operation(STUB_OP), reserved)
+    assert tuple(trace.emitted) == expected
+    for transfer in transfers:
+        if transfer.operand is not None:
+            assert (
+                assigned_register(transfer.operand.value)
+                is target.register[transfer.target]
+            )

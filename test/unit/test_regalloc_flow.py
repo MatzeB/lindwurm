@@ -42,8 +42,8 @@ from regalloc.regalloc import (
     _yield_register,
     reconcile_edge,
 )
-from regalloc_test import R0 as TRACE_R0
-from regalloc_test import Trace, _context
+from test.unit.test_reconcile import R0 as TRACE_R0
+from test.unit.test_reconcile import Trace, _context
 
 
 def _register(name: str, unit: int) -> Register:

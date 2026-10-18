@@ -14,7 +14,7 @@ from mir.mistack import StackObject
 from mir.mistate import type_state
 from mir.register import Register, RegisterClass
 from regalloc.regalloc import AllocState, RegAllocContext, Transfer, reconcile_edge
-from regalloc_test import ALL_REGISTERS, STUB_OP
+from test.unit.test_reconcile import ALL_REGISTERS, STUB_OP
 
 
 @dataclass(slots=True)

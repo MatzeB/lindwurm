@@ -8,7 +8,7 @@ from ir.ir import Operation, Value
 from mir.mioperation import RegisterClassResult
 from mir.register import Register
 from regalloc.regalloc import AllocState, Transfer, reconcile_edge
-from regalloc_test import CLS, R0, R1, STUB_OP, Trace, _context, _operand
+from test.unit.test_reconcile import CLS, R0, R1, STUB_OP, Trace, _context, _operand
 
 
 def _terminator_result(terminator: Operation, register: Register) -> Value:

@@ -484,7 +484,10 @@ In `test/x86/regalloc/` and `test/x86/regalloc_loops/`:
 | `cg.regalloc_loop_fixed_read.t` | `regalloc_loop_fixed_read.mi` |
 | `cg.regalloc_loop_restore.t` | `regalloc_loop_restore.mi`, `regalloc_loop_restore_uncarried.mi` |
 | `cg.regalloc_loop_room.t` | `regalloc_loop_room.mi` |
-| `regalloc.reconcile.t` | Kept: target-independent stub-register reconciliation |
+
+Target-independent reconciliation with stub registers is checked by
+`test/unit/test_reconcile.py`, including copies, spills, cycles, reserved
+registers, rematerialization, and edge-operand assignments.
 
 Allocation inputs are captured immediately before `x86_allocate_registers`;
 outputs record assigned registers, copies, folded reloads, symbolic spill slots
