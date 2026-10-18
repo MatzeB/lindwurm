@@ -2,6 +2,7 @@
 // once folds its last stack read into ADD; twice reloads for two register
 // uses. FMA reload folding preserves tied operands and its selected opcode.
 // bit folds the spilled bit test without a separate register reload.
+// low_half keeps an operand reading the XMM register inside a YMM one.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
@@ -136,6 +137,40 @@ func @bit scheduled {
 //   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+// The low half of a YMM value shuffled by a mask that a call spilled: the
+// mask's fold into VPSHUFBrm keeps the other operand reading the XMM
+// register inside the YMM one.
+func @low_half scheduled {
+  ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state = g.frame_setup %0:state
+    %11:state, %12:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
+    %13:x.vr256 = x.VPADDDYrr %1:x.vr256, %1:x.vr256
+    %14:x.vr128 = x.VPSHUFBrr %13:x.vr256<sub_xmm>, %2:x.vr128
+    %15:x.vr128 = x.VPADDDrr %14:x.vr128, %12:x.vr128
+    x.RET64
+    > ^exit %11, %15, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%16:state, %17:x.xmm0, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+}
+// ```output
+// func @low_half scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.ymm0, %2:x.xmm1, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:state = x.MOVUPSmr [stack] %10:state, %2:x.vr128
+//     %12:state = x.VMOVUPSYmr [stack.0] %10:state, %1:x.vr256
+//     %13:state, %14:x.xmm0 = x.CALL64pcrel32 [@get@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %10:state
+//     %15:state, %16:x.vr256[x.ymm1] = x.VMOVUPSYrm [stack.0] %10:state
+//     %17:x.vr256[x.ymm1] = x.VPADDDYrr %16:x.vr256, %16:x.vr256
+//     %18:state, %19:x.vr128[x.xmm1] = x.VPSHUFBrm [stack] %10:state, %17:x.vr256<sub_xmm>
+//     %20:x.vr128[x.xmm0] = x.VPADDDrr %19:x.vr128, %14:x.vr128
+//     x.RET64
+//     > ^exit %13, %20, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%21:state, %22:x.xmm0, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//   frame {
+//     stack: size=16, align=16, does_not_escape=true, model=direct
+//     stack.0: size=32, align=16, does_not_escape=true, model=direct
 //   }
 // }
 // ```

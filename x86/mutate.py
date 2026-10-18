@@ -15,6 +15,7 @@ from mir.mioperation import (
     MIOperation,
     MIOperationName,
     MIOperationProperties,
+    OperandConstraintType,
     ReadRegister,
     ReadState,
     RegisterClassOperand,
@@ -501,6 +502,21 @@ def fold_reload(
     return replacement, {renamed.get(old, old): new for old, new in moved.items()}
 
 
+def _keep_low_half(
+    operand: OpOperand, constraint: OperandConstraintType | None
+) -> None:
+    """Let `operand` read the XMM register inside a YMM value as the operand
+    of the register form did (`x.vr256<sub_xmm>`, x86_combine)."""
+    if (
+        isinstance(constraint, RegisterClassOperand)
+        and constraint.subregister_index is X86SubReg.sub_xmm
+    ):
+        new = operand_constraints(operand.owner)[operand.number]
+        assert isinstance(new, RegisterClassOperand)
+        new.register_class = constraint.register_class
+        new.subregister_index = constraint.subregister_index
+
+
 def _fold_operand(
     operation: Operation, index: int, address: ConstantAddress, state: Value
 ) -> tuple[MIOperation, dict[int, int]] | None:
@@ -558,7 +574,8 @@ def _fold_operand(
         elif isinstance(spec, ReadRegister):
             assert spec.name is not None
             source = registers[renames.get(spec.name, spec.name)]
-            add_reg_op(replacement, spec, operation.operands[source].value)
+            operand = add_reg_op(replacement, spec, operation.operands[source].value)
+            _keep_low_half(operand, operand_constraints(operation)[source])
             moved[source] = spec.operand_index
         elif isinstance(spec, AddressOperand):
             add_address_op(replacement, spec, copy(address), None, None, 1)
