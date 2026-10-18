@@ -5,12 +5,14 @@ transformed IR shows."""
 from __future__ import annotations
 
 from io import StringIO
+from pathlib import Path
 
 from isel.lsr_formula import Registers
 from isel.preparation import lower_geps
 from isel.strength_reduction import collect_uses, plan_loop, strength_reduce
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import LoopRecurrences, Recurrences, format_expression
+from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
@@ -441,6 +443,24 @@ exit:
     assert "%j" not in text
     entry = text[text.index("entry:") : text.index("loop:")]
     assert "mul i64 %n, 3" in entry and "add i64 %lsr.mul, 7" in entry
+
+
+def test_exit_value_keeps_live_recurrence() -> None:
+    fixture = Path(__file__).parents[1] / "x86/loops/lsr_live_exit.ll"
+    with fixture.open() as stream:
+        module = parse(stream)
+    assert module is not None
+    isa, tune = CPUS["generic"]
+    policy = X86StrengthReductionPolicy(X86Policy(features=isa | tune))
+    for name in ("live_phi", "live_update"):
+        function = module.symbols[name]
+        assert isinstance(function, Function)
+        lower_geps(function, DataLayout())
+        strength_reduce(function, policy)
+        exit_block = function.basic_blocks[-1]
+        returned = exit_block.terminator().operands[0]
+        assert isinstance(returned, Instruction)
+        assert returned.parent.name == "loop"
 
 
 def test_exit_test_without_maximum() -> None:

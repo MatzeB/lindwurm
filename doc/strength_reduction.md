@@ -300,6 +300,9 @@ analysis are folded back.
 counter that the loop uses for nothing but its own update gets the value
 computed from the exit count instead, where that is cheap, and the counter
 dies. Exact exit counts are those of `eq`/`ne` exits with a step of 1 or -1.
+Both the header phi and its update must have no other uses: an address or
+stored value that keeps either live makes recomputing its exit value extra
+work, even when the exit reads the other half of the recurrence.
 
 Checks: `test/unit/test_strength_reduction.py` compares decisions and
 rewritten loops with LLVM's; every program of the benchmark corpus is run

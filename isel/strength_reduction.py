@@ -2721,20 +2721,27 @@ class _Instance:
             if value.parent is not header:
                 return False
             update = value.operands[value.operands.index(self.latch) - 1]
-            # Only phis and the counter's update use it.
-            return all(
-                isinstance(use.user, Phi) or use.user is update for use in value.uses
-            )
-        if not isinstance(value, (Add, Sub, PtrAdd)):
+            phi = value
+        else:
+            if not isinstance(value, (Add, Sub, PtrAdd)):
+                return False
+            phis = {
+                use.user
+                for use in value.uses
+                if isinstance(use.user, Phi) and use.user.parent is header
+            }
+            if len(phis) != 1:
+                return False
+            (phi,) = phis
+            update = value
+        if not isinstance(update, (Add, Sub, PtrAdd)) or update.operands[0] is not phi:
             return False
-        phis = [
-            use.user
-            for use in value.uses
-            if isinstance(use.user, Phi) and use.user.parent is header
-        ]
-        if len(phis) != 1 or value.operands[0] is not phis[0]:
-            return False
-        return all(use.user is exit_phi or use.user is phis[0] for use in value.uses)
+        # Replacing either exit value only pays if both halves of the
+        # recurrence disappear. Address uses of the phi keep the update
+        # alive too, even when the exit reads only the update (and vice versa).
+        return all(
+            use.user is update or use.user is exit_phi for use in phi.uses
+        ) and all(use.user is phi or use.user is exit_phi for use in update.uses)
 
     def _formula_type(self, formula: Formula, operand_type: Type) -> Type:
         """LLVM's `Ty` in `Expand()`: the formula's type, or the operand's
