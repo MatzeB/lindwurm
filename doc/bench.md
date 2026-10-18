@@ -162,3 +162,13 @@ Old entries were keyed by the whole executable and the whole environment
 under the field `exe`; the new keys name `executable`, so no old entry can
 match a new key. Old entries are never read again; delete `data/` entries
 to reclaim their space.
+
+## Timeouts
+
+A native run may take `RUN_TIMEOUT` (120 s), or ten times what the
+program's first configuration took if that is more, stretched by the
+machine's one-minute load average over its CPUs, up to eight times
+(`run_limit()`): several suites at once slow a program well beyond its own
+time. A run the limit cuts off is `TIMEOUT`, not `WRONG` or `RUN`, and its
+message gives the load average and, on a busy machine, says "timeout under
+load". Callgrind keeps its own limit of an hour.

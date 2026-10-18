@@ -1573,6 +1573,41 @@ def test_runtime_key_names_the_directory_not_its_path(tmp_path: Path) -> None:
     assert keys[0] == keys[1]
 
 
+def test_run_limit_scales_with_load_and_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    benchmark = bench.Benchmark("input", tmp_path / "input.ll")
+    monkeypatch.setattr(bench, "load_factor", lambda: (1.0, 2.0, 16))
+    assert bench.run_limit(benchmark) == bench.RUN_TIMEOUT
+    benchmark.reference_seconds = 30.0
+    assert bench.run_limit(benchmark) == 300.0
+    monkeypatch.setattr(bench, "load_factor", lambda: (3.0, 48.0, 16))
+    assert bench.run_limit(benchmark) == 900.0
+    monkeypatch.undo()
+    monkeypatch.setattr(bench.os, "getloadavg", lambda: (1000.0, 0.0, 0.0))
+    assert bench.load_factor()[0] == bench.TIMEOUT_LOAD_CAP
+
+
+def test_timeout_under_load_is_no_wrong_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "slow.sh"
+    script.write_text("#!/bin/sh\nsleep 5\n")
+    script.chmod(0o755)
+    benchmark = bench.Benchmark("slow", script)
+    monkeypatch.setattr(bench, "RUN_TIMEOUT", 0.2)
+    monkeypatch.setattr(bench.os, "getloadavg", lambda: (40.0, 0.0, 0.0))
+    monkeypatch.setattr(bench.os, "cpu_count", lambda: 16)
+    with pytest.raises(bench.RunTimeoutError, match="timeout under load") as caught:
+        bench.execute(benchmark, script)
+    assert "load average 40.0 on 16 CPUs" in str(caught.value)
+    assert "not a wrong result" in str(caught.value)
+    assert benchmark.reference_seconds is None
+    monkeypatch.setattr(bench.os, "getloadavg", lambda: (1.0, 0.0, 0.0))
+    with pytest.raises(bench.RunTimeoutError, match=r"^timeout:"):
+        bench.execute(benchmark, script)
+
+
 def test_tool_output_that_is_not_utf8_is_replaced() -> None:
     command = [
         sys.executable,

@@ -301,6 +301,12 @@ DISTURBED = 0.05
 # one run.
 COMPILE_TIMEOUT = 1800
 RUN_TIMEOUT = 120
+# A run's limit grows with the machine's load, up to this factor, and with
+# the time the program's first configuration took, by this one: several
+# suites at once slow a program down well beyond its own time, and a long
+# program needs more than the fixed limit (doc/bench.md, "Timeouts").
+TIMEOUT_LOAD_CAP = 8.0
+TIMEOUT_REFERENCE_FACTOR = 10.0
 # Callgrind runs a program some 50 times slower.
 CALLGRIND_TIMEOUT = 3600
 # Runs shorter than this many scheduler ticks are not judged.
@@ -361,6 +367,8 @@ class Benchmark:
     # Snapshot before any executable runs; outputs must not alter cache keys.
     runtime_files: tuple[tuple[str, str], ...] | None = None
     runtime_origin: str | None = None
+    # Seconds the first native run took, which later limits scale with.
+    reference_seconds: float | None = None
 
     @property
     def units(self) -> tuple[Unit, ...]:
@@ -1496,6 +1504,38 @@ def _input_text(benchmark: Benchmark) -> str:
     return ""
 
 
+class RunTimeoutError(RuntimeError):
+    """A run without a result within its limit: slow, not wrong."""
+
+
+def load_factor() -> tuple[float, float, int]:
+    """How much the machine's load stretches a run, with the one-minute
+    load average and the number of CPUs it compares to."""
+    load = os.getloadavg()[0]
+    cpus = os.cpu_count() or 1
+    return min(TIMEOUT_LOAD_CAP, max(1.0, load / cpus)), load, cpus
+
+
+def run_limit(benchmark: Benchmark) -> float:
+    """The seconds a native run of `benchmark` may take: the fixed limit, or
+    a multiple of its first run's time, stretched by the load."""
+    base = float(RUN_TIMEOUT)
+    if benchmark.reference_seconds is not None:
+        base = max(base, TIMEOUT_REFERENCE_FACTOR * benchmark.reference_seconds)
+    return base * load_factor()[0]
+
+
+def timeout_error(benchmark: Benchmark, limit: float) -> RunTimeoutError:
+    """The error of a run that `limit` cut off, which says whether the
+    machine was busy: then the program is probably fine, only slowed down."""
+    _, load, cpus = load_factor()
+    reason = "timeout under load" if load > 0.75 * cpus else "timeout"
+    return RunTimeoutError(
+        f"{reason}: {benchmark.name} gave no result within {limit:.0f} s "
+        f"(load average {load:.1f} on {cpus} CPUs); not a wrong result"
+    )
+
+
 def no_core_command(command: list[str]) -> list[str]:
     """Limit cores in the child without preexec_fn in a multithreaded parent.
 
@@ -1510,14 +1550,28 @@ def run_with_input(
     benchmark: Benchmark,
     command: list[str],
     capture: bool,
-    timeout: float = RUN_TIMEOUT,
+    timeout: float | None = None,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run `command` in the benchmark's directory, with its reference input,
     if any, on stdin; capture stdout only if asked, stderr always. An input
     file is stdin itself, as the suite's timeit gives it: a program may seek
-    on it, which a pipe does not allow."""
-    command = no_core_command(command)
+    on it, which a pipe does not allow. Without `timeout`, the limit is
+    `run_limit()`; a run it cuts off raises `RunTimeoutError`."""
+    limit = run_limit(benchmark) if timeout is None else timeout
+    try:
+        return _run_with_input(benchmark, no_core_command(command), capture, limit, env)
+    except subprocess.TimeoutExpired as error:
+        raise timeout_error(benchmark, limit) from error
+
+
+def _run_with_input(
+    benchmark: Benchmark,
+    command: list[str],
+    capture: bool,
+    timeout: float,
+    env: dict[str, str] | None,
+) -> subprocess.CompletedProcess[str]:
     env = BENCHMARK_ENV if env is None else env
     if benchmark.stdin and not benchmark.numbers:
         with benchmark.stdin.open("rb") as stdin:
@@ -1550,33 +1604,42 @@ def execute(benchmark: Benchmark, exe: Path) -> str:
     """What the test suite compares: stdout, then `exit N` on a line. For a
     MultiSource program, as the suite's timeit writes it: stdout and stderr
     in one file, then `exit N` without a newline added before it."""
+    start = time.monotonic()
     if benchmark.multi_units:
         # Bytes, not text: some write binary data, whose \r\n text mode would
         # translate. The input file is stdin itself, which a program may seek,
         # and the output a file, as timeit makes it: ALAC seeks back in it to
         # fill in the sizes of its chunks.
+        limit = run_limit(benchmark)
         with (
             (benchmark.stdin or Path(os.devnull)).open("rb") as stdin,
             tempfile.TemporaryFile() as stdout,
         ):
-            result = subprocess.run(
-                no_core_command([str(exe), *benchmark.args]),
-                stdin=stdin,
-                stdout=stdout,
-                stderr=subprocess.STDOUT,
-                timeout=RUN_TIMEOUT,
-                cwd=benchmark.run_directory,
-                env=BENCHMARK_ENV,
-            )
+            try:
+                result = subprocess.run(
+                    no_core_command([str(exe), *benchmark.args]),
+                    stdin=stdin,
+                    stdout=stdout,
+                    stderr=subprocess.STDOUT,
+                    timeout=limit,
+                    cwd=benchmark.run_directory,
+                    env=BENCHMARK_ENV,
+                )
+            except subprocess.TimeoutExpired as error:
+                raise timeout_error(benchmark, limit) from error
             stdout.seek(0)
             data = stdout.read()
         output = data.decode("utf-8", errors="surrogateescape")
-        return output + f"exit {result.returncode}\n"
-    result = run_with_input(benchmark, [str(exe), *benchmark.args], capture=True)
-    output = result.stdout
-    if output and not output.endswith("\n"):
-        output += "\n"
-    return output + f"exit {result.returncode}\n"
+        output += f"exit {result.returncode}\n"
+    else:
+        result = run_with_input(benchmark, [str(exe), *benchmark.args], capture=True)
+        output = result.stdout
+        if output and not output.endswith("\n"):
+            output += "\n"
+        output += f"exit {result.returncode}\n"
+    if benchmark.reference_seconds is None:
+        benchmark.reference_seconds = time.monotonic() - start
+    return output
 
 
 def check_output(benchmark: Benchmark, output: str, expected: str | None) -> str | None:
@@ -3065,6 +3128,11 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 result, output = measure(
                     benchmark, config, asms, expected, args, pmu, cpu
                 )
+            except RunTimeoutError as error:
+                results.append(
+                    Result(benchmark.name, config.label, "TIMEOUT", str(error)[:200])
+                )
+                continue
             except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
                 results.append(
                     Result(benchmark.name, config.label, "RUN", str(error)[:200])
