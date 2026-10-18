@@ -30,6 +30,7 @@ from mir.mifunction import (
     SCHEDULED,
     MIFunction,
     block_alignment,
+    successor_probabilities,
 )
 from mir.mioperation import (
     MI_CLOBBERS,
@@ -677,7 +678,16 @@ def _emit_operation(
     if shape is ControlFlowShape.CONDITIONAL:
         condition = getattr(operation.properties, "cond", None)
         assert isinstance(condition, CCODE)
-        _emit_conditional(ctx, condition, targets[0], targets[1], next_block)
+        probabilities = successor_probabilities(operation.block)
+        _emit_conditional(
+            ctx,
+            condition,
+            targets[0],
+            targets[1],
+            next_block,
+            prefer_not_taken=probabilities is not None
+            and probabilities[1] > probabilities[0],
+        )
         return
 
     invoke_begin = _begin_call_site(ctx, operation)
@@ -780,17 +790,21 @@ def _emit_conditional(
     taken: Block,
     not_taken: Block,
     next_block: Block | None,
+    *,
+    prefer_not_taken: bool = False,
 ) -> None:
     """A branch on `condition`, using whichever target comes next as the fall
     through: when that is the taken one, branch on the opposite condition to
-    the other target instead."""
+    the other target instead. If neither target follows, branch directly to
+    the more probable target and put the jump on the less probable path.
+    """
     out = ctx.out
     if taken is not_taken:
         # Both edges lead to the same place, for instance after forwarding.
         if taken is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, taken)}\n")
         return
-    if taken is next_block:
+    if taken is next_block or (not_taken is not next_block and prefer_not_taken):
         condition = CCODE(condition.value ^ CCODE.NEGATED.value)
         taken, not_taken = not_taken, taken
     hardware = CCODE_ASMNAME[ccode_hardware(condition)]

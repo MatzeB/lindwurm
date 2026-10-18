@@ -35,6 +35,22 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: multi-exit latch branch direction
+
+Implementation: the commit adding this entry, following `e1524b1e`.
+`multi_exit_latch.ll` has three latches, one of which cannot fall through
+to either successor after layout. Its `je exit; jmp header` now becomes
+`jne header; jmp exit`, saving one instruction on that continuing path.
+Static instruction count and block order are unchanged in this reproducer.
+
+On vultr-1 (AMD EPYC Genoa), clang 23.1.0 `-O2` builds the independent C
+checker with each assembly variant. Valgrind 3.27.1 callgrind collects only
+`multi_exit`, using `--collect-atstart=no --toggle-collect=multi_exit`.
+The checker runs all three homogeneous byte patterns plus a mixed pattern,
+for every length from 1 through 1024. Before: 16,064,525 Ir; after:
+15,372,177 Ir, a reduction of 692,348 (4.31%). Both versions pass the checker.
+This measures the reproducer, not the full em3d benchmark.
+
 ## 2026-10-18: integer-to-FP conversion memory operands
 
 Implementation: the commit adding this entry, following `4ae5206f`.

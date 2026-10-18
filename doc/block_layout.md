@@ -68,7 +68,11 @@ A branch to the block that comes next costs nothing:
   through, and the instruction keeps its explicit taken target even when
   both targets coincide.
 - A conditional branch whose targets are both elsewhere needs a `jmp` behind
-  it.
+  it. When explicit successor probabilities favor the original not-taken
+  edge, an invertible conditional branches directly to that target instead.
+  The less probable path then executes the extra jump. Unknown or equal
+  probabilities preserve the original direction. This final orientation
+  happens after the existing loop rotation choices.
 
 Every edge that does not fall through costs a taken branch, which the front
 end pays for even when it is predicted. So the aim is to turn as many edges as

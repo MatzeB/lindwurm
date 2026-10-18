@@ -588,9 +588,10 @@ time a change before keeping it.
 9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects
    in XMM registers (doc/x86_isel.md). Signed `cvtsi2ss`/`cvtsi2sd` loads
    now fold, and VEX memory forms share the untouched-register policy for
-   undefined upper lanes (doc/false_dependencies.md). Left: hot-loop spill
-   placement (netbench, LU, mafft); a multi-exit latch emitted as `je exit`
-   + `jmp header` (`_emit_conditional`, block layout; em3d 3.5e9).
+   undefined upper lanes (doc/false_dependencies.md). Multi-exit latches
+   now branch directly along the more probable edge when neither target
+   follows (doc/x86_emit.md). Left: hot-loop spill placement (netbench, LU,
+   mafft).
    Loop-carried copies and the shared LEA of seidel-2d are under "Smaller
    items".
 10. **Small items with large ratios**: `bitreverse` now uses GFNI or SSSE3

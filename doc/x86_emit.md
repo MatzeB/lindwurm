@@ -44,6 +44,23 @@ backend is x86-64-only. An explicit option such as
 target triple makes `cg_test.py` emit Mach-O syntax, and clang's integrated
 assembler produces the Mach-O object file.
 
+## Conditional branch direction
+
+Fall-through elimination takes priority: when either successor follows,
+`_emit_conditional()` chooses the condition that branches to the other one.
+When neither follows, the terminator's explicit successor probabilities
+choose which successor the conditional branch reaches directly. If the
+original not-taken edge is hotter, emission negates the condition and swaps
+the targets. Only the colder path then executes the unconditional jump.
+This helps multi-exit loop latches that cannot all sit next to their headers.
+Equal or absent probabilities keep the original direction. Fixed conditionals
+retain their instruction and direction.
+
+Negation uses the full `CCODE`, including the floating-point parity bit,
+before expanding it to hardware conditions. Successor probabilities and MIR
+edges keep their original meaning; this is only an emission choice after
+block layout has finished its rotations.
+
 ## Global data
 
 `x86/emit_data.py` writes the global variables. Everything follows the module's

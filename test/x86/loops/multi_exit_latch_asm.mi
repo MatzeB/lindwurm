@@ -1,0 +1,97 @@
+// RUN: --start-after=llvm2mir --emit
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @multi_exit(ptr, i64)
+}
+g = import generic
+func @multi_exit {
+  ^entry(%0:state, %input:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 3"]
+    %2:llvm<i64> = g.constant [constant="i64 2"]
+    %3:llvm<i64> = g.constant [constant="i64 1"]
+    %4:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<i64> = g.constant [constant="i64 1"]
+    %6:llvm<i8> = g.constant [constant="i8 1"]
+    %7:llvm<i8> = g.constant [constant="i8 0"]
+    %8:llvm<i64> = g.constant [constant="i64 -1"]
+    %lsr.add:llvm<i64> = g.add %n, %8
+    g.br
+    > ^header %0, %4
+  ^header(%9:state, %lsr.iv:llvm<i64>):
+    %scevgep:llvm<ptr> = g.ptr_add %input, %lsr.iv
+    %v:llvm<i8>, %10:state = g.load [align=1] %scevgep, %9
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %v, %7
+    g.br [probabilities=(0x30000000, 0x50000000)] %c
+    > ^left %10
+    > ^dispatch %10
+  ^dispatch(%11:state):
+    %c2:llvm<i1> = g.icmp [pred=$g.eq] %v, %6
+    g.br [probabilities=(0x40000000, 0x40000000)] %c2
+    > ^middle %11
+    > ^right %11
+  ^left(%12:state):
+    %done1:llvm<i1> = g.icmp [pred=$g.eq] %lsr.add, %lsr.iv
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done1
+    > ^exit1 %12
+    > ^header.backedge %12
+  ^middle(%13:state):
+    %done2:llvm<i1> = g.icmp [pred=$g.eq] %lsr.add, %lsr.iv
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done2
+    > ^exit2 %13
+    > ^header.backedge %13
+  ^right(%14:state):
+    %done3:llvm<i1> = g.icmp [pred=$g.eq] %lsr.add, %lsr.iv
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done3
+    > ^exit3 %14
+    > ^header.backedge %14
+  ^header.backedge(%15:state):
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %5
+    g.br
+    > ^header %15, %lsr.iv.next
+  ^exit1(%16:state):
+    g.return
+    > ^exit %16, %3
+  ^exit2(%17:state):
+    g.return
+    > ^exit %17, %2
+  ^exit3(%18:state):
+    g.return
+    > ^exit %18, %1
+  ^exit(%19:state, %20:llvm<i64>):
+}
+// ```output
+// multi_exit:
+// 	.cfi_startproc
+// 	decq	%rsi
+// 	xorl	%eax, %eax
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// .LBB0_1:
+// 	cmpq	%rax, %rsi
+// 	je	.LBB0_9
+// .LBB0_2:
+// 	incq	%rax
+// .LBB0_3:
+// 	movzbl	(%rdi,%rax), %ecx
+// 	testb	%cl, %cl
+// 	je	.LBB0_6
+// 	cmpb	$1, %cl
+// 	je	.LBB0_1
+// 	cmpq	%rax, %rsi
+// 	jne	.LBB0_2
+// 	jmp	.LBB0_8
+// 	.p2align	4
+// .LBB0_6:
+// 	cmpq	%rax, %rsi
+// 	jne	.LBB0_2
+// 	movl	$1, %eax
+// 	retq
+// .LBB0_8:
+// 	movl	$3, %eax
+// 	retq
+// .LBB0_9:
+// 	movl	$2, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

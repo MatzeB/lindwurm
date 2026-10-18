@@ -13,8 +13,9 @@ costs nothing, going by the `ControlFlowShape` of the block's terminator:
 - `CONDITIONAL`: when `outs[1]`, the target not taken, is the next block, only
   the branch to `outs[0]` is emitted. When `outs[0]` is the next block, the
   branch goes to `outs[1]` on the opposite condition instead. When neither is,
-  the branch needs a jump to `outs[1]` behind it. When both edges lead to the
-  same block, the branch is a jump.
+  the branch needs a conditional branch and an unconditional jump. Given
+  successor probabilities, emission can branch directly to the hotter target.
+  When both edges lead to the same block, the branch is a jump.
 - `CONDITIONAL_FIXED`: only `outs[1]` can fall through. The instruction and
   its explicit target `outs[0]` stay even when the two targets coincide.
   When `outs[1]` does not come next, emission adds a jump to it.
