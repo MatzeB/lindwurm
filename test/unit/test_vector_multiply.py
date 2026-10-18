@@ -63,6 +63,7 @@ def multiply_library(
     [
         ("dot_sse2", 4),
         ("dot_avx2", 8),
+        ("dot_avx128", 4),
         ("dot_commuted", 4),
         ("dot_unsigned", 4),
         ("dot_bad_lanes", 4),
@@ -186,7 +187,14 @@ def test_qword_products(
 
 @pytest.mark.parametrize(
     "name,lanes",
-    [("aligned", 4), ("unaligned", 4), ("avx2", 8), ("short", 2), ("volatile", 4)],
+    [
+        ("aligned", 4),
+        ("unaligned", 4),
+        ("avx2", 8),
+        ("avx128", 4),
+        ("short", 2),
+        ("volatile", 4),
+    ],
 )
 def test_dword_memory_products(
     multiply_library: ctypes.CDLL, name: str, lanes: int
@@ -201,7 +209,7 @@ def test_dword_memory_products(
         pointers = []
         for buffer, values in zip(buffers, (a, b), strict=True):
             offset = (-ctypes.addressof(buffer)) % 16
-            if name in ("unaligned", "avx2"):
+            if name in ("unaligned", "avx2", "avx128"):
                 offset += 1
             ctypes.memmove(
                 ctypes.addressof(buffer) + offset,

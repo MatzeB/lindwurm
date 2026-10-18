@@ -147,3 +147,22 @@ define void @dot_sse2_aligned(ptr %a, ptr %b, ptr %out) #0 {
   ret void
 }
 
+
+define void @dot_avx128(ptr %a, ptr %b, ptr %out) #1 {
+  %x = load <8 x i16>, ptr %a, align 1
+  %y = load <8 x i16>, ptr %b, align 1
+  %x0 = shufflevector <8 x i16> %x, <8 x i16> poison, <4 x i32> <i32 0, i32 2, i32 4, i32 6>
+  %x0w = sext <4 x i16> %x0 to <4 x i32>
+  %x1 = shufflevector <8 x i16> %x, <8 x i16> poison, <4 x i32> <i32 1, i32 3, i32 5, i32 7>
+  %x1w = sext <4 x i16> %x1 to <4 x i32>
+  %y0 = shufflevector <8 x i16> %y, <8 x i16> poison, <4 x i32> <i32 0, i32 2, i32 4, i32 6>
+  %y0w = sext <4 x i16> %y0 to <4 x i32>
+  %y1 = shufflevector <8 x i16> %y, <8 x i16> poison, <4 x i32> <i32 1, i32 3, i32 5, i32 7>
+  %y1w = sext <4 x i16> %y1 to <4 x i32>
+  %even = mul <4 x i32> %x0w, %y0w
+  %odd = mul <4 x i32> %x1w, %y1w
+  %sum = add <4 x i32> %even, %odd
+  store <4 x i32> %sum, ptr %out, align 1
+  ret void
+}
+

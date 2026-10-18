@@ -465,14 +465,13 @@ func @loop_v8i32 {
 //     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%18:state, %19:x.gr64, %20:x.vr256):
 //     %21:x.eflags = x.CMP64ri32 [32] %23:x.gr64
-//     %22:x.vr256 = x.VPADDDYrr %20:x.vr256, %24:x.vr256
+//     %22:x.vr256 = x.VPADDDYrr %20:x.vr256, %25:x.vr256
 //     %23:x.gr64 = x.LEA64r [8(#0)] %19:x.gr64
-//     %24:x.vr256 = x.VPMULLDYrr %26:x.vr256, %12:x.vr256
-//     %25:state, %26:x.vr256 = x.VMOVUPSYrm [(#1,#2,4)] %18:state, %1:x.gr64, %19:x.gr64
+//     %24:state, %25:x.vr256 = x.VPMULLDYrm [(#2,#3,4)] %18:state, %12:x.vr256, %1:x.gr64, %19:x.gr64
 //     x.JCC_1 [$x.below] %21:x.eflags
-//     > ^loop %25, %23, %22
-//     > ^done %25
-//   ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//     > ^loop %24, %23, %22
+//     > ^done %24
+//   ^exit(%26:state, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```
 // Guard zext_v16i8_i64: zext <16 x i8> %a to <16 x i64>; preserve matching

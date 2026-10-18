@@ -131,3 +131,12 @@ attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
 attributes #1 = { "target-features"="+sse4.1,-avx,-avx2" }
 
 attributes #2 = { "target-features"="+avx2" }
+
+define void @dmul_avx128(ptr %a, ptr %b, ptr %out) #2 {
+  %x = load <4 x i32>, ptr %a, align 1
+  %y = load <4 x i32>, ptr %b, align 1
+  %r = mul <4 x i32> %x, %y
+  store <4 x i32> %r, ptr %out, align 1
+  ret void
+}
+

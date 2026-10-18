@@ -70,14 +70,13 @@ func @loop_v8i32 {
 //     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
 //   ^loop(%18:state, %19:x.gr64, %20:x.vr256):
 //     %21:x.eflags = x.CMP64ri32 [56] %23:x.gr64
-//     %22:x.vr256 = x.VPADDDYrr %20:x.vr256, %24:x.vr256
+//     %22:x.vr256 = x.VPADDDYrr %20:x.vr256, %25:x.vr256
 //     %23:x.gr64 = x.LEA64r [8(#0)] %19:x.gr64
-//     %24:x.vr256 = x.VPMULLDYrr %26:x.vr256, %12:x.vr256
-//     %25:state, %26:x.vr256 = x.VMOVUPSYrm [(#1,#2,4)] %18:state, %1:x.gr64, %19:x.gr64
+//     %24:state, %25:x.vr256 = x.VPMULLDYrm [(#2,#3,4)] %18:state, %12:x.vr256, %1:x.gr64, %19:x.gr64
 //     x.JCC_1 [$x.below] %21:x.eflags
-//     > ^loop %25, %23, %22
-//     > ^done %25
-//   ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//     > ^loop %24, %23, %22
+//     > ^done %24
+//   ^exit(%26:state, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```
 // Guard pressure_v8f32: fmul <8 x float> %a0, %b0; preserve matching lanes
@@ -456,14 +455,13 @@ func @splat_v8i32 {
 // func @splat_v8i32 {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %14:state
-//     %13:x.vr256 = x.VPMULLDYrr %15:x.vr256, %17:x.vr256
-//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %16:state, %17:x.vr256 = x.VPBROADCASTDYrm [(#1)] %0:state, %2:x.gr64
+//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %14:x.vr256, %3:x.gr64
+//     %12:state = g.state_join %15:state, %13:state
+//     %13:state, %14:x.vr256 = x.VPMULLDYrm [(#2)] %0:state, %16:x.vr256, %1:x.gr64
+//     %15:state, %16:x.vr256 = x.VPBROADCASTDYrm [(#1)] %0:state, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
 // }
 // ```
 // Guard splat_v4double: insertelement <4 x double> poison, double %x, i64 0;
@@ -660,20 +658,19 @@ func @reduce_add_v8i32 {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOV32mr [(#2)] %19:state, %18:x.gr64<sub_32bit>, %3:x.gr64
-//     %12:x.vr128 = x.VEXTRACTI128rri [1] %20:x.vr256
-//     %13:x.vr128 = x.VPADDDrr %20:x.vr256<sub_xmm>, %12:x.vr128
+//     %12:x.vr128 = x.VEXTRACTI128rri [1] %21:x.vr256
+//     %13:x.vr128 = x.VPADDDrr %21:x.vr256<sub_xmm>, %12:x.vr128
 //     %14:x.vr128 = x.VPSRLDQri [8] %13:x.vr128
 //     %15:x.vr128 = x.VPADDDrr %13:x.vr128, %14:x.vr128
 //     %16:x.vr128 = x.VPSRLDQri [4] %15:x.vr128
 //     %17:x.vr128 = x.VPADDDrr %15:x.vr128, %16:x.vr128
 //     %18:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %17:x.vr128
-//     %19:state = g.state_join %21:state, %23:state
-//     %20:x.vr256 = x.VPMULLDYrr %22:x.vr256, %24:x.vr256
-//     %21:state, %22:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %23:state, %24:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %19:state = g.state_join %22:state, %20:state
+//     %20:state, %21:x.vr256 = x.VPMULLDYrm [(#2)] %0:state, %23:x.vr256, %2:x.gr64
+//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```
 // Guard reduce_add_v4i64: mul <4 x i64> %a, %b; preserve matching lanes and
@@ -849,18 +846,16 @@ func @reduce_add_v16i32 {
 //     %17:x.vr128 = x.VPADDDrr %15:x.vr128, %16:x.vr128
 //     %18:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %17:x.vr128
 //     %19:state = g.state_join %20:state, %21:state
-//     %20:state = g.state_join %25:state, %29:state
-//     %21:state = g.state_join %27:state, %31:state
-//     %22:x.vr256 = x.VPADDDYrr %23:x.vr256, %24:x.vr256
-//     %23:x.vr256 = x.VPMULLDYrr %26:x.vr256, %28:x.vr256
-//     %24:x.vr256 = x.VPMULLDYrr %30:x.vr256, %32:x.vr256
-//     %25:state, %26:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %27:state, %28:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %20:state = g.state_join %27:state, %29:state
+//     %21:state = g.state_join %23:state, %25:state
+//     %22:x.vr256 = x.VPADDDYrr %24:x.vr256, %26:x.vr256
+//     %23:state, %24:x.vr256 = x.VPMULLDYrm [(#2)] %0:state, %28:x.vr256, %2:x.gr64
+//     %25:state, %26:x.vr256 = x.VPMULLDYrm [32(#2)] %0:state, %30:x.vr256, %2:x.gr64
+//     %27:state, %28:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
 //     %29:state, %30:x.vr256 = x.VMOVUPSYrm [32(#1)] %0:state, %1:x.gr64
-//     %31:state, %32:x.vr256 = x.VMOVUPSYrm [32(#1)] %0:state, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%33:state, %34:x.rsp, %35:x.rbx, %36:x.rbp, %37:x.r12, %38:x.r13, %39:x.r14, %40:x.r15):
+//   ^exit(%31:state, %32:x.rsp, %33:x.rbx, %34:x.rbp, %35:x.r12, %36:x.r13, %37:x.r14, %38:x.r15):
 // }
 // ```
 // Guard reduce_and_v8i32: mul <8 x i32> %a, %b; preserve matching lanes and
@@ -884,20 +879,19 @@ func @reduce_and_v8i32 {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOV32mr [(#2)] %19:state, %18:x.gr64<sub_32bit>, %3:x.gr64
-//     %12:x.vr128 = x.VEXTRACTI128rri [1] %20:x.vr256
-//     %13:x.vr128 = x.VANDPSrr %20:x.vr256<sub_xmm>, %12:x.vr128
+//     %12:x.vr128 = x.VEXTRACTI128rri [1] %21:x.vr256
+//     %13:x.vr128 = x.VANDPSrr %21:x.vr256<sub_xmm>, %12:x.vr128
 //     %14:x.vr128 = x.VPSRLDQri [8] %13:x.vr128
 //     %15:x.vr128 = x.VANDPSrr %13:x.vr128, %14:x.vr128
 //     %16:x.vr128 = x.VPSRLDQri [4] %15:x.vr128
 //     %17:x.vr128 = x.VANDPSrr %15:x.vr128, %16:x.vr128
 //     %18:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %17:x.vr128
-//     %19:state = g.state_join %21:state, %23:state
-//     %20:x.vr256 = x.VPMULLDYrr %22:x.vr256, %24:x.vr256
-//     %21:state, %22:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %23:state, %24:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %19:state = g.state_join %22:state, %20:state
+//     %20:state, %21:x.vr256 = x.VPMULLDYrm [(#2)] %0:state, %23:x.vr256, %2:x.gr64
+//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```
 // Conversions between i32 and float lanes, which keep their width.
@@ -1751,18 +1745,17 @@ func @extract_v8i32 {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOV32mr [(#2)] %12:state, %13:x.gr64<sub_32bit>, %3:x.gr64
-//     %12:state = g.state_join %19:state, %21:state
+//     %12:state = g.state_join %20:state, %18:state
 //     %13:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %15:x.gr64, %17:x.gr64
-//     %14:x.vr128 = x.VEXTRACTI128rri [1] %18:x.vr256
+//     %14:x.vr128 = x.VEXTRACTI128rri [1] %19:x.vr256
 //     %15:x.gr64<sub_32bit> = x.VPEXTRDrri [2] %14:x.vr128
-//     %16:x.vr128 = x.VEXTRACTI128rri [0] %18:x.vr256
+//     %16:x.vr128 = x.VEXTRACTI128rri [0] %19:x.vr256
 //     %17:x.gr64<sub_32bit> = x.VPEXTRDrri [1] %16:x.vr128
-//     %18:x.vr256 = x.VPMULLDYrr %20:x.vr256, %22:x.vr256
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %21:state, %22:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %18:state, %19:x.vr256 = x.VPMULLDYrm [(#2)] %0:state, %21:x.vr256, %2:x.gr64
+//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
 // Guard extract_v4f64: fmul <4 x double> %a, %a; preserve matching lanes and
@@ -1837,20 +1830,18 @@ func @build_v4f64 {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %14:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %20:state, %22:state, %24:state, %26:state, %13:state
-//     %13:state, %14:x.vr256 = x.VMULPDYrm [(#2)] %0:state, %19:x.vr256, %2:x.gr64
+//     %12:state = g.state_join %22:state, %16:state, %24:state, %19:state, %13:state
+//     %13:state, %14:x.vr256 = x.VMULPDYrm [(#2)] %0:state, %21:x.vr256, %2:x.gr64
 //     %15:x.vr256 = x.AVX_SET0
-//     %16:x.vr128 = x.VSHUFPDrri [0] %21:x.vr128, %23:x.vr128
-//     %17:x.vr256 = x.VINSERTI128rri [0] %15:x.vr256, %16:x.vr128
-//     %18:x.vr128 = x.VSHUFPDrri [0] %25:x.vr128, %27:x.vr128
-//     %19:x.vr256 = x.VINSERTI128rri [1] %17:x.vr256, %18:x.vr128
-//     %20:state, %21:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
-//     %22:state, %23:x.vr128 = x.VMOVSDrm [24(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.vr128 = x.VMOVHPDrm [24(#2)] %0:state, %23:x.vr128, %1:x.gr64
+//     %18:x.vr256 = x.VINSERTI128rri [0] %15:x.vr256, %17:x.vr128
+//     %19:state, %20:x.vr128 = x.VMOVHPDrm [56(#2)] %0:state, %25:x.vr128, %1:x.gr64
+//     %21:x.vr256 = x.VINSERTI128rri [1] %18:x.vr256, %20:x.vr128
+//     %22:state, %23:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
 //     %24:state, %25:x.vr128 = x.VMOVSDrm [40(#1)] %0:state, %1:x.gr64
-//     %26:state, %27:x.vr128 = x.VMOVSDrm [56(#1)] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%28:state, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+//   ^exit(%26:state, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
 // }
 // ```
 // Guard build_v8i32: insertelement <8 x i32> %b, i32 %x, i64 2; preserve
@@ -1880,20 +1871,18 @@ func @build_v8i32 {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %20:state, %22:state, %24:state
-//     %13:x.vr256 = x.VPADDDYrr %19:x.vr256, %21:x.vr256
-//     %14:x.vr128 = x.VEXTRACTI128rri [0] %21:x.vr256
-//     %15:x.vr128 = x.VPINSRDrri [2] %14:x.vr128, %23:x.gr64<sub_32bit>
-//     %16:x.vr256 = x.VINSERTI128rri [0] %21:x.vr256, %15:x.vr128
-//     %17:x.vr128 = x.VEXTRACTI128rri [1] %21:x.vr256
-//     %18:x.vr128 = x.VPINSRDrri [1] %17:x.vr128, %25:x.gr64<sub_32bit>
-//     %19:x.vr256 = x.VINSERTI128rri [1] %16:x.vr256, %18:x.vr128
-//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %22:state, %23:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %0:state, %1:x.gr64
-//     %24:state, %25:x.gr64<sub_32bit> = x.MOV32rm [36(#1)] %0:state, %1:x.gr64
+//     %12:state = g.state_join %22:state, %15:state, %19:state
+//     %13:x.vr256 = x.VPADDDYrr %21:x.vr256, %23:x.vr256
+//     %14:x.vr128 = x.VEXTRACTI128rri [0] %23:x.vr256
+//     %15:state, %16:x.vr128 = x.VPINSRDrmi [(#2), 2] %0:state, %14:x.vr128, %1:x.gr64
+//     %17:x.vr256 = x.VINSERTI128rri [0] %23:x.vr256, %16:x.vr128
+//     %18:x.vr128 = x.VEXTRACTI128rri [1] %23:x.vr256
+//     %19:state, %20:x.vr128 = x.VPINSRDrmi [36(#2), 1] %0:state, %18:x.vr128, %1:x.gr64
+//     %21:x.vr256 = x.VINSERTI128rri [1] %17:x.vr256, %20:x.vr128
+//     %22:state, %23:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%26:state, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
+//   ^exit(%24:state, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 // }
 // ```
 // Guard extract_v32i8: add <32 x i8> %a, %a; preserve matching lanes and

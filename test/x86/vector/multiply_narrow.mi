@@ -16,6 +16,7 @@ declare void @dmul_unaligned(ptr, ptr, ptr) #1
 declare void @dmul_avx2(ptr, ptr, ptr) #2
 declare void @dmul_short(ptr, ptr, ptr) #1
 declare void @dmul_volatile(ptr, ptr, ptr) #1
+declare void @dmul_avx128(ptr, ptr, ptr) #2
 attributes #1 = { "target-features"="+sse4.1,-avx,-avx2" }
 attributes #2 = { "target-features"="+avx2" }
 attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
@@ -467,6 +468,31 @@ func @dmul_volatile {
 //     %12:x.vr128 = x.PMULLDrr %14:x.vr128, %16:x.vr128
 //     %13:state, %14:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     %15:state, %16:x.vr128 = x.MOVUPSrm [(#1)] %13:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @dmul_avx128 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<4 x i32>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i32>>, %2:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i32>> = g.mul %x, %y
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// func @dmul_avx128 {
+//   attributes "target-features"="+avx2"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.VMOVUPSmr [(#2)] %12:state, %14:x.vr128, %3:x.gr64
+//     %12:state = g.state_join %15:state, %13:state
+//     %13:state, %14:x.vr128 = x.VPMULLDrm [(#2)] %0:state, %16:x.vr128, %2:x.gr64
+//     %15:state, %16:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
 //   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):

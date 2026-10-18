@@ -121,23 +121,22 @@ func @mul4 {
 //     %17:x.eflags = x.CMP32ri [1756124792] %27:x.gr64<sub_32bit>
 //     %18:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %17:x.eflags
 //     %19:x.gr64<sub_32bit> = x.MOVZX32rr8 %18:x.gr64<sub_8bit>
-//     %20:x.gr64<sub_32bit> = x.VPEXTRDrri [3] %28:x.vr128
-//     %21:x.eflags = x.CMP32ri [4294967279] %29:x.gr64<sub_32bit>
+//     %20:x.gr64<sub_32bit> = x.VPEXTRDrri [3] %29:x.vr128
+//     %21:x.eflags = x.CMP32ri [4294967279] %31:x.gr64<sub_32bit>
 //     %22:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %21:x.eflags
 //     %23:x.gr64<sub_32bit> = x.MOVZX32rr8 %22:x.gr64<sub_8bit>
-//     %24:x.eflags = x.CMP32ri [4275878552] %30:x.gr64<sub_32bit>
+//     %24:x.eflags = x.CMP32ri [4275878552] %32:x.gr64<sub_32bit>
 //     %25:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %24:x.eflags
 //     %26:x.gr64<sub_32bit> = x.MOVZX32rr8 %25:x.gr64<sub_8bit>
-//     %27:x.gr64<sub_32bit> = x.VPEXTRDrri [2] %28:x.vr128
-//     %28:x.vr128 = x.VPMULLDrr %32:x.vr128, %35:x.vr128
-//     %29:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %28:x.vr128
-//     %30:x.gr64<sub_32bit> = x.VPEXTRDrri [1] %28:x.vr128
-//     %31:state, %32:x.vr128 = x.VMOVUPSrm [@mul4.in@RIPREL] %33:state
-//     %33:state = g.arbitrary [state]
-//     %34:state, %35:x.vr128 = x.VMOVUPSrm [@const.mul4.v128.8765432100010001fedcba9800000011@RIPREL] %33:state
+//     %27:x.gr64<sub_32bit> = x.VPEXTRDrri [2] %29:x.vr128
+//     %28:state, %29:x.vr128 = x.VPMULLDrm [@mul4.in@RIPREL] %30:state, %34:x.vr128
+//     %30:state = g.arbitrary [state]
+//     %31:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %29:x.vr128
+//     %32:x.gr64<sub_32bit> = x.VPEXTRDrri [1] %29:x.vr128
+//     %33:state, %34:x.vr128 = x.VMOVUPSrm [@const.mul4.v128.8765432100010001fedcba9800000011@RIPREL] %30:state
 //     x.RET64
 //     > ^exit %0, %8, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%36:state, %37:x.rax, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
+//   ^exit(%35:state, %36:x.rax, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
 // }
 // ```
 // Guard add4i32: llvm.vector.reduce.add.v4i32; preserve matching lanes and

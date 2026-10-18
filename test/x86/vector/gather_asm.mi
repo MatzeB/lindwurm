@@ -465,28 +465,27 @@ func @expanded {
 // 	movslq	12(%rsi), %rcx
 // 	movslq	8(%rsi), %r8
 // 	movslq	(%rsi), %rsi
+// 	movd	(%rdi,%rsi,4), %xmm0
 // 	movl	(%rdi,%rax,4), %eax
-// 	movl	(%rdi,%rsi,4), %esi
 // 	movl	(%rdi,%r8,4), %r8d
 // 	movl	(%rdi,%rcx,4), %edi
-// 	movd	%eax, %xmm0
-// 	movd	%esi, %xmm1
+// 	movd	%eax, %xmm1
+// 	andps	.Lconst.expanded.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm0
 // 	movups	.Lconst.expanded.v128.000000000000000000000000ffffffff(%rip), %xmm2
-// 	andps	%xmm2, %xmm0
-// 	pslldq	$4, %xmm0
-// 	andps	.Lconst.expanded.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm1
-// 	orps	%xmm0, %xmm1
-// 	movd	%r8d, %xmm0
-// 	andps	.Lconst.expanded.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm1
-// 	andps	%xmm2, %xmm0
-// 	pslldq	$8, %xmm0
-// 	orps	%xmm0, %xmm1
-// 	movd	%edi, %xmm0
-// 	andps	%xmm2, %xmm0
-// 	andps	.Lconst.expanded.v128.00000000ffffffffffffffffffffffff(%rip), %xmm1
-// 	pslldq	$12, %xmm0
-// 	orps	%xmm0, %xmm1
-// 	movups	%xmm1, (%rdx)
+// 	andps	%xmm2, %xmm1
+// 	pslldq	$4, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	movd	%r8d, %xmm1
+// 	andps	.Lconst.expanded.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm0
+// 	andps	%xmm2, %xmm1
+// 	pslldq	$8, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	movd	%edi, %xmm1
+// 	andps	%xmm2, %xmm1
+// 	andps	.Lconst.expanded.v128.00000000ffffffffffffffffffffffff(%rip), %xmm0
+// 	pslldq	$12, %xmm1
+// 	orps	%xmm1, %xmm0
+// 	movups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata
