@@ -5,7 +5,7 @@ from io import StringIO
 import pytest
 
 from ir.ir import Operation
-from ir_opt.cse import cse_function
+from ir_transform.cse import cse_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mistack import StackObject

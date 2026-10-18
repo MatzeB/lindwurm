@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from ir.ir import Block, Operation
-from ir_opt.placement import place_operations
+from ir_transform.placement import place_operations
 from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.critical_edges import split_critical_edges

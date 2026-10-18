@@ -15,7 +15,7 @@ from collections.abc import Hashable
 from dataclasses import dataclass
 
 from ir.ir import Operation
-from ir_opt.cse import StructuralCSE, cse_function
+from ir_transform.cse import StructuralCSE, cse_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from llvm_ir.constants import ConstantPointerNull

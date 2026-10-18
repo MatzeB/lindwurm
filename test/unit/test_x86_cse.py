@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from io import StringIO
 
-from ir_opt.cse import cse_function
+from ir_transform.cse import cse_function
 from mir.mifunction import MIFunction
 from scheduler.schedule import schedule_function
 from test.mir.fixtures import parse_mir_fragment

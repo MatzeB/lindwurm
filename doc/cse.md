@@ -3,13 +3,13 @@
 CSE finds operations that compute the same thing and keeps one of each group.
 The interface — `cse_function()`, the `CSEPolicy` protocol with its `key()`
 and `merge()` hooks, and `StructuralCSE` — is documented at the top of
-`ir_opt/cse.py`. This document covers the algorithm and why it is shaped this
+`ir_transform/cse.py`. This document covers the algorithm and why it is shaped this
 way. A target's own policy, for instructions that differ but compute the same,
 is described in `doc/<target>_cse.md`.
 
 ## Where it runs
 
-Machine CSE runs inside code placement (`ir_opt/placement.py`), between hoisting
+Machine CSE runs inside code placement (`ir_transform/placement.py`), between hoisting
 and sinking. Placement takes the policy as an
 argument, and the pipeline passes the target's. See `doc/placement.md` for why
 that point finds every common subexpression.

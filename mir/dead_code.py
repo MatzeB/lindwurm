@@ -13,7 +13,7 @@ frame-ready state of frame setup, a state result someone reads, or only
 state results, which is what a store has -- a spill store reads nothing but
 the frame-ready state. So a reload, a load from the constant pool or the
 address of a stack slot goes when nothing reads it, an ordinary load does
-not. That is close to what code placement pins (ir_opt/placement.py), less
+not. That is close to what code placement pins (ir_transform/placement.py), less
 the reads of unspillable registers, which order nothing once nobody needs
 the result. Entry and exit arguments
 are the function's interface and state arguments order blocks; they stay.

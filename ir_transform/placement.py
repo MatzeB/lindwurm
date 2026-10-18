@@ -52,7 +52,7 @@ from ir.ssa_construction import (
     ssa_values,
     ssa_write,
 )
-from ir_opt.cse import CSEPolicy, StructuralCSE, cse_function
+from ir_transform.cse import CSEPolicy, StructuralCSE, cse_function
 from mir.arbitrary import is_arbitrary
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction, get_value_name
@@ -654,7 +654,7 @@ def place_operations(
     Between the two steps is the moment for common subexpressions: operations
     of the same opcode, properties and operands have been hoisted into the same
     block, wherever they came from, so CSE finds them all. This is the only
-    place CSE runs; `cse_policy` decides what is equal, see `ir_opt/cse.py`.
+    place CSE runs; `cse_policy` decides what is equal, see `ir_transform/cse.py`.
     CSE compares the predicted sunk frequency of the merged computation with
     the sum for the separate computations. `cse_frequency_factor` (finite,
     at least 1.0) permits that much extra execution to favor smaller code.

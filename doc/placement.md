@@ -1,7 +1,7 @@
 # Code placement
 
 Code placement decides which block each operation belongs in. It runs as
-`place_operations()` (`ir_opt/placement.py`) between critical edge splitting
+`place_operations()` (`ir_transform/placement.py`) between critical edge splitting
 and `schedule_function`; the scheduler then orders the operations within
 their blocks. This document covers why the pass exists, how it decides, and what is
 left.

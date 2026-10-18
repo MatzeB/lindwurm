@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from io import StringIO
 
-from ir_opt.placement import place_operations
+from ir_transform.placement import place_operations
 from mir.mifunction import SCHEDULED, MIFunction
 from mir.verify import MIVerifyContext, check_function
 from scheduler.schedule import schedule_function

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from ir.ir import Operation
-from ir_opt.placement import place_operations
+from ir_transform.placement import place_operations
 from mir.critical_edges import split_critical_edges, split_edge
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import MI_CLOBBERS, ControlFlowShape, MIOperationName
@@ -74,7 +74,7 @@ def x86_duplicate_return_blocks(
 
 
 def x86_place_operations(function: MIFunction, demand_placement: bool = False) -> None:
-    """Place operations (ir_opt/placement.py), then fold the vector
+    """Place operations (ir_transform/placement.py), then fold the vector
     constants that ended up next to their only user into it
     (`fold_constant_loads()`, doc/x86_placement.md)."""
     place_operations(

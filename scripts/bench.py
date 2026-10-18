@@ -1183,7 +1183,7 @@ COMPILER_DIRECTORIES = frozenset(
         "llvm_analysis",
         "analysis",
         "graph",
-        "ir_opt",
+        "ir_transform",
     )
 )
 

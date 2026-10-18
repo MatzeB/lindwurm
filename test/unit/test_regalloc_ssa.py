@@ -22,7 +22,7 @@ from ir.ir import (
     predecessor_blocks,
     successor_blocks,
 )
-from ir_opt.placement import place_operations
+from ir_transform.placement import place_operations
 from llvm_parse.parser import parse
 from mir.critical_edges import split_critical_edges
 from mir.mifunction import MIFunction, get_value_name

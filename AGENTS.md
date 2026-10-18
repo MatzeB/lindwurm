@@ -21,7 +21,7 @@ the task complete.
 | Package | Purpose |
 |---|---|
 | `ir/` | Generic MLIR-inspired IR: `Value`, `ValueProducer`, `Operation`, `Block`, `Region`, `OperationName`, `Trait`, plus `mutate.py`, `critical_edges.py`, `verify.py` and `print.py` |
-| `ir_opt/` | Passes over that IR: code placement, with function-wide CSE and target policies (`cse.py`) |
+| `ir_transform/` | Passes over that IR: code placement, with function-wide CSE and target policies (`cse.py`) |
 | `graph/` | CFG utilities (postorder traversal, dominator tree, loops) |
 | `llvm_ir/` | LLVM-level data model: module, function, basic blocks, instructions, types, constants (`float_format.py` holds the bit-exact floating point encodings), globals, comdats, attribute groups, metadata, linkage |
 | `llvm_parse/` | `.ll` frontend: `scanner.py` → `tokens.py` → `parser.py` |

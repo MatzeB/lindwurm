@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 
 from ir.ir import INVALID_BLOCK, TERMINATOR, Block, Operation, OperationName, Value
-from ir_opt.cse import StructuralCSE, cse_function, replace_operation_with
+from ir_transform.cse import StructuralCSE, cse_function, replace_operation_with
 from mir.mifunction import MIFunction, set_value_name
 from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
 from mir.mistate import type_state

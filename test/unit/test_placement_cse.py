@@ -11,7 +11,7 @@ from analysis.block_frequency import (
 from graph.dominance import compute_dominator_tree
 from graph.loops import compute_loopinfo
 from ir.ir import Operation, predecessor_blocks, successor_blocks
-from ir_opt.placement import _hoist, _PlacementCSE, place_operations
+from ir_transform.placement import _hoist, _PlacementCSE, place_operations
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name
 from mir.verify import MIVerifyContext, check_function

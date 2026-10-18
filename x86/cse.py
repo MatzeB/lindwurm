@@ -5,7 +5,7 @@ The x86 policy for common subexpression elimination.
 comparison next to a subtraction of the same operands and width need not be
 computed at all: its flag users can read the subtraction's flags. Instruction
 selection chooses CMP/TEST forms or reuses existing flags. For comparisons
-selected as CMP, this policy lets `ir_opt/cse.py` find matching subtractions,
+selected as CMP, this policy lets `ir_transform/cse.py` find matching subtractions,
 wherever in the function they are, once placement hoists them into the same
 block.
 
@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from ir_opt.cse import StructuralCSE, replace_operation_with
+from ir_transform.cse import StructuralCSE, replace_operation_with
 from mir.mioperation import MIOperationName, ReadRegister, RegisterClassResult
 
 from .instruction_lists import COMPARISON_OF_SUBTRACTION

@@ -230,7 +230,7 @@ constant (see doc/x86_isel.md). Not done yet:
 
 ## Code placement: what is left
 
-`ir_opt/placement.py` runs between critical edge splitting and
+`ir_transform/placement.py` runs between critical edge splitting and
 `schedule_function`. It hoists every operation that is free to move to the deepest definition among
 its operands, runs CSE over the whole function with the target's policy,
 which at that moment finds every common subexpression, and sinks each

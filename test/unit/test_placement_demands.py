@@ -6,7 +6,7 @@ import pytest
 
 from graph.demand_placement import PlacementBudget
 from ir.ir import Block, Operation
-from ir_opt.placement import place_operations
+from ir_transform.placement import place_operations
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, get_value_name
 from mir.verify import MIVerifyContext, check_function

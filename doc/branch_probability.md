@@ -12,7 +12,7 @@ and what we take over.
 
 There was a single source, `compute_branch_probabilities()` in
 `analysis/block_frequency.py`, called afresh on the current MIR CFG by every
-consumer (`ir_opt/placement.py`, `regalloc/regalloc.py`,
+consumer (`ir_transform/placement.py`, `regalloc/regalloc.py`,
 `regalloc/order.py` `allocation_frequencies()`, `scheduler/block_layout.py`,
 `scheduler/edge_moves.py`, `scheduler/tail_duplication.py`, `x86/frame.py`
 `_block_frequencies()`, `x86/vzeroupper.py`, `x86/cost.py`, `cg_test.py`,
