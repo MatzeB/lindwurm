@@ -15,6 +15,7 @@ use placement::Placement;
 mod expressions;
 mod reuse;
 mod scheduler;
+mod tested;
 pub use reuse::ExpansionInputs;
 pub use scheduler::{
     ApplicationError, ApplicationPlan, ApplicationReport, ExpansionOptions, ExpressionExpander,

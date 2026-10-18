@@ -13,6 +13,14 @@ pub(super) struct Placement {
     dominance: HashMap<BlockId, (usize, usize)>,
 }
 impl Placement {
+    pub fn strictly_dominates(&self, source: BlockId, target: BlockId) -> bool {
+        source != target
+            && self.dominance.get(&source).is_some_and(|&(first, last)| {
+                self.dominance
+                    .get(&target)
+                    .is_some_and(|&(position, _)| first <= position && position <= last)
+            })
+    }
     pub fn loops_at(&self, block: BlockId) -> Vec<BlockId> {
         let mut headers: Vec<_> = self
             .loops

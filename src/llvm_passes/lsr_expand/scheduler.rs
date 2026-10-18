@@ -41,6 +41,8 @@ enum Action {
 /// Materializes expressions retained by ExpansionInputs::capture. The module
 /// borrow prevents unrelated edits during expansion; ExpressionData is an owned
 /// analysis snapshot and must describe the module state at entry.
+/// Recurrence-free invariants consumed by a branch can reuse their source only
+/// at available insertion points strictly dominated by that consuming block.
 ///
 /// A failed root removes all instructions it created, including completed child
 /// counters. Previously successful roots and their users are retained. No source
@@ -53,6 +55,7 @@ pub struct ExpressionExpander<'m, 'd, 'l> {
     options: Vec<ExpansionOptions>,
     expanded: HashMap<Key, ValueId>,
     existing: HashMap<NodeId, ExistingCounter>,
+    tested: HashMap<NodeId, Vec<(ValueId, BlockId)>>,
     post_shifted: HashMap<NodeId, (NodeId, bool)>,
 }
 impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
@@ -65,6 +68,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         let emitter = InstructionEmitter::new(module, function, layout)?;
         let mut nodes = Nodes::default();
         let existing = inputs.index(&mut nodes, &emitter)?;
+        let tested = super::tested::index(inputs, &mut nodes, &emitter)?;
         Ok(Self {
             emitter,
             data: Cow::Borrowed(&inputs.data),
@@ -73,6 +77,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             options: Vec::new(),
             expanded: HashMap::new(),
             existing,
+            tested,
             post_shifted: HashMap::new(),
         })
     }
@@ -169,6 +174,24 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             match task {
                 Work::Visit(key) => {
                     if self.expanded.contains_key(&key) {
+                        continue;
+                    }
+                    let block = self.emitter.module.instruction(key.before)?.parent;
+                    let mut known = None;
+                    for &(value, guard) in self.tested.get(&key.node).into_iter().flatten() {
+                        if self.emitter.placement.strictly_dominates(guard, block)
+                            && self.emitter.placement.available(
+                                self.emitter.module,
+                                value,
+                                key.before,
+                            )?
+                        {
+                            known = Some(value);
+                            break;
+                        }
+                    }
+                    if let Some(value) = known {
+                        self.expanded.insert(key, value);
                         continue;
                     }
                     let lowered = self.nodes.lower(key.node, &self.emitter)?;

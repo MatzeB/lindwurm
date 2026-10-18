@@ -9576,3 +9576,49 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   inspector: /tmp/llparse_congruence_final_build.log. Formatting/diff checks
   pass. Remaining: chains, invariant/tested-value reuse, critical/EH edges and
   broader parity. Costs stay provisional; backend handoff is not reached.
+
+## 2026-10-18 — Reuse invariant arithmetic consumed by dominating branches
+
+- ExpansionInputs::capture now retains native invariant instruction values
+  directly consumed by an ICmp/conditional branch on a header's dominator
+  chain. Collection uses the borrowed source graph and the same expression
+  arena as formula application. Algebra-only inputs make no tested claims.
+- Expression scheduling can reuse that exact source, including overflow
+  promises, only where it is available and the consuming block strictly
+  dominates the final insertion point after hoisting. No CFG/operand mutation
+  is needed; ordinary expansion rollback and application transactions remain.
+  Computing an unused comparison, freezing its condition or taking a bypass
+  establishes no such proof. Before-branch reuse is rejected.
+- Excluded expressions containing enclosing recurrences, even when invariant
+  in an inner loop, because their pre/post-increment interpretation matters.
+  Recurrence-free tested sources may be reused with either increment option.
+  No source names or syntax participate in matching.
+- Extended lsr_expand with --before=BLOCK to inspect expansion at a block
+  terminator without replacing a return. Existing return mode remains. The
+  diagnostic reports instruction counts and source identity reuse.
+- All 45 tests across six focused targets pass with LLVM_OPT configured:
+  /tmp/llparse_tested_final_gate.log. Six new tests cover exact identity reuse,
+  guard/sibling/bypass placement, frozen/unconsumed conditions, enclosing
+  recurrence phase, algebra-only inputs and a real tested-remainder pipeline
+  fixture imported from fixed Python. Execution checks compare 3,584 defined
+  original/transformed calls across standalone/full-pipeline modes, including
+  overflow inputs on paths leaving flagged values unconsumed. The imported
+  fixture's main verifies its transformed stores/results too.
+- Actual pinned Python helpers agree in 7/8 guard/anchor cases:
+  /tmp/llparse_tested_python_helpers2.log. For the other request, native loop
+  placement requires a canonical preheader and keeps expansion below a
+  conditional entering block; Python hoists to its unique outside predecessor
+  despite multiple successors. Native can safely reuse the tested value at
+  its later point. This is an optimization/placement difference, not a new
+  Python correctness finding; the bug ledger is unchanged.
+- All 46 pinned functions still transform and LLVM-verify:
+  /tmp/llparse_tested_corpus.log. The broader 23-case comparison stays at
+  7 exact / 16 structural differences / zero failures:
+  /tmp/llparse_tested_unit_comparison.log. Primary driver/inspector build passes:
+  /tmp/llparse_tested_final_build.log. All-target Clippy passed before the final
+  algebra-only test addition (/tmp/llparse_tested_clippy.log); library/new-target/
+  inspector Clippy also passes afterward (/tmp/llparse_tested_final_clippy.log).
+  Formatting/diff checks pass.
+- Remaining work includes invariant fixups, chains, reused-increment placement,
+  critical/EH edges and broader output parity. Detailed target costs remain
+  deferred. The full IR goal and backend handoff remain incomplete.

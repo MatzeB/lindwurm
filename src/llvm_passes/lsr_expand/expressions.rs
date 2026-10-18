@@ -98,6 +98,20 @@ impl Nodes {
     pub fn invariant(&self, id: NodeId, header: BlockId) -> bool {
         !self.nodes[id.0].varies.contains(&header)
     }
+    pub fn contains_counter(&self, root: NodeId) -> bool {
+        let mut pending = vec![root];
+        let mut seen = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if matches!(self.node(id).kind, Kind::Counter { .. }) {
+                return true;
+            }
+            pending.extend(self.node(id).kind.children());
+        }
+        false
+    }
     pub fn children_read_post_increment(&self, id: NodeId, headers: &HashSet<BlockId>) -> bool {
         if headers.is_empty() {
             return false;

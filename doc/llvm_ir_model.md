@@ -2815,6 +2815,32 @@ LCSSA cleanup/DCE, reports `exit_values`, and retains typed `ExitValueError` /
 counts include this shared pipeline cleanup, independently of selection status.
 The `lsr_exit_values` inspector exposes the standalone materialization phase.
 
+### Reusing tested invariant expressions
+
+`ExpansionInputs::capture` retains native invariant values consumed directly by
+an ICmp whose conditional branch dominates a loop header. The branch consumes
+any poison in its operands. `ExpressionExpander` may therefore reuse that exact
+source value, including flagged arithmetic, at an insertion point strictly
+dominated by the consuming block and reached by the value's definition. The
+check uses the final insertion point after loop hoisting, not the original
+requested user. Availability and guard dominance are separate requirements.
+
+Freezing the comparison, computing an unused comparison or bypassing its
+branch provides no such proof. A request before the consuming branch cannot
+reuse the tested arithmetic. Expressions containing any enclosing recurrence
+are excluded even when invariant in an inner loop: their requested increment
+phase still matters. Recurrence-free reuse is independent of those options.
+Algebra-only `ExpansionInputs::from_data` records no tested-value claims.
+
+Collection describes the immutable source graph before its module borrow is
+released. The owned snapshot and expression arena must still match the graph
+at expander construction; unrelated mutation is excluded by the expander's
+exclusive module borrow during emission. This adds no CFG or operand edits
+and uses existing emission rollback/application transactions. Source names do
+not participate. The `lsr_expand --before=BLOCK` inspector can materialize an
+expression at a block terminator without replacing a function return; its
+default mode retains the return replacement behavior.
+
 ### Congruent induction-variable cleanup
 
 `replace_congruent_ivs(module, header, layout)` folds constant integer header

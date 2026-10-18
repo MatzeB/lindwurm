@@ -1,4 +1,4 @@
-//! Materialize one named value's recurrence and replace a function's return.
+//! Materialize one value's recurrence at a return or an explicit block anchor.
 //! This is an expansion diagnostic, not formula selection or the LSR pipeline.
 use llparse::llvm_analysis::recurrence::LoopRecurrences;
 use llparse::llvm_ir::{DataLayout, Opcode};
@@ -11,7 +11,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.len() < 4 {
         return Err(
-            "usage: lsr_expand FILE FUNCTION HEADER VALUE [--post-increment=HEADER ...]".into(),
+            "usage: lsr_expand FILE FUNCTION HEADER VALUE [--before=BLOCK] [--post-increment=HEADER ...]".into(),
         );
     }
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(&args[0])?)?;
@@ -45,22 +45,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         )
         .find(|&v| module.name(v).unwrap() == Some(args[3].as_str()))
         .ok_or("value not found")?;
-    let returns: Vec<_> = instructions
-        .iter()
-        .copied()
-        .filter(|&i| module.instruction(i).unwrap().opcode == Opcode::Ret)
-        .collect();
-    if returns.len() != 1 {
-        return Err("diagnostic requires one return instruction".into());
-    }
-    let ret = returns[0];
-    let slot = *module
-        .instruction(ret)?
-        .operands()
-        .first()
-        .ok_or("return has no value")?;
+    let mut explicit_anchor = None;
     let mut options = ExpansionOptions::default();
     for option in &args[4..] {
+        if let Some(name) = option.strip_prefix("--before=") {
+            if explicit_anchor.is_some() {
+                return Err("duplicate --before option".into());
+            }
+            let block = blocks
+                .iter()
+                .copied()
+                .find(|&b| module.name(module.block(b).unwrap().value).unwrap() == Some(name))
+                .ok_or("insertion block not found")?;
+            explicit_anchor = module.block(block)?.instructions().last().copied();
+            continue;
+        }
         let name = option
             .strip_prefix("--post-increment=")
             .ok_or("unknown expansion option")?;
@@ -71,16 +70,41 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("post-increment header not found")?;
         options.post_increment.insert(header);
     }
+    let (before, slot) = if let Some(before) = explicit_anchor {
+        (before, None)
+    } else {
+        let returns: Vec<_> = instructions
+            .iter()
+            .copied()
+            .filter(|&i| module.instruction(i).unwrap().opcode == Opcode::Ret)
+            .collect();
+        if returns.len() != 1 {
+            return Err("diagnostic requires one return instruction or --before=BLOCK".into());
+        }
+        let ret = returns[0];
+        let slot = *module
+            .instruction(ret)?
+            .operands()
+            .first()
+            .ok_or("return has no value")?;
+        (ret, Some(slot))
+    };
     let mut analysis = LoopRecurrences::new(&module, function, &layout)?;
     let expression = analysis
         .describe_any(header, value)?
         .ok_or("no scalar expression for value")?;
     let data = ExpansionInputs::capture(analysis)?;
     let mut expander = ExpressionExpander::new(&mut module, function, &layout, &data)?;
-    let replacement = expander.expand(&expression, header, ret, &options)?;
-    eprintln!("emitted {} instructions", expander.inserted().len());
+    let replacement = expander.expand(&expression, header, before, &options)?;
+    eprintln!(
+        "emitted {} instructions; reused source: {}",
+        expander.inserted().len(),
+        replacement == value
+    );
     drop(expander);
-    module.set_operand(slot, replacement)?;
+    if let Some(slot) = slot {
+        module.set_operands_and_verify(&[(slot, replacement)])?;
+    }
     module.verify()?;
     print!("{}", llvm_print::print_module(&module)?);
     Ok(())

@@ -1,4 +1,4 @@
-//! Existing-counter descriptions captured before the module borrow is released.
+//! Existing counters and tested invariants captured from the borrowed graph.
 use super::expressions::{Kind, NodeId, Nodes};
 use super::*;
 use crate::llvm_analysis::recurrence::{Expression, ExpressionData, LoopRecurrences};
@@ -16,9 +16,12 @@ pub(crate) struct ExistingCounter {
 }
 /// An owned expansion snapshot. Capture after finishing recurrence analysis so
 /// roots and existing-PHI descriptions use the same term arena and ordering.
+/// Dominating branches also contribute tested invariant source values. Their
+/// reuse is checked at the actual insertion point, after loop hoisting.
 /// Do not mutate the described graph before constructing the expander.
 pub struct ExpansionInputs {
     pub(super) data: ExpressionData,
+    pub(super) tested: Vec<super::tested::TestedInvariant>,
     candidates: Vec<Candidate>,
     function: Option<FunctionId>,
 }
@@ -111,8 +114,10 @@ impl ExpansionInputs {
                 });
             }
         }
+        let tested = super::tested::capture(&mut analysis)?;
         Ok(Self {
             data: analysis.into_data(),
+            tested,
             candidates,
             function: Some(function),
         })
@@ -176,6 +181,7 @@ impl ExpansionInputs {
         }
         Ok(Self {
             data: analysis.into_data(),
+            tested: vec![],
             candidates,
             function: Some(function),
         })
@@ -280,6 +286,7 @@ impl ExpansionInputs {
     pub fn from_data(data: ExpressionData) -> Self {
         Self {
             data,
+            tested: vec![],
             candidates: Vec::new(),
             function: None,
         }
