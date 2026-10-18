@@ -19,6 +19,7 @@ use std::{
 };
 mod cross_use;
 mod generation;
+mod invariant;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GenerationError {
@@ -26,6 +27,7 @@ pub enum GenerationError {
     NonCanonicalFormula,
     IllegalFormula,
     InvalidOffsets,
+    CollectionAfterGeneration,
 }
 impl From<RecurrenceError> for GenerationError {
     fn from(error: RecurrenceError) -> Self {

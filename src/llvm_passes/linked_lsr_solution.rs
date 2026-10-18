@@ -129,6 +129,7 @@ pub(super) fn materialize_lsr_solution_in_loop(
     let groups = group_fixups(&mut analysis, header, &uses, policy)?;
     let inputs = CandidateInputs::collect(&mut analysis, header, &uses)?;
     let mut candidates = CandidatePlan::new(&mut analysis, &groups, inputs, policy)?;
+    candidates.collect_invariant_fixups(&mut analysis, policy)?;
     while candidates.generate_next(&mut analysis, policy)?.is_some() {}
     let Some(selection) = select_formulas(&mut analysis, &candidates, policy, options)? else {
         return Ok(LsrSolutionReport {

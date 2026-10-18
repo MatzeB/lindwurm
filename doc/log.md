@@ -9622,3 +9622,48 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining work includes invariant fixups, chains, reused-increment placement,
   critical/EH edges and broader output parity. Detailed target costs remain
   deferred. The full IR goal and backend handoff remain incomplete.
+
+## 2026-10-18 — Account for invariant formula inputs used elsewhere
+
+- Added CandidatePlan::collect_invariant_fixups before candidate generation.
+  It walks native expression terms (including products, quotients, extensions,
+  min/max and enclosing recurrences) and opaque value inputs, then follows
+  their actual use links to a representative header-dominated user. Modeled
+  producers contribute inputs; external opaque producers stay individual
+  registers. Constants, loop-local opaque values, lifetime/debug-only users,
+  unreachable uses and comparisons against progressing counters add no use.
+- Each qualifying invariant gets a basic formula so the solver accounts for
+  keeping its register live. Native records retain repeated operand slots and
+  classify PHIs on their incoming edges, including only edges dominated by the
+  header. A bypass occurrence in that same PHI is not claimed. Outside-loop
+  flags follow edge placement. Register-use indices identify the actual group.
+- Collection is read-only for the IR and atomic for the plan, is idempotent,
+  validates existing slot/expression snapshots and rejects calls after the
+  first generation stage. Expression interning may grow on failure. Primary
+  materialization now collects before generation; low-level constructors keep
+  exactly their supplied groups for existing stage inspectors/oracle replays.
+  lsr_select --invariant-fixups prints added exact-slot records and selects with
+  the augmented plan. Application uses the existing native transaction path.
+- All 50 tests across eight focused targets pass with LLVM_OPT configured:
+  /tmp/llparse_invariant_gate.log. Four new tests check precise repeated slots,
+  modeled/opaque boundaries, pointer sources, lifetime exclusions, reachability,
+  PHI edges, outside users, nested algebra/recurrences, index accounting,
+  idempotence, generation ordering and foreign-arena rejection. The new
+  application test compares 1,152 original/transformed calls across standalone
+  and full-pipeline modes. Its final run includes signed-width wrap boundaries:
+  /tmp/llparse_invariant_wrapping_gate.log. Pointer/lifetime fixture functions
+  are LLVM-verified; the executed subset covers scalar/opaque/nested cases.
+- Actual pinned Python helpers choose the same nine additional invariant/user
+  pairs across twelve loops: /tmp/llparse_invariant_python_helpers.log. Native
+  represents them as sixteen exact slots, rather than whole-user fixups. This
+  comparison checks representative users; native edge/slot scope has separate
+  regressions. No Python source or bug ledger changes were needed.
+- All 46 pinned functions still transform and LLVM-verify:
+  /tmp/llparse_invariant_corpus.log. The broader 23-case comparison remains
+  7 exact / 16 structural differences / zero failures:
+  /tmp/llparse_invariant_unit_comparison.log. Driver/inspector build passes:
+  /tmp/llparse_invariant_build.log. All-target Clippy with denied warnings passes:
+  /tmp/llparse_invariant_clippy.log. Formatting/diff checks pass.
+- Remaining work includes chains, reused-increment placement, critical/EH edges
+  and broader parity. Detailed target costs remain deferred. The full IR goal
+  and backend handoff have not been reached.

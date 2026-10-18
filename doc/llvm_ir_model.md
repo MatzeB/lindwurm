@@ -2815,6 +2815,34 @@ LCSSA cleanup/DCE, reports `exit_values`, and retains typed `ExitValueError` /
 counts include this shared pipeline cleanup, independently of selection status.
 The `lsr_exit_values` inspector exposes the standalone materialization phase.
 
+### Accounting for invariant registers used elsewhere
+
+`CandidatePlan::collect_invariant_fixups(analysis, policy)` walks initial formula
+registers through the native recurrence term DAG and their opaque value inputs.
+Modeled arithmetic contributes its operands; an external opaque producer stays
+one value. Invariants also read by a reachable, header-dominated unmodeled
+instruction get a basic use and an explicit one-register formula. This exposes
+the cost of keeping that register to the existing shared-register solver.
+Globals and other constants, opaque loop-local producers, lifetime markers and
+comparisons against progressing counters do not add these uses.
+
+One representative user per invariant is sufficient for register accounting.
+Repeated eligible occurrences remain distinct native operand slots. A PHI use
+occurs on its incoming predecessor edge: only header-dominated edges are added,
+even if the same value occurs on bypass edges of that PHI. Per-fixup and group
+outside-loop flags follow those edge locations. Existing use indices remain
+stable, and register-use indices identify the actual destination group.
+
+Collection returns the number of added slots, is idempotent before generation,
+and rejects calls after generation with `CollectionAfterGeneration`. Plan
+updates are atomic; the IR is read-only, though expression interning may grow
+on failure. The snapshot must still match its source graph and expression arena.
+The primary pipeline collects invariants before generating reuse candidates;
+the low-level plan constructor continues to use exactly the supplied groups.
+`lsr_select --invariant-fixups` enables collection and prints added exact-slot
+records before its selection report. Those slots use normal native application
+transactions, including PHI-edge placement, without a separate rewrite path.
+
 ### Reusing tested invariant expressions
 
 `ExpansionInputs::capture` retains native invariant values consumed directly by

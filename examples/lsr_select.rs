@@ -11,14 +11,16 @@ use llparse::llvm_analysis::{
 use llparse::{llvm_parse, llvm_passes};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let source = std::fs::read_to_string(
-        args.first()
-            .ok_or("usage: lsr_select FILE [--unlimited|--limit=N] [--no-compare-scales]")?,
-    )?;
+    let source = std::fs::read_to_string(args.first().ok_or(
+        "usage: lsr_select FILE [--unlimited|--limit=N] [--no-compare-scales] [--invariant-fixups]",
+    )?)?;
     let mut options = SelectionOptions::default();
     let mut generation = GenerationOptions::default();
+    let mut invariant_fixups = false;
     for arg in &args[1..] {
-        if arg == "--no-compare-scales" {
+        if arg == "--invariant-fixups" {
+            invariant_fixups = true;
+        } else if arg == "--no-compare-scales" {
             generation.compare_scales = false;
         } else if arg == "--unlimited" {
             options.max_states = usize::MAX;
@@ -56,6 +58,38 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 &policy,
                 generation,
             )?;
+            if invariant_fixups {
+                let original: std::collections::HashSet<_> = plan
+                    .uses()
+                    .iter()
+                    .flat_map(|u| u.group.fixups.iter().map(|f| f.slot))
+                    .collect();
+                plan.collect_invariant_fixups(&mut analysis, &policy)?;
+                for fixup in plan
+                    .uses()
+                    .iter()
+                    .flat_map(|u| &u.group.fixups)
+                    .filter(|f| !original.contains(&f.slot))
+                {
+                    let instruction = m.instruction(fixup.user)?;
+                    let position = m
+                        .block(instruction.parent)?
+                        .instructions()
+                        .iter()
+                        .position(|&id| id == fixup.user)
+                        .unwrap();
+                    println!(
+                        "{}\t{}\tinvariant_fixup\t{}\t{}\t{}\t{}\t{}",
+                        m.name(data.value)?.unwrap_or("-"),
+                        m.name(m.block(header)?.value)?.unwrap_or("-"),
+                        m.name(fixup.operand)?.unwrap_or("-"),
+                        m.name(m.block(instruction.parent)?.value)?.unwrap_or("-"),
+                        position,
+                        m.operand(fixup.slot)?.index,
+                        fixup.fully_outside_loop
+                    );
+                }
+            }
             while plan.generate_next(&mut analysis, &policy)?.is_some() {}
             let prefix = format!(
                 "{}\t{}",
