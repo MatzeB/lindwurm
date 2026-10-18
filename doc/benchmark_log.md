@@ -37,24 +37,27 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 ## 2026-10-18: YMM shuffles across the halves, the low half in place
 
-**Change:** `7d16c8c4` (reading the low half of a YMM register in place
+**Change:** `8a36166e` (reading the low half of a YMM register in place
 instead of `vextracti128 $0`, and an XMM result as the YMM value instead of
-`vinserti128 $0` into a zeroed register), `ba116966` (shuffles of 256-bit
+`vinserti128 $0` into a zeroed register), `4675ae01` (shuffles of 256-bit
 vectors by plan: `vperm2f128`/`vperm2i128`, `vpermpd`/`vpermq`,
 `vpermps`/`vpermd` and the in-lane shuffles, alone or two in a row),
-`8f5f116c` (`trunc(add C)` narrowed to the truncated width, the truncation
-of qwords to dwords as a shuffle, `vmovhps` for qword lane 1), `133cf87c`,
-`a16b624f` and `b0425ae9` (fixes); baseline `4366789b`.
+`44d2acd7` (`trunc(add C)` narrowed to the truncated width, the truncation
+of qwords to dwords as a shuffle, `vmovhps` for qword lane 1), `1a88017a`,
+`766e9055` and `fec1df5a` (fixes). Measured before the rebase onto
+`884ac641`, as `a16b624f` and `b0425ae9` against the baseline `4366789b`.
 
 Own-code callgrind Ir of 67 vectorized programs, from the same
 `clang -O3 -march=native` IR and llc 21.1.8 as the entry for AVX masked
 loads and stores, one run each at low priority on CPUs 4–15. All
 configurations passed the suite's output checks. JM/ldecod, JM/lencod,
-MiBench/telecomm-gsm and mediabench/gsm/toast were measured at `b0425ae9`,
-the rest at `a16b624f`; `b0425ae9` only changes reload folds that would
-have failed the build. valgrind cannot run llc's GFNI and AVX-VNNI code in
-JM/lencod, consumer-jpeg, telecomm-gsm and gsm/toast. Programs not in the
-table changed by less than 0.01%.
+MiBench/telecomm-gsm and mediabench/gsm/toast were measured at `b0425ae9`
+(`fec1df5a`), the rest at `a16b624f`; the fix in between only changes
+reload folds that would have failed the build. `cacd6605`, which adapts
+the YMM estimate to the shuffle costs of the rebase, is not measured.
+valgrind cannot run llc's GFNI and AVX-VNNI code in JM/lencod,
+consumer-jpeg, telecomm-gsm and gsm/toast. Programs not in the table
+changed by less than 0.01%.
 
 | Program | Before Ir | After Ir | Change | llc Ir |
 |---|---:|---:|---:|---:|
