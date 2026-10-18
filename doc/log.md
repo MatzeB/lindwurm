@@ -8779,3 +8779,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   not repeated. The roadmap now states the backend handoff criterion: general
   rewrites and native expansion must work end to end with understood corpus
   differences; target selection/cost limitations should then drive x86 work.
+
+## 2026-10-17 — Register decomposition and exact coefficient division
+
+- Added checked zero/constant and enclosing-recurrence queries, from_base and
+  register summation. Subexpression collection follows the reference complexity
+  order, separates progressing starts/steps and splits enclosing recurrence
+  starts up to three levels while retaining pointer bases at the cutoff.
+- Added exact signed coefficient division, including enclosing starts/steps,
+  with an explicit work stack and memoized DAG results. Zero divisors and
+  nonmultiples decline; pointers support only identity division. Native widths,
+  arena ownership and scope checks run before identity/zero shortcuts.
+- Added lsr_registers diagnostics and a pinned Python generator. The inventory
+  covers 474 source descriptions and 4,639 predicate, decomposition and division
+  observations across eleven fixtures; all match the actual Python methods in
+  both loop orders. Reconstruction checks sum the parts and multiply accepted
+  quotients back. Independent modular execution covers wrapping counters and
+  nested pointer strides. Additional cases cover depth-limited pointer bases,
+  32-bit address spaces, wide signed coefficients and foreign/invalid inputs.
+  The new fixture passes LLVM 21.1.8 verification. No new Python bug was found.
+- All 75 focused tests across nine targets pass:
+  /tmp/llparse_register_operations_tests.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_register_operations_clippy.log. Formatting and
+  diff checks pass. The new diagnostic was rebuilt in the main target, and its
+  live comparison passes: /tmp/llparse_register_operations_live.log.
+- This chunk adds register operations for formula construction; it does not
+  change transformation execution. Full-suite/final-pass corpus replay was not
+  repeated. Next are typed formulas, initial construction and legality, then
+  candidate generation and native expansion. Any-extension remains open, and
+  detailed cost modeling stays deferred per user direction.

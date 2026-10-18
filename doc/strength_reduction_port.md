@@ -69,7 +69,8 @@ case. Those numbers do not establish general strength-reduction parity.
 
 4. **Formulas and x86 policy.**
    Basic register arithmetic and x86 address/immediate legality hooks are present.
-   Port the remaining decomposition/division/extension helpers, Formula and
+   Register decomposition and exact division are now available. Port extension
+   helpers, Formula and
    candidate generation. Keep costs provisional: cost tuning and detailed target
    modeling are deferred until more of the x86 backend exists. Full instruction/
    register definitions are not needed for the current legality hooks.
@@ -422,8 +423,8 @@ unported; this classification does not yet rewrite the graph.
 `lsr_registers` provides checked native register arithmetic, pointer-base
 cancellation, symbol extraction and iterative immediate extraction through
 recurrence starts. Constants wider than 64 bits retain the high remainder when
-an i64 immediate is extracted (Python PY-016). Further register decomposition,
-exact division and extension operations still need porting for formula generation.
+an i64 immediate is extracted (Python PY-016). Register decomposition and exact division are now available as described below;
+any-extension operations still need porting for formula generation.
 
 `lsr_policy` supplies typed target hooks and the reference x86 small/PIC address
 legality rules, signed32 immediates and feature flags. Cost fields and ordering
@@ -460,3 +461,39 @@ At that point, completing the x86 backend should take priority over tuning LSR.
 We have not reached this point: the analysis/grouping APIs above are not yet
 connected to the general transformation, and final-pass parity remains as reported
 at the top of this document.
+
+
+## Register decomposition and exact division
+
+`Registers::subexpressions` returns additive parts in the reference complexity
+order. It separates a progressing register's start from its zero-start recurrence,
+and can split enclosing recurrence starts up to the reference's three-level
+limit. Separately stored pointer bases survive even when splitting stops. Typed
+`from_base`, `sum`, zero/constant predicates and enclosing-recurrence queries
+share the existing arena, scope and target-width checks.
+
+`Registers::exact_divide` performs signed coefficient divisibility, including
+starts and steps of enclosing recurrences. It uses an explicit work stack and
+memoizes expression-DAG results. Zero divisors and nonmultiples decline; pointer
+registers decline except for the identity divisor. This operation does not claim
+to model an LLVM sdiv instruction or to compute a modular inverse.
+
+Pinned observations now cover 474 source descriptions across eleven fixtures:
+4,639 predicate, ordered decomposition and division results, all matching the
+actual Python register methods. Native tests compare both loop orders and check
+that summing the parts, or multiplying an accepted quotient by its divisor,
+reconstructs the original expression. Independent concrete execution covers
+wrapping counters, nested pointer strides, retained bases at the depth limit,
+32-bit pointers/address spaces and signed/wide coefficients. No additional Python
+bug was found in this chunk.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example lsr_registers
+~/dev/llparse/.venv/bin/python scripts/generate_lsr_register_expectations.py --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/lsr_registers
+```
+
+The next consumer is native Formula construction/canonicalization and legality,
+followed by candidate generation and expansion. Any-extension still needs its
+range-based normalization helper. Costs remain provisional. These register APIs
+are not yet wired to a general rewrite, so the final-pass parity numbers above
+remain unchanged.
