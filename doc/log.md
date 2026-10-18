@@ -10150,3 +10150,40 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   congruent-PHI tail normalization and unsupported indirect/Windows-funclet
   preparation. Detailed costs stay deferred. Chain generation is now integrated;
   this does not by itself establish the full strength-reduction handoff goal.
+
+
+## 2026-10-18 — Reuse cheap source counters at their own exact fixups
+
+- Investigated the Python inline differences. In the scaled-address example a
+  flagged counter update was correctly excluded from general reuse, but this
+  also created a redundant shifted counter for its original comparison.
+- Application now retains a native source description for eligible header PHIs
+  and direct Add/Sub/byte-GEP backedge updates, normalizing post-increment phase.
+  A selected whole register may use that exact source operand only when the
+  expression/type match and it is available at the actual insertion point.
+  This is confined to the fixup that already reads the source; unrelated roots
+  remain subject to the existing canonical definedness checks.
+- Restricted the shortcut to cheap counter sources after checking that arbitrary
+  whole-source reuse would preserve expensive expression producers and prevent
+  useful strength reduction. Existing expression-expansion, selection and exact
+  stored-pointer/address-slot tests retain their transformation assertions.
+  The application rollback test uses an equivalent shifted register plus an
+  unfolded -1 so it still forces materialization before its later failure.
+- Added an LLVM fixture for flagged integer/inbounds-pointer own-use reuse and
+  the scaled-store case from Python. Own uses retain their exact values without
+  new instructions, for both pre/post description forms. The normal pipeline
+  leaves one counter; zero-budget initial formulas can retain a separate
+  countdown. Both budgets execute across 36 original/native memory comparisons,
+  checking every one of 64 buffer elements for each case.
+- All 44 focused tests pass (10 application, 11 expansion, 11 chain, five
+  selection and seven congruent-IV), including existing poison and canceled
+  stride guards: /tmp/llparse_source_reuse_gate.log. Library/affected-target
+  Clippy with denied warnings passes: /tmp/llparse_source_reuse_clippy.log.
+  Formatting and diff checks pass.
+- Rebuilt the default driver: all 46 pinned functions still transform and
+  LLVM-verify (/tmp/llparse_source_reuse_corpus.log). Inline Python comparison
+  remains seven exact / sixteen differences / zero failures out of 23
+  (/tmp/llparse_source_reuse_final_comparison.log). The scaled-address difference
+  is now just the order of equality operands, rather than a second counter.
+  No new Python bug is claimed. Detailed x86 costs remain deferred; broader
+  final-output classification, preparation gaps and full IR coverage remain.

@@ -1276,3 +1276,20 @@ pipeline comparison; additional congruent-PHI normalization and unsupported
 control-flow preparation remain optimization/coverage gaps.
 Detailed target costs remain deferred; full strength-reduction parity remains
 incomplete.
+
+## Reuse original counter operands at their own fixups
+
+General expansion deliberately excludes counters with stronger poison promises.
+Application can still retain a header PHI or its direct Add/Sub/byte-GEP update
+at the exact operand slot that already reads it. The prepared native description
+must match the selected whole register, including type and post-increment phase,
+and the source must be available at the insertion point. This does not add the
+flagged counter to general reuse or preserve arbitrary expensive expressions.
+
+This removes a redundant shifted counter from the Python scaled-address example
+under normal search. Zero-budget initial formulas can still choose a separate
+countdown. Both budgets execute correctly across 36 original/native memory
+comparisons; own-slot flagged integer and inbounds-pointer reuse is also checked.
+The pinned 46-function corpus LLVM-verifies. Exact Python comparison remains
+seven matches and sixteen differences: in the scaled-address case the remaining
+difference is only the order of equality operands.

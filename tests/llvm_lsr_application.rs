@@ -147,7 +147,6 @@ fn applies_initial_formulas_to_complete_loops_and_executes_like_originals() {
         m.verify().unwrap();
     }
     assert!(changed > 0);
-    eprintln!("changed {changed} initial-formula operand slots");
     let mut original = source
         .lines()
         .filter(|line| !line.starts_with("declare "))
@@ -312,6 +311,11 @@ fn failure_after_a_completed_fixup_restores_source_slots_and_erases_new_cycles()
         .describe(header, value(&m, f, "answer"))
         .unwrap()
         .unwrap();
+    let shifted_answer =
+        llparse::llvm_analysis::lsr_registers::Registers::new(&mut analysis, header)
+            .unwrap()
+            .add_constant(&answer, 1)
+            .unwrap();
     let good = single_group(&m, ret, ret_slot, answer.clone(), UseKind::Basic, 0);
     let opaque = analysis
         .expressions_mut()
@@ -339,7 +343,8 @@ fn failure_after_a_completed_fixup_restores_source_slots_and_erases_new_cycles()
             (
                 good,
                 Formula {
-                    base_regs: vec![answer],
+                    base_regs: vec![shifted_answer],
+                    unfolded_offset: -1,
                     ..Default::default()
                 },
             ),
@@ -619,4 +624,145 @@ fn rejected_operand_contract_at_commit_removes_all_materialized_instructions() {
     );
     assert_eq!(stable(&m), before);
     llvm_check(&before, false);
+}
+
+#[test]
+fn exact_source_reuse_keeps_flagged_integer_and_pointer_values_at_their_own_uses() {
+    let source = include_str!("fixtures/lsr_source_reuse.ll");
+    for (name, post) in [
+        ("flagged_integer", false),
+        ("flagged_integer", true),
+        ("flagged_pointer", false),
+        ("flagged_pointer", true),
+    ] {
+        let mut m = llvm_parse::parse_module(source).unwrap();
+        let f = function(&m, name);
+        let header = block(&m, f, "loop");
+        let source = value(&m, f, "next");
+        let user = instruction(&m, value(&m, f, "frozen"));
+        let slot = m.instruction(user).unwrap().operands()[0];
+        let layout = llvm_passes::x86_default_data_layout();
+        let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+        let register = analysis
+            .describe(header, if post { value(&m, f, "i") } else { source })
+            .unwrap()
+            .unwrap();
+        let mut group = single_group(&m, user, slot, register.clone(), UseKind::Basic, 0);
+        group.fixups[0].post_increment = post;
+        let formula = Formula {
+            base_regs: vec![register],
+            ..Default::default()
+        };
+        let plan = ApplicationPlan::prepare(
+            &mut analysis,
+            header,
+            &[(group, formula)],
+            &X86StrengthReductionPolicy::default(),
+        )
+        .unwrap();
+        let inputs = ExpansionInputs::capture(analysis).unwrap();
+        let before = stable(&m);
+        let report = ExpressionExpander::new(&mut m, f, layout, &inputs)
+            .unwrap()
+            .apply(&plan)
+            .unwrap();
+        assert!(report.inserted.is_empty(), "{name} post={post}: {report:?}");
+        assert_eq!(report.rewritten_slots, 0);
+        assert_eq!(m.operand(slot).unwrap().value, Some(source));
+        assert_eq!(stable(&m), before);
+        llvm_check(&before, false);
+    }
+}
+
+#[test]
+fn scaled_stores_keep_one_counter_and_execute_through_the_default_pipeline() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    let source = include_str!("fixtures/lsr_source_reuse.ll");
+    for max_states in [0, 100_000] {
+        let mut m = llvm_parse::parse_module(source).unwrap();
+        let f = function(&m, "scaled_store");
+        let report = llvm_passes::run_lsr_pipeline(
+            &mut m,
+            f,
+            llvm_passes::x86_default_data_layout(),
+            &X86StrengthReductionPolicy::default(),
+            SelectionOptions { max_states },
+        )
+        .unwrap();
+        let phis = m
+            .function(f)
+            .unwrap()
+            .blocks()
+            .iter()
+            .flat_map(|&b| m.block(b).unwrap().instructions())
+            .filter(|&&i| m.instruction(i).unwrap().opcode == Opcode::Phi)
+            .count();
+        // Initial-formula fallback may keep a separate countdown. Normal
+        // search shares the source counter instead of creating a shifted one.
+        assert_eq!(
+            phis,
+            if max_states == 0 { 2 } else { 1 },
+            "{report:?}\n{}",
+            stable(&m)
+        );
+        let mut text = stable(&m);
+        text.push_str(
+            &source
+                .replace("@scaled_store(", "@original_scaled_store(")
+                .replace("@flagged_integer(", "@original_flagged_integer(")
+                .replace("@flagged_pointer(", "@original_flagged_pointer("),
+        );
+        text.push_str(
+            r#"
+@native_buffer=global [64 x i32] zeroinitializer
+@original_buffer=global [64 x i32] zeroinitializer
+define void @reset(ptr %buffer) {
+entry:
+ br label %loop
+loop:
+ %i=phi i64 [0,%entry],[%next,%loop]
+ %p=getelementptr i32,ptr %buffer,i64 %i
+ store i32 257,ptr %p
+ %next=add i64 %i,1
+ %more=icmp ult i64 %next,64
+ br i1 %more,label %loop,label %exit
+exit:
+ ret void
+}
+define i1 @buffers_equal() {
+entry:
+ br label %loop
+loop:
+ %i=phi i64 [0,%entry],[%next,%loop]
+ %all=phi i1 [true,%entry],[%both,%loop]
+ %p=getelementptr i32,ptr @native_buffer,i64 %i
+ %q=getelementptr i32,ptr @original_buffer,i64 %i
+ %a=load i32,ptr %p
+ %b=load i32,ptr %q
+ %equal=icmp eq i32 %a,%b
+ %both=and i1 %all,%equal
+ %next=add i64 %i,1
+ %more=icmp ult i64 %next,64
+ br i1 %more,label %loop,label %exit
+exit:
+ ret i1 %both
+}
+define i32 @main() {
+entry:
+"#,
+        );
+        let mut index = 0;
+        for offset in [0, 7, 16] {
+            for n in [1, 2, 7, 16, 31, 32] {
+                text.push_str(&format!(" call void @reset(ptr @native_buffer)\n call void @reset(ptr @original_buffer)\n %p{index}=getelementptr i32,ptr @native_buffer,i64 {offset}\n %q{index}=getelementptr i32,ptr @original_buffer,i64 {offset}\n call void @scaled_store(ptr %p{index},i64 {n})\n call void @original_scaled_store(ptr %q{index},i64 {n})\n %ok{index}=call i1 @buffers_equal()\n %all{index}=and i1 {},%ok{index}\n", if index==0 { "true".into() } else { format!("%all{}", index-1) }));
+                index += 1;
+            }
+        }
+        text.push_str(&format!(
+            " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+            index - 1
+        ));
+        assert_eq!(index, 18);
+        llvm_check(&text, true);
+    }
 }

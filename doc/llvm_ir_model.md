@@ -4452,3 +4452,14 @@ If chain expansion cannot establish definedness, the transaction rolls back and
 the solver rebuilds ordinary fixups and costs without chains. Reports include
 applied and declined chain counts. Unsupported symbolic cross-width deltas also
 fall back to ordinary solving. Detailed target costs remain deferred.
+
+Selected-formula application can reuse an available original counter operand at
+its own exact fixup. Preparation records its native recurrence description,
+normalizing the phase for post-increment reads. A requested whole register must
+match this description and type; availability is checked at the actual insertion
+point. Eligible sources are header PHIs and their direct Add/Sub/byte-GEP
+backedge updates. This permits a flagged source at the use which already reads
+it, without weakening the general expansion inventory's definedness rules.
+Arbitrary expression producers still undergo expansion so expensive arithmetic
+can become counters. Source reuse does not apply to integerized pointer offsets
+whose register type differs from the original operand.

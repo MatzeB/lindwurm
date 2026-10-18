@@ -51,6 +51,7 @@ struct PreparedFixup {
     other: Option<OperandId>,
     computation_type: Type,
     operand_type: Type,
+    original_register: Option<Register>,
 }
 struct SelectedGroup {
     kind: UseKind,
@@ -69,6 +70,46 @@ pub struct ApplicationPlan {
     selected: Vec<SelectedGroup>,
     expected: Vec<(OperandId, ValueId)>,
     increment_position: Option<InstructionId>,
+}
+// Reusing an arbitrary whole expression would keep the expensive arithmetic
+// that LSR aims to replace. Limit source reuse to header PHIs and their direct
+// integer/byte-pointer backedge updates, with no extra live counter registers.
+fn cheap_counter_source(module: &Module, header: BlockId, value: ValueId) -> Result<bool, IrError> {
+    let ValueKind::Instruction(id) = module.value(value)?.kind else {
+        return Ok(false);
+    };
+    let instruction = module.instruction(id)?;
+    if instruction.opcode == Opcode::Phi {
+        return Ok(instruction.parent == header);
+    }
+    if !matches!(
+        instruction.opcode,
+        Opcode::Add | Opcode::Sub | Opcode::GetElementPtr
+    ) || instruction.operands().len() != 2
+        || instruction.opcode == Opcode::GetElementPtr
+            && !instruction
+                .gep_properties()
+                .is_some_and(|p| p.source_element_type == Type::Integer(8))
+    {
+        return Ok(false);
+    }
+    let input = module
+        .operand(instruction.operands()[0])?
+        .value
+        .ok_or(IrError::BrokenLink)?;
+    let ValueKind::Instruction(phi) = module.value(input)?.kind else {
+        return Ok(false);
+    };
+    let phi = module.instruction(phi)?;
+    if phi.opcode != Opcode::Phi || phi.parent != header {
+        return Ok(false);
+    }
+    for incoming in phi.phi_incomings().ok_or(IrError::InvalidPhi)? {
+        if module.operand(incoming.value)?.value == Some(value) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 impl ApplicationPlan {
     pub fn prepare(
@@ -178,12 +219,30 @@ impl ApplicationPlan {
                         module.operand(slot)?.value.ok_or(IrError::BrokenLink)?,
                     ));
                 }
+                // A cheap source counter can carry promises excluded from
+                // general reuse. At its own fixup it is already the input.
+                // Do not preserve arbitrary expensive expression producers.
+                let mut original_register = if cheap_counter_source(module, header, fixup.operand)?
+                {
+                    analysis.describe(header, fixup.operand)?
+                } else {
+                    None
+                };
+                if fixup.post_increment
+                    && let Some(register) = &mut original_register
+                {
+                    register.start =
+                        analysis
+                            .expressions_mut()
+                            .add(&register.start, &register.step, -1)?;
+                }
                 fixups.push(PreparedFixup {
                     source: fixup.clone(),
                     before,
                     other,
                     computation_type,
                     operand_type,
+                    original_register,
                 });
             }
             let fold_address = am_completely_folded_range(
@@ -294,6 +353,7 @@ impl ExpressionExpander<'_, '_, '_> {
     fn formula_register(
         &mut self,
         register: &Register,
+        fixup: &PreparedFixup,
         global: bool,
         header: BlockId,
         before: InstructionId,
@@ -302,6 +362,15 @@ impl ExpressionExpander<'_, '_, '_> {
         let mut register = register.clone();
         if global && register.base.is_none() && self.emitter.pointer(&register.ty)?.is_some() {
             register.ty = Type::Integer(register.start.bits());
+        }
+        if fixup.original_register.as_ref() == Some(&register)
+            && self.emitter.placement.available(
+                self.emitter.module,
+                fixup.source.operand,
+                before,
+            )?
+        {
+            return Ok(fixup.source.operand);
         }
         self.expand(&register, header, before, options)
     }
@@ -340,6 +409,7 @@ impl ExpressionExpander<'_, '_, '_> {
         for register in &formula.base_regs {
             let value = self.formula_register(
                 register,
+                fixup,
                 formula.base_global.is_some(),
                 header,
                 before,
@@ -351,6 +421,7 @@ impl ExpressionExpander<'_, '_, '_> {
         if let Some(scaled) = &formula.scaled {
             let value = self.formula_register(
                 &scaled.register,
+                fixup,
                 formula.base_global.is_some(),
                 header,
                 before,
