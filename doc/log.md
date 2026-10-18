@@ -10029,3 +10029,41 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   tracking, followed by profitability, source capture, fixup suppression and
   generation. Windows funclet/indirect rewriting and broader parity also remain.
   Detailed target costs stay deferred; the full IR goal remains active.
+
+## 2026-10-18 — Group native IV chains and retain profitable sources
+
+- Added collect_chains, ChainCollection, Chain, ChainIncrement and typed ChainBase
+  keys for constants, values, terms and whole-expression fallbacks. Compatible
+  base/type operands link through invariant deltas; quotient/absent enclosing-PHI
+  costs and constant-relative-to-head alternatives follow the reference checks.
+  Eight chains can be started before filtering, matching MAX_CHAINS.
+- Extended the discovery inventory with every processed terminal body user,
+  including visits with no accepted operand. Grouping consumes this ordered
+  stream to clear near users at the correct time, promotes them to far users
+  across nonzero increments and retains exact native instruction/value handles.
+- Ported the simple reference register-count heuristic, including returning-PHI
+  discount, multiple constant increments and repeated symbolic deltas. Captures
+  sources of retained chains before ordinary fixups could replace head operands.
+  Rejected chains remain inspectable. Full-expression base keys are boxed to
+  avoid inflating the common value/term variants. No operands are rewritten.
+- Extended lsr_chain_uses with --groups and added a pinned comparison against
+  actual Python construction/profitability, including rejected chains. All 33
+  chains / 65 links / three profitable sources match, along with constant deltas,
+  near/far sets, base categories and membership:
+  /tmp/llparse_chain_groups_verified_python.log. Symbolic deltas are tagged, not
+  text-compared; this is not chain-generation or execution-equivalence evidence.
+- Expanded fixtures for optional-path far users, pointer PHI closure, repeated
+  symbolic offsets, nine competing bases/eight-chain cap, extended/scaled scalar
+  bases and high-cost quotient increments. Discovery comparison also matches
+  all 14 loops and 69 candidate operands/exact slots:
+  /tmp/llparse_chain_groups_verified_discovery.log. Fixture LLVM verification
+  passes. Native tests check invariant deltas, stable repeated collection,
+  captured sources, original graph preservation and foreign expression arenas.
+- All nine focused tests pass (five chains, four invariant-fixup):
+  /tmp/llparse_chain_groups_final_gate.log. Library/affected-target/inspector
+  Clippy with denied warnings passes: /tmp/llparse_chain_groups_final_clippy.log.
+  Final inspector build and formatting/diff checks pass. No Python bug is found.
+- Next: suppress ordinary fixups for non-head links, expand chains and integrate
+  with selection/application and cleanup. Default-pipeline corpus parity is not
+  newly claimed by this analysis-only chunk. Detailed x86 costs remain deferred;
+  Windows funclet/indirect rewriting and full IR/LSR completion remain pending.

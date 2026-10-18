@@ -138,3 +138,90 @@ fn invalid_headers_and_foreign_or_cross_function_processed_handles_are_errors() 
     );
     assert_eq!(format!("{m:?}"), before);
 }
+
+#[test]
+fn grouping_tracks_far_users_reuses_symbolic_steps_and_captures_sources() {
+    use llparse::llvm_analysis::lsr_chains::{ChainBase, MAX_CHAINS, collect_chains};
+    use llparse::llvm_analysis::lsr_registers::Registers;
+    let m = llvm_parse::parse_module(SOURCE).unwrap();
+    m.verify().unwrap();
+    let before = format!("{m:?}");
+    let mut profitable = Vec::new();
+    for (f, function) in m.functions().filter(|(_, f)| !f.declaration) {
+        let name = m.name(function.value).unwrap().unwrap();
+        let mut analysis =
+            LoopRecurrences::new(&m, f, llvm_passes::x86_default_data_layout()).unwrap();
+        let header = analysis.loop_info().loops()[0].header();
+        let counter = collect_counter_uses(&mut analysis, header).unwrap();
+        let Some(collection) = collect_chains(&mut analysis, header, &counter.processed).unwrap()
+        else {
+            assert_eq!(name, "multiple");
+            continue;
+        };
+        for chain in &collection.chains {
+            if chain.profitable {
+                profitable.push(name);
+                assert!(chain.far_users.is_empty());
+                assert!(chain.source.is_some());
+            }
+            for link in chain.increments.iter().skip(1) {
+                assert!(analysis.is_loop_invariant(header, &link.increment).unwrap());
+                for &slot in &link.use_.slots {
+                    assert_eq!(m.operand(slot).unwrap().value, Some(link.use_.operand));
+                }
+            }
+        }
+        if name == "diamond" {
+            assert!(!collection.chains[0].far_users.is_empty());
+        }
+        if name == "symbolic" {
+            let chain = collection.chains.iter().find(|c| c.profitable).unwrap();
+            assert!(
+                chain
+                    .increments
+                    .iter()
+                    .skip(1)
+                    .filter(|link| Registers::new(&mut analysis, header)
+                        .unwrap()
+                        .constant_value(&link.increment)
+                        .unwrap()
+                        .is_none())
+                    .count()
+                    >= 4
+            );
+        }
+        if name == "limit" {
+            assert_eq!(collection.chains.len(), MAX_CHAINS);
+            for (index, chain) in collection.chains.iter().enumerate() {
+                assert_eq!(chain.base, ChainBase::Value(function.arguments()[index]));
+            }
+        }
+        let repeated = collect_chains(&mut analysis, header, &counter.processed)
+            .unwrap()
+            .unwrap();
+        assert_eq!(collection, repeated);
+    }
+    assert_eq!(profitable, ["linear", "pointer_cycle", "symbolic"]);
+    assert_eq!(format!("{m:?}"), before);
+}
+
+#[test]
+fn grouped_increments_reject_a_foreign_recurrence_arena() {
+    use llparse::llvm_analysis::{lsr_chains::collect_chains, lsr_registers::Registers};
+    let m = llvm_parse::parse_module(SOURCE).unwrap();
+    let f = function(&m, "linear");
+    let layout = llvm_passes::x86_default_data_layout();
+    let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+    let header = analysis.loop_info().loops()[0].header();
+    let counter = collect_counter_uses(&mut analysis, header).unwrap();
+    let collection = collect_chains(&mut analysis, header, &counter.processed)
+        .unwrap()
+        .unwrap();
+    let mut foreign = LoopRecurrences::new(&m, f, layout).unwrap();
+    assert_eq!(
+        Registers::new(&mut foreign, header)
+            .unwrap()
+            .check(&collection.chains[0].increments[1].increment),
+        Err(RecurrenceError::ForeignExpression)
+    );
+}

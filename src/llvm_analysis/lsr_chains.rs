@@ -5,6 +5,8 @@ use super::{
 };
 use crate::llvm_ir::{BlockId, InstructionId, IrError, Opcode, OperandId, ValueId, ValueKind};
 use std::collections::{HashMap, HashSet};
+mod grouping;
+pub use grouping::{Chain, ChainBase, ChainCollection, ChainIncrement, MAX_CHAINS, collect_chains};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChainUseKind {
@@ -31,6 +33,8 @@ pub struct ChainUseInventory {
     /// Header-to-latch immediate-dominator path, in execution order. Every
     /// backedge execution crosses these blocks; an early exit may skip them.
     pub path: Vec<BlockId>,
+    /// Processed terminal users, including ones with no eligible operand.
+    pub body_users: Vec<InstructionId>,
     pub uses: Vec<ChainUse>,
 }
 
@@ -77,6 +81,7 @@ pub fn collect_chain_uses(
     }
     path.reverse();
     let mut uses = Vec::new();
+    let mut body_users = Vec::new();
     for &block in &path {
         for &user in module.block(block)?.instructions() {
             let instruction = module.instruction(user)?;
@@ -86,6 +91,7 @@ pub fn collect_chain_uses(
             {
                 continue;
             }
+            body_users.push(user);
             let mut groups: Vec<(ValueId, Vec<OperandId>)> = Vec::new();
             let mut indices = HashMap::new();
             for (index, &slot) in instruction.operands().iter().enumerate() {
@@ -155,6 +161,7 @@ pub fn collect_chain_uses(
         header,
         latch,
         path,
+        body_users,
         uses,
     }))
 }

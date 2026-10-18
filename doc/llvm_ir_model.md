@@ -4410,5 +4410,16 @@ Modeled expression producers share the SCEV operand-boundary helper with
 invariant-fixup discovery. Operand deduplication uses native identities and
 preserves operand order. Missing unique latches decline, invalid scope/handles error, and
 no IR edits occur. Rebuild the inventory and counter users after graph changes.
-This is input discovery for chain construction; grouping, near/far-user tracking,
-profitability, fixup suppression and chain generation remain separate work.
+The inventory also retains processed terminal users that have no eligible
+operand, since visiting them still updates near-user tracking.
+
+`lsr_chains::collect_chains` builds the inventory and groups compatible operands
+using typed `ChainBase` keys (constant, value, term or full expression), exact
+wide-operand types and invariant deltas. It tracks near/far native instruction
+users and starts at most eight chains before profitability filtering. Constant
+head-relative alternatives and expensive quotient/non-existing recurrence
+increments follow the reference's rejection rules. The register-count heuristic
+marks survivors and captures sources before ordinary fixups can change head
+operands. `ChainCollection` retains rejected chains for inspection. Its terms and
+expressions belong to this analysis arena; no IR mutation occurs. Fixup
+suppression, generation and pipeline integration remain unfinished.

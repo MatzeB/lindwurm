@@ -1231,11 +1231,25 @@ refer directly to the native graph; there is no textual representation.
 
 The `lsr_chain_uses` inspector and `scripts/compare_lsr_chain_uses.py` compare this
 walk against the actual pinned Python `_collect_chains` routine with its chain
-construction hook instrumented to record accepted inputs. All seven fixture loops
-and 23 candidate operands match, including pointer byte GEPs after Python's
+construction hook instrumented to record accepted inputs. All fourteen fixture
+loops and 69 candidate operands match, including pointer byte GEPs after Python's
 required lowering. This does not test grouping or profitable-chain selection.
 
-Next: base-expression grouping, invariant increments and near/far user tracking;
-then profitability, source capture, fixup suppression and native chain generation.
-Detailed target costs remain deferred. The default pipeline does not use this
-inventory yet, and full strength-reduction parity remains incomplete.
+`collect_chains` now groups candidates using base identity, operand types and
+invariant increments, tracks near/far users and implements the reference's simple
+register-count heuristic. It captures profitable sources and retains rejected
+chains for inspection. The eight-chain cap applies before filtering. Grouping
+uses native term/value identities; the expression fallback is boxed so simple
+base keys stay small.
+
+The inspector's `--groups` mode and `compare_lsr_chain_groups.py` compare the
+actual Python construction and profitability walk, including rejected chains.
+All 33 chains, 65 links, constant deltas, near/far user sets, heuristic decisions
+and three captured sources match. Symbolic deltas are tagged in this comparison;
+these are not generation or execution-equivalence results. Native tests also
+check invariant deltas, repeatability, foreign expression arenas and graph
+preservation.
+
+Next: fixup suppression, chain expansion and default-pipeline integration.
+Detailed target costs remain deferred; full strength-reduction parity remains
+incomplete.

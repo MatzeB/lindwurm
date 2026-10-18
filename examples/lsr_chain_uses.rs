@@ -1,13 +1,17 @@
 //! Inspect native inputs to IV-chain construction, before grouping or rewriting.
 use llparse::llvm_analysis::{
-    iv_users::collect_counter_uses, lsr_chains::collect_chain_uses, recurrence::LoopRecurrences,
+    iv_users::collect_counter_uses,
+    lsr_chains::{ChainBase, collect_chain_uses, collect_chains},
+    lsr_registers::Registers,
+    recurrence::LoopRecurrences,
 };
 use llparse::{llvm_parse, llvm_passes};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [path] = args.as_slice() else {
-        return Err("usage: lsr_chain_uses FILE".into());
-    };
+    if args.is_empty() || args.len() > 2 || (args.len() == 2 && args[1] != "--groups") {
+        return Err("usage: lsr_chain_uses FILE [--groups]".into());
+    }
+    let path = &args[0];
     let m = llvm_parse::parse_module(&std::fs::read_to_string(path)?)?;
     m.verify()?;
     let layout = llparse::llvm_ir::DataLayout::for_module_with_default(
@@ -26,6 +30,77 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             let counter = collect_counter_uses(&mut analysis, header)?;
             let fname = m.name(function.value)?.unwrap_or("");
             let hname = m.name(m.block(header)?.value)?.unwrap_or("");
+            if args.len() == 2 {
+                let Some(collection) = collect_chains(&mut analysis, header, &counter.processed)?
+                else {
+                    println!("skip\t{fname}\t{hname}");
+                    continue;
+                };
+                let position = |id| {
+                    let user = m.instruction(id).unwrap();
+                    let block = m.block(user.parent).unwrap();
+                    format!(
+                        "{}.{}",
+                        m.name(block.value).unwrap().unwrap_or(""),
+                        block.instructions().iter().position(|&i| i == id).unwrap()
+                    )
+                };
+                let ranks: std::collections::HashMap<_, _> = function
+                    .blocks()
+                    .iter()
+                    .flat_map(|&b| m.block(b).unwrap().instructions().iter().copied())
+                    .enumerate()
+                    .map(|(i, id)| (id, i))
+                    .collect();
+                let user_set = |set: &std::collections::HashSet<_>| {
+                    let mut values: Vec<_> = set.iter().copied().collect();
+                    values.sort_by_key(|id| ranks[id]);
+                    values
+                        .into_iter()
+                        .map(position)
+                        .collect::<Vec<_>>()
+                        .join(",")
+                };
+                for (index, chain) in collection.chains.iter().enumerate() {
+                    let base = match &chain.base {
+                        ChainBase::Constant => "constant".into(),
+                        ChainBase::Value(v) => format!("value:{}", m.name(*v)?.unwrap_or("")),
+                        ChainBase::Term(_) => "term".into(),
+                        ChainBase::Expression(_) => "expression".into(),
+                    };
+                    println!(
+                        "chain\t{fname}\t{hname}\t{index}\t{base}\t{}\t{}\t{}\t{}\t{}",
+                        u8::from(chain.profitable),
+                        chain
+                            .source
+                            .map(|v| m.name(v).unwrap().unwrap_or(""))
+                            .unwrap_or("-"),
+                        chain.increments.len(),
+                        user_set(&chain.near_users),
+                        user_set(&chain.far_users)
+                    );
+                    for (link_index, link) in chain.increments.iter().enumerate() {
+                        let increment = Registers::new(&mut analysis, header)?
+                            .constant_value(&link.increment)?
+                            .map(|v| format!("c:{v}"))
+                            .unwrap_or("v".into());
+                        let slots = link
+                            .use_
+                            .slots
+                            .iter()
+                            .map(|&s| m.operand(s).unwrap().index.to_string())
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        println!(
+                            "link\t{fname}\t{hname}\t{index}\t{link_index}\t{}\t{}\t{}\t{increment}\t{slots}",
+                            position(link.use_.user),
+                            m.name(link.use_.operand)?.unwrap_or(""),
+                            m.name(link.use_.wide_operand)?.unwrap_or("")
+                        );
+                    }
+                }
+                continue;
+            }
             let Some(inventory) = collect_chain_uses(&mut analysis, header, &counter.processed)?
             else {
                 println!("skip\t{fname}\t{hname}");
