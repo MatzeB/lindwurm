@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ir.ir import KEEP, Operation, Value
-from target.registers import RegisterClass
+from mir.register import RegisterClass
 
 from .mioperation import MIOperationProperties, RegisterClassResult, mioperation_name
 from .mistate import StateType, type_state

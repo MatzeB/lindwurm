@@ -15,7 +15,7 @@ from ir.ir import Block, Value, value_block
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction, get_value_name
 from mir.mioperation import FixedRegisterOperand, MIOperation
-from target.registers import Register
+from mir.register import Register
 
 type ValueSet = set[Value]
 

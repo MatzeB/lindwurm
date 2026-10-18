@@ -47,8 +47,8 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
+from mir.register import Register, get_recursive_sub_register
 from mir.traits import NO_CODE
-from target.registers import Register, get_recursive_sub_register
 
 from .gen.instructions import (
     I_AVX2_SETALLONES,

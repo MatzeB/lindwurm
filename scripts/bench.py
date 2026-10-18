@@ -1177,7 +1177,6 @@ COMPILER_DIRECTORIES = frozenset(
         "scheduler",
         "regalloc",
         "passes",
-        "target",
         "llvm_ir",
         "llvm_parse",
         "llvm_print",

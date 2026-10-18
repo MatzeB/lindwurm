@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from target.registers import Register, RegisterUnits
+from mir.register import Register, RegisterUnits
 
 
 @dataclass(slots=True)

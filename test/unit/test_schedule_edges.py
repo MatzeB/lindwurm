@@ -14,8 +14,8 @@ from mir.mioperation import (
     add_mi_operand,
     mioperation_name,
 )
+from mir.register import Register, RegisterClass
 from scheduler.schedule import schedule_function
-from target.registers import Register, RegisterClass
 
 REGISTER = Register("r", 1, "r", {})
 CLS = RegisterClass("general", 1, True, 8, 64, (REGISTER,))

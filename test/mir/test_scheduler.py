@@ -9,8 +9,8 @@ from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.mifunction import MIFunction
 from mir.mioperation import MI_CLOBBERS, FixedRegisterResult
+from mir.register import Register
 from scheduler.schedule import schedule_block
-from target.registers import Register
 from x86.cconv import decide_calling_conv
 from x86.gen.registers import R_EFLAGS
 

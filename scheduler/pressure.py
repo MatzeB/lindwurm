@@ -17,6 +17,7 @@ from ir.ir import TERMINATOR, Block, Operation, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import FixedRegisterResult, clobbered_register_units
+from mir.register import Register
 from mir.traits import NO_CODE, UNSCHEDULED
 from regalloc.liveness import compute_liveness
 from scheduler.adjacency import (
@@ -26,7 +27,6 @@ from scheduler.adjacency import (
     emits_instruction,
     requested_pairs,
 )
-from target.registers import Register
 
 
 @dataclass(slots=True, frozen=True)

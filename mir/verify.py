@@ -37,7 +37,7 @@ from ir.verify import (
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.function import Argument
 from mir.protocols import implements
-from target.registers import (
+from mir.register import (
     Register,
     RegisterClass,
     SubRegIndex,

@@ -17,9 +17,8 @@ from regalloc.affinities import affinity_costs
 from regalloc.constraints import assign
 from regalloc.liveness import compute_liveness
 from regalloc.preference import live_points, match, preferred_instruction_assignment
-from regalloc.regalloc import RegAllocContext
+from regalloc.regalloc import CommutationInfo, RegAllocContext
 from regalloc.transfers import Move, TransferQueue, parallel_moves
-from target.mutate import CommutationInfo
 from test.mir.fixtures import parse_mir_fragment
 from x86.gen.instructions import I_ADD32rr, I_MOV64rr, I_XCHG64rr
 from x86.gen.registers import CLS_GR64, R_RAX, R_RBX, R_RCX, R_RSI, R_RSP

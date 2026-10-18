@@ -22,8 +22,8 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
+from mir.register import Register
 from mir.registers import assigned_register
-from target.registers import Register
 
 from .affinities import affinity_costs
 from .constraints import assign, locations, tracked

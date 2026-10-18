@@ -28,6 +28,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
+from mir.register import RegisterClass
 from mir.stack_model import StackModel
 from mir.traits import UNSCHEDULED
 from regalloc.check import (
@@ -38,8 +39,7 @@ from regalloc.check import (
     SlotStore,
     Transfer,
 )
-from target.mutate import CommutationInfo
-from target.registers import RegisterClass
+from regalloc.regalloc import CommutationInfo
 
 from .gen.instructions import (
     I_JCC_1,

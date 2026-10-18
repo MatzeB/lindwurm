@@ -20,7 +20,7 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
-from target.registers import Register
+from mir.register import Register
 
 from .matching import Costs
 

@@ -25,7 +25,7 @@ from ir.ir import (
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterOperand
-from target.registers import Register
+from mir.register import Register
 
 
 @dataclass(slots=True)

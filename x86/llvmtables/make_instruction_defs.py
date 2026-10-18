@@ -717,7 +717,7 @@ from mir.mioperation import (
     mioperation_name,
 )
 from ir.ir import TERMINATOR
-from target.registers import RegisterUnits
+from mir.register import RegisterUnits
 from mir.traits import AS_CHEAP_AS_MOVE, REMATERIALIZABLE
 from x86.traits import HAS_SIDEEFFECTS, MAY_LOAD, MAY_STORE
 from x86.operands import (

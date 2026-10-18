@@ -24,6 +24,7 @@ from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import type_state
 from mir.parse import ParseContext, Parser, parse_file
 from mir.print import format_register_class
+from mir.register import Register, RegisterClass
 from mir.scan import (
     AT,
     COLON,
@@ -43,7 +44,6 @@ from mir.scan import (
     OperandIndex,
 )
 from mir.state_join import STATE_JOIN
-from target.registers import Register, RegisterClass
 
 from . import generic_ops
 from .fp80 import OPCODES as FP80_OPCODES

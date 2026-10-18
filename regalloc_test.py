@@ -15,9 +15,14 @@ from dataclasses import dataclass, field
 from ir.ir import Block, BlockEdgeOperand, Operation, OperationName, Value
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
-from regalloc.regalloc import AllocState, RegAllocContext, Transfer, reconcile_edge
-from target.mutate import CommutationInfo
-from target.registers import Register, RegisterClass
+from mir.register import Register, RegisterClass
+from regalloc.regalloc import (
+    AllocState,
+    CommutationInfo,
+    RegAllocContext,
+    Transfer,
+    reconcile_edge,
+)
 
 
 def _register(name: str, unit: int) -> Register:

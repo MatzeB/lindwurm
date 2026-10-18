@@ -13,8 +13,8 @@ from mir.mioperation import (
     mioperation_name,
 )
 from mir.mistate import type_state
+from mir.register import Register
 from mir.verify import MIVerifyContext, check_function
-from target.registers import Register
 from test.mir.fixtures import parse_mir_fragment
 
 

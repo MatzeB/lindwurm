@@ -23,8 +23,8 @@ from mir.mioperation import (
     add_mi_operand,
     mioperation_name,
 )
+from mir.register import Register, RegisterClass
 from scheduler.pressure import PressureScheduleOptions, schedule_pressure
-from target.registers import Register, RegisterClass
 from x86.gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_RAX, R_RDX
 from x86.policy import DEFAULT_POLICY, decide_frame_pointer
 from x86.regalloc import UNSPILLABLE_REGISTERS

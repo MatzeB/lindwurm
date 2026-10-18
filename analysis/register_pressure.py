@@ -23,9 +23,9 @@ from mir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
+from mir.register import Register, RegisterUnits
 from mir.traits import UNSCHEDULED
 from regalloc.liveness import compute_liveness, liveness_step_backward
-from target.registers import Register, RegisterUnits
 
 
 @dataclass(slots=True, frozen=True)

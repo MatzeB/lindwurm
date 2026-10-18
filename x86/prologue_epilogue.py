@@ -54,11 +54,11 @@ from mir.mioperation import (
 )
 from mir.mistack import FRAME_SETUP, StackObject
 from mir.mistate import StateType, type_state
+from mir.register import Register
 from mir.stack_model import StackContentsType, StackModel
 from mir.traits import UNSCHEDULED
 from mir.verify_registers import assigned_register
 from regalloc.liveness import compute_liveness
-from target.registers import Register
 
 from .callee_saves import (
     CalleeSave,

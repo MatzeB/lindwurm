@@ -19,7 +19,7 @@ from ir.ir import (
 from ir.mutate import remove_operands
 from ir.print import format_operation_name
 from mir.protocols import implements
-from target.registers import Register, RegisterClass, RegisterUnits, SubRegIndex
+from mir.register import Register, RegisterClass, RegisterUnits, SubRegIndex
 
 from .mistate import StateType
 from .stack_model import StackContentsType

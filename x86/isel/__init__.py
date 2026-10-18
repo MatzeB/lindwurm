@@ -113,9 +113,9 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import StateType as StateType
 from mir.mistate import type_state
+from mir.register import RegisterClass
 from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
-from target.registers import RegisterClass
 from x86.isel.abi_phases import ABIPlan
 from x86.isel.legalize import prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer

@@ -17,8 +17,8 @@ from collections import deque
 
 from ir.ir import Block, OpOperand, Value, successor_blocks
 from ir.verify import VerifyContext, context_block, context_operation
+from mir.register import Register
 from mir.registers import assigned_register as assigned_register
-from target.registers import Register
 
 from .arbitrary import is_arbitrary
 from .mifunction import MIFunction

@@ -15,7 +15,7 @@ from llvm_ir.thread_local import ThreadLocalMode
 from mir.mioperation import MIOperationName, add_mi_operand, new_mi_operation
 from mir.mistack import frame_setup
 from mir.mistate import type_state
-from target.registers import RegisterUnits
+from mir.register import RegisterUnits
 
 from .. import isel
 from ..cconv import CALL_CLOBBERS

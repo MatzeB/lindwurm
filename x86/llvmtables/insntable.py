@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from target.registers import Register, RegisterClass
+from mir.register import Register, RegisterClass
 
 
 @dataclass(frozen=True, slots=True)

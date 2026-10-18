@@ -22,9 +22,9 @@ from mir.mioperation import (
     mioperation_name,
     operand_constraints,
 )
+from mir.register import Register
 from mir.registers import assigned_register
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
-from target.registers import Register
 
 from .gen.instructions import (
     I_MOV32r0,

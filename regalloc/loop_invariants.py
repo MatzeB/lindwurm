@@ -46,8 +46,8 @@ from mir.mioperation import (
     RegisterClassResult,
     operand_constraints,
 )
+from mir.register import RegisterClass
 from regalloc.liveness import compute_liveness
-from target.registers import RegisterClass
 
 
 @dataclass(slots=True)

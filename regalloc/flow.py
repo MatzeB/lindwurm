@@ -40,8 +40,8 @@ from mir.mioperation import (
     clobbered_register_units,
     operand_constraints,
 )
+from mir.register import Register, RegisterClass, RegisterUnits
 from mir.traits import NO_CODE
-from target.registers import Register, RegisterClass, RegisterUnits
 
 from .liveness import LivenessInfo
 from .nextuse import LOOP_EXIT_PENALTY, NO_NEXT_USE

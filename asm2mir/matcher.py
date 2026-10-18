@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from mir.mioperation import MIOperationName, ReadRegister, WriteRegister
-from target.registers import Register, RegisterClass
+from mir.register import Register, RegisterClass
 from x86.gen import instructions
 from x86.operands import (
     CCODE,

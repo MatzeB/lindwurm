@@ -47,10 +47,10 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import AntiDependencyType, StateType, type_state
+from mir.register import Register
 from mir.traits import UNSCHEDULED
 from scheduler.adjacency import ShouldScheduleAdjacent
 from scheduler.pressure import schedule_adjacent
-from target.registers import Register
 
 type PrepareRematerialization = Callable[[Value], Value | None]
 """Normalize a flag producer in place and return its equivalent, repeatable

@@ -34,8 +34,8 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistate import type_state
+from mir.register import Register, RegisterClass
 from mir.verify import MIVerifyContext, check_function
-from target.registers import Register, RegisterClass
 from x86.cconv import GR_CALLEE_SAVED, GR_PARAMETER_REGS
 from x86.gen.instructions import I_JMP_1, I_RET64, I_CALL64pcrel32, I_TAILJMPd64
 from x86.gen.registers import (

@@ -27,6 +27,7 @@ from mir.mioperation import (
     add_mi_operand,
     mioperation_name,
 )
+from mir.register import Register, RegisterClass, RegisterUnits
 from regalloc.flow import FlowInfo, compute_flow
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import (
@@ -43,7 +44,6 @@ from regalloc.regalloc import (
 )
 from regalloc_test import R0 as TRACE_R0
 from regalloc_test import Trace, _context
-from target.registers import Register, RegisterClass, RegisterUnits
 
 
 def _register(name: str, unit: int) -> Register:

@@ -56,10 +56,9 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, is_frame_ready
 from mir.mistate import AntiDependencyType, StateType, type_state
+from mir.register import Register, RegisterClass, RegisterUnits
 from mir.registers import assigned_register
 from mir.traits import AS_CHEAP_AS_MOVE, REMATERIALIZABLE, UNSCHEDULED
-from target.mutate import CommutationInfo
-from target.registers import Register, RegisterClass, RegisterUnits
 
 from .flow import FlowCursor, FlowInfo, Hint, Summary, compute_flow
 from .liveness import (
@@ -81,6 +80,25 @@ def _cfg_rpo(entry: Block) -> list[Block]:
     result = postorder((entry,), successors=successor_blocks)
     result.reverse()
     return result
+
+
+@dataclass(slots=True, frozen=True)
+class CommutationInfo:
+    index0: int
+    index1: int
+
+    def commute(self, operation: Operation) -> None:
+        index0 = self.index0
+        index1 = self.index1
+        operands = operation.operands
+        operand0 = operands[index0]
+        operand1 = operands[index1]
+        assert isinstance(operand0, OpOperand)
+        assert isinstance(operand1, OpOperand)
+        value0 = operand0.value
+        value1 = operand1.value
+        operand0.set(value1)
+        operand1.set(value0)
 
 
 @dataclass(slots=True)

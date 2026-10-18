@@ -12,9 +12,9 @@ from ir.ir import Block, Operation, Value
 from mir.mioperation import RegisterClassResult
 from mir.mistack import StackObject
 from mir.mistate import type_state
+from mir.register import Register, RegisterClass
 from regalloc.regalloc import AllocState, RegAllocContext, Transfer, reconcile_edge
 from regalloc_test import ALL_REGISTERS, STUB_OP
-from target.registers import Register, RegisterClass
 
 
 @dataclass(slots=True)

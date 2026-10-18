@@ -22,7 +22,7 @@ from mir.mioperation import (
     WriteRegister,
     mioperation_name,
 )
-from target.registers import RegisterClass
+from mir.register import RegisterClass
 from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS
 from x86.operands import AddressOperand, AddressProperties
 

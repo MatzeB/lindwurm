@@ -19,10 +19,10 @@ from mir.mioperation import (
     add_mi_operand,
     mioperation_name,
 )
+from mir.register import Register, RegisterUnits
 from mir.registers import assigned_register, step_backward
 from mir.verify import MIVerifyContext, check_function
 from scheduler import edge_moves
-from target.registers import Register, RegisterUnits
 from test.mir.fixtures import parse_mir_fragment
 from x86.gen.registers import R_EAX, R_RAX, R_RBX, R_RCX, R_RDX, R_XMM0, R_XMM1
 

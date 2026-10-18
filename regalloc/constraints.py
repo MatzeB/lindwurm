@@ -5,7 +5,7 @@ from __future__ import annotations
 from ir.ir import Value
 from mir.arbitrary import is_arbitrary
 from mir.mioperation import FixedRegisterResult, RegisterClassResult
-from target.registers import Register
+from mir.register import Register
 
 from .regalloc import RegAllocContext
 

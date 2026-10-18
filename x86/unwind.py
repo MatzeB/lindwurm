@@ -42,9 +42,9 @@ from mir.infinite_loops import emitted_blocks
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
 from mir.mioperation import MI_CLOBBERS, MIOperationName, clobbered_register_units
 from mir.notes import Notes
+from mir.register import Register
 from mir.registers import assigned_register
 from mir.traits import UNSCHEDULED
-from target.registers import Register
 
 from .callee_saves import PUSH_ORDER
 from .combine import operand_value, result

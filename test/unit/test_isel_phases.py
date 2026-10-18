@@ -30,8 +30,8 @@ from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterOperand, RegisterValueType, operand_constraints
 from mir.mistate import StateType
+from mir.register import Register
 from mir.verify import MIVerifyContext, check_function
-from target.registers import Register
 from x86.gen.registers import R_RAX, R_RDI, R_RSI
 from x86.isel.abi_phases import ABIPlan, materialize_x86_abi, plan_x86_abi
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION, X86ScalarLegalization

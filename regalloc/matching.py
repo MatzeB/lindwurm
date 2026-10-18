@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Hashable
 from math import inf
 
-from target.registers import Register
+from mir.register import Register
 
 type Costs = dict[Hashable, dict[Register, float]]
 

@@ -4,7 +4,7 @@ liveness stepped backward across one operation."""
 from __future__ import annotations
 
 from ir.ir import Operation, Value
-from target.registers import Register, RegisterUnits
+from mir.register import Register, RegisterUnits
 
 from .mioperation import MI_CLOBBERS, FixedRegisterResult, RegisterClassResult
 

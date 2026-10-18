@@ -26,10 +26,10 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject
 from mir.mistate import type_state
+from mir.register import Register, RegisterClass
 from mir.verify import MIVerifyContext, check_function
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers, get_register
-from target.registers import Register, RegisterClass
 
 REGS = tuple(Register(f"r{i}", 1 << i, f"r{i}", {}) for i in range(4))
 CLS = RegisterClass("regs", 15, True, 8, 64, REGS)

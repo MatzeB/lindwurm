@@ -35,13 +35,13 @@ from mir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
+from mir.register import Register, RegisterUnits
 from mir.registers import assigned_register
 from regalloc.liveness import LivenessInfo, compute_liveness, liveness_step_backward
 from scheduler.false_dependencies import (
     break_false_dependencies,
     distance_to_last_write,
 )
-from target.registers import Register, RegisterUnits
 
 from .gen import instructions as ins
 from .gen.registers import CLS_VR128

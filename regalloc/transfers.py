@@ -24,8 +24,8 @@ from mir.mioperation import (
     clobbered_register_units,
     mioperation_name,
 )
+from mir.register import Register
 from mir.registers import assigned_register
-from target.registers import Register
 
 from .constraints import assign, locations
 from .regalloc import RegAllocContext, duplicate_value

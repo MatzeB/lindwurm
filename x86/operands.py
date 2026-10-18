@@ -44,7 +44,7 @@ from mir.mioperation import (
 )
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
-from target.registers import RegisterClass
+from mir.register import RegisterClass
 
 from .gen.registers import (
     CLS_FR32,

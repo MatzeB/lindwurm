@@ -36,9 +36,9 @@ from mir.mifunction import (
     get_value_name,
 )
 from mir.mioperation import clobbered_register_units
+from mir.register import Register, RegisterUnits
 from mir.registers import assigned_register
 from mir.traits import NO_CODE, UNSCHEDULED
-from target.registers import Register, RegisterUnits
 
 DEBUG = False
 

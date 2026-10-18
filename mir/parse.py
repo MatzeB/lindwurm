@@ -18,7 +18,7 @@ from ir.ir import (
 )
 from isel import generic_ops
 from isel.generic_symbols import UNQUALIFIED_SYMBOLS
-from target.registers import Register
+from mir.register import Register
 
 from .exceptions import (
     ClauseKind,

@@ -67,8 +67,8 @@ from mir.mioperation import (
 )
 from mir.mistack import is_frame_ready
 from mir.mistate import AntiDependencyType, StateType
+from mir.register import Register
 from mir.traits import UNSCHEDULED
-from target.registers import Register
 
 DEBUG = False
 
