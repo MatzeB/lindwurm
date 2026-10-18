@@ -1306,6 +1306,14 @@ including overlapping subregisters. The search stays within the block and checks
 at most 32 preceding instructions. Incoming live flags and register conflicts
 leave the `movl` in place. This does not move the compare or any side effect.
 
+Repeated vector zeroes (`V_SET0` and `AVX_SET0`) reuse an earlier zero in
+the same assigned register when a backward search proves it unchanged.
+The search examines at most 64 operations, follows only unique predecessors,
+and stops at overlapping register writes, call clobbers, block arguments,
+joins and cycles. The old zero's SSA result replaces the redundant result;
+no instruction moves and no flags change. XMM and YMM zeroes remain distinct
+so the rewrite does not infer wider register contents from a narrower value.
+
 One `RegisterLivenessQuery` tracks EFLAGS for the whole pass. LEA and zero-move
 matchers call `live_after(operation)` themselves once the other match conditions
 hold. Its backward cursor scans only as far as each query needs, killing writes

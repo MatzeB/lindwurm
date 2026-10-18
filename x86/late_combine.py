@@ -9,6 +9,9 @@ dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
 Zero moves can move before a local flags definition when their assigned
 register is untouched across the move; all other instruction order is kept.
 Whole-register GPR copies whose source and destination agree are removed.
+Repeated vector zeroes reuse a prior zero in the same assigned register
+within a bounded window, following only unique predecessors and stopping
+at register writes, clobbers, block arguments, joins or cycles.
 Widened SETCC results use a free pre-zeroed register where x86/setcc.py can
 prove the added local lifetime safe, retaining SETCC+MOVZX otherwise.
 An adjustment of RSP by one slot whose flags nobody reads becomes a push of
@@ -22,7 +25,7 @@ block-exit facts and advances a backward cursor.
 
 from __future__ import annotations
 
-from ir.ir import INVALID_BLOCK, Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.arbitrary import arbitrary_value
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
@@ -35,6 +38,8 @@ from mir.registers import assigned_register, step_backward
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .gen.instructions import (
+    I_AVX_SET0,
+    I_V_SET0,
     I_ADD32ri,
     I_ADD32rr,
     I_ADD64ri32,
@@ -316,6 +321,51 @@ def _pop_slot(add: Operation, liveness: RegisterLivenessQuery) -> None:
     _replace_adjustment(add, pop, stack_pointer, state)
 
 
+def _previous_vector_zero(operation: Operation, entry: Block) -> Value | None:
+    """A dominating zero whose assigned register is still zero here.
+
+    Block arguments are writes on edges, including copies implicit in the
+    edge transfer. Stop there rather than inferring their incoming values.
+    A unique-predecessor walk cannot cross a join or a loop's entry.
+    """
+    register = assigned_register(operation.results[0])
+    assert register is not None
+    block = operation.block
+    end = block.operations.index(operation)
+    seen: set[Block] = set()
+    budget = 64
+    while block not in seen and budget:
+        seen.add(block)
+        for previous in reversed(block.operations[:end]):
+            if (
+                previous.name is operation.name
+                and assigned_register(previous.results[0]) is register
+            ):
+                return previous.results[0]
+            written = clobbered_register_units(previous)
+            for result in previous.results:
+                assigned = assigned_register(result)
+                if assigned is not None:
+                    written |= assigned.register_units
+            if written & register.register_units:
+                return None
+            budget -= 1
+            if not budget:
+                return None
+        for argument in block.arguments:
+            assigned = assigned_register(argument)
+            if (
+                assigned is not None
+                and assigned.register_units & register.register_units
+            ):
+                return None
+        if block is entry or len(block.ins) != 1:
+            return None
+        block = block.ins[0].source
+        end = len(block.operations)
+    return None
+
+
 def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:
     """Simplify allocated arithmetic, preserving dependencies and assignments.
 
@@ -337,6 +387,12 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
     pop_liveness: RegisterLivenessQuery | None = None
     for block in function.blocks:
         for operation in reversed(block.operations.copy()):
+            if operation.name in (I_V_SET0, I_AVX_SET0):
+                previous = _previous_vector_zero(operation, function.entry())
+                if previous is not None:
+                    replace_uses_with(operation.results[0], previous)
+                    invalidate_operation(operation)
+                    continue
             if _is_slot_adjustment(operation):
                 if operation.name is I_SUB64ri32:
                     _push_slot(function, operation)

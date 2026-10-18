@@ -19,6 +19,7 @@ from x86.emit import x86_emit_function
 from x86.gen.registers import R_RCX
 from x86.late_combine import x86_late_combine
 from x86.operands import CCODE, ConstantAddress
+from x86.parse import parse_mir
 from x86.policy import X86Policy
 from x86.print import print_context
 
@@ -291,6 +292,45 @@ def test_native_wraparound(tmp_path: Path, bits: int, amount: int) -> None:
     mask, sign = (1 << bits) - 1, 1 << (bits - 1)
     for value in (0, 1, sign - 1, sign, mask, 0xAAAAAAAAFFFFFFFF):
         assert run(value) == (value + amount) & mask
+
+
+def test_native_redundant_vector_zero(tmp_path: Path) -> None:
+    cc = shutil.which("cc")
+    if cc is None or platform.system() != "Linux" or platform.machine() != "x86_64":
+        pytest.skip("requires Linux x86-64 and a C toolchain")
+    if "avx" not in Path("/proc/cpuinfo").read_text(encoding="utf-8").split():
+        pytest.skip("requires AVX")
+    fixture = Path(__file__).parents[1] / "x86/regalloc/redundant_vector_zero.mi"
+    with fixture.open() as stream:
+        module = parse_mir(stream)
+    output = StringIO()
+    names: list[str] = []
+    for function in module.functions:
+        if function.name in ("call_clobber", "entry_backedge"):
+            continue
+        x86_late_combine(function)
+        layout_blocks(function)
+        _verify(function)
+        x86_emit_function(output, function.name, function, function_number=len(names))
+        names.append(function.name)
+    assembly, library = tmp_path / "zero.s", tmp_path / "zero.so"
+    assembly.write_text(output.getvalue())
+    subprocess.run(
+        [cc, "-shared", "-fPIC", str(assembly), "-o", str(library)],
+        check=True,
+        capture_output=True,
+    )
+    loaded = ctypes.CDLL(str(library))
+    for name in names:
+        run = getattr(loaded, name)
+        run.restype = ctypes.c_double
+        if name == "join":
+            run.argtypes = [ctypes.c_int]
+            assert run(0).hex() == "0x0.0p+0"
+            assert run(1).hex() == "0x0.0p+0"
+        else:
+            run.argtypes = [ctypes.c_double, ctypes.c_double]
+            assert run(1.0, 3.0).hex() == "0x0.0p+0"
 
 
 def _zero_then_test(between_compare_and_use: bool) -> MIFunction:
