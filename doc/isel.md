@@ -330,7 +330,7 @@ would make intermediate verification and debugging harder.
 
 `x86/isel/abi_phases.py:plan_x86_abi()` classifies the source function signature
 and ordinary calls using LLVM types before legalization changes value types.
-It reuses `x86/cconv.py:decide_calling_conv()`. The plan records register and
+It reuses `x86/calling_convention.py:decide_calling_conv()`. The plan records register and
 stack locations, return registers, and call clobbers on the `MIFunction`.
 Unsupported signatures remain without a function plan, and special calls
 remain without a call plan. This is partial conversion: no later pass may

@@ -22,7 +22,7 @@ clobbers. The result serves every use the normal edge dominates, not only phis.
 A struct value selects to one value per member (`ISelContext.aggregate_parts`):
 the landing pad's `{ptr, i32}`, phis of it, what `insertvalue` builds,
 constant structs, and the results of calls and invokes that return one in
-several registers (`x86/cconv.py`); `extractvalue` picks a member. `resume`
+several registers (`x86/calling_convention.py`); `extractvalue` picks a member. `resume`
 is lowered earlier to `_Unwind_Resume` and unreachable by lower_x86_mir.
 
 Nothing here emits unwind information yet; see TODO.md.

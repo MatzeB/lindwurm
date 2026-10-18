@@ -16,7 +16,7 @@ from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.abi_extensions import ABIExtension, ExtensionKind
-from isel.cconv import CallingConvention
+from isel.calling_convention import CallingConvention
 from isel.generic_ops import GenericAttributes, LegalizedScalarType, LLVMValueType
 from isel.legalize import extend_before
 from llvm_ir.attributes import Attribute
@@ -37,7 +37,7 @@ from mir.mifunction import MIFunction
 from mir.mioperation import FixedRegisterOperand, FixedRegisterResult
 from mir.register import Register
 
-from ..cconv import decide_calling_conv
+from ..calling_convention import decide_calling_conv
 from .legalize import X86_SCALAR_LEGALIZATION
 
 

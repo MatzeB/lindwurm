@@ -2,7 +2,7 @@
 
 The x86 patterns of `x86/isel/__init__.py`, with address matching in
 `x86/isel/_isel_address.py`, switch dispatch selection in `x86/isel/_isel_switch.py`, and
-the calling convention in `x86/cconv.py`. The
+the calling convention in `x86/calling_convention.py`. The
 target-independent machinery — selection on demand, the worklists, the state
 chain, block arguments — is described in `doc/isel.md`. References are to
 function names, which outlive line numbers.

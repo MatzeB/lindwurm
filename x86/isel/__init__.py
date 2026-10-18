@@ -122,7 +122,11 @@ from x86.policy import X86Policy, decide_frame_pointer
 
 from .. import vex
 from ..callee_saves import PUSH_ORDER
-from ..cconv import FP_PARAMETER_REGS, GR_PARAMETER_REGS, decide_calling_conv
+from ..calling_convention import (
+    FP_PARAMETER_REGS,
+    GR_PARAMETER_REGS,
+    decide_calling_conv,
+)
 from ..extension import x86_extension_rule
 from ..frame import STACK_ALIGNMENT
 from ..gen import instructions as x86_instructions

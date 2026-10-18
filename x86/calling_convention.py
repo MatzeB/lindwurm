@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from isel.cconv import CallingConvention
+from isel.calling_convention import CallingConvention
 from llvm_ir.types import ArrayType as LLVMArrayType
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType

@@ -18,7 +18,7 @@ from mir.mistate import type_state
 from mir.register import RegisterUnits
 
 from .. import isel
-from ..cconv import CALL_CLOBBERS
+from ..calling_convention import CALL_CLOBBERS
 from ..gen import instructions as insn
 from ..gen.registers import CLS_VR128, R_EFLAGS, R_RAX, R_RDI
 from ..generic_ops import I_ThreadPointer, I_TLSDescriptor, I_TLSOffset

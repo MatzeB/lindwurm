@@ -30,7 +30,7 @@ the task complete.
 | `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions (`register.py`), `verify.py`, `print.py` |
 | `isel/`, `scheduler/`, `regalloc/` | LLVM-to-MIR transfer and later target-independent instruction selection, scheduling, register allocation |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
-| `x86/` | x86-64 backend: isel, combine, regalloc, calling convention, `operands.py` (operand kinds, adding operands), `frame.py` (stack layout), `callee_saves.py` (pushing spilled callee-saved registers), emission |
+| `x86/` | x86-64 backend: isel, combine, regalloc, `calling_convention.py`, `operands.py` (operand kinds, adding operands), `frame.py` (stack layout), `callee_saves.py` (pushing spilled callee-saved registers), emission |
 
 ## Documentation
 

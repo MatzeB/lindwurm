@@ -11,7 +11,7 @@ from mir.mifunction import MIFunction
 from mir.mioperation import MI_CLOBBERS, FixedRegisterResult
 from mir.register import Register
 from scheduler.schedule import schedule_block
-from x86.cconv import decide_calling_conv
+from x86.calling_convention import decide_calling_conv
 from x86.gen.registers import R_EFLAGS
 
 FLAG = Register("FLAGS", 1, "flags", {})

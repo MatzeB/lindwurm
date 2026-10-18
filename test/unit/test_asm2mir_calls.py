@@ -14,7 +14,7 @@ from mir.verify import MIVerifyContext, check_function
 from mir.verify_registers import assigned_register
 from scheduler.block_layout import layout_blocks
 from test.mir.fixtures import parse_mir_fragment
-from x86.cconv import GR_CALLEE_SAVED, GR_PARAMETER_REGS
+from x86.calling_convention import GR_CALLEE_SAVED, GR_PARAMETER_REGS
 from x86.cost import X86CostModel
 from x86.emit import x86_emit_function
 from x86.gen.instructions import I_JMP_1, I_CALL64pcrel32, I_TAILJMPd64

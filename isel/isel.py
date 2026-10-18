@@ -41,7 +41,7 @@ from mir.mioperation import (
 from mir.mistate import type_state
 from mir.register import Register, RegisterClass
 
-from .cconv import CallingConvention
+from .calling_convention import CallingConvention
 
 
 def make_operand_constraint(

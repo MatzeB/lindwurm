@@ -25,7 +25,7 @@ from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import layout_blocks
 from scheduler.schedule import schedule_function
 from test.mir.fixtures import parse_mir_fragment
-from x86.cconv import decide_calling_conv
+from x86.calling_convention import decide_calling_conv
 from x86.emit import x86_emit_function
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.frame import x86_layout_frame
