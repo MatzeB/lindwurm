@@ -399,6 +399,18 @@ def _insert_ymm(
     return result
 
 
+def _zero_other_lanes(source: Value) -> bool:
+    """All constant lanes above lane zero are zero or unspecified."""
+    constant = g.payload(source)
+    if isinstance(constant, ConstantAggregateZero):
+        return True
+    return isinstance(constant, ConstantVector) and all(
+        isinstance(lane, UndefValue)
+        or (isinstance(lane, ConstantInt) and lane.value == 0)
+        for lane in constant.operands[1:]
+    )
+
+
 def _insert_lane(
     ctx: X86ISel,
     block: Block,
@@ -413,6 +425,16 @@ def _insert_lane(
     width = element_bits(typ)
     integer = isinstance(typ.element_type, (IntegerType, PointerType))
     sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
+    if index == 0 and integer and _zero_other_lanes(source):
+        # MOVD/MOVQ clear the remaining lanes without retaining a zero vector.
+        # A byte or word must first clear the unused bits in MOVD's low dword.
+        value = (
+            isel._isel_zero_extended_to(ctx, block, scalar, width, 32)
+            if width < 32
+            else scalar
+        )
+        move = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
+        return isel._register_move(ctx, block, move, value)
     if not g.is_undef_or_poison(source) and integer and (width == 16 or sse41):
         # pinsrw (SSE2) and pinsrb/d/q (SSE4.1) put a register in a lane.
         op = {
@@ -480,7 +502,9 @@ def _insert_memory_lane(
     """Read exactly one scalar lane into an XMM vector without a GPR copy."""
     width = element_bits(typ)
     integer = isinstance(typ.element_type, (IntegerType, PointerType))
-    undefined = g.is_undef_or_poison(source)
+    undefined = g.is_undef_or_poison(source) or (
+        index == 0 and integer and width in (32, 64) and _zero_other_lanes(source)
+    )
     sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
     immediate = None
     if not undefined and width == 64:
@@ -583,6 +607,10 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             return _binary(
                 ctx, block, ins.I_SHUFPSrri, choices[0][0], choices[2][0], immediate
             )
+    if width == 16:
+        shuffled = _word_shuffle(ctx, block, mask, choices)
+        if shuffled is not None:
+            return shuffled
     # Interleaving the low or high halves of two sources: an unpack.
     lanes = len(mask)
     if result_bits == 128 and lanes == typ.num_elements and 2 * vector_bits(typ) == 256:
@@ -626,6 +654,40 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         placed = _shift(ctx, block, low, i * width // 8, left=True)
         result = _binary(ctx, block, ins.I_ORPSrr, result, placed)
     return result
+
+
+def _word_shuffle(
+    ctx: X86ISel,
+    block: Block,
+    mask: tuple[int | None, ...],
+    choices: list[tuple[Value, int]],
+) -> Value | None:
+    """Permute one four-word half, retaining every defined lane of the other."""
+    defined = [(i, choices[i]) for i, lane in enumerate(mask) if lane is not None]
+    if not defined or len(mask) > 8:
+        return None
+    source = defined[0][1][0]
+    if any(value is not source for _, (value, _) in defined):
+        return None
+    for start, opcode in ((0, ins.I_PSHUFLWri), (4, ins.I_PSHUFHWri)):
+        if start and len(mask) != 8:
+            continue
+        if not all(
+            (start <= lane < start + 4) if start <= i < start + 4 else lane == i
+            for i, (_, lane) in defined
+        ):
+            continue
+        immediate = sum(
+            (
+                choices[i][1] - start
+                if i < len(mask) and mask[i] is not None
+                else i - start
+            )
+            << (2 * (i - start))
+            for i in range(start, start + 4)
+        )
+        return _unary(ctx, block, opcode, source, immediate)
+    return None
 
 
 def _ymm_shuffle(

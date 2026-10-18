@@ -199,6 +199,18 @@ Implemented operations:
   Shared or volatile reads and reads separated by an intervening effect
   retain ordinary selection. Folded reads keep their original state edge;
   AVX functions use VEX forms, including the scalar memory moves.
+  A lane-0 integer register insert into otherwise zero or unspecified
+  constant lanes uses MOVD/MOVQ, which clears the high lanes. Byte/word
+  values first clear MOVD's unused low-dword bits. Zero-vector dword/qword
+  memory builds also use MOVD/MOVQ directly; narrow memory inserts keep
+  their exact-width PINSR forms.
+- A permutation of the low or high four words of an XMM register uses
+  PSHUFLW/PSHUFHW when every defined lane of the other half is unchanged.
+  Short results may ignore the unused high lanes. Mixed-input shuffles,
+  cross-half word choices and changes to both halves retain the general
+  shuffle path. AVX functions use the VEX immediate forms. Scalar-built
+  word patterns can therefore avoid both a zero vector and a constant-pool
+  byte-shuffle mask, reducing constants kept live across calls.
 - Exact-size unaligned loads/stores; 128-bit accesses use MOVUPS, shorter
   accesses use MOVSS/MOVSD. Atomic vector accesses are rejected.
 - Constant vectors, splats and zero/undef/poison constants. Zero is `xorps`
