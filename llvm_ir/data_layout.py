@@ -92,8 +92,9 @@ class DataLayout:
     """A snapshot of a module's layout specification.
 
     Layout-independent specifications (mangling, native integer widths,
-    function-pointer alignment, non-integral pointers) are validated but do
-    not affect the type queries here. Unknown specifications are rejected.
+    function-pointer alignment) are validated but do not affect the type
+    queries here; non-integral address spaces are only recorded. Unknown
+    specifications are rejected.
     """
 
     specification: bytes | str = b""
@@ -102,6 +103,8 @@ class DataLayout:
     program_address_space: int = field(init=False, default=0)
     globals_address_space: int = field(init=False, default=0)
     alloca_address_space: int = field(init=False, default=0)
+    # Address spaces whose pointers have no fixed integer value (`ni:`).
+    non_integral_address_spaces: frozenset[int] = field(init=False, default=frozenset())
     _integers: dict[int, int] = field(
         init=False, default_factory=lambda: {8: 1, 16: 2, 32: 4, 64: 4}
     )
@@ -178,8 +181,9 @@ class DataLayout:
             else:
                 self.alloca_address_space = address_space
         elif component.startswith("ni:"):
-            for address_space in component[3:].split(":"):
-                _number(address_space)
+            self.non_integral_address_spaces = self.non_integral_address_spaces | {
+                _number(address_space) for address_space in component[3:].split(":")
+            }
         elif kind == "n":
             for width in rest.split(":"):
                 _number(width)

@@ -27,7 +27,8 @@ exact for every input without reasoning about overflow. The analysis opens:
   take common factors out of products as SCEV's do;
 - a phi that is no header phi, where all its incoming values have the
   same description;
-- `trunc` and `ptrtoint`; `xor` with -1 as a negation;
+- `trunc`, and `ptrtoint` unless the pointer is non-integral; `xor` with -1
+  as a negation;
 - `udiv` and `lshr` by a constant and `and` with a run of ones, of
   invariants, as `Quotient` terms the way SCEV builds them;
 - `sext`/`zext` where the operand is computed with `nsw`/`nuw` arithmetic
@@ -679,6 +680,7 @@ class LoopRecurrences:
         self._analyses: dict[BasicBlock, Recurrences] = {}
         self._counts: dict[BasicBlock, int | None] = {}
         self._guards: dict[BasicBlock, Guards] = {}
+        self._non_integral: frozenset[int] | None = None
 
     def of(self, header: BasicBlock) -> Recurrences:
         analysis = self._analyses.get(header)
@@ -689,6 +691,16 @@ class LoopRecurrences:
 
     def _register(self, analysis: Recurrences) -> None:
         self._analyses.setdefault(analysis.header, analysis)
+
+    def non_integral(self, instruction: Instruction, type: PointerType) -> bool:
+        """Whether pointers of `type` are non-integral in the module of
+        `instruction`: two `ptrtoint`s of one such pointer may differ."""
+        address_spaces = self._non_integral
+        if address_spaces is None:
+            module = instruction.parent.parent.parent
+            address_spaces = module.get_data_layout().non_integral_address_spaces
+            self._non_integral = address_spaces
+        return type.address_space_id in address_spaces
 
     def encloses(self, outer: BasicBlock, inner: BasicBlock) -> bool:
         """Whether the loop of header `outer` contains that of `inner`."""
@@ -1010,7 +1022,7 @@ class LoopRecurrences:
         """SCEV's folds of products in a sum: `x + x*y` is `x*(1 + y)`, and
         `a*b + a*c` is `a*(b + c)`, a common factor taken out."""
         factors = {term: f for term, f in factors.items() if wrap(f, bits)}
-        while True:
+        while len(factors) > 1:
             products = [
                 (term, f)
                 for term, f in factors.items()
@@ -1021,18 +1033,25 @@ class LoopRecurrences:
                 for common in dict.fromkeys(product.factors):
                     if isinstance(common, Linear):
                         continue
-                    rest = self._without(product, common)
+                    # Find a partner first: the remainders are products
+                    # themselves, and normalizing them factorizes again.
                     if common in factors and not isinstance(common, Product):
-                        others = [(common, self.linear(bits, 1))]
+                        other: Term = common
+                        other_rest = self.linear(bits, 1)
                     else:
-                        others = [
-                            (other, self._without(other, common))
-                            for other, _ in products
-                            if other != product and common in other.factors
-                        ][:1]
-                    if not others:
-                        continue
-                    other, other_rest = others[0]
+                        partner = next(
+                            (
+                                other
+                                for other, _ in products
+                                if other != product and common in other.factors
+                            ),
+                            None,
+                        )
+                        if partner is None:
+                            continue
+                        other = partner
+                        other_rest = self._without(partner, common)
+                    rest = self._without(product, common)
                     inner = self.add(
                         self.scale(rest, coefficient),
                         self.scale(other_rest, factors[other]),
@@ -1053,6 +1072,7 @@ class LoopRecurrences:
             for term, f in result.terms:
                 factors[term] = factors.get(term, 0) + f
             factors = {term: f for term, f in factors.items() if wrap(f, bits)}
+        return factors
 
     def _without(self, product: Product, factor: Factor) -> Linear:
         """`product` with one `factor` taken out, as a form."""
@@ -1233,9 +1253,9 @@ class Recurrences:
         if key in self._cache:
             return self._cache[key]
         if (
-            isinstance(value, Instruction)
+            extension is None
+            and isinstance(value, Instruction)
             and not isinstance(value, Phi)
-            and value.parent not in self.blocks
         ):
             self._warm_up(value)
         if key in self._pending:
@@ -1248,14 +1268,17 @@ class Recurrences:
         return result
 
     def _warm_up(self, value: Instruction) -> None:
-        """Describe the operands of `value` outside the loop bottom-up, so
-        that long chains of them do not recurse deeply."""
+        """Describe the operands of `value` bottom-up, so that long chains of
+        them do not recurse deeply. Phis are left out: describing a header
+        phi describes its back-edge values, which warm up in turn while the
+        phi stands for itself."""
         stack: list[tuple[Instruction, bool]] = [(value, False)]
         seen: set[Instruction] = {value}
+        cache = self._cache
         while stack:
             current, expanded = stack.pop()
             if expanded:
-                if current is not value and (current, None) not in self._cache:
+                if current is not value and (current, None) not in cache:
                     self._describe(current, None)
                 continue
             stack.append((current, True))
@@ -1263,9 +1286,8 @@ class Recurrences:
                 if (
                     isinstance(operand, Instruction)
                     and not isinstance(operand, Phi)
-                    and operand.parent not in self.blocks
                     and operand not in seen
-                    and (operand, None) not in self._cache
+                    and (operand, None) not in cache
                 ):
                     seen.add(operand)
                     stack.append((operand, False))
@@ -1363,6 +1385,12 @@ class Recurrences:
                 self.truncate(operand.step, bits),
             )
         if isinstance(value, PtrToInt):
+            pointer_type = value.operands[0].type
+            if isinstance(pointer_type, PointerType) and self.manager.non_integral(
+                value, pointer_type
+            ):
+                # Its integer value is a value of its own, as for SCEV.
+                return None
             operand = self.describe_any(value.operands[0])
             if operand is None:
                 return None

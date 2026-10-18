@@ -10,6 +10,7 @@ from llvm_analysis.recurrence import (
     Recurrences,
     _own_range,
     format_expression,
+    format_linear,
 )
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
@@ -788,3 +789,95 @@ define i64 @f(i64 %wide) {
     assert factor == 1
     assert isinstance(term, Extended)
     assert term.value == narrow
+
+
+def test_long_update_chain_in_the_loop() -> None:
+    # Describing an update chain far longer than the recursion limit works
+    # from either end.
+    length = 5000
+    body = [f"  %iv = phi i64 [0, %entry], [%v{length - 1}, %loop]"]
+    for index in range(length):
+        operand = "iv" if index == 0 else f"v{index - 1}"
+        body.append(f"  %v{index} = add i64 %{operand}, 1")
+    source = "\n".join(
+        [
+            "define void @f(i1 %c) {",
+            "entry:",
+            "  br label %loop",
+            "loop:",
+            *body,
+            "  br i1 %c, label %loop, label %exit",
+            "exit:",
+            "  ret void",
+            "}",
+        ]
+    )
+    for last_first in (False, True):
+        module = parse(StringIO(source))
+        assert module is not None
+        (function,) = module.functions
+        (loop,) = function_loops(function)
+        recurrences = LoopRecurrences([loop]).of(loop.header)
+        phi, *_, last, _ = loop.header.instructions
+        order = [last, phi] if last_first else [phi, last]
+        described = [recurrences.describe(value) for value in order]
+        assert all(expression is not None for expression in described)
+        texts = {
+            value.name: format_expression(expression, _name)
+            for value, expression in zip(order, described, strict=True)
+            if expression is not None
+        }
+        assert texts == {"iv": "{0,+,5000}", f"v{length - 1}": "{5000,+,5000}"}
+
+
+def test_non_integral_pointer_casts_stay_apart() -> None:
+    # Two ptrtoints of one non-integral pointer need not agree.
+    source = """
+target datalayout = "e-p:64:64-p1:64:64-ni:1"
+define i64 @f(ptr addrspace(1) %base, i1 %choose) {
+entry:
+  br label %loop
+loop:
+  %a = ptrtoint ptr addrspace(1) %base to i64
+  %b = ptrtoint ptr addrspace(1) %base to i64
+  %difference = sub i64 %a, %b
+  %same = sub i64 %a, %a
+  br i1 %choose, label %loop, label %exit
+exit:
+  ret i64 %difference
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    (function,) = module.functions
+    (loop,) = function_loops(function)
+    recurrences = LoopRecurrences([loop]).of(loop.header)
+    described: dict[str, str] = {}
+    for instruction in loop.header.instructions:
+        expression = recurrences.describe_any(instruction)
+        if instruction.name and expression is not None:
+            described[instruction.name] = format_expression(expression, _name)
+    assert described == {
+        "a": "%a",
+        "b": "%b",
+        "difference": "%a + -1 * %b",
+        "same": "0",
+    }
+
+
+def test_a_lone_product_is_not_factorized() -> None:
+    # Nothing to take a common factor out with: building the product must
+    # not normalize each of its subproducts on the way.
+    count = 16
+    parameters = ", ".join(f"i64 %a{index}" for index in range(count))
+    module = parse(StringIO(f"define void @f({parameters}) {{\n  ret void\n}}\n"))
+    assert module is not None
+    (function,) = module.functions
+    manager = LoopRecurrences([])
+    product = manager.linear(64, 0, [(function.arguments[0], 1)])
+    for argument in function.arguments[1:]:
+        product = manager.multiply(product, manager.linear(64, 0, [(argument, 1)]))
+    names = " * ".join(f"%a{index}" for index in range(count))
+    assert format_linear(product, _name) == f"({names})"
+    # The arguments and the products made along the way.
+    assert len(manager._ranks) < 3 * count
