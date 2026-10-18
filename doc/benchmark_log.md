@@ -35,6 +35,47 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: reuse remainder setup and live induction exits
+
+Implementations: `7d4c7b0a` (live induction exits), `214128ea` (tested
+invariants), and `2f991995` (allocated vector zeroes). The isolated
+snapshot `31f5c496` applies these changes to the FMA snapshot `1e95a46f`;
+no concurrent allocator, layout, or vector changes are included. The
+bounded temporary-storage follow-up `4366789b` does not change assembly.
+The host, compiler versions, inputs and own-executable Callgrind counting
+are the same as in the FMA entry below.
+
+| Program | FMA Ir | FMA + cleanup Ir | llc Ir | Cleanup / FMA |
+|---|---:|---:|---:|---:|
+| SciMark2-C | 197,057,648,199 | 189,177,556,263 | 183,306,665,147 | 0.9600 |
+| AMGmk | 42,745,647,473 | 40,743,879,443 | 37,933,707,327 | 0.9532 |
+
+SciMark's `SparseCompRow_matmult` falls from 61,870,596,474 to
+54,531,012,474 own Ir, and `LU_factor` from 12,696,433,098 to
+12,155,925,162. AMGmk's `hypre_CSRMatrixMatvec` falls from
+17,570,220,004 to 16,570,218,004, and `hypre_BoomerAMGSeqRelax` from
+24,873,284,000 to 23,873,284,000. The other large SciMark kernels keep
+their counts.
+
+The remainder count now reuses an invariant that a dominating branch
+already tested, including the original low-bit mask instead of a new
+subtraction and extension. Both the induction phi and its update must die
+before exit-value reconstruction is worthwhile; live address counters
+remain available after the loop. Late combine also reuses an allocated
+vector zero across a bounded unique-predecessor path when no overlapping
+register write or call clobber intervenes. Entry boundaries, joins, cycles,
+and distinct XMM/YMM zero widths remain barriers. Native tests exercise
+guarded remainder paths and both live-counter cases; single-pass MIR tests
+cover register writes, calls, joins and width mismatches for zero reuse.
+
+The same CPU 4 quiet-window measurement as the FMA entry uses four offsets
+and three repetitions. AMGmk takes 14,607.069 million user cycles with FMA
+alone and 14,464.282 million after cleanup (0.9902 times); llc takes
+14,114.811 million. Maximum sibling activity is 0.5%, 3.2% and 3.9%,
+respectively. The combined cycle ratio against the original baseline is
+0.9799, within the usual 2-3% noise range despite the clear instruction
+reduction.
+
 ## 2026-10-18: FMA ties follow the dying operand
 
 Implementation: `565745cf`. Measured snapshots are `885a9674` before and

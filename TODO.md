@@ -575,10 +575,6 @@ time a change before keeping it.
    multiplies (gsm), `_multiply_dwords()` returns `PMULLDrr` before
    `_fold_load` (Shootout matrix), memory forms for `_insert_lane`
    (`PINSRDrm`, `MOVDI2PDIrm`, `vmovhpd`) in `x86/isel/_isel_vectors.py`.
-7. **Remainder-loop scalar overhead** (~1.2e10; SciMark, AMGmk): the trip
-   count and `test $7` are computed twice (reuse the flags of the `and`),
-   the induction exit value is recomputed though the counter is live
-   (strength-reduction exit-value rewrite), 0.0 is materialized twice.
 8. **YMM cross-half shuffles and lane-0 extract/insert** (~1e10; TSVC
    s116/s128/s254, PAQ8p, ReedSolomon, puzzle, loop_unroll): select
    `vpermpd`/`vpermps`/`vperm2f128`/`vpermd`/`vpblendd`/`vpalignr`, use the
