@@ -7,9 +7,43 @@ a deliberate decline is not itself a bug.
 
 Unless otherwise dated, entries below were reproduced on 2026-10-16 against
 Python llparse commit
-`25e56113b6db2ba06884855ef1eb7b9d163d6f68`. They have not been fixed in the
-Python checkout as part of this work. Python source paths below are relative to
+`25e56113b6db2ba06884855ef1eb7b9d163d6f68`. The entries below describe the original failures; see the fix status below.
+Python source paths below are relative to
 `~/dev/llparse`; LLVM source paths are relative to `~/dev/llvm-project/llvm`.
+
+## Fix status (2026-10-17)
+
+Python `main` now contains fixes through
+`af583f584cd339bab94fe36ddfd19d3b73b85670`. The checkout at `~/dev/llparse`
+was updated with the user's authorization. The following commits address the
+recorded findings; individual bug descriptions below retain their historical
+reproduction details.
+
+| Findings | Fix commit |
+| --- | --- |
+| PY-001–004, PY-007: loop preparation/LCSSA | `05f38de9` |
+| PY-005–006: parser/prototypes/target extensions | `fd9d3fc8` |
+| PY-008–010: recurrence traversal/pointers/products | `cf1bef0b` |
+| PY-011–013: min/max widths/backedge bounds | `1749e079` |
+| PY-014: IVUsers recursion | `e197af88` |
+| PY-015: unreachable users | `d393df4c` |
+| PY-016: wide immediate extraction | `ed37a8a2` |
+| PY-017–018: PHI reuse/poison/post reads | `4b053a33` |
+| PY-019: unfolded compare offset | `0458e96d` |
+| PY-020: exact compare products and sums | `af583f58` |
+
+Verification on this revision: 63 focused Python unit tests and two parser
+transcript tests pass. The PY-019 and PY-020 scripts now accept `--expect-fixed`;
+the actual helpers preserve the original truth tables under LLVM verification
+and execution. This is targeted fix verification, not full-pass parity.
+
+The historical pin remains available at `~/dev/llparse_reference_25e56113`.
+These two scripts choose it by default when present; `--expect-fixed` chooses
+`~/dev/llparse`. Other pinned oracle/reproducer scripts can use
+`--python-root ~/dev/llparse_reference_25e56113`. Their frozen expectations have
+not yet been rebased to the fixed implementation. Generated x86/asm2mir support
+in the historical worktree links to the existing generated files; tracked
+source remains at the original pin.
 
 ## PY-001: LCSSA inserts an illegal token PHI
 

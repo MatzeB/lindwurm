@@ -9192,3 +9192,24 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_compare_scales_final_tests.log. Formatting/diff checks pass.
   Diagnostics rebuilt in the main target. Python main was subsequently updated
   at the user's request; reference reconciliation is the next separate chunk.
+
+## 2026-10-17 — Verify upstream Python fixes
+
+- Fetched and updated ~/dev/llparse/main with git pull --rebase, as authorized,
+  from 25e56113 to af583f584cd339bab94fe36ddfd19d3b73b85670. The ten fix
+  commits address PY-001 through PY-020; recorded their mapping in python_bugs.md.
+  Preserved the existing untracked generated files; no Python source was edited.
+- All 63 focused Python unit tests pass (loop simplification, recurrence,
+  strength reduction and the two expansion targets):
+  /tmp/llparse_fixed_python_tests.log. Both targeted parser transcripts pass:
+  /tmp/llparse_fixed_python_parser_tests.log.
+- Extended PY-019/PY-020 reproducers with --expect-fixed. Actual Python helpers
+  now preserve the correct truth tables under LLVM verification/execution:
+  /tmp/llparse_fixed_unfolded.log and /tmp/llparse_fixed_compare_scale.log.
+  Both historical reproduction modes also pass against the old revision:
+  /tmp/llparse_historical_unfolded.log and
+  /tmp/llparse_historical_compare_scale.log.
+- Preserved the old pin in ~/dev/llparse_reference_25e56113, with generated
+  support linked from the current checkout. Existing frozen oracle hashes are
+  unchanged. Rebasing those expectations and final-pass comparisons onto the
+  fixed main revision remains the next reference-integration item.

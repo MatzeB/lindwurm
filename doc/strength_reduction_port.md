@@ -6,6 +6,12 @@ isel/strength_reduction.py, isel/lsr_expand.py and x86/strength_reduction.py.
 The Python checkout is read-only. Further IR changes should serve this port's
 concrete needs; a complete LLVM verifier is not a prerequisite.
 
+Python `main` has since advanced to `af583f58`, including fixes for PY-001
+through PY-020. The original frozen oracles still use `25e56113`; pass
+`--python-root ~/dev/llparse_reference_25e56113` to replay them. Targeted checks
+of the fixed revision pass; rebasing the frozen comparisons is a separate
+remaining step. See [Python fix status](python_bugs.md#fix-status-2026-10-17).
+
 ## What currently runs
 
 The native x86 entry point runs scalar GEP lowering, loop preparation, LCSSA,
