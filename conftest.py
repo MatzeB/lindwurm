@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+from operator import itemgetter
 from pathlib import Path
 
 import pytest
@@ -21,18 +22,82 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+# The pytest cache entry with the seconds each group of tests took when it
+# last ran.
+DURATIONS_KEY = "llparse/group_durations"
+
+
+def _group(nodeid: str) -> str:
+    """The group of the test `nodeid`: its file, or the test itself in a
+    module that spreads. xdist appends `@group` to grouped node ids."""
+    nodeid = nodeid.split("@", 1)[0]
+    path = nodeid.split("::", 1)[0]
+    return nodeid if Path(path).name in SPREAD_MODULES else path
+
+
 @pytest.hookimpl(tryfirst=True)
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
     """Keep each module on one worker, which shares its module-scoped compiled
-    libraries, except for the modules that spread.
+    libraries, except for the modules that spread, and start the groups that
+    took longest last time first.
 
     This runs before xdist's own hook in the workers, which reads the groups
     into the node ids that the scheduler distributes by; marks added after it
-    group nothing."""
+    group nothing. xdist hands the groups out in the order of the items
+    (`--no-loadscope-reorder`); its own order, by the number of tests, put
+    the long `.t` files, one test each, last, to start when the others were
+    nearly done. Without durations from an earlier run the groups go by
+    their number of tests as before. Every worker reads the same durations,
+    and collects the same order."""
     for item in items:
         module = item.path.name
         if module not in SPREAD_MODULES:
             item.add_marker(pytest.mark.xdist_group(str(item.path)))
+    cache = config.cache
+    durations = cache.get(DURATIONS_KEY, {}) if cache is not None else {}
+    groups = [_group(item.nodeid) for item in items]
+    if durations:
+        costs = {group: durations.get(group, 0.0) for group in groups}
+    else:
+        costs = dict.fromkeys(groups, 0.0)
+        for group in groups:
+            costs[group] += 1
+    keyed = [(-costs[group], item) for group, item in zip(groups, items, strict=True)]
+    # Stable: a group's tests keep their order, and so do groups that cost
+    # the same.
+    keyed.sort(key=itemgetter(0))
+    items[:] = [item for _, item in keyed]
+
+
+class DurationRecorder:
+    """Adds up how long each group of tests took, and keeps the sums in the
+    pytest cache for the next run to start the longest groups first. Groups
+    this run did not reach keep what they had."""
+
+    def __init__(self, cache: pytest.Cache) -> None:
+        self.cache = cache
+        self.durations: dict[str, float] = {}
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        group = _group(report.nodeid)
+        self.durations[group] = self.durations.get(group, 0.0) + report.duration
+
+    def pytest_sessionfinish(self) -> None:
+        if not self.durations:
+            return
+        durations = self.cache.get(DURATIONS_KEY, {})
+        durations.update(
+            (group, round(seconds, 2)) for group, seconds in self.durations.items()
+        )
+        self.cache.set(DURATIONS_KEY, durations)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    # The controller records; an xdist worker only runs tests.
+    if config.cache is not None and not hasattr(config, "workerinput"):
+        config.pluginmanager.register(DurationRecorder(config.cache))
 
 
 def pytest_collect_file(parent: pytest.Collector, file_path: Path) -> MIFile | None:
