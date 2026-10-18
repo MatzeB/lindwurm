@@ -56,28 +56,21 @@ func @column {
 // ```output
 // column:
 // 	.cfi_startproc
+// 	leaq	(%rdi,%rdx,8), %rdi
 // 	xorl	%eax, %eax
 // 	xorl	%ecx, %ecx
 // 	.p2align	4
 // .LBB0_1:
-// 	imulq	$16000, %rcx, %r8
-// 	leaq	(%rdi,%r8), %r9
-// 	movsd	(%r9,%rdx,8), %xmm0
-// 	leaq	16000(%rdi,%r8), %r9
-// 	movhpd	(%r9,%rdx,8), %xmm0
-// 	leaq	32000(%rdi,%r8), %r9
-// 	movsd	(%r9,%rdx,8), %xmm1
-// 	leaq	48000(%rdi,%r8), %r9
-// 	movhpd	(%r9,%rdx,8), %xmm1
-// 	leaq	96000(%rdi,%r8), %r9
-// 	movsd	(%r9,%rdx,8), %xmm2
-// 	leaq	112000(%rdi,%r8), %r9
-// 	movhpd	(%r9,%rdx,8), %xmm2
+// 	imulq	$16000, %rcx, %rdx
+// 	movsd	(%rdi,%rdx), %xmm0
+// 	movhpd	16000(%rdi,%rdx), %xmm0
+// 	movsd	32000(%rdi,%rdx), %xmm1
+// 	movhpd	48000(%rdi,%rdx), %xmm1
+// 	movsd	96000(%rdi,%rdx), %xmm2
+// 	movhpd	112000(%rdi,%rdx), %xmm2
 // 	addpd	%xmm2, %xmm1
-// 	leaq	64000(%rdi,%r8), %r9
-// 	movsd	(%r9,%rdx,8), %xmm2
-// 	leaq	80000(%rdi,%r8), %r8
-// 	movhpd	(%r8,%rdx,8), %xmm2
+// 	movsd	64000(%rdi,%rdx), %xmm2
+// 	movhpd	80000(%rdi,%rdx), %xmm2
 // 	addpd	%xmm2, %xmm0
 // 	movups	%xmm0, (%rsi,%rax,8)
 // 	movups	%xmm1, 16(%rsi,%rax,8)

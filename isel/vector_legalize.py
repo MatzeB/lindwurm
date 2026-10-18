@@ -751,6 +751,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
             anchor,
             [_get_lane(ctx, anchor, v, number) for v in inputs],
             part_type,
+            [not isinstance(g.value_type(v), VectorType) for v in inputs],
         )
     elif (
         lanes
@@ -1399,7 +1400,19 @@ def _scalar_call(
     ).results[0]
 
 
-def _gep(ctx: Context, anchor: Operation, inputs: list[Value], typ: Type) -> Value:
+def _gep(
+    ctx: Context,
+    anchor: Operation,
+    inputs: list[Value],
+    typ: Type,
+    uniform: list[bool] | None = None,
+) -> Value:
+    """One lane of a vector GEP from the lanes of its operands. The scalar
+    operands, the same in every lane (`uniform`), are added first: their
+    sum is then one value that every lane shares, outside the loop where
+    they are invariant, and each lane adds its own part to it in its
+    address mode (Polybench's column walks: the column's offset, then
+    each row's)."""
     assert isinstance(typ, PointerType)
     base = inputs[0]
     current = g.attr(anchor, "source_element_type")
@@ -1407,6 +1420,8 @@ def _gep(ctx: Context, anchor: Operation, inputs: list[Value], typ: Type) -> Val
     ctx.layout.alloc_size(current)
     bits = ctx.layout.index_size_bits(typ.address_space_id)
     index_type = IntegerType(bits)
+    # The terms of the lane's own operands, added after the shared ones.
+    lanes: list[Value] = []
     for position, index in enumerate(inputs[1:]):
         if position == 0:
             stride = ctx.layout.alloc_size(current)
@@ -1451,6 +1466,11 @@ def _gep(ctx: Context, anchor: Operation, inputs: list[Value], typ: Type) -> Val
                 index_type,
                 [index, _integer(anchor, stride, bits)],
             ).results[0]
+        if uniform is not None and not uniform[position + 1]:
+            lanes.append(index)
+            continue
+        base = _emit(ctx, anchor, ops.I_PtrAdd, typ, [base, index]).results[0]
+    for index in lanes:
         base = _emit(ctx, anchor, ops.I_PtrAdd, typ, [base, index]).results[0]
     return base
 
