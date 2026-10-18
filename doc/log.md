@@ -9886,3 +9886,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   predecessors, Windows funclet and indirect edge handling, IV chains and broader
   final-pass parity. Detailed x86 costs remain deferred. Full IR completeness
   and backend handoff remain unfinished.
+
+## 2026-10-18 — Canonicalize shared landingpad loop exits
+
+- Extended simplify_loop with an explicit landingpad split plan alongside
+  ordinary predecessor groups. Shared landingpad exits split every unwind
+  predecessor, including outside-loop invokes. The loop's copied pads become
+  dedicated exits while outside copies remain outside the loop. The original
+  handler and exception result survive as a continuation and exception PHI.
+- Preflight validates all pad predecessors and every other planned edit before
+  mutation. Windows funclets, special terminator preheaders and other unsupported
+  edge groups still return None without edits. Earlier verified splits can
+  remain after a later error. Analyses are rebuilt before LCSSA and later passes.
+- Preserved the old shared-Itanium fixture as loop_simplify_shared_unwind.ll and
+  changed the unsupported-exit fixture to a Windows cleanup funclet, retaining
+  its late-decline regression. That check now compares the complete Debug graph
+  rather than only printed text. Both fixture sources independently LLVM-verify.
+- Added shared-EH structural checks for preheader/dedicated exits, original block
+  order and instruction/result identities, preserved exception uses, subsequent
+  LCSSA and exact repeated noops. The arithmetic fixture has a shared entry/loop
+  handler and checks that its original PHI operand slots survive preparation.
+- Simplification plus LCSSA/cleanup, pattern stages and both full-pipeline
+  selection budgets execute like the original on 192 branch/input cases with
+  actual C++ throws, checking independent expected results too. These include
+  throws before loop entry, throws from either loop predecessor, normal exits
+  and signed integer boundaries. The existing 240 unwind comparisons also pass;
+  the two execution tests use distinct temporary directories when run together.
+- All 25 focused tests pass across loop preparation, unwind application,
+  selection and native pipeline: /tmp/llparse_shared_eh_initial.log. The final
+  eight-test preparation target with the stronger no-mutation assertion passes:
+  /tmp/llparse_shared_eh_final_declines.log. Library/affected-target Clippy with
+  denied warnings passes: /tmp/llparse_shared_eh_clippy.log. Formatting/diff
+  checks pass. C++ execution used LLVM_OPT and LLVM_CXX=/usr/bin/clang++.
+- Rebuilt the default driver; all 46 pinned functions still transform and
+  LLVM-verify: /tmp/llparse_shared_eh_corpus.log. Python HEAD remains af583f58;
+  its 23 inline cases remain 7 exact / 16 structural differences / zero failures:
+  /tmp/llparse_shared_eh_comparison.log. No new Python bug is claimed.
+- Remaining: other special-terminator preheader/exit groups, Windows funclet and
+  indirect handling, IV chains, broader final-pass parity and full general IR
+  coverage. Detailed x86 costs stay deferred; backend handoff is not reached.

@@ -7,14 +7,23 @@ struct SplitGroup {
     latch: bool,
 }
 
+enum SplitPlan {
+    Ordinary(SplitGroup),
+    LandingPad(BlockId),
+}
+
 /// Give a reachable natural loop a single-edge preheader, one backedge, and
 /// dedicated exits. Returns newly created blocks, or None without mutation if
 /// the loop needs unsupported edge/EH handling. An already prepared loop
-/// returns an empty list. PHIs are merged through split_predecessors; original
-/// block/value identities survive. New blocks have no debug names.
+/// returns an empty list. Ordinary PHIs are merged through split_predecessors;
+/// shared landingpad exits use split_landingpad_predecessors for every unwind
+/// predecessor, including those outside the loop. Original block/value
+/// identities survive. New blocks have no debug names. Funclet pads and other
+/// unsupported terminators still decline before any edit.
 ///
 /// The complete split plan is checked before mutation. Input and output undergo
 /// module verification. Rebuild loop/dominance analyses after successful edits.
+/// A later error can leave earlier verified splits; None guarantees no edits.
 pub fn simplify_loop(
     module: &mut Module,
     header: BlockId,
@@ -73,16 +82,8 @@ pub fn simplify_loop(
             latch: false,
         });
     }
-    for plan in &plans {
-        for &source in &plan.sources {
-            let terminator = *module.block(source)?.instructions().last().unwrap();
-            if !matches!(
-                module.instruction(terminator)?.opcode,
-                Opcode::Br | Opcode::Switch
-            ) {
-                return Ok(None);
-            }
-        }
+    let mut checked = Vec::new();
+    for plan in plans {
         let first = module
             .block(plan.destination)?
             .instructions()
@@ -90,15 +91,55 @@ pub fn simplify_loop(
             .copied()
             .find(|&id| module.instruction(id).unwrap().opcode != Opcode::Phi)
             .unwrap();
-        if matches!(
-            module.instruction(first)?.opcode,
-            Opcode::LandingPad | Opcode::CatchPad | Opcode::CleanupPad | Opcode::CatchSwitch
-        ) {
-            return Ok(None);
+        match module.instruction(first)?.opcode {
+            Opcode::LandingPad => {
+                // Only exits can use this repair: replacing an EH loop header
+                // is not ordinary preheader/latch preparation. All predecessors
+                // are split, so preflight outside sources as well as loop ones.
+                if plan.destination == header {
+                    return Ok(None);
+                }
+                for &source in cfg.predecessors(plan.destination)? {
+                    let terminator = *module.block(source)?.instructions().last().unwrap();
+                    let successors = cfg.successors(source)?;
+                    if module.instruction(terminator)?.opcode != Opcode::Invoke
+                        || successors.get(1) != Some(&plan.destination)
+                        || successors.first() == Some(&plan.destination)
+                    {
+                        return Ok(None);
+                    }
+                }
+                checked.push(SplitPlan::LandingPad(plan.destination));
+            }
+            Opcode::CatchPad | Opcode::CleanupPad | Opcode::CatchSwitch => return Ok(None),
+            _ => {
+                for &source in &plan.sources {
+                    let terminator = *module.block(source)?.instructions().last().unwrap();
+                    if !matches!(
+                        module.instruction(terminator)?.opcode,
+                        Opcode::Br | Opcode::Switch
+                    ) {
+                        return Ok(None);
+                    }
+                }
+                checked.push(SplitPlan::Ordinary(plan));
+            }
         }
     }
     let mut added = Vec::new();
-    for plan in plans {
+    for plan in checked {
+        let plan = match plan {
+            SplitPlan::LandingPad(destination) => {
+                added.extend(
+                    module
+                        .split_landingpad_predecessors(destination)?
+                        .into_iter()
+                        .map(|split| split.block),
+                );
+                continue;
+            }
+            SplitPlan::Ordinary(plan) => plan,
+        };
         let split = module.split_predecessors(plan.destination, &plan.sources, None)?;
         if plan.latch {
             // Python places the merged latch after its last original source.

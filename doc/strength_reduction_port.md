@@ -1206,7 +1206,11 @@ This covers ordinary critical-edge scheduling, normal-edge availability and
 critical landingpad inputs. Tests execute both standalone and default-pipeline
 solutions with actual C++ throws, under normal and zero-budget selection, and
 also materialize a caller-selected widened formula after a copied landingpad.
-These cases start with canonical loops whose landingpad predecessors are all in
-the loop. Loop preparation still declines shared EH exits that need dedicated
-exit construction. Windows funclet/indirect handling, IV chains and broader
-final-pass parity remain unfinished. Detailed costs stay deferred.
+Loop preparation also handles landingpads shared with outside-loop invokes:
+each unwind predecessor gets its own pad, creating dedicated exits for the loop.
+The original exception result and PHI operands retain their identities. Tests
+exercise subsequent LCSSA/cleanup, pattern stages and both selection budgets,
+including throws before loop entry and from either loop invoke. Initial
+unsupported preparation still declines before any edits. Windows funclet and
+other unsupported terminator preparation, indirect handling, IV chains and
+broader final-pass parity remain unfinished. Detailed costs stay deferred.

@@ -114,9 +114,10 @@ fn a_late_unsupported_exit_prevents_all_planned_preheader_and_exit_edits() {
         llvm_parse::parse_module(include_str!("fixtures/loop_simplify_unsupported_exit.ll"))
             .unwrap();
     let header = block(&module, "loop");
-    let before = stable(&module);
+    let before = format!("{module:?}");
     assert_eq!(simplify_loop(&mut module, header).unwrap(), None);
-    assert_eq!(stable(&module), before);
+    assert_eq!(format!("{module:?}"), before);
+    stable(&module);
 }
 
 #[test]
@@ -181,4 +182,52 @@ fn prepared_multi_block_loops_feed_lcssa_and_temporary_phi_cleanup() {
     stable(&module);
     assert_eq!(remove_trivial_phis(&mut module, &added).unwrap(), 1);
     assert_eq!(stable(&module), prepared);
+}
+
+#[test]
+fn shared_landingpad_exits_become_dedicated_without_replacing_exception_results() {
+    let mut module =
+        llvm_parse::parse_module(include_str!("fixtures/loop_simplify_shared_unwind.ll")).unwrap();
+    let header = block(&module, "loop");
+    let unwind = block(&module, "unwind");
+    let function = module.block(header).unwrap().parent;
+    let pad = module.block(unwind).unwrap().instructions()[0];
+    let result = module.instruction(pad).unwrap().result.unwrap();
+    let uses = module.value(result).unwrap().uses().to_vec();
+    let order = module.function(function).unwrap().blocks().to_vec();
+    let original: Vec<_> = order
+        .iter()
+        .flat_map(|&b| module.block(b).unwrap().instructions().iter().copied())
+        .map(|id| (id, module.instruction(id).unwrap().result))
+        .collect();
+    let added = simplify_loop(&mut module, header).unwrap().unwrap();
+    assert_eq!(added.len(), 4);
+    let loops = module.loop_info(function).unwrap();
+    let natural = loops.loop_for_header(header).unwrap().unwrap();
+    assert!(natural.preheader().is_some());
+    assert!(natural.latch().is_some());
+    assert!(natural.has_dedicated_exits());
+    assert!(!natural.exit_blocks().contains(&unwind));
+    assert_eq!(module.instruction(pad).unwrap().opcode, Opcode::Phi);
+    assert_eq!(module.instruction(pad).unwrap().result, Some(result));
+    assert_eq!(module.value(result).unwrap().uses(), uses);
+    for (id, result) in original {
+        assert_eq!(module.instruction(id).unwrap().result, result);
+    }
+    assert_eq!(
+        module
+            .function(function)
+            .unwrap()
+            .blocks()
+            .iter()
+            .copied()
+            .filter(|b| !added.contains(b))
+            .collect::<Vec<_>>(),
+        order
+    );
+    let prepared = stable(&module);
+    assert_eq!(simplify_loop(&mut module, header).unwrap(), Some(vec![]));
+    assert_eq!(stable(&module), prepared);
+    assert!(form_lcssa(&mut module, header).unwrap().is_some());
+    stable(&module);
 }

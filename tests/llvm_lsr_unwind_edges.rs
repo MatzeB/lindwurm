@@ -140,6 +140,10 @@ fn automatic_selection_and_default_pipeline_rebuild_after_unwind_preparation() {
     let body = &transformed[transformed.find("define i32 @f").unwrap()..];
     text.push_str(&body.replace("@f(", &format!("@native{variants}(")));
     variants += 1;
+    check_execution(text, variants, false);
+}
+
+fn check_execution(mut text: String, variants: usize, shared_exit: bool) {
     text.push_str("\ndefine i32 @main() {\nentry:\n");
     let mut count = 0;
     for variant in 0..variants {
@@ -157,13 +161,16 @@ fn automatic_selection_and_default_pipeline_rebuild_after_unwind_preparation() {
                             break;
                         }
                     }
+                    if shared_exit && trigger < 0 {
+                        expected = trigger.wrapping_add(133);
+                    }
                     text.push_str(&format!(" %a{count}=call i32 @native{variant}(i32 {n},i32 {trigger},i1 {choice})\n %b{count}=call i32 @f(i32 {n},i32 {trigger},i1 {choice})\n %eq{count}=icmp eq i32 %a{count},%b{count}\n %value{count}=icmp eq i32 %a{count},{expected}\n %ok{count}=and i1 %eq{count},%value{count}\n %all{count}=and i1 {},%ok{count}\n", if count == 0 {"true".into()} else {format!("%all{}",count-1)}));
                     count += 1;
                 }
             }
         }
     }
-    assert_eq!(count, 240);
+    assert_eq!(count, variants * 48);
     text.push_str(&format!(
         " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
         count - 1
@@ -177,8 +184,12 @@ fn execute_cpp(text: &str) {
     else {
         return;
     };
-    let dir =
-        std::env::temp_dir().join(format!("llparse-lsr-unwind-execute-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "llparse-lsr-unwind-execute-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let cpp = dir.join("thrower.cpp");
     let library = dir.join(if cfg!(target_os = "macos") {
@@ -389,4 +400,81 @@ handler:
     );
     assert_eq!(format!("{m:?}"), before);
     llvm_check(&stable(&m));
+}
+
+#[test]
+fn shared_eh_exits_feed_lcssa_and_all_default_pipeline_stages() {
+    use llparse::llvm_passes::{form_lcssa, remove_trivial_phis, run_lsr_stages, simplify_loop};
+    const SHARED: &str = include_str!("fixtures/lsr_shared_unwind.ll");
+    let mut text = SHARED.to_string();
+    for variant in 0..4 {
+        let mut m = llvm_parse::parse_module(SHARED).unwrap();
+        let header = block(&m, "loop");
+        let f = m.block(header).unwrap().parent;
+        let handler = block(&m, "handler");
+        let original = m.block(handler).unwrap().instructions()[..3].to_vec();
+        let slots: Vec<_> = original[..2]
+            .iter()
+            .map(|&id| m.instruction(id).unwrap().operands().to_vec())
+            .collect();
+        match variant {
+            0 => {
+                let added = simplify_loop(&mut m, header).unwrap().unwrap();
+                assert_eq!(added.len(), 3);
+                for (&id, old) in original[..2].iter().zip(&slots) {
+                    assert_eq!(m.instruction(id).unwrap().operands(), old);
+                }
+                let temporary = form_lcssa(&mut m, header).unwrap().unwrap();
+                assert!(!temporary.is_empty());
+                assert_eq!(
+                    remove_trivial_phis(&mut m, &temporary).unwrap(),
+                    temporary.len()
+                );
+            }
+            1 => {
+                let report = run_lsr_stages(&mut m, f, x86_default_data_layout()).unwrap();
+                assert!(report.changed());
+                assert_eq!(report.loops[0].added_blocks.len(), 3);
+                assert!(!matches!(
+                    report.loops[0].outcome,
+                    llparse::llvm_passes::LoopStageOutcome::UnsupportedPreparation
+                        | llparse::llvm_passes::LoopStageOutcome::UnsupportedLcssa
+                ));
+            }
+            _ => {
+                let options = if variant == 2 {
+                    SelectionOptions::default()
+                } else {
+                    SelectionOptions { max_states: 0 }
+                };
+                let report = run_lsr_pipeline(
+                    &mut m,
+                    f,
+                    x86_default_data_layout(),
+                    &X86StrengthReductionPolicy::default(),
+                    options,
+                )
+                .unwrap();
+                assert!(report.changed());
+                assert_eq!(report.loops[0].added_blocks.len(), 3);
+                assert!(report.loops[0].formula_solution.is_some());
+            }
+        }
+        assert!(
+            m.loop_info(f)
+                .unwrap()
+                .loop_for_header(header)
+                .unwrap()
+                .unwrap()
+                .has_dedicated_exits()
+        );
+        let transformed = stable(&m);
+        llvm_check(&transformed);
+        let before = format!("{m:?}");
+        assert_eq!(simplify_loop(&mut m, header).unwrap(), Some(vec![]));
+        assert_eq!(format!("{m:?}"), before);
+        let body = &transformed[transformed.find("define i32 @f").unwrap()..];
+        text.push_str(&body.replace("@f(", &format!("@native{variant}(")));
+    }
+    check_execution(text, 4, true);
 }

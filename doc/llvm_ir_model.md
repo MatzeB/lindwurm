@@ -983,8 +983,9 @@ destinations and non-invoke-unwind incoming edges are rejected. Windows funclet
 pads need a different transformation. Analyses must be rebuilt. This API
 preserves exception dispatch; insertion clients separately establish that their
 code can run on an unwind path. Automatic LSR preparation uses this API for
-selected critical landingpad inputs and rebuilds all analyses afterward. Loop
-canonicalization that needs dedicated shared EH exits remains a separate gap.
+selected critical landingpad inputs and rebuilds all analyses afterward.
+Loop canonicalization also uses it to create dedicated shared landingpad exits,
+including pads reached from predecessors outside the selected loop.
 
 `select_successor` turns a branch or switch into an unconditional branch to
 one existing successor occurrence. The caller proves that choosing the edge
@@ -2760,6 +2761,13 @@ returns new block handles, an empty list for an already prepared loop, or
 `None` without mutation when unsupported edge/EH handling is required. The
 whole plan is checked before allocation. PHI merging uses predecessor-group
 splitting; new blocks are unnamed and original value/block identities survive.
+Shared landingpad exits use split_landingpad_predecessors for every unwind
+predecessor, including outside-loop invokes. The loop's copied pads become
+separate dedicated exits; the original handler becomes an ordinary continuation
+with a PHI preserving its exception result. Outside copied pads remain outside
+the loop. Preflight checks all pad predecessors and every other planned edit
+before mutation. Windows funclets and unsupported source terminators still
+return None without edits, even after earlier plans were accepted.
 Analyses are rebuilt before later stages. Parallel entry/backedge occurrences
 are counted separately, following LLVM's preheader/latch queries rather than
 Python's distinct-block test. Special terminator preheaders decline.
