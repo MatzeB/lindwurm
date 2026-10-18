@@ -187,10 +187,10 @@ changes to boundary liveness still require a fresh query object.
 
 At ordinary joins, block arguments choose existing incoming registers by
 incoming-edge frequency. A value held only in memory on every predecessor
-stays in memory until an instruction needs it. Live-ins inherit the hottest
-incoming edge's locations. Before committing these choices, joins reject
-rarely used values that would create likely spill/reload work, as described
-below.
+stays in memory until an instruction needs it. Live-ins inherit the complete
+incoming location bundle with the greatest combined edge frequency. Before
+committing these choices, joins reject rarely used values that would create
+likely spill/reload work, as described below.
 
 A join argument also votes for a loop header's already allocated register
 when an outgoing backedge passes it to that header argument
@@ -532,8 +532,16 @@ reconciliation translates each incoming source to its destination argument.
 
 Both local and boundary states retain the original-to-register and
 original-to-representative maps. A relocated value can therefore leave a block
-in its new register. An ordinary successor inherits the locations on the
-hottest allocated incoming edge; other edges reconcile to those choices.
+in its new register. At a fully allocated join, `_join_model_edge()` groups
+incoming edges with identical locations for every tracked live-through value:
+each value's register, if any, and its independent valid-stack-copy promise.
+The group with the greatest summed edge frequency supplies the model state;
+ties favor the hottest individual edge. Dead values and current SSA
+representatives do not distinguish groups. Other edges reconcile to that
+complete state. Selecting an existing bundle avoids the register permutations
+that independent per-value votes can introduce. Loop entries with unknown
+backedges retain the hottest allocated edge's memory promises and the separate
+loop-entry policy. Admission checks still reject registers lost before use.
 This is a deterministic heuristic, not a frequency-optimal join decision.
 
 Live-through values receive synthetic entry arguments with the selected

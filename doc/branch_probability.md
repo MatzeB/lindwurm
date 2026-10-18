@@ -260,10 +260,12 @@ Static model only; nothing here was timed. What to watch:
   when they run eight times per entry; with 1/32 exits more of them pass,
   among them multi-exit loops such as q2's column check, which pay their
   padding on every entry.
-- **Joins of live-through values** take the state of the hottest edge. Where
-  early exits together weigh as much as the loop path (the best_pair test),
-  each early exit now stores the callee-saved values before the shared
-  return reloads them.
+- **Joins of live-through values** now sum the weights of matching complete
+  incoming location bundles. This lets matching early exits keep their
+  registers at a shared return (the best_pair test), without per-value
+  choices introducing register permutations. Static edge weights can still
+  favor the wrong bundle for a workload; measure paths through the loop as
+  well as early returns.
 - **ks FindMaxGpAndSwap** should gain: fewer copies in its middle loop
   (doc/benchmark_log.md, 2026-10-14).
 

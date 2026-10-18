@@ -456,13 +456,11 @@ and we align nothing but functions.
 doc/branch_probability.md has the design; its "Risks for a timing run" the
 places to measure first.
 
-- Joins of live-through values take the register-or-memory state of the
-  hottest incoming edge. Where several edges together outweigh it, as two
-  early exits against one loop path (`@best_pair` in
-  `regalloc_loop_dormant_exchange.mi`), each of them pays the stores of a
-  memory state the return then reloads. Compare summed edge weights, but
-  mind the rotations the per-value vote created (doc/benchmark_log.md,
-  "Join admission").
+- Joins of live-through values now compare summed edge frequencies for
+  matching complete register-and-memory bundles (`_join_model_edge()`).
+  The matching early exits in `@best_pair` outweigh its loop path without
+  independent per-value votes or their register rotations. Admission and
+  loop-entry rules remain unchanged (doc/regalloc.md).
 - Join arguments now weigh their known loop-header destination on backedges
   among existing incoming registers (doc/regalloc.md). This fixes nsieve's
   count changing register between its join and header under the zero

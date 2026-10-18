@@ -35,6 +35,39 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: summed live-through join bundles
+
+Implementation: the commit adding this entry, based on `f5f17843`.
+Static comparison on vultr-1 using LLVM/clang 23.1.0 and
+`cg_test.py --start-before=x86_allocate_registers --emit --check-regalloc
+ test/x86/regalloc_loops/regalloc_loop_dormant_exchange.mi`.
+No cycle timings or dynamic instruction measurements were taken.
+
+For `@best_pair`, the two matching early-exit bundles together outweigh the
+loop path's memory bundle. Allocation now selects the former as one complete
+state. The allocated MIR has 12 MOV64mr operations instead of 28, 23 MOV64rm
+in both versions, and 26 MOV64rr instead of 24; neither has XCHG. Loads move
+from the shared return to the loop exit, and the frame becomes conditional
+on entering the loop. Emitted instructions decrease from 130 to 126.
+
+The first null-list early return executes 31 instructions before and 11
+after, counting from function entry through RET. Previously it paid six
+pushes, frame allocation, three pointer stores, three pointer reloads and
+the matching epilogue. The shared return now needs only:
+
+```asm
+    movq %rax, (%rdx)
+    movq %rsi, (%rcx)
+    movq %rdi, (%r8)
+    retq
+```
+
+The reduced `regalloc_join_bundle.mi` checks both directions: two matching
+early exits can win together, while a heavier single edge keeps its bundle.
+The policy groups stack-copy promises along with registers and never mixes
+individual values from different bundles. This preserves the distinction
+from the discarded per-value experiment under "Join admission" below.
+
 ## 2026-10-18: nsieve join follows the allocated loop header
 
 Implementation: the commit adding this entry, based on `3d1d9953`.

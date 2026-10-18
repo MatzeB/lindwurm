@@ -2295,12 +2295,43 @@ def _demote_argument(ctx: RegAllocContext, block: Block, argument: Value) -> Non
     ctx.filled_on_entry.add(argument)
 
 
+def _join_model_edge(
+    ctx: RegAllocContext, block: Block, live_ins: list[Value]
+) -> BlockEdge:
+    """Choose an existing complete location bundle by summed edge frequency.
+
+    Voting independently for each value can create register permutations that
+    no predecessor has. Keep registers and stack-copy promises together, and
+    ignore dead values and SSA representatives when matching bundles. A tie
+    keeps the hottest individual edge, as before.
+    """
+    edges = [edge for edge in block.ins if edge.source in ctx.allocated_blocks]
+    hottest = max(edges, key=lambda edge: _edge_weight(ctx, edge))
+    # With at most two edges the sum cannot change the chosen bundle. Keep
+    # loop entries' memory promises unchanged until every edge is known.
+    if len(edges) < 3 or len(edges) != len(block.ins) or not live_ins:
+        return hottest
+    edges.sort(key=lambda edge: _edge_weight(ctx, edge), reverse=True)
+    bundles: dict[
+        tuple[tuple[Register | None, bool], ...], tuple[float, BlockEdge]
+    ] = {}
+    for edge in edges:
+        incoming = ctx.exit_states[edge.source]
+        locations = tuple(
+            (incoming.register.get(value), value in incoming.in_memory)
+            for value in live_ins
+        )
+        weight, representative = bundles.get(locations, (0.0, edge))
+        bundles[locations] = weight + _edge_weight(ctx, edge), representative
+    return max(bundles.values(), key=lambda bundle: bundle[0])[1]
+
+
 def _entry_state(
     ctx: RegAllocContext, block: Block, next_uses: FlowCursor
 ) -> AllocState:
     """Where every live value is when `block` starts.
 
-    Live-ins inherit the hottest allocated incoming edge's current registers.
+    Live-ins inherit the most frequent complete incoming location bundle.
     Block arguments inherit incoming registers where available, without
     evicting live-ins or filling values that arrive only in memory. Other edges
     reconcile both register and memory requirements using their own actual
@@ -2331,12 +2362,9 @@ def _entry_state(
     assert allocated, (
         f"{get_value_name(block)} is allocated before any of its predecessors"
     )
-    model_edge = max(
-        (edge for edge in block.ins if edge.source in ctx.allocated_blocks),
-        key=lambda edge: _edge_weight(ctx, edge),
-    )
-    model = ctx.exit_states[model_edge.source]
     live_ins = [value for value in ctx.liveness[block].live_in if _tracked(ctx, value)]
+    model_edge = _join_model_edge(ctx, block, live_ins)
+    model = ctx.exit_states[model_edge.source]
     loop_entry = len(allocated) < len(predecessors)
     for value in live_ins:
         assert (
