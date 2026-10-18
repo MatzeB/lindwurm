@@ -252,6 +252,12 @@ participate in address matching.
   extended by a variable offset keeps the shared pointer materialized. The
   normal address-encoding checks still reject a third register or a
   displacement outside the signed 32-bit range.
+- Generic rewriting enables `fold_pointer_offsets`: a join of fixed
+  fields of one base merges their offsets, so selection can use
+  `(base, offset)` instead of retaining several derived pointers across
+  a loop and calls. See `doc/generic_simplify.md`. This is the restricted
+  common-base case of LLVM CodeGenPrepare's `AddressingModeCombiner`,
+  which can merge differing displacements when no scaled index is used.
 - It sums constants into the displacement, keeps at most two registers and a
   scale of up to 8, and puts a `dso_local` global without an index in as a
   RIP-relative displacement.

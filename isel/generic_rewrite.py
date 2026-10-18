@@ -38,6 +38,7 @@ from mir.mistate import StateType
 
 from . import generic_ops as ops
 from . import matchers as g
+from .address_arguments import factor_address_arguments
 from .byte_combine import combine_byte_accesses, rewrite_bswap
 from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
@@ -1277,6 +1278,7 @@ def rewrite_generic_mir(
     cheap_factors: tuple[int, ...] = (),
     fold_constant_selects: bool = False,
     extend_loads: bool = False,
+    fold_pointer_offsets: bool = False,
 ) -> bool:
     """Rewrite supported generic operations in place; return whether changed.
 
@@ -1288,6 +1290,9 @@ def rewrite_generic_mir(
     `fold_constant_selects` turns selects of two constants into arithmetic
     on the condition (isel/constant_selects.py). `extend_loads` lets an
     extension take a load its other users then read truncated.
+    `fold_pointer_offsets` factors address-only joins of one common pointer
+    plus constant displacements into a join of offsets, for 64-bit targets
+    that can address memory with a base and an index register.
 
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
@@ -1311,6 +1316,8 @@ def rewrite_generic_mir(
                         changed = True
                         again = True
                         break
+    if fold_pointer_offsets:
+        changed |= factor_address_arguments(function, layout)
     changed |= _scale_vector_inductions(ctx)
     changed |= combine_byte_accesses(function, layout, combine_access_bytes)
     changed |= merge_constant_stores(function, layout, merge_store_bytes)

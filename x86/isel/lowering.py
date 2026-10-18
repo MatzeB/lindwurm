@@ -56,6 +56,7 @@ def lower_to_x86(
         cheap_factors=(3, 5, 9),
         fold_constant_selects=True,
         extend_loads=True,
+        fold_pointer_offsets=True,
     )
     lower_x86_selects(function, policy)
     split_x86_conditions(function)

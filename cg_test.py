@@ -506,6 +506,7 @@ def _stage_rewrite_generic_mir(state: StageContext) -> None:
         cheap_factors=(3, 5, 9),
         fold_constant_selects=True,
         extend_loads=True,
+        fold_pointer_offsets=True,
     )
 
 

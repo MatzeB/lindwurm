@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.address_uses import only_addressed as _only_addressed
 from isel.masked_memory import masked_address_operand
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
@@ -160,44 +161,6 @@ def _single_local_use(value: Value) -> bool:
         return False
     use = value.uses[0]
     return isinstance(use, OpOperand) and use.owner.block is g.value_block(value)
-
-
-def _only_addressed(value: Value) -> bool:
-    """Whether a pointer and its constant-offset descendants only address memory.
-
-    A derived pointer such as p + 32 needs no register either when its only
-    uses are addresses. Follow those edges too, retaining pointers passed as
-    data or used by variable-offset computations. Bound the walk because a
-    shared address graph can otherwise be visited for every memory access.
-    """
-    pending = [value]
-    visited: set[Value] = set()
-    while pending:
-        pointer = pending.pop()
-        if pointer in visited:
-            continue
-        if len(visited) >= 64:
-            return False
-        visited.add(pointer)
-        for use in pointer.uses:
-            if not isinstance(use, OpOperand):
-                return False
-            user = use.owner
-            if user.name is generic_ops.I_Load and use.number == 0:
-                continue
-            if user.name is generic_ops.I_Store and use.number == 1:
-                continue
-            if masked_address_operand(user) == use.number:
-                continue
-            if (
-                user.name is generic_ops.I_PtrAdd
-                and use.number == 0
-                and g.int_constant(user.operands[1].value) is not None
-            ):
-                pending.append(g.result_value(user))
-                continue
-            return False
-    return True
 
 
 def _expand_multiple(

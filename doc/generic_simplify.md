@@ -514,3 +514,20 @@ ERROR. A function's `null_pointer_is_valid` comes from its LLVM attributes.
 - Calling `simplify()` where generic operations are built, starting with
   `RewriteContext.emit()` in `isel/generic_rewrite.py`, and deciding where
   in the pipeline `simplify_generic_mir()` runs.
+
+### Common-base pointer joins
+
+The target option `fold_pointer_offsets` lets generic rewriting merge
+constant offsets rather than several live pointers to the same base. For
+example, a join of `base + 48` and `base + 72`, read only as memory
+addresses, becomes `base + phi(48, 72)`. The common base must dominate the
+join; this is an identity of pointer additions along each incoming edge.
+Loads and stores retain their states and access widths.
+
+The rule runs after GEP expansion. It requires 64-bit default-space
+pointers and indices, one common base, signed-32-bit constant offsets,
+and only address uses (constant-offset descendants included). An escaping
+pointer, a variable-offset incoming address, or a different base keeps
+the original pointer join. The option is disabled by default; targets
+with two address registers may enable it. The bounded address-use walk
+is shared with instruction selection in `isel/address_uses.py`.
