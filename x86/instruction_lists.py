@@ -526,6 +526,11 @@ CONDITIONAL_MOVES: frozenset[MIOperationName] = frozenset(
 # Packed arithmetic and bitwise operations and the form reading the second
 # operand from memory, 16 bytes of it (x86/isel/_isel_vectors.py).
 PACKED_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
+    ins.I_VPSLLVDrr: ins.I_VPSLLVDrm,
+    ins.I_VPSLLVQrr: ins.I_VPSLLVQrm,
+    ins.I_VPSRLVDrr: ins.I_VPSRLVDrm,
+    ins.I_VPSRLVQrr: ins.I_VPSRLVQrm,
+    ins.I_VPSRAVDrr: ins.I_VPSRAVDrm,
     ins.I_ADDPSrr: ins.I_ADDPSrm,
     ins.I_ADDPDrr: ins.I_ADDPDrm,
     ins.I_SUBPSrr: ins.I_SUBPSrm,

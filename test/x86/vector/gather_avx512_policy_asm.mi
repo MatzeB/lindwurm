@@ -1,0 +1,131 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr>, i32, <8 x i1>, <8 x i32>)
+declare void @gather_zen4(ptr, ptr, ptr) "target-cpu"="znver4" "target-features"=""
+declare void @gather_avoid(ptr, ptr, ptr) "target-cpu"="znver4" "target-features"="+prefer-no-gather"
+declare void @gather_slow(ptr, ptr, ptr) "target-cpu"="znver2" "target-features"=""
+}
+g = import generic
+func @gather_zen4 {
+  attributes "target-cpu"="znver4" "target-features"=""
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.poison
+    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
+    %indices:llvm<<8 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %values:llvm<<8 x i32>>, %5:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %pointers, %3, %2, %1, %4
+    %6:state = g.store [align=1] %values, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// gather_zen4:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vpcmpeqd	%ymm2, %ymm2, %ymm2
+// 	vpgatherdd	%ymm2, (%rdi,%ymm0,4), %ymm1
+// 	vmovups	%ymm1, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @gather_avoid {
+  attributes "target-cpu"="znver4" "target-features"="+prefer-no-gather"
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.poison
+    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
+    %indices:llvm<<8 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %values:llvm<<8 x i32>>, %5:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %pointers, %3, %2, %1, %4
+    %6:state = g.store [align=1] %values, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// gather_avoid:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	movslq	(%rsi), %rax
+// 	movslq	4(%rsi), %rcx
+// 	movslq	8(%rsi), %r8
+// 	movslq	12(%rsi), %r9
+// 	movslq	16(%rsi), %r10
+// 	movslq	20(%rsi), %r11
+// 	movslq	24(%rsi), %rbx
+// 	movslq	28(%rsi), %rsi
+// 	vmovd	(%rdi,%rax,4), %xmm0
+// 	vpinsrd	$1, (%rdi,%rcx,4), %xmm0, %xmm0
+// 	vpinsrd	$2, (%rdi,%r8,4), %xmm0, %xmm0
+// 	vpinsrd	$3, (%rdi,%r9,4), %xmm0, %xmm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vinserti128	$0, %xmm0, %ymm1, %ymm1
+// 	vmovd	(%rdi,%r10,4), %xmm0
+// 	vpinsrd	$1, (%rdi,%r11,4), %xmm0, %xmm0
+// 	vpinsrd	$2, (%rdi,%rbx,4), %xmm0, %xmm0
+// 	vpinsrd	$3, (%rdi,%rsi,4), %xmm0, %xmm0
+// 	vinserti128	$1, %xmm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdx)
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @gather_slow {
+  attributes "target-cpu"="znver2" "target-features"=""
+  ^entry(%0:state, %base:llvm<ptr>, %index_ptr:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.poison
+    %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
+    %indices:llvm<<8 x i32>>, %4:state = g.load [align=1] %index_ptr, %0
+    %pointers:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i32>] %base, %indices
+    %values:llvm<<8 x i32>>, %5:state = g.call [function_type=llvm<"<8 x i32> (<8 x ptr>, i32, <8 x i1>, <8 x i32>)">] %llvm.masked.gather.v8i32.v8p0, %pointers, %3, %2, %1, %4
+    %6:state = g.store [align=1] %values, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// gather_slow:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	movslq	(%rsi), %rax
+// 	movslq	4(%rsi), %rcx
+// 	movslq	8(%rsi), %r8
+// 	movslq	12(%rsi), %r9
+// 	movslq	16(%rsi), %r10
+// 	movslq	20(%rsi), %r11
+// 	movslq	24(%rsi), %rbx
+// 	movslq	28(%rsi), %rsi
+// 	vmovd	(%rdi,%rax,4), %xmm0
+// 	vpinsrd	$1, (%rdi,%rcx,4), %xmm0, %xmm0
+// 	vpinsrd	$2, (%rdi,%r8,4), %xmm0, %xmm0
+// 	vpinsrd	$3, (%rdi,%r9,4), %xmm0, %xmm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vinserti128	$0, %xmm0, %ymm1, %ymm1
+// 	vmovd	(%rdi,%r10,4), %xmm0
+// 	vpinsrd	$1, (%rdi,%r11,4), %xmm0, %xmm0
+// 	vpinsrd	$2, (%rdi,%rbx,4), %xmm0, %xmm0
+// 	vpinsrd	$3, (%rdi,%rsi,4), %xmm0, %xmm0
+// 	vinserti128	$1, %xmm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdx)
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```

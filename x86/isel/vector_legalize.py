@@ -49,6 +49,11 @@ from x86.isel.lower_generic import expand_round
 from x86.isel.vector import element_bits, require_vector_features
 from x86.isel.ymm_shuffle import Plan, plan_shuffle
 from x86.isel.ymm_shuffle import cost as shuffle_cost
+from x86.isel.vector_shifts import (
+    scalar_splat,
+    uniform_shift_opcode,
+    variable_shift_opcode,
+)
 from x86.policy import X86Policy
 
 
@@ -646,29 +651,34 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         ) and typ.element_type != IntegerType(32):
             return True
         if operation.name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
-            # Constant counts (`_packed_shift()`): bytes shift as words,
-            # qwords arithmetically by flipping the sign down. Different
-            # counts per lane need AVX2 for dwords and qwords, or are two
-            # qword lanes.
-            counts = g.payload(operation.operands[1].value)
+            # Constants, independent hardware counts, or a scalar splat
+            # whose low-qword count can feed the uniform packed form.
+            count_value = operation.operands[1].value
+            counts = g.payload(count_value)
+            bits = element_bits(typ)
+            variable = variable_shift_opcode(operation.name, bits, self.features)
             if not isinstance(counts, ConstantVector) or not all(
                 isinstance(v, ConstantInt) for v in counts.operands
             ):
-                return True
+                return variable is None and not (
+                    uniform_shift_opcode(operation.name, bits, self.features)
+                    is not None
+                    and scalar_splat(count_value) is not None
+                )
             if (
-                len({v.value for v in counts.operands if isinstance(v, ConstantInt)})
+                variable is None
+                and len(
+                    {v.value for v in counts.operands if isinstance(v, ConstantInt)}
+                )
                 != 1
             ):
-                bits = element_bits(typ)
-                avx2 = X86Feature.FeatureAVX2 in self.features and bits in (32, 64)
-                if not avx2 or (operation.name is ops.I_AShr and bits == 64):
-                    lanes = chunk_lanes(self, layout, vectors)
-                    if not (
-                        bits == 64
-                        and operation.name is not ops.I_AShr
-                        and min(lanes, typ.num_elements) == 2
-                    ):
-                        return True
+                lanes = chunk_lanes(self, layout, vectors)
+                if not (
+                    bits == 64
+                    and operation.name is not ops.I_AShr
+                    and min(lanes, typ.num_elements) == 2
+                ):
+                    return True
         return False
 
     def target_intrinsic(self, name: str) -> bool:

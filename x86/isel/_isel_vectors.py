@@ -63,6 +63,7 @@ from .integer_minmax import clamp_bounds, minmax_opcode
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .legalize import vector_pool_entry
 from .ymm_shuffle import Halves, InLane, Permute, Plan, Source, plan_shuffle
+from .vector_shifts import scalar_splat, uniform_shift_opcode, variable_shift_opcode
 
 
 def is_ymm_operation(operation: Operation) -> bool:
@@ -91,6 +92,11 @@ _YMM_FORMS = {
     ins.I_VPBLENDVBrrr: ins.I_VPBLENDVBYrrr,
     ins.I_V_SET0: ins.I_AVX_SET0,
     ins.I_V_SETALLONES: ins.I_AVX2_SETALLONES,
+    ins.I_VPSRAQZ128rr: ins.I_VPSRAQZ256rr,
+    ins.I_VPSRAVQZ128rr: ins.I_VPSRAVQZ256rr,
+    ins.I_VPSLLVWZ128rr: ins.I_VPSLLVWZ256rr,
+    ins.I_VPSRLVWZ128rr: ins.I_VPSRLVWZ256rr,
+    ins.I_VPSRAVWZ128rr: ins.I_VPSRAVWZ256rr,
 }
 
 
@@ -1383,7 +1389,7 @@ def _packed_shift(ctx: X86ISel, instruction: Operation) -> Value:
             return _lane_shift(ctx, instruction, source, constant, width)
         count = amounts.pop()
     else:
-        raise ValueError("X86 packed shifts currently require constant counts")
+        return _variable_shift(ctx, instruction, source, counts, width)
     ops: dict[OperationName, dict[int, MIOperationName]] = {
         generic_ops.I_Shl: {16: ins.I_PSLLWri, 32: ins.I_PSLLDri, 64: ins.I_PSLLQri},
         generic_ops.I_LShr: {16: ins.I_PSRLWri, 32: ins.I_PSRLDri, 64: ins.I_PSRLQri},
@@ -1407,6 +1413,31 @@ def _packed_shift(ctx: X86ISel, instruction: Operation) -> Value:
     return _unary(ctx, block, op, source, min(count, width))
 
 
+def _variable_shift(
+    ctx: X86ISel, instruction: Operation, source: Value, counts: Value, width: int
+) -> Value:
+    """Keep shared counts in an XMM low qword, independent counts in lanes.
+
+    MOVD clears the high count bits. A word scalar needs a zero extension
+    first: otherwise its undefined GPR bits could change an in-range shift.
+    """
+    block = isel_parent(ctx, instruction)
+    scalar = scalar_splat(counts)
+    uniform = uniform_shift_opcode(instruction.name, width, ctx.policy.features)
+    if scalar is not None and uniform is not None:
+        if width == 16:
+            scalar = isel._register_move(ctx, block, ins.I_MOVZX32rr16, scalar)
+        move = ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr
+        count = isel._register_move(ctx, block, move, scalar)
+        return _binary(ctx, block, uniform, source, count)
+    variable = variable_shift_opcode(instruction.name, width, ctx.policy.features)
+    assert variable is not None, "unsupported variable shift escaped legalization"
+    folded = _fold_load(ctx, instruction, variable)
+    return (
+        folded if folded is not None else _binary(ctx, block, variable, source, counts)
+    )
+
+
 def _lane_shift(
     ctx: X86ISel,
     instruction: Operation,
@@ -1423,14 +1454,8 @@ def _lane_shift(
         for lane in counts.operands
         if isinstance(lane, ConstantInt)
     ]
-    variable = {
-        (generic_ops.I_Shl, 32): ins.I_VPSLLVDrr,
-        (generic_ops.I_Shl, 64): ins.I_VPSLLVQrr,
-        (generic_ops.I_LShr, 32): ins.I_VPSRLVDrr,
-        (generic_ops.I_LShr, 64): ins.I_VPSRLVQrr,
-        (generic_ops.I_AShr, 32): ins.I_VPSRAVDrr,
-    }.get((instruction.name, width))
-    if X86Feature.FeatureAVX2 in ctx.policy.features and variable is not None:
+    variable = variable_shift_opcode(instruction.name, width, ctx.policy.features)
+    if variable is not None:
         vector = _lane_bits(ctx, sum(a << (width * i) for i, a in enumerate(amounts)))
         return _binary(ctx, block, variable, source, vector)
     assert width == 64 and instruction.name is not generic_ops.I_AShr

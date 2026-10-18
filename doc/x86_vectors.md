@@ -52,7 +52,7 @@ It replaces the earlier LLVM transformations in `isel/scalarize.py` and
 
 The policy unrolls masks that only expanded masked
 memory reads lane by lane and those of unsupported operations, vector GEPs,
-variable shift counts and per-lane counts beyond those above, integer
+shift count patterns without a packed form, integer
 division/remainder of qword lanes, by a variable divisor or by different
 constants per lane, and conversions with integer lanes other than i32.
 Products of bytes and qwords, or of dwords without SSE4.1, unroll too.
@@ -251,10 +251,20 @@ Implemented operations:
   cross into a byte masked off; an arithmetic shift of bytes shifts
   logically and moves the sign down with `(x ^ m) - m`, m the shifted sign
   bit, as LLVM does, and so does an arithmetic shift of qwords, which has
-  no PSRAQ. Constant counts that differ per lane are one VPSLLV/VPSRLV/
-  VPSRAV with AVX2 (dword and qword lanes, arithmetic dwords only); without
-  it two qword lanes shift each by its count and SHUFPD takes one lane from
-  each. Other count patterns remain unsupported.
+  no SSE2 PSRAQ. Different constant counts use the variable forms below;
+  two logical qword lanes without a native form shift separately and join
+  with SHUFPD.
+- Runtime shifts use SSE2's shared low-qword XMM count for splats of word,
+  dword and logical qword counts. MOVD clears high count bits; word scalars
+  are zero-extended first. A bounded walk through inserts and shuffles
+  recognizes splats after splitting and concatenating legal pieces, allowing
+  poison shuffle lanes while requiring every defined lane to use the same
+  scalar. AVX2 uses VPSLLV/VPSRLV for dword and qword lanes and VPSRAVD for
+  arithmetic dwords with independent counts. AVX-512VL adds arithmetic
+  qword counts and, with BW, independent word counts. These operate on legal
+  XMM/YMM pieces; wider vectors split. Ordinary single-use count loads fold
+  into the AVX2 memory form, while volatile or shared loads remain explicit.
+  Other byte and independent count patterns still unroll.
 - Integer add/xor/and/or reductions halve the lane count using byte shifts and
   packed operations, then extract the low scalar. Add wraps at the lane width.
 - Division and remainder of byte, word and dword lanes by one nonzero
@@ -576,8 +586,10 @@ expanded lane by lane.
 LLVM's x86 target keeps `llvm.masked.gather` where `isLegalMaskedGather()`
 allows it. That is with AVX-512, or with AVX2 on a CPU that has fast
 gathers (`TuningFastGather`: Skylake and later, Alder Lake, Raptor Lake),
-unless its tuning prefers to avoid them (`TuningPreferNoGather`). The lanes
-must be float, double, i32, i64 or pointers, and there must be more than
+unless its tuning prefers to avoid them (`TuningPreferNoGather`). The
+AVX-512 case does not require `TuningFastGather`, as LLVM's `supportsGather()`
+explicitly admits it. Selection uses the existing AVX2 forms on these CPUs.
+The lanes must be float, double, i32, i64 or pointers, and there must be more than
 one; we also require a power of two of them. ScalarizeMaskedMemIntrin
 expands every other gather, as we do. The target answers this through the
 legality hook of `expand_masked_memory()` (`MaskedAccess`, x86's
@@ -757,7 +769,8 @@ An inventory of the IR clang writes for the benchmark set with
 what took the old scalar fallback, in this order of weight: wide lane-wise
 arithmetic, conversions, shuffles and splats of 256- and 512-bit vectors,
 split into pieces now; `<N x i1>` masks, packed compares and blends now
-(above); variable shift counts and vector GEPs, which still unroll; and
+(above); runtime shifts now kept packed where the ISA has a form (above),
+with other count patterns and vector GEPs still unrolled; and
 division of vectors by constants, packed multiply-high sequences for one
 divisor in all lanes now.
 

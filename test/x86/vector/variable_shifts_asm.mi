@@ -1,0 +1,357 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @uniform_sse2_16(ptr, i64, ptr) "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+declare void @uniform_sse2_32(ptr, i64, ptr) "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+declare void @uniform_avx2_32(ptr, i64, ptr) "target-features"="+avx2,-avx512f"
+declare void @lanes_avx2_32(ptr, ptr, ptr) "target-features"="+avx2,-avx512f"
+declare void @lanes_avx2_64(ptr, ptr, ptr) "target-features"="+avx2,-avx512f"
+declare void @lanes_avx512_16(ptr, ptr, ptr) "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+declare void @lanes_avx512_64(ptr, ptr, ptr) "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+declare void @only_ashr_avx2(ptr, ptr, ptr) "target-features"="+avx2,-avx512f"
+declare void @volatile_ashr_avx2(ptr, ptr, ptr) "target-features"="+avx2,-avx512f"
+}
+g = import generic
+func @uniform_sse2_16 {
+  attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %in:llvm<ptr>, %raw_count:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 32"]
+    %2:llvm<i64> = g.constant [constant="i64 16"]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %4:llvm<<8 x i16>> = g.poison
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %6:llvm<<8 x i16>> = g.poison
+    %x:llvm<<8 x i16>>, %7:state = g.load [align=1] %in, %0
+    %scalar:llvm<i16> = g.trunc %raw_count
+    %insert:llvm<<8 x i16>> = g.insert_element %6, %scalar, %5
+    %counts:llvm<<8 x i16>> = g.shuffle_vector %insert, %4, %3
+    %left:llvm<<8 x i16>> = g.shl %x, %counts
+    %logical:llvm<<8 x i16>> = g.lshr %x, %counts
+    %signed:llvm<<8 x i16>> = g.ashr %x, %counts
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %8:state = g.store [align=1] %left, %out, %7
+    %9:state = g.store [align=1] %logical, %p1, %8
+    %10:state = g.store [align=1] %signed, %p2, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// uniform_sse2_16:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movzwl	%si, %esi
+// 	movd	%esi, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	psllw	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdx)
+// 	movaps	%xmm0, %xmm2
+// 	psraw	%xmm1, %xmm2
+// 	psrlw	%xmm1, %xmm0
+// 	movups	%xmm0, 16(%rdx)
+// 	movups	%xmm2, 32(%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uniform_sse2_32 {
+  attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %in:llvm<ptr>, %raw_count:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 32"]
+    %2:llvm<i64> = g.constant [constant="i64 16"]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %4:llvm<<4 x i32>> = g.poison
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %6:llvm<<4 x i32>> = g.poison
+    %x:llvm<<4 x i32>>, %7:state = g.load [align=1] %in, %0
+    %scalar:llvm<i32> = g.trunc %raw_count
+    %insert:llvm<<4 x i32>> = g.insert_element %6, %scalar, %5
+    %counts:llvm<<4 x i32>> = g.shuffle_vector %insert, %4, %3
+    %left:llvm<<4 x i32>> = g.shl %x, %counts
+    %logical:llvm<<4 x i32>> = g.lshr %x, %counts
+    %signed:llvm<<4 x i32>> = g.ashr %x, %counts
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %8:state = g.store [align=1] %left, %out, %7
+    %9:state = g.store [align=1] %logical, %p1, %8
+    %10:state = g.store [align=1] %signed, %p2, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// uniform_sse2_32:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movd	%esi, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pslld	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdx)
+// 	movaps	%xmm0, %xmm2
+// 	psrad	%xmm1, %xmm2
+// 	psrld	%xmm1, %xmm0
+// 	movups	%xmm0, 16(%rdx)
+// 	movups	%xmm2, 32(%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uniform_avx2_32 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:llvm<ptr>, %raw_count:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 64"]
+    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %4:llvm<<8 x i32>> = g.poison
+    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %6:llvm<<8 x i32>> = g.poison
+    %x:llvm<<8 x i32>>, %7:state = g.load [align=1] %in, %0
+    %scalar:llvm<i32> = g.trunc %raw_count
+    %insert:llvm<<8 x i32>> = g.insert_element %6, %scalar, %5
+    %counts:llvm<<8 x i32>> = g.shuffle_vector %insert, %4, %3
+    %left:llvm<<8 x i32>> = g.shl %x, %counts
+    %logical:llvm<<8 x i32>> = g.lshr %x, %counts
+    %signed:llvm<<8 x i32>> = g.ashr %x, %counts
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %8:state = g.store [align=1] %left, %out, %7
+    %9:state = g.store [align=1] %logical, %p1, %8
+    %10:state = g.store [align=1] %signed, %p2, %9
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// uniform_avx2_32:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovd	%esi, %xmm1
+// 	vpslld	%xmm1, %ymm0, %ymm2
+// 	vmovups	%ymm2, (%rdx)
+// 	vpsrad	%xmm1, %ymm0, %ymm2
+// 	vpsrld	%xmm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, 32(%rdx)
+// 	vmovups	%ymm2, 64(%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lanes_avx2_32 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 64"]
+    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %x:llvm<<8 x i32>>, %3:state = g.load [align=1] %in, %0
+    %amounts:llvm<<8 x i32>>, %4:state = g.load [align=1] %counts, %0
+    %left:llvm<<8 x i32>> = g.shl %x, %amounts
+    %logical:llvm<<8 x i32>> = g.lshr %x, %amounts
+    %signed:llvm<<8 x i32>> = g.ashr %x, %amounts
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %5:state = g.store [align=1] %left, %out, %8
+    %6:state = g.store [align=1] %logical, %p1, %5
+    %7:state = g.store [align=1] %signed, %p2, %6
+    %8:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %7
+  ^exit(%9:state):
+}
+// ```output
+// lanes_avx2_32:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpsllvd	%ymm1, %ymm0, %ymm2
+// 	vmovups	%ymm2, (%rdx)
+// 	vpsravd	%ymm1, %ymm0, %ymm2
+// 	vpsrlvd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, 32(%rdx)
+// 	vmovups	%ymm2, 64(%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lanes_avx2_64 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 64"]
+    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %in, %0
+    %amounts:llvm<<4 x i64>>, %4:state = g.load [align=1] %counts, %0
+    %left:llvm<<4 x i64>> = g.shl %x, %amounts
+    %logical:llvm<<4 x i64>> = g.lshr %x, %amounts
+    %signed:llvm<<4 x i64>> = g.ashr %x, %amounts
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %5:state = g.store [align=1] %left, %out, %8
+    %6:state = g.store [align=1] %logical, %p1, %5
+    %7:state = g.store [align=1] %signed, %p2, %6
+    %8:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %7
+  ^exit(%9:state):
+}
+// ```output
+// lanes_avx2_64:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vextracti128	$0, %ymm0, %xmm2
+// 	vpextrq	$1, %xmm2, %rcx
+// 	vmovq	%xmm2, %rax
+// 	vextracti128	$0, %ymm1, %xmm2
+// 	vpextrq	$1, %xmm2, %rsi
+// 	sarq	%cl, %rsi
+// 	vmovq	%xmm2, %rdi
+// 	movq	%rax, %rcx
+// 	sarq	%cl, %rdi
+// 	vpsllvq	%ymm0, %ymm1, %ymm2
+// 	vmovups	%ymm2, (%rdx)
+// 	vpsrlvq	%ymm0, %ymm1, %ymm2
+// 	vmovups	%ymm2, 32(%rdx)
+// 	movq	%rdi, 64(%rdx)
+// 	movq	%rsi, 72(%rdx)
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vextracti128	$1, %ymm1, %xmm1
+// 	vmovq	%xmm0, %rcx
+// 	vmovq	%xmm1, %rax
+// 	sarq	%cl, %rax
+// 	movq	%rax, 80(%rdx)
+// 	vpextrq	$1, %xmm0, %rcx
+// 	vpextrq	$1, %xmm1, %rax
+// 	sarq	%cl, %rax
+// 	movq	%rax, 88(%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lanes_avx512_16 {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+  ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 128"]
+    %2:llvm<i64> = g.constant [constant="i64 64"]
+    %x:llvm<<32 x i16>>, %3:state = g.load [align=1] %in, %0
+    %amounts:llvm<<32 x i16>>, %4:state = g.load [align=1] %counts, %0
+    %left:llvm<<32 x i16>> = g.shl %x, %amounts
+    %logical:llvm<<32 x i16>> = g.lshr %x, %amounts
+    %signed:llvm<<32 x i16>> = g.ashr %x, %amounts
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %5:state = g.store [align=1] %left, %out, %8
+    %6:state = g.store [align=1] %logical, %p1, %5
+    %7:state = g.store [align=1] %signed, %p2, %6
+    %8:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %7
+  ^exit(%9:state):
+}
+// ```output
+// lanes_avx512_16:
+// 	.cfi_startproc
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vmovups	32(%rsi), %ymm2
+// 	vmovups	(%rsi), %ymm3
+// 	vpsllvw	%ymm3, %ymm1, %ymm4
+// 	vmovups	%ymm4, (%rdx)
+// 	vpsravw	%ymm3, %ymm1, %ymm4
+// 	vpsrlvw	%ymm3, %ymm1, %ymm1
+// 	vpsllvw	%ymm2, %ymm0, %ymm3
+// 	vmovups	%ymm3, 32(%rdx)
+// 	vmovups	%ymm1, 64(%rdx)
+// 	vpsravw	%ymm2, %ymm0, %ymm1
+// 	vpsrlvw	%ymm2, %ymm0, %ymm0
+// 	vmovups	%ymm0, 96(%rdx)
+// 	vmovups	%ymm4, 128(%rdx)
+// 	vmovups	%ymm1, 160(%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lanes_avx512_64 {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+  ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 128"]
+    %2:llvm<i64> = g.constant [constant="i64 64"]
+    %x:llvm<<8 x i64>>, %3:state = g.load [align=1] %in, %0
+    %amounts:llvm<<8 x i64>>, %4:state = g.load [align=1] %counts, %0
+    %left:llvm<<8 x i64>> = g.shl %x, %amounts
+    %logical:llvm<<8 x i64>> = g.lshr %x, %amounts
+    %signed:llvm<<8 x i64>> = g.ashr %x, %amounts
+    %p1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %2
+    %p2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
+    %5:state = g.store [align=1] %left, %out, %8
+    %6:state = g.store [align=1] %logical, %p1, %5
+    %7:state = g.store [align=1] %signed, %p2, %6
+    %8:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %7
+  ^exit(%9:state):
+}
+// ```output
+// lanes_avx512_64:
+// 	.cfi_startproc
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vmovups	32(%rsi), %ymm2
+// 	vmovups	(%rsi), %ymm3
+// 	vpsllvq	%ymm3, %ymm1, %ymm4
+// 	vmovups	%ymm4, (%rdx)
+// 	vpsravq	%ymm3, %ymm1, %ymm4
+// 	vpsrlvq	%ymm3, %ymm1, %ymm1
+// 	vpsllvq	%ymm2, %ymm0, %ymm3
+// 	vmovups	%ymm3, 32(%rdx)
+// 	vmovups	%ymm1, 64(%rdx)
+// 	vpsravq	%ymm2, %ymm0, %ymm1
+// 	vpsrlvq	%ymm2, %ymm0, %ymm0
+// 	vmovups	%ymm0, 96(%rdx)
+// 	vmovups	%ymm4, 128(%rdx)
+// 	vmovups	%ymm1, 160(%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @only_ashr_avx2 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %n:llvm<<8 x i32>>, %2:state = g.load [align=1] %counts, %0
+    %r:llvm<<8 x i32>> = g.ashr %x, %n
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// only_ashr_avx2:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vpsravd	(%rsi), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_ashr_avx2 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %n:llvm<<8 x i32>>, %2:state = g.load [align=1, volatile=true] %counts, %1
+    %r:llvm<<8 x i32>> = g.ashr %x, %n
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// volatile_ashr_avx2:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpsravd	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -1,0 +1,465 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @uniform_sse2_16(ptr, i64, ptr) "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+declare void @uniform_sse2_32(ptr, i64, ptr) "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+declare void @uniform_avx2_32(ptr, i64, ptr) "target-features"="+avx2,-avx512f"
+declare void @lanes_avx2_32(ptr, ptr, ptr) "target-features"="+avx2,-avx512f"
+declare void @lanes_avx2_64(ptr, ptr, ptr) "target-features"="+avx2,-avx512f"
+declare void @lanes_avx512_16(ptr, ptr, ptr) "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+declare void @lanes_avx512_64(ptr, ptr, ptr) "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+declare void @only_ashr_avx2(ptr, ptr, ptr) "target-features"="+avx2,-avx512f"
+declare void @volatile_ashr_avx2(ptr, ptr, ptr) "target-features"="+avx2,-avx512f"
+}
+g = import generic
+x = import x86
+func @uniform_sse2_16 {
+  attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %raw_count:i64[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [32]
+    %2:i64 = g.iconst [16]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %4:llvm<<8 x i16>> = g.poison
+    %5:i64 = g.iconst [0]
+    %6:llvm<<8 x i16>> = g.poison
+    %x:llvm<<8 x i16>>, %7:state = g.load [align=1] %in, %0
+    %scalar:i32<i16> = g.trunc %raw_count
+    %insert:llvm<<8 x i16>> = g.insert_element %6, %scalar, %5
+    %counts:llvm<<8 x i16>> = g.shuffle_vector %insert, %4, %3
+    %left:llvm<<8 x i16>> = g.shl %x, %counts
+    %logical:llvm<<8 x i16>> = g.lshr %x, %counts
+    %signed:llvm<<8 x i16>> = g.ashr %x, %counts
+    %8:i64 = g.iconst [16]
+    %p1:i64<ptr> = g.ptr_add %out, %8
+    %9:i64 = g.iconst [32]
+    %p2:i64<ptr> = g.ptr_add %out, %9
+    %10:state = g.store [align=1] %left, %out, %7
+    %11:state = g.store [align=1] %logical, %p1, %10
+    %12:state = g.store [align=1] %signed, %p2, %11
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// func @uniform_sse2_16 {
+//   attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOVUPSmr [32(#2)] %17:state, %14:x.vr128, %3:x.gr64
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr16 %2:x.gr64<sub_16bit>
+//     %13:x.vr128 = x.MOVDI2PDIrr %12:x.gr64<sub_32bit>
+//     %14:x.vr128 = x.PSRAWrr %16:x.vr128, %13:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %17:state = x.MOVUPSmr [16(#2)] %21:state, %20:x.vr128, %3:x.gr64
+//     %18:x.gr64<sub_32bit> = x.MOVZX32rr16 %2:x.gr64<sub_16bit>
+//     %19:x.vr128 = x.MOVDI2PDIrr %18:x.gr64<sub_32bit>
+//     %20:x.vr128 = x.PSRLWrr %16:x.vr128, %19:x.vr128
+//     %21:state = x.MOVUPSmr [(#2)] %15:state, %24:x.vr128, %3:x.gr64
+//     %22:x.gr64<sub_32bit> = x.MOVZX32rr16 %2:x.gr64<sub_16bit>
+//     %23:x.vr128 = x.MOVDI2PDIrr %22:x.gr64<sub_32bit>
+//     %24:x.vr128 = x.PSLLWrr %16:x.vr128, %23:x.vr128
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+// }
+// ```
+func @uniform_sse2_32 {
+  attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %raw_count:i64[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [32]
+    %2:i64 = g.iconst [16]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %4:llvm<<4 x i32>> = g.poison
+    %5:i64 = g.iconst [0]
+    %6:llvm<<4 x i32>> = g.poison
+    %x:llvm<<4 x i32>>, %7:state = g.load [align=1] %in, %0
+    %scalar:i32 = g.trunc %raw_count
+    %insert:llvm<<4 x i32>> = g.insert_element %6, %scalar, %5
+    %counts:llvm<<4 x i32>> = g.shuffle_vector %insert, %4, %3
+    %left:llvm<<4 x i32>> = g.shl %x, %counts
+    %logical:llvm<<4 x i32>> = g.lshr %x, %counts
+    %signed:llvm<<4 x i32>> = g.ashr %x, %counts
+    %8:i64 = g.iconst [16]
+    %p1:i64<ptr> = g.ptr_add %out, %8
+    %9:i64 = g.iconst [32]
+    %p2:i64<ptr> = g.ptr_add %out, %9
+    %10:state = g.store [align=1] %left, %out, %7
+    %11:state = g.store [align=1] %logical, %p1, %10
+    %12:state = g.store [align=1] %signed, %p2, %11
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// func @uniform_sse2_32 {
+//   attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOVUPSmr [32(#2)] %16:state, %13:x.vr128, %3:x.gr64
+//     %12:x.vr128 = x.MOVDI2PDIrr %2:x.gr64<sub_32bit>
+//     %13:x.vr128 = x.PSRADrr %15:x.vr128, %12:x.vr128
+//     %14:state, %15:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %16:state = x.MOVUPSmr [16(#2)] %19:state, %18:x.vr128, %3:x.gr64
+//     %17:x.vr128 = x.MOVDI2PDIrr %2:x.gr64<sub_32bit>
+//     %18:x.vr128 = x.PSRLDrr %15:x.vr128, %17:x.vr128
+//     %19:state = x.MOVUPSmr [(#2)] %14:state, %21:x.vr128, %3:x.gr64
+//     %20:x.vr128 = x.MOVDI2PDIrr %2:x.gr64<sub_32bit>
+//     %21:x.vr128 = x.PSLLDrr %15:x.vr128, %20:x.vr128
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+// }
+// ```
+func @uniform_avx2_32 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %raw_count:i64[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [64]
+    %2:i64 = g.iconst [32]
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %4:llvm<<8 x i32>> = g.poison
+    %5:i64 = g.iconst [0]
+    %6:llvm<<8 x i32>> = g.poison
+    %x:llvm<<8 x i32>>, %7:state = g.load [align=1] %in, %0
+    %scalar:i32 = g.trunc %raw_count
+    %insert:llvm<<8 x i32>> = g.insert_element %6, %scalar, %5
+    %counts:llvm<<8 x i32>> = g.shuffle_vector %insert, %4, %3
+    %left:llvm<<8 x i32>> = g.shl %x, %counts
+    %logical:llvm<<8 x i32>> = g.lshr %x, %counts
+    %signed:llvm<<8 x i32>> = g.ashr %x, %counts
+    %8:i64 = g.iconst [32]
+    %p1:i64<ptr> = g.ptr_add %out, %8
+    %9:i64 = g.iconst [64]
+    %p2:i64<ptr> = g.ptr_add %out, %9
+    %10:state = g.store [align=1] %left, %out, %7
+    %11:state = g.store [align=1] %logical, %p1, %10
+    %12:state = g.store [align=1] %signed, %p2, %11
+    g.return
+    > ^exit %12
+  ^exit(%13:state):
+}
+// ```output
+// func @uniform_avx2_32 {
+//   attributes "target-features"="+avx2,-avx512f"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.VMOVUPSYmr [64(#2)] %16:state, %13:x.vr256, %3:x.gr64
+//     %12:x.vr128 = x.VMOVDI2PDIrr %2:x.gr64<sub_32bit>
+//     %13:x.vr256 = x.VPSRADYrr %15:x.vr256, %12:x.vr128
+//     %14:state, %15:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %16:state = x.VMOVUPSYmr [32(#2)] %19:state, %18:x.vr256, %3:x.gr64
+//     %17:x.vr128 = x.VMOVDI2PDIrr %2:x.gr64<sub_32bit>
+//     %18:x.vr256 = x.VPSRLDYrr %15:x.vr256, %17:x.vr128
+//     %19:state = x.VMOVUPSYmr [(#2)] %14:state, %21:x.vr256, %3:x.gr64
+//     %20:x.vr128 = x.VMOVDI2PDIrr %2:x.gr64<sub_32bit>
+//     %21:x.vr256 = x.VPSLLDYrr %15:x.vr256, %20:x.vr128
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+// }
+// g = import generic
+// ```
+func @lanes_avx2_32 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %counts:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [64]
+    %2:i64 = g.iconst [32]
+    %x:llvm<<8 x i32>>, %3:state = g.load [align=1] %in, %0
+    %amounts:llvm<<8 x i32>>, %4:state = g.load [align=1] %counts, %0
+    %left:llvm<<8 x i32>> = g.shl %x, %amounts
+    %logical:llvm<<8 x i32>> = g.lshr %x, %amounts
+    %signed:llvm<<8 x i32>> = g.ashr %x, %amounts
+    %5:i64 = g.iconst [32]
+    %p1:i64<ptr> = g.ptr_add %out, %5
+    %6:i64 = g.iconst [64]
+    %p2:i64<ptr> = g.ptr_add %out, %6
+    %7:state = g.store [align=1] %left, %out, %10
+    %8:state = g.store [align=1] %logical, %p1, %7
+    %9:state = g.store [align=1] %signed, %p2, %8
+    %10:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %9
+  ^exit(%11:state):
+}
+// ```output
+// func @lanes_avx2_32 {
+//   attributes "target-features"="+avx2,-avx512f"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.VMOVUPSYmr [64(#2)] %17:state, %12:x.vr256, %3:x.gr64
+//     %12:x.vr256 = x.VPSRAVDYrr %14:x.vr256, %16:x.vr256
+//     %13:state, %14:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %15:state, %16:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %17:state = x.VMOVUPSYmr [32(#2)] %19:state, %18:x.vr256, %3:x.gr64
+//     %18:x.vr256 = x.VPSRLVDYrr %14:x.vr256, %16:x.vr256
+//     %19:state = x.VMOVUPSYmr [(#2)] %20:state, %21:x.vr256, %3:x.gr64
+//     %20:state = g.state_join %13:state, %15:state
+//     %21:x.vr256 = x.VPSLLVDYrr %14:x.vr256, %16:x.vr256
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+// }
+// ```
+func @lanes_avx2_64 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %counts:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [64]
+    %2:i64 = g.iconst [32]
+    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %in, %0
+    %amounts:llvm<<4 x i64>>, %4:state = g.load [align=1] %counts, %0
+    %left:llvm<<4 x i64>> = g.shl %x, %amounts
+    %logical:llvm<<4 x i64>> = g.lshr %x, %amounts
+    %5:i64 = g.extract_element %x, %6
+    %6:i32 = g.iconst [0]
+    %7:i64 = g.extract_element %amounts, %6
+    %8:i64 = g.ashr %5, %7
+    %9:i64 = g.extract_element %x, %10
+    %10:i32 = g.iconst [1]
+    %11:i64 = g.extract_element %amounts, %10
+    %12:i64 = g.ashr %9, %11
+    %13:i64 = g.extract_element %x, %14
+    %14:i32 = g.iconst [2]
+    %15:i64 = g.extract_element %amounts, %14
+    %16:i64 = g.ashr %13, %15
+    %17:i64 = g.extract_element %x, %18
+    %18:i32 = g.iconst [3]
+    %19:i64 = g.extract_element %amounts, %18
+    %20:i64 = g.ashr %17, %19
+    %21:i64 = g.iconst [32]
+    %p1:i64<ptr> = g.ptr_add %out, %21
+    %22:i64 = g.iconst [64]
+    %p2:i64<ptr> = g.ptr_add %out, %22
+    %23:state = g.store [align=1] %left, %out, %35
+    %24:state = g.store [align=1] %logical, %p1, %23
+    %25:state = g.store [align=1] %8, %p2, %24
+    %26:i64 = g.iconst [8]
+    %27:i64<ptr> = g.ptr_add %p2, %26
+    %28:state = g.store [align=1] %12, %27, %25
+    %29:i64 = g.iconst [16]
+    %30:i64<ptr> = g.ptr_add %p2, %29
+    %31:state = g.store [align=1] %16, %30, %28
+    %32:i64 = g.iconst [24]
+    %33:i64<ptr> = g.ptr_add %p2, %32
+    %34:state = g.store [align=1] %20, %33, %31
+    %35:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %34
+  ^exit(%36:state):
+}
+// ```output
+// func @lanes_avx2_64 {
+//   attributes "target-features"="+avx2,-avx512f"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.MOV64mr [88(#2)] %22:state, %12:x.gr64, %3:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.SAR64rCL %15:x.rcx<sub_8bit>, %17:x.gr64
+//     %14:x.vr128 = x.VEXTRACTI128rri [1] %19:x.vr256
+//     %15:x.gr64 = x.VPEXTRQrri [1] %14:x.vr128
+//     %16:x.vr128 = x.VEXTRACTI128rri [1] %21:x.vr256
+//     %17:x.gr64 = x.VPEXTRQrri [1] %16:x.vr128
+//     %18:state, %19:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %20:state, %21:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %22:state = x.MOV64mr [80(#2)] %29:state, %23:x.gr64, %3:x.gr64
+//     %23:x.gr64, %24:x.eflags = x.SAR64rCL %26:x.rcx<sub_8bit>, %28:x.gr64
+//     %25:x.vr128 = x.VEXTRACTI128rri [1] %19:x.vr256
+//     %26:x.gr64 = x.VMOVPQIto64rr %25:x.vr128
+//     %27:x.vr128 = x.VEXTRACTI128rri [1] %21:x.vr256
+//     %28:x.gr64 = x.VMOVPQIto64rr %27:x.vr128
+//     %29:state = x.MOV64mr [72(#2)] %36:state, %30:x.gr64, %3:x.gr64
+//     %30:x.gr64, %31:x.eflags = x.SAR64rCL %33:x.rcx<sub_8bit>, %35:x.gr64
+//     %32:x.vr128 = x.VEXTRACTI128rri [0] %19:x.vr256
+//     %33:x.gr64 = x.VPEXTRQrri [1] %32:x.vr128
+//     %34:x.vr128 = x.VEXTRACTI128rri [0] %21:x.vr256
+//     %35:x.gr64 = x.VPEXTRQrri [1] %34:x.vr128
+//     %36:state = x.MOV64mr [64(#2)] %43:state, %37:x.gr64, %3:x.gr64
+//     %37:x.gr64, %38:x.eflags = x.SAR64rCL %40:x.rcx<sub_8bit>, %42:x.gr64
+//     %39:x.vr128 = x.VEXTRACTI128rri [0] %19:x.vr256
+//     %40:x.gr64 = x.VMOVPQIto64rr %39:x.vr128
+//     %41:x.vr128 = x.VEXTRACTI128rri [0] %21:x.vr256
+//     %42:x.gr64 = x.VMOVPQIto64rr %41:x.vr128
+//     %43:state = x.VMOVUPSYmr [32(#2)] %45:state, %44:x.vr256, %3:x.gr64
+//     %44:x.vr256 = x.VPSRLVQYrr %21:x.vr256, %19:x.vr256
+//     %45:state = x.VMOVUPSYmr [(#2)] %46:state, %47:x.vr256, %3:x.gr64
+//     %46:state = g.state_join %20:state, %18:state
+//     %47:x.vr256 = x.VPSLLVQYrr %21:x.vr256, %19:x.vr256
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%48:state, %49:x.rsp, %50:x.rbx, %51:x.rbp, %52:x.r12, %53:x.r13, %54:x.r14, %55:x.r15):
+// }
+// ```
+func @lanes_avx512_16 {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %counts:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [128]
+    %2:i64 = g.iconst [64]
+    %3:llvm<<16 x i16>>, %4:state = g.load [align=1] %in, %0
+    %5:i64<ptr> = g.ptr_add %in, %28
+    %6:llvm<<16 x i16>>, %7:state = g.load [align=1] %5, %0
+    %8:llvm<<16 x i16>>, %9:state = g.load [align=1] %counts, %0
+    %10:i64<ptr> = g.ptr_add %counts, %28
+    %11:llvm<<16 x i16>>, %12:state = g.load [align=1] %10, %0
+    %13:llvm<<16 x i16>> = g.shl %3, %8
+    %14:llvm<<16 x i16>> = g.shl %6, %11
+    %15:llvm<<16 x i16>> = g.lshr %3, %8
+    %16:llvm<<16 x i16>> = g.lshr %6, %11
+    %17:llvm<<16 x i16>> = g.ashr %3, %8
+    %18:llvm<<16 x i16>> = g.ashr %6, %11
+    %19:i64 = g.iconst [64]
+    %p1:i64<ptr> = g.ptr_add %out, %19
+    %20:i64 = g.iconst [128]
+    %p2:i64<ptr> = g.ptr_add %out, %20
+    %21:state = g.store [align=1] %13, %out, %31
+    %22:i64<ptr> = g.ptr_add %out, %28
+    %23:state = g.store [align=1] %14, %22, %21
+    %24:state = g.store [align=1] %15, %p1, %23
+    %25:i64<ptr> = g.ptr_add %p1, %28
+    %26:state = g.store [align=1] %16, %25, %24
+    %27:state = g.store [align=1] %17, %p2, %26
+    %28:i64 = g.iconst [32]
+    %29:i64<ptr> = g.ptr_add %p2, %28
+    %30:state = g.store [align=1] %18, %29, %27
+    %31:state = g.state_join %32:state, %33:state
+    %32:state = g.state_join %4:state, %7:state
+    %33:state = g.state_join %9:state, %12:state
+    g.return
+    > ^exit %30
+  ^exit(%34:state):
+}
+// ```output
+// func @lanes_avx512_16 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.VMOVUPSYmr [160(#2)] %17:state, %12:x.vr256, %3:x.gr64
+//     %12:x.vr256x = x.VPSRAVWZ256rr %14:x.vr256x, %16:x.vr256x
+//     %13:state, %14:x.vr256 = x.VMOVUPSYrm [32(#1)] %0:state, %1:x.gr64
+//     %15:state, %16:x.vr256 = x.VMOVUPSYrm [32(#1)] %0:state, %2:x.gr64
+//     %17:state = x.VMOVUPSYmr [128(#2)] %23:state, %18:x.vr256, %3:x.gr64
+//     %18:x.vr256x = x.VPSRAVWZ256rr %20:x.vr256x, %22:x.vr256x
+//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %21:state, %22:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %23:state = x.VMOVUPSYmr [96(#2)] %25:state, %24:x.vr256, %3:x.gr64
+//     %24:x.vr256x = x.VPSRLVWZ256rr %14:x.vr256x, %16:x.vr256x
+//     %25:state = x.VMOVUPSYmr [64(#2)] %27:state, %26:x.vr256, %3:x.gr64
+//     %26:x.vr256x = x.VPSRLVWZ256rr %20:x.vr256x, %22:x.vr256x
+//     %27:state = x.VMOVUPSYmr [32(#2)] %29:state, %28:x.vr256, %3:x.gr64
+//     %28:x.vr256x = x.VPSLLVWZ256rr %14:x.vr256x, %16:x.vr256x
+//     %29:state = x.VMOVUPSYmr [(#2)] %30:state, %33:x.vr256, %3:x.gr64
+//     %30:state = g.state_join %31:state, %32:state
+//     %31:state = g.state_join %19:state, %13:state
+//     %32:state = g.state_join %21:state, %15:state
+//     %33:x.vr256x = x.VPSLLVWZ256rr %20:x.vr256x, %22:x.vr256x
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```
+func @lanes_avx512_64 {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %counts:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %1:i64 = g.iconst [128]
+    %2:i64 = g.iconst [64]
+    %3:llvm<<4 x i64>>, %4:state = g.load [align=1] %in, %0
+    %5:i64<ptr> = g.ptr_add %in, %28
+    %6:llvm<<4 x i64>>, %7:state = g.load [align=1] %5, %0
+    %8:llvm<<4 x i64>>, %9:state = g.load [align=1] %counts, %0
+    %10:i64<ptr> = g.ptr_add %counts, %28
+    %11:llvm<<4 x i64>>, %12:state = g.load [align=1] %10, %0
+    %13:llvm<<4 x i64>> = g.shl %3, %8
+    %14:llvm<<4 x i64>> = g.shl %6, %11
+    %15:llvm<<4 x i64>> = g.lshr %3, %8
+    %16:llvm<<4 x i64>> = g.lshr %6, %11
+    %17:llvm<<4 x i64>> = g.ashr %3, %8
+    %18:llvm<<4 x i64>> = g.ashr %6, %11
+    %19:i64 = g.iconst [64]
+    %p1:i64<ptr> = g.ptr_add %out, %19
+    %20:i64 = g.iconst [128]
+    %p2:i64<ptr> = g.ptr_add %out, %20
+    %21:state = g.store [align=1] %13, %out, %31
+    %22:i64<ptr> = g.ptr_add %out, %28
+    %23:state = g.store [align=1] %14, %22, %21
+    %24:state = g.store [align=1] %15, %p1, %23
+    %25:i64<ptr> = g.ptr_add %p1, %28
+    %26:state = g.store [align=1] %16, %25, %24
+    %27:state = g.store [align=1] %17, %p2, %26
+    %28:i64 = g.iconst [32]
+    %29:i64<ptr> = g.ptr_add %p2, %28
+    %30:state = g.store [align=1] %18, %29, %27
+    %31:state = g.state_join %32:state, %33:state
+    %32:state = g.state_join %4:state, %7:state
+    %33:state = g.state_join %9:state, %12:state
+    g.return
+    > ^exit %30
+  ^exit(%34:state):
+}
+// ```output
+// func @lanes_avx512_64 {
+//   attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.VMOVUPSYmr [160(#2)] %17:state, %12:x.vr256, %3:x.gr64
+//     %12:x.vr256x = x.VPSRAVQZ256rr %14:x.vr256x, %16:x.vr256x
+//     %13:state, %14:x.vr256 = x.VMOVUPSYrm [32(#1)] %0:state, %1:x.gr64
+//     %15:state, %16:x.vr256 = x.VMOVUPSYrm [32(#1)] %0:state, %2:x.gr64
+//     %17:state = x.VMOVUPSYmr [128(#2)] %23:state, %18:x.vr256, %3:x.gr64
+//     %18:x.vr256x = x.VPSRAVQZ256rr %20:x.vr256x, %22:x.vr256x
+//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %21:state, %22:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %23:state = x.VMOVUPSYmr [96(#2)] %25:state, %24:x.vr256, %3:x.gr64
+//     %24:x.vr256 = x.VPSRLVQYrr %14:x.vr256, %16:x.vr256
+//     %25:state = x.VMOVUPSYmr [64(#2)] %27:state, %26:x.vr256, %3:x.gr64
+//     %26:x.vr256 = x.VPSRLVQYrr %20:x.vr256, %22:x.vr256
+//     %27:state = x.VMOVUPSYmr [32(#2)] %29:state, %28:x.vr256, %3:x.gr64
+//     %28:x.vr256 = x.VPSLLVQYrr %14:x.vr256, %16:x.vr256
+//     %29:state = x.VMOVUPSYmr [(#2)] %30:state, %33:x.vr256, %3:x.gr64
+//     %30:state = g.state_join %31:state, %32:state
+//     %31:state = g.state_join %19:state, %13:state
+//     %32:state = g.state_join %21:state, %15:state
+//     %33:x.vr256 = x.VPSLLVQYrr %20:x.vr256, %22:x.vr256
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+// }
+// ```
+func @only_ashr_avx2 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %counts:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %n:llvm<<8 x i32>>, %2:state = g.load [align=1] %counts, %0
+    %r:llvm<<8 x i32>> = g.ashr %x, %n
+    %3:state = g.store [align=1] %r, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// func @only_ashr_avx2 {
+//   attributes "target-features"="+avx2,-avx512f"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %14:x.vr256, %3:x.gr64
+//     %12:state = g.state_join %15:state, %13:state
+//     %13:state, %14:x.vr256 = x.VPSRAVDYrm [(#2)] %0:state, %16:x.vr256, %2:x.gr64
+//     %15:state, %16:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @volatile_ashr_avx2 {
+  attributes "target-features"="+avx2,-avx512f"
+  ^entry(%0:state, %in:i64<ptr>[x.rdi], %counts:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
+    %x:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
+    %n:llvm<<8 x i32>>, %2:state = g.load [align=1, volatile=true] %counts, %1
+    %r:llvm<<8 x i32>> = g.ashr %x, %n
+    %3:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @volatile_ashr_avx2 {
+//   attributes "target-features"="+avx2,-avx512f"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//     %11:state = x.VMOVUPSYmr [(#2)] %15:state, %12:x.vr256, %3:x.gr64
+//     %12:x.vr256 = x.VPSRAVDYrr %14:x.vr256, %16:x.vr256
+//     %13:state, %14:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %15:state, %16:x.vr256 = x.VMOVUPSYrm [(#1)] %13:state, %2:x.gr64
+//     x.RET64
+//     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
+//   ^exit(%17:state, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```

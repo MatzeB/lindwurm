@@ -110,9 +110,12 @@ and odd vectors widen, lanes at a variable index go through the stack. Left:
 - Packed min/max in selection (SSE2 `pminsw`/`pmaxub`, SSE4.1 `pminsd` and
   the rest), which would let the min/max intrinsics and reductions stay
   packed, the latter as a shuffle tree (`OperationAction.EXPAND`).
-- Variable shifts without AVX2, division by differing constants,
-  conversions of integer lanes other than i32, qword compares without
-  SSE4.1/4.2, vector GEPs: unrolled for want of packed forms.
+- Runtime shared-count word/dword/logical-qword shifts now stay packed on
+  SSE2; AVX2 handles independent dword/logical-qword counts. AVX-512VL adds
+  arithmetic qwords and, with BW, independent words. Other byte and
+  independent counts without a native form still unroll, as do division by
+  differing constants, conversions of integer lanes other than i32, qword
+  compares without SSE4.1/4.2 and vector GEPs.
 - The YMM choice is a rough instruction estimate (`_cost()` in
   `x86/isel/vector_legalize.py`); a few graphs come out longer with YMM
   registers than with 128-bit pieces (JM/ldecod's `erc_api`, football's
@@ -545,17 +548,15 @@ instructions") orders the work below by extra callgrind instructions of
 llpc over llc. Ir overstates the cycle cost of gathers and masked moves, so
 time a change before keeping it.
 
-1. **AVX2 gathers**: kept and selected with a constant mask, with the
-   per-lane address rewrites (doc/x86_vectors.md, "Gathers"; the numbers
-   in doc/benchmark_log.md, "AVX2 gathers and per-lane address
-   arithmetic"). Left: gathers under a variable mask (ReedSolomon's
-   `rsenc_204`, 7.6e9 Ir over llc) need the mask at the lane width of the
-   data, the promotion item 2 needs for masked loads; then
-   `form_gather()` takes them too. lencod's gather loops
-   (`SetupFastFullPelSearch`, `computeBiPredSAD1`) still clamp and shift
-   lane by lane (item 3, and `ashr` by a variable splat count, which
-   `_unroll()` packs only for constant counts). Time the winners in a
-   quiet window.
+1. **AVX2 gathers**: kept and selected under constant or variable masks,
+   with per-lane address rewrites (doc/x86_vectors.md, "Gathers"). AVX-512
+   CPUs are admitted even without FastGather tuning, matching LLVM;
+   explicit gather avoidance still wins. Runtime shared counts in lencod's
+   weighted search paths now use packed shifts. The remaining byte and
+   independent shift-count cases are under "Vector legalization: what is
+   left". Gathers on AVX-512 CPUs still use AVX2 register pieces. Keep
+   whole-program timing alongside Ir when tuning these choices.
+
 2. **Masked memory leftovers**: AVX masked loads and stores of whole XMM or
    YMM registers are `vmaskmov*` now. Still expanded: those wider than 256
    bits (LLVM splits them) or narrower than 128 (LLVM widens them), byte and
