@@ -35,6 +35,65 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+
+## 2026-10-18: PAQ8p shared address descendants
+
+Implementation `9afa5263` follows constant-offset pointer descendants when
+checking whether a shared pointer only addresses memory. It was measured
+as `a11e77f7` against `07b56296`, then rebased over the package renames and
+symbol-reference typing. This isolates the address change from later main.
+
+The new combined-main PAQ8p baseline is 93.52G executable-only Ir, rather
+than 120.46G: the latter entry below measured item 8 alone, without the
+multiply idioms and widening loads now also on main. LLVM/clang 21.1.8 and
+Valgrind 3.26.0 used the same native input and `-4 file1.in`; both fork
+phases are aggregated. All output checks passed. The state is
+`~/bench_state_codex_2_multiply`, with frozen checkouts
+`paq-before-07b56296` and `paq-after-address-a11e77f7`.
+
+| Function / executable | Before Ir | Address folding Ir | llc Ir |
+|---|---:|---:|---:|
+| PAQ8p | 93,520,638,765 | 91,401,675,635 | 87,669,260,216 |
+| `ContextMap::mix1` | 49,538,834,640 | 48,091,180,082 | 45,018,740,310 |
+| `Mixer::p` | 10,699,847,818 | 10,037,137,470 | 9,357,648,406 |
+| `contextModel2` | 23,549,748,160 | 23,549,748,160 | 23,109,320,196 |
+
+The main remaining excess before this change was `ContextMap::mix1`
+(+4.52G), followed by `Mixer::p` (+1.34G), then `contextModel2` (+0.44G).
+The address change saves 2.27% overall. In `mix1`, it removes 373.30M
+pointer adds and reduces executed stack MOVs from 5.503G to 4.497G as
+register pressure falls. Its LEA count is unchanged. In `Mixer::p`, the
+unrolled PMADDWD loop now has eleven instructions, matching llc: the
+shared base/index sum used at offsets 0 and 32 no longer needs a LEA.
+The packed training loop in `contextModel2` already uses four folded
+`vpmovsxwd` loads on main; it is not the earlier wide-load/extract sequence.
+
+A serialized quiet-window check pinned execution to P-core CPU 0, with the
+controller on CPUs 4–15, four offsets and three repetitions per offset.
+Each counter below is the mean of four per-offset medians, in billions:
+
+| Counter | Before | Address folding | llc |
+|---|---:|---:|---:|
+| Cycles | 51.433651 | 50.067251 | 50.251206 |
+| Instructions | 93.721295 | 91.597775 | 87.865738 |
+| Retired uop slots | 95.456722 | 94.337915 | 91.448821 |
+| Branch misses | 0.264757 | 0.259203 | 0.266247 |
+
+Address folding is 0.9734 times the baseline cycles (−2.66%) and 0.9963
+of llc's. This is a modest observed improvement near the 2–3% noise
+boundary, not evidence that the remaining instruction gap is free.
+Per-offset cycle medians span 50.811–51.888G before, 50.012–50.202G after,
+and 49.947–50.612G for llc. No disturbance flag fired: maximum sibling
+activity was 0.98%. Startup warned of load average 3.1, decaying after
+other jobs were stopped; this caveat remains with the measurement.
+
+Raw profiles and annotations are in `work/run-x8xqqmw7` (before),
+`work/run-udju6e64` (after) and `work/run-8em5prfi` (llc). JSON reports are
+`paq-07b56296-baseline.json`, `paq-a11e77f7.json` and
+`paq-address-perf.json`; timing artifacts are `work/run-0p7r5k5o`.
+The remaining `mix1` work includes fixed field pointers held across joins,
+stack traffic, and scalar sign/boolean extension sequences.
+
 ## 2026-10-18: YMM shuffles across the halves, the low half in place
 
 **Change:** `8a36166e` (reading the low half of a YMM register in place
