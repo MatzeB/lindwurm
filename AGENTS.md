@@ -75,6 +75,7 @@ shaped the way they are, and what is left:
 | `doc/false_dependencies.md` | Zeroing registers an instruction only partly writes, after LLVM's BreakFalseDeps |
 | `doc/bench.md` | Benchmark cache layout, process/thread profiles and measurement workflow |
 | `doc/benchmark_log.md` | Dated measurements of changes, newest first, with the benchmark setup |
+| `doc/test_performance.md` | What the test suite spends its time on, what made it faster, measurements and what is left |
 
 A module's docstring states its interface and requirements; the document
 behind it holds the algorithm, the reasoning and the ideas. Generic documents
