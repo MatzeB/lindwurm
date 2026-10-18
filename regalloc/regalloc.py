@@ -4227,6 +4227,114 @@ def _record_join_preferences(
                 ctx.join_preferences.setdefault(argument, register)
 
 
+def _untied_read_classes(reads: list[OpOperand]) -> list[RegisterClass] | None:
+    classes: list[RegisterClass] = []
+    for use in reads:
+        required = operand_constraints(use.owner)[use.number]
+        if (
+            not isinstance(required, RegisterClassOperand)
+            or required.tied_to is not None
+        ):
+            return None
+        classes.append(required.register_class)
+    return classes
+
+
+def _coalesce_header_registers(
+    ctx: RegAllocContext, state: RegAllocState, block: Block
+) -> None:
+    """Share a spare register between disjoint header and backedge lifetimes.
+
+    A header-local argument dies before its incoming next-round value is
+    defined. An otherwise unused register can hold both, avoiding the hot
+    backedge copy at the cost of a copy on entry. Other assignments stay put.
+    """
+    assert ctx.flow is not None
+    loop = ctx.flow.loops.node2loop[block]
+    if loop.depth == 0 or loop.members[0] is not block:
+        return
+    backedges = [edge for edge in block.ins if edge.source in ctx.loop_members[loop]]
+    if sum(_edge_weight(ctx, edge) for edge in backedges) <= sum(
+        _edge_weight(ctx, edge) for edge in block.ins if edge not in backedges
+    ):
+        return
+    positions = {operation: index for index, operation in enumerate(block.operations)}
+    entry = ctx.entry_states[block]
+    occupied = entry.assigned_units() | ctx.unallocatable_units
+    for operation in block.operations:
+        occupied |= clobbered_register_units(operation)
+        for required in operand_constraints(operation):
+            if isinstance(required, FixedRegisterOperand):
+                occupied |= required.expected_register.register_units
+        for value in (
+            *operation.results,
+            *(operand.value for operand in operation.operands),
+        ):
+            location = assigned_register(value)
+            if location is not None:
+                occupied |= location.register_units
+    moved_sources: set[Value] = set()
+    for argument in _block_arguments(ctx, block):
+        constraint = argument.type
+        if (
+            not isinstance(constraint, RegisterClassResult)
+            or argument not in entry.register
+            or argument in ctx.spill_infos
+            or argument in state.register
+        ):
+            continue
+        reads = [
+            use
+            for use in argument.uses
+            if isinstance(use, OpOperand) and use.owner.block is block
+        ]
+        if not reads or len(reads) != len(argument.uses):
+            continue
+        classes = _untied_read_classes(reads)
+        if classes is None:
+            continue
+        sources = {edge.operands[argument.number].value for edge in backedges}
+        if len(sources) != 1:
+            continue
+        source = next(iter(sources))
+        source_type = source.type
+        if (
+            source in moved_sources
+            or not isinstance(source.owner, Operation)
+            or source.owner.block is not block
+            or positions[source.owner] <= max(positions[use.owner] for use in reads)
+            or not isinstance(source_type, RegisterClassResult)
+            or source_type.tied_to is not None
+            or source in ctx.spill_infos
+            or state.current.get(source) is not source
+            or state.register[source] is entry.register[argument]
+        ):
+            continue
+        source_reads = [
+            use
+            for use in source.uses
+            if isinstance(use, OpOperand) and use.owner.block is block
+        ]
+        source_classes = _untied_read_classes(source_reads)
+        if source_classes is None:
+            continue
+        for register in constraint.register_class:
+            if (
+                not _available(occupied, register)
+                or register not in source_type.register_class
+                or any(register not in cls for cls in (*classes, *source_classes))
+            ):
+                continue
+            _free_register(state, source, state.register[source])
+            constraint._register = register
+            entry.register[argument] = register
+            source_type._register = register
+            _assign_register(state, source, register)
+            occupied |= register.register_units
+            moved_sources.add(source)
+            break
+
+
 def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     assert function.has_property(SCHEDULED)
     if DEBUG:
@@ -4275,6 +4383,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
 
         state = _seed_state(ctx, block, entry_state, next_uses)
         _allocate_block(ctx, state, block)
+        _coalesce_header_registers(ctx, state, block)
 
         exit_state = _snapshot(state)
         ctx.exit_states[block] = exit_state

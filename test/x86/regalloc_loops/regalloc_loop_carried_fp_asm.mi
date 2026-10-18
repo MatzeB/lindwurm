@@ -1,0 +1,49 @@
+// RUN: --start-before=x86_allocate_registers --emit --check-regalloc
+// A scratch sum occupies the first carry's home when the next value loads.
+// Share a spare register between disjoint old/new lifetimes instead of
+// copying on every backedge. A tied read or overlapping lifetimes prevents it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @carried_fp scheduled {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%s:state, %ptr:x.rdi, %limit:x.rsi, %a0:x.xmm0, %b0:x.xmm1):
+    %zero:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^loop %s, %zero, %a0, %b0
+  ^loop(%state:state, %i:x.gr64, %a:x.vr128, %b:x.vr128):
+    %sum:x.vr128 = x.VADDSDrr %a:x.vr128, %b:x.vr128
+    %loaded:state, %next_a:x.vr128 = x.VMOVSDrm [(#1)] %state:state, %ptr:x.gr64
+    %next_b:x.vr128 = x.VADDSDrr %sum:x.vr128, %next_a:x.vr128
+    %stored:state = x.VMOVSDmr [(#2)] %loaded:state, %next_b:x.vr128, %ptr:x.gr64
+    %next_i:x.gr64 = x.LEA64r [1(#0)] %i:x.gr64
+    %flags:x.eflags = x.CMP64rr %next_i:x.gr64, %limit:x.gr64
+    x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %flags:x.eflags
+    > ^back
+    > ^done
+  ^back:
+    x.JMP_1
+    > ^loop %stored, %next_i, %next_a, %next_b
+  ^done:
+    x.RET64
+    > ^exit %stored, %next_b
+  ^exit(%out_s:state, %out:x.xmm0):
+}
+// ```output
+// carried_fp:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	vmovaps	%xmm0, %xmm3
+// 	.p2align	4
+// .LBB0_1:
+// 	vaddsd	%xmm1, %xmm3, %xmm0
+// 	vmovsd	(%rdi), %xmm3
+// 	vaddsd	%xmm3, %xmm0, %xmm1
+// 	vmovsd	%xmm1, (%rdi)
+// 	incq	%rax
+// 	cmpq	%rsi, %rax
+// 	jb	.LBB0_1
+// 	vmovaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

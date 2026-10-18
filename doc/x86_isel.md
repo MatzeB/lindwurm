@@ -1396,6 +1396,14 @@ starts `pushq %rax; movq %rbp, (%rsp)`; folding the store into a `pushq
 %rbp` is left for when the frame record becomes the first push (TODO.md,
 "Pushing callee-saved registers").
 
+A shared 64-bit LEA of a base plus scaled index can fold into nearby memory
+users after allocation. Every use must be a plain address base in the same
+block, with no existing index. The original base and index registers must
+keep their contents through the last address read; writes and call clobbers
+stop the fold. The check bounds both the number of users and the instruction
+window. Displacements, segment overrides and memory state ordering stay on
+each original reader; other uses and address forms keep the LEA.
+
 ## Stack
 
 Static allocas in the entry block become stack objects, one each

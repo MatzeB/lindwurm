@@ -83,9 +83,8 @@ func @column {
 // 	movsd	(%r8,%rdx,8), %xmm0
 // 	shufpd	$0, %xmm0, %xmm3
 // 	addpd	%xmm3, %xmm2
-// 	leaq	(%rsi,%rax,8), %r8
-// 	movups	%xmm2, (%r8)
-// 	movups	%xmm1, 16(%r8)
+// 	movups	%xmm2, (%rsi,%rax,8)
+// 	movups	%xmm1, 16(%rsi,%rax,8)
 // 	addq	$4, %rax
 // 	addq	$8, %rcx
 // 	cmpq	$1024, %rax
@@ -143,9 +142,8 @@ func @apart {
 // 	movsd	16000(%rdi,%r9), %xmm0
 // 	movsd	(%rdi,%r9), %xmm2
 // 	shufpd	$0, %xmm0, %xmm2
-// 	leaq	(%rsi,%rax,8), %r9
-// 	movups	%xmm2, (%r9)
-// 	movups	%xmm1, 16(%r9)
+// 	movups	%xmm2, (%rsi,%rax,8)
+// 	movups	%xmm1, 16(%rsi,%rax,8)
 // 	addq	$4, %rax
 // 	addq	$9, %rcx
 // 	addq	$8, %rdx

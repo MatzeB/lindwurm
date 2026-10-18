@@ -321,6 +321,17 @@ home rejects it. The preservation helper excludes every input and output
 register of the current instruction, including inputs whose allocation state
 has already been freed, so an early copy cannot destroy a dying operand.
 
+After allocating a header's instructions, `_coalesce_header_registers()`
+can place a header-local argument and its next-round definition in one spare
+register. The argument must die before the new definition; both have only
+untied local register reads, and the new definition must still be resident
+without preservation copies or spills. All backedges must pass that same
+definition, and together outweigh entries. The register is unused by every
+other entry value and instruction in the header, including fixed operands
+and clobbers. Existing assignments never move. Reconciliation adds a copy
+on entry and removes the repeated backedge copy. Tied, fixed, overlapping,
+spilled and externally used argument lifetimes retain their homes.
+
 At an ordinary block, a live-in keeps the register it has at the end of the
 allocated predecessor with the highest incoming-edge frequency, and the other
 predecessors are made to match. Edge frequency includes branch probability, so

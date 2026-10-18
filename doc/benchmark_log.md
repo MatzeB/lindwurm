@@ -157,6 +157,46 @@ the suite's compile settings, including its PolyBench include path.
 ||||||| parent of 4e5181cd (Keep hot loop invariants resident without speculative spill traffic)
 
 ||||||| parent of 0709951c (Preserve rotating loop values before defining their successors)
+||||||| parent of 6540e684 (Coalesce disjoint loop carries and fold shared local addresses)
+## 2026-10-18: seidel carries and shared addresses
+
+Implementation: the commit adding this entry, following `0709951c`.
+The same LLVM suite/toolchain/host as the hot-loop probes below, compiling
+seidel-2d with `-O3 -march=x86-64-v3 -fomit-frame-pointer`, disabling Nix
+hardening, `FP_ABSTOLERANCE=1e-6` and `POLYBENCH_USE_SCALAR_LB`.
+`MINI_DATASET` sets N=40 and TSTEPS=20; both executables complete
+the suite's numerical comparison successfully with identical empty output.
+Whole-process Callgrind Ir is 1,195,237 before and 1,055,383 after (-11.70%).
+No cycles were measured. This small input is not the original survey run.
+
+The default dataset's unrolled inner loop falls from 44 to 41 instructions.
+Its two backedge VMOVAPS copies become two copies at row entry: a spare
+register shares the disjoint header and next-round lifetimes. Other
+assignments stay in place, including scratch results that prevented the
+original copies from coalescing at their definition. Its shared address:
+
+```asm
+    leaq (%rsi,%r9), %r10
+    vmovsd 15976(%r10), %xmm9
+    ...
+    vmovsd %xmm1, -32(%r10)
+    ...
+    vmovsd 15984(%r10), %xmm1
+    ...
+    vmovsd %xmm4, -24(%r10)
+```
+
+uses `(%rsi,%r9)` directly at each memory instruction, without the LEA.
+The sources' physical registers remain unchanged to the last reader, so
+folding extends no lifetime across a write. The same rule also folds the
+shared row-base sum before the inner loop.
+
+Reduced MIR/assembly guards cover the spare-register carry, with tied and
+overlapping lifetimes excluded. A late-combine MIR test checks shared
+addresses, an intervening source clobber, a write at the last reader, and a
+non-address observer. Its runtime C oracle checks negative indices,
+unaligned memory and wrapping integer data against complete output buffers.
+
 ## 2026-10-18: preserve rotating list values before their successor
 
 Implementation: the commit adding this entry, following `4e5181cd`.

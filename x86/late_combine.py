@@ -10,6 +10,8 @@ Zero moves can move before a local flags definition when their assigned
 register is untouched across the move; all other instruction order is kept.
 Whole-register GPR copies whose source and destination agree are removed.
 Branch terminators and their ordered successor probabilities stay intact.
+A shared base/index LEA folds into nearby local memory users when its source
+registers keep their bits through the last address read.
 Repeated vector zeroes reuse a prior zero in the same assigned register
 within a bounded window, following only unique predecessors and stopping
 at register writes, clobbers, block arguments, joins or cycles.
@@ -26,13 +28,17 @@ block-exit facts and advances a backward cursor.
 
 from __future__ import annotations
 
+from dataclasses import fields
+
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from mir.arbitrary import arbitrary_value
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
     MIOperationName,
+    RegisterClassOperand,
     RegisterClassResult,
+    add_mi_operand,
     clobbered_register_units,
 )
 from mir.registers import assigned_register, step_backward
@@ -49,6 +55,7 @@ from .gen.instructions import (
     I_DEC64r,
     I_INC32r,
     I_INC64r,
+    I_LEA32r,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV32r0,
@@ -367,6 +374,75 @@ def _previous_vector_zero(operation: Operation, entry: Block) -> Value | None:
     return None
 
 
+def _fold_shared_lea(operation: Operation) -> bool:
+    """Fold a local shared base/index sum into its nearby memory readers.
+
+    Source registers must retain their bits through the last reader. This
+    proves that extending the assigned source lifetimes cannot cross a write.
+    Limit both users and the scan, and leave other address forms unchanged.
+    """
+    if operation.name is not I_LEA64r or not 2 <= len(operation.results[0].uses) <= 8:
+        return False
+    address = operation.properties.src
+    if address.base < 0 or address.index < 0 or address.segment is not None:
+        return False
+    if address.address is not None and (
+        address.address.offset != 0
+        or address.address.symbol_or_stackaddress is not None
+        or address.address.relocation is not RelocationType.ABSOLUTE
+    ):
+        return False
+    base = operation.operands[address.base].value
+    index = operation.operands[address.index].value
+    base_register = assigned_register(base)
+    index_register = assigned_register(index)
+    assert base_register is not None and index_register is not None
+    units = base_register.register_units | index_register.register_units
+    users: dict[Operation, AddressProperties] = {}
+    for use in operation.results[0].uses:
+        if not isinstance(use, OpOperand) or use.owner.block is not operation.block:
+            return False
+        user = use.owner
+        if user in users:
+            return False
+        if user.name in (I_LEA32r, I_LEA64_32r, I_LEA64r):
+            return False
+        for field in fields(user.properties):
+            memory = getattr(user.properties, field.name)
+            if (
+                type(memory) is AddressProperties
+                and memory.base == use.number
+                and memory.index < 0
+            ):
+                users[user] = memory
+                break
+        else:
+            return False
+    remaining = set(users)
+    start = operation.block.operations.index(operation) + 1
+    for following in operation.block.operations[start : start + 64]:
+        remaining.discard(following)
+        if not remaining:
+            break
+        written = clobbered_register_units(following)
+        for result in following.results:
+            register = assigned_register(result)
+            if register is not None:
+                written |= register.register_units
+        if written & units:
+            return False
+    else:
+        return False
+    for user, memory in users.items():
+        user.operands[memory.base].set(base)
+        memory.index = add_mi_operand(
+            user, RegisterClassOperand(CLS_GR64), index
+        ).number
+        memory.scale = address.scale
+    invalidate_operation(operation)
+    return True
+
+
 def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:
     """Simplify allocated arithmetic, preserving dependencies and assignments.
 
@@ -412,6 +488,8 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                 continue
             match = None
             if operation.name in (I_LEA64_32r, I_LEA64r):
+                if _fold_shared_lea(operation):
+                    continue
                 match = _match_lea(operation, policy, flags_liveness)
             elif operation.name is I_MOV32ri:
                 match = _match_zero(operation, flags_liveness)
