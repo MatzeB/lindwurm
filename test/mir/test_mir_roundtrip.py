@@ -68,8 +68,14 @@ def _is_variant(path: Path) -> bool:
     )
 
 
-def _compile(path: Path, **options: Any) -> str:
-    """The assembly of `path`."""
+# The functions of an input are split into up to this many tests, which
+# workers run side by side: the largest inputs take half a minute each.
+SHARDS = 4
+
+
+def _compile(path: Path, shard: int, shards: int, **options: Any) -> str:
+    """The assembly of the functions of `path` whose number leaves `shard`
+    divided by `shards`."""
     with path.open(encoding="utf-8") as fp:
         module = parse(fp)
     assert module is not None, f"{path} did not parse"
@@ -82,17 +88,28 @@ def _compile(path: Path, **options: Any) -> str:
     for llvm_function in module.functions:
         if not llvm_function:
             continue
-        cg_function(context, llvm_function, function_number)
+        if function_number % shards == shard:
+            cg_function(context, llvm_function, function_number)
         function_number += 1
     return assembly.getvalue()
 
 
-@pytest.mark.parametrize(
-    "path",
-    sorted(path for path in TEST_DIR.rglob("*.ll") if "unit" not in path.parts),
-    ids=lambda path: path.stem,
-)
-def test_roundtrip(path: Path) -> None:
+def _cases() -> list[Any]:
+    cases = []
+    for path in sorted(
+        path for path in TEST_DIR.rglob("*.ll") if "unit" not in path.parts
+    ):
+        with path.open(encoding="utf-8") as stream:
+            definitions = sum(line.startswith("define") for line in stream)
+        shards = max(1, min(SHARDS, definitions))
+        for shard in range(shards):
+            name = path.stem if shards == 1 else f"{path.stem}/{shard}"
+            cases.append(pytest.param(path, shard, shards, id=name))
+    return cases
+
+
+@pytest.mark.parametrize(("path", "shard", "shards"), _cases())
+def test_roundtrip(path: Path, shard: int, shards: int) -> None:
     if path.stem in UNSUPPORTED:
         pytest.skip("instruction selection does not support this input yet")
     if _is_variant(path):
@@ -104,8 +121,13 @@ def test_roundtrip(path: Path) -> None:
     # the objects themselves.
     # The reparsed compilation verifies every pass result; the reference
     # need not as well.
-    reference = _compile(path, verify=False)
+    reference = _compile(path, shard, shards, verify=False)
     reparsed = _compile(
-        path, reparse_after=("all",), check_reparse=True, strip_definitions=True
+        path,
+        shard,
+        shards,
+        reparse_after=("all",),
+        check_reparse=True,
+        strip_definitions=True,
     )
     assert reparsed == reference
