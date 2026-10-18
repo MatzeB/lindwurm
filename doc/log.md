@@ -9696,3 +9696,49 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_insertion_point_clippy.log. No Python or target-cost changes.
   Reused-increment placement remains the active next transformation item;
   overall IR coverage and backend handoff remain incomplete.
+
+## 2026-10-18 — Place surviving constant-step integer increments
+
+- Resumed the paused worktree and completed place_lsr_increments. It moves
+  existing direct constant-step add/subtract updates of two-input header PHIs
+  across blocks to the selected point. Commuted addition is supported; reversed
+  subtraction, variable steps, multiple latches and same-block updates decline.
+  All result uses must be instruction slots dominated by the insertion point;
+  auxiliary/debug users conservatively retain their source placement.
+- Uses the shared native insertion-point dominance query and checked motion.
+  Pure add/subtract can speculate unused poison without immediate effects;
+  operand availability and all existing SSA uses are verified transactionally.
+  Failed candidate motion rolls back. CFG, operand/result IDs, flags and
+  attachments are preserved; earlier successful moves survive later errors.
+  Setup errors have typed IncrementPlacementError / StrengthReduceError causes.
+- Integrated final placement after temporary-PHI cleanup and ordinary DCE.
+  A concrete retained counter had an unused header arithmetic user blocking
+  movement before DCE. Placing after cleanup sinks the surviving update while
+  retaining all temporary LCSSA handles until their scheduled cleanup:
+  /tmp/llparse_increment_dead_users_final.ll. Counters erased by exit-value
+  cleanup report no unnecessary movement. The selected point remains a live
+  branch comparison or terminator. Per-loop increment_placement reports actual
+  moves and contributes to overall change/outcome reporting. Pattern-only stage
+  execution retains its existing scope.
+- Added lsr_increment_placement inspector and pinned helper comparison. Actual
+  Python cleanup instruction order matches in all ten fixture functions:
+  /tmp/llparse_increment_placement_final_python_helpers.log. No Python source
+  or bug ledger changes were required; detailed target costs remain deferred.
+- All 49 tests across seven focused targets pass with LLVM_OPT configured:
+  /tmp/llparse_increment_placement_final_gate2.log. Six placement tests include
+  exact identity/property preservation, noops, invalid loop/point/scope errors,
+  debug retention, dead-user placement and avoiding motion of retired counters.
+  Standalone/full-pipeline outputs execute identically to originals in 4,608
+  cases, including wrapping values, commuted/subtractive/reversed updates,
+  variable steps, early uses, PHI bypass edges and unused speculated nsw poison.
+- All 46 pinned functions still transform and LLVM-verify:
+  /tmp/llparse_increment_placement_final_corpus.log. The broader inline-source
+  comparison stays at 7 exact / 16 structural differences / zero failures:
+  /tmp/llparse_increment_placement_final_unit_comparison.log. Driver/inspector
+  build passes: /tmp/llparse_increment_placement_final_build.log. All-target
+  Clippy passed before final cleanup-order refinement:
+  /tmp/llparse_increment_placement_clippy.log. Library/new-target/inspector
+  Clippy also passes on the final code:
+  /tmp/llparse_increment_placement_final_clippy2.log. Formatting/diff checks pass.
+- Remaining: IV chains, critical/EH-edge application and broader output parity.
+  The full IR goal remains active; backend handoff has not been reached.

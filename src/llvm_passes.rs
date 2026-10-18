@@ -5,6 +5,7 @@ mod linked_countdown;
 mod linked_exit_conditions;
 mod linked_exit_values;
 mod linked_gep;
+mod linked_increment_placement;
 mod linked_lcssa;
 mod linked_loop_simplify;
 mod linked_lsr_solution;
@@ -25,6 +26,9 @@ pub use linked_exit_conditions::{
 pub use linked_exit_values::{ExitValueError, ExitValueReport, rewrite_lsr_exit_values};
 pub use linked_gep::lower_scalar_geps as prepare_scalar_geps_with_layout;
 pub use linked_gep::{GepPreparationError, lower_scalar_geps, lower_scalar_geps_in_module};
+pub use linked_increment_placement::{
+    IncrementPlacementError, IncrementPlacementReport, place_lsr_increments,
+};
 pub use linked_lcssa::form_lcssa;
 pub use linked_loop_simplify::simplify_loop;
 pub use linked_lsr_solution::{
@@ -87,6 +91,12 @@ pub enum StrengthReduceError {
     ShadowInduction(ShadowInductionError),
     ExitValues(ExitValueError),
     CongruentIvs(CongruentIvError),
+    IncrementPlacement(IncrementPlacementError),
+}
+impl From<IncrementPlacementError> for StrengthReduceError {
+    fn from(error: IncrementPlacementError) -> Self {
+        Self::IncrementPlacement(error)
+    }
 }
 impl From<GepPreparationError> for StrengthReduceError {
     fn from(error: GepPreparationError) -> Self {
@@ -132,6 +142,7 @@ impl std::fmt::Display for StrengthReduceError {
             Self::ShadowInduction(error) => error.fmt(f),
             Self::ExitValues(error) => error.fmt(f),
             Self::CongruentIvs(error) => error.fmt(f),
+            Self::IncrementPlacement(error) => error.fmt(f),
         }
     }
 }
@@ -144,6 +155,7 @@ impl std::error::Error for StrengthReduceError {
             Self::ShadowInduction(error) => error,
             Self::ExitValues(error) => error,
             Self::CongruentIvs(error) => error,
+            Self::IncrementPlacement(error) => error,
         })
     }
 }

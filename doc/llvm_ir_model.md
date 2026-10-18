@@ -2917,11 +2917,41 @@ PHIs, merged PHIs, merged increments and moved increments. Typed causes are
 remain in the formula solution report. The `lsr_congruent_ivs` example exposes
 standalone output before DCE for comparison with Python's actual helpers.
 
+### Placing surviving integer increments
+
+`place_lsr_increments(module, header, position)` moves existing constant-step
+integer add/subtract updates of two-input header PHIs across blocks to just
+before the selected position. Commuted addition is supported; reversed
+subtraction, nonconstant steps, multiple latches and same-block updates decline.
+The insertion point must belong to the natural loop and permit ordinary
+instruction insertion. Every result use must be an instruction operand slot
+dominated by that point; auxiliary/debug users conservatively retain the update.
+The shared insertion-point dominance query handles ordinary and PHI-edge uses.
+
+Arithmetic may produce unused poison on a newly executed path, but has no
+immediate execution effects. Checked movement verifies operand availability and
+all source uses transactionally. Failed candidate movement restores layout and
+use-order hints exactly. Surviving result/operand IDs, flags, attachments and CFG
+remain unchanged. Earlier successful moves survive a later error. No new
+instruction is emitted. Typed setup causes are `IncrementPlacementError` and
+`StrengthReduceError::IncrementPlacement`; `IncrementPlacementReport` counts
+actual cross-block moves and exposes `changed()`.
+
+The default pipeline applies this phase after congruent/exit-value rewriting,
+temporary-PHI cleanup and DCE. Dead arithmetic users therefore cannot block a
+move, and counters erased by cleanup report no unnecessary motion. Preparation's
+selected point is a retained terminator or branch comparison; no intervening
+phase rewrites CFG or deletes a live branch condition. Per-loop reports expose
+`increment_placement`, including its changes in the overall outcome. Pattern-only
+stage execution does not perform this general-pipeline cleanup. The standalone
+`lsr_increment_placement FILE FUNCTION HEADER BLOCK [BEFORE_VALUE]` inspector
+uses the block terminator when no named insertion value is supplied.
+
 ### Primary pass API migration
 
 `x86_strength_reduce(&mut Module, FunctionId)` resolves the module target layout,
 falling back to the x86 default when no layout is present. It returns a typed
-`StrengthReduceError` with a loop/GEP preparation, shadow induction, exit-test preparation, congruent-IV cleanup, exit-value rewriting or
+`StrengthReduceError` with a loop/GEP preparation, shadow induction, exit-test preparation, congruent-IV cleanup, exit-value rewriting, increment-placement or
 formula-solution cause. The explicit-
 layout `x86_strength_reduce_with_layout` returns the same report and error types. Reports expose per-loop partial coverage and change
 information; successful earlier edits remain when a later stage declines.

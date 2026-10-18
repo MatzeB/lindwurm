@@ -1,8 +1,9 @@
 //! Orchestration of the migrated LSR stages over innermost natural loops.
 use super::{
     CongruentIvReport, ExitConditionPreparation, ExitValueReport, GepPreparationError,
-    LsrSolutionReport, ShadowInduction, SolutionOutcome, StrengthReduceError, eliminate_dead_code,
-    form_lcssa, linked_lsr_solution::materialize_lsr_solution_in_loop, lower_scalar_geps,
+    IncrementPlacementReport, LsrSolutionReport, ShadowInduction, SolutionOutcome,
+    StrengthReduceError, eliminate_dead_code, form_lcssa,
+    linked_lsr_solution::materialize_lsr_solution_in_loop, lower_scalar_geps, place_lsr_increments,
     prepare_lsr_exit_conditions, reduce_scaled_address_in_loop, reduce_shadow_induction_in_loop,
     reduce_simple_countdown_in_loop, remove_trivial_phis, replace_congruent_ivs,
     rewrite_lsr_exit_values, simplify_loop,
@@ -33,6 +34,7 @@ pub struct LoopStageReport {
     pub exit_preparation: Option<ExitConditionPreparation>,
     pub exit_values: Option<ExitValueReport>,
     pub congruent_ivs: Option<CongruentIvReport>,
+    pub increment_placement: Option<IncrementPlacementReport>,
 }
 impl LoopStageReport {
     pub fn changed(&self) -> bool {
@@ -42,6 +44,10 @@ impl LoopStageReport {
             || self.scaled_address_reduced
             || self.shadow_induction.is_some()
             || self.formula_changed()
+            || self
+                .increment_placement
+                .as_ref()
+                .is_some_and(IncrementPlacementReport::changed)
             || self
                 .congruent_ivs
                 .as_ref()
@@ -88,17 +94,23 @@ pub fn run_lsr_stages(
     function: FunctionId,
     layout: &DataLayout,
 ) -> Result<LsrPipelineReport, GepPreparationError> {
-    run_stages(module, function, layout, |module, header| {
-        Ok(Reduction {
-            countdown: reduce_simple_countdown_in_loop(module, header)?,
-            scaled_address: reduce_scaled_address_in_loop(module, header)?,
-            shadow: None,
-            formula: None,
-            exit: None,
-            exit_values: None,
-            congruent: None,
-        })
-    })
+    run_stages(
+        module,
+        function,
+        layout,
+        |module, header| {
+            Ok(Reduction {
+                countdown: reduce_simple_countdown_in_loop(module, header)?,
+                scaled_address: reduce_scaled_address_in_loop(module, header)?,
+                shadow: None,
+                formula: None,
+                exit: None,
+                exit_values: None,
+                congruent: None,
+            })
+        },
+        |_, _| Ok(()),
+    )
 }
 
 /// Run preparation, existing counter/address rewrites, general formula
@@ -113,25 +125,50 @@ pub fn run_lsr_pipeline(
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
 ) -> Result<LsrPipelineReport, StrengthReduceError> {
-    run_stages(module, function, layout, |module, header| {
-        let shadow = reduce_shadow_induction_in_loop(module, header, layout, policy)?;
-        let countdown = reduce_simple_countdown_in_loop(module, header)?;
-        let scaled_address = reduce_scaled_address_in_loop(module, header)?;
-        let exit = prepare_lsr_exit_conditions(module, header, layout, policy)?;
-        let formula =
-            materialize_lsr_solution_in_loop(module, header, layout, policy, options, Some(&exit))?;
-        let congruent = replace_congruent_ivs(module, header, layout)?;
-        let exit_values = rewrite_lsr_exit_values(module, header, layout)?;
-        Ok(Reduction {
-            countdown,
-            scaled_address,
-            shadow,
-            formula: Some(formula),
-            exit: Some(exit),
-            exit_values: Some(exit_values),
-            congruent: Some(congruent),
-        })
-    })
+    run_stages(
+        module,
+        function,
+        layout,
+        |module, header| {
+            let shadow = reduce_shadow_induction_in_loop(module, header, layout, policy)?;
+            let countdown = reduce_simple_countdown_in_loop(module, header)?;
+            let scaled_address = reduce_scaled_address_in_loop(module, header)?;
+            let exit = prepare_lsr_exit_conditions(module, header, layout, policy)?;
+            let formula = materialize_lsr_solution_in_loop(
+                module,
+                header,
+                layout,
+                policy,
+                options,
+                Some(&exit),
+            )?;
+            let congruent = replace_congruent_ivs(module, header, layout)?;
+            let exit_values = rewrite_lsr_exit_values(module, header, layout)?;
+            Ok(Reduction {
+                countdown,
+                scaled_address,
+                shadow,
+                formula: Some(formula),
+                exit: Some(exit),
+                exit_values: Some(exit_values),
+                congruent: Some(congruent),
+            })
+        },
+        |module, entry| {
+            // Retired arithmetic users must be gone before they can stop blocking
+            // motion. Keep temporary LCSSA handles alive until their own cleanup;
+            // place surviving updates only after that cleanup and ordinary DCE.
+            if let Some(position) = entry
+                .exit_preparation
+                .as_ref()
+                .and_then(ExitConditionPreparation::increment_position)
+            {
+                entry.increment_placement =
+                    Some(place_lsr_increments(module, entry.header, position)?);
+            }
+            Ok(())
+        },
+    )
 }
 struct Reduction {
     countdown: bool,
@@ -147,6 +184,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
     function: FunctionId,
     layout: &DataLayout,
     mut reduce: impl FnMut(&mut Module, BlockId) -> Result<Reduction, E>,
+    mut finish: impl FnMut(&mut Module, &mut LoopStageReport) -> Result<(), E>,
 ) -> Result<LsrPipelineReport, E> {
     module.function(function)?;
     module.verify()?;
@@ -172,6 +210,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
             exit_preparation: None,
             exit_values: None,
             congruent_ivs: None,
+            increment_placement: None,
         };
         let Some(added) = simplify_loop(module, header)? else {
             entry.outcome = LoopStageOutcome::UnsupportedPreparation;
@@ -212,10 +251,15 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
                 solution.removed_instructions = removed;
             }
         }
+        finish(module, &mut entry)?;
         if entry.countdown_reduced
             || entry.scaled_address_reduced
             || entry.shadow_induction.is_some()
             || entry.formula_changed()
+            || entry
+                .increment_placement
+                .as_ref()
+                .is_some_and(IncrementPlacementReport::changed)
             || entry
                 .congruent_ivs
                 .as_ref()
