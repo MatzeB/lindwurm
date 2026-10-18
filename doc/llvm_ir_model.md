@@ -94,6 +94,25 @@ facts about an obsolete signature. Failure discards the fresh reader-owned
 module; the internal operation does not expose a partial module as a public
 transformation API.
 
+Legacy unary `llvm.ctlz.*` and `llvm.cttz.*` calls acquire a native `i1 false`
+operand, preserving defined zero-input results. Two- and three-parameter
+`llvm.objectsize.*` overloads acquire missing `NullIsUnknownSize`/`Dynamic`
+flags with false defaults. Object-size names are rebuilt from the actual
+integer result and pointer address space, including old typed-pointer names
+and noncanonical four-parameter names. Compatible overloads share a canonical
+declaration. Fixed and scalable integer/vector overload suffixes are built
+from native type properties. Two-parameter `llvm.coro.end` acquires native
+`token none`. Modern canonical signatures keep their existing operands.
+
+Both reader modes perform these conversions on their private native module.
+They reuse checked call edits and declaration retirement: call/result identity,
+surviving source operand slots, bundle slots and metadata remain stable;
+obsolete declaration/argument handles disappear and weak metadata references
+are cleared. Canonical declaration attributes and new-call defaults follow
+LLVM 21; bundles and instruction metadata are deliberately retained. This is
+not full output identity with LLVM's assembler, nor a general intrinsic schema.
+No printed instruction/type text is used to perform the conversion.
+
 The reader also upgrades obsolete llvm.amdgcn.atomic.inc.* and .dec.* calls
 into native atomicrmw uinc_wrap/udec_wrap instructions. The operation, ordering,
 volatility, alignment and sync scope use structured IR properties. Ordering

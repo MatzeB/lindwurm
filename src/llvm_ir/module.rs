@@ -87,6 +87,7 @@ mod symbol_erasure;
 mod tail_calls;
 #[cfg(test)]
 mod target_extension_tests;
+mod trailing_intrinsic_upgrade;
 mod traversal;
 pub use phi_edges::PhiIncomingEdge;
 mod type_aliases;

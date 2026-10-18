@@ -10354,3 +10354,64 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - No reader/printer or corpus acceptance changes are claimed for this edit
   invariant fix. Broader IR coverage, intrinsic signatures/other implicit
   attributes and final strength-reduction parity remain open.
+
+
+## 2026-10-18 — Upgrade legacy trailing intrinsic operands natively
+
+- Audited the Assembler/Bitcode probe's two LLVM21-accepted failures:
+  auto_upgrade_intrinsics.ll and objectsize-upgrade-7.0.ll. Legacy declarations
+  lack newer mandatory inputs, so enforcing intrinsic immediate constraints
+  exposed them before the reader could produce a modern native signature.
+- Added a bounded internal family enum and typed reader conversion for unary
+  ctlz/cttz, two-/three-parameter objectsize and two-parameter coro.end.
+  Count-zero calls append false (zero remains defined); objectsize appends
+  missing false NullIsUnknownSize/Dynamic flags; coro.end appends token none.
+  Objectsize also canonicalizes nonmodern four-parameter names using actual
+  result/pointer types. Fixed/scalable vectors and pointer address spaces use
+  native semantic overload mangling, independent of assembly type printing.
+- Canonical declarations are reused only with compatible fixed prototypes;
+  multiple old names can converge on one declaration. Temporary ordinary
+  names avoid reclassifying incomplete signatures through the modern immarg
+  registry and skip user-symbol collisions. Legacy variadic declarations with
+  exactly the original fixed inputs become fixed modern prototypes, as LLVM
+  does. Incompatible declarations/calls fail without publishing a module.
+- Calls are edited through set_call_properties_and_operands. The native unit
+  regression proves instruction/result, original source slots, return uses,
+  bundles, instruction metadata and metadata-as-value wrapper identity survive.
+  Old declaration/argument handles are retired; weak metadata references null
+  out. New declaration attributes and call defaults follow LLVM21. Bundles and
+  instruction metadata are deliberately preserved; exact LLVM printed-output
+  identity is not claimed. Both reader modes normalize before final checking.
+- Added five integration tests covering shared modern declarations, two/three/
+  four-parameter objectsize, typed-pointer spellings, address space 3, fixed and
+  scalable vector count-zero operations, coroutine token defaults, metadata
+  deletion, temporary-name collisions, modern flags/tail attributes, variadic
+  prototypes and rejected signatures/collisions. Source and printed fixtures
+  LLVM-verify with LLVM_OPT set.
+- Executable checks cover all 256 i8 inputs for both ctlz/cttz, four i42 inputs
+  for each operation, and global/null object sizes. LLVM21 instcombine plus lli
+  independently checks the original legacy and Rust-upgraded programs against
+  expected results. Coroutine/scalable-vector cases are verified structurally,
+  not executed. LLVM_OPT and LLVM_LLI were explicitly set for this run.
+- All 90 focused tests pass: 48 library units, nine AMDGPU-upgrade, five call-
+  edit, eight implicit-intrinsic, five immarg, ten memory-upgrade and five new
+  trailing-upgrade tests. Gate: /tmp/llparse_trailing_intrinsic_gate.log.
+  Library/affected-target Clippy with denied warnings passes:
+  /tmp/llparse_trailing_intrinsic_clippy.log.
+- Repeated the exact seed 20261019 Assembler/Bitcode selection (500 requested,
+  442 eligible, unique basenames, 500 kB limit, annotated positives). Result:
+  407/442 verified stable native roundtrips, including both identified files.
+  LLVM21 rejects every one of the remaining 35 as raw text. This is not a claim
+  of bitcode-upgrade support or validation of every successful file by LLVM.
+  Reports: /tmp/llparse_trailing_intrinsic_corpus.{json,log} and
+  /tmp/llparse_trailing_intrinsic_llvm_audit.json. Printed output of both source
+  reproducers also independently LLVM-verifies. LLVM checkout remains pinned
+  at 096d061c1c2f91edef7186bd8b61067020f49898.
+- Python at af583f584cd339bab94fe36ddfd19d3b73b85670 accepts both reproducers
+  but retains their old signatures. The roundtrip comparison therefore reports
+  two output differences and zero Rust/Python parse failures; this is an
+  intentional compatibility conversion, with no new Python bug claimed.
+  Comparison: /tmp/llparse_trailing_intrinsic_python.log.
+- Broader native IR coverage, complete intrinsic schemas/implicit attributes
+  and final strength-reduction parity remain open. This closes the identified
+  valid raw-input failures without declaring the overall IR goal complete.

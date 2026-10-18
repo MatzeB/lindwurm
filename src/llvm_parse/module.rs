@@ -5240,6 +5240,9 @@ fn parse_module_impl(input: &str, verify: bool) -> Result<Module, ParseError> {
     graph
         .upgrade_legacy_amdgpu_atomics()
         .map_err(|err| error(1, format!("{err:?}")))?;
+    graph
+        .upgrade_legacy_trailing_intrinsics()
+        .map_err(|err| error(1, format!("{err:?}")))?;
     if verify {
         graph
             .bind_type_names()
