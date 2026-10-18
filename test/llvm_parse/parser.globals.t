@@ -3,7 +3,7 @@ and properties, together with the module-level definitions they refer to.
 The output normalizes what has more than one spelling -- integers are signed,
 floating point values decimal where that is exact, `zeroinitializer` of a
 scalar is that scalar's zero, unnamed globals are renumbered -- and parses back
-to itself, which print_roundtrip.t checks.
+to itself, which test/unit/test_print_roundtrip.py checks.
 
   $ PATH=${TESTDIR}/../..:$PATH
   $ parser_test.py ${TESTDIR}/globals.ll

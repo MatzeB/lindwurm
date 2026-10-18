@@ -260,11 +260,10 @@ modules, never C: a checker is an `.ll` module with a `main` (see
 failed check's name, exit status = number of failures), compiled by
 `cg_test.py` like the module under test. An input that tests of different
 areas read goes to `test/inputs/`, and one shared within `test/x86/` goes
-with the
-majority, referenced as `${TESTDIR}/../isel/foo.ll`. Tests that cover every
-LLVM module (`print_roundtrip.t`, `llvm_uses.t`, `test_mir_roundtrip.py`,
-`test/unit/test_llvm2mir.py`) search all of `test/` except `test/unit/`, so a
-new input anywhere is picked up. Python unit tests stay in `test/unit/` and
+with the majority, referenced as `${TESTDIR}/../isel/foo.ll`. Tests that
+cover every LLVM module (`test/unit/test_print_roundtrip.py`, `llvm_uses.t`,
+`test_mir_roundtrip.py`, `test/unit/test_llvm2mir.py`) search all of `test/`
+except `test/unit/`, so a new input anywhere is picked up. Python unit tests stay in `test/unit/` and
 `ir/tests/`, and name inputs relative to `test/`.
 
 Every test has 300 seconds (`timeout` in `pyproject.toml`, from
