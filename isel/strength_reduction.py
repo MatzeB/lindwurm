@@ -1694,7 +1694,9 @@ class _Instance:
             return None
         if not self._divisible(product.start):
             return None
-        if self._fits_over_loop(product):
+        # The modular product may have lost bits already: ask whether the
+        # exact one fits.
+        if self._fits_over_loop(register, factor):
             return product
         # IR flags may still say so, as SCEV's flags of the recurrence; its
         # negation too, where the recurrence cannot reach the most negative
@@ -1729,25 +1731,57 @@ class _Instance:
                 return False
         return True
 
-    def _fits_over_loop(self, register: Register) -> bool:
-        """Whether the values of `register` over the trip count, one more for
-        post-increment reads, fit its type as signed numbers."""
+    def _loop_range(self, register: Register) -> tuple[int, int] | None:
+        """The values of `register` over the trip count, one more for
+        post-increment reads, as signed numbers computed without wrapping."""
         manager = self.recurrences.manager
-        bits = self.registers.bits(register)
         start = manager.value_range(register.start, True, self.loop.header)
-        if start is None:
-            return False
-        if not self.registers.is_addrec(register):
-            return True
+        if start is None or not self.registers.is_addrec(register):
+            return start
         if register.step.terms:
-            return False
+            return None
         count = manager.max_backedge_count(self.loop.header)
         if count is None:
-            return False
+            return None
         step = register.step.constant
         last = [start[0] + step * (count + 1), start[1] + step * (count + 1)]
-        low, high = min(start[0], *last), max(start[1], *last)
-        return -(1 << (bits - 1)) <= low and high < 1 << (bits - 1)
+        return min(start[0], *last), max(start[1], *last)
+
+    def _fits_over_loop(self, register: Register, factor: int = 1) -> bool:
+        """Whether `factor` times the values of `register` over the loop fit
+        its type as signed numbers."""
+        values = self._loop_range(register)
+        if values is None:
+            return False
+        bits = self.registers.bits(register)
+        return _fits_signed(values[0] * factor, values[1] * factor, bits)
+
+    def _scaled_sum_fits(self, formula: Formula, offset: int, factor: int) -> bool:
+        """Whether `factor` times `formula` plus `offset` cannot wrap over the
+        loop, so that the scaled sum is zero just where the sum is. Exact
+        products of its parts are not enough: in i8, 4 * (-32 + -32) is
+        zero. LLVM checks only the parts; where the range of one is not
+        known, the flags that made its product exact are trusted for the
+        sum as well, as there."""
+        parts = [*formula.base_regs]
+        if formula.scaled_reg is not None and formula.scale:
+            parts.append(formula.scaled_reg)
+        if (
+            len(parts) + bool(formula.base_offset + offset + formula.unfolded_offset)
+            < 2
+        ):
+            return True
+        low = high = formula.base_offset + offset + formula.unfolded_offset
+        bits = 0
+        for index, register in enumerate(parts):
+            values = self._loop_range(register)
+            if values is None:
+                return True
+            bits = self.registers.bits(register)
+            scale = formula.scale if index == len(formula.base_regs) else 1
+            low += min(values[0] * scale, values[1] * scale)
+            high += max(values[0] * scale, values[1] * scale)
+        return _fits_signed(low * factor, high * factor, bits)
 
     def _no_signed_wrap(self) -> set[Expression]:
         """Recurrences that an `nsw` instruction of the loop computes where a
@@ -1836,6 +1870,8 @@ class _Instance:
             if not legal_use(
                 self.policy, offset, offset, use.kind, use.access, formula
             ):
+                continue
+            if not self._scaled_sum_fits(base, use.min_offset, factor):
                 continue
             formula.base_offset = i64(formula.base_offset + offset - use.min_offset)
             scaled_regs: list[Register] = []
@@ -3556,6 +3592,11 @@ _SCEV_OPERATIONS = (
 # quotients, masks truncations, `xor -1` a negation, `or` an addition.
 _SCEV_WITH_CONSTANT = (Shl, LShr, AShr, And, Or, Xor)
 _SCEV_INTRINSICS = ("llvm.smax.", "llvm.smin.", "llvm.umax.", "llvm.umin.")
+
+
+def _fits_signed(a: int, b: int, bits: int) -> bool:
+    """Whether all numbers between `a` and `b` fit `bits` signed."""
+    return -(1 << (bits - 1)) <= min(a, b) and max(a, b) < 1 << (bits - 1)
 
 
 def _intrinsic_name(call: Instruction) -> str:

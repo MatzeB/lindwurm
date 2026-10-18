@@ -167,9 +167,12 @@ It mirrors the parts of SCEV that LSR relies on:
 ### Stage 2: uses (done)
 
 `collect_uses()` is `IVUsers`: the users of the counters, found depth-first
-from the header phis, newest use first as LLVM's use lists order them.
-LoopSimplify form and LCSSA phis come first (`isel/loop_simplify.py`), as
-`llc` provides them.
+from the header phis, newest use first as LLVM's use lists order them. The
+walk keeps its own stack, so that a long chain of users does not exhaust
+Python's. LoopSimplify form and LCSSA phis come first
+(`isel/loop_simplify.py`), as `llc` provides them; a loop that cannot get
+them, because an edge it needs to move ends in something other than `br`
+or `switch`, is left unchanged.
 
 ### Stage 3: formulas, target policy, solver (done)
 
@@ -199,8 +202,11 @@ choice depends on:
   where poison would be undefined behaviour, from value ranges and from trip
   counts. We have the ranges and constant maximum trip counts: an extended
   counter distributes where its values over the trip count fit its type, and
-  an exit test scales by a factor where the scaled registers provably do not
-  overflow (`max_backedge_count()`, `value_range()`). IR flags help an
+  an exit test scales by a factor where the exact products of its registers
+  provably fit (`max_backedge_count()`, `value_range()`); where all their
+  ranges are known, the scaled sum of the whole compare must fit as well,
+  which LLVM does not check. An exit test counts towards the trip count only
+  where every iteration runs it. IR flags help an
   extension through `nsw`/`nuw` arithmetic, and an exit test scales where an
   `nsw` instruction computes the scaled recurrence on every iteration and
   feeds an address, as SCEV trusts such flags (`isSCEVExprNeverPoison`).
@@ -288,6 +294,16 @@ the value was non-poison on the path into the loop. A match on another
 path, or before that branch, is insufficient when the original arithmetic
 has poison-generating flags. Recurrences retain their explicit expansion
 because the requested pre/post-increment interpretation can differ.
+
+A reused phi's increments lose `nsw` and `nuw`: the expressions describe
+arithmetic modulo the width, and a reused counter may serve uses at
+iterations where a flag made the original value poison. LLVM keeps them.
+A phi whose start or step contains a recurrence of an enclosing loop is not
+reused where the expansion reads that recurrence after its increment.
+
+A counter used in a block that the entry does not reach, or by a phi on an
+edge from one, has no place in the dominator tree; such operands become
+poison instead of an expansion, where LLVM expands them like any other.
 
 Only natural loops count for hoisting, those whose header dominates all
 their blocks, which are the only loops LLVM knows. Our loop analysis also

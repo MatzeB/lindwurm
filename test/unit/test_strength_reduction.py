@@ -13,6 +13,7 @@ from isel.preparation import lower_geps
 from isel.strength_reduction import (
     Fixup,
     LSRUse,
+    _Instance,
     _prepare,
     collect_uses,
     plan_loop,
@@ -833,3 +834,63 @@ exit:
     assert isinstance(left, Add) and left.operands[0] is iv
     constant = left.operands[1]
     assert isinstance(constant, ConstantInt) and constant.value == -5
+
+
+def _instance(source: str) -> _Instance:
+    function = _function(source)
+    (loop,) = function_loops(function)
+    isa, tune = CPUS["generic"]
+    policy = X86StrengthReductionPolicy(X86Policy(features=isa | tune))
+    instance = _prepare(function, loop, policy, Namer(function))
+    assert instance is not None
+    return instance
+
+
+def test_compare_scales_need_the_exact_product_to_fit() -> None:
+    # {0,+,64} times 4 is {0,+,0} in i8; the counter is not zero at
+    # iterations 1, 2 and 3, the product always.
+    instance = _instance("""
+define i1 @f(i8 %n) {
+entry:
+  br label %loop
+loop:
+  %iv = phi i8 [ 0, %entry ], [ %next, %loop ]
+  %count = phi i8 [ 0, %entry ], [ %count.next, %loop ]
+  %test = icmp eq i8 %iv, 0
+  %next = add i8 %iv, 64
+  %count.next = add i8 %count, 1
+  %again = icmp ult i8 %count.next, %n
+  br i1 %again, label %loop, label %exit
+exit:
+  ret i1 %test
+}
+""")
+    iv = instance.loop.header.instructions[0]
+    register = instance.recurrences.describe(iv)
+    assert register is not None
+    assert instance._scalable_compare(register, 4) is None
+
+
+def test_compare_scales_need_the_scaled_sum_to_fit() -> None:
+    # %iv runs from -32 to 0 and each of its parts fits when scaled by 4,
+    # but %iv - 32 reaches -64, and 4 * -64 is zero in i8.
+    instance = _instance("""
+define i8 @f() {
+entry:
+  br label %loop
+loop:
+  %iv = phi i8 [ -32, %entry ], [ %next, %loop ]
+  %next = add i8 %iv, 1
+  %again = icmp slt i8 %next, 0
+  br i1 %again, label %loop, label %exit
+exit:
+  ret i8 %iv
+}
+""")
+    iv = instance.loop.header.instructions[0]
+    register = instance.recurrences.describe(iv)
+    assert register is not None
+    assert instance._scalable_compare(register, 4) is not None
+    formula = Formula(has_base_reg=True, base_regs=[register])
+    assert instance._scaled_sum_fits(formula, -32, 2)
+    assert not instance._scaled_sum_fits(formula, -32, 4)
