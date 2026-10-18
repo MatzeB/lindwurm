@@ -9964,3 +9964,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining: Windows funclet preparation, indirect edge rewriting, IV chains,
   broader output parity and general IR completeness. Detailed target costs stay
   deferred; backend handoff is not reached.
+
+## 2026-10-18 — Query native block-address provenance
+
+- Investigated indirect edge splitting against the local LLVM LangRef's
+  Addresses of Basic Blocks section: equality comparisons between label
+  addresses are undefined, so a pointer-compare/select remapping scheme is not
+  a valid general transformation. Loaded address tables also require additional
+  provenance; indirect rewriting remains unfinished.
+- Added block_address_targets and BlockAddressTargets over native value/operand
+  identities. Pointer PHIs, selects and pointer-preserving instruction/constant
+  casts resolve block IDs in operand discovery order. Loads, calls, freeze,
+  pointer arithmetic, null/undef/poison and integer round trips remain explicit
+  unknowns. No opcode strings, names, printed syntax or pointer comparisons are
+  involved. Completeness is deliberately separate from non-poison, reachability,
+  address-space and same-function/destination-list validity proofs.
+- Iterative graph traversal and reverse grounding handle shared DAGs, seeded
+  PHI cycles and cycles with no leaf. An anchored alternative does not hide a
+  separate ungrounded cyclic component. Local validation avoids walking unrelated
+  users. Typed errors and exact graph preservation cover foreign/non-pointer
+  roots and incomplete followed instructions.
+- All six tests pass with LLVM_OPT configured:
+  /tmp/llparse_block_address_final_gate.log. Includes a native 4,096-node shared
+  select DAG, scalar instruction/constant address-space casts, actual indirectbr
+  address consumption, frozen/loaded/integer-roundtrip unknowns, ungrounded and
+  mixed cyclic alternatives, cross-function block identities and no-mutation
+  errors. Fixture graphs LLVM-verify and print/reparse stably.
+- Library/new-target Clippy with denied warnings passes:
+  /tmp/llparse_block_address_clippy.log. Formatting/diff checks pass. The query
+  is not wired into the default transformation pipeline, so the previous
+  corpus/parity results were not rerun or claimed as new evidence here.
+- Remaining: sound indirect edge rewriting, Windows funclet preparation,
+  IV chains, broader parity and full IR coverage. Detailed x86 costs remain
+  deferred; no Python bug is claimed.

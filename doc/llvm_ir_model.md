@@ -1053,6 +1053,30 @@ queries include each destination in operand order, including repeated labels.
 `blockaddress` constants link a function value and one of its block values.
 They can appear in global aggregates or instruction operands, and replacing a
 block updates their printed references through the same use lists.
+`block_address_targets(value)` queries scalar pointer provenance directly through
+native PHI, select, pointer bitcast and addrspacecast instruction/constant links.
+It returns `BlockAddressTargets { blocks, unknown }`, with deduplicated blocks in
+operand discovery order. Select alternatives are unioned without interpreting
+the condition. Loads, calls, freeze, pointer arithmetic, null/undef/poison and
+integer round trips remain explicit unknown values. Freeze requires a separate
+definedness proof before its input can safely substitute for its result.
+
+The iterative traversal handles shared DAGs and PHI cycles. Grounded cycles reuse
+their leaf results; ungrounded cyclic nodes remain unknown even when another
+branch of the queried expression reaches a block address. Local types, operand
+owners and followed links are checked without traversing unrelated users. The
+query preserves the graph and names and returns owned handles; recompute after
+edits. `is_complete()` means there are no unresolved alternatives. It does not
+prove non-poison, defined address-space conversion, execution reachability,
+same-function targets or membership in an indirectbr destination list. Blocks
+from another function in this module can resolve completely as identities.
+
+This provenance query does not rewrite indirect edges. LLVM's language reference
+allows null comparisons for block addresses but makes equality comparisons
+between label addresses undefined; an indirect-edge transformation cannot
+safely identify an arbitrary dynamic target using such comparisons. Addresses
+loaded from memory need additional provenance or a different CFG strategy.
+
 `Module::add_integer_constant(type, value)` accepts Rust signed/unsigned integers,
 owned or borrowed BigInt values, and IntegerValue directly. Values wrap to their
 declared scalar width and i1 constants normalize to booleans before interning.
