@@ -348,124 +348,54 @@ func @dot40_avx2 {
 }
 // ```output
 // dot40_avx2:
-// 	vpmovsxwq	(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	(%rdi), %ymm2
-// 	vpmuludq	%ymm1, %ymm2, %ymm1
-// 	vpsrlq	$32, %ymm2, %ymm3
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm2, %ymm2
-// 	vpaddq	%ymm1, %ymm2, %ymm2
-// 	vpmovsxwq	8(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	8(%rdi), %ymm3
-// 	vpmuludq	%ymm1, %ymm3, %ymm1
-// 	vpsrlq	$32, %ymm3, %ymm4
-// 	vpmuludq	%ymm0, %ymm4, %ymm4
-// 	vpaddq	%ymm4, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm1, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm2, %ymm2
-// 	vpmovsxwq	16(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	16(%rdi), %ymm3
-// 	vpmuludq	%ymm1, %ymm3, %ymm1
-// 	vpsrlq	$32, %ymm3, %ymm4
-// 	vpmuludq	%ymm0, %ymm4, %ymm4
-// 	vpaddq	%ymm4, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm1, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm2, %ymm2
-// 	vpmovsxwq	24(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	24(%rdi), %ymm3
-// 	vpmuludq	%ymm1, %ymm3, %ymm1
-// 	vpsrlq	$32, %ymm3, %ymm4
-// 	vpmuludq	%ymm0, %ymm4, %ymm4
-// 	vpaddq	%ymm4, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm1, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm2, %ymm2
-// 	vpmovsxwq	32(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	32(%rdi), %ymm3
-// 	vpmuludq	%ymm1, %ymm3, %ymm1
-// 	vpsrlq	$32, %ymm3, %ymm4
-// 	vpmuludq	%ymm0, %ymm4, %ymm4
-// 	vpaddq	%ymm4, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm1, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm2, %ymm2
-// 	vpmovsxwq	40(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	40(%rdi), %ymm3
-// 	vpmuludq	%ymm1, %ymm3, %ymm1
-// 	vpsrlq	$32, %ymm3, %ymm4
-// 	vpmuludq	%ymm0, %ymm4, %ymm4
-// 	vpaddq	%ymm4, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm1, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm2, %ymm2
-// 	vpmovsxwq	48(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	48(%rdi), %ymm3
-// 	vpmuludq	%ymm1, %ymm3, %ymm1
-// 	vpsrlq	$32, %ymm3, %ymm4
-// 	vpmuludq	%ymm0, %ymm4, %ymm4
-// 	vpaddq	%ymm4, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm1, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm2, %ymm2
-// 	vpmovsxwq	56(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	56(%rdi), %ymm3
-// 	vpmuludq	%ymm1, %ymm3, %ymm1
-// 	vpsrlq	$32, %ymm3, %ymm4
-// 	vpmuludq	%ymm0, %ymm4, %ymm4
-// 	vpaddq	%ymm4, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm1, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm2, %ymm2
-// 	vextracti128	$1, %ymm2, %xmm0
-// 	vpaddq	%xmm0, %xmm2, %xmm0
-// 	vpsrldq	$8, %xmm0, %xmm1
-// 	vpaddq	%xmm1, %xmm0, %xmm0
-// 	vmovq	%xmm0, %rax
-// 	vpmovsxwq	64(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	64(%rdi), %ymm2
-// 	vpmuludq	%ymm1, %ymm2, %ymm1
-// 	vpsrlq	$32, %ymm2, %ymm3
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm2, %ymm2
-// 	vpaddq	%ymm1, %ymm2, %ymm2
-// 	vpmovsxwq	72(%rsi), %ymm0
-// 	vpsrlq	$32, %ymm0, %ymm1
-// 	vpmovsxwq	72(%rdi), %ymm3
-// 	vpmuludq	%ymm1, %ymm3, %ymm1
-// 	vpsrlq	$32, %ymm3, %ymm4
-// 	vpmuludq	%ymm0, %ymm4, %ymm4
-// 	vpaddq	%ymm4, %ymm1, %ymm1
-// 	vpsllq	$32, %ymm1, %ymm1
-// 	vpmuludq	%ymm0, %ymm3, %ymm3
-// 	vpaddq	%ymm1, %ymm3, %ymm3
-// 	vpaddq	%ymm3, %ymm2, %ymm2
-// 	vextracti128	$1, %ymm2, %xmm0
-// 	vpaddq	%xmm0, %xmm2, %xmm0
-// 	vpsrldq	$8, %xmm0, %xmm1
-// 	vpaddq	%xmm1, %xmm0, %xmm0
-// 	vmovq	%xmm0, %rcx
+// 	vpmovsxwq	(%rdi), %ymm0
+// 	vpmovsxwq	(%rsi), %ymm1
+// 	vpmuldq	%ymm1, %ymm0, %ymm0
+// 	vpmovsxwq	8(%rdi), %ymm1
+// 	vpmovsxwq	8(%rsi), %ymm2
+// 	vpmuldq	%ymm2, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vpmovsxwq	16(%rdi), %ymm1
+// 	vpmovsxwq	16(%rsi), %ymm2
+// 	vpmuldq	%ymm2, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vpmovsxwq	24(%rdi), %ymm1
+// 	vpmovsxwq	24(%rsi), %ymm2
+// 	vpmuldq	%ymm2, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vpmovsxwq	32(%rdi), %ymm1
+// 	vpmovsxwq	32(%rsi), %ymm2
+// 	vpmuldq	%ymm2, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vpmovsxwq	40(%rdi), %ymm1
+// 	vpmovsxwq	40(%rsi), %ymm2
+// 	vpmuldq	%ymm2, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vpmovsxwq	48(%rdi), %ymm1
+// 	vpmovsxwq	48(%rsi), %ymm2
+// 	vpmuldq	%ymm2, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vpmovsxwq	56(%rdi), %ymm1
+// 	vpmovsxwq	56(%rsi), %ymm2
+// 	vpmuldq	%ymm2, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpaddq	%xmm1, %xmm0, %xmm1
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vpaddq	%xmm0, %xmm1, %xmm1
+// 	vmovq	%xmm1, %rax
+// 	vpmovsxwq	64(%rdi), %ymm0
+// 	vpmovsxwq	64(%rsi), %ymm1
+// 	vpmuldq	%ymm1, %ymm0, %ymm0
+// 	vpmovsxwq	72(%rdi), %ymm1
+// 	vpmovsxwq	72(%rsi), %ymm2
+// 	vpmuldq	%ymm2, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpaddq	%xmm1, %xmm0, %xmm1
+// 	vpsrldq	$8, %xmm1, %xmm0
+// 	vpaddq	%xmm0, %xmm1, %xmm1
+// 	vmovq	%xmm1, %rcx
 // 	addq	%rcx, %rax
 // 	vzeroupper
 // 	retq

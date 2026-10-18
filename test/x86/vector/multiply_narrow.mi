@@ -42,15 +42,13 @@ func @qmul_signed2 {
 //   attributes "target-features"="+sse4.1,-avx,-avx2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
-//     %12:state = g.state_join %16:state, %18:state
-//     %13:x.vr128 = x.PMULDQrr %14:x.vr128, %15:x.vr128
-//     %14:x.vr128 = x.PMOVSXDQrr %17:x.vr128
-//     %15:x.vr128 = x.PMOVSXDQrr %19:x.vr128
-//     %16:state, %17:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
-//     %18:state, %19:x.vr128 = x.MOVSDrm [(#1)] %0:state, %2:x.gr64
+//     %12:state = g.state_join %14:state, %16:state
+//     %13:x.vr128 = x.PMULDQrr %15:x.vr128, %17:x.vr128
+//     %14:state, %15:x.vr128 = x.PMOVSXDQrm [(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.vr128 = x.PMOVSXDQrm [(#1)] %0:state, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
 // }
 // ```
 func @qmul_signed4 {
@@ -72,15 +70,13 @@ func @qmul_signed4 {
 //   attributes "target-features"="+avx2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %18:state
-//     %13:x.vr256 = x.VPMULDQYrr %14:x.vr256, %15:x.vr256
-//     %14:x.vr256 = x.VPMOVSXDQYrr %17:x.vr128
-//     %15:x.vr256 = x.VPMOVSXDQYrr %19:x.vr128
-//     %16:state, %17:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %18:state, %19:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %12:state = g.state_join %14:state, %16:state
+//     %13:x.vr256 = x.VPMULDQYrr %15:x.vr256, %17:x.vr256
+//     %14:state, %15:x.vr256 = x.VPMOVSXDQYrm [(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VPMOVSXDQYrm [(#1)] %0:state, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
 // }
 // ```
 func @qmul_unsigned2 {
@@ -134,15 +130,13 @@ func @qmul_unsigned4 {
 //   attributes "target-features"="+avx2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.VMOVUPSYmr [(#2)] %12:state, %13:x.vr256, %3:x.gr64
-//     %12:state = g.state_join %16:state, %18:state
-//     %13:x.vr256 = x.VPMULUDQYrr %14:x.vr256, %15:x.vr256
-//     %14:x.vr256 = x.VPMOVZXDQYrr %17:x.vr128
-//     %15:x.vr256 = x.VPMOVZXDQYrr %19:x.vr128
-//     %16:state, %17:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %18:state, %19:x.vr128 = x.VMOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %12:state = g.state_join %14:state, %16:state
+//     %13:x.vr256 = x.VPMULUDQYrr %15:x.vr256, %17:x.vr256
+//     %14:state, %15:x.vr256 = x.VPMOVZXDQYrm [(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.vr256 = x.VPMOVZXDQYrm [(#1)] %0:state, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+//   ^exit(%18:state, %19:x.rsp, %20:x.rbx, %21:x.rbp, %22:x.r12, %23:x.r13, %24:x.r14, %25:x.r15):
 // }
 // ```
 func @qmul_signed_sse2 {
@@ -205,22 +199,20 @@ func @qmul_mixed {
 //   attributes "target-features"="+sse4.1,-avx,-avx2"
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %20:x.vr128, %3:x.gr64
-//     %12:state = g.state_join %23:state, %25:state
-//     %13:x.vr128 = x.PMULUDQrr %21:x.vr128, %22:x.vr128
-//     %14:x.vr128 = x.PSRLQri [32] %21:x.vr128
-//     %15:x.vr128 = x.PSRLQri [32] %22:x.vr128
-//     %16:x.vr128 = x.PMULUDQrr %21:x.vr128, %15:x.vr128
-//     %17:x.vr128 = x.PMULUDQrr %14:x.vr128, %22:x.vr128
+//     %12:state = g.state_join %21:state, %23:state
+//     %13:x.vr128 = x.PMULUDQrr %22:x.vr128, %24:x.vr128
+//     %14:x.vr128 = x.PSRLQri [32] %22:x.vr128
+//     %15:x.vr128 = x.PSRLQri [32] %24:x.vr128
+//     %16:x.vr128 = x.PMULUDQrr %22:x.vr128, %15:x.vr128
+//     %17:x.vr128 = x.PMULUDQrr %14:x.vr128, %24:x.vr128
 //     %18:x.vr128 = x.PADDQrr %16:x.vr128, %17:x.vr128
 //     %19:x.vr128 = x.PSLLQri [32] %18:x.vr128
 //     %20:x.vr128 = x.PADDQrr %13:x.vr128, %19:x.vr128
-//     %21:x.vr128 = x.PMOVSXDQrr %24:x.vr128
-//     %22:x.vr128 = x.PMOVZXDQrr %26:x.vr128
-//     %23:state, %24:x.vr128 = x.MOVSDrm [(#1)] %0:state, %1:x.gr64
-//     %25:state, %26:x.vr128 = x.MOVSDrm [(#1)] %0:state, %2:x.gr64
+//     %21:state, %22:x.vr128 = x.PMOVSXDQrm [(#1)] %0:state, %1:x.gr64
+//     %23:state, %24:x.vr128 = x.PMOVZXDQrm [(#1)] %0:state, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//   ^exit(%25:state, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 // }
 // ```
 func @qmul_full {
