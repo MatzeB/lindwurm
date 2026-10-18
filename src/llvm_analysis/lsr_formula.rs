@@ -176,14 +176,28 @@ impl Formula {
                 .expect("integer plus pointer base");
         }
         for value in &self.base_regs {
-            let Some(sum) = registers.add(&result, value, 1)? else {
+            // ExtractSymbol retains the pointer register's type while removing
+            // its base. In a formula with an explicit symbol this register
+            // supplies a byte offset; no null pointer needs to be materialized.
+            let mut value = value.clone();
+            if self.base_global.is_some() && value.base.is_none() && registers.is_pointer(&value)? {
+                value.ty = Type::Integer(value.start.bits());
+            }
+            let Some(sum) = registers.add(&result, &value, 1)? else {
                 return Ok(None);
             };
             result = sum;
         }
         if let Some(scaled) = &self.scaled {
             let value = if scaled.scale.get() == 1 {
-                scaled.register.clone()
+                let mut value = scaled.register.clone();
+                if self.base_global.is_some()
+                    && value.base.is_none()
+                    && registers.is_pointer(&value)?
+                {
+                    value.ty = Type::Integer(value.start.bits());
+                }
+                value
             } else {
                 let Some(value) = registers.multiply(&scaled.register, scaled.scale.get())? else {
                     return Ok(None);

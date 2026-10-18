@@ -8841,3 +8841,43 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   and broad final-pass corpus replay were not repeated for this analysis-only
   chunk, and final-pass parity numbers remain unchanged. The backend handoff
   criterion has not yet been met.
+
+## 2026-10-17 — Local formula reuse candidates
+
+- Added CandidateInputs with ordered stride ratios, EQ/NE negated factors and
+  multiple interesting widths, collected from validated native counter snapshots.
+  Added CandidatePlan with five staged generators: bounded reassociation,
+  invariant combination, symbolic offsets, constant offsets and exact stride
+  scales. Outside Basic groups can become Special for negated-register reuse.
+- Candidate insertion requires canonical target-legal formulas. Per-use dense
+  register IDs key an order-independent multiset, preserving multiplicity and
+  first-seen register order. Plans retain exact fixup slots and cloned groups;
+  inputs/IR remain unchanged. Foreign expressions, stale source slots, invalid
+  ranges and completed-plan context errors are checked.
+- Symbolic extraction exposed a Rust formula reconstruction gap: a pointer
+  register whose base was extracted supplies byte offsets alongside the explicit
+  symbol. Reconstruction now handles both base and unit-scaled slots without
+  materializing a null pointer. Wide immediate/offset moves retain high bits;
+  this extends the existing PY-016 protection, with no new Python bug claim.
+- Added iv_users --candidates and actual Python input/generator expectations.
+  The inventory covers 83 groups/104 fixups across 46 loops, 701 final local
+  formulas and 3,296 staged observations, all matching in both loop orders with
+  the existing documented store-slot refinements. Every generated formula
+  reconstructs the original expression and has a unique register multiset.
+  Independent execution tests all candidates for the scaled-address fixture
+  across wrapping inputs. Additional checks cover legal local/external symbols,
+  outside negations, wide constants, stage completion and validation errors.
+  The added fixture passes LLVM 21.1.8 verification.
+- All 85 focused tests across eleven targets pass:
+  /tmp/llparse_local_candidates_focused_tests.log. All-target Clippy with warnings
+  denied passes: /tmp/llparse_local_candidates_clippy.log. Formatting/diff checks
+  pass. The diagnostic was rebuilt in the main target. Raw/classified/grouped/
+  initial-formula/local-candidate live comparisons pass; logs are
+  /tmp/llparse_local_candidates_live_{0,1,2,3,4}.log.
+- The comparison calls individual local generators before the remaining compare
+  rescaling, widening and cross-use offset stages; it is not full Python plan()
+  parity. Search/native expansion, remaining exit preparation, chains and
+  invariant fixups are still open. Detailed costs remain deferred per user
+  direction. General transformation execution/final-pass corpus numbers are
+  unchanged; broad final-pass replay and a full-suite run were not repeated for
+  this analysis-only chunk. The backend handoff criterion has not been met.

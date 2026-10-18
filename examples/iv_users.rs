@@ -1,6 +1,6 @@
 //! Inspect native counter-user order, operand slots and processed instructions.
 use llparse::llvm_analysis::{
-    iv_users::collect_counter_uses, lsr_fixups::group_fixups,
+    iv_users::collect_counter_uses, lsr_candidates::CandidateInputs, lsr_fixups::group_fixups,
     lsr_policy::X86StrengthReductionPolicy, lsr_uses::classify_counter_uses,
     recurrence::LoopRecurrences,
 };
@@ -11,13 +11,16 @@ use std::collections::HashMap;
 mod fixup_format;
 #[path = "support/initial_formulas.rs"]
 mod initial_formulas;
+#[path = "support/local_candidates.rs"]
+mod local_candidates;
 use fixup_format::recurrence_format;
 fn main() -> Result<(), String> {
     let path = std::env::args()
         .nth(1)
-        .ok_or("usage: iv_users FILE.ll [--classify|--groups|--formulas]")?;
+        .ok_or("usage: iv_users FILE.ll [--classify|--groups|--formulas|--candidates]")?;
+    let candidates = std::env::args().nth(2).as_deref() == Some("--candidates");
     let formulas = std::env::args().nth(2).as_deref() == Some("--formulas");
-    let groups = formulas || std::env::args().nth(2).as_deref() == Some("--groups");
+    let groups = candidates || formulas || std::env::args().nth(2).as_deref() == Some("--groups");
     let classify = std::env::args().nth(2).as_deref() == Some("--classify");
     let source = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut module = llvm_parse::parse_module(&source).map_err(|e| e.to_string())?;
@@ -47,8 +50,18 @@ fn main() -> Result<(), String> {
                     &X86StrengthReductionPolicy::default(),
                 )
                 .map_err(|e| e.to_string())?;
-                for row in fixup_format::rows(&analysis, &grouped, &labels) {
-                    println!("{function_name}\t{name}\t{row}");
+                if candidates {
+                    let inputs = CandidateInputs::collect(&mut analysis, header, &classified)
+                        .map_err(|e| e.to_string())?;
+                    for row in local_candidates::rows(&mut analysis, &grouped, inputs)
+                        .map_err(|e| e.to_string())?
+                    {
+                        println!("{function_name}\t{name}\t{row}");
+                    }
+                } else {
+                    for row in fixup_format::rows(&analysis, &grouped, &labels) {
+                        println!("{function_name}\t{name}\t{row}");
+                    }
                 }
                 if formulas {
                     for row in initial_formulas::formula_rows(&mut analysis, &grouped)

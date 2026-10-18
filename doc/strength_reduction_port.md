@@ -70,7 +70,8 @@ case. Those numbers do not establish general strength-reduction parity.
 4. **Formulas and x86 policy.**
    Basic register arithmetic and x86 address/immediate legality hooks are present.
    Register decomposition, exact division, typed Formula, initial matching and
-   target legality are available. Port extension helpers and candidate generation.
+   target legality and five local candidate stages are available. Remaining
+   generators include compare rescaling, widening and cross-use offsets.
    Keep costs provisional: cost tuning and detailed target modeling are deferred until more of the x86 backend exists. Full instruction/
    register definitions are not needed for the current legality hooks.
 
@@ -531,8 +532,53 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target carg
 ~/dev/llparse/.venv/bin/python scripts/generate_iv_user_expectations.py --formulas --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/iv_users
 ```
 
-Candidate generation/selection and native expansion remain unported. Initial
-formulas and register operations are analysis APIs; the general transformation
+Five local candidate stages are now available as described below; remaining
+generators, selection and native expansion are still unported. Formula and
+register operations are analysis APIs; the general transformation
 still does not execute them. Any-extension and remaining exit preparation remain
 open. Cost tuning stays deferred, and this is not yet the x86 backend handoff
 point described above.
+
+
+## Local reuse candidates
+
+`lsr_candidates::CandidateInputs` collects ordered stride ratios, negated
+EQ/NE factors and multiple interesting widths from validated counter snapshots.
+`CandidatePlan` seeds initial formulas and generates five local reuse stages:
+reassociation, invariant combination, symbolic offsets, constant offsets and
+exact stride scales. Reassociation follows the reference's bounded depth and
+complexity increment. Outside Basic groups may become Special for a negated
+register. Insertion requires a canonical, target-legal formula; per-use dense
+register IDs key an order-independent multiset that retains repeated registers.
+
+The staged plan preserves the original fixup groups, exact operand slots and
+analysis arena. Symbol extraction uncovered a concrete reconstruction requirement:
+a pointer register with its base removed contributes a byte offset alongside an
+explicit symbol, without materializing a null pointer. Formula reconstruction now
+handles this case in both base and unit-scaled slots. Moving constants/offsets in
+registers wider than 64 bits preserves high bits instead of truncating them to a
+target immediate. These APIs still do not edit LLVM instructions.
+
+Actual Python helpers generate the inputs and each of these five stages. The
+pinned inventory has 83 groups/104 fixups across 46 loops, 701 final local
+formulas and 3,296 observations across all stage snapshots. Existing documented
+store-slot refinements remain explicit. Both loop orders match. Every generated
+formula is canonical, legal, unique by register multiset and reconstructs the
+original expression. Independent concrete tests execute every candidate for the scaled-address
+fixture across wrapping inputs; additional tests cover local/external
+symbols, outside negations, wide high constants, stage order/completion, stale
+slots and foreign contexts. The new fixture passes LLVM 21.1.8 verification.
+No additional Python correctness bug was established.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_protocol_target cargo build --example iv_users
+~/dev/llparse/.venv/bin/python scripts/generate_iv_user_expectations.py --candidates --check --rust-binary ../llparse_rusty_protocol_target/debug/examples/iv_users
+```
+
+This comparison invokes the individual reference generator stages on initial
+classified groups; it is not a comparison with the full Python plan(). Compare
+rescaling needs no-wrap proofs, widening reuse needs any-extension and use
+tracking, and cross-use constant offsets remain. Selection and native expansion,
+remaining exit preparation and chains/invariant fixups also remain. Detailed
+cost tuning stays deferred. General transformation execution and final-pass
+parity have not changed, so the backend handoff criterion is not yet met.

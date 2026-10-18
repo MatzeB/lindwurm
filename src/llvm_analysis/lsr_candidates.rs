@@ -1,0 +1,296 @@
+//! Local formula reuse candidates. These are the reassociation, combination,
+//! symbol/constant-offset and exact-stride-scale stages of the reference pass.
+//! Compare rescaling, widening, cross-use offsets and search are not here yet.
+use super::{
+    lsr_fixups::{FixupGroup, FixupGroups},
+    lsr_formula::{Formula, ScaledRegister, initial_formula},
+    lsr_policy::{AddressMode, StrengthReductionPolicy, am_completely_folded_range},
+    lsr_registers::{Register, Registers},
+    lsr_uses::{ClassifiedCounterUse, UseKind, validate_snapshot},
+    recurrence::{Linear, LoopRecurrences, RecurrenceError},
+};
+use crate::llvm_ir::{BlockId, IcmpPredicate, IrError, OperandOwner};
+use num_bigint::BigInt;
+use num_traits::ToPrimitive;
+use std::{
+    collections::{HashMap, HashSet},
+    num::NonZeroI64,
+};
+mod generation;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GenerationError {
+    Recurrence(RecurrenceError),
+    NonCanonicalFormula,
+    IllegalFormula,
+    InvalidOffsets,
+}
+impl From<RecurrenceError> for GenerationError {
+    fn from(error: RecurrenceError) -> Self {
+        Self::Recurrence(error)
+    }
+}
+impl std::fmt::Display for GenerationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for GenerationError {}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CandidateInputs {
+    /// Ordered, unique candidate scale factors derived from counter strides.
+    pub factors: Vec<i64>,
+    /// Multiple interesting source widths; a lone width needs no widening reuse.
+    pub types: Vec<u32>,
+}
+fn push_unique<T: PartialEq>(values: &mut Vec<T>, value: T) {
+    if !values.contains(&value) {
+        values.push(value);
+    }
+}
+impl CandidateInputs {
+    pub fn collect(
+        analysis: &mut LoopRecurrences<'_>,
+        header: BlockId,
+        uses: &[ClassifiedCounterUse],
+    ) -> Result<Self, RecurrenceError> {
+        Registers::new(analysis, header)?;
+        let mut result = Self::default();
+        let mut strides: Vec<Linear> = Vec::new();
+        for use_ in uses {
+            if use_.header != header {
+                return Err(RecurrenceError::InvalidLoop(use_.header));
+            }
+            validate_snapshot(analysis, header, &use_.counter_use)?;
+            Registers::new(analysis, header)?.check(&use_.expression)?;
+            let expression = &use_.counter_use.expression;
+            push_unique(&mut result.types, expression.start.bits());
+            if !expression.step.is_zero() {
+                push_unique(&mut strides, expression.step.clone());
+            }
+        }
+        for (i, old) in strides.iter().enumerate() {
+            for new in &strides[i + 1..] {
+                let (old, new) = if old.bits() != new.bits() {
+                    if !old.is_constant() || !new.is_constant() {
+                        continue;
+                    }
+                    (
+                        analysis
+                            .expressions_mut()
+                            .constant(64, old.constant().to_bigint())?,
+                        analysis
+                            .expressions_mut()
+                            .constant(64, new.constant().to_bigint())?,
+                    )
+                } else {
+                    (old.clone(), new.clone())
+                };
+                let mut factor = analysis.expressions().exact_signed_quotient(&new, &old)?;
+                if factor.is_none() {
+                    factor = analysis.expressions().exact_signed_quotient(&old, &new)?;
+                }
+                if let Some(factor) = factor.and_then(|f| f.to_i64()).filter(|f| *f != 0) {
+                    push_unique(&mut result.factors, factor);
+                }
+            }
+        }
+        if result.types.len() == 1 {
+            result.types.clear();
+        }
+        for use_ in uses {
+            if matches!(
+                analysis
+                    .module()
+                    .instruction(use_.counter_use.user)
+                    .map_err(RecurrenceError::from)?
+                    .icmp_predicate(),
+                Some(IcmpPredicate::Eq | IcmpPredicate::Ne)
+            ) {
+                for factor in result.factors.clone() {
+                    if factor != -1 {
+                        push_unique(&mut result.factors, factor.wrapping_neg());
+                    }
+                }
+                push_unique(&mut result.factors, -1);
+            }
+        }
+        Ok(result)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GenerationStage {
+    Reassociate,
+    Combine,
+    SymbolicOffset,
+    ConstantOffset,
+    Scale,
+}
+impl GenerationStage {
+    pub const ORDER: [Self; 5] = [
+        Self::Reassociate,
+        Self::Combine,
+        Self::SymbolicOffset,
+        Self::ConstantOffset,
+        Self::Scale,
+    ];
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Reassociate => "reassociate",
+            Self::Combine => "combine",
+            Self::SymbolicOffset => "symbolic_offset",
+            Self::ConstantOffset => "constant_offset",
+            Self::Scale => "scale",
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct UseCandidates {
+    pub group: FixupGroup,
+    formulas: Vec<Formula>,
+    registers: Vec<Register>,
+    register_ids: HashMap<Register, usize>,
+    seen: HashSet<Vec<(usize, usize)>>,
+}
+impl UseCandidates {
+    pub fn formulas(&self) -> &[Formula] {
+        &self.formulas
+    }
+    pub fn registers(&self) -> &[Register] {
+        &self.registers
+    }
+    fn remember(&mut self, formula: Formula) -> bool {
+        let mut counts: HashMap<usize, usize> = HashMap::new();
+        for register in formula.registers() {
+            let id = *self
+                .register_ids
+                .entry(register.clone())
+                .or_insert_with(|| {
+                    let id = self.registers.len();
+                    self.registers.push(register.clone());
+                    id
+                });
+            *counts.entry(id).or_default() += 1;
+        }
+        let mut key: Vec<_> = counts.into_iter().collect();
+        key.sort_unstable();
+        if !self.seen.insert(key) {
+            return false;
+        }
+        self.formulas.push(formula);
+        true
+    }
+}
+#[derive(Clone, Debug)]
+pub struct CandidatePlan {
+    pub header: BlockId,
+    pub inputs: CandidateInputs,
+    pub uses: Vec<UseCandidates>,
+    next_stage: usize,
+}
+impl CandidatePlan {
+    pub fn new(
+        analysis: &mut LoopRecurrences<'_>,
+        groups: &FixupGroups,
+        inputs: CandidateInputs,
+        policy: &impl StrengthReductionPolicy,
+    ) -> Result<Self, GenerationError> {
+        Registers::new(analysis, groups.header)?;
+        let mut uses = Vec::new();
+        for group in &groups.groups {
+            Registers::new(analysis, groups.header)?.check(&group.expression)?;
+            if group.min_offset > group.max_offset {
+                return Err(GenerationError::InvalidOffsets);
+            }
+            for fixup in &group.fixups {
+                let module = analysis.module();
+                let slot = module.operand(fixup.slot).map_err(RecurrenceError::from)?;
+                if slot.owner != OperandOwner::Instruction(fixup.user)
+                    || slot.value != Some(fixup.operand)
+                {
+                    return Err(RecurrenceError::Ir(IrError::BrokenLink).into());
+                }
+                if module
+                    .block(
+                        module
+                            .instruction(fixup.user)
+                            .map_err(RecurrenceError::from)?
+                            .parent,
+                    )
+                    .map_err(RecurrenceError::from)?
+                    .parent
+                    != analysis.function()
+                {
+                    return Err(RecurrenceError::Ir(IrError::CrossFunction).into());
+                }
+                if !(group.min_offset..=group.max_offset).contains(&fixup.offset) {
+                    return Err(GenerationError::InvalidOffsets);
+                }
+            }
+            let formula = initial_formula(analysis, groups.header, &group.expression)?;
+            if !formula.legal_for(analysis, groups.header, group, policy)? {
+                return Err(GenerationError::IllegalFormula);
+            }
+            let mut use_ = UseCandidates {
+                group: group.clone(),
+                formulas: Vec::new(),
+                registers: Vec::new(),
+                register_ids: HashMap::new(),
+                seen: HashSet::new(),
+            };
+            use_.remember(formula);
+            uses.push(use_);
+        }
+        Ok(Self {
+            header: groups.header,
+            inputs,
+            uses,
+            next_stage: 0,
+        })
+    }
+    /// Generate each implemented local stage once in reference order. The plan
+    /// is tied to its analysis arena; graph edits require rebuilding snapshots.
+    pub fn generate_next(
+        &mut self,
+        analysis: &mut LoopRecurrences<'_>,
+        policy: &impl StrengthReductionPolicy,
+    ) -> Result<Option<GenerationStage>, GenerationError> {
+        // Revalidate even a completed/empty plan before the early return.
+        Registers::new(analysis, self.header)?;
+        for use_ in &self.uses {
+            Registers::new(analysis, self.header)?.check(&use_.group.expression)?;
+        }
+        let Some(stage) = GenerationStage::ORDER.get(self.next_stage).copied() else {
+            return Ok(None);
+        };
+        for use_ in &mut self.uses {
+            let count = use_.formulas.len();
+            let mut generator = Generator {
+                analysis,
+                header: self.header,
+                policy,
+                use_,
+            };
+            for position in 0..count {
+                let base = generator.use_.formulas[position].clone();
+                match stage {
+                    GenerationStage::Reassociate => generator.reassociate(&base, 0)?,
+                    GenerationStage::Combine => generator.combine(&base)?,
+                    GenerationStage::SymbolicOffset => generator.symbolic_offsets(&base)?,
+                    GenerationStage::ConstantOffset => generator.constant_offsets(&base)?,
+                    GenerationStage::Scale => generator.scales(&base, &self.inputs.factors)?,
+                }
+            }
+        }
+        self.next_stage += 1;
+        Ok(Some(stage))
+    }
+}
+struct Generator<'a, 'm, P> {
+    analysis: &'a mut LoopRecurrences<'m>,
+    header: BlockId,
+    policy: &'a P,
+    use_: &'a mut UseCandidates,
+}

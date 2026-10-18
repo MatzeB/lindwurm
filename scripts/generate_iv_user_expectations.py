@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = [*DESCRIPTION_FIXTURES, "iv_users.ll", "lsr_uses.ll"]
 
 
-def generate(python_root: Path, classify: bool = False, groups: bool = False, formulas: bool = False):
-    groups = groups or formulas
+def generate(python_root: Path, classify: bool = False, groups: bool = False, formulas: bool = False, candidates: bool = False):
+    groups = groups or formulas or candidates
     sys.path.insert(0, str(python_root))
     from llvm_analysis.loops import function_loops
     from llvm_analysis.recurrence import Extended, Product, Quotient, MinMax, Rec, Linear, LoopRecurrences, type_bits
@@ -25,7 +25,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
     from llvm_ir.data_layout import DataLayout
     from llvm_parse.parser import parse
     from isel.preparation import lower_geps
-    from isel.strength_reduction import collect_uses, _Instance, _access_type, dominator_tree
+    from isel.strength_reduction import collect_uses, _Instance, _RegUses, _access_type, dominator_tree
     from isel.lsr_formula import Registers, UseKind, legal_use
     from llvm_print.print import print_context, print_type
     from types import SimpleNamespace, MethodType
@@ -35,7 +35,8 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
     lines = []
     hashes = {}
     role_refinements = []
-    for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if groups else []), *(["lsr_formulas.ll"] if formulas else [])]:
+    candidate_fixups = 0
+    for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if groups else []), *(["lsr_formulas.ll"] if formulas or candidates else []), *(["lsr_candidates.ll"] if candidates else [])]:
         source = (ROOT / "tests/fixtures" / fixture).read_text()
         hashes[fixture] = hashlib.sha256(source.encode()).hexdigest()
         module = parse(StringIO(source))
@@ -87,6 +88,12 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                 scope.uses, scope.use_map = [], {}
                 scope._reconcile_new_offset = MethodType(_Instance._reconcile_new_offset, scope)
                 grouped = []
+                if candidates:
+                    scope.counter_uses, scope.factors, scope.types = uses, {}, {}
+                    for method in ["_normalized", "_legal", "_always_foldable_register", "_add_immediate_value", "_insert_formula", "_count_registers", "_generate_reassociations", "_generate_reassociations_impl", "_generate_combinations", "_generate_symbolic_offsets", "_generate_symbolic_offsets_impl", "_generate_constant_offsets", "_generate_constant_offsets_impl", "_generate_scales"]:
+                        setattr(scope, method, MethodType(getattr(_Instance, method), scope))
+                    scope.reg_uses = _RegUses()
+                    _Instance._collect_interesting_types_and_factors(scope)
                 for index, use in enumerate(uses):
                     indices = [index for index, operand in enumerate(use.user.operands) if operand is use.operand]
                     if not classify and not groups:
@@ -108,6 +115,11 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                             if difference is not None and difference.base is None:
                                 kind = UseKind.ICMP_ZERO
                                 expression = difference
+                    if candidates and isinstance(use.user, ICmp) and use.user.pred in (Predicate.EQ, Predicate.NE):
+                        for factor in list(scope.factors):
+                            if factor != -1:
+                                scope.factors[((-factor + (1 << 63)) % (1 << 64)) - (1 << 63)] = None
+                        scope.factors[-1] = None
                     roles = []
                     outside_flags = []
                     for slot in indices:
@@ -128,7 +140,7 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                     base = expression.base.name if expression.base is not None else "-"
                     if not groups:
                         lines.append("\t".join([*prefix, "classified", str(index), labels[use.operand][1], labels[use.user][1], str(use.post_increment).lower(), base, encode(expression.start), encode(expression.step), "|".join(roles)]))
-                if groups:
+                if groups and not candidates:
                     for index, (expression, fixups) in enumerate(grouped):
                         group = scope.uses[index]
                         base = expression.base.name if expression.base is not None else "-"
@@ -148,6 +160,27 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
                             lines.append("\t".join([*prefix, "base_reg", str(index), str(slot), *encode_register(value)]))
                         if formula.scaled_reg is not None:
                             lines.append("\t".join([*prefix, "scaled_reg", str(index), *encode_register(formula.scaled_reg)]))
+                if candidates:
+                    candidate_fixups += sum(len(fixups) for _, fixups in grouped)
+                    lines.append("\t".join([*prefix, "inputs", ",".join(map(str, scope.factors)) or "-", ",".join(map(str, scope.types)) or "-"]))
+                    for index, (expression, fixups) in enumerate(grouped):
+                        group = scope.uses[index]
+                        group.all_fixups_outside_loop = all(outside for _, _, _, outside in fixups)
+                        scope._insert_formula(group, index, _Instance._initial_formula(scope, expression))
+                    def snapshot(stage):
+                        for index, group in enumerate(scope.uses):
+                            lines.append("\t".join([*prefix, "candidates", stage, str(index), group.kind.name.lower(), str(len(group.formulae)), str(len(group.regs))]))
+                            for position, formula in enumerate(group.formulae):
+                                def encode_register(value):
+                                    return "~".join([type_text(value.type), value.base.name if value.base is not None else "-", encode(value.start), encode(value.step)])
+                                regs = "|".join(encode_register(r) for r in formula.registers()) or "-"
+                                lines.append("\t".join([*prefix, "candidate", stage, str(index), str(position), str(formula.has_base_reg).lower(), str(formula.scale), formula.base_global.name if formula.base_global is not None else "-", str(formula.base_offset), str(formula.unfolded_offset), str(len(formula.base_regs)), regs]))
+                    snapshot("initial")
+                    for stage, method in [("reassociate", "_generate_reassociations"), ("combine", "_generate_combinations"), ("symbolic_offset", "_generate_symbolic_offsets"), ("constant_offset", "_generate_constant_offsets"), ("scale", "_generate_scales")]:
+                        for index, group in enumerate(scope.uses):
+                            for position in range(len(group.formulae)):
+                                getattr(scope, method)(group, index, group.formulae[position])
+                        snapshot(stage)
                 visited = ",".join(labels[value][1] for value in sorted(processed, key=lambda value: labels[value][0])) or "-"
                 lines.append("\t".join([*prefix, "processed", visited]))
     text = "\n".join(lines) + "\n"
@@ -173,6 +206,14 @@ def generate(python_root: Path, classify: bool = False, groups: bool = False, fo
     if formulas:
         manifest["phase"] = "initial formulas before candidate generation, search or expansion"
         manifest["formulas"] = sum(row.split("\t")[3] == "formula" for row in lines)
+    if candidates:
+        manifest["phase"] = "five local reuse stages before compare rescaling, widening, cross-use offsets, search or expansion"
+        manifest["stage_order"] = ["initial", "reassociate", "combine", "symbolic_offset", "constant_offset", "scale"]
+        manifest["groups"] = sum(row.split("\t")[3:5] == ["candidates", "initial"] for row in lines)
+        manifest["fixups"] = candidate_fixups
+        manifest["final_formulas"] = sum(row.split("\t")[3:5] == ["candidate", "scale"] for row in lines)
+        manifest["candidate_observations"] = sum(row.split("\t")[3] == "candidate" for row in lines)
+        manifest["factor_inputs"] = "Actual _collect_interesting_types_and_factors plus EQ/NE negated factors from initial use classification."
     return text, json.dumps(manifest, indent=2) + "\n"
 
 
@@ -184,10 +225,11 @@ def main():
     parser.add_argument("--classify", action="store_true")
     parser.add_argument("--groups", action="store_true")
     parser.add_argument("--formulas", action="store_true")
+    parser.add_argument("--candidates", action="store_true")
     args = parser.parse_args()
-    args.groups = args.groups or args.formulas
-    text, manifest = generate(args.python_root.resolve(), args.classify, args.groups, args.formulas)
-    stem = "python_lsr_formulas" if args.formulas else "python_lsr_fixups" if args.groups else "python_lsr_uses" if args.classify else "python_iv_users"
+    args.groups = args.groups or args.formulas or args.candidates
+    text, manifest = generate(args.python_root.resolve(), args.classify, args.groups, args.formulas, args.candidates)
+    stem = "python_lsr_candidates" if args.candidates else "python_lsr_formulas" if args.formulas else "python_lsr_fixups" if args.groups else "python_lsr_uses" if args.classify else "python_iv_users"
     for name, content in [(f"{stem}.tsv", text), (f"{stem}.json", manifest)]:
         path = ROOT / "tests/fixtures" / name
         if args.check:
@@ -196,13 +238,15 @@ def main():
         else:
             path.write_text(content)
     if args.rust_binary:
-        for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if args.groups else []), *(["lsr_formulas.ll"] if args.formulas else [])]:
+        for fixture in [*FIXTURES, *(["lsr_fixups.ll"] if args.groups else []), *(["lsr_formulas.ll"] if args.formulas or args.candidates else []), *(["lsr_candidates.ll"] if args.candidates else [])]:
             expected = "\n".join("\t".join(row.split("\t")[1:]) for row in text.splitlines() if row.split("\t")[0] == fixture) + "\n"
-            result = subprocess.run([str(args.rust_binary.resolve(strict=True)), str(ROOT / "tests/fixtures" / fixture), *(["--formulas"] if args.formulas else ["--groups"] if args.groups else ["--classify"] if args.classify else [])], capture_output=True, text=True, timeout=30)
+            result = subprocess.run([str(args.rust_binary.resolve(strict=True)), str(ROOT / "tests/fixtures" / fixture), *(["--candidates"] if args.candidates else ["--formulas"] if args.formulas else ["--groups"] if args.groups else ["--classify"] if args.classify else [])], capture_output=True, text=True, timeout=30)
             if result.returncode or result.stderr or result.stdout != expected:
                 difference = "".join(difflib.unified_diff(expected.splitlines(True), result.stdout.splitlines(True), fromfile="Python", tofile="Rust"))
                 raise SystemExit(f"IV user mismatch: {fixture}\n{result.stderr}\n{difference}")
-        if args.formulas:
+        if args.candidates:
+            print(f"live native local candidates match {len(text.splitlines())} Python observations with documented per-slot roles")
+        elif args.formulas:
             print(f"live native initial formulas match {len(text.splitlines())} Python observations with documented per-slot roles")
         elif args.groups:
             print(f"live native fixup groups match {len(text.splitlines())} Python observations with documented per-slot roles")
