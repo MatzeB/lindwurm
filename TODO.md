@@ -615,6 +615,11 @@ search masks and the remaining profile gaps".
 
 ## Smaller items
 
+- Rotating loop-carried copies now preserve the old value into its free
+  header home before defining its successor (`_move_carried_value()` in
+  regalloc). This removes the extra next-node copy in lists. Seidel-2d's
+  overlapping floating-point carries and its shared LEA remain to address.
+
 - Have `make generated` run `ruff format` on what the generators write
   (`x86/gen/`, `asm2mir/gen/`), so that formatting the tree does not change
   generated files and they come out the same way every time.

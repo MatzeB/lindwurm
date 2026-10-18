@@ -156,6 +156,42 @@ the suite's compile settings, including its PolyBench include path.
 
 ||||||| parent of 4e5181cd (Keep hot loop invariants resident without speculative spill traffic)
 
+||||||| parent of 0709951c (Preserve rotating loop values before defining their successors)
+## 2026-10-18: preserve rotating list values before their successor
+
+Implementation: the commit adding this entry, following `4e5181cd`.
+LLVM test-suite and host/tool versions are those of the hot-loop entry below.
+Compile `Shootout/lists.c` with LLVM/clang 23.1.0 `-O3 -march=x86-64-v3
+-DNDEBUG`, disabling Nix hardening; run the llpc executable with `10000`.
+The source uses 100 nodes per list. Both runs print `100`.
+
+Callgrind whole-process Ir changes from 69,163,692 to 65,223,714, a reduction
+of 3,939,978 (5.70%). No cycle timing. The main comparison loops go from:
+
+```asm
+    movq 8(%rdi), %r10
+    cmpq %rdx, %r10
+    je exit
+    movq %rdi, %r8
+    movq %r10, %rdi
+    jmp header
+```
+
+to:
+
+```asm
+    movq %rdi, %r8
+    movq 8(%rdi), %rdi
+    cmpq %rdx, %rdi
+    jne header
+```
+
+One copy is moved before the load, the result copy disappears, and the empty
+backedge lets layout remove an unconditional jump. This is a preservation
+copy into a free register, not an independent vote for each join argument.
+The reduced list-walk MIR and assembly guard the ordering; cold-backedge and
+dying-input variants reject unprofitable or destructive early copies.
+
 ## 2026-10-18: hot-loop invariant residency
 
 Implementation: the commit adding this entry, based on `4366789b`.

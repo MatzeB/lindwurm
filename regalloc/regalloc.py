@@ -1094,7 +1094,12 @@ def _take_register(
     return register
 
 
-def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> bool:
+def _try_preserve(
+    state: RegAllocState,
+    original: Value,
+    before: Operation,
+    preferred: Register | None = None,
+) -> bool:
     """Move a live value to a surviving register at an actual conflict.
 
     Only free registers are candidates. The new representative can cross blocks.
@@ -1119,9 +1124,18 @@ def _try_preserve(state: RegAllocState, original: Value, before: Operation) -> b
         register = assigned_register(value)
         if register is not None:
             forbidden |= register.register_units
-    register = _available_from_class(
-        forbidden | state.assigned_units, register_class, _avoid_units(state, original)
-    )
+    if preferred is not None:
+        register = preferred
+        if register not in register_class or not _available(
+            forbidden | state.assigned_units, register
+        ):
+            return False
+    else:
+        register = _available_from_class(
+            forbidden | state.assigned_units,
+            register_class,
+            _avoid_units(state, original),
+        )
     if register is None:
         return False
     # Later stores must not read the original register after it has been reused.
@@ -1560,6 +1574,50 @@ def _resolve_operands(
     return [register for _, register in dying]
 
 
+def _move_carried_value(
+    state: RegAllocState, operation: Operation, result: Value, register: Register
+) -> bool:
+    """Move an old carried value to its home before defining its successor."""
+    flow = state.ctx.flow
+    if flow is None or flow.loops.node2loop[state.block].depth == 0:
+        return False
+    occupant = _register_occupant(state, register)
+    if occupant is None:
+        return False
+    for use in result.uses:
+        if not isinstance(use, BlockEdgeOperand):
+            continue
+        edge = use.owner
+        loop = flow.loops.node2loop[edge.dest]
+        if (
+            loop.depth == 0
+            or loop.members[0] is not edge.dest
+            or edge.source not in state.ctx.loop_members[loop]
+        ):
+            continue
+        boundary = state.ctx.entry_states.get(edge.dest)
+        if (
+            boundary is None
+            or boundary.register.get(edge.dest.arguments[use.number]) is not register
+        ):
+            continue
+        if _edge_weight(state.ctx, edge) < 0.5 * _weight(state.ctx, state.block):
+            continue
+        for incoming, argument in zip(edge.operands, edge.dest.arguments, strict=True):
+            if _origin(state.ctx, incoming.value) is not occupant:
+                continue
+            target = boundary.register.get(argument)
+            if (
+                target is not None
+                and not _clobbered(
+                    state.next_uses.lookahead(occupant).may_clobber, target
+                )
+                and _try_preserve(state, occupant, operation, target)
+            ):
+                return True
+    return False
+
+
 def _assign_results(
     state: RegAllocState,
     operation: MIOperation,
@@ -1613,10 +1671,15 @@ def _assign_results(
             if can_use_desired and not _available(
                 state.assigned_units, desired_register
             ):
+                _move_carried_value(state, operation, result, desired_register)
                 occupants = _register_occupants(state, desired_register)
-                if occupants.isdisjoint(pinned) and all(
-                    value in state.in_memory or _doomed(state, value)
-                    for value in occupants
+                if (
+                    occupants
+                    and occupants.isdisjoint(pinned)
+                    and all(
+                        value in state.in_memory or _doomed(state, value)
+                        for value in occupants
+                    )
                 ):
                     _displace_register(state, desired_register, operation, pinned)
             avoid_units = _fallback_clobbers(

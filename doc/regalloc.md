@@ -309,6 +309,18 @@ a list carrying the previous and the current node and loads the next node
 where the previous one was. This is a preference among free registers; it
 evicts nothing.
 
+When a loop result wants an occupied header register, `_move_carried_value()`
+checks whether the occupant flows into another argument on the same backedge.
+If that other home is free, a preservation copy can move the old value there
+before the result is defined. The result then takes its header home directly,
+removing the later result copy. This handles a list's current-to-previous
+rotation without requiring the new node to pass through a temporary register.
+Only a backedge running at least half as often as the definition qualifies;
+no occupied register is evicted, and an actual clobber of the old value's new
+home rejects it. The preservation helper excludes every input and output
+register of the current instruction, including inputs whose allocation state
+has already been freed, so an early copy cannot destroy a dying operand.
+
 At an ordinary block, a live-in keeps the register it has at the end of the
 allocated predecessor with the highest incoming-edge frequency, and the other
 predecessors are made to match. Edge frequency includes branch probability, so
