@@ -6,6 +6,9 @@ declare <8 x i32> @llvm.masked.gather.v8i32.v8p0(<8 x ptr>, i32, <8 x i1>, <8 x 
 declare void @gather_zen4(ptr, ptr, ptr) "target-cpu"="znver4" "target-features"=""
 declare void @gather_avoid(ptr, ptr, ptr) "target-cpu"="znver4" "target-features"="+prefer-no-gather"
 declare void @gather_slow(ptr, ptr, ptr) "target-cpu"="znver2" "target-features"=""
+@row_table = external global [256 x i32]
+declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
+declare void @gather_rows(i64, ptr) "target-cpu"="znver4"
 }
 g = import generic
 func @gather_zen4 {
@@ -128,4 +131,41 @@ func @gather_slow {
 // 	vzeroupper
 // 	retq
 // 	.cfi_endproc
+// ```
+func @gather_rows {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %group:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.poison
+    %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
+    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
+    %4:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr ([64 x i8], ptr @row_table, <4 x i64> <i64 0, i64 1, i64 2, i64 3>)"]
+    %pointers:llvm<<4 x ptr>> = g.gep [source_element_type=llvm<[256 x i8]>] %4, %group
+    %values:llvm<<4 x i32>>, %5:state = g.call [function_type=llvm<"<4 x i32> (<4 x ptr>, i32, <4 x i1>, <4 x i32>)">] %llvm.masked.gather.v4i32.v4p0, %pointers, %3, %2, %1, %0
+    %6:state = g.store [align=1] %values, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// gather_rows:
+// 	.cfi_startproc
+// 	shlq	$8, %rdi
+// 	movq	row_table@GOTPCREL(%rip), %rax
+// 	addq	%rdi, %rax
+// 	vmovups	.Lconst.gather_rows.v256.0000000000000003000000000000000200000000000000010000000000000000(%rip), %ymm0
+// 	vpsllq	$6, %ymm0, %ymm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vpcmpeqd	%xmm2, %xmm2, %xmm2
+// 	vpgatherqd	%xmm2, (%rax,%ymm0), %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.gather_rows.v256.0000000000000003000000000000000200000000000000010000000000000000:
+// 	.zero	8
+// 	.quad	1
+// 	.quad	2
+// 	.quad	3
 // ```

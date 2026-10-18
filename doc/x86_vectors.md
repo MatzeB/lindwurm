@@ -595,9 +595,9 @@ expands every other gather, as we do. The target answers this through the
 legality hook of `expand_masked_memory()` (`MaskedAccess`, x86's
 `_legal_gather_scatter()` in `x86/isel/memops.py`), with these rules.
 
-Scatters, and the AVX-512 forms of gathers, need the `k` mask registers
-and EVEX encodings, and the backend has neither. A CPU with AVX-512 also
-has fast AVX2 gathers, and gets those.
+The gather selector uses AVX2 forms and their vector masks on AVX-512
+CPUs too. Scatters and AVX-512 gather forms would need their `k` mask
+registers and masked EVEX operand modeling.
 
 ### The generic form
 
@@ -608,7 +608,10 @@ sext(index[i]) * S`. `%base` is a scalar pointer, or null for none.
 `%index` is a vector of i32 or i64 lanes. `expand_masked_memory()` forms it
 from a kept call by taking the pointer vector apart through its chain of
 GEPs, as SelectionDAGBuilder's `getUniformBase()` and CodeGenPrepare's
-splitting of GEPs do, but for any number of indices:
+splitting of GEPs do, but for any number of indices. Constant-expression
+vector GEPs participate in the same decomposition: scalar symbols and
+lane offsets become the gather base and index without materializing a
+vector of absolute row addresses.
 
 - Scalar parts become the base: the base pointer, scalar and splat
   indices, struct offsets. A GEP of a GEP of the pointer vector, such as

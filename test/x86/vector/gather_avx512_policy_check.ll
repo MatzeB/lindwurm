@@ -1,6 +1,8 @@
 ; AVX-512 gather admission and its explicit/slow-AVX2 rejection policies.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+@row_table = global [256 x i32] zeroinitializer
+declare void @gather_rows(i64, ptr)
 @table = internal global [64 x i32] zeroinitializer
 @indices = internal global [8 x i32] zeroinitializer
 @output = internal global [8 x i32] zeroinitializer
@@ -64,6 +66,43 @@ tested:
 exit:
   ret void
 }
+define internal void @test_rows() {
+entry:
+  br label %init
+init:
+  %i = phi i64 [0, %entry], [%next_i, %init]
+  %small = trunc i64 %i to i32
+  %v = mul i32 %small, 19
+  %p = getelementptr i32, ptr @row_table, i64 %i
+  store i32 %v, ptr %p
+  %next_i = add i64 %i, 1
+  %initialized = icmp eq i64 %next_i, 256
+  br i1 %initialized, label %groups, label %init
+groups:
+  %group = phi i64 [0, %init], [%next_group, %tested]
+  call void @gather_rows(i64 %group, ptr @output)
+  br label %lanes
+lanes:
+  %lane = phi i64 [0, %groups], [%next_lane, %lanes]
+  %group_index = mul i64 %group, 64
+  %lane_index = mul i64 %lane, 16
+  %index = add i64 %group_index, %lane_index
+  %want_p = getelementptr i32, ptr @row_table, i64 %index
+  %want = load volatile i32, ptr %want_p
+  %actual_p = getelementptr i32, ptr @output, i64 %lane
+  %actual = load i32, ptr %actual_p
+  %ok = icmp eq i32 %actual, %want
+  call void @check(i1 %ok)
+  %next_lane = add i64 %lane, 1
+  %done = icmp eq i64 %next_lane, 4
+  br i1 %done, label %tested, label %lanes
+tested:
+  %next_group = add i64 %group, 1
+  %all = icmp eq i64 %next_group, 4
+  br i1 %all, label %exit, label %groups
+exit:
+  ret void
+}
 define i32 @main() {
 entry:
   br label %init
@@ -82,6 +121,7 @@ run:
   call void @test(ptr @gather_zen4, ptr %base)
   call void @test(ptr @gather_avoid, ptr %base)
   call void @test(ptr @gather_slow, ptr %base)
+  call void @test_rows()
   %nfail = load i32, ptr @failures
   ret i32 %nfail
 }

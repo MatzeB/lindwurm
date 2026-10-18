@@ -25,3 +25,14 @@ entry:
   store <8 x i32> %values, ptr %out, align 1
   ret void
 }
+
+; Constant row addresses under a dynamic group offset, as in lencod block.c.
+@row_table = external global [256 x i32]
+declare <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr>, i32, <4 x i1>, <4 x i32>)
+define void @gather_rows(i64 %group, ptr %out) "target-cpu"="znver4" {
+entry:
+  %pointers = getelementptr [256 x i8], <4 x ptr> getelementptr ([64 x i8], ptr @row_table, <4 x i64> <i64 0, i64 1, i64 2, i64 3>), i64 %group
+  %values = call <4 x i32> @llvm.masked.gather.v4i32.v4p0(<4 x ptr> %pointers, i32 4, <4 x i1> <i1 true, i1 true, i1 true, i1 true>, <4 x i32> poison)
+  store <4 x i32> %values, ptr %out, align 1
+  ret void
+}

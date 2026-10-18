@@ -14,7 +14,9 @@ of i32 or i64 lanes.
 
 The pointer vector is taken apart through its chain of GEPs, as
 SelectionDAGBuilder's `getUniformBase()` and CodeGenPrepare's splitting of
-GEPs do, but for any number of indices:
+GEPs do, but for any number of indices. Constant-expression vector GEPs
+are decomposed too: their scalar base and lane offsets are materialized,
+so a table-row vector never needs a vector of absolute addresses:
 
 - the scalar parts go into the base: the base pointer, scalar and splat
   indices, constant offsets;
@@ -45,6 +47,7 @@ from llvm_ir.constants import (
     ConstantInt,
     ConstantPointerNull,
     ConstantVector,
+    GetElementPtrConstantExpr,
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.gep import signed_index
@@ -120,10 +123,28 @@ def _add_index(
     )
 
 
-def _add_gep(address: _Address, gep: Operation, layout: DataLayout, bits: int) -> Value:
-    """Adds the indices of `gep` to `address`; returns its pointer operand."""
-    pointer, *indices = g.data_inputs(gep)
-    current = g.attr(gep, "source_element_type")
+def _add_gep(
+    address: _Address,
+    gep: Operation | GetElementPtrConstantExpr,
+    layout: DataLayout,
+    bits: int,
+    emitter: _Emitter,
+) -> Value:
+    """Add an instruction or constant GEP's indices; return its pointer.
+
+    Constant vector GEPs describe table rows just as instruction GEPs do.
+    Materialize their operands, not the vector of absolute row addresses.
+    """
+    if isinstance(gep, GetElementPtrConstantExpr):
+        inputs = []
+        for operand in gep.operands:
+            assert isinstance(operand, Constant)
+            inputs.append(emitter.constant(operand))
+        pointer, *indices = inputs
+        current = gep.source_element_type
+    else:
+        pointer, *indices = g.data_inputs(gep)
+        current = g.attr(gep, "source_element_type")
     assert isinstance(current, Type)
     for position, index in enumerate(indices):
         vector = isinstance(g.value_type(index), VectorType)
@@ -150,7 +171,9 @@ def _add_gep(address: _Address, gep: Operation, layout: DataLayout, bits: int) -
     return pointer
 
 
-def _decompose(pointers: Value, layout: DataLayout, bits: int) -> _Address:
+def _decompose(
+    pointers: Value, layout: DataLayout, bits: int, emitter: _Emitter
+) -> _Address:
     address = _Address()
     value = pointers
     while True:
@@ -161,7 +184,11 @@ def _decompose(pointers: Value, layout: DataLayout, bits: int) -> _Address:
             address.base = scalar
             return address
         if g.matches(value, ops.I_GetElementPtr):
-            value = _add_gep(address, g.operation(value), layout, bits)
+            value = _add_gep(address, g.operation(value), layout, bits, emitter)
+            continue
+        constant = g.payload(value)
+        if isinstance(constant, GetElementPtrConstantExpr):
+            value = _add_gep(address, constant, layout, bits, emitter)
             continue
         # Pointers of their own: their integer values are one more term.
         address.vectors.append((value, 1))
@@ -321,7 +348,7 @@ def form_gather(
     assert isinstance(element, PointerType)
     bits = layout.index_size_bits(element.address_space_id)
     emitter = _Emitter(call)
-    address = _decompose(pointers, layout, bits)
+    address = _decompose(pointers, layout, bits, emitter)
     base = _base(emitter, address, bits)
     index, scale = _index(emitter, address, typ.num_elements, bits)
     (state,) = (o.value for o in call.operands if isinstance(o.value.type, StateType))
