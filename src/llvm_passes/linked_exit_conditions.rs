@@ -1,4 +1,5 @@
 //! Rotated-loop exit reads and compare placement, using native SSA/CFG links.
+use super::{MaximumBoundRewrite, simplify_lsr_maximum_bounds};
 use crate::llvm_analysis::{
     iv_users::{CounterUse, collect_counter_uses},
     lsr_policy::{AddressMode, StrengthReductionPolicy},
@@ -39,12 +40,16 @@ impl std::error::Error for ExitPreparationError {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExitConditionPreparation {
     header: BlockId,
+    maximum_bounds: Vec<MaximumBoundRewrite>,
     increment_position: Option<InstructionId>,
     post_increment: Vec<(InstructionId, ValueId)>,
     moved: Vec<InstructionId>,
     cloned: Vec<(InstructionId, InstructionId)>,
 }
 impl ExitConditionPreparation {
+    pub fn maximum_bounds(&self) -> &[MaximumBoundRewrite] {
+        &self.maximum_bounds
+    }
     pub fn header(&self) -> BlockId {
         self.header
     }
@@ -61,7 +66,7 @@ impl ExitConditionPreparation {
         &self.cloned
     }
     pub fn changed(&self) -> bool {
-        !self.moved.is_empty() || !self.cloned.is_empty()
+        !self.maximum_bounds.is_empty() || !self.moved.is_empty() || !self.cloned.is_empty()
     }
 }
 enum Placement {
@@ -150,8 +155,8 @@ fn may_reuse_before(
 
 /// Mark eligible exiting counter reads post-increment and put integer compares
 /// next to their branches. Shared compares are cloned with typed properties and
-/// metadata preserved. No CFG edges or source arithmetic are changed. Maximum-
-/// bound simplification is a separate transformation, not performed here.
+/// metadata preserved. Maximum bounds are simplified first and analysis is
+/// rebuilt before read/placement decisions. No CFG edges are changed.
 /// Source/output are verified. Earlier successful moves/clones survive a later
 /// error; each checked movement and operand replacement is individually atomic.
 pub fn prepare_lsr_exit_conditions(
@@ -160,7 +165,7 @@ pub fn prepare_lsr_exit_conditions(
     layout: &DataLayout,
     policy: &impl StrengthReductionPolicy,
 ) -> Result<ExitConditionPreparation, ExitPreparationError> {
-    module.verify()?;
+    let maximum_bounds = simplify_lsr_maximum_bounds(module, header, layout)?;
     let function = module.block(header)?.parent;
     let mut analysis = LoopRecurrences::new(module, function, layout)?;
     let raw = collect_counter_uses(&mut analysis, header)?;
@@ -186,6 +191,7 @@ pub fn prepare_lsr_exit_conditions(
         .collect::<Result<_, IrError>>()?;
     let mut report = ExitConditionPreparation {
         header,
+        maximum_bounds,
         increment_position: None,
         post_increment: vec![],
         moved: vec![],

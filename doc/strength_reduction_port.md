@@ -1018,8 +1018,8 @@ nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_target cargo build -
 New full-pipeline executions cover 160 scalar/pointer/early-exit cases and every
 i8 bit pattern for a truncation-controlled branch (256 more checks). The full
 pinned inventory still LLVM-verifies in all 46 functions. The 23 Python unit
-sources now give 6 exact matches and 17 differing outputs, with no failures.
-Chains, shadow IVs, maximum-bound/exit-value/invariant preparation, critical/EH
+sources now give 7 exact matches and 16 differing outputs, with no failures.
+Chains, shadow IVs, exit-value/invariant preparation, critical/EH
 edges and remaining cleanup still need work. Detailed costs remain deferred;
 this does not establish full strength-reduction parity or the backend handoff.
 
@@ -1041,3 +1041,41 @@ initial values are poison, and a full-pass noundef exit call with a poison
 stride. The actual fixed Python full pass still introduces poison on that
 case; see PY-021 and `scripts/reproduce_python_poison_stride.py`. This deliberate
 correctness difference is separate from structural output parity.
+
+## Maximum-bound preparation
+
+`simplify_lsr_maximum_bounds` recovers relational exit tests hidden by a select
+maximum: `{1,+,1} == smax(1,n)` becomes `>= n`, and `!=` becomes `< n` (unsigned
+forms use unsigned predicates). Both comparison operand orders, all ordered
+select predicates and commuted select-condition operands are supported.
+`1+smax(0,n)` becomes `> n` / `<= n` when its n+1 arm has nsw or native range
+facts exclude signed overflow. A wrapping offset bound is deliberately declined.
+
+The test must dominate the unique latch and exit on equality; its bound must be
+loop invariant. These conditions prove that defined executions reach the target
+before wrap. Merely recognizing modular `{1,+,1}` does not establish that proof.
+Source metadata/debug users remain linked; rewrites preserve the original
+comparison result and operand-slot identities, dropping samesign and unknown
+metadata while retaining dbg/annotation. Maximum selects with only debug uses
+remain until normal DCE salvages them. The default exit-preparation API runs
+this helper first, rebuilds analysis, and records its edits in `maximum_bounds`.
+
+Seventeen ordinary cases match actual fixed Python OptimizeMax predicates and
+operands. Six additional native positive cases cover signed offsets and
+commuted equality. Regressions execute 6,908 defined inputs against their
+original functions after standalone preparation and again after the full pass
+(13,816 comparisons). The same runs include declined reversed-edge, bypassable,
+changing-bound and wrapping-offset cases. i2/i64/i257 graph/print/LLVM checks,
+metadata/identity preservation, debug salvage and invalid-header checks cover
+the native API boundaries.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/compare_lsr_maximum_bounds.py --rust-binary ../llparse_rusty_target/debug/examples/lsr_exit_conditions
+```
+
+Fixed Python main still rewrites a maximum when equality continues the loop;
+the actual full pass changes an i8 function's result from 1 to -64. PY-022
+records the LLVM-verified/executed reproducer. The native implementation declines
+that shape. Shadow IVs, chains, exit-value/invariant handling and critical/EH
+edge preparation remain; costs are still provisional and backend handoff is
+pending.

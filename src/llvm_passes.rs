@@ -6,6 +6,7 @@ mod linked_gep;
 mod linked_lcssa;
 mod linked_loop_simplify;
 mod linked_lsr_solution;
+mod linked_maximum_bounds;
 mod linked_phi_cleanup;
 mod linked_pipeline;
 mod linked_recurrence;
@@ -24,6 +25,7 @@ pub use linked_loop_simplify::simplify_loop;
 pub use linked_lsr_solution::{
     LsrSolutionError, LsrSolutionReport, SolutionOutcome, apply_lsr_solution_in_loop,
 };
+pub use linked_maximum_bounds::{MaximumBoundRewrite, simplify_lsr_maximum_bounds};
 pub use linked_phi_cleanup::remove_trivial_phis;
 pub use linked_pipeline::{
     LoopStageOutcome, LoopStageReport, LsrPipelineReport, run_lsr_pipeline, run_lsr_stages,

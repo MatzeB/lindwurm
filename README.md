@@ -181,7 +181,8 @@ later stage fails. The stages include GEP lowering, loop preparation, LCSSA,
 countdown/address rewrites, exit-test preparation, general formula application,
 temporary-PHI cleanup and DCE. Per-loop `formula_solution` reports choices,
 provisional cost and search-limit status. `exit_preparation` reports moved/cloned
-compares and post-increment reads. Detailed x86 costs and remaining
+compares, maximum-bound rewrites and post-increment reads.
+`simplify_lsr_maximum_bounds` exposes maximum-bound preparation separately. Detailed x86 costs and remaining
 exit/chain/edge preparation are incomplete; this does not establish Python
 final-pass parity. Both entry points return typed `StrengthReduceError` causes.
 Generated x86 instruction/register definitions are not needed for these stages.

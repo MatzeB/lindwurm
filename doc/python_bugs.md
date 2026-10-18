@@ -35,8 +35,8 @@ reproduction details.
 Verification on this revision: 63 focused Python unit tests and two parser
 transcript tests pass. The PY-019 and PY-020 scripts now accept `--expect-fixed`;
 the actual helpers preserve the original truth tables under LLVM verification
-and execution. This is targeted fix verification, not full-pass parity. PY-021 below is a new
-open finding on this fixed revision.
+and execution. This is targeted fix verification, not full-pass parity. PY-021–022 below are new
+open findings on this fixed revision.
 
 The historical pin remains available at `~/dev/llparse_reference_25e56113`.
 These two scripts choose it by default when present; `--expect-fixed` chooses
@@ -762,3 +762,32 @@ provenance and declines an unshifted reuse when shifting cancels an initial
 term. Regressions cover the full default pipeline plus simple and factored
 symbolic strides with unrelated poisonous matching PHIs:
 `tests/llvm_exit_conditions.rs` and `tests/llvm_lsr_expansion.rs`.
+
+## PY-022: Maximum-bound rewriting ignores which equality edge exits
+
+**Affected:** `isel/strength_reduction.py::_Instance._optimize_max` /
+`_optimize_loop_term_cond`. Reproduced 2026-10-17 on fixed main
+`af583f584cd339bab94fe36ddfd19d3b73b85670`; remains open.
+
+The matcher turns a unit counter's `i == smax(1,n)` into `i >= n` without
+checking that equality exits the loop. In `wrong_edge` from
+`tests/fixtures/lsr_maximum_bounds.ll`, equality instead continues the loop.
+For n=1 the original executes two iterations and returns i8 1. The actual full
+Python pass emits `icmp sge` on the continuing edge; it now continues until the
+counter wraps to a negative number and returns i8 -64 (bit pattern 192).
+The program has no overflow flags, poison assumptions or unbounded execution.
+Both original and transformed modules verify with LLVM, and lli produces those
+different results.
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_maximum_edge.py --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+The script invokes the actual full pass and supports `--expect-fixed`. LLVM's
+OptimizeMax additionally requires a computed trip count to match the select;
+that is absent here. Native maximum preparation proves the equality edge exits,
+its test dominates the latch and its bound is invariant. Offset bounds also
+require a signed no-overflow proof. `tests/llvm_maximum_bounds.rs` verifies the
+reversed-edge decline and executes all 256 n values through the native full
+pipeline against the original. Bypassable/changing/wrapping bound guards have
+separate native cases; they are not additional claimed Python reproductions.

@@ -9332,3 +9332,48 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining: maximum-bound simplification, shadow IVs, chains, exit-value and
   invariant handling, critical/EH edges and broader corpus parity. The backend
   handoff point is still pending.
+
+## 2026-10-17 — Recover relational tests from maximum trip bounds
+
+- Added simplify_lsr_maximum_bounds over native SSA/CFG/recurrence APIs. Unit
+  counters starting at one now compare directly with signed/unsigned bounds
+  hidden by max(1,n) selects. All ordered select predicates and both equality
+  operand orders work. Signed 1+smax(0,n) selects use <= / > when source nsw or
+  native range facts prove n+1 cannot wrap; wrapping cases are declined.
+- Exit preparation runs maximum simplification before rebuilding recurrence
+  uses/placement. maximum_bounds reports retain comparison/select/counter/bound
+  snapshots; changed() includes these edits. Existing compare results and
+  operand slots survive. Rewrites drop samesign/unknown metadata and preserve
+  dbg/annotation. Debug-only select references do not suppress optimization;
+  normal DCE later salvages and removes the unused maximum calculation.
+- Matching alone is insufficient: the equality edge must exit, the comparison
+  block must dominate the unique latch, and the bound must be invariant. Tests
+  cover reversed continuation, bypassed targets, changing bounds and signed
+  offset wrap. Invalid headers fail before edits; i2/i64/i257 output verifies
+  and roundtrips with native graph identities retained.
+- The focused eight-target gate passes 56 tests:
+  /tmp/llparse_maximum_final_gate.log. The additional debug-reference regression
+  and final six-test maximum suite pass with LLVM_OPT configured:
+  /tmp/llparse_maximum_debug_tests.log (57 unique tests across the two runs).
+  Maximum tests execute 6,908 defined original/native pairs after standalone
+  preparation and another 6,908 after the full pipeline (13,816 comparisons).
+- Seventeen ordinary cases match actual pinned Python OptimizeMax predicates
+  and operand identities: /tmp/llparse_maximum_python_helpers.log. Six more
+  native cases exercise signed offsets and commuted equality. The live helper
+  script checks the reference revision/input hashes.
+- Found PY-022 on fixed Python main: its full pass rewrites a maximum even when
+  equality continues the loop. LLVM verifies both programs and executes output
+  1 before the pass, i8 -64 afterward. Added an --expect-fixed-capable reproducer
+  and recorded the finding in doc/python_bugs.md. No Python source was changed.
+- All 46 pinned corpus functions still succeed and LLVM-verify:
+  /tmp/llparse_maximum_corpus.log. Fixed Python unit-source comparison improves
+  from 6 to 7 exact matches, with 16 structural differences and zero failures:
+  /tmp/llparse_maximum_unit_comparison.log. This is not execution equivalence
+  for that separate 23-program comparison set.
+- All-target Clippy passes: /tmp/llparse_maximum_clippy.log. Final library and
+  maximum-test Clippy passes too: /tmp/llparse_maximum_final_clippy.log. Rebuilt
+  x86_strength_reduce, native_lsr and lsr_exit_conditions in the main target:
+  /tmp/llparse_maximum_final_build.log. Formatting/diff checks pass.
+- Remaining: shadow IVs, chains, exit-value/invariant handling, critical/EH edges
+  and broader corpus parity. Detailed costs remain deferred. Backend handoff is
+  not yet reached; the overall native IR/transform goal remains active.

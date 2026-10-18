@@ -2733,7 +2733,19 @@ clones shared ones before their branches, preserving properties and metadata.
 Eligible rotated exit reads become post-increment fixups; the earliest condition
 dominating the latch anchors newly materialized counter updates. Earlier exits
 with potentially shared pre-increment uses are excluded. Nonrotated loops retain
-the latch terminator as anchor. Maximum/select-bound rewriting remains separate.
+the latch terminator as anchor. Maximum/select-bound rewriting runs first through
+`simplify_lsr_maximum_bounds`, followed by fresh analysis. The standalone helper
+returns `MaximumBoundRewrite` snapshots (comparison, select, counter, bound and
+new predicate). Equality/inequality against max(1,n) becomes a signed/unsigned
+relational test for a unit counter starting at one. The signed 1+smax(0,n) form
+also works when n+1 cannot wrap, proved by nsw or native range facts.
+
+Maximum rewrites require an invariant bound and an equality edge that exits,
+with the test dominating the unique latch. Comparison result/operand identities
+survive; stale metadata and samesign are dropped while dbg/annotation remain.
+Debug uses do not prevent a rewrite. Referenced selects remain until ordinary
+DCE can salvage their debug values. `maximum_bounds()` exposes these edits on
+exit preparation and `changed()` includes them.
 
 The default pipeline rebuilds analysis after preparation. Its report owns the
 marked user/value pairs and moved/cloned identities, with no borrowed analysis
