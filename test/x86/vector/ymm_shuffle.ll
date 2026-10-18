@@ -183,4 +183,16 @@ define void @lane_v2i64(ptr %p, ptr %q) #0 {
   ret void
 }
 
+; s293: lane 0 of a 128-bit vector in all eight lanes. Both halves are the
+; same 128-bit splat; the one that becomes the low half of the YMM value
+; (x86_combine) must not merge with the other in CSE.
+define void @splat_v8f32(ptr %p, ptr %q) #0 {
+  %v = load <4 x float>, ptr %p, align 16
+  %s = shufflevector <4 x float> %v, <4 x float> poison, <8 x i32> zeroinitializer
+  store <8 x float> %s, ptr %q, align 4
+  %r = getelementptr inbounds i8, ptr %q, i64 32
+  store <8 x float> %s, ptr %r, align 4
+  ret void
+}
+
 attributes #0 = { nounwind "target-cpu"="x86-64-v3" }

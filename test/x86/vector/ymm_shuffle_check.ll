@@ -48,6 +48,8 @@ declare i32 @printf(ptr, ...)
 @lanes_v4f64.expected = private constant [32 x i8] [i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 32, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 24, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 16, i8 64, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 64], align 32
 @lane_v2i64.in = private constant [64 x i8] [i8 1, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 2, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 3, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 4, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 5, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 6, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 7, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 8, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0], align 32
 @lane_v2i64.expected = private constant [8 x i8] [i8 4, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0], align 32
+@splat_v8f32.in = private constant [64 x i8] [i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 0, i8 64, i8 0, i8 0, i8 64, i8 64, i8 0, i8 0, i8 -128, i8 64, i8 0, i8 0, i8 -96, i8 64, i8 0, i8 0, i8 -64, i8 64, i8 0, i8 0, i8 -32, i8 64, i8 0, i8 0, i8 0, i8 65, i8 0, i8 0, i8 16, i8 65, i8 0, i8 0, i8 32, i8 65, i8 0, i8 0, i8 48, i8 65, i8 0, i8 0, i8 64, i8 65, i8 0, i8 0, i8 80, i8 65, i8 0, i8 0, i8 96, i8 65, i8 0, i8 0, i8 112, i8 65, i8 0, i8 0, i8 -128, i8 65], align 32
+@splat_v8f32.expected = private constant [64 x i8] [i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63, i8 0, i8 0, i8 -128, i8 63], align 32
 
 declare void @even_v4f64(ptr, ptr)
 declare void @odd_v4f64(ptr, ptr)
@@ -68,6 +70,7 @@ declare void @trunc_v4i64(ptr, ptr)
 declare void @trunc_sum_v8i64(ptr, ptr)
 declare void @lanes_v4f64(ptr, ptr)
 declare void @lane_v2i64(ptr, ptr)
+declare void @splat_v8f32(ptr, ptr)
 
 define internal i32 @check(i32 %number, ptr %expected, i64 %size) {
   %c = call i32 @memcmp(ptr @out, ptr %expected, i64 %size)
@@ -157,7 +160,11 @@ define i32 @main() {
   call void @lane_v2i64(ptr @lane_v2i64.in, ptr @out)
   %r18 = call i32 @check(i32 18, ptr @lane_v2i64.expected, i64 8)
   %s18 = add i32 %s17, %r18
-  ret i32 %s18
+  call void @llvm.memset.p0.i64(ptr @out, i8 0, i64 64, i1 false)
+  call void @splat_v8f32(ptr @splat_v8f32.in, ptr @out)
+  %r19 = call i32 @check(i32 19, ptr @splat_v8f32.expected, i64 64)
+  %s19 = add i32 %s18, %r19
+  ret i32 %s19
 }
 
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)

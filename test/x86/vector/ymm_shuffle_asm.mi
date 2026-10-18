@@ -6,7 +6,9 @@
 // half swaps and joins as vperm2f128/vperm2i128, a swap within the halves as
 // vpshufd. Qword lanes truncate to dwords as the even dwords, and sums only
 // truncated are dword sums of the truncation. Qword lane 1 of a half is
-// stored by vmovhps. ymm_shuffle_check.ll runs them (cg.ymm_shuffle.t).
+// stored by vmovhps. A splat of a 128-bit lane keeps its two halves apart
+// in CSE, one of them the low half of the YMM value. ymm_shuffle_check.ll
+// runs them (cg.ymm_shuffle.t).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -29,6 +31,7 @@ declare void @trunc_v4i64(ptr, ptr) #0
 declare void @trunc_sum_v8i64(ptr, ptr) #0
 declare void @lanes_v4f64(ptr, ptr) #0
 declare void @lane_v2i64(ptr, ptr) #0
+declare void @splat_v8f32(ptr, ptr) #0
 attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
 }
 g = import generic
@@ -508,5 +511,31 @@ func @lane_v2i64 {
 // 	vmovups	(%rdi), %xmm0
 // 	vpaddq	%xmm0, %xmm0, %xmm0
 // 	vmovhps	%xmm0, (%rsi)
+// 	retq
+// ```
+func @splat_v8f32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 32"]
+    %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %3:llvm<<4 x float>> = g.poison
+    %v:llvm<<4 x float>>, %4:state = g.load [align=16] %p, %0
+    %s:llvm<<8 x float>> = g.shuffle_vector %v, %3, %2
+    %5:state = g.store [align=4] %s, %q, %4
+    %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %q, %1
+    %6:state = g.store [align=4] %s, %r, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// splat_v8f32:
+// 	vmovups	(%rdi), %xmm0
+// 	vpshufd	$0, %xmm0, %xmm1
+// 	vpshufd	$0, %xmm0, %xmm0
+// 	vinserti128	$1, %xmm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vmovups	%ymm1, 32(%rsi)
+// 	vzeroupper
 // 	retq
 // ```

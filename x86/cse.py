@@ -24,7 +24,11 @@ common:
   condition with a counterpart for swapped operands, which it then gets:
   `a < b` becomes `b > a`.
 
-Every other operation is equal the structural way (`StructuralCSE`).
+Every other operation is equal the structural way (`StructuralCSE`), and if
+its results have the same register classes: a VEX instruction whose XMM
+result serves as the low half of a YMM value (`x.vr256<sub_xmm>`, from
+`x86_combine`) is no replacement for the same instruction with a result of
+`x.vr128`, nor the other way round, as their readers read one class each.
 
 `x86.flags.recompute_flags()` is the inverse, for the scheduler: where the
 flags of a `sub` are needed across a clobber or in another block, a `cmp` of
@@ -41,7 +45,7 @@ from dataclasses import dataclass, field
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from ir_opt.cse import StructuralCSE, replace_operation_with
-from mir.mioperation import MIOperationName, ReadRegister
+from mir.mioperation import MIOperationName, ReadRegister, RegisterClassResult
 
 from .instruction_lists import COMPARISON_OF_SUBTRACTION
 from .mutate import can_invert_ccode_uses, invert_ccode_uses
@@ -66,6 +70,16 @@ def _swapped(existing: Operation, new: Operation) -> bool:
     return first is not new.operands[0].value
 
 
+def _result_classes(operation: Operation) -> tuple[object, ...]:
+    """The register class and subregister each result is written to."""
+    return tuple(
+        (result.type.register_class, result.type.subregister_index)
+        if isinstance(result.type, RegisterClassResult)
+        else None
+        for result in operation.results
+    )
+
+
 @dataclass(slots=True)
 class X86CSE:
     structural: StructuralCSE = field(default_factory=StructuralCSE)
@@ -73,7 +87,8 @@ class X86CSE:
     def key(self, operation: Operation) -> Hashable | None:
         subtraction = _SUBTRACTION_OF.get(operation.name)
         if subtraction is None:
-            return self.structural.key(operation)
+            key = self.structural.key(operation)
+            return None if key is None else (key, _result_classes(operation))
         values = [operand.value for operand in operation.operands]
         if isinstance(subtraction.OP_src2, ReadRegister):
             return ("subtraction", subtraction, frozenset(values))

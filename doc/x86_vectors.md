@@ -444,7 +444,9 @@ operand of `x.vr256<sub_xmm>`. A VEX instruction zeroes the upper half of
 the YMM register its XMM result is in, so the value it inserts into zeros
 becomes the 256-bit value itself, its result of class `x.vr256` written
 through `sub_xmm`, and the instructions that read it whole read that
-subregister. Such a value has a clean upper half for `vzeroupper`.
+subregister. Such a value has a clean upper half for `vzeroupper`. CSE
+compares the register classes of results too (x86/cse.py): the same
+instruction with a result of `x.vr128` is no replacement for it.
 
 The choice between YMM and 128-bit pieces estimates each shuffle by what
 it builds rather than by its widest operand (`_shuffle_cost()`): one
