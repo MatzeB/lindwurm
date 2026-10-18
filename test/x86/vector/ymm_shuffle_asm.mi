@@ -1,0 +1,368 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Shuffles of 256-bit vectors from ymm_shuffle.ll with AVX2, run to
+// emission (x86/isel/ymm_shuffle.py): even and odd lanes as vshufpd/vshufps
+// and vpermpd/vpermq, a lane carried over from the vector before as
+// vperm2f128/vperm2i128 and vshufpd/vpalignr, reversals as vpermq/vpermd,
+// half swaps and joins as vperm2f128/vperm2i128, a swap within the halves as
+// vpshufd. ymm_shuffle_check.ll runs them (cg.ymm_shuffle.t).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @even_v4f64(ptr, ptr) #0
+declare void @odd_v4f64(ptr, ptr) #0
+declare void @even_v8i32(ptr, ptr) #0
+declare void @odd_v8i32(ptr, ptr) #0
+declare void @odd_v8f32(ptr, ptr) #0
+declare void @funnel_v4f64(ptr, ptr) #0
+declare void @funnel_v8i32(ptr, ptr) #0
+declare void @shift_v4f64(ptr, ptr, double) #0
+declare void @reverse_v8i32(ptr, ptr) #0
+declare void @reverse_v4i64(ptr, ptr) #0
+declare void @swap_halves_v8f32(ptr, ptr) #0
+declare void @low_halves_v4i64(ptr, ptr) #0
+declare void @interleave_v4f64(ptr, ptr) #0
+declare void @in_lane_v8i32(ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @even_v4f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %2:llvm<<8 x double>> = g.poison
+    %v:llvm<<8 x double>>, %3:state = g.load [align=8] %p, %0
+    %s:llvm<<4 x double>> = g.shuffle_vector %v, %2, %1
+    %4:state = g.store [align=8] %s, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// even_v4f64:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vshufpd	$0, %ymm1, %ymm0, %ymm0
+// 	vpermpd	$216, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @odd_v4f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %2:llvm<<8 x double>> = g.poison
+    %v:llvm<<8 x double>>, %3:state = g.load [align=8] %p, %0
+    %s:llvm<<4 x double>> = g.shuffle_vector %v, %2, %1
+    %4:state = g.store [align=8] %s, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// odd_v4f64:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vshufpd	$15, %ymm1, %ymm0, %ymm0
+// 	vpermpd	$216, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @even_v8i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
+    %2:llvm<<16 x i32>> = g.poison
+    %v:llvm<<16 x i32>>, %3:state = g.load [align=4] %p, %0
+    %s:llvm<<8 x i32>> = g.shuffle_vector %v, %2, %1
+    %4:state = g.store [align=4] %s, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// even_v8i32:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vshufps	$136, %ymm1, %ymm0, %ymm0
+// 	vpermq	$216, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @odd_v8i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
+    %2:llvm<<16 x i32>> = g.poison
+    %v:llvm<<16 x i32>>, %3:state = g.load [align=4] %p, %0
+    %s:llvm<<8 x i32>> = g.shuffle_vector %v, %2, %1
+    %a:llvm<<8 x i32>> = g.add %s, %s
+    %4:state = g.store [align=4] %a, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// odd_v8i32:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vshufps	$221, %ymm1, %ymm0, %ymm0
+// 	vpermq	$216, %ymm0, %ymm0
+// 	vpaddd	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @odd_v8f32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
+    %2:llvm<<16 x float>> = g.poison
+    %v:llvm<<16 x float>>, %3:state = g.load [align=4] %p, %0
+    %s:llvm<<8 x float>> = g.shuffle_vector %v, %2, %1
+    %4:state = g.store [align=4] %s, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// odd_v8f32:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vshufps	$221, %ymm1, %ymm0, %ymm0
+// 	vpermpd	$216, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @funnel_v4f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 4, i32 5, i32 6>"]
+    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %a:llvm<<4 x double>>, %3:state = g.load [align=32] %p, %0
+    %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
+    %b:llvm<<4 x double>>, %4:state = g.load [align=32] %r, %0
+    %s:llvm<<4 x double>> = g.shuffle_vector %a, %b, %1
+    %t:llvm<<4 x double>> = g.fadd %s, %b
+    %5:state = g.store [align=32] %t, %q, %6
+    %6:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// funnel_v4f64:
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vperm2f128	$33, %ymm0, %ymm1, %ymm1
+// 	vshufpd	$5, %ymm0, %ymm1, %ymm1
+// 	vaddpd	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @funnel_v8i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14>"]
+    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %a:llvm<<8 x i32>>, %3:state = g.load [align=32] %p, %0
+    %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
+    %b:llvm<<8 x i32>>, %4:state = g.load [align=32] %r, %0
+    %s:llvm<<8 x i32>> = g.shuffle_vector %a, %b, %1
+    %t:llvm<<8 x i32>> = g.add %s, %b
+    %5:state = g.store [align=32] %t, %q, %6
+    %6:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// funnel_v8i32:
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vperm2i128	$33, %ymm0, %ymm1, %ymm1
+// 	vpalignr	$12, %ymm1, %ymm0, %ymm1
+// 	vpaddd	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @shift_v4f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %x:llvm<double>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
+    %3:llvm<<4 x double>> = g.poison
+    %a:llvm<<4 x double>>, %4:state = g.load [align=8] %p, %0
+    %s:llvm<<4 x double>> = g.shuffle_vector %a, %3, %2
+    %i:llvm<<4 x double>> = g.insert_element %s, %x, %1
+    %t:llvm<<4 x double>> = g.fmul %i, %a
+    %5:state = g.store [align=8] %t, %q, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// shift_v4f64:
+// 	vmovups	(%rdi), %ymm1
+// 	vpermpd	$144, %ymm1, %ymm2
+// 	vshufpd	$2, %xmm2, %xmm0, %xmm0
+// 	vinserti128	$0, %xmm0, %ymm2, %ymm2
+// 	vmulpd	%ymm1, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @reverse_v8i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
+    %2:llvm<<8 x i32>> = g.poison
+    %a:llvm<<8 x i32>>, %3:state = g.load [align=4] %p, %0
+    %s:llvm<<8 x i32>> = g.shuffle_vector %a, %2, %1
+    %t:llvm<<8 x i32>> = g.xor %s, %a
+    %4:state = g.store [align=4] %t, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// reverse_v8i32:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	.Lconst.reverse_v8i32.v256.0000000000000001000000020000000300000004000000050000000600000007(%rip), %ymm1
+// 	vpermd	%ymm0, %ymm1, %ymm1
+// 	vxorps	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.reverse_v8i32.v256.0000000000000001000000020000000300000004000000050000000600000007:
+// 	.quad	25769803783
+// 	.quad	17179869189
+// 	.quad	8589934595
+// 	.quad	1
+// ```
+func @reverse_v4i64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 2, i32 1, i32 0>"]
+    %2:llvm<<4 x i64>> = g.poison
+    %a:llvm<<4 x i64>>, %3:state = g.load [align=8] %p, %0
+    %s:llvm<<4 x i64>> = g.shuffle_vector %a, %2, %1
+    %t:llvm<<4 x i64>> = g.add %s, %a
+    %4:state = g.store [align=8] %t, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// reverse_v4i64:
+// 	vmovups	(%rdi), %ymm0
+// 	vpermq	$27, %ymm0, %ymm1
+// 	vpaddq	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @swap_halves_v8f32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 4, i32 5, i32 6, i32 7, i32 0, i32 1, i32 2, i32 3>"]
+    %2:llvm<<8 x float>> = g.poison
+    %a:llvm<<8 x float>>, %3:state = g.load [align=4] %p, %0
+    %s:llvm<<8 x float>> = g.shuffle_vector %a, %2, %1
+    %t:llvm<<8 x float>> = g.fadd %s, %a
+    %4:state = g.store [align=4] %t, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// swap_halves_v8f32:
+// 	vmovups	(%rdi), %ymm0
+// 	vperm2f128	$1, %ymm0, %ymm0, %ymm1
+// 	vaddps	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @low_halves_v4i64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 4, i32 5>"]
+    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %a:llvm<<4 x i64>>, %3:state = g.load [align=8] %p, %0
+    %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
+    %b:llvm<<4 x i64>>, %4:state = g.load [align=8] %r, %0
+    %s:llvm<<4 x i64>> = g.shuffle_vector %a, %b, %1
+    %t:llvm<<4 x i64>> = g.add %s, %b
+    %5:state = g.store [align=8] %t, %q, %6
+    %6:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// low_halves_v4i64:
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vperm2i128	$32, %ymm0, %ymm1, %ymm1
+// 	vpaddq	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @interleave_v4f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 1, i32 5>"]
+    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %a:llvm<<4 x double>>, %3:state = g.load [align=8] %p, %0
+    %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
+    %b:llvm<<4 x double>>, %4:state = g.load [align=8] %r, %0
+    %s:llvm<<4 x double>> = g.shuffle_vector %a, %b, %1
+    %t:llvm<<4 x double>> = g.fadd %s, %b
+    %5:state = g.store [align=8] %t, %q, %6
+    %6:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// interleave_v4f64:
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vperm2f128	$34, %ymm0, %ymm1, %ymm2
+// 	vperm2f128	$0, %ymm1, %ymm1, %ymm1
+// 	vshufpd	$12, %ymm2, %ymm1, %ymm1
+// 	vaddpd	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @in_lane_v8i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 0, i32 3, i32 2, i32 5, i32 4, i32 7, i32 6>"]
+    %2:llvm<<8 x i32>> = g.poison
+    %a:llvm<<8 x i32>>, %3:state = g.load [align=4] %p, %0
+    %s:llvm<<8 x i32>> = g.shuffle_vector %a, %2, %1
+    %t:llvm<<8 x i32>> = g.add %s, %a
+    %4:state = g.store [align=4] %t, %q, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// in_lane_v8i32:
+// 	vmovups	(%rdi), %ymm0
+// 	vpshufd	$177, %ymm0, %ymm1
+// 	vpaddd	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```

@@ -1,0 +1,148 @@
+; Shuffles of 256-bit vectors with AVX2, as the loop vectorizer writes them
+; (TSVC s128, s254, s116, ReedSolomon, loop_unroll, PAQ8p). Pointers carry
+; the vectors: the calling convention has no 256-bit arguments yet.
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+; s128: the even lanes of eight doubles.
+define void @even_v4f64(ptr %p, ptr %q) #0 {
+  %v = load <8 x double>, ptr %p, align 8
+  %s = shufflevector <8 x double> %v, <8 x double> poison, <4 x i32> <i32 0, i32 2, i32 4, i32 6>
+  store <4 x double> %s, ptr %q, align 8
+  ret void
+}
+
+define void @odd_v4f64(ptr %p, ptr %q) #0 {
+  %v = load <8 x double>, ptr %p, align 8
+  %s = shufflevector <8 x double> %v, <8 x double> poison, <4 x i32> <i32 1, i32 3, i32 5, i32 7>
+  store <4 x double> %s, ptr %q, align 8
+  ret void
+}
+
+; loop_unroll: the even and odd lanes of sixteen i32.
+define void @even_v8i32(ptr %p, ptr %q) #0 {
+  %v = load <16 x i32>, ptr %p, align 4
+  %s = shufflevector <16 x i32> %v, <16 x i32> poison, <8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>
+  store <8 x i32> %s, ptr %q, align 4
+  ret void
+}
+
+define void @odd_v8i32(ptr %p, ptr %q) #0 {
+  %v = load <16 x i32>, ptr %p, align 4
+  %s = shufflevector <16 x i32> %v, <16 x i32> poison, <8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>
+  %a = add <8 x i32> %s, %s
+  store <8 x i32> %a, ptr %q, align 4
+  ret void
+}
+
+define void @odd_v8f32(ptr %p, ptr %q) #0 {
+  %v = load <16 x float>, ptr %p, align 4
+  %s = shufflevector <16 x float> %v, <16 x float> poison, <8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>
+  store <8 x float> %s, ptr %q, align 4
+  ret void
+}
+
+; s254: the last lane of one vector and the first three of the next.
+define void @funnel_v4f64(ptr %p, ptr %q) #0 {
+  %a = load <4 x double>, ptr %p, align 32
+  %r = getelementptr inbounds i8, ptr %p, i64 32
+  %b = load <4 x double>, ptr %r, align 32
+  %s = shufflevector <4 x double> %a, <4 x double> %b, <4 x i32> <i32 3, i32 4, i32 5, i32 6>
+  %t = fadd <4 x double> %s, %b
+  store <4 x double> %t, ptr %q, align 32
+  ret void
+}
+
+define void @funnel_v8i32(ptr %p, ptr %q) #0 {
+  %a = load <8 x i32>, ptr %p, align 32
+  %r = getelementptr inbounds i8, ptr %p, i64 32
+  %b = load <8 x i32>, ptr %r, align 32
+  %s = shufflevector <8 x i32> %a, <8 x i32> %b, <8 x i32> <i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14>
+  %t = add <8 x i32> %s, %b
+  store <8 x i32> %t, ptr %q, align 32
+  ret void
+}
+
+; s116: lanes moved up by one, a scalar into the first.
+define void @shift_v4f64(ptr %p, ptr %q, double %x) #0 {
+  %a = load <4 x double>, ptr %p, align 8
+  %s = shufflevector <4 x double> %a, <4 x double> poison, <4 x i32> <i32 poison, i32 0, i32 1, i32 2>
+  %i = insertelement <4 x double> %s, double %x, i64 0
+  %t = fmul <4 x double> %i, %a
+  store <4 x double> %t, ptr %q, align 8
+  ret void
+}
+
+; ReedSolomon: lanes reversed.
+define void @reverse_v8i32(ptr %p, ptr %q) #0 {
+  %a = load <8 x i32>, ptr %p, align 4
+  %s = shufflevector <8 x i32> %a, <8 x i32> poison, <8 x i32> <i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>
+  %t = xor <8 x i32> %s, %a
+  store <8 x i32> %t, ptr %q, align 4
+  ret void
+}
+
+define void @reverse_v4i64(ptr %p, ptr %q) #0 {
+  %a = load <4 x i64>, ptr %p, align 8
+  %s = shufflevector <4 x i64> %a, <4 x i64> poison, <4 x i32> <i32 3, i32 2, i32 1, i32 0>
+  %t = add <4 x i64> %s, %a
+  store <4 x i64> %t, ptr %q, align 8
+  ret void
+}
+
+; The halves swapped, and the low halves of two vectors put together.
+define void @swap_halves_v8f32(ptr %p, ptr %q) #0 {
+  %a = load <8 x float>, ptr %p, align 4
+  %s = shufflevector <8 x float> %a, <8 x float> poison, <8 x i32> <i32 4, i32 5, i32 6, i32 7, i32 0, i32 1, i32 2, i32 3>
+  %t = fadd <8 x float> %s, %a
+  store <8 x float> %t, ptr %q, align 4
+  ret void
+}
+
+define void @low_halves_v4i64(ptr %p, ptr %q) #0 {
+  %a = load <4 x i64>, ptr %p, align 8
+  %r = getelementptr inbounds i8, ptr %p, i64 32
+  %b = load <4 x i64>, ptr %r, align 8
+  %s = shufflevector <4 x i64> %a, <4 x i64> %b, <4 x i32> <i32 0, i32 1, i32 4, i32 5>
+  %t = add <4 x i64> %s, %b
+  store <4 x i64> %t, ptr %q, align 8
+  ret void
+}
+
+; Interleaving the low halves of two vectors (the inverse of even/odd).
+define void @interleave_v4f64(ptr %p, ptr %q) #0 {
+  %a = load <4 x double>, ptr %p, align 8
+  %r = getelementptr inbounds i8, ptr %p, i64 32
+  %b = load <4 x double>, ptr %r, align 8
+  %s = shufflevector <4 x double> %a, <4 x double> %b, <4 x i32> <i32 0, i32 4, i32 1, i32 5>
+  %t = fadd <4 x double> %s, %b
+  store <4 x double> %t, ptr %q, align 8
+  ret void
+}
+
+; A lane of each half repeated within it: in-lane, `vpermilps`/`vpshufd`.
+define void @in_lane_v8i32(ptr %p, ptr %q) #0 {
+  %a = load <8 x i32>, ptr %p, align 4
+  %s = shufflevector <8 x i32> %a, <8 x i32> poison, <8 x i32> <i32 1, i32 0, i32 3, i32 2, i32 5, i32 4, i32 7, i32 6>
+  %t = add <8 x i32> %s, %a
+  store <8 x i32> %t, ptr %q, align 4
+  ret void
+}
+
+; puzzle: qword lanes truncated to dwords, the even dwords of both vectors.
+define void @trunc_v8i64(ptr %p, ptr %q) #0 {
+  %a = load <8 x i64>, ptr %p, align 8
+  %t = trunc <8 x i64> %a to <8 x i32>
+  %s = add <8 x i32> %t, splat (i32 1)
+  store <8 x i32> %s, ptr %q, align 4
+  ret void
+}
+
+define void @trunc_v4i64(ptr %p, ptr %q) #0 {
+  %a = load <4 x i64>, ptr %p, align 8
+  %t = trunc <4 x i64> %a to <4 x i32>
+  store <4 x i32> %t, ptr %q, align 4
+  ret void
+}
+
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }

@@ -425,6 +425,10 @@ place, or of the upper half after `vextracti128`, then one
 `vpmovsx`/`vpmovzx` to a YMM register (`_quarter()`), as LLVM's
 `vextracti128` and `vpshufd`. A source that is a load loads each of them on
 its own instead. So GSM's words multiplied as longs stay in YMM registers.
+Truncations of qword lanes to dwords are a shuffle of the low dwords before
+legalization (`_truncations_as_shuffles()`), as in LLVM's
+`combineVectorTruncation()`: the even lanes of `<16 x i32>` for
+`<8 x i64>`, `vshufps` and `vpermq` (below).
 
 Selection takes the lower half out with `vextracti128 $0` and puts one in
 with `vinserti128 $0` into a zeroed register; `x86_combine` removes both, as
@@ -450,15 +454,44 @@ by the next, builds each half it sets in an XMM register as for 128 bits,
 from that half of the chain's first vector or from nothing, and puts it in
 place with `vinserti128` (`_insert_ymm()`).
 
-Lane-wise operations and shuffles without such a form work on the 128-bit
-halves of their YMM values (`narrow_lanes()`): `vextracti128` takes them
-out, `vinserti128` puts the results together. Operations that go lane by
-lane do not hold a graph back either. A graph takes YMM registers where
-that is cheaper by an estimate of the instructions (`_cost()`): one per
-piece, a narrowed operation one per half and one per 256-bit vector it
-takes apart or puts together. Other reductions, `movmsk` of masks wider
-than 128 bits and conversions over a factor of two from a 256-bit vector
-keep a graph on 128-bit pieces.
+A shuffle whose result and inputs are whole 256-bit pieces stays in YMM
+registers where each result piece reads at most two input pieces and
+`plan_shuffle()` (x86/isel/ymm_shuffle.py) has a plan for it, as LLVM's
+`lowerV4F64Shuffle()` and its siblings choose one:
+
+- `vperm2i128`/`vperm2f128` where each result half is a whole input half
+  (or zero);
+- one instruction within the halves: `vshufpd` (each qword from either
+  qword of its half of the operand that its position reads), `vpshufd`,
+  `vshufps`, `vpunpckl/hdq`, `vpalignr` and `vpblendd` for dwords whose
+  choice is the same in both halves, or two `vpshufd` and a blend;
+- `vpermq`/`vpermpd` by an immediate, `vpermd`/`vpermps` by a vector of
+  indices, for lanes of one input;
+- two steps: the input halves each result half reads put together by
+  `vperm2i128`, then a step within the halves (a lane carried over from
+  the vector before, TSVC s254: `vperm2f128 $0x21` and `vshufpd $5`); or a
+  step within the halves that leaves every qword of the result in some
+  qword, then `vpermq` (the even lanes of two vectors, s128: `vshufpd $0`,
+  `vpermpd $0xd8`, where LLVM takes three instructions);
+- two permutes and a blend, which take any shuffle of 32- or 64-bit lanes.
+
+Byte and word lanes take the plans of the qword or half lanes their mask
+moves together. The cheapest plan counts in the graph's cost, one per
+instruction. Selection emits the plan, each step once (`_emit_plan()`), in
+the floating-point domain for float lanes. `test/unit/test_ymm_shuffle.py`
+runs the plans on labelled bytes against their masks, and
+`cg.ymm_shuffle.t` runs the selected code.
+
+Lane-wise operations and other shuffles without a 256-bit form work on
+the 128-bit halves of their YMM values (`narrow_lanes()`): `vextracti128`
+takes them out, `vinserti128` puts the results together. Operations that
+go lane by lane do not hold a graph back either. A graph takes YMM
+registers where that is cheaper by an estimate of the instructions
+(`_cost()`): one per piece, a shuffle its plan's or, without one, what
+`_shuffle_cost()` counts, a narrowed operation one per half and one per
+256-bit vector it takes apart or puts together. Other reductions, `movmsk`
+of masks wider than 128 bits and conversions over a factor of two from a
+256-bit vector keep a graph on 128-bit pieces.
 
 YMM registers share their units with the XMM registers inside, so a value
 in either takes the register from the other: evicting the one value on any
@@ -746,7 +779,7 @@ Types, by width and element:
 | --- | --- |
 | 128 bits of `i8`/`i16`/`i32`/`i64`/`float`/`double`/`ptr` | legal (XMM) |
 | 32 and 64 bits of such lanes (`<2 x float>`, `<8 x i8>`) | legal, in the low lanes of an XMM register; LLVM widens them to 128 bits, which is what selection does in effect |
-| 256 bits with AVX2 | YMM pieces where the graph is cheaper so, operations without a 256-bit form on halves (`narrow_lanes()`); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
+| 256 bits with AVX2 | YMM pieces where the graph is cheaper so, shuffles of two pieces per result piece by a plan of cross-half permutes and steps within the halves (`plan_shuffle()`), operations without a 256-bit form on halves (`narrow_lanes()`); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
 | wider, or 256 bits without those features | split into the widest legal pieces |
 | a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widened to the next legal width |
 | under 32 bits (`<2 x i8>`, `<2 x i16>`) | widened to 32 bits |

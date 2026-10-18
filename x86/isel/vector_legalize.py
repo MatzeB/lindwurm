@@ -7,6 +7,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
+from isel.rewrite import emit_before, replace_pure
 from isel.vector_intrinsics import expand_vector_intrinsics
 from isel.vector_legalize import (
     OperationAction,
@@ -18,7 +19,7 @@ from isel.vector_legalize import (
     rejects,
 )
 from isel.vector_masks import MaskTarget, lower_vector_masks
-from llvm_ir.constants import ConstantInt, ConstantVector
+from llvm_ir.constants import ConstantInt, ConstantVector, PoisonValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import FLAG_NNEG, Predicate
 from llvm_ir.types import (
@@ -38,6 +39,8 @@ from x86.isel.integer_minmax import folded_saturation_only, minmax_opcode
 from x86.isel.integer_multiply import PMADD_INTRINSICS, combine_word_products
 from x86.isel.lower_generic import expand_round
 from x86.isel.vector import element_bits, require_vector_features
+from x86.isel.ymm_shuffle import Plan, plan_shuffle
+from x86.isel.ymm_shuffle import cost as shuffle_cost
 from x86.policy import X86Policy
 
 
@@ -362,12 +365,57 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
             operation, target, features
         )
     if name is ops.I_ShuffleVector:
-        return _broadcast(operation)
+        return _broadcast(operation) or _shuffle_plans(operation) is not None
     if name in (ops.I_InsertElement, ops.I_ExtractElement):
         # In the 128-bit half that holds the lane, which vextracti128 takes
         # out (and vinserti128 puts back); the scalar a broadcast repeats.
         return g.int_constant(operation.operands[-1].value) is not None
     return False
+
+
+def _shuffle_plans(operation: Operation) -> list[Plan] | None:
+    """The plans of a shuffle whose result and inputs are whole 256-bit
+    pieces, one per result piece (`plan_shuffle()`), or `None` where a
+    piece reads more than two pieces or has none. A piece reads the pieces
+    in the order generic legalization gives them (`_shuffle()` of
+    isel/vector_legalize.py): the first it reads is `a`."""
+    result_type = g.value_type(operation.results[0])
+    inputs = g.data_inputs(operation)[:2]
+    source_type = g.value_type(inputs[0])
+    mask = g.vector_mask(operation.results[0])
+    if (
+        mask is None
+        or not isinstance(result_type, VectorType)
+        or not isinstance(source_type, VectorType)
+        or result_type.element_type == typ_i1
+    ):
+        return None
+    width = element_bits(result_type)
+    if (width * result_type.num_elements) % 256 or (
+        width * source_type.num_elements
+    ) % 256:
+        return None
+    lanes = 256 // width
+    count = source_type.num_elements
+    plans: list[Plan] = []
+    for start in range(0, len(mask), lanes):
+        pieces: list[tuple[Value, int]] = []
+        piece_mask: list[int | None] = []
+        for lane in mask[start : start + lanes]:
+            if lane is None or g.is_undef_or_poison(inputs[lane // count]):
+                piece_mask.append(None)
+                continue
+            piece = (inputs[lane // count], lane % count // lanes)
+            if piece not in pieces:
+                pieces.append(piece)
+            piece_mask.append(lane % lanes + lanes * pieces.index(piece))
+        if len(pieces) > 2:
+            return None
+        plan = plan_shuffle(piece_mask, width)
+        if plan is None:
+            return None
+        plans.append(plan)
+    return plans
 
 
 def _whole_ymm(value: Value) -> bool:
@@ -766,8 +814,9 @@ def _cost(
     """An estimate of the instructions `policy` gives the packed operations
     of `component`: one per piece of its widest vector, and for one the
     policy narrows (`narrow_lanes()`) one per 128-bit chunk and one for
-    each 256-bit piece it takes apart or puts together. A shuffle costs
-    by its result and the pieces its mask reads (`_shuffle_cost()`).
+    each 256-bit piece it takes apart or puts together. A shuffle that has
+    plans for YMM pieces costs their instructions, others by their result
+    and the pieces their mask reads (`_shuffle_cost()`).
     Operations that unroll cost the same with either policy."""
     total = 0
     for operation in component:
@@ -777,7 +826,17 @@ def _cost(
         if not types or rejects(policy, operation, layout):
             continue
         if operation.name is ops.I_ShuffleVector:
-            total += _shuffle_cost(policy, operation, layout)
+            plans = (
+                _shuffle_plans(operation)
+                if policy.ymm and not _broadcast(operation)
+                else None
+            )
+            total += (
+                _shuffle_cost(policy, operation, layout)
+                if plans is None
+                # The instructions of each piece's plan.
+                else sum(shuffle_cost(plan) for plan in plans)
+            )
             continue
         pieces = [len(policy.pieces(t, layout)) for t in types]
         if policy.narrow_lanes(operation, layout) is None:
@@ -852,6 +911,7 @@ def legalize_x86_vectors(
                 expanded = expand_round(operation, policy) or expanded
     vectors = X86VectorLegalization(policy.features)
     _step_casts(function, layout, vectors)
+    _truncations_as_shuffles(function)
     changed = lower_vector_masks(
         function,
         layout,
@@ -918,6 +978,43 @@ def _step_casts(
         )
         operation.operands[0].set(result)
         pending.extend((operation, middle))
+
+
+def _truncations_as_shuffles(function: MIFunction) -> None:
+    """Truncate qword lanes to dwords by a shuffle of the low dwords, as
+    LLVM's x86 lowering does (`combineVectorTruncation()`): `trunc <8 x
+    i64>` to `<8 x i32>` is the even lanes of the vector as `<16 x i32>`,
+    `vshufps` and `vpermq` in YMM registers (x86/isel/ymm_shuffle.py), a
+    `shufps` per 128-bit result otherwise, where each piece of the source
+    on its own would take a `pshufd` and the pieces then a join."""
+    for block in function:
+        for operation in list(block.operations):
+            if operation.name is not ops.I_Trunc:
+                continue
+            source = operation.operands[0].value
+            source_type = g.value_type(source)
+            typ = g.value_type(operation.results[0])
+            if not (
+                isinstance(source_type, VectorType)
+                and isinstance(typ, VectorType)
+                and source_type.element_type == IntegerType(64)
+                and typ.element_type == IntegerType(32)
+                and typ.num_elements >= 4
+                and typ.num_elements % 4 == 0
+            ):
+                continue
+            lanes = typ.num_elements
+            dwords = VectorType(IntegerType(32), 2 * lanes)
+            cast = emit_before(operation, ops.I_BitCast, dwords, (source,))
+            index = IntegerType(32)
+            mask = ConstantVector(
+                VectorType(index, lanes),
+                [ConstantInt(index, 2 * i) for i in range(lanes)],
+            )
+            shuffle = emit_before(
+                operation, ops.I_ShuffleVector, typ, (cast, PoisonValue(dwords), mask)
+            )
+            replace_pure(operation, shuffle)
 
 
 def _is_mask_vector(value: Value) -> bool:

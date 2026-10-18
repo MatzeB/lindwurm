@@ -2,6 +2,8 @@
 // With AVX2 a graph keeps YMM registers where an operation without a 256-bit
 // form works on 128-bit halves or goes lane by lane anyway, and that costs
 // less than 128-bit pieces throughout (step 9 of doc/vector_legalization.md).
+// Reversing words has no plan in YMM registers (x86/isel/ymm_shuffle.py):
+// each half is reversed by itself, and the halves swap.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -12,16 +14,16 @@ g = import generic
 func @reverse_inside {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
-    %2:llvm<<8 x i32>> = g.poison
-    %x:llvm<<8 x i32>>, %3:state = g.load [align=4] %a, %0
-    %y:llvm<<8 x i32>>, %4:state = g.load [align=4] %b, %0
-    %m:llvm<<8 x i32>> = g.mul %x, %y
-    %n:llvm<<8 x i32>> = g.add %m, %x
-    %r:llvm<<8 x i32>> = g.shuffle_vector %n, %2, %1
-    %s:llvm<<8 x i32>> = g.sub %r, %y
-    %t:llvm<<8 x i32>> = g.xor %s, %m
-    %5:state = g.store [align=4] %t, %out, %6
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 15, i32 14, i32 13, i32 12, i32 11, i32 10, i32 9, i32 8, i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
+    %2:llvm<<16 x i16>> = g.poison
+    %x:llvm<<16 x i16>>, %3:state = g.load [align=2] %a, %0
+    %y:llvm<<16 x i16>>, %4:state = g.load [align=2] %b, %0
+    %m:llvm<<16 x i16>> = g.mul %x, %y
+    %n:llvm<<16 x i16>> = g.add %m, %x
+    %r:llvm<<16 x i16>> = g.shuffle_vector %n, %2, %1
+    %s:llvm<<16 x i16>> = g.sub %r, %y
+    %t:llvm<<16 x i16>> = g.xor %s, %m
+    %5:state = g.store [align=2] %t, %out, %6
     %6:state = g.state_join %3:state, %4:state
     g.return
     > ^exit %5
@@ -31,25 +33,25 @@ func @reverse_inside {
 // func @reverse_inside {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
-//     %x:llvm<<8 x i32>>, %1:state = g.load [align=4] %a, %0
-//     %y:llvm<<8 x i32>>, %2:state = g.load [align=4] %b, %0
-//     %m:llvm<<8 x i32>> = g.mul %x, %y
-//     %n:llvm<<8 x i32>> = g.add %m, %x
-//     %3:llvm<<8 x i32>> = g.poison
-//     %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
-//     %5:llvm<<4 x i32>> = g.shuffle_vector %n, %3, %4
-//     %6:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 2, i32 1, i32 0>"]
-//     %7:llvm<<4 x i32>> = g.shuffle_vector %5, %5, %6
-//     %8:llvm<<8 x i32>> = g.poison
-//     %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %10:llvm<<4 x i32>> = g.shuffle_vector %n, %8, %9
-//     %11:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 2, i32 1, i32 0>"]
-//     %12:llvm<<4 x i32>> = g.shuffle_vector %10, %10, %11
-//     %13:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
-//     %14:llvm<<8 x i32>> = g.shuffle_vector %7, %12, %13
-//     %s:llvm<<8 x i32>> = g.sub %14, %y
-//     %t:llvm<<8 x i32>> = g.xor %s, %m
-//     %15:state = g.store [align=4] %t, %out, %16
+//     %x:llvm<<16 x i16>>, %1:state = g.load [align=2] %a, %0
+//     %y:llvm<<16 x i16>>, %2:state = g.load [align=2] %b, %0
+//     %m:llvm<<16 x i16>> = g.mul %x, %y
+//     %n:llvm<<16 x i16>> = g.add %m, %x
+//     %3:llvm<<16 x i16>> = g.poison
+//     %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+//     %5:llvm<<8 x i16>> = g.shuffle_vector %n, %3, %4
+//     %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
+//     %7:llvm<<8 x i16>> = g.shuffle_vector %5, %5, %6
+//     %8:llvm<<16 x i16>> = g.poison
+//     %9:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+//     %10:llvm<<8 x i16>> = g.shuffle_vector %n, %8, %9
+//     %11:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
+//     %12:llvm<<8 x i16>> = g.shuffle_vector %10, %10, %11
+//     %13:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+//     %14:llvm<<16 x i16>> = g.shuffle_vector %7, %12, %13
+//     %s:llvm<<16 x i16>> = g.sub %14, %y
+//     %t:llvm<<16 x i16>> = g.xor %s, %m
+//     %15:state = g.store [align=2] %t, %out, %16
 //     %16:state = g.state_join %1:state, %2:state
 //     g.return
 //     > ^exit %15

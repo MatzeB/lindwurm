@@ -62,6 +62,7 @@ from ._isel_address import AddressMatch, match_address
 from .integer_minmax import clamp_bounds, minmax_opcode
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .legalize import vector_pool_entry
+from .ymm_shuffle import Halves, InLane, Permute, Plan, Source, plan_shuffle
 
 
 def is_ymm_operation(operation: Operation) -> bool:
@@ -627,11 +628,12 @@ def _ymm_shuffle(
     a: Value,
     b: Value,
     mask: tuple[int | None, ...],
-) -> Value:
+) -> Value | Forward:
     """The shuffles of 256-bit vectors that vector legalization lets
-    through: broadcasts of a scalar, the halves that piece mode takes
-    apart and puts together around conversions between 128 and 256 bits,
-    and the quarters and eighths it takes out for wider extensions."""
+    through: broadcasts of a scalar, those of two 256-bit vectors that
+    `plan_shuffle()` has a plan for, the halves that piece mode takes apart
+    and puts together around conversions between 128 and 256 bits, and the
+    quarters and eighths it takes out for wider extensions."""
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
     lanes = typ.num_elements
@@ -642,6 +644,19 @@ def _ymm_shuffle(
         return _broadcast(ctx, block, a, typ)
     source_bits = vector_bits(typ)
     result_bits = element_bits(typ) * len(mask)
+    if source_bits == 256 and result_bits == 256:
+        # Lanes of an undefined input are undefined.
+        mask = tuple(
+            None
+            if lane is None or g.is_undef_or_poison((a, b)[lane // lanes])
+            else lane
+            for lane in mask
+        )
+        plan = plan_shuffle(mask, element_bits(typ))
+        if plan is not None:
+            floating = typ.element_type in (typ_float, typ_double)
+            result = _emit_plan(ctx, block, plan, (a, b), floating, {})
+            return result if g.is_selected(result, ctx.function) else Forward(result)
     if (
         source_bits == 256
         and result_bits == 128
@@ -717,6 +732,102 @@ def _quarter(ctx: X86ISel, block: Block, value: Value, offset: int) -> Value:
     if not upper:
         _low_half(shift, 0)
     return add_reg_res(shift, op.RES_dst)
+
+
+def _ymm_instruction(
+    ctx: X86ISel,
+    block: Block,
+    op: MIOperationName,
+    operands: list[Value],
+    immediate: int | None = None,
+) -> Value:
+    """`op` of `operands`, selected already or not, with `immediate` as the
+    operand after them."""
+    properties = (
+        None
+        if immediate is None
+        else op.properties_type(**{f"src{len(operands) + 1}": immediate})
+    )
+    operation = new_mi_operation(op, block, properties)
+    for number, value in enumerate(operands, 1):
+        _reg_op(ctx, operation, getattr(op, f"OP_src{number}"), value)
+    return add_reg_res(operation, op.RES_dst)
+
+
+# `InLane` steps of x86/isel/ymm_shuffle.py by their name.
+_IN_LANE_OPS = {
+    "shufpd": ins.I_VSHUFPDYrri,
+    "shufps": ins.I_VSHUFPSYrri,
+    "punpckldq": ins.I_VPUNPCKLDQYrr,
+    "punpckhdq": ins.I_VPUNPCKHDQYrr,
+    "palignr": ins.I_VPALIGNRYrri,
+    "blend": ins.I_VPBLENDDYrri,
+}
+
+
+def _emit_plan(
+    ctx: X86ISel,
+    block: Block,
+    plan: Plan,
+    inputs: tuple[Value, Value],
+    floating: bool,
+    done: dict[Plan, Value],
+) -> Value:
+    """The instructions of a shuffle `plan` (x86/isel/ymm_shuffle.py) of
+    `inputs`, each step once (`done`); `floating` picks the forms of the
+    floating-point domain for the permutes."""
+    if isinstance(plan, Source):
+        return inputs[plan.index]
+    known = done.get(plan)
+    if known is not None:
+        return known
+    result: Value
+    if isinstance(plan, Halves):
+        first = _emit_plan(ctx, block, plan.first, inputs, floating, done)
+        second = (
+            first
+            if all(half is None or half < 2 for half in plan.halves)
+            else _emit_plan(ctx, block, plan.second, inputs, floating, done)
+        )
+        # Bit 3 of each selector zeroes its half.
+        low, high = (8 if half is None else half for half in plan.halves)
+        op = ins.I_VPERM2F128rri if floating else ins.I_VPERM2I128rri
+        result = _ymm_instruction(ctx, block, op, [first, second], low | high << 4)
+    elif isinstance(plan, Permute):
+        source = _emit_plan(ctx, block, plan.source, inputs, floating, done)
+        lanes = [k if lane is None else lane for k, lane in enumerate(plan.lanes)]
+        if plan.width == 64:
+            op = ins.I_VPERMPDYri if floating else ins.I_VPERMQYri
+            immediate = sum((lane & 3) << (2 * k) for k, lane in enumerate(lanes))
+            result = _ymm_instruction(ctx, block, op, [source], immediate)
+        else:
+            indices = constant_bits(
+                ctx, sum((lane & 7) << (32 * k) for k, lane in enumerate(lanes)), 256
+            )
+            op = ins.I_VPERMPSYrr if floating else ins.I_VPERMDYrr
+            result = _ymm_instruction(ctx, block, op, [indices, source])
+    else:
+        assert isinstance(plan, InLane)
+        first = _emit_plan(ctx, block, plan.first, inputs, floating, done)
+        second = _emit_plan(ctx, block, plan.second, inputs, floating, done)
+        if plan.op == "pshufd":
+            result = _ymm_instruction(
+                ctx, block, ins.I_VPSHUFDYri, [first], plan.immediate
+            )
+        elif plan.op == "shuffled_blend":
+            shuffled = [
+                _ymm_instruction(ctx, block, ins.I_VPSHUFDYri, [value], immediate)
+                for value, immediate in zip((first, second), plan.extra, strict=True)
+            ]
+            result = _ymm_instruction(
+                ctx, block, ins.I_VPBLENDDYrri, shuffled, plan.immediate
+            )
+        else:
+            op = _IN_LANE_OPS[plan.op]
+            immediate = None if plan.op.startswith("punpck") else plan.immediate
+            result = _ymm_instruction(ctx, block, op, [first, second], immediate)
+    done[plan] = result
+    return result
 
 
 def _extract_half(ctx: X86ISel, block: Block, value: Value, upper: bool) -> Value:

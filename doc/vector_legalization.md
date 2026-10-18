@@ -375,7 +375,10 @@ code shows in the existing captures and is checked there.
    values and put back together (`narrow_lanes()`, `vextracti128`/
    `vinserti128`), as LLVM's x86 lowering splits such operations: lane-wise
    operations and shuffles, where every vector of 256 bits or more splits
-   into whole halves. Operations that unroll no longer count either. So
+   into whole halves. Shuffles of whole 256-bit pieces that the target can
+   plan as permutes across the halves and steps within them stay whole
+   (`plan_shuffle()`, doc/x86_vectors.md). Operations that unroll no
+   longer count either. So
    most graphs that one shuffle or one vector GEP used to keep on 128-bit
    pieces can take YMM registers (test/x86/vector/vector_ymm_narrow.mi).
    The choice stays one per graph (`for_component()`), though, and is made
