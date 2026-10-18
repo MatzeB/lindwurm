@@ -172,6 +172,16 @@ lanes, including across calls. Phis use ordinary MIR block arguments.
 
 Implemented operations:
 
+- Adjacent signed word products added into dword lanes become PMADDWD
+  (VPMADDWD for AVX2 YMM vectors). `integer_multiply.py` matches an add of
+  two multiplies of sign-extended even/odd shuffles before legalization
+  loses their common source vectors, as LLVM's `matchPMADDWD_2` does.
+  Commuted products and adds are accepted; zero extensions and mismatched
+  shuffles are not. The sum wraps modulo i32, including four -32768 inputs.
+  Covered pure nodes are removed so single-use loads can fold, subject to
+  the usual state ordering and SSE alignment rules. Shared intermediates
+  remain available for other users. Currently only whole XMM and AVX2 YMM
+  shapes match; wider and short shapes keep ordinary legalization.
 - Exact-size unaligned loads/stores; 128-bit accesses use MOVUPS, shorter
   accesses use MOVSS/MOVSD. Atomic vector accesses are rejected.
 - Constant vectors, splats and zero/undef/poison constants. Zero is `xorps`

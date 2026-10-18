@@ -1,0 +1,479 @@
+// RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @dot_sse2(ptr, ptr, ptr) #0
+declare void @dot_avx2(ptr, ptr, ptr) #1
+declare void @dot_commuted(ptr, ptr, ptr) #0
+declare void @dot_unsigned(ptr, ptr, ptr) #0
+declare void @dot_bad_lanes(ptr, ptr, ptr) #0
+declare void @dot_split(ptr, ptr, ptr) #0
+declare void @dot_escaping(ptr, ptr, ptr, ptr) #0
+declare void @dot_sse2_aligned(ptr, ptr, ptr) #0
+attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
+attributes #1 = { "target-features"="+avx2" }
+}
+g = import generic
+func @dot_sse2 {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %2:llvm<<8 x i16>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %4:llvm<<8 x i16>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %6:llvm<<8 x i16>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %8:llvm<<8 x i16>> = g.poison
+    %x:llvm<<8 x i16>>, %9:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %10:state = g.load [align=1] %b, %0
+    %x0:llvm<<4 x i16>> = g.shuffle_vector %x, %8, %7
+    %x0w:llvm<<4 x i32>> = g.sext %x0
+    %x1:llvm<<4 x i16>> = g.shuffle_vector %x, %6, %5
+    %x1w:llvm<<4 x i32>> = g.sext %x1
+    %y0:llvm<<4 x i16>> = g.shuffle_vector %y, %4, %3
+    %y0w:llvm<<4 x i32>> = g.sext %y0
+    %y1:llvm<<4 x i16>> = g.shuffle_vector %y, %2, %1
+    %y1w:llvm<<4 x i32>> = g.sext %y1
+    %even:llvm<<4 x i32>> = g.mul %x0w, %y0w
+    %odd:llvm<<4 x i32>> = g.mul %x1w, %y1w
+    %sum:llvm<<4 x i32>> = g.add %even, %odd
+    %11:state = g.store [align=1] %sum, %out, %12
+    %12:state = g.state_join %9:state, %10:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// func @dot_sse2 {
+//   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+//     %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+//     %3:llvm<<4 x i32>> = g.call [function_type=llvm<"<4 x i32> (<8 x i16>, <8 x i16>)">] %6, %x, %y
+//     %4:state = g.store [align=1] %3, %out, %5
+//     %5:state = g.state_join %1:state, %2:state
+//     %6:llvm<ptr> = g.global [@llvm.x86.sse2.pmadd.wd]
+//     g.return
+//     > ^exit %4
+//   ^exit(%7:state):
+// }
+// data {
+// declare <8 x i32> @llvm.x86.avx2.pmadd.wd(<16 x i16>, <16 x i16>)
+// }
+// ```
+func @dot_avx2 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
+    %2:llvm<<16 x i16>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
+    %4:llvm<<16 x i16>> = g.poison
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
+    %6:llvm<<16 x i16>> = g.poison
+    %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
+    %8:llvm<<16 x i16>> = g.poison
+    %x:llvm<<16 x i16>>, %9:state = g.load [align=1] %a, %0
+    %y:llvm<<16 x i16>>, %10:state = g.load [align=1] %b, %0
+    %x0:llvm<<8 x i16>> = g.shuffle_vector %x, %8, %7
+    %x0w:llvm<<8 x i32>> = g.sext %x0
+    %x1:llvm<<8 x i16>> = g.shuffle_vector %x, %6, %5
+    %x1w:llvm<<8 x i32>> = g.sext %x1
+    %y0:llvm<<8 x i16>> = g.shuffle_vector %y, %4, %3
+    %y0w:llvm<<8 x i32>> = g.sext %y0
+    %y1:llvm<<8 x i16>> = g.shuffle_vector %y, %2, %1
+    %y1w:llvm<<8 x i32>> = g.sext %y1
+    %even:llvm<<8 x i32>> = g.mul %x0w, %y0w
+    %odd:llvm<<8 x i32>> = g.mul %x1w, %y1w
+    %sum:llvm<<8 x i32>> = g.add %even, %odd
+    %11:state = g.store [align=1] %sum, %out, %12
+    %12:state = g.state_join %9:state, %10:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// func @dot_avx2 {
+//   attributes "target-features"="+avx2"
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %x:llvm<<16 x i16>>, %1:state = g.load [align=1] %a, %0
+//     %y:llvm<<16 x i16>>, %2:state = g.load [align=1] %b, %0
+//     %3:llvm<<8 x i32>> = g.call [function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %6, %x, %y
+//     %4:state = g.store [align=1] %3, %out, %5
+//     %5:state = g.state_join %1:state, %2:state
+//     %6:llvm<ptr> = g.global [@llvm.x86.avx2.pmadd.wd]
+//     g.return
+//     > ^exit %4
+//   ^exit(%7:state):
+// }
+// ```
+func @dot_commuted {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %2:llvm<<8 x i16>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %4:llvm<<8 x i16>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %6:llvm<<8 x i16>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %8:llvm<<8 x i16>> = g.poison
+    %x:llvm<<8 x i16>>, %9:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %10:state = g.load [align=1] %b, %0
+    %x0:llvm<<4 x i16>> = g.shuffle_vector %x, %8, %7
+    %x0w:llvm<<4 x i32>> = g.sext %x0
+    %x1:llvm<<4 x i16>> = g.shuffle_vector %x, %6, %5
+    %x1w:llvm<<4 x i32>> = g.sext %x1
+    %y0:llvm<<4 x i16>> = g.shuffle_vector %y, %4, %3
+    %y0w:llvm<<4 x i32>> = g.sext %y0
+    %y1:llvm<<4 x i16>> = g.shuffle_vector %y, %2, %1
+    %y1w:llvm<<4 x i32>> = g.sext %y1
+    %even:llvm<<4 x i32>> = g.mul %x0w, %y0w
+    %odd:llvm<<4 x i32>> = g.mul %y1w, %x1w
+    %sum:llvm<<4 x i32>> = g.add %odd, %even
+    %11:state = g.store [align=1] %sum, %out, %12
+    %12:state = g.state_join %9:state, %10:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// func @dot_commuted {
+//   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %x:llvm<<8 x i16>>, %1:state = g.load [align=1] %a, %0
+//     %y:llvm<<8 x i16>>, %2:state = g.load [align=1] %b, %0
+//     %3:llvm<<4 x i32>> = g.call [function_type=llvm<"<4 x i32> (<8 x i16>, <8 x i16>)">] %6, %y, %x
+//     %4:state = g.store [align=1] %3, %out, %5
+//     %5:state = g.state_join %1:state, %2:state
+//     %6:llvm<ptr> = g.global [@llvm.x86.sse2.pmadd.wd]
+//     g.return
+//     > ^exit %4
+//   ^exit(%7:state):
+// }
+// ```
+func @dot_unsigned {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %2:llvm<<8 x i16>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %4:llvm<<8 x i16>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %6:llvm<<8 x i16>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %8:llvm<<8 x i16>> = g.poison
+    %x:llvm<<8 x i16>>, %9:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %10:state = g.load [align=1] %b, %0
+    %x0:llvm<<4 x i16>> = g.shuffle_vector %x, %8, %7
+    %x0w:llvm<<4 x i32>> = g.zext %x0
+    %x1:llvm<<4 x i16>> = g.shuffle_vector %x, %6, %5
+    %x1w:llvm<<4 x i32>> = g.zext %x1
+    %y0:llvm<<4 x i16>> = g.shuffle_vector %y, %4, %3
+    %y0w:llvm<<4 x i32>> = g.zext %y0
+    %y1:llvm<<4 x i16>> = g.shuffle_vector %y, %2, %1
+    %y1w:llvm<<4 x i32>> = g.zext %y1
+    %even:llvm<<4 x i32>> = g.mul %x0w, %y0w
+    %odd:llvm<<4 x i32>> = g.mul %x1w, %y1w
+    %sum:llvm<<4 x i32>> = g.add %even, %odd
+    %11:state = g.store [align=1] %sum, %out, %12
+    %12:state = g.state_join %9:state, %10:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// func @dot_unsigned {
+//   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+//     %2:llvm<<8 x i16>> = g.poison
+//     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+//     %4:llvm<<8 x i16>> = g.poison
+//     %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+//     %6:llvm<<8 x i16>> = g.poison
+//     %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+//     %8:llvm<<8 x i16>> = g.poison
+//     %x:llvm<<8 x i16>>, %9:state = g.load [align=1] %a, %0
+//     %y:llvm<<8 x i16>>, %10:state = g.load [align=1] %b, %0
+//     %x0:llvm<<4 x i16>> = g.shuffle_vector %x, %8, %7
+//     %x0w:llvm<<4 x i32>> = g.zext %x0
+//     %x1:llvm<<4 x i16>> = g.shuffle_vector %x, %6, %5
+//     %x1w:llvm<<4 x i32>> = g.zext %x1
+//     %y0:llvm<<4 x i16>> = g.shuffle_vector %y, %4, %3
+//     %y0w:llvm<<4 x i32>> = g.zext %y0
+//     %y1:llvm<<4 x i16>> = g.shuffle_vector %y, %2, %1
+//     %y1w:llvm<<4 x i32>> = g.zext %y1
+//     %even:llvm<<4 x i32>> = g.mul %x0w, %y0w
+//     %odd:llvm<<4 x i32>> = g.mul %x1w, %y1w
+//     %sum:llvm<<4 x i32>> = g.add %even, %odd
+//     %11:state = g.store [align=1] %sum, %out, %12
+//     %12:state = g.state_join %9:state, %10:state
+//     g.return
+//     > ^exit %11
+//   ^exit(%13:state):
+// }
+// ```
+func @dot_bad_lanes {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 6>"]
+    %2:llvm<<8 x i16>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %4:llvm<<8 x i16>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %6:llvm<<8 x i16>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %8:llvm<<8 x i16>> = g.poison
+    %x:llvm<<8 x i16>>, %9:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %10:state = g.load [align=1] %b, %0
+    %x0:llvm<<4 x i16>> = g.shuffle_vector %x, %8, %7
+    %x0w:llvm<<4 x i32>> = g.sext %x0
+    %x1:llvm<<4 x i16>> = g.shuffle_vector %x, %6, %5
+    %x1w:llvm<<4 x i32>> = g.sext %x1
+    %y0:llvm<<4 x i16>> = g.shuffle_vector %y, %4, %3
+    %y0w:llvm<<4 x i32>> = g.sext %y0
+    %y1:llvm<<4 x i16>> = g.shuffle_vector %y, %2, %1
+    %y1w:llvm<<4 x i32>> = g.sext %y1
+    %even:llvm<<4 x i32>> = g.mul %x0w, %y0w
+    %odd:llvm<<4 x i32>> = g.mul %x1w, %y1w
+    %sum:llvm<<4 x i32>> = g.add %even, %odd
+    %11:state = g.store [align=1] %sum, %out, %12
+    %12:state = g.state_join %9:state, %10:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// func @dot_bad_lanes {
+//   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 6>"]
+//     %2:llvm<<8 x i16>> = g.poison
+//     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+//     %4:llvm<<8 x i16>> = g.poison
+//     %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+//     %6:llvm<<8 x i16>> = g.poison
+//     %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+//     %8:llvm<<8 x i16>> = g.poison
+//     %x:llvm<<8 x i16>>, %9:state = g.load [align=1] %a, %0
+//     %y:llvm<<8 x i16>>, %10:state = g.load [align=1] %b, %0
+//     %x0:llvm<<4 x i16>> = g.shuffle_vector %x, %8, %7
+//     %x0w:llvm<<4 x i32>> = g.sext %x0
+//     %x1:llvm<<4 x i16>> = g.shuffle_vector %x, %6, %5
+//     %x1w:llvm<<4 x i32>> = g.sext %x1
+//     %y0:llvm<<4 x i16>> = g.shuffle_vector %y, %4, %3
+//     %y0w:llvm<<4 x i32>> = g.sext %y0
+//     %y1:llvm<<4 x i16>> = g.shuffle_vector %y, %2, %1
+//     %y1w:llvm<<4 x i32>> = g.sext %y1
+//     %even:llvm<<4 x i32>> = g.mul %x0w, %y0w
+//     %odd:llvm<<4 x i32>> = g.mul %x1w, %y1w
+//     %sum:llvm<<4 x i32>> = g.add %even, %odd
+//     %11:state = g.store [align=1] %sum, %out, %12
+//     %12:state = g.state_join %9:state, %10:state
+//     g.return
+//     > ^exit %11
+//   ^exit(%13:state):
+// }
+// ```
+func @dot_split {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
+    %2:llvm<<16 x i16>> = g.poison
+    %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
+    %4:llvm<<16 x i16>> = g.poison
+    %5:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
+    %6:llvm<<16 x i16>> = g.poison
+    %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
+    %8:llvm<<16 x i16>> = g.poison
+    %x:llvm<<16 x i16>>, %9:state = g.load [align=1] %a, %0
+    %y:llvm<<16 x i16>>, %10:state = g.load [align=1] %b, %0
+    %x0:llvm<<8 x i16>> = g.shuffle_vector %x, %8, %7
+    %x0w:llvm<<8 x i32>> = g.sext %x0
+    %x1:llvm<<8 x i16>> = g.shuffle_vector %x, %6, %5
+    %x1w:llvm<<8 x i32>> = g.sext %x1
+    %y0:llvm<<8 x i16>> = g.shuffle_vector %y, %4, %3
+    %y0w:llvm<<8 x i32>> = g.sext %y0
+    %y1:llvm<<8 x i16>> = g.shuffle_vector %y, %2, %1
+    %y1w:llvm<<8 x i32>> = g.sext %y1
+    %even:llvm<<8 x i32>> = g.mul %x0w, %y0w
+    %odd:llvm<<8 x i32>> = g.mul %x1w, %y1w
+    %sum:llvm<<8 x i32>> = g.add %even, %odd
+    %11:state = g.store [align=1] %sum, %out, %12
+    %12:state = g.state_join %9:state, %10:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// func @dot_split {
+//   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %1:llvm<<8 x i16>>, %2:state = g.load [align=1] %a, %0
+//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<ptr> = g.ptr_add %a, %3
+//     %5:llvm<<8 x i16>>, %6:state = g.load [align=1] %4, %0
+//     %7:llvm<<8 x i16>>, %8:state = g.load [align=1] %b, %0
+//     %9:llvm<i64> = g.constant [constant="i64 16"]
+//     %10:llvm<ptr> = g.ptr_add %b, %9
+//     %11:llvm<<8 x i16>>, %12:state = g.load [align=1] %10, %0
+//     %13:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
+//     %14:llvm<<8 x i16>> = g.shuffle_vector %1, %5, %13
+//     %15:llvm<<8 x i16>> = g.poison
+//     %16:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %17:llvm<<4 x i16>> = g.shuffle_vector %14, %15, %16
+//     %18:llvm<<4 x i32>> = g.sext %17
+//     %19:llvm<<8 x i16>> = g.poison
+//     %20:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
+//     %21:llvm<<4 x i16>> = g.shuffle_vector %14, %19, %20
+//     %22:llvm<<4 x i32>> = g.sext %21
+//     %23:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
+//     %24:llvm<<8 x i16>> = g.shuffle_vector %1, %5, %23
+//     %25:llvm<<8 x i16>> = g.poison
+//     %26:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %27:llvm<<4 x i16>> = g.shuffle_vector %24, %25, %26
+//     %28:llvm<<4 x i32>> = g.sext %27
+//     %29:llvm<<8 x i16>> = g.poison
+//     %30:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
+//     %31:llvm<<4 x i16>> = g.shuffle_vector %24, %29, %30
+//     %32:llvm<<4 x i32>> = g.sext %31
+//     %33:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 2, i32 4, i32 6, i32 8, i32 10, i32 12, i32 14>"]
+//     %34:llvm<<8 x i16>> = g.shuffle_vector %7, %11, %33
+//     %35:llvm<<8 x i16>> = g.poison
+//     %36:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %37:llvm<<4 x i16>> = g.shuffle_vector %34, %35, %36
+//     %38:llvm<<4 x i32>> = g.sext %37
+//     %39:llvm<<8 x i16>> = g.poison
+//     %40:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
+//     %41:llvm<<4 x i16>> = g.shuffle_vector %34, %39, %40
+//     %42:llvm<<4 x i32>> = g.sext %41
+//     %43:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 3, i32 5, i32 7, i32 9, i32 11, i32 13, i32 15>"]
+//     %44:llvm<<8 x i16>> = g.shuffle_vector %7, %11, %43
+//     %45:llvm<<8 x i16>> = g.poison
+//     %46:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %47:llvm<<4 x i16>> = g.shuffle_vector %44, %45, %46
+//     %48:llvm<<4 x i32>> = g.sext %47
+//     %49:llvm<<8 x i16>> = g.poison
+//     %50:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
+//     %51:llvm<<4 x i16>> = g.shuffle_vector %44, %49, %50
+//     %52:llvm<<4 x i32>> = g.sext %51
+//     %53:llvm<<4 x i32>> = g.mul %18, %38
+//     %54:llvm<<4 x i32>> = g.mul %22, %42
+//     %55:llvm<<4 x i32>> = g.mul %28, %48
+//     %56:llvm<<4 x i32>> = g.mul %32, %52
+//     %57:llvm<<4 x i32>> = g.add %53, %55
+//     %58:llvm<<4 x i32>> = g.add %54, %56
+//     %59:state = g.store [align=1] %57, %out, %63
+//     %60:llvm<i64> = g.constant [constant="i64 16"]
+//     %61:llvm<ptr> = g.ptr_add %out, %60
+//     %62:state = g.store [align=1] %58, %61, %59
+//     %63:state = g.state_join %64:state, %65:state
+//     %64:state = g.state_join %2:state, %6:state
+//     %65:state = g.state_join %8:state, %12:state
+//     g.return
+//     > ^exit %62
+//   ^exit(%66:state):
+// }
+// ```
+func @dot_escaping {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>, %extra:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %2:llvm<<8 x i16>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %4:llvm<<8 x i16>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %6:llvm<<8 x i16>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %8:llvm<<8 x i16>> = g.poison
+    %x:llvm<<8 x i16>>, %9:state = g.load [align=1] %a, %0
+    %y:llvm<<8 x i16>>, %10:state = g.load [align=1] %b, %0
+    %x0:llvm<<4 x i16>> = g.shuffle_vector %x, %8, %7
+    %x0w:llvm<<4 x i32>> = g.sext %x0
+    %x1:llvm<<4 x i16>> = g.shuffle_vector %x, %6, %5
+    %x1w:llvm<<4 x i32>> = g.sext %x1
+    %y0:llvm<<4 x i16>> = g.shuffle_vector %y, %4, %3
+    %y0w:llvm<<4 x i32>> = g.sext %y0
+    %y1:llvm<<4 x i16>> = g.shuffle_vector %y, %2, %1
+    %y1w:llvm<<4 x i32>> = g.sext %y1
+    %even:llvm<<4 x i32>> = g.mul %x0w, %y0w
+    %odd:llvm<<4 x i32>> = g.mul %x1w, %y1w
+    %sum:llvm<<4 x i32>> = g.add %even, %odd
+    %11:state = g.store [align=1] %sum, %out, %13
+    %12:state = g.store [align=1] %even, %extra, %11
+    %13:state = g.state_join %9:state, %10:state
+    g.return
+    > ^exit %12
+  ^exit(%14:state):
+}
+// ```output
+// func @dot_escaping {
+//   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>, %extra:llvm<ptr>):
+//     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+//     %2:llvm<<8 x i16>> = g.poison
+//     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+//     %4:llvm<<8 x i16>> = g.poison
+//     %x:llvm<<8 x i16>>, %5:state = g.load [align=1] %a, %0
+//     %y:llvm<<8 x i16>>, %6:state = g.load [align=1] %b, %0
+//     %x0:llvm<<4 x i16>> = g.shuffle_vector %x, %4, %3
+//     %x0w:llvm<<4 x i32>> = g.sext %x0
+//     %y0:llvm<<4 x i16>> = g.shuffle_vector %y, %2, %1
+//     %y0w:llvm<<4 x i32>> = g.sext %y0
+//     %even:llvm<<4 x i32>> = g.mul %x0w, %y0w
+//     %7:llvm<<4 x i32>> = g.call [function_type=llvm<"<4 x i32> (<8 x i16>, <8 x i16>)">] %11, %x, %y
+//     %8:state = g.store [align=1] %7, %out, %10
+//     %9:state = g.store [align=1] %even, %extra, %8
+//     %10:state = g.state_join %5:state, %6:state
+//     %11:llvm<ptr> = g.global [@llvm.x86.sse2.pmadd.wd]
+//     g.return
+//     > ^exit %9
+//   ^exit(%12:state):
+// }
+// ```
+func @dot_sse2_aligned {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %2:llvm<<8 x i16>> = g.poison
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %4:llvm<<8 x i16>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 3, i32 5, i32 7>"]
+    %6:llvm<<8 x i16>> = g.poison
+    %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 2, i32 4, i32 6>"]
+    %8:llvm<<8 x i16>> = g.poison
+    %x:llvm<<8 x i16>>, %9:state = g.load [align=16] %a, %0
+    %y:llvm<<8 x i16>>, %10:state = g.load [align=16] %b, %0
+    %x0:llvm<<4 x i16>> = g.shuffle_vector %x, %8, %7
+    %x0w:llvm<<4 x i32>> = g.sext %x0
+    %x1:llvm<<4 x i16>> = g.shuffle_vector %x, %6, %5
+    %x1w:llvm<<4 x i32>> = g.sext %x1
+    %y0:llvm<<4 x i16>> = g.shuffle_vector %y, %4, %3
+    %y0w:llvm<<4 x i32>> = g.sext %y0
+    %y1:llvm<<4 x i16>> = g.shuffle_vector %y, %2, %1
+    %y1w:llvm<<4 x i32>> = g.sext %y1
+    %even:llvm<<4 x i32>> = g.mul %x0w, %y0w
+    %odd:llvm<<4 x i32>> = g.mul %x1w, %y1w
+    %sum:llvm<<4 x i32>> = g.add %even, %odd
+    %11:state = g.store [align=16] %sum, %out, %12
+    %12:state = g.state_join %9:state, %10:state
+    g.return
+    > ^exit %11
+  ^exit(%13:state):
+}
+// ```output
+// func @dot_sse2_aligned {
+//   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+//   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+//     %x:llvm<<8 x i16>>, %1:state = g.load [align=16] %a, %0
+//     %y:llvm<<8 x i16>>, %2:state = g.load [align=16] %b, %0
+//     %3:llvm<<4 x i32>> = g.call [function_type=llvm<"<4 x i32> (<8 x i16>, <8 x i16>)">] %6, %x, %y
+//     %4:state = g.store [align=16] %3, %out, %5
+//     %5:state = g.state_join %1:state, %2:state
+//     %6:llvm<ptr> = g.global [@llvm.x86.sse2.pmadd.wd]
+//     g.return
+//     > ^exit %4
+//   ^exit(%7:state):
+// }
+// ```

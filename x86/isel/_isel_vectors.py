@@ -60,6 +60,7 @@ from ..operands import (
 )
 from ._isel_address import AddressMatch, match_address
 from .integer_minmax import clamp_bounds, minmax_opcode
+from .integer_multiply import PMADD_INTRINSICS
 from .legalize import vector_pool_entry
 
 
@@ -1656,6 +1657,29 @@ def reverse_bits(ctx: X86ISel, block: Block, source: Value, width: int) -> Value
 
 
 def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
+    if name in PMADD_INTRINSICS:
+        lanes = PMADD_INTRINSICS[name]
+        arguments = g.call_arguments(call)
+        typ = VectorType(IntegerType(16), lanes * 2)
+        if (
+            g.attr(call, "function_type").return_type
+            != VectorType(IntegerType(32), lanes)
+            or len(arguments) != 2
+            or any(g.value_type(arg) != typ for arg in arguments)
+            or g.attr(call, "function_type").variable_arguments
+            or (lanes == 8 and X86Feature.FeatureAVX2 not in ctx.policy.features)
+        ):
+            raise ValueError(f"Invalid or unsupported vector intrinsic: {name}")
+        folded = _fold_binary_load(
+            ctx, call, ins.I_PMADDWDrr, arguments[0], arguments[1], commutative=True
+        )
+        return (
+            folded
+            if folded is not None
+            else _binary(
+                ctx, isel_parent(ctx, call), ins.I_PMADDWDrr, arguments[0], arguments[1]
+            )
+        )
     if name in _MOVMSK:
         # The sign bits of the lanes, in a 32-bit register.
         (source,) = g.call_arguments(call)
@@ -1997,11 +2021,6 @@ def _fold_load(ctx: X86ISel, value: Operation, op: MIOperationName) -> Value | N
     256-bit form. Commutative operations take a foldable first operand there
     as well.
     """
-    memory_form = PACKED_MEMORY_FORMS.get(op)
-    if memory_form is None or vector_bits(g.value_type(value.results[0])) < 128:
-        return None
-    memory_form = _form(ctx, memory_form)
-    lhs, rhs = g.data_inputs(value)
     commutative = (
         generic_ops.I_FAdd,
         generic_ops.I_FMul,
@@ -2011,8 +2030,28 @@ def _fold_load(ctx: X86ISel, value: Operation, op: MIOperationName) -> Value | N
         generic_ops.I_Or,
         generic_ops.I_Xor,
     )
+    lhs, rhs = g.data_inputs(value)
+    return _fold_binary_load(
+        ctx, value, op, lhs, rhs, commutative=value.name in commutative
+    )
+
+
+def _fold_binary_load(
+    ctx: X86ISel,
+    value: Operation,
+    op: MIOperationName,
+    lhs: Value,
+    rhs: Value,
+    *,
+    commutative: bool,
+) -> Value | None:
+    """Fold a whole-register read into arithmetic or a packed intrinsic."""
+    memory_form = PACKED_MEMORY_FORMS.get(op)
+    if memory_form is None or vector_bits(g.value_type(value.results[0])) < 128:
+        return None
+    memory_form = _form(ctx, memory_form)
     lhs, match = isel._match_binary_load(
-        ctx, lhs, rhs, commutative=value.name in commutative, foldable=_foldable_load
+        ctx, lhs, rhs, commutative=commutative, foldable=_foldable_load
     )
     if match is None:
         return None

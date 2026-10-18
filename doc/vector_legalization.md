@@ -264,6 +264,12 @@ vector operations before types are legalized, independent of them:
 
 ### Target intrinsics
 
+A target preparation step may form a packed idiom before type legalization
+splits its inputs. On x86, `combine_word_products()` recognizes adjacent
+signed word products from even/odd shuffles and represents their dword sum
+with the SSE2 or AVX2 PMADDWD intrinsic. This keeps the original packed
+inputs visible to selection; unsupported shapes retain generic arithmetic.
+
 A call of a target intrinsic (`llvm.x86.*`, `target_intrinsic()`) is legal
 or an error, never unrolled: unrolling `movmsk` has no meaning. Its vector
 types must be legal, or `_check_target_intrinsics()` reports the illegal

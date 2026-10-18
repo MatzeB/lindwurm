@@ -35,6 +35,7 @@ from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel.integer_minmax import folded_saturation_only, minmax_opcode
+from x86.isel.integer_multiply import PMADD_INTRINSICS, combine_word_products
 from x86.isel.lower_generic import expand_round
 from x86.isel.vector import element_bits, require_vector_features
 from x86.policy import X86Policy
@@ -355,6 +356,8 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         return True
     if name is ops.I_Call:
         target = g.attr(operation.operands[0].value, "name", "") or ""
+        if target in PMADD_INTRINSICS:
+            return target == "llvm.x86.avx2.pmadd.wd"
         if target.startswith("llvm.vector.reduce."):
             # The halves added first (`_fold_halves()`), then as for 128.
             return target.split(".")[3] in ("add", "and", "or", "xor") and all(
@@ -807,7 +810,8 @@ def legalize_x86_vectors(
     truncation (`expand_round()`), then masks become integer lanes; the masked loads and
     stores the target keeps read them so (`lower_masked_memory_masks()`)."""
     require_vector_features(function, policy)
-    expanded = expand_vector_intrinsics(function)
+    expanded = combine_word_products(function, policy.features)
+    expanded = expand_vector_intrinsics(function) or expanded
     for block in function:
         for operation in tuple(block.operations):
             if operation.name is ops.I_Call and isinstance(
