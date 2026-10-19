@@ -1505,3 +1505,16 @@ execution checks, plus structural rejection of unsafe sharing. It fails before
 this extension with two PHIs instead of one for a defined symbolic offset.
 All 75 related tests pass, as do the 151-output LLVM verifier replay and pinned
 comparisons. Raw comparison counts remain unchanged; no full-parity claim follows.
+
+## Constant-operation proofs for chain strides
+
+Chain dependency checks now understand scalar constant-count shifts and unsigned
+constant division with safe counts/divisors. Replacement operations still need
+plain properties; unsafe counts, exact/wrap promises and unfrozen arguments do
+not become guaranteed defined. A power-of-two stride pipeline regression passes
+64 original/transformed executions under full and zero search budgets.
+
+The 151-case comparison remains 98 exact/six operand-order-only/47 other
+differences, with all outputs LLVM-verified. Backprop remains at 40 counters
+versus Python's 36; two chains still decline because their flagged head adds a
+poison dependency absent from later original operands. This is unfinished.

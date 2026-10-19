@@ -10859,3 +10859,27 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Pinned candidate and inline final-pass counts remain unchanged with no failures:
   /tmp/llparse_lsr_invariant_offsets_{candidates,inline}.log. These are improved
   expansion-sharing results, not completion of overall strength-reduction parity.
+
+## Prove safe constant shifts and unsigned division in chain dependencies
+
+- Chain dependency checks now traverse scalar shl/lshr/ashr with a constant
+  count below the bit width and udiv with a nonzero constant divisor. This
+  recognizes power-of-two strides lowered to shifts. Replacement arithmetic
+  must still have plain properties; original poison promises are retained.
+- Added static rejection cases for invalid/variable shifts, zero divisors,
+  exact/nuw/nsw flags and unfrozen arguments, including i129 boundaries.
+  The full-pipeline shift-stride test executes 64 original/transformed cases
+  under normal and zero search budgets. It fails on the previous commit in
+  a fresh isolated target: /tmp/llparse_lsr_defined_shift_before.log.
+- Final library and chain tests pass (49 + 12), including LLVM verification
+  and execution; Clippy with denied warnings and formatting pass. Logs:
+  /tmp/llparse_lsr_defined_shift_final_test.log,
+  /tmp/llparse_lsr_defined_shift_clippy.log.
+- The 151-case comparison remains 98 exact/six operand-order-only/47 other
+  differences, with no unsupported cases or failures. All outputs LLVM-verify.
+  Artifacts: /tmp/llparse-lsr-defined-shift-bench-01 and
+  /tmp/llparse_lsr_defined_shift_{bench,verify}.log.
+- Backprop still declines two chains: their head uses flagged multiplications
+  not present in later original operands. A speculative stable-versus-defined
+  split did not resolve this and was removed. Investigate the earlier head
+  dereference as evidence of definedness before later chain links instead.

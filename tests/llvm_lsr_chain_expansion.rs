@@ -187,7 +187,10 @@ fn integer_pointer_and_symbolic_chains_execute_like_the_originals() {
     execution_comparison(|m, f| assert_eq!(expand(m, f), 1));
 }
 fn execution_comparison(mut transform: impl FnMut(&mut Module, FunctionId)) {
-    let mut m = llvm_parse::parse_module(SOURCE).unwrap();
+    execution_comparison_source(SOURCE, &mut transform);
+}
+fn execution_comparison_source(source: &str, mut transform: impl FnMut(&mut Module, FunctionId)) {
+    let mut m = llvm_parse::parse_module(source).unwrap();
     for name in ["linear", "pointer_cycle", "symbolic"] {
         let f = function(&m, name);
         transform(&mut m, f);
@@ -197,7 +200,7 @@ fn execution_comparison(mut transform: impl FnMut(&mut Module, FunctionId)) {
         .filter(|l| !l.starts_with("declare "))
         .collect::<Vec<_>>()
         .join("\n");
-    let original = llvm_print::print_module(&llvm_parse::parse_module(SOURCE).unwrap()).unwrap();
+    let original = llvm_print::print_module(&llvm_parse::parse_module(source).unwrap()).unwrap();
     let mut original = original
         .lines()
         .filter(|l| !l.starts_with("declare "))
@@ -475,6 +478,41 @@ fn unfrozen_symbolic_increments_need_a_definedness_contract() {
         .unwrap_err();
     assert!(matches!(error, ChainExpansionError::UnprovenDefinedness(_)));
     assert_eq!(stable(&m), before);
+}
+
+#[test]
+fn a_defined_power_of_two_stride_keeps_automatic_chains_and_executes_like_original() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    let header = "define void @symbolic(ptr %base, i64 noundef %stride, i64 %n) {\nentry:";
+    let source = SOURCE.replace(header, "define void @symbolic(ptr %base, i64 noundef %step, i64 %n) {\nentry:\n %stride = shl i64 %step, 2");
+    assert_ne!(source, SOURCE);
+    for max_states in [0, 100_000] {
+        execution_comparison_source(&source, |m, f| {
+            let report = llvm_passes::run_lsr_pipeline(
+                m,
+                f,
+                llvm_passes::x86_default_data_layout(),
+                &X86StrengthReductionPolicy::default(),
+                SelectionOptions { max_states },
+            )
+            .unwrap();
+            let solutions: Vec<_> = report
+                .loops
+                .iter()
+                .filter_map(|l| l.formula_solution.as_ref())
+                .collect();
+            assert_eq!(
+                solutions.iter().map(|s| s.chains).sum::<usize>(),
+                1,
+                "{report:?}"
+            );
+            assert_eq!(
+                solutions.iter().map(|s| s.declined_chains).sum::<usize>(),
+                0,
+                "{report:?}"
+            );
+        });
+    }
 }
 
 #[test]
