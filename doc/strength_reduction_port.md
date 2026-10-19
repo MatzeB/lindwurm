@@ -1605,3 +1605,20 @@ It checks returns, callback hashes, written memory and untouched sentinels.
 Raw comparison counts remain unchanged. These bounded executions supplement
 the documented algebra; they do not prove general equivalence or classify the
 remaining 142 broader-corpus differences.
+
+## Preserve PHI-edge planning context across automatic splitting
+
+The driver now remembers which forwarding blocks came from in-loop edges.
+Replanning retains that original profitability context instead of promoting
+Basic uses to Special solely because their new forwarding block lies outside
+the natural loop. Actual CFG analyses and placement are recomputed as before;
+preexisting outside-loop uses retain their normal Special-formula eligibility.
+
+A reduced ten-exit regression checks 456 original/native/expected results across
+standalone/full pipeline and normal/zero budgets. Its normal-budget header drops
+from ten counters to one; the pre-fix build fails it. All 148 related tests pass,
+including unwind preparation. Compressor scalar PHIs drop 35 to 26, versus
+Python's 27. Only that function changes in the 486-case replay, and every raw
+output verifies. Raw comparison counts remain unchanged. See
+[strength_reduction_differences.md](strength_reduction_differences.md) for the
+mechanism, instruction-count tradeoff and remaining corpus work.

@@ -104,10 +104,9 @@ classification change but is not a proposed global removal of Special uses or
 an execution proof of the altered full compressor. No production code was
 changed by this experiment, and the diagnostic binary was rebuilt normally.
 
-Next, preserve original PHI-edge planning context across automatic edge
-preparation, while keeping independently supplied outside-loop uses eligible
-for Special formulas. Add a reduced multiple-exit regression and execute it
-before deciding how to change the driver. Detailed target cost tuning remains
+The subsequent fix preserves original PHI-edge planning context across automatic
+edge preparation, as described below. Independently supplied outside-loop uses
+remain eligible for Special formulas. Detailed target cost tuning remains
 deferred. Relevant artifacts:
 
 - `/tmp/llparse_lsr_remaining_counter_inventory.log`
@@ -115,3 +114,37 @@ deferred. Relevant artifacts:
 - `/tmp/llparse_lsr_compress_formula_diagnostic.log`
 - `/tmp/llparse_lsr_compress_python_plans.log`
 - `/tmp/llparse_lsr_compress_no_special.{ll,log}`
+
+### Preserve planning context across automatic PHI-edge splitting
+
+The native driver now records forwarding blocks created from in-loop edges and
+retains the original in-loop classification for their PHI operands when it
+rebuilds the plan. This changes a profitability annotation only. Recurrence
+analysis, dominance, placement and operand validation still use the updated CFG.
+Provenance propagates across multiple forwarding blocks, including specialized
+unwind preparation. The context is local to the current loop's materialization;
+preexisting outside-loop blocks retain their normal classification.
+
+A reduced nine-lane loop has ten possible exits. Previously, preparation made
+ten phase counters attractive; the fixed normal-budget pass uses one. Tests
+exercise standalone application and the full pipeline, under normal and zero
+search budgets, checking 114 base/limit combinations in each mode against the
+original and independently calculated results (456 comparisons). They cover
+every exit and wrapping i32 index additions. A separate test confirms that
+explicitly prepared outside-loop uses can still generate Special formulas.
+The isolated pre-fix build fails the counter-count regression.
+
+In `compress`, scalar PHIs drop from 35 to 26, versus Python's 27; the affected
+header drops from ten to one, versus Python's two. Total instructions rise from
+544 to 562 (Python 569). These counts do not establish runtime superiority or
+whole-compressor execution equivalence. The reduced execution regression and
+148 passing related tests, including unwind preparation, validate the changed
+mechanism. All 486 broader raw outputs LLVM-verify; only `compress` changes in
+that sample. Raw match counts remain 327 exact, 17 operand-order-only and 142
+other differences. The nine inline execution checks still pass all 1,107 calls
+and reject their three negative controls.
+
+The broader inventory therefore has 17 functions with extra Rust scalar PHIs,
+six with fewer, and 136 equal among the 159 raw mismatches. The largest remaining
+excess is Jacobi (49 versus 44); its extra PHIs occur in two enclosing headers
+and one inner loop. Further classification and targeted fixes remain open.

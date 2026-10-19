@@ -301,3 +301,137 @@ indirect:
     );
     llvm_check(&stable(&m), false);
 }
+
+#[test]
+fn automatic_edge_splits_preserve_planning_context_and_all_exit_values() {
+    const SOURCE: &str = include_str!("fixtures/lsr_phi_edge_context.ll");
+    for pipeline in [false, true] {
+        for max_states in [0, 100_000] {
+            let mut m = llvm_parse::parse_module(SOURCE).unwrap();
+            let f = m.functions().next().unwrap().0;
+            let header = block(&m, "loop");
+            let options = SelectionOptions { max_states };
+            let report = if pipeline {
+                llparse::llvm_passes::run_lsr_pipeline(
+                    &mut m,
+                    f,
+                    x86_default_data_layout(),
+                    &X86StrengthReductionPolicy::default(),
+                    options,
+                )
+                .unwrap()
+                .loops
+                .into_iter()
+                .find_map(|l| l.formula_solution)
+                .unwrap()
+            } else {
+                apply_lsr_solution_in_loop(
+                    &mut m,
+                    header,
+                    x86_default_data_layout(),
+                    &X86StrengthReductionPolicy::default(),
+                    options,
+                )
+                .unwrap()
+            };
+            assert_eq!(report.prepared_edges.len(), 10, "{report:?}");
+            assert!(report.rewritten_slots > 0, "{report:?}");
+            if max_states != 0 {
+                let phis = m
+                    .block(header)
+                    .unwrap()
+                    .instructions()
+                    .iter()
+                    .filter(|&&i| m.instruction(i).unwrap().opcode == Opcode::Phi)
+                    .count();
+                assert_eq!(phis, 1, "pipeline={pipeline}: {report:?}");
+            }
+            let mut text = stable(&m);
+            text.push_str(&SOURCE.replace("@scan(", "@original_scan("));
+            text.push_str("\ndefine i32 @main() {\nentry:\n");
+            let mut index = 0;
+            for base in [0u32, 1, 9, 100, u32::MAX, u32::MAX - 16] {
+                for limit in [
+                    0u32,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    16,
+                    25,
+                    64,
+                    126,
+                    127,
+                    128,
+                    129,
+                    u32::MAX,
+                ] {
+                    let phase = (1u32..=126)
+                        .find(|&phase| base.wrapping_add(phase) >= limit)
+                        .unwrap_or(127);
+                    let expected = u64::from(phase) * 2;
+                    text.push_str(&format!(" %a{index}=call i64 @scan(i32 {base},i32 {limit})\n %b{index}=call i64 @original_scan(i32 {base},i32 {limit})\n %same{index}=icmp eq i64 %a{index},%b{index}\n %expected{index}=icmp eq i64 %a{index},{expected}\n %ok{index}=and i1 %same{index},%expected{index}\n %all{index}=and i1 {},%ok{index}\n", if index==0 {"true".into()} else {format!("%all{}",index-1)}));
+                    index += 1;
+                }
+            }
+            assert_eq!(index, 114);
+            text.push_str(&format!(
+                " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+                index - 1
+            ));
+            llvm_check(&text, true);
+        }
+    }
+}
+
+#[test]
+fn independently_prepared_outside_edges_remain_eligible_for_special_formulas() {
+    use llparse::llvm_analysis::{
+        iv_users::collect_counter_uses,
+        lsr_candidates::{CandidateInputs, CandidatePlan},
+        lsr_fixups::group_fixups,
+        lsr_uses::{UseKind, classify_counter_uses},
+        recurrence::LoopRecurrences,
+    };
+    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_phi_edge_context.ll")).unwrap();
+    let f = m.functions().next().unwrap().0;
+    let header = block(&m, "loop");
+    let exit = block(&m, "exit");
+    let slots: Vec<_> = m
+        .block(exit)
+        .unwrap()
+        .instructions()
+        .iter()
+        .take_while(|&&i| m.instruction(i).unwrap().opcode == Opcode::Phi)
+        .flat_map(|&i| {
+            m.instruction(i)
+                .unwrap()
+                .phi_incomings()
+                .unwrap()
+                .map(|p| p.value)
+        })
+        .collect();
+    assert_eq!(prepare_lsr_phi_edges(&mut m, f, &slots).unwrap().len(), 10);
+    let policy = X86StrengthReductionPolicy::default();
+    let mut analysis = LoopRecurrences::new(&m, f, x86_default_data_layout()).unwrap();
+    let raw = collect_counter_uses(&mut analysis, header).unwrap();
+    let uses = classify_counter_uses(&mut analysis, header, &raw.uses).unwrap();
+    let inputs = CandidateInputs::collect(&mut analysis, header, &uses).unwrap();
+    let groups = group_fixups(&mut analysis, header, &uses, &policy).unwrap();
+    let mut plan = CandidatePlan::new(&mut analysis, &groups, inputs, &policy).unwrap();
+    plan.collect_invariant_fixups(&mut analysis, &policy)
+        .unwrap();
+    while plan
+        .generate_next(&mut analysis, &policy)
+        .unwrap()
+        .is_some()
+    {}
+    assert!(plan.uses().iter().any(|u| u.group.kind == UseKind::Special));
+    llvm_check(&stable(&m), false);
+}

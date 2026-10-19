@@ -11063,3 +11063,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   original PHI-edge planning context across automatic splitting, with reduced
   multiple-exit execution tests. Details/artifacts are recorded in
   doc/strength_reduction_differences.md.
+
+## Preserve original PHI-edge planning context across preparation
+
+- Automatic PHI-edge splitting had made original in-loop fixups look outside
+  the loop on reanalysis, enabling Basic-to-Special promotion and changing
+  the selected register pool. Track the new forwarding blocks' in-loop origins
+  in the current materialization context and preserve that profitability
+  annotation across retries. Keep CFG-based dominance, expression analyses,
+  placement and operand checks fresh. Existing outside-loop blocks retain
+  their ordinary eligibility; no target cost weights or budgets change.
+- Propagate origins through newly created forwarding chains, including the
+  specialized unwind splitter. Preserve this context if chains are declined
+  and the ordinary solution is rebuilt. The driver retains its existing
+  reporting and persistent preparation behavior.
+- Reduced compressor regression: a nine-lane loop with ten exits now has one
+  header counter instead of ten under the normal budget. Execute 456 original/
+  native comparisons with independent expectations across standalone/full
+  pipeline and normal/zero budgets, covering all exit lanes, the final latch
+  exit and wrapping i32 input additions. The isolated ce02f99d build fails with
+  ten PHIs versus one: /tmp/llparse_lsr_edge_context_before.log. A separate
+  test verifies that independently prepared outside-loop uses still admit
+  Special formulas.
+- All 148 related tests pass, including ordinary/unwind edges, poison guards,
+  chain fallback and pipeline execution. Clippy for library/all tests with
+  denied warnings and formatting/diff checks pass. Final strengthened regression
+  also requires actual slot rewrites, avoiding a no-solution false positive:
+  /tmp/llparse_lsr_edge_context_{gate,clippy,final_test}.log.
+- Compressor scalar PHIs drop 35 to 26 (Python 27); the affected header drops
+  ten to one (Python two). Instructions rise 544 to 562 (Python 569), so no
+  runtime performance claim follows. The broader 486-case replay retains raw
+  counts 327 exact/17 operand-order-only/142 other differences, no failures;
+  all raw outputs LLVM-verify. Only compress changes versus the prior run.
+  Original 151-case replay retains 98/six/47 with no failures and verifies;
+  pinned 46-case and inline 23-case counts remain unchanged. The fresh inline
+  checker still passes 1,107 calls and rejects three negative controls.
+  Artifacts/logs: /tmp/llparse-lsr-edge-context-{bench,151,candidates,inline}-01,
+  /tmp/llparse-lsr-edge-context-inline-execution-01,
+  /tmp/llparse_lsr_edge_context_{bench,verify,151,151_verify,candidates,inline}.log.
+- Largest remaining extra-PHI case is Jacobi, 49 versus 44. Its extras occur
+  in two enclosing headers and one inner header; inventory:
+  /tmp/llparse_lsr_jacobi_loop_inventory.log. Full parity remains unfinished.

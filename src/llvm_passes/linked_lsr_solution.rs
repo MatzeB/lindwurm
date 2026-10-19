@@ -17,6 +17,7 @@ use crate::llvm_analysis::{
     recurrence::{LoopRecurrences, RecurrenceError},
 };
 use crate::llvm_ir::{BlockId, DataLayout, IrError, Module, OperandId};
+use std::collections::HashSet;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LsrSolutionError {
     Ir(IrError),
@@ -129,17 +130,19 @@ pub(super) fn materialize_lsr_solution_in_loop(
     let poisoned_unreachable_slots =
         super::poison_unreachable_counter_uses(module, header, layout)?;
     let mut prepared_edges = Vec::new();
-    let mut allow_chains = true;
+    let mut context = PlanningContext {
+        allow_chains: true,
+        inside_edges: HashSet::new(),
+    };
     let mut declined_chains = 0;
     loop {
-        match select_and_materialize(module, header, layout, policy, options, exit, allow_chains)? {
+        match select_and_materialize(module, header, layout, policy, options, exit, &context)? {
             Materialization::WithoutChains(count) => {
-                allow_chains = false;
+                context.allow_chains = false;
                 declined_chains += count;
             }
             Materialization::Prepare(slots) => {
-                let function = module.block(header)?.parent;
-                prepared_edges.extend(super::prepare_lsr_phi_edges(module, function, &slots)?);
+                prepared_edges.extend(context.prepare_edges(module, header, &slots)?);
             }
             Materialization::Done(mut report) => {
                 report.prepared_edges = prepared_edges;
@@ -148,6 +151,56 @@ pub(super) fn materialize_lsr_solution_in_loop(
                 return Ok(report);
             }
         }
+    }
+}
+
+/// Automatic splitting changes placement but must not turn an original in-loop
+/// PHI edge into an outside-only use for profitability. Preserve that planning
+/// context across retries; independently supplied outside-loop blocks keep
+/// their ordinary classification. Dominance and expansion still use the CFG.
+struct PlanningContext {
+    allow_chains: bool,
+    inside_edges: HashSet<BlockId>,
+}
+impl PlanningContext {
+    fn prepare_edges(
+        &mut self,
+        module: &mut Module,
+        header: BlockId,
+        slots: &[OperandId],
+    ) -> Result<Vec<BlockId>, IrError> {
+        let function = module.block(header)?.parent;
+        let inside: HashSet<_> = module
+            .loop_info(function)?
+            .loop_for_header(header)?
+            .ok_or(IrError::BrokenLink)?
+            .blocks()
+            .iter()
+            .copied()
+            .collect();
+        let added = super::prepare_lsr_phi_edges(module, function, slots)?;
+        let loops = module.loop_info(function)?;
+        // Specialized unwind splitting can create several forwarding blocks;
+        // propagate through them independent of the splitter's output order.
+        loop {
+            let mut changed = false;
+            for &block in &added {
+                if !self.inside_edges.contains(&block)
+                    && loops
+                        .control_flow_graph()
+                        .predecessors(block)?
+                        .iter()
+                        .any(|p| inside.contains(p) || self.inside_edges.contains(p))
+                {
+                    self.inside_edges.insert(block);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        Ok(added)
     }
 }
 
@@ -164,7 +217,7 @@ fn select_and_materialize(
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
     exit: Option<&super::ExitConditionPreparation>,
-    allow_chains: bool,
+    context: &PlanningContext,
 ) -> Result<Materialization, LsrSolutionError> {
     module.verify()?;
     let function = module.block(header)?.parent;
@@ -185,7 +238,7 @@ fn select_and_materialize(
             return Err(IrError::BrokenLink.into());
         }
     }
-    let chains = if allow_chains {
+    let chains = if context.allow_chains {
         collect_chains(&mut analysis, header, &raw.processed)?
     } else {
         None
@@ -212,7 +265,17 @@ fn select_and_materialize(
         .as_ref()
         .map_or_else(Vec::new, |p| p.slots().collect());
     let reserved_set: std::collections::HashSet<_> = reserved.iter().copied().collect();
-    let uses = classify_counter_uses(&mut analysis, header, &raw.uses)?;
+    let mut uses = classify_counter_uses(&mut analysis, header, &raw.uses)?;
+    for use_ in &mut uses {
+        for operand in &mut use_.operands {
+            if context
+                .inside_edges
+                .contains(&module.operand_use_block(operand.slot)?)
+            {
+                operand.fully_outside_loop = false;
+            }
+        }
+    }
     // Interesting factors and widths include chained uses, as in the reference.
     let inputs = CandidateInputs::collect(&mut analysis, header, &uses)?;
     let ordinary: Vec<_> = uses
