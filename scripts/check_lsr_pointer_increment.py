@@ -2,12 +2,14 @@
 """Check the stable pointer-increment phase projection and its boundaries."""
 import argparse
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True
 from classify_lsr_differences import parse_module, printed  # noqa: E402
 from check_lsr_cleanup_review import links  # noqa: E402
-from lsr_pointer_formulas import reuse_pointer_increment_for_reads  # noqa: E402
+from lsr_pointer_formulas import consumed_loaded_pointer, reuse_pointer_increment_for_reads  # noqa: E402
 
 SOURCE = '''
 target datalayout = "e-p:64:64:64:64"
@@ -31,20 +33,28 @@ exit:
 }
 '''
 
+LOADED = SOURCE.replace('ptr noundef %base', 'ptr %slot').replace('entry:\n', '''entry:
+ %base = load ptr, ptr %slot
+ %first = load i8, ptr %base
+''')
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--python-root', type=Path, default=Path.home() / 'dev/llparse')
+    parser.add_argument('--llvm-opt', type=Path, help='Verify every source fixture and positive projection')
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     positives = [SOURCE, SOURCE.replace('i64 1', 'i64 -1'),
                  SOURCE.replace('i64 1', 'i64 4'),
                  SOURCE.replace(' %v = load', ' store ptr %p, ptr %out\n %v = load')]
+    witnesses = []
     for text in positives:
         module = parse_module(text)
         assert reuse_pointer_increment_for_reads(module, 'f') == 1
         links(module)
         output = printed(module)
+        witnesses.append(output)
         assert reuse_pointer_increment_for_reads(module, 'f') == 0
         assert output == printed(module)
         function = next(f for f in module.functions if f.name == 'f')
@@ -71,7 +81,58 @@ def main():
         assert reuse_pointer_increment_for_reads(module, 'f') == 0
         links(module)
         assert printed(module) == before
-    print('pointer increment: 4 phase/escape/step positives; 11 stability/flag/use/layout guards; links and idempotence pass')
+    from isel.strength_reduction import dominator_tree
+    from lsr_cleanup_review import stable
+
+    # A caller-local witness must not broaden ordinary pure CSE's scope.
+    dominating = LOADED.replace(' %start =', ' br label %init\ninit:\n %start =').replace(
+        '[%start, %entry]', '[%start, %init]').replace('[0, %entry]', '[0, %init]')
+    for text in (LOADED, dominating):
+        module = parse_module(text)
+        assert reuse_pointer_increment_for_reads(module, 'f') == 0
+        assert reuse_pointer_increment_for_reads(module, 'f', allow_consumed_loads=True) == 1
+        links(module)
+        witnesses.append(printed(module))
+        assert reuse_pointer_increment_for_reads(module, 'f', allow_consumed_loads=True) == 0
+        function = next(f for f in module.functions if f.name == 'f')
+        base = next(i for b in function for i in b if i.name == 'base')
+        assert not stable(base) and stable(base, well_defined={base})
+    unproved = [
+        LOADED.replace(' %first = load i8, ptr %base\n', ''),
+        LOADED.replace(' %first = load i8, ptr %base\n', '').replace('body:\n', 'body:\n %first = load i8, ptr %base\n'),
+        LOADED.replace(' %first = load i8, ptr %base\n', '').replace(
+            ' br label %head', ' %first = load i8, ptr %base\n br label %head'),
+        LOADED.replace(' %first = load i8, ptr %base', ' %frozen = freeze ptr %base\n %first = load i8, ptr %frozen'),
+        LOADED.replace(' %first = load i8, ptr %base', ' %other = load ptr, ptr %slot\n %first = load i8, ptr %other'),
+        LOADED.replace(' %first = load i8, ptr %base', ' store ptr %base, ptr %out'),
+        LOADED.replace(' %first = load i8, ptr %base', ' %empty = load [0 x i8], ptr %base'),
+        LOADED.replace(' %first = load i8, ptr %base', ''' br i1 %early, label %witness, label %init
+witness:
+ %first = load i8, ptr %base
+ br label %init
+init:'''),
+    ]
+    unproved[-1] = unproved[-1].replace('[%start, %entry]', '[%start, %init]').replace('[0, %entry]', '[0, %init]')
+    for text in unproved:
+        module = parse_module(text)
+        before = printed(module)
+        function = next(f for f in module.functions if f.name == 'f')
+        base = next(i for b in function for i in b if i.name == 'base')
+        start = next(i for b in function for i in b if i.name == 'start')
+        assert not consumed_loaded_pointer(base, start, dominator_tree(function))
+        assert reuse_pointer_increment_for_reads(module, 'f', allow_consumed_loads=True) == 0
+        assert printed(module) == before
+        links(module)
+    if args.llvm_opt:
+        sources = [*positives, *negatives, LOADED, dominating, *unproved, *witnesses]
+        with tempfile.TemporaryDirectory(prefix='lsr-pointer-increment-') as directory:
+            for i, source in enumerate(sources):
+                path = Path(directory) / f'{i}.ll'
+                path.write_text(source)
+                subprocess.run([str(args.llvm_opt), '-passes=verify', '-disable-output', str(path)],
+                               check=True, capture_output=True, timeout=30)
+        print(len(sources), 'source/projected guard fixtures LLVM-verify')
+    print('pointer increment: 4 stable/2 consumed-load positives; 11 phase guards/8 contextual-witness rejections; links and idempotence pass')
 
 
 if __name__ == '__main__':

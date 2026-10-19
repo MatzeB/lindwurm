@@ -42,6 +42,8 @@ def project_pointer_family(module, selected):
     stages['commute_offsets'] = commute_constant_byte_offsets(module, selected)
     stages['load_pointer_counter'] = rebase_load_pointer_counters(module, selected)
     stages['reuse_pointer_increment'] = reuse_pointer_increment_for_reads(module, selected)
+    stages['reuse_consumed_pointer_increment'] = reuse_pointer_increment_for_reads(
+        module, selected, allow_consumed_loads=True)
     stages['dead_final'] = delete_unused_pure(module, selected)
     stages['shared_final'] = share_stable_pure(module, selected)
     stages['dominating_casts'] = share_dominating_integer_casts(module, selected)

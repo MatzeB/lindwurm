@@ -80,15 +80,16 @@ reviewed groups are:
 | Combined placement/retained promises | 1 | Accounted by graph pairing and native provenance |
 | Byte-GEP association / pointer phase | 3 | Accounted by scoped full-graph rules and actual-function execution |
 | Pointer increment read phase | 4 | Four string routines: full graphs and actual-function oracles; Rust already shares the update |
+| Previously consumed pointer phase | 2 | S_skipword/encode: exact loaded pointer has a dominating direct access; full graphs and execution |
 | Combined pointer origins / fixed trips | 1 | showboard: every address and three constant trip predicates checked |
 | Dead pure cleanup | 10 | Full graphs match after guarded dead cleanup |
 | Stable pure reuse | 4 | Full graphs match after exact same-block sharing with stable operands |
 | Dominating integer-cast reuse | 1 | runTestbench: two stable extensions shared; full graphs match |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
-| Remaining formula/cleanup families | 78 | Open: grouped below |
+| Remaining formula/cleanup families | 76 | Open: grouped below |
 
-There are **91 cases still open**. No automatic grouping claims that
+There are **89 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -101,7 +102,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 78 cases are leads based on graph inventories after guarded cleanup,
+These 76 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -110,7 +111,7 @@ have other formula differences after their removal.
 | Lead | Cases | Next question |
 | --- | ---: | --- |
 | Integer phase or exit | 17 | Are offset/counter phases compensated at every use, including returns? |
-| Pointer phase or sharing | 18 | Loaded/derived origins and reads outside the latch still need review |
+| Pointer phase or sharing | 16 | Placement, derived origins and reads outside the latch still need review |
 | Address scale or width | 32 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 7 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
@@ -139,9 +140,9 @@ under the agreed cost-model scope. This is not an exact-output match.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 91 open
+  Dominating-cast sharing also accounts for runTestbench. There are 89 open
   cases: three counter excesses, nine counter reductions, dbisect's remaining
-  formulas and 78 cases in the families above.
+  formulas and 76 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -160,10 +161,15 @@ under the agreed cost-model scope. This is not an exact-output match.
   for by shifting a stable private pointer recurrence and reusing its increment
   for latch reads. Whole graphs match, all eight witnesses LLVM-verify, and
   12,165 actual/source/projected calls plus eight defined controls pass.
-  The other 18 graphs remain open; the ledger records which guarded rules apply.
-- Next bounded review: inspect loaded-base phase leads such as S_skipword and
-  encode, then pointer uses outside the latch (including the fsm constructor).
-  Prove the source choices and affected reads before broadening the guard.
+  S_skipword and encode additionally have a direct, dominating, nonempty access
+  through the exact loaded pointer before initialization. That local witness
+  accounts for their phases without broadening ordinary CSE. Both full graphs
+  match, and 4,165 actual/source/projected calls plus four defined controls pass.
+  Sixteen pointer graphs remain open, including set_fderives after two partial
+  loaded-base rewrites; the ledger records the limits of each result.
+- Next bounded review: pointer-update placement in set_fderives, followed by
+  pointer uses outside the latch (including the fsm constructor).
+  Prove source choices and affected reads before broadening the guard.
   Keep detailed target costs deferred.
   Any correctness/support finding takes priority over quality work.
 - Full corpus reruns are reserved for milestones and concrete regression risks.

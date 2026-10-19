@@ -51,8 +51,12 @@ def delete_unused_pure(module, selected):
             erase_instruction(inst)
 
 
-def stable(root):
-    """No undef choices: traverse strict pure dependencies and PHI cycles."""
+def stable(root, *, well_defined=frozenset()):
+    """No undef choices; optional instruction leaves need a caller's local proof.
+
+    Default CSE callers supply no extra leaves. A contextual phase projection
+    may establish a particular load result before its own initialization.
+    """
     from llvm_ir.basic_block import Instruction
     from llvm_ir.constants import Constant, UndefValue
     from llvm_ir.function import Argument
@@ -66,9 +70,11 @@ def stable(root):
         if value in seen:
             continue
         seen.add(value)
-        if isinstance(value, UndefValue):  # Includes poison: conservative here.
+        if isinstance(value, Instruction) and value in well_defined:
+            leaves += 1
+        elif isinstance(value, UndefValue):  # Includes poison: conservative here.
             return False
-        if isinstance(value, Argument):
+        elif isinstance(value, Argument):
             if not any(attribute.name == "noundef" and not attribute.is_string for attribute in value.attributes):
                 return False
             leaves += 1

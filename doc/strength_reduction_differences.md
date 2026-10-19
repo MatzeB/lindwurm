@@ -1229,3 +1229,82 @@ all reviewed source/witness hashes and execution artifact hashes. Open reviews
 fall **95 -> 91**; the original-family remainder falls 82 -> 78. Raw broad
 comparison counts stay 326/15/145. No full pass rerun is needed for this
 diagnostic-only change; the previous 486-output replay remains applicable.
+
+## 2026-10-19 — Account for loaded pointer origins in S_skipword and encode
+
+Both cases use the previously reviewed C=[base+S,C+S] versus D=[base,D+S]
+phase choice, with S=1 and S=2 respectively. Their base is a pointer-load result,
+so ordinary stable sharing deliberately declined it. Each exact result is also
+used directly as the address of a nonempty scalar load **before initialization**.
+A load's pointer must be well defined; reaching the initialization after that
+access establishes the same loaded SSA value without undef/poison choices.
+This follows the [LLVM load semantics](https://llvm.org/docs/LangRef.html#load-instruction)
+and LLVM's `handleGuaranteedWellDefinedOps`/`programUndefinedIfUndefOrPoison`
+logic in the local `llvm/lib/Analysis/ValueTracking.cpp`.
+
+The diagnostic accepts only that exact pointer-load result, directly consumed
+by a positive-width integer load, strictly before the initializer in the same
+block or in a dominating block. A different load from the same slot, a freeze,
+a derived address, stored pointer data, an empty access, a sibling-path witness
+or an access after initialization does not establish this proof. The caller
+supplies the established instruction only to this recurrence check; ordinary
+CSE/cast sharing retains its previous stability rules. Keep the original load,
+its memory properties and every existing pointer occurrence; never reload the
+mutable cursor slot as a substitute for its original SSA result.
+
+After the existing private pointer-phase rule and recorded cleanup/CFG rules,
+**both complete module graphs match** with all flags, effects, operands and
+incoming edges retained. All four projected modules LLVM-verify. Rust already
+shares the increment for the reads in these cases, so this is an accounted
+formula choice, not a new native transformation or Python bug.
+
+| Actual function | Scenarios | Calls across input/Python/Rust/both projections | Independent checks |
+| --- | ---: | ---: | --- |
+| S_skipword | 537 | 2,685 | Exact final cursor, empty strings, all signed/unsigned byte values, word/nonword prefixes and early termination |
+| encode | 296 | 1,480 | Independent item hash/bucket, insertion/collision/equivalence paths, result pointer, IDs, flags, counts, vectors, bucket heads and helper arguments |
+
+S_skipword uses controlled signed-index ctype data and a mutable cursor slot,
+which the actual function updates while keeping its original loaded pointer.
+encode uses nonempty/empty/prematurely terminated i16 symbol lists, varied
+item costs, integral pointer fields converted to integer hash contributions,
+reversed lists and varied lengths. Its controlled list/equivalence interfaces
+exercise insertion, a matching existing state, a colliding different tag and
+a failed equivalence check. A null tag exercises the hash bypass. The grammar
+prefilter and vector-reallocation branches are checked by the complete graph
+match but are not executed; unexpected allocation/free calls trap. The harness
+keeps enough vector capacity and supplies valid item indices and list storage.
+It does not claim arbitrary external-helper or grammar behavior coverage.
+
+Four negative controls double the actual reader increment in raw Rust and
+projected Python. Their padded byte/i16 inputs keep the accesses and termination
+defined; all controls LLVM-verify and fail the cursor or mapping oracle. The
+**4,165 positive calls** retain source instruction promises and semantic
+attributes, removing the same reviewed target tuning/TBAA/loop hints as before.
+The six positive phase/escape fixtures and nineteen rejected guards pass;
+all **31 source/projected fixtures** LLVM-verify. Tests check idempotence,
+reciprocal links, same-block/dominating witnesses, lack of witness leakage into
+ordinary CSE, and each rejected witness category. Existing graph, cleanup,
+pointer, bounded-trip and triage checks and Ruff/diff checks pass.
+
+The 22-case pointer review still matches all four previously accounted string
+functions with **unchanged witness hashes**. It also finds two eligible
+loaded-base recurrences in set_fderives, but that complete graph still differs;
+retain the function as open and investigate cross-block update placement next.
+Other unreviewed pointer uses remain open. No production code changed; the
+486-case Rust replay from 3a429368 remains applicable.
+
+```sh
+python3 scripts/check_lsr_pointer_increment.py --llvm-opt "$LLVM_OPT"
+python3 scripts/review_lsr_pointer_phases.py --pointer-family \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-consumed-pointers \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_loaded_pointer_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-consumed-pointers \
+  --output-dir /tmp/lsr-loaded-pointer-execution --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-consumed-pointer-review-02/report.json` and
+`/tmp/llparse-lsr-loaded-pointer-execution-01/report.json`. Source/witness hashes,
+local projection counts and execution artifact hashes are retained in the
+ledger. Open reviews fall **91 -> 89**; pointer leads **18 -> 16**. Raw broad
+comparison counts remain 326/15/145, and detailed target costs remain deferred.

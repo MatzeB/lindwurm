@@ -18,6 +18,7 @@
     "block_or_phi_layout_only": 3,
     "byte_gep_association_accounted": 1,
     "cfg_preparation_review": 2,
+    "consumed_pointer_phase_accounted": 2,
     "counter_excess_review": 3,
     "counter_negation_accounted": 5,
     "counter_reduction_review": 9,
@@ -31,7 +32,7 @@
     "pointer_increment_phase_accounted": 4,
     "pointer_origins_and_fixed_trips_accounted": 1,
     "pointer_phase_accounted": 2,
-    "pointer_phase_or_sharing_review": 18,
+    "pointer_phase_or_sharing_review": 16,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
     "retained_source_promises": 15,
@@ -1766,13 +1767,14 @@
       "opcode_delta": {
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "The exact pointer-load result is directly consumed by a nonempty integer load strictly before recurrence initialization. This requires that pointer well defined on every reaching execution; no freeze, new load, derived address, sibling path or later access supplies the witness. The proof is local and does not broaden stable CSE.",
+        "The existing private constant-step pointer phase rule then compensates every latch read with the existing update. Full module graphs match after recorded established cleanup/CFG rules; both witnesses LLVM-verify, all flags and effects retained. Rust already uses the available increment.",
+        "Actual original/Python/Rust and both projected functions pass 1480 calls over 296 scenarios. Two LLVM-valid, defined wrong-reader controls fail the independent oracle.",
+        "encode checks independent item-hash bucket selection, insertion/collision/equivalence paths, IDs, flags, vectors, counts, and helper arguments with controlled item/list interfaces. Grammar prefilter and vector reallocation paths are covered by the full graph match, not executed by this harness."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "consumed_pointer_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -1814,6 +1816,46 @@
           }
         },
         "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
+      },
+      "consumed_pointer_review": {
+        "directory": "case-00052",
+        "function": "encode",
+        "source_sha256": {
+          "python": "45192b867c4efcfb31af6b71e80fd9da4fa9d5be33b26e2e97e6b0f353c05273",
+          "rust": "6d4bdf8eea7d267c0a7b3bf6c07d5e066d7b7e89913fdae78d46775606bb6f93"
+        },
+        "input_sha256": "428776392834ecc2f99628c239042d2089b0024a6373ce3372da84152f101383",
+        "projection_sha256": {
+          "python": "503880347d2523f1f4a5317096749c995f8631e517bbad29ffddc144a76ba4d2",
+          "rust": "9811aedb8578b6e6299c86f15c6837cc96a4b6346344ca1012a7a14b8ec31382"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "projections": {
+          "python": {
+            "reuse_consumed_pointer_increment": 1,
+            "forwarders": 5
+          },
+          "rust": {
+            "forwarders": 5
+          }
+        },
+        "report": "/tmp/llparse-lsr-consumed-pointer-review-02/report.json",
+        "execution": {
+          "directory": "case-00052",
+          "function": "encode",
+          "scenarios": 296,
+          "calls": 1480,
+          "negative_controls": 2,
+          "source_sha256": {
+            "original": "428776392834ecc2f99628c239042d2089b0024a6373ce3372da84152f101383",
+            "python": "45192b867c4efcfb31af6b71e80fd9da4fa9d5be33b26e2e97e6b0f353c05273",
+            "rust": "5e32c4d203d9b62e3d0c52ff5429cda4f53e9b93a7947e8753e3fa1c5af59433",
+            "python_projected": "503880347d2523f1f4a5317096749c995f8631e517bbad29ffddc144a76ba4d2",
+            "rust_projected": "9811aedb8578b6e6299c86f15c6837cc96a4b6346344ca1012a7a14b8ec31382"
+          }
+        },
+        "execution_report": "/tmp/llparse-lsr-loaded-pointer-execution-01/report.json"
       }
     },
     {
@@ -2155,13 +2197,14 @@
       "opcode_delta": {
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "The exact pointer-load result is directly consumed by a nonempty integer load strictly before recurrence initialization. This requires that pointer well defined on every reaching execution; no freeze, new load, derived address, sibling path or later access supplies the witness. The proof is local and does not broaden stable CSE.",
+        "The existing private constant-step pointer phase rule then compensates every latch read with the existing update. Full module graphs match after recorded established cleanup/CFG rules; both witnesses LLVM-verify, all flags and effects retained. Rust already uses the available increment.",
+        "Actual original/Python/Rust and both projected functions pass 2685 calls over 537 scenarios. Two LLVM-valid, defined wrong-reader controls fail the independent oracle.",
+        "S_skipword checks the final stored cursor for all byte values and varied word prefixes using controlled signed-index ctype data."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "consumed_pointer_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -2199,6 +2242,43 @@
           "rust": {}
         },
         "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
+      },
+      "consumed_pointer_review": {
+        "directory": "case-00060",
+        "function": "S_skipword",
+        "source_sha256": {
+          "python": "2566a2755863555d31331b5c3c452ae1a751bdcdc197710475c0189e37bb351a",
+          "rust": "a60b78e0531c149c98e65adb4fc3c4e342063805714676b29712c60bdc42165a"
+        },
+        "input_sha256": "0afa6466f9c5189f29fad62df520fe31ba2c02e5457dfc523383e51ad7d99ab0",
+        "projection_sha256": {
+          "python": "8878d075fc3d3eac3ef5226028f960065d288f9b01f1ac25af68f2127abbfec6",
+          "rust": "a60b78e0531c149c98e65adb4fc3c4e342063805714676b29712c60bdc42165a"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "projections": {
+          "python": {
+            "reuse_consumed_pointer_increment": 1
+          },
+          "rust": {}
+        },
+        "report": "/tmp/llparse-lsr-consumed-pointer-review-02/report.json",
+        "execution": {
+          "directory": "case-00060",
+          "function": "S_skipword",
+          "scenarios": 537,
+          "calls": 2685,
+          "negative_controls": 2,
+          "source_sha256": {
+            "original": "0afa6466f9c5189f29fad62df520fe31ba2c02e5457dfc523383e51ad7d99ab0",
+            "python": "2566a2755863555d31331b5c3c452ae1a751bdcdc197710475c0189e37bb351a",
+            "rust": "002086b21820e7264f0c510ddf82119fdf8eb21d7d9932c2c92b4a463f36ee33",
+            "python_projected": "8878d075fc3d3eac3ef5226028f960065d288f9b01f1ac25af68f2127abbfec6",
+            "rust_projected": "a60b78e0531c149c98e65adb4fc3c4e342063805714676b29712c60bdc42165a"
+          }
+        },
+        "execution_report": "/tmp/llparse-lsr-loaded-pointer-execution-01/report.json"
       }
     },
     {
@@ -8051,7 +8131,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Two private loaded-base recurrences now fit the contextual consumed-pointer proof, but the complete module graph still differs; no closure from partial rewrites."
       ],
       "group": "pointer_phase_or_sharing_review",
       "triage_group": "formula_or_cleanup_review",
@@ -8093,6 +8174,28 @@
           }
         },
         "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
+      },
+      "consumed_pointer_review": {
+        "directory": "case-00276",
+        "function": "set_fderives",
+        "source_sha256": {
+          "python": "7b9eb6c4dbff2ec7fc16c69d2af310d2560fe8c3d41e903ed55f422cb1b2a8b3",
+          "rust": "485f495cb00f7d34b1fcf278cc2672b916bad287a2e9762b1681fd5d70a3e91f"
+        },
+        "input_sha256": "1f18b634b61007f5c153524e4a51e9f5c46646e9f81ec3ab44281637716ab764",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "reuse_consumed_pointer_increment": 2,
+            "forwarders": 2
+          },
+          "rust": {
+            "forwarders": 2
+          }
+        },
+        "report": "/tmp/llparse-lsr-consumed-pointer-review-02/report.json"
       }
     },
     {
@@ -14353,10 +14456,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 1,
-    "accounted_with_graph_and_execution": 13,
+    "accounted_with_graph_and_execution": 15,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 91,
+    "open": 89,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },
@@ -14524,5 +14627,47 @@
       "case-00327-wrong-step-python_projected.ll": "4ece68101469c5bf3c66857f5d3750f85ec975c75c7dce05a8650d6a0ce4556a"
     },
     "scope": "Actual original/Python/Rust and both projected string functions with padded inputs and controlled ctype data; original flags/semantic attribute groups retained. Eight defined reader-step controls verify and fail."
+  },
+  "consumed_pointer_execution": {
+    "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "cases": [
+      {
+        "directory": "case-00060",
+        "function": "S_skipword",
+        "scenarios": 537,
+        "calls": 2685,
+        "negative_controls": 2,
+        "source_sha256": {
+          "original": "0afa6466f9c5189f29fad62df520fe31ba2c02e5457dfc523383e51ad7d99ab0",
+          "python": "2566a2755863555d31331b5c3c452ae1a751bdcdc197710475c0189e37bb351a",
+          "rust": "002086b21820e7264f0c510ddf82119fdf8eb21d7d9932c2c92b4a463f36ee33",
+          "python_projected": "8878d075fc3d3eac3ef5226028f960065d288f9b01f1ac25af68f2127abbfec6",
+          "rust_projected": "a60b78e0531c149c98e65adb4fc3c4e342063805714676b29712c60bdc42165a"
+        }
+      },
+      {
+        "directory": "case-00052",
+        "function": "encode",
+        "scenarios": 296,
+        "calls": 1480,
+        "negative_controls": 2,
+        "source_sha256": {
+          "original": "428776392834ecc2f99628c239042d2089b0024a6373ce3372da84152f101383",
+          "python": "45192b867c4efcfb31af6b71e80fd9da4fa9d5be33b26e2e97e6b0f353c05273",
+          "rust": "5e32c4d203d9b62e3d0c52ff5429cda4f53e9b93a7947e8753e3fa1c5af59433",
+          "python_projected": "503880347d2523f1f4a5317096749c995f8631e517bbad29ffddc144a76ba4d2",
+          "rust_projected": "9811aedb8578b6e6299c86f15c6837cc96a4b6346344ca1012a7a14b8ec31382"
+        }
+      }
+    ],
+    "artifacts": {
+      "case-00060-wrong-reader-rust.ll": "07c8f30e02fc32be230cf6bd00285cf2d457bad3efeb1e5e5b22b2d777562e95",
+      "case-00060.ll": "ad7ce1945835b80b72a2d0749e4078f90c338a5bf78a7eb28c87b4ffd8c072c7",
+      "case-00060-wrong-reader-python_projected.ll": "5e86852e8816d658114c210ff6bbf053894f9e41cc79d276ef9ae0d405c1a406",
+      "case-00052-wrong-reader-rust.ll": "4f83218da1af1314512f022b7de950c92b0063648f955dc131da6efae2be7d96",
+      "case-00052-wrong-reader-python_projected.ll": "db432053f3c729a7bf1391b1277a3093b4c755b85296e9ee7c1d78276a28b698",
+      "case-00052.ll": "d1d01bfd9c78860866a50ae620d6e5463535ebf8d621dc4ba4deebfc87105e46"
+    },
+    "scope": "Actual original/Python/Rust and both projected S_skipword/encode bodies. Cursor and independent hash/mapping-state oracles use controlled ctype/item/list interfaces; encode grammar prefilter and vector reallocation are not executed. Four defined negative controls verify and fail."
   }
 }

@@ -362,7 +362,33 @@ def rebase_constant_address_indices(module, selected):
     return changed
 
 
-def reuse_pointer_increment_for_reads(module, selected):
+def consumed_loaded_pointer(base, before, dominance):
+    """A direct nonempty scalar load already required this loaded pointer defined.
+
+    Keep the exact load result: a new load, derived address or freeze would not
+    establish the same choice. The consuming access must strictly precede the
+    initialization, either in its block or in a dominating block.
+    """
+    from llvm_ir.instructions import Load
+    from llvm_ir.types import IntegerType, PointerType
+
+    if not isinstance(base, Load) or not isinstance(base.type, PointerType):
+        return False
+    for use in base.uses:
+        access = use.user
+        if (not isinstance(access, Load) or use.index != 0
+                or not isinstance(access.type, IntegerType) or access.type.bits < 1):
+            continue
+        if access.parent is before.parent:
+            instructions = before.parent.instructions
+            if instructions.index(access) < instructions.index(before):
+                return True
+        elif dominance.dominates(access.parent, before.parent):
+            return True
+    return False
+
+
+def reuse_pointer_increment_for_reads(module, selected, *, allow_consumed_loads=False):
     """C=[base+S,C+S] -> D=[base,D+S], read the existing D+S update.
 
     Require stable inputs, private initial/update GEPs and every current read
@@ -370,12 +396,14 @@ def reuse_pointer_increment_for_reads(module, selected):
     all their pointer values, including stored/called pointers, stay unchanged.
     No effect moves, and no unadjusted PHI or edge use may escape the latch.
     """
+    from isel.strength_reduction import dominator_tree
     from llvm_ir.constants import ConstantInt
     from llvm_ir.instructions import Phi
     from llvm_ir.transform import erase_instruction, set_operand
     from lsr_cleanup_review import stable
 
     function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function) if allow_consumed_loads else None
     changed = 0
     for header in function:
         for phi in list(header):
@@ -384,8 +412,13 @@ def reuse_pointer_increment_for_reads(module, selected):
                 continue
             index, start, _, update, latch = cycle
             offset = start.operands[1]
-            if (not isinstance(offset, ConstantInt) or offset.value != update.operands[1].value
-                    or not stable(phi)):
+            if not isinstance(offset, ConstantInt) or offset.value != update.operands[1].value:
+                continue
+            established = set()
+            base = start.operands[0]
+            if allow_consumed_loads and consumed_loaded_pointer(base, start, dominance):
+                established.add(base)
+            if not stable(phi, well_defined=established):
                 continue
             reads = [use for use in phi.uses if use.user is not update]
             if (not reads or any(use.user.parent is not latch or isinstance(use.user, Phi)

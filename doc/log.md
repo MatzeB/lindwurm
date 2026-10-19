@@ -11532,3 +11532,23 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-pointer-family-review-01/report.json and
   /tmp/llparse-lsr-pointer-increment-execution-02/report.json.
   Next: loaded pointer origins in S_skipword/encode, then reads outside the latch.
+
+## 2026-10-19 — Review previously consumed loaded-pointer phases
+
+- Account for S_skipword/encode with the existing private phase rule, using a
+  local proof that the exact loaded pointer was directly accessed by a nonempty
+  scalar load before initialization. Reject bypasses, later/empty accesses,
+  freezes, repeated loads and stored data; ordinary CSE remains conservative.
+- Complete module graphs match, four witnesses LLVM-verify, and 4,165 calls of
+  the actual input/Python/Rust and both projections pass independent cursor and
+  hash/mapping-state oracles. Four defined wrong-reader controls verify and
+  fail. Explicitly exclude encode's grammar/reallocation paths from execution
+  claims; the full graph match includes those paths.
+- All 31 source/projected guard fixtures verify; existing graph/cleanup/pointer
+  checks, Ruff and diff checks pass. Previous four string witness hashes stay
+  unchanged. Open reviews fall 91->89; 16 pointer cases remain open. Two partial
+  loaded-base rewrites in set_fderives do not close that complete function.
+  Production stays at 3a429368; raw counts stay 326/15/145. No Python bug.
+  Reports: /tmp/llparse-lsr-consumed-pointer-review-02/report.json and
+  /tmp/llparse-lsr-loaded-pointer-execution-01/report.json.
+  Next: set_fderives update placement, then pointer reads outside the latch.
