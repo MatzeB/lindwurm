@@ -8,7 +8,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
-from isel.rewrite import emit_before, replace_pure
+from isel.rewrite import declare_function, emit_before, replace_pure
 from isel.vector_intrinsics import expand_vector_intrinsics
 from isel.vector_legalize import (
     OperationAction,
@@ -33,6 +33,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.gep import signed_index
 from llvm_ir.instructions import FLAG_NNEG, Predicate
 from llvm_ir.types import (
+    FunctionType,
     IntegerType,
     PointerType,
     Type,
@@ -244,11 +245,119 @@ class X86MaskTarget(MaskTarget):
         return compare_width(compare, self.features)
 
     def movmsk(self, width: int) -> tuple[str, VectorType] | None:
-        return {
-            8: ("llvm.x86.sse2.pmovmskb.128", VectorType(IntegerType(8), 16)),
-            32: ("llvm.x86.sse.movmsk.ps", VectorType(typ_float, 4)),
-            64: ("llvm.x86.sse2.movmsk.pd", VectorType(typ_double, 2)),
-        }.get(width)
+        return _MOVMSKS.get(width)
+
+
+_MOVMSKS = {
+    8: ("llvm.x86.sse2.pmovmskb.128", VectorType(IntegerType(8), 16)),
+    32: ("llvm.x86.sse.movmsk.ps", VectorType(typ_float, 4)),
+    64: ("llvm.x86.sse2.movmsk.pd", VectorType(typ_double, 2)),
+}
+# The `movmsk` of 256 bits for that of each 128-bit one.
+_WIDE_MOVMSKS = {
+    "llvm.x86.sse2.pmovmskb.128": (
+        "llvm.x86.avx2.pmovmskb",
+        VectorType(IntegerType(8), 32),
+    ),
+    "llvm.x86.sse.movmsk.ps": ("llvm.x86.avx.movmsk.ps.256", VectorType(typ_float, 8)),
+    "llvm.x86.sse2.movmsk.pd": (
+        "llvm.x86.avx.movmsk.pd.256",
+        VectorType(typ_double, 4),
+    ),
+}
+
+
+def join_movmsk_pairs(function: MIFunction) -> bool:
+    """Make `movmsk(lo) | movmsk(hi) << lanes` of the two halves of a vector
+    that stayed 256 bits, as `_sign_bits()` in isel/vector_masks.py builds
+    a mask's bits, one `vmovmskps` and the like of the whole YMM register,
+    as LLVM's `combineBitcastvXi1()` takes a 256-bit mask with AVX. Whether
+    there were any."""
+    changed = False
+    for block in function:
+        for operation in tuple(block.operations):
+            if operation.name is not ops.I_Or:
+                continue
+            joined = _movmsk_pair(*g.data_inputs(operation))
+            if joined is None:
+                continue
+            vector, name, typ = joined
+            if g.value_type(vector) != typ:
+                vector = emit_before(operation, ops.I_BitCast, typ, (vector,))
+            signature = FunctionType(IntegerType(32), (typ,), False)
+            replace_pure(
+                operation,
+                emit_before(
+                    operation,
+                    ops.I_Call,
+                    IntegerType(32),
+                    (declare_function(operation, name, signature), vector),
+                    function_type=signature,
+                    num_arguments=1,
+                    argument_attributes=((),),
+                ),
+            )
+            changed = True
+    return changed
+
+
+def _movmsk_pair(low: Value, high: Value) -> tuple[Value, str, VectorType] | None:
+    """The 256-bit vector whose halves `low` and `high << lanes` take the
+    `movmsk` of, the name of its 256-bit `movmsk` and the type that takes."""
+    shift = g.defining_op(high)
+    if shift is None or shift.name is not ops.I_Shl or len(high.uses) != 1:
+        return None
+    high, amount = g.data_inputs(shift)
+    halves = []
+    for value in (low, high):
+        call = g.defining_op(value)
+        if call is None or call.name is not ops.I_Call or len(value.uses) != 1:
+            return None
+        name = _call_target(call)
+        (argument,) = g.call_arguments(call)
+        if g.matches(argument, ops.I_BitCast):
+            argument = g.operation(argument).operands[0].value
+        argument = _through_identities(argument)
+        if not g.matches(argument, ops.I_ShuffleVector):
+            return None
+        shuffle = g.operation(argument)
+        halves.append((name, g.data_inputs(shuffle)[0], g.vector_mask(argument)))
+    (name, vector, low_mask), (high_name, high_vector, high_mask) = halves
+    typ = g.value_type(vector)
+    if (
+        name not in _WIDE_MOVMSKS
+        or high_name != name
+        or high_vector is not vector
+        or not isinstance(typ, VectorType)
+        or element_bits(typ) * typ.num_elements != 256
+    ):
+        return None
+    lanes = typ.num_elements // 2
+    if (
+        low_mask != tuple(range(lanes))
+        or high_mask != tuple(range(lanes, 2 * lanes))
+        or g.int_constant(amount) != _MOVMSKS_LANES[name]
+    ):
+        return None
+    return vector, *_WIDE_MOVMSKS[name]
+
+
+def _through_identities(value: Value) -> Value:
+    """`value` without the shuffles that leave every lane of their first
+    input in place, which legalization leaves between pieces."""
+    while g.matches(value, ops.I_ShuffleVector):
+        source = g.data_inputs(g.operation(value))[0]
+        typ = g.value_type(value)
+        if g.value_type(source) != typ or g.vector_mask(value) != tuple(
+            range(typ.num_elements)  # ty: ignore[unresolved-attribute]
+        ):
+            break
+        value = source
+    return value
+
+
+# The lanes of the 128-bit operand of each `movmsk`.
+_MOVMSKS_LANES = {name: typ.num_elements for name, typ in _MOVMSKS.values()}
 
 
 def _mask_compare(operation: Operation, features: X86Feature) -> bool:
@@ -1060,11 +1169,11 @@ def legalize_x86_vectors(
         exclude=_lane_bound_masks(function, layout, vectors),
     )
     changed = lower_masked_memory_masks(function, layout) or changed
-    return (
+    changed = (
         legalize_vectors(function, vectors, layout, parallel_loads=parallel_loads)
         or changed
-        or expanded
     )
+    return join_movmsk_pairs(function) or changed or expanded
 
 
 def _step_casts(

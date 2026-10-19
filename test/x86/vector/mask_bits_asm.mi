@@ -1,0 +1,284 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Masks of vector compares as integers from mask_bits.ll, run to emission:
+// one movmsk per 128-bit chunk, or with AVX2 one vmovmskps, vmovmskpd or
+// vpmovmskb per 256-bit vector that stays whole (`join_movmsk_pairs()`).
+// mask_bits_check.ll runs them (cg.mask_bits.t).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @eq_8i32(ptr, ptr) #0
+declare i8 @sgt_8i32_sse2(ptr, ptr) #1
+declare i32 @eq_32i8(ptr, ptr) #0
+declare i16 @ult_16i16(ptr, ptr) #0
+declare i4 @olt_4f64(ptr, ptr) #0
+declare i8 @ogt_8f32(ptr, ptr) #0
+declare i16 @sgt_16i32(ptr, ptr) #0
+declare i64 @eq_64i8(ptr, ptr) #0
+declare i8 @slt_8i64(ptr, ptr) #0
+declare i24 @ne_24i32(ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+attributes #1 = { nounwind }
+}
+g = import generic
+func @eq_8i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i8> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// eq_8i32:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpcmpeqd	%ymm1, %ymm0, %ymm0
+// 	vmovmskps	%ymm0, %eax
+// 	vzeroupper
+// 	retq
+// ```
+func @sgt_8i32_sse2 {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.sgt] %a, %b
+    %m:llvm<i8> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// sgt_8i32_sse2:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	pcmpgtd	%xmm1, %xmm0
+// 	movups	16(%rdi), %xmm1
+// 	movmskps	%xmm0, %eax
+// 	movups	16(%rsi), %xmm0
+// 	pcmpgtd	%xmm0, %xmm1
+// 	movmskps	%xmm1, %ecx
+// 	shll	$4, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// ```
+func @eq_32i8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<32 x i8>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<32 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i32> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// eq_32i8:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpcmpeqb	%ymm1, %ymm0, %ymm0
+// 	vpmovmskb	%ymm0, %eax
+// 	vzeroupper
+// 	retq
+// ```
+func @ult_16i16 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i16>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.ult] %a, %b
+    %m:llvm<i16> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// ult_16i16:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vmovups	.Lconst.ult_16i16.v256.8000800080008000800080008000800080008000800080008000800080008000(%rip), %ymm2
+// 	vxorps	%ymm2, %ymm0, %ymm0
+// 	vxorps	%ymm2, %ymm1, %ymm1
+// 	vpcmpgtw	%ymm0, %ymm1, %ymm1
+// 	vpsllw	$8, %ymm1, %ymm1
+// 	vpsraw	$8, %ymm1, %ymm1
+// 	vextracti128	$1, %ymm1, %xmm0
+// 	vpacksswb	%xmm0, %xmm1, %xmm0
+// 	vpmovmskb	%xmm0, %eax
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.ult_16i16.v256.8000800080008000800080008000800080008000800080008000800080008000:
+// 	.quad	9223512776490647552
+// 	.quad	9223512776490647552
+// 	.quad	9223512776490647552
+// 	.quad	9223512776490647552
+// ```
+func @olt_4f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<4 x double>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<4 x double>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %a, %b
+    %m:llvm<i4> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i4>):
+}
+// ```output
+// olt_4f64:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vcmppd	$1, %ymm1, %ymm0, %ymm0
+// 	vmovmskpd	%ymm0, %eax
+// 	vzeroupper
+// 	retq
+// ```
+func @ogt_8f32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<8 x float>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x float>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.ogt] %a, %b
+    %m:llvm<i8> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// ogt_8f32:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vcmpps	$1, %ymm1, %ymm0, %ymm0
+// 	vmovmskps	%ymm0, %eax
+// 	vzeroupper
+// 	retq
+// ```
+func @sgt_16i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<16 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<16 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<16 x i1>> = g.icmp [pred=$g.sgt] %a, %b
+    %m:llvm<i16> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// sgt_16i32:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpcmpgtd	%ymm1, %ymm0, %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vmovmskps	%ymm0, %eax
+// 	vmovups	32(%rsi), %ymm0
+// 	vpcmpgtd	%ymm0, %ymm1, %ymm1
+// 	vmovmskps	%ymm1, %ecx
+// 	shll	$8, %ecx
+// 	orl	%ecx, %eax
+// 	vzeroupper
+// 	retq
+// ```
+func @eq_64i8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<64 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<64 x i8>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<64 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i64> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// eq_64i8:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpcmpeqb	%ymm1, %ymm0, %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vpmovmskb	%ymm0, %eax
+// 	vmovups	32(%rsi), %ymm0
+// 	vpcmpeqb	%ymm0, %ymm1, %ymm1
+// 	vpmovmskb	%ymm1, %ecx
+// 	shlq	$32, %rcx
+// 	orq	%rcx, %rax
+// 	vzeroupper
+// 	retq
+// ```
+func @slt_8i64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<8 x i64>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %m:llvm<i8> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// slt_8i64:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vpcmpgtq	%ymm1, %ymm0, %ymm0
+// 	vmovups	32(%rsi), %ymm1
+// 	vmovmskpd	%ymm0, %eax
+// 	vmovups	32(%rdi), %ymm0
+// 	vpcmpgtq	%ymm0, %ymm1, %ymm1
+// 	vmovmskpd	%ymm1, %ecx
+// 	shll	$4, %ecx
+// 	orl	%ecx, %eax
+// 	vzeroupper
+// 	retq
+// ```
+func @ne_24i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<24 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<24 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<24 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %m:llvm<i24> = g.bitcast %c
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i24>):
+}
+// ```output
+// ne_24i32:
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpcmpeqd	%ymm1, %ymm0, %ymm0
+// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
+// 	vxorps	%ymm1, %ymm0, %ymm0
+// 	vmovmskps	%ymm0, %eax
+// 	vmovups	32(%rdi), %ymm0
+// 	vmovups	32(%rsi), %ymm2
+// 	vpcmpeqd	%ymm2, %ymm0, %ymm0
+// 	vxorps	%ymm1, %ymm0, %ymm0
+// 	vmovmskps	%ymm0, %ecx
+// 	shll	$8, %ecx
+// 	orl	%ecx, %eax
+// 	vmovups	64(%rdi), %ymm0
+// 	vmovups	64(%rsi), %ymm2
+// 	vpcmpeqd	%ymm2, %ymm0, %ymm0
+// 	vxorps	%ymm1, %ymm0, %ymm0
+// 	vmovmskps	%ymm0, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	vzeroupper
+// 	retq
+// ```

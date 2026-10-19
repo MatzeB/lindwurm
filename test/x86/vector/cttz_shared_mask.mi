@@ -62,89 +62,91 @@ func @mixed_f32 {
 //     %19:llvm<<4 x float>> = g.bitcast %18
 //     %20:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     %21:llvm<i32> = g.call [function_type=llvm<"i32 (<4 x float>)">] %20, %19
-//     %22:llvm<i8> = g.trunc %21
-//     %23:llvm<<8 x i32>> = g.poison
-//     %24:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
-//     %25:llvm<<4 x i32>> = g.shuffle_vector %5, %23, %24
-//     %26:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %27:llvm<<4 x i32>> = g.shuffle_vector %25, %25, %26
-//     %28:llvm<<4 x float>> = g.bitcast %27
-//     %29:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
-//     %30:llvm<i32> = g.call [function_type=llvm<"i32 (<4 x float>)">] %29, %28
-//     %31:llvm<i8> = g.trunc %30
-//     %32:llvm<i8> = g.constant [constant="i8 4"]
-//     %33:llvm<i8> = g.shl %31, %32
-//     %34:llvm<i8> = g.or %22, %33
+//     %22:llvm<<8 x i32>> = g.poison
+//     %23:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 4, i32 5, i32 6, i32 7>"]
+//     %24:llvm<<4 x i32>> = g.shuffle_vector %5, %22, %23
+//     %25:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %26:llvm<<4 x i32>> = g.shuffle_vector %24, %24, %25
+//     %27:llvm<<4 x float>> = g.bitcast %26
+//     %28:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
+//     %29:llvm<i32> = g.call [function_type=llvm<"i32 (<4 x float>)">] %28, %27
+//     %30:llvm<i32> = g.constant [constant="i32 4"]
+//     %31:llvm<i32> = g.shl %29, %30
+//     %32:llvm<<8 x float>> = g.bitcast %5
+//     %33:llvm<i32> = g.call [function_type=llvm<"i32 (<8 x float>)">] %35, %32
+//     %34:llvm<i8> = g.trunc %33
 //     %any:llvm<i1> = g.icmp [pred=$g.ne] %34, %2
+//     %35:llvm<ptr> = g.global [@llvm.x86.avx.movmsk.ps.256]
 //     g.br [probabilities=(0x50000000, 0x30000000)] %any
 //     > ^found %4
 //     > ^absent %4
-//   ^found(%35:state):
-//     %36:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8, i64 7, i64 6, i64 5>"]
-//     %37:llvm<<4 x i64>> = g.and %9, %36
-//     %38:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 3, i64 2, i64 1>"]
-//     %39:llvm<<4 x i64>> = g.and %13, %38
-//     %40:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %41:llvm<<4 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %37, %37, %40
-//     %42:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %43:llvm<<4 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %39, %39, %42
-//     %44:llvm<<4 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %41
-//     %45:llvm<<4 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %43
-//     %46:llvm<<4 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2, pred=$g.ugt] %47
-//     %47:llvm<<4 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2, pred=$g.ugt] %44, %45
-//     %48:llvm<<4 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %46, %44
-//     %49:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>"]
-//     %50:llvm<<4 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %46, %49
-//     %51:llvm<<4 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %50, %45
-//     %52:llvm<<4 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %48, %51
-//     %53:llvm<<4 x i64>> = g.poison
-//     %54:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %55:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %52, %53, %54
-//     %56:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %57:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %55, %55, %56
-//     %58:llvm<<4 x i64>> = g.poison
-//     %59:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
-//     %60:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %52, %58, %59
-//     %61:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %62:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %60, %60, %61
-//     %63:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %57
-//     %64:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %62
-//     %65:llvm<<2 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %66
-//     %66:llvm<<2 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %63, %64
-//     %67:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %65, %63
-//     %68:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]
-//     %69:llvm<<2 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %65, %68
-//     %70:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %69, %64
-//     %71:llvm<<2 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %67, %70
-//     %72:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %71, %88, %89
-//     %73:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %71
+//   ^found(%36:state):
+//     %37:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8, i64 7, i64 6, i64 5>"]
+//     %38:llvm<<4 x i64>> = g.and %9, %37
+//     %39:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 3, i64 2, i64 1>"]
+//     %40:llvm<<4 x i64>> = g.and %13, %39
+//     %41:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %42:llvm<<4 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %38, %38, %41
+//     %43:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %44:llvm<<4 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %40, %40, %43
+//     %45:llvm<<4 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %42
+//     %46:llvm<<4 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %44
+//     %47:llvm<<4 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2, pred=$g.ugt] %48
+//     %48:llvm<<4 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2, pred=$g.ugt] %45, %46
+//     %49:llvm<<4 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %47, %45
+//     %50:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>"]
+//     %51:llvm<<4 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %47, %50
+//     %52:llvm<<4 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %51, %46
+//     %53:llvm<<4 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %49, %52
+//     %54:llvm<<4 x i64>> = g.poison
+//     %55:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %56:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %53, %54, %55
+//     %57:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %58:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %56, %56, %57
+//     %59:llvm<<4 x i64>> = g.poison
+//     %60:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
+//     %61:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %53, %59, %60
+//     %62:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %63:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %61, %61, %62
+//     %64:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %58
+//     %65:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %63
+//     %66:llvm<<2 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %67
+//     %67:llvm<<2 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %64, %65
+//     %68:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %66, %64
+//     %69:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]
+//     %70:llvm<<2 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %66, %69
+//     %71:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %70, %65
+//     %72:llvm<<2 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %68, %71
+//     %73:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %72, %89, %90
 //     %74:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %72
-//     %75:llvm<<2 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %76
-//     %76:llvm<<2 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %73, %74
-//     %77:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %75, %73
-//     %78:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]
-//     %79:llvm<<2 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %75, %78
-//     %80:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %79, %74
-//     %81:llvm<<2 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %77, %80
-//     %82:llvm<i64> = g.extract_element [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %81, %91
-//     %83:llvm<i64> = g.sub %85, %82
-//     %84:llvm<ptr> = g.global [@llvm.vector.reduce.umax.v8i64]
-//     %85:llvm<i64> = g.constant [constant="i64 8"]
-//     %86:llvm<ptr> = g.global [@llvm.umax.v4i64]
-//     %87:llvm<ptr> = g.global [@llvm.umax.v2i64]
-//     %88:llvm<<2 x i64>> = g.poison
-//     %89:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 undef>"]
-//     %90:llvm<ptr> = g.global [@llvm.umax.v2i64]
-//     %91:llvm<i64> = g.constant [constant="i64 0"]
+//     %75:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %73
+//     %76:llvm<<2 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %77
+//     %77:llvm<<2 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %74, %75
+//     %78:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %76, %74
+//     %79:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]
+//     %80:llvm<<2 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %76, %79
+//     %81:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %80, %75
+//     %82:llvm<<2 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %78, %81
+//     %83:llvm<i64> = g.extract_element [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %82, %92
+//     %84:llvm<i64> = g.sub %86, %83
+//     %85:llvm<ptr> = g.global [@llvm.vector.reduce.umax.v8i64]
+//     %86:llvm<i64> = g.constant [constant="i64 8"]
+//     %87:llvm<ptr> = g.global [@llvm.umax.v4i64]
+//     %88:llvm<ptr> = g.global [@llvm.umax.v2i64]
+//     %89:llvm<<2 x i64>> = g.poison
+//     %90:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 undef>"]
+//     %91:llvm<ptr> = g.global [@llvm.umax.v2i64]
+//     %92:llvm<i64> = g.constant [constant="i64 0"]
 //     g.return
-//     > ^exit %35, %83
-//   ^absent(%92:state):
+//     > ^exit %36, %84
+//   ^absent(%93:state):
 //     g.return
-//     > ^exit %92, %1
-//   ^exit(%93:state, %94:llvm<i64>):
+//     > ^exit %93, %1
+//   ^exit(%94:state, %95:llvm<i64>):
 // }
 // data {
 // declare i32 @llvm.x86.sse2.movmsk.pd(<2 x double>)
+// declare i32 @llvm.x86.avx.movmsk.pd.256(<4 x double>)
 // }
 // ```
 func @mixed_f64 {
@@ -196,111 +198,113 @@ func @mixed_f64 {
 //     %20:llvm<<2 x double>> = g.bitcast %19
 //     %21:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
 //     %22:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %21, %20
-//     %23:llvm<i8> = g.trunc %22
-//     %24:llvm<<4 x i64>> = g.poison
-//     %25:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
-//     %26:llvm<<2 x i64>> = g.shuffle_vector %11, %24, %25
-//     %27:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %28:llvm<<2 x i64>> = g.shuffle_vector %26, %26, %27
-//     %29:llvm<<2 x double>> = g.bitcast %28
-//     %30:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %31:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %30, %29
-//     %32:llvm<i8> = g.trunc %31
-//     %33:llvm<i8> = g.constant [constant="i8 2"]
-//     %34:llvm<i8> = g.shl %32, %33
-//     %35:llvm<i8> = g.or %23, %34
-//     %36:llvm<<4 x i64>> = g.poison
-//     %37:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %38:llvm<<2 x i64>> = g.shuffle_vector %14, %36, %37
-//     %39:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %40:llvm<<2 x i64>> = g.shuffle_vector %38, %38, %39
-//     %41:llvm<<2 x double>> = g.bitcast %40
-//     %42:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %43:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %42, %41
-//     %44:llvm<i8> = g.trunc %43
-//     %45:llvm<i8> = g.constant [constant="i8 4"]
-//     %46:llvm<i8> = g.shl %44, %45
-//     %47:llvm<i8> = g.or %35, %46
-//     %48:llvm<<4 x i64>> = g.poison
-//     %49:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
-//     %50:llvm<<2 x i64>> = g.shuffle_vector %14, %48, %49
-//     %51:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %52:llvm<<2 x i64>> = g.shuffle_vector %50, %50, %51
-//     %53:llvm<<2 x double>> = g.bitcast %52
-//     %54:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %55:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %54, %53
-//     %56:llvm<i8> = g.trunc %55
-//     %57:llvm<i8> = g.constant [constant="i8 6"]
+//     %23:llvm<<4 x i64>> = g.poison
+//     %24:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
+//     %25:llvm<<2 x i64>> = g.shuffle_vector %11, %23, %24
+//     %26:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %27:llvm<<2 x i64>> = g.shuffle_vector %25, %25, %26
+//     %28:llvm<<2 x double>> = g.bitcast %27
+//     %29:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %30:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %29, %28
+//     %31:llvm<i32> = g.constant [constant="i32 2"]
+//     %32:llvm<i32> = g.shl %30, %31
+//     %33:llvm<<4 x double>> = g.bitcast %11
+//     %34:llvm<i32> = g.call [function_type=llvm<"i32 (<4 x double>)">] %61, %33
+//     %35:llvm<<4 x i64>> = g.poison
+//     %36:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %37:llvm<<2 x i64>> = g.shuffle_vector %14, %35, %36
+//     %38:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %39:llvm<<2 x i64>> = g.shuffle_vector %37, %37, %38
+//     %40:llvm<<2 x double>> = g.bitcast %39
+//     %41:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %42:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %41, %40
+//     %43:llvm<<4 x i64>> = g.poison
+//     %44:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
+//     %45:llvm<<2 x i64>> = g.shuffle_vector %14, %43, %44
+//     %46:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %47:llvm<<2 x i64>> = g.shuffle_vector %45, %45, %46
+//     %48:llvm<<2 x double>> = g.bitcast %47
+//     %49:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %50:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %49, %48
+//     %51:llvm<i32> = g.constant [constant="i32 2"]
+//     %52:llvm<i32> = g.shl %50, %51
+//     %53:llvm<<4 x double>> = g.bitcast %14
+//     %54:llvm<i32> = g.call [function_type=llvm<"i32 (<4 x double>)">] %62, %53
+//     %55:llvm<i8> = g.trunc %34
+//     %56:llvm<i8> = g.trunc %54
+//     %57:llvm<i8> = g.constant [constant="i8 4"]
 //     %58:llvm<i8> = g.shl %56, %57
-//     %59:llvm<i8> = g.or %47, %58
+//     %59:llvm<i8> = g.or %55, %58
 //     %any:llvm<i1> = g.icmp [pred=$g.ne] %59, %2
 //     %60:state = g.state_join %4:state, %8:state
+//     %61:llvm<ptr> = g.global [@llvm.x86.avx.movmsk.pd.256]
+//     %62:llvm<ptr> = g.global [@llvm.x86.avx.movmsk.pd.256]
 //     g.br [probabilities=(0x50000000, 0x30000000)] %any
 //     > ^found %60
 //     > ^absent %60
-//   ^found(%61:state):
-//     %62:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8, i64 7, i64 6, i64 5>"]
-//     %63:llvm<<4 x i64>> = g.and %11, %62
-//     %64:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 3, i64 2, i64 1>"]
-//     %65:llvm<<4 x i64>> = g.and %14, %64
-//     %66:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %67:llvm<<4 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %63, %63, %66
+//   ^found(%63:state):
+//     %64:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8, i64 7, i64 6, i64 5>"]
+//     %65:llvm<<4 x i64>> = g.and %11, %64
+//     %66:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 3, i64 2, i64 1>"]
+//     %67:llvm<<4 x i64>> = g.and %14, %66
 //     %68:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
 //     %69:llvm<<4 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %65, %65, %68
-//     %70:llvm<<4 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %67
-//     %71:llvm<<4 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %69
-//     %72:llvm<<4 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2, pred=$g.ugt] %73
-//     %73:llvm<<4 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2, pred=$g.ugt] %70, %71
-//     %74:llvm<<4 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %72, %70
-//     %75:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>"]
-//     %76:llvm<<4 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %72, %75
-//     %77:llvm<<4 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %76, %71
-//     %78:llvm<<4 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %74, %77
-//     %79:llvm<<4 x i64>> = g.poison
-//     %80:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %81:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %78, %79, %80
+//     %70:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %71:llvm<<4 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %67, %67, %70
+//     %72:llvm<<4 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %69
+//     %73:llvm<<4 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %71
+//     %74:llvm<<4 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2, pred=$g.ugt] %75
+//     %75:llvm<<4 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2, pred=$g.ugt] %72, %73
+//     %76:llvm<<4 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %74, %72
+//     %77:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -1, i64 -1, i64 -1, i64 -1>"]
+//     %78:llvm<<4 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %74, %77
+//     %79:llvm<<4 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %78, %73
+//     %80:llvm<<4 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, num_arguments=2] %76, %79
+//     %81:llvm<<4 x i64>> = g.poison
 //     %82:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %83:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %81, %81, %82
-//     %84:llvm<<4 x i64>> = g.poison
-//     %85:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
-//     %86:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %78, %84, %85
-//     %87:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-//     %88:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %86, %86, %87
-//     %89:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %83
-//     %90:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %88
-//     %91:llvm<<2 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %92
-//     %92:llvm<<2 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %89, %90
-//     %93:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %91, %89
-//     %94:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]
-//     %95:llvm<<2 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %91, %94
-//     %96:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %95, %90
-//     %97:llvm<<2 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %93, %96
-//     %98:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %97, %114, %115
-//     %99:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %97
-//     %100:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %98
-//     %101:llvm<<2 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %102
-//     %102:llvm<<2 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %99, %100
-//     %103:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %101, %99
-//     %104:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]
-//     %105:llvm<<2 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %101, %104
-//     %106:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %105, %100
-//     %107:llvm<<2 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %103, %106
-//     %108:llvm<i64> = g.extract_element [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %107, %117
-//     %109:llvm<i64> = g.sub %111, %108
-//     %110:llvm<ptr> = g.global [@llvm.vector.reduce.umax.v8i64]
-//     %111:llvm<i64> = g.constant [constant="i64 8"]
-//     %112:llvm<ptr> = g.global [@llvm.umax.v4i64]
-//     %113:llvm<ptr> = g.global [@llvm.umax.v2i64]
-//     %114:llvm<<2 x i64>> = g.poison
-//     %115:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 undef>"]
-//     %116:llvm<ptr> = g.global [@llvm.umax.v2i64]
-//     %117:llvm<i64> = g.constant [constant="i64 0"]
+//     %83:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %80, %81, %82
+//     %84:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %85:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %83, %83, %84
+//     %86:llvm<<4 x i64>> = g.poison
+//     %87:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 2, i32 3>"]
+//     %88:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %80, %86, %87
+//     %89:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %90:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %88, %88, %89
+//     %91:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %85
+//     %92:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %90
+//     %93:llvm<<2 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %94
+//     %94:llvm<<2 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %91, %92
+//     %95:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %93, %91
+//     %96:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]
+//     %97:llvm<<2 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %93, %96
+//     %98:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %97, %92
+//     %99:llvm<<2 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %95, %98
+//     %100:llvm<<2 x i64>> = g.shuffle_vector [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %99, %116, %117
+//     %101:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %99
+//     %102:llvm<<2 x i64>> = g.freeze [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %100
+//     %103:llvm<<2 x i64>> = g.sext [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %104
+//     %104:llvm<<2 x i1>> = g.icmp [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2, pred=$g.ugt] %101, %102
+//     %105:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %103, %101
+//     %106:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]
+//     %107:llvm<<2 x i64>> = g.xor [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %103, %106
+//     %108:llvm<<2 x i64>> = g.and [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %107, %102
+//     %109:llvm<<2 x i64>> = g.or [argument_attributes=((), ()), function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">, num_arguments=2] %105, %108
+//     %110:llvm<i64> = g.extract_element [function_type=llvm<"i64 (<8 x i64>)">, num_arguments=1] %109, %119
+//     %111:llvm<i64> = g.sub %113, %110
+//     %112:llvm<ptr> = g.global [@llvm.vector.reduce.umax.v8i64]
+//     %113:llvm<i64> = g.constant [constant="i64 8"]
+//     %114:llvm<ptr> = g.global [@llvm.umax.v4i64]
+//     %115:llvm<ptr> = g.global [@llvm.umax.v2i64]
+//     %116:llvm<<2 x i64>> = g.poison
+//     %117:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 undef>"]
+//     %118:llvm<ptr> = g.global [@llvm.umax.v2i64]
+//     %119:llvm<i64> = g.constant [constant="i64 0"]
 //     g.return
-//     > ^exit %61, %109
-//   ^absent(%118:state):
+//     > ^exit %63, %111
+//   ^absent(%120:state):
 //     g.return
-//     > ^exit %118, %1
-//   ^exit(%119:state, %120:llvm<i64>):
+//     > ^exit %120, %1
+//   ^exit(%121:state, %122:llvm<i64>):
 // }
 // ```
 func @lane_only {

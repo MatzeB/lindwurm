@@ -818,7 +818,12 @@ result type:
 - A `bitcast` of a mask to `iN` and the `or`, `and` and `xor` reductions read
   the lanes' sign bits: `movmskps` for 32-bit lanes, `movmskpd` for 64,
   `pmovmskb` for bytes and for 16-bit lanes truncated to bytes, on each
-  128-bit chunk, put together with shifts and ors; `or` tests for any bit,
+  128-bit chunk, put together with shifts and ors, each pair of chunks in
+  32 bits first. Where the pair's vector stays whole in a YMM register,
+  `join_movmsk_pairs()` makes it one `vmovmskps`/`vmovmskpd`/`vpmovmskb`
+  of that register after legalization, as LLVM's `combineBitcastvXi1()`
+  does with AVX; the masks are made before legalization decides between
+  YMM registers and halves. `or` tests for any bit,
   `and` for all, `xor` takes the parity of the count. An `or` or `and`
   reduction of a mask wider than a register first combines its chunks with
   `por`/`pand` and takes the sign bits once.

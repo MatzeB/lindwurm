@@ -2233,6 +2233,9 @@ _MOVMSK = {
     "llvm.x86.sse2.pmovmskb.128": "I_PMOVMSKBrr",
     "llvm.x86.sse.movmsk.ps": "I_MOVMSKPSrr",
     "llvm.x86.sse2.movmsk.pd": "I_MOVMSKPDrr",
+    "llvm.x86.avx2.pmovmskb": "I_VPMOVMSKBYrr",
+    "llvm.x86.avx.movmsk.ps.256": "I_VMOVMSKPSYrr",
+    "llvm.x86.avx.movmsk.pd.256": "I_VMOVMSKPDYrr",
 }
 
 

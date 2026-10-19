@@ -614,7 +614,11 @@ def _call(anchor: Operation, name: str, typ: Type, arguments: list[Value]) -> Va
 
 def _sign_bits(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Value:
     """An `iN` (N the lanes, at most 64) of the mask's lanes, lane 0 lowest,
-    from the target's `movmsk` on each 128-bit chunk."""
+    from the target's `movmsk` on each 128-bit chunk. Each pair of chunks
+    joins in 32 bits first, `movmsk(lo) | movmsk(hi) << lanes`, the result
+    of one `movmsk` of both, which a target with such an instruction for
+    256 bits makes of it once their vector stays whole (x86's
+    `join_movmsk_pairs()`)."""
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
     lanes = typ.num_elements
@@ -626,7 +630,7 @@ def _sign_bits(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Val
     mask = _mask(ctx, anchor, value, target_width)
     per_chunk = 128 // target_width
     result_type = IntegerType(bits)
-    result: Value | None = None
+    parts: list[Value] = []
     for first in range(0, lanes, per_chunk):
         count = min(per_chunk, lanes - first)
         indices = [
@@ -658,13 +662,25 @@ def _sign_bits(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Val
                 IntegerType(32),
                 [part, _int(anchor, 32, (1 << count) - 1)],
             )
+        if first // per_chunk % 2:
+            high = _emit(
+                anchor, ops.I_Shl, IntegerType(32), [part, _int(anchor, 32, per_chunk)]
+            )
+            parts[-1] = _emit(anchor, ops.I_Or, IntegerType(32), [parts[-1], high])
+        else:
+            parts.append(part)
+    result: Value | None = None
+    for n, part in enumerate(parts):
         if bits != 32:
             part = _emit(
                 anchor, ops.I_ZExt if bits > 32 else ops.I_Trunc, result_type, [part]
             )
-        if first:
+        if n:
             part = _emit(
-                anchor, ops.I_Shl, result_type, [part, _int(anchor, bits, first)]
+                anchor,
+                ops.I_Shl,
+                result_type,
+                [part, _int(anchor, bits, 2 * per_chunk * n)],
             )
         result = (
             part
