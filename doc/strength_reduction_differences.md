@@ -450,3 +450,36 @@ Artifacts:
 - `/tmp/llparse_lsr_increment_phase_{before,gate,execution,clippy,verify,inventory,changes}.log`
 - `/tmp/llparse-lsr-increment-phase-inline-execution-01`
 - `/tmp/llparse-lsr-increment-phase-checksum-execution-01`
+
+
+## Guarded enclosing-counter reuse (2026-10-18)
+
+Stable enclosing current-value sources can now serve offset expressions after
+an available, strictly dominating consuming branch. Stability alone does not
+establish non-poison: the branch supplies that evidence on entered paths.
+Post-increment requests cannot use a current-value alias, and source reuse
+retains the actual guarded insertion point rather than canonicalizing it to
+an earlier header position. Unsafe seeds, frozen comparisons, unrelated guards
+and bypass paths retain the separate counter. Existing promises are preserved.
+
+All 142 focused tests pass, including 140 new original/native/expected nested
+executions and cache-order/phase checks; Clippy passes. All 486 corpus outputs
+LLVM-verify. Four outputs change: sgesl (54->53 scalar PHIs, Python 58),
+Crystal_Cholesky (59->57, Python 65), nodeListPrettyPrint (5->4, Python 4),
+and Jacobi (instruction changes, 39 PHIs unchanged, Python 44). Raw comparisons
+remain 326 exact/15 order-only/145 other. Among raw mismatches, five have more
+scalar PHIs, nine fewer and 146 equal. Remaining extra-PHI cases are
+dec_viterbi_F, dbisect, gnugo main, L__align11 and genG__align11.
+
+Inline execution passes 1,107 calls/three controls and the actual checksum
+checker passes 2,070 calls/two controls. These checks do not execute every
+changed corpus function or prove general equivalence. No new Python bug was
+found. Further parity work is paused at the user's request; detailed costs
+remain deferred.
+
+Artifacts:
+
+- `/tmp/llparse-lsr-guarded-counter-bench-01/report.json`
+- `/tmp/llparse_lsr_guarded_counter_{gate,clippy,verify,inventory,changes}.log`
+- `/tmp/llparse-lsr-guarded-counter-inline-execution-01`
+- `/tmp/llparse-lsr-guarded-counter-checksum-execution-01`

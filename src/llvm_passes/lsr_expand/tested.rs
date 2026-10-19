@@ -110,14 +110,18 @@ pub(super) fn index(
             ) => continue,
             Err(error) => return Err(error),
         };
-        // Enclosing recurrences may be invariant in an inner loop, but their
-        // meaning depends on the requested pre/post-increment interpretation.
-        if !nodes.contains_counter(root) {
-            result
-                .entry(root)
-                .or_default()
-                .push((candidate.value, candidate.guard));
+        // Recurrence reads can reuse a consumed source only when its choices
+        // are stable. The scheduler separately checks the requested phase and
+        // actual placement, so a current read never supplies a post read.
+        if nodes.contains_counter(root)
+            && !super::chain_definedness::stable(emitter.module, candidate.value)?
+        {
+            continue;
         }
+        result
+            .entry(root)
+            .or_default()
+            .push((candidate.value, candidate.guard));
     }
     Ok(result)
 }

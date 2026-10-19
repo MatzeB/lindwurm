@@ -80,11 +80,17 @@ impl ExpressionExpander<'_, '_, '_> {
             }
         }
     }
-    pub(super) fn index_existing_offsets(&mut self) {
+    pub(super) fn index_offset_sources(&mut self) {
         self.offset_sources.clear();
         // Hash iteration must not choose which source counter survives.
-        let mut nodes: Vec<_> = self.existing.keys().copied().collect();
+        let mut nodes: Vec<_> = self
+            .existing
+            .keys()
+            .chain(self.tested.keys())
+            .copied()
+            .collect();
         nodes.sort_unstable();
+        nodes.dedup();
         for node in nodes {
             self.index_offset_counter(node);
         }
@@ -125,6 +131,12 @@ impl ExpressionExpander<'_, '_, '_> {
                 {
                     value = Some(candidate);
                 }
+            }
+            if value.is_none() {
+                value = self.tested_value(Key {
+                    node: source,
+                    ..key
+                })?;
             }
             if value.is_none()
                 && let Some(counter) = self.emitted_counters.get(&(source, options))

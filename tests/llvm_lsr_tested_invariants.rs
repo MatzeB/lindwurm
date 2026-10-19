@@ -272,3 +272,69 @@ fn the_primary_pipeline_preserves_the_previously_tested_remainder() {
     assert!(reused_for_initial_value);
     llvm_check(&stable(&m), true);
 }
+
+#[test]
+fn guarded_enclosing_reads_keep_phase_and_guard_context_in_the_cache() {
+    let nested = &SOURCE[SOURCE.find("define i8 @nested(").unwrap()..];
+    let source = format!(
+        "declare void @observe(i8)\n{}",
+        nested.replace(
+            "  %answer = add i8 %twice, %i\n",
+            "  %answer = add i8 %twice, %i\n  call void @observe(i8 %answer)\n"
+        )
+    );
+    for post_read in [false, true] {
+        for unguarded_first in [false, true] {
+            let mut m = llvm_parse::parse_module(&source).unwrap();
+            let f = function(&m, "nested");
+            let inner = block(&m, f, "loop");
+            let outer = block(&m, f, "outer");
+            let twice = value(&m, f, "twice");
+            let answer = instruction(&m, f, "answer");
+            let slot = m.instruction(answer).unwrap().operands()[0];
+            let before_guard = terminator(&m, outer);
+            let layout = llvm_passes::x86_default_data_layout();
+            let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+            let expression = analysis.describe(inner, twice).unwrap().unwrap();
+            let inputs = ExpansionInputs::capture(analysis).unwrap();
+            let mut e = ExpressionExpander::new(&mut m, f, layout, &inputs).unwrap();
+            let plain = ExpansionOptions::default();
+            let mut post = plain.clone();
+            post.post_increment.insert(outer);
+            if unguarded_first {
+                assert_ne!(
+                    e.expand(&expression, inner, before_guard, &plain).unwrap(),
+                    twice
+                );
+            }
+            let current = e.expand(&expression, inner, answer, &plain).unwrap();
+            assert_eq!(current, twice);
+            let incremented = e.expand(&expression, inner, answer, &post).unwrap();
+            assert_ne!(incremented, twice);
+            assert_eq!(e.expand(&expression, inner, answer, &plain).unwrap(), twice);
+            assert_eq!(
+                e.expand(&expression, inner, answer, &post).unwrap(),
+                incremented
+            );
+            assert_ne!(
+                e.expand(&expression, inner, before_guard, &plain).unwrap(),
+                twice
+            );
+            drop(e);
+            m.set_operands_and_verify(&[(slot, if post_read { incremented } else { current })])
+                .unwrap();
+            let mut text = stable(&m).replace("declare void @observe(i8)\n", "");
+            text.push_str("@trace=global i64 0\n@calls=global i32 0\ndefine void @observe(i8 %x){\n %wide=zext i8 %x to i64\n %old=load i64,ptr @trace\n %scale=mul i64 %old,131\n %next=add i64 %scale,%wide\n store i64 %next,ptr @trace\n %count=load i32,ptr @calls\n %more=add i32 %count,1\n store i32 %more,ptr @calls\n ret void\n}\n");
+            let mut expected = 0u64;
+            for n in 0..3 {
+                for i in 0..2 {
+                    expected = expected
+                        .wrapping_mul(131)
+                        .wrapping_add(n + i + u64::from(post_read));
+                }
+            }
+            text.push_str(&format!("define i32 @main(){{\n %result=call i8 @nested(i8 0,i1 true)\n %trace=load i64,ptr @trace\n %count=load i32,ptr @calls\n %retok=icmp eq i8 %result,3\n %traceok=icmp eq i64 %trace,{expected}\n %countok=icmp eq i32 %count,6\n %a=and i1 %retok,%traceok\n %ok=and i1 %a,%countok\n %status=select i1 %ok,i32 0,i32 1\n ret i32 %status\n}}\n"));
+            llvm_check(&text, true);
+        }
+    }
+}

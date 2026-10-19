@@ -1202,3 +1202,137 @@ exit:
         llvm_check(&text, true);
     }
 }
+
+#[test]
+fn a_guarded_stable_outer_counter_does_not_need_a_second_offset_counter() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    const INPUT: &str = include_str!("fixtures/lsr_guarded_enclosing_counter.ll");
+    for frozen_start in [false, true] {
+        let source = if frozen_start {
+            INPUT
+                .replace("i32 noundef %start", "i32 %start")
+                .replace("entry:\n", "entry:\n  %fixed=freeze i32 %start\n")
+                .replace("[%start, %entry]", "[%fixed, %entry]")
+        } else {
+            INPUT.to_owned()
+        };
+        for max_states in [0, 100_000] {
+            let mut m = llvm_parse::parse_module(&source).unwrap();
+            let f = function(&m, "nested");
+            let depth = value(&m, f, "depth");
+            let next_depth = instruction(&m, value(&m, f, "next_depth"));
+            llvm_passes::run_lsr_pipeline(
+                &mut m,
+                f,
+                llvm_passes::x86_default_data_layout(),
+                &X86StrengthReductionPolicy::default(),
+                SelectionOptions { max_states },
+            )
+            .unwrap();
+            let outer = block(&m, f, "outer");
+            let counters = m
+                .block(outer)
+                .unwrap()
+                .instructions()
+                .iter()
+                .filter(|&&id| {
+                    let i = m.instruction(id).unwrap();
+                    i.opcode == Opcode::Phi
+                        && m.value(i.result.unwrap()).unwrap().ty == Type::Integer(32)
+                })
+                .count();
+            assert_eq!(
+                counters,
+                1,
+                "frozen={frozen_start}, budget={max_states}: {}",
+                stable(&m)
+            );
+            assert!(
+                m.instruction(next_depth)
+                    .unwrap()
+                    .integer_flags()
+                    .unwrap()
+                    .nsw
+            );
+            let inner = block(&m, f, "inner");
+            let uses_original_start = m.block(inner).unwrap().instructions().iter().any(|&id| {
+                m.instruction(id)
+                    .unwrap()
+                    .phi_incomings()
+                    .is_some_and(|incoming| {
+                        incoming.into_iter().any(|edge| {
+                            let source = m.operand(edge.value).unwrap().value.unwrap();
+                            let ValueKind::Instruction(source) = m.value(source).unwrap().kind
+                            else {
+                                return false;
+                            };
+                            let source = m.instruction(source).unwrap();
+                            matches!(source.opcode, Opcode::Add | Opcode::Sub)
+                                && source
+                                    .operands()
+                                    .iter()
+                                    .any(|&slot| m.operand(slot).unwrap().value == Some(depth))
+                        })
+                    })
+            });
+            assert!(uses_original_start, "{}", stable(&m));
+            let mut text = stable(&m).replace("declare void @tick()\n", "");
+            text.push_str(
+                &source
+                    .replace("declare void @tick()\n", "")
+                    .replace("@nested(", "@original("),
+            );
+            text.push_str("@ticks=global i64 0\ndefine void @tick(){\n %old=load i64,ptr @ticks\n %new=add i64 %old,1\n store i64 %new,ptr @ticks\n ret void\n}\ndefine i32 @main(){\nentry:\n");
+            let mut index = 0;
+            for start in [-4i32, -1, 0, 1, 2, 7, 16] {
+                for trips in [0u8, 1, 2, 3, 7] {
+                    let iterations = i32::from(trips.max(1));
+                    let expected = start + iterations - 1;
+                    let ticks: i32 = (0..iterations).map(|i| (start + i).max(0)).sum();
+                    text.push_str(&format!(" store i64 0,ptr @ticks\n %old{index}=call i32 @original(i32 {start},i8 {trips})\n %oldticks{index}=load i64,ptr @ticks\n store i64 0,ptr @ticks\n %new{index}=call i32 @nested(i32 {start},i8 {trips})\n %newticks{index}=load i64,ptr @ticks\n %same{index}=icmp eq i32 %old{index},%new{index}\n %expected{index}=icmp eq i32 %new{index},{expected}\n %counts{index}=icmp eq i64 %oldticks{index},%newticks{index}\n %ticks{index}=icmp eq i64 %newticks{index},{ticks}\n %returns{index}=and i1 %same{index},%expected{index}\n %calls{index}=and i1 %counts{index},%ticks{index}\n %ok{index}=and i1 %returns{index},%calls{index}\n %all{index}=and i1 {},%ok{index}\n",if index==0 {"true".into()} else {format!("%all{}",index-1)}));
+                    index += 1;
+                }
+            }
+            text.push_str(&format!(
+                " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+                index - 1
+            ));
+            llvm_check(&text, true);
+        }
+    }
+}
+
+#[test]
+fn guarded_counter_reuse_requires_a_stable_source_and_a_consuming_dominator() {
+    const INPUT: &str = include_str!("fixtures/lsr_guarded_enclosing_counter.ll");
+    let bypass=INPUT.replace("i8 %trips)","i8 %trips,i1 %run)").replace("  %positive = icmp sgt i32 %depth, 0\n  br i1 %positive, label %inner, label %latch","  br i1 %run,label %guard,label %inner\nguard:\n  %positive=icmp sgt i32 %depth,0\n  br i1 %positive,label %inner,label %latch").replace("[0, %outer], [%next_j, %inner]","[0, %outer], [0, %guard], [%next_j, %inner]");
+    for source in [
+        INPUT.replace("i32 noundef %start", "i32 %start"),
+        INPUT.replace(
+            "  br i1 %positive,",
+            "  %frozen=freeze i1 %positive\n  br i1 %frozen,",
+        ),
+        INPUT
+            .replace("i8 %trips)", "i8 %trips,i1 %run)")
+            .replace("br i1 %positive,", "br i1 %run,"),
+        bypass,
+    ] {
+        let mut m = llvm_parse::parse_module(&source).unwrap();
+        let f = function(&m, "nested");
+        llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+        let outer = block(&m, f, "outer");
+        let counters = m
+            .block(outer)
+            .unwrap()
+            .instructions()
+            .iter()
+            .filter(|&&id| {
+                let i = m.instruction(id).unwrap();
+                i.opcode == Opcode::Phi
+                    && m.value(i.result.unwrap()).unwrap().ty == Type::Integer(32)
+            })
+            .count();
+        assert_eq!(counters, 2, "{source}\n{}", stable(&m));
+        llvm_check(&stable(&m), false);
+    }
+}

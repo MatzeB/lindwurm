@@ -11273,3 +11273,28 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Six broader functions retain extra scalar PHIs, nine have fewer and 145
   equal among the 160 raw mismatches. No new Python bug. Full parity and
   remaining difference classification are unfinished; detailed costs stay TODO.
+
+
+## 2026-10-18 — Reuse guarded stable enclosing counters
+
+- Reuse an enclosing current-value recurrence after a consuming comparison
+  branch when its choices are stable, its source is available, and the guard
+  strictly dominates the insertion point. Preserve that insertion point while
+  considering guarded sources; reject post-increment phase substitutions.
+  Reuse the existing dependency analysis and native operand graph.
+- Add a failing-before nested-loop fixture, 140 original/native/expected
+  execution comparisons with callback counts, four unsafe-source/guard
+  negatives, and cache-order/current-versus-post regression checks. Preserve
+  the original flagged update and use its actual value as the offset source.
+  All 142 focused tests pass; the final identity assertion also passes.
+  Clippy, formatting and diff checks pass.
+- Fresh 486-case replay has no failures and every raw output LLVM-verifies.
+  Four functions change: sgesl scalar PHIs 54->53 (Python 58),
+  Crystal_Cholesky 59->57 (Python 65), nodeListPrettyPrint 5->4 (Python 4),
+  and Jacobi instruction output changes with 39 PHIs unchanged (Python 44).
+  Raw comparison stays 326 exact/15 order-only/145 other; five functions
+  retain extra scalar PHIs. Counts are triage, not semantic proof.
+- Inline execution passes 1,107 calls/three controls; actual checksum execution
+  passes 2,070 calls/two controls. No new Python bug. Full parity remains
+  unproven. At the user's request, finish this patch and pause parity work
+  before discussing structure and iteration speed.

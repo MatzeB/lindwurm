@@ -246,6 +246,12 @@ pub(super) fn guaranteed(module: &Module, root: ValueId) -> Result<bool, Expansi
     known_dependencies(module, root, DependencyMode::Plain)
 }
 
+/// No undef choices, even when an existing promise can make the value poison.
+/// A consuming dominating branch must separately establish non-poison.
+pub(super) fn stable(module: &Module, root: ValueId) -> Result<bool, ExpansionError> {
+    known_dependencies(module, root, DependencyMode::Stable)
+}
+
 // Stable values have no undef choices even when an existing promise can make
 // them poison. They require separate evidence of non-poison before reuse.
 fn known_dependencies(

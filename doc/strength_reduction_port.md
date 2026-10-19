@@ -1730,3 +1730,14 @@ original/native/expected comparisons with callback hashes/counts and existing
 lag/poison recovery guards. The checksum and inline execution checkers still
 pass 2,070 and 1,107 calls respectively, including their negative controls.
 Six broader functions retain extra scalar PHIs. Full parity remains unfinished.
+
+
+### Guarded enclosing current-value sources
+
+The expander now reuses stable enclosing counter sources consumed by a strictly
+dominating branch, preserving the requested insertion point and current-value
+phase. This removes nodeListPrettyPrint's remaining excess counter; broader
+verification and limits are recorded in
+[strength-reduction differences](strength_reduction_differences.md#guarded-enclosing-counter-reuse-2026-10-18).
+Parity work is paused after this chunk while structure and iteration speed are
+reviewed. Raw output mismatches remain unclassified; full parity is not claimed.

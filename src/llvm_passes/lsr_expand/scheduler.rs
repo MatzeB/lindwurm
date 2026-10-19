@@ -48,8 +48,9 @@ enum Action {
 /// Materializes expressions retained by ExpansionInputs::capture. The module
 /// borrow prevents unrelated edits during expansion; ExpressionData is an owned
 /// analysis snapshot and must describe the module state at entry.
-/// Recurrence-free invariants consumed by a branch can reuse their source only
-/// at available insertion points strictly dominated by that consuming block.
+/// Invariants consumed by a branch can reuse their source only at available
+/// insertion points strictly dominated by that block. Enclosing recurrences
+/// also require stable choices and a matching current-value read phase.
 ///
 /// A failed root removes all instructions it created, including completed child
 /// counters. Previously successful roots and their users are retained. No source
@@ -93,7 +94,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             tested,
             post_shifted: HashMap::new(),
         };
-        result.index_existing_offsets();
+        result.index_offset_sources();
         Ok(result)
     }
     pub fn module(&self) -> &Module {
@@ -178,8 +179,13 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             if matches!(self.nodes.node(node).kind,Kind::Counter { header: own, .. } if own==header)
                 && !self.options[options].post_increment.contains(&header)
             {
-                before = e.placement.first_insertion(e.module, header)?;
-                e.placement.anchor(e.module, before, false)?;
+                // A consumed enclosing source is only safe after its guard.
+                // Keep that placement while trying exact/offset source reuse;
+                // ordinary counter emission still uses its header and cache.
+                if !self.tested_counter_available(node, before, options)? {
+                    before = e.placement.first_insertion(e.module, header)?;
+                    e.placement.anchor(e.module, before, false)?;
+                }
             }
             break;
         }
@@ -188,6 +194,58 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             before,
             options,
         })
+    }
+    fn tested_counter_available(
+        &self,
+        node: NodeId,
+        before: InstructionId,
+        options: usize,
+    ) -> Result<bool, ExpansionError> {
+        if self
+            .tested_value(Key {
+                node,
+                before,
+                options,
+            })?
+            .is_some()
+        {
+            return Ok(true);
+        }
+        if let Some(family) = self.nodes.counter_family(node) {
+            for &source in self.offset_sources.get(&family).into_iter().flatten() {
+                if self
+                    .tested_value(Key {
+                        node: source,
+                        before,
+                        options,
+                    })?
+                    .is_some()
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+    fn tested_value(&self, key: Key) -> Result<Option<ValueId>, ExpansionError> {
+        let post = &self.options[key.options].post_increment;
+        if matches!(self.nodes.node(key.node).kind, Kind::Counter { header, .. } if post.contains(&header))
+            || self.nodes.children_read_post_increment(key.node, post)
+        {
+            return Ok(None);
+        }
+        let block = self.emitter.module.instruction(key.before)?.parent;
+        for &(value, guard) in self.tested.get(&key.node).into_iter().flatten() {
+            if self.emitter.placement.strictly_dominates(guard, block)
+                && self
+                    .emitter
+                    .placement
+                    .available(self.emitter.module, value, key.before)?
+            {
+                return Ok(Some(value));
+            }
+        }
+        Ok(None)
     }
     fn schedule(
         &mut self,
@@ -204,21 +262,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                     if self.expanded.contains_key(&key) {
                         continue;
                     }
-                    let block = self.emitter.module.instruction(key.before)?.parent;
-                    let mut known = None;
-                    for &(value, guard) in self.tested.get(&key.node).into_iter().flatten() {
-                        if self.emitter.placement.strictly_dominates(guard, block)
-                            && self.emitter.placement.available(
-                                self.emitter.module,
-                                value,
-                                key.before,
-                            )?
-                        {
-                            known = Some(value);
-                            break;
-                        }
-                    }
-                    if let Some(value) = known {
+                    if let Some(value) = self.tested_value(key)? {
                         self.expanded.insert(key, value);
                         continue;
                     }
@@ -537,7 +581,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 self.expanded.clear();
                 self.emitted_counters.clear();
                 self.offset_deltas.clear();
-                self.index_existing_offsets();
+                self.index_offset_sources();
                 Err(error)
             }
         }
