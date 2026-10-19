@@ -62,8 +62,10 @@ Next improvements, with priorities to be checked against real inputs:
    bitwise operations, selects, loop values, non-atomic loads/stores and SysV
    arguments/returns now lower to i64 words (doc/wide_integers.md). I128
    division/remainder and float/double conversions use compiler runtime
-   helpers. Left: other widths, conversions for other FP formats,
-   integer/vector bitcasts, sharing i128 quotient/remainder helper calls,
+   helpers. I128/vector bitcasts bridge through two i64 lanes before vector
+   legalization, including constant expressions and unusual lane shapes.
+   Left: other widths, conversions for other FP formats,
+   sharing i128 quotient/remainder helper calls,
    wide switches/intrinsics and nested aggregate members. Native scalar
    quotient/remainder pairs now share one `div`/`idiv` when the same-block
    state edges permit it (doc/x86_isel.md, "Division"). Cross-block sharing,

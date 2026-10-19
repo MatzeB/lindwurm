@@ -21,6 +21,7 @@ from isel.vector_legalize import (
     rejects,
 )
 from isel.vector_masks import MaskTarget, lower_vector_masks
+from isel.wide_integers import lower_wide_integer_bitcasts
 from llvm_ir.constants import (
     Constant,
     ConstantInt,
@@ -708,6 +709,13 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         typ = g.value_type(operation.results[0])
         if not isinstance(typ, VectorType):
             return False
+        if operation.name is ops.I_BitCast and isinstance(
+            g.value_type(operation.operands[0].value), VectorType
+        ):
+            # Regrouping bits preserves the register width. Applying the
+            # lane-wise chunk check would reject e.g. <2 x i64> to <16 x i8>
+            # because two byte lanes are smaller than a legal vector.
+            return False
         if operation.name is ops.I_FRem:
             return True  # Lane by lane `fmod` calls (x86/isel/lower_generic.py).
         if not mask and operation.name in (
@@ -1031,7 +1039,8 @@ def legalize_x86_vectors(
     integer lanes; the masked loads and
     stores the target keeps read them so (`lower_masked_memory_masks()`)."""
     require_vector_features(function, policy)
-    expanded = combine_word_products(function, policy.features)
+    expanded = lower_wide_integer_bitcasts(function, layout)
+    expanded = combine_word_products(function, policy.features) or expanded
     expanded = expand_vector_intrinsics(function) or expanded
     for block in function:
         for operation in tuple(block.operations):

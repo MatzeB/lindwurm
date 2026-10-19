@@ -44,6 +44,21 @@ Arithmetic flags that can only introduce poison are dropped. The result is
 still correct for every defined source execution; flags on an original wide
 operation must not be copied onto its word operations.
 
+## Vector bitcasts
+
+`lower_wide_integer_bitcasts()` runs before vector legalization. It bridges
+i128 and a fixed vector of the same size through `<2 x i64>`: integer words
+become the two lanes, or lane extraction supplies the words of a join. Lane
+zero carries the low word on little-endian targets. The remaining bitcast
+between vectors can keep its packed representation even when lane counts
+differ; it must not be checked as a lane-wise conversion to narrower chunks.
+
+Vector legalization handles unusual lane shapes, including `<1 x i128>` and
+`<128 x i1>`, through its existing regrouping and scalarization rules. Floating
+lanes are bit patterns, so NaN payloads and signed zeros survive unchanged.
+Direct and nested constant-expression bitcasts at this boundary are exposed
+by the same preparation. Big-endian layout is rejected explicitly.
+
 ## Memory
 
 On little-endian targets, loads and stores access two eight-byte words at
@@ -61,7 +76,7 @@ pass. Their logical i128 arguments and results use the ordinary pair ABI;
 see [x86 runtime lowering](x86_isel.md#wide-integers).
 
 Other widths, conversions involving other floating-point formats,
-wide integer/vector bitcasts, wide switches, and wide intrinsics without an
+wide switches, and wide intrinsics without an
 earlier expansion still need rules. Aggregate members containing wide
 integers need recursive boundary flattening. Arithmetic can be improved with
 explicit carry operations and a shared full-product node if selection does

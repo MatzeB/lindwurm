@@ -1929,6 +1929,10 @@ The generic [wide integer pass](wide_integers.md) expands i128 computations
 before scalar legalization. Selection carries each `g.join_integers` as two
 values and resolves `g.extract_integer` without code. The same multiple-value
 mapping as struct results handles i128 block arguments, calls and returns.
+Before vector legalization, i128/vector bitcasts bridge through two i64
+lanes. Packed vectors keep the register representation across changes of
+lane shape; the ordinary insert/extract rules move the two words between
+general registers and XMM registers.
 `g.umul_high` on i64 selects unsigned `mul`, whose RAX input and RDX output
 are ordinary fixed-register constraints; its low result and EFLAGS are also
 modeled.

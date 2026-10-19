@@ -17,10 +17,16 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import as_value, emit_before, input_state, replace_pure
-from llvm_ir.constants import ConstantInt
+from llvm_ir.constants import (
+    Constant,
+    ConstantExpr,
+    ConstantExprOpcode,
+    ConstantInt,
+    PoisonValue,
+)
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, Type, typ_void
+from llvm_ir.types import IntegerType, Type, VectorType, typ_void
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 
@@ -66,6 +72,80 @@ def _parts(anchor: Operation, value: Value) -> tuple[Value, Value]:
 
 def _join(anchor: Operation, low: Value, high: Value) -> Value:
     return _emit(anchor, ops.I_JoinIntegers, low, high, typ=I128)
+
+
+def lower_wide_integer_bitcasts(function: MIFunction, layout: DataLayout) -> bool:
+    """Bridge i128 and vectors through two i64 lanes before vector legalization.
+
+    Keeping the vector-to-vector bitcast lets that legalizer regroup unusual
+    lanes and masks. Packed vectors can keep their representation while the
+    scalar words pass through the ordinary integer legalization later.
+    """
+    changed = False
+    words = VectorType(I64, 2)
+    pending = [operation for block in function for operation in block]
+    while pending:
+        operation = pending.pop()
+        block = operation.block
+        constant = (
+            g.payload(operation.results[0])
+            if operation.name is ops.I_Constant
+            else None
+        )
+        if (
+            isinstance(constant, ConstantExpr)
+            and constant.opcode is ConstantExprOpcode.BITCAST
+        ):
+            operand = constant.operands[0]
+            assert isinstance(operand, Constant)
+            source_type = operand.type
+        elif operation.name is ops.I_BitCast:
+            source_type = g.value_type(operation.operands[0].value)
+        else:
+            continue
+        typ = g.value_type(operation.results[0])
+        to_vector = source_type == I128 and isinstance(typ, VectorType)
+        from_vector = typ == I128 and isinstance(source_type, VectorType)
+        if not (to_vector or from_vector):
+            continue
+        if not layout.little_endian:
+            raise ValueError("Wide integer/vector bitcasts require little endian")
+        if isinstance(constant, ConstantExpr):
+            source = as_value(block, operand)
+            assert isinstance(source.owner, Operation)
+            pending.append(source.owner)
+        else:
+            source = operation.operands[0].value
+        if to_vector:
+            low, high = _parts(operation, source)
+            result = as_value(block, PoisonValue(words))
+            for index, part in enumerate((low, high)):
+                result = _emit(
+                    operation,
+                    ops.I_InsertElement,
+                    result,
+                    part,
+                    _constant(operation, index),
+                    typ=words,
+                )
+            if typ != words:
+                result = _emit(operation, ops.I_BitCast, result, typ=typ)
+        else:
+            if source_type != words:
+                source = _emit(operation, ops.I_BitCast, source, typ=words)
+            parts = [
+                _emit(
+                    operation,
+                    ops.I_ExtractElement,
+                    source,
+                    _constant(operation, index),
+                )
+                for index in range(2)
+            ]
+            result = _join(operation, parts[0], parts[1])
+        replace_pure(operation, result)
+        changed = True
+    return changed
 
 
 def _cmp(anchor: Operation, pred: Predicate, lhs: Value, rhs: Value) -> Value:

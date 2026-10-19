@@ -1,0 +1,1043 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <16 x i8> @to_bytes(i128)
+declare i128 @from_bytes(<16 x i8>)
+declare <8 x i16> @to_shorts(i128)
+declare i128 @from_shorts(<8 x i16>)
+declare <4 x i32> @to_ints(i128)
+declare i128 @from_ints(<4 x i32>)
+declare <2 x i64> @to_words(i128)
+declare i128 @from_words(<2 x i64>)
+declare <4 x float> @to_floats(i128)
+declare i128 @from_floats(<4 x float>)
+declare <2 x double> @to_doubles(i128)
+declare i128 @from_doubles(<2 x double>)
+declare i128 @sum_bytes(i128, i128)
+declare i128 @reverse_ints(i128)
+declare i128 @single_lane(i128)
+declare i128 @clear_mask_bit(i128)
+declare <2 x i64> @constant_vector()
+declare i128 @constant_integer()
+declare <2 x double> @nested_constant()
+}
+g = import generic
+func @to_bytes {
+  ^entry(%0:state, %x:llvm<i128>):
+    %r:llvm<<16 x i8>> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<16 x i8>>):
+}
+// ```output
+// to_bytes:
+// 	.cfi_startproc
+// 	movq	%rsi, %xmm0
+// 	movq	%rdi, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @from_bytes {
+  ^entry(%0:state, %x:llvm<<16 x i8>>):
+    %r:llvm<i128> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// from_bytes:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @to_shorts {
+  ^entry(%0:state, %x:llvm<i128>):
+    %r:llvm<<8 x i16>> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<8 x i16>>):
+}
+// ```output
+// to_shorts:
+// 	.cfi_startproc
+// 	movq	%rsi, %xmm0
+// 	movq	%rdi, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @from_shorts {
+  ^entry(%0:state, %x:llvm<<8 x i16>>):
+    %r:llvm<i128> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// from_shorts:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @to_ints {
+  ^entry(%0:state, %x:llvm<i128>):
+    %r:llvm<<4 x i32>> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// to_ints:
+// 	.cfi_startproc
+// 	movq	%rsi, %xmm0
+// 	movq	%rdi, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @from_ints {
+  ^entry(%0:state, %x:llvm<<4 x i32>>):
+    %r:llvm<i128> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// from_ints:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @to_words {
+  ^entry(%0:state, %x:llvm<i128>):
+    %r:llvm<<2 x i64>> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+// ```output
+// to_words:
+// 	.cfi_startproc
+// 	movq	%rsi, %xmm0
+// 	movq	%rdi, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @from_words {
+  ^entry(%0:state, %x:llvm<<2 x i64>>):
+    %r:llvm<i128> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// from_words:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @to_floats {
+  ^entry(%0:state, %x:llvm<i128>):
+    %r:llvm<<4 x float>> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x float>>):
+}
+// ```output
+// to_floats:
+// 	.cfi_startproc
+// 	movq	%rsi, %xmm0
+// 	movq	%rdi, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @from_floats {
+  ^entry(%0:state, %x:llvm<<4 x float>>):
+    %r:llvm<i128> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// from_floats:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @to_doubles {
+  ^entry(%0:state, %x:llvm<i128>):
+    %r:llvm<<2 x double>> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<2 x double>>):
+}
+// ```output
+// to_doubles:
+// 	.cfi_startproc
+// 	movq	%rsi, %xmm0
+// 	movq	%rdi, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @from_doubles {
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %r:llvm<i128> = g.bitcast %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// from_doubles:
+// 	.cfi_startproc
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sum_bytes {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %av:llvm<<16 x i8>> = g.bitcast %a
+    %bv:llvm<<16 x i8>> = g.bitcast %b
+    %sum:llvm<<16 x i8>> = g.add %av, %bv
+    %r:llvm<i128> = g.bitcast %sum
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// sum_bytes:
+// 	.cfi_startproc
+// 	movq	%rsi, %xmm0
+// 	movq	%rdi, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movq	%rcx, %xmm0
+// 	movq	%rdx, %xmm2
+// 	shufpd	$0, %xmm0, %xmm2
+// 	paddb	%xmm2, %xmm1
+// 	movq	%xmm1, %rax
+// 	psrldq	$8, %xmm1
+// 	movq	%xmm1, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @reverse_ints {
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 2, i32 1, i32 0>"]
+    %2:llvm<<4 x i32>> = g.poison
+    %v:llvm<<4 x i32>> = g.bitcast %x
+    %reversed:llvm<<4 x i32>> = g.shuffle_vector %v, %2, %1
+    %r:llvm<i128> = g.bitcast %reversed
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// reverse_ints:
+// 	.cfi_startproc
+// 	movq	%rsi, %xmm0
+// 	movq	%rdi, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	pshufd	$27, %xmm1, %xmm1
+// 	movq	%xmm1, %rax
+// 	psrldq	$8, %xmm1
+// 	movq	%xmm1, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @single_lane {
+  ^entry(%0:state, %x:llvm<i128>):
+    %v:llvm<<1 x i128>> = g.bitcast %x
+    %sum:llvm<<1 x i128>> = g.add %v, %v
+    %r:llvm<i128> = g.bitcast %sum
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// single_lane:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	orq	%rax, %rdi
+// 	movl	$64, %edx
+// 	andq	$63, %rdx
+// 	movq	%rdx, %r8
+// 	negq	%r8
+// 	movq	%r8, %rcx
+// 	movq	%rsi, %r9
+// 	shrq	%cl, %r9
+// 	testq	%rdx, %rdx
+// 	cmoveq	%rax, %r9
+// 	movl	$64, %ecx
+// 	xorl	%r10d, %r10d
+// 	shlq	%cl, %r10
+// 	orq	%r9, %r10
+// 	shlq	%cl, %rsi
+// 	cmpq	$64, %rcx
+// 	cmovaeq	%rsi, %r10
+// 	cmpq	$64, %rcx
+// 	cmovaeq	%rax, %rsi
+// 	orq	%rsi, %rdi
+// 	xorl	%esi, %esi
+// 	orq	$0, %rsi
+// 	orq	%r10, %rsi
+// 	addq	%rsi, %rsi
+// 	leaq	(%rdi,%rdi), %r9
+// 	cmpq	%rdi, %r9
+// 	adcq	$0, %rsi
+// 	movq	%r8, %rcx
+// 	movq	%rsi, %rdi
+// 	shlq	%cl, %rdi
+// 	testq	%rdx, %rdx
+// 	cmovneq	%rdi, %rax
+// 	movl	$64, %ecx
+// 	movq	%r9, %rdx
+// 	shrq	%cl, %rdx
+// 	orq	%rax, %rdx
+// 	shrq	%cl, %rsi
+// 	cmpq	$64, %rcx
+// 	cmovaeq	%rsi, %rdx
+// 	movq	%r9, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @clear_mask_bit {
+  ^entry(%0:state, %x:llvm<i128>):
+    %1:llvm<i32> = g.constant [constant="i32 63"]
+    %2:llvm<i1> = g.constant [constant="i1 false"]
+    %v:llvm<<128 x i1>> = g.bitcast %x
+    %changed:llvm<<128 x i1>> = g.insert_element %v, %2, %1
+    %r:llvm<i128> = g.bitcast %changed
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i128>):
+}
+// ```output
+// clear_mask_bit:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	andl	$1, %eax
+// 	orq	%rdx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$1, %rcx
+// 	andl	$1, %ecx
+// 	addq	%rcx, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$2, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$2, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$3, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$3, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$4, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$4, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$5, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$5, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$6, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$6, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$7, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$7, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$8, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$8, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$9, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$9, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$10, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$10, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$11, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$11, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$12, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$12, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$13, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$13, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$14, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$14, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$15, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$15, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$16, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$16, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$17, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$17, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$18, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$18, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$19, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$19, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$20, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$20, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$21, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$21, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$22, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$22, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$23, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$23, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$24, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$24, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$25, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$25, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$26, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$26, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$27, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$27, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$28, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$28, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$29, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$29, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$30, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$30, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$31, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$31, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$32, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$32, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$33, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$33, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$34, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$34, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$35, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$35, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$36, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$36, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$37, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$37, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$38, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$38, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$39, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$39, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$40, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$40, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$41, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$41, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$42, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$42, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$43, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$43, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$44, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$44, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$45, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$45, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$46, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$46, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$47, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$47, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$48, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$48, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$49, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$49, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$50, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$50, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$51, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$51, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$52, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$52, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$53, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$53, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$54, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$54, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$55, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$55, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$56, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$56, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$57, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$57, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$58, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$58, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$59, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$59, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$60, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$60, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdi, %rcx
+// 	shrq	$61, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$61, %rcx
+// 	orq	%rcx, %rax
+// 	shrq	$62, %rdi
+// 	andl	$1, %edi
+// 	shlq	$62, %rdi
+// 	orq	%rdi, %rax
+// 	xorl	%ecx, %ecx
+// 	shlq	$63, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rsi, %rcx
+// 	andl	$1, %ecx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$1, %rcx
+// 	andl	$1, %ecx
+// 	addq	%rcx, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$2, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$2, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$3, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$3, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$4, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$4, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$5, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$5, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$6, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$6, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$7, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$7, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$8, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$8, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$9, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$9, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$10, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$10, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$11, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$11, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$12, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$12, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$13, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$13, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$14, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$14, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$15, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$15, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$16, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$16, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$17, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$17, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$18, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$18, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$19, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$19, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$20, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$20, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$21, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$21, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$22, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$22, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$23, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$23, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$24, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$24, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$25, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$25, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$26, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$26, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$27, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$27, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$28, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$28, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$29, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$29, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$30, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$30, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$31, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$31, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$32, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$32, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$33, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$33, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$34, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$34, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$35, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$35, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$36, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$36, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$37, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$37, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$38, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$38, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$39, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$39, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$40, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$40, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$41, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$41, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$42, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$42, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$43, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$43, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$44, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$44, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$45, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$45, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$46, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$46, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$47, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$47, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$48, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$48, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$49, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$49, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$50, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$50, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$51, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$51, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$52, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$52, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$53, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$53, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$54, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$54, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$55, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$55, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$56, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$56, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$57, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$57, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$58, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$58, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$59, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$59, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$60, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$60, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$61, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$61, %rcx
+// 	orq	%rcx, %rdx
+// 	movq	%rsi, %rcx
+// 	shrq	$62, %rcx
+// 	andl	$1, %ecx
+// 	shlq	$62, %rcx
+// 	orq	%rcx, %rdx
+// 	shrq	$63, %rsi
+// 	shlq	$63, %rsi
+// 	orq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @constant_vector {
+  ^entry(%0:state):
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> bitcast (i128 1512366075204170947332355369683137040 to <2 x i64>)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// constant_vector:
+// 	.cfi_startproc
+// 	movabsq	$81985529216486895, %rax
+// 	movq	%rax, %xmm0
+// 	movabsq	$18364758544493064720, %rax
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @constant_integer {
+  ^entry(%0:state):
+    %1:llvm<i128> = g.constant [constant="i128 bitcast (<4 x i32> <i32 1985229328, i32 -19088744, i32 -1985229329, i32 19088743> to i128)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// constant_integer:
+// 	.cfi_startproc
+// 	movups	.Lconst.constant_integer.v128.0123456789abcdeffedcba9876543210(%rip), %xmm0
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.constant_integer.v128.0123456789abcdeffedcba9876543210:
+// 	.quad	18364758544493064720
+// 	.quad	81985529216486895
+// ```
+func @nested_constant {
+  ^entry(%0:state):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> bitcast (i128 bitcast (<4 x i32> <i32 1985229328, i32 -19088744, i32 -1985229329, i32 19088743> to i128) to <2 x double>)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<<2 x double>>):
+}
+// ```output
+// nested_constant:
+// 	.cfi_startproc
+// 	movups	.Lconst.nested_constant.v128.0123456789abcdeffedcba9876543210(%rip), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$8, %xmm1
+// 	movq	%xmm1, %rax
+// 	movq	%rax, %xmm1
+// 	movq	%xmm0, %rax
+// 	movq	%rax, %xmm0
+// 	shufpd	$0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.nested_constant.v128.0123456789abcdeffedcba9876543210:
+// 	.quad	18364758544493064720
+// 	.quad	81985529216486895
+// ```
