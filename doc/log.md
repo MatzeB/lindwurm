@@ -11552,3 +11552,23 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Reports: /tmp/llparse-lsr-consumed-pointer-review-02/report.json and
   /tmp/llparse-lsr-loaded-pointer-execution-01/report.json.
   Next: set_fderives update placement, then pointer reads outside the latch.
+
+## 2026-10-19 — Review set_fderives update placement
+
+- After the two previously established phases, place one stable plain pointer
+  update in its dominating header, after PHIs. Preserve all operands, flags,
+  effects and incoming edges. Complete module graphs match; both verify.
+- Actual input/Python/Rust and both projections pass 565 calls across 113
+  controlled grammars, with independent incoming first-set and final rule-set
+  oracles around a controlled RTC interface. Four defined reader controls fail.
+  Execute ntokens=0 to avoid the inherited input's negative inbounds bias;
+  general positive-token execution and the external RTC implementation are not
+  claimed covered. Real zeroed allocation sizes/free counts are checked.
+- All six earlier functions pass 16,330 calls and twelve defined controls with
+  the changed witnesses. Forty-five LLVM guard fixtures, existing graph/pointer
+  checks, Ruff and diff checks pass. Seven full graphs/fourteen witnesses verify.
+  Open reviews fall 89->88; 15 pointer leads remain. Production stays at
+  3a429368, raw counts at 326/15/145. No new Python bug. Reports:
+  /tmp/llparse-lsr-pointer-placement-review-01/report.json and
+  /tmp/llparse-lsr-pointer-placement-execution-02/report.json.
+  Next: pointer reads outside the latch, starting with the fsm constructor.

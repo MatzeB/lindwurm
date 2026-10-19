@@ -433,3 +433,48 @@ def reuse_pointer_increment_for_reads(module, selected, *, allow_consumed_loads=
             erase_instruction(start)
             changed += 1
     return changed
+
+
+def hoist_plain_pointer_updates(module, selected):
+    """Place a stable plain constant pointer update after its header PHIs.
+
+    This changes only placement of an existing total GEP. Operands are available
+    in the header; any new execution on an early-exit path has no observable use.
+    Preserve effects and every original read, including incoming edge uses.
+    """
+    from isel.strength_reduction import dominator_tree
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import CatchPad, CleanupPad, LandingPad, Phi
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
+    changed = 0
+    for header in function:
+        for phi in list(header):
+            if not isinstance(phi, Phi) or len(phi.operands) != 4 or phi.flags or phi.metadata:
+                continue
+            pairs = list(zip(phi.operands[::2], phi.operands[1::2], strict=True))
+            backs = [i for i, (value, _) in enumerate(pairs)
+                     if plain_byte_gep(module, value) and value.operands[0] is phi
+                     and isinstance(value.operands[1], ConstantInt)]
+            if len(backs) != 1:
+                continue
+            update, latch = pairs[backs[0]]
+            base, preheader = pairs[1 - backs[0]]
+            if (header is latch or update.parent is not latch or preheader is latch
+                    or set(header.predecessors()) != {preheader, latch}
+                    or preheader.successors() != [header] or header not in latch.successors()
+                    or not dominance.dominates(header, latch)):
+                continue
+            established = {base} if consumed_loaded_pointer(base, preheader.terminator(), dominance) else set()
+            if not stable(phi, well_defined=established):
+                continue
+            position = next((i for i, inst in enumerate(header) if not isinstance(inst, Phi)), len(header.instructions))
+            if position < len(header.instructions) and isinstance(header.instructions[position], (CatchPad, CleanupPad, LandingPad)):
+                continue
+            latch.instructions.remove(update)
+            header.instructions.insert(position, update)
+            update._parent = header
+            changed += 1
+    return changed

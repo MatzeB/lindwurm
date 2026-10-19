@@ -9,7 +9,9 @@ import tempfile
 sys.dont_write_bytecode = True
 from classify_lsr_differences import parse_module, printed  # noqa: E402
 from check_lsr_cleanup_review import links  # noqa: E402
-from lsr_pointer_formulas import consumed_loaded_pointer, reuse_pointer_increment_for_reads  # noqa: E402
+from lsr_pointer_formulas import (  # noqa: E402
+    consumed_loaded_pointer, hoist_plain_pointer_updates, reuse_pointer_increment_for_reads,
+)
 
 SOURCE = '''
 target datalayout = "e-p:64:64:64:64"
@@ -123,8 +125,43 @@ init:'''),
         assert reuse_pointer_increment_for_reads(module, 'f', allow_consumed_loads=True) == 0
         assert printed(module) == before
         links(module)
+    motion_sources = [SOURCE, SOURCE.replace('i64 1', 'i64 -1'), LOADED]
+    from llvm_ir.instructions import GetElementPtr
+
+    for text in motion_sources:
+        module = parse_module(text)
+        assert reuse_pointer_increment_for_reads(module, 'f', allow_consumed_loads=True) == 1
+        function = next(f for f in module.functions if f.name == 'f')
+        anchors = {b: [i for i in b if not isinstance(i, GetElementPtr)] for b in function}
+        assert hoist_plain_pointer_updates(module, 'f') == 1
+        assert anchors == {b: [i for i in b if not isinstance(i, GetElementPtr)] for b in function}
+        links(module)
+        output = printed(module)
+        witnesses.append(output)
+        assert hoist_plain_pointer_updates(module, 'f') == 0
+        assert printed(module) == output
+        function = next(f for f in module.functions if f.name == 'f')
+        header = next(b for b in function if b.name == 'head')
+        assert header.instructions[2].name == 'next'  # after both PHIs, before the early exit
+    motion_rejections = [
+        SOURCE.replace('ptr noundef %base', 'ptr %base'),
+        SOURCE.replace('ptr %base, i64 1', 'ptr undef, i64 1'),
+        SOURCE.replace('%next = getelementptr i8', '%next = getelementptr inbounds i8'),
+        SOURCE.replace('%next = getelementptr i8', '%next = getelementptr nusw i8'),
+        SOURCE.replace('%next = getelementptr i8', '%next = getelementptr nuw i8'),
+        SOURCE.replace('ptr %p, i64 1', 'ptr %p, i64 %trips'),
+        SOURCE.replace('i64 1\n %inext', 'i64 1, !test !0\n %inext') + '!0 = !{}\n',
+        SOURCE.replace('e-p:64:64:64:64', 'e-p:64:64:64:32'),
+        unproved[0], unproved[3], unproved[-1],
+    ]
+    for text in motion_rejections:
+        module = parse_module(text)
+        before = printed(module)
+        assert hoist_plain_pointer_updates(module, 'f') == 0
+        assert printed(module) == before
+        links(module)
     if args.llvm_opt:
-        sources = [*positives, *negatives, LOADED, dominating, *unproved, *witnesses]
+        sources = [*positives, *negatives, LOADED, dominating, *unproved, *motion_rejections, *witnesses]
         with tempfile.TemporaryDirectory(prefix='lsr-pointer-increment-') as directory:
             for i, source in enumerate(sources):
                 path = Path(directory) / f'{i}.ll'
@@ -133,6 +170,7 @@ init:'''),
                                check=True, capture_output=True, timeout=30)
         print(len(sources), 'source/projected guard fixtures LLVM-verify')
     print('pointer increment: 4 stable/2 consumed-load positives; 11 phase guards/8 contextual-witness rejections; links and idempotence pass')
+    print('pointer update placement: 3 stable/consumed phase positives; 11 flag/layout/undef/witness guards pass')
 
 
 if __name__ == '__main__':

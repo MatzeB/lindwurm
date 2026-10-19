@@ -1308,3 +1308,84 @@ Reports: `/tmp/llparse-lsr-consumed-pointer-review-02/report.json` and
 local projection counts and execution artifact hashes are retained in the
 ledger. Open reviews fall **91 -> 89**; pointer leads **18 -> 16**. Raw broad
 comparison counts remain 326/15/145, and detailed target costs remain deferred.
+
+## 2026-10-19 — Account for set_fderives update placement
+
+The two private loaded-base phases are covered by the previous proof. The
+second loop's remaining placement difference is within its block; the first
+loop places the same constant +2 byte update in the latch in Python and in the
+header in Rust. Canonicalize this **one cross-block update** by moving the
+existing plain GEP after all header PHIs. Its operands are the header PHI and
+a literal constant, available at that position. The header dominates the
+latch; the selected root is stable or locally proved well defined by a direct
+consuming load before loop entry. No operand, use or effect changes. The plain
+GEP has no flags or metadata, so an additional unused computation on an early
+exit does not add an observable effect. Reject incompatible layouts, variable
+steps, unstable roots, unproved loaded roots and placement before EH pads.
+
+After the two phase projections, this placement and established local/layout
+rules, **the whole set_fderives module graph matches** with all flags and opaque
+operations retained. Both witnesses LLVM-verify. This accounts for the function;
+the previous two partial rewrites by themselves did not. Rust already uses the
+shared updates, so no native transform or Python correctness fix is needed.
+
+Execute the actual input, Python, Rust and both projected set_fderives bodies
+for **565 calls across 113 grammars**. Nonterminal counts are selected from
+0/1/2/3/7/31/32/33/65, crossing both matrix-word and rule-word boundaries.
+Grammars include empty rule lists, self edges, chains, cycles, terminals,
+multiple rules per symbol and varied first-symbol targets. All rule-list tails
+contain negative sentinels, making both normal and doubled reader steps
+terminate in allocated storage. Pointer loads, memory effects, scalar promises
+and function attributes from the actual bodies remain intact.
+
+A thin allocator supplies real zeroed fresh allocations, records requested
+sizes and frees the actual first-set allocation through a checked wrapper.
+The controlled RTC interface first compares **every incoming first-set word**
+with an independent grammar-derived matrix, preserving a mismatch flag. It
+then supplies a separately computed reflexive transitive closure. Check every
+final derived-rule word, returned global pointer, word count, allocation size
+and allocation/free/RTC call count. The original external RTC implementation
+is not ported or claimed tested by this harness. A wrong first-loop reader
+cannot be hidden by the supplied closure, because the initial matrix mismatch
+persists in the final oracle.
+
+Execute with **ntokens=0**. For positive token counts the inherited input forms
+an `inbounds` pointer before the start of its allocation; the ordinary
+allocator interface does not give that biased address defined semantics.
+These executions avoid that input issue. The guarded graph comparison still
+covers arbitrary token-dependent operands structurally; no execution coverage
+for positive token counts is claimed. This is an original LLVM input issue,
+not a Python-port bug.
+
+Four LLVM-valid controls double either reader increment in raw Rust or
+projected Python. All remain defined in the negative-padded rule lists and fail
+the first-set or derived-set oracle. Forty-five source/projected guard fixtures
+LLVM-verify, including eleven new placement rejections and three motion cases.
+They check that updates stay after PHIs, effects remain in their blocks, local
+consumption does not leak into ordinary CSE, and repeated projection is inert.
+Existing pointer, cleanup, graph and triage checks and Ruff/diff checks pass.
+
+The placement projection also changes witnesses for earlier string functions.
+Rerun their actual input/Python/Rust and both new witnesses: **16,330 calls and
+twelve defined controls pass** across the six earlier functions. The current
+pointer review matches seven complete graphs; all fourteen witnesses verify.
+The other fifteen graphs remain open, including partial eligible placement in
+examboard. No full pass replay is needed: production remains at 3a429368.
+
+```sh
+python3 scripts/check_lsr_pointer_increment.py --llvm-opt "$LLVM_OPT"
+python3 scripts/review_lsr_pointer_phases.py --pointer-family \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-pointer-placement \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_pointer_placement_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-pointer-placement \
+  --output-dir /tmp/lsr-pointer-placement-execution --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-pointer-placement-review-01/report.json` and
+`/tmp/llparse-lsr-pointer-placement-execution-02/report.json`; prior-function
+regressions: `/tmp/llparse-lsr-pointer-placement-string-execution-01/report.json`
+and `/tmp/llparse-lsr-pointer-placement-loaded-execution-01/report.json`.
+The ledger records hashes and scopes. Open reviews fall **89 -> 88**; pointer
+leads **16 -> 15**. Raw counts stay 326/15/145. Next inspect pointer reads outside
+the latch, beginning with the fsm constructor; detailed costs remain deferred.

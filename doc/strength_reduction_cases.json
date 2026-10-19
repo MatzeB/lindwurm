@@ -32,7 +32,8 @@
     "pointer_increment_phase_accounted": 4,
     "pointer_origins_and_fixed_trips_accounted": 1,
     "pointer_phase_accounted": 2,
-    "pointer_phase_or_sharing_review": 16,
+    "pointer_phase_or_sharing_review": 15,
+    "pointer_update_placement_accounted": 1,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
     "retained_source_promises": 15,
@@ -8127,14 +8128,14 @@
       "opcode_delta": {
         "GetElementPtr": -2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
-        "Two private loaded-base recurrences now fit the contextual consumed-pointer proof, but the complete module graph still differs; no closure from partial rewrites."
+        "Both private loaded-base pointer phases match after the existing exact consumed-pointer proof and increment reuse. One remaining update is placed in the latch by Python and the header by Rust; the other differs only within its block.",
+        "Hoist only an existing stable plain constant byte-GEP update whose header dominates its latch, after all header PHIs. No effect or operand changes; preserve incoming edges and reject flags, metadata, unstable roots, variable steps, incompatible layouts and EH pad placement. Complete module graphs then match and both witnesses LLVM-verify.",
+        "Actual original/Python/Rust and both projections pass 565 calls over 113 controlled grammars. Validate the first-set matrix at the external RTC interface, install an independently computed reflexive transitive closure, and check every derived-rule bitset plus allocation sizes, globals and free/call counts. Four defined wrong-reader controls verify and fail.",
+        "Selected nvars include 0,1,2,3,7,31,32,33,65. Execution uses ntokens=0 to avoid the inherited original-input inbounds negative allocation bias; general token counts remain covered by the guarded graph argument, not by these execution scenarios. RTC is a checked controlled interface, not an implementation of arbitrary external behavior."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "pointer_update_placement_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -8196,6 +8197,65 @@
           }
         },
         "report": "/tmp/llparse-lsr-consumed-pointer-review-02/report.json"
+      },
+      "pointer_update_placement_review": {
+        "directory": "case-00276",
+        "function": "set_fderives",
+        "source_sha256": {
+          "python": "7b9eb6c4dbff2ec7fc16c69d2af310d2560fe8c3d41e903ed55f422cb1b2a8b3",
+          "rust": "485f495cb00f7d34b1fcf278cc2672b916bad287a2e9762b1681fd5d70a3e91f"
+        },
+        "input_sha256": "1f18b634b61007f5c153524e4a51e9f5c46646e9f81ec3ab44281637716ab764",
+        "projections": {
+          "python": {
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 2,
+            "pointer_update_placement": 1,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "pointer_update_placement": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 2
+          }
+        },
+        "projection_sha256": {
+          "python": "a838befdb6e1e1c9493b4dda227b2312059fbc513e88a347647e3071091e893f",
+          "rust": "c5a4cef922c397a13129ba24c4bd233b4d2bb6b6739b627fd1f40edcdb675cb2"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "report": "/tmp/llparse-lsr-pointer-placement-review-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-pointer-placement-execution-02/report.json"
       }
     },
     {
@@ -14456,10 +14516,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 1,
-    "accounted_with_graph_and_execution": 15,
+    "accounted_with_graph_and_execution": 16,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 89,
+    "open": 88,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },
@@ -14669,5 +14729,70 @@
       "case-00052.ll": "d1d01bfd9c78860866a50ae620d6e5463535ebf8d621dc4ba4deebfc87105e46"
     },
     "scope": "Actual original/Python/Rust and both projected S_skipword/encode bodies. Cursor and independent hash/mapping-state oracles use controlled ctype/item/list interfaces; encode grammar prefilter and vector reallocation are not executed. Four defined negative controls verify and fail."
+  },
+  "pointer_update_placement_execution": {
+    "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "directory": "case-00276",
+    "scenarios": 113,
+    "calls": 565,
+    "source_sha256": {
+      "original": "1f18b634b61007f5c153524e4a51e9f5c46646e9f81ec3ab44281637716ab764",
+      "python": "7b9eb6c4dbff2ec7fc16c69d2af310d2560fe8c3d41e903ed55f422cb1b2a8b3",
+      "rust": "e3785d1d7d9c7b9c3ffaeddacb5bbdeae56226b07ae7c56c2baccecb3cf7d9f1",
+      "python_projected": "a838befdb6e1e1c9493b4dda227b2312059fbc513e88a347647e3071091e893f",
+      "rust_projected": "c5a4cef922c397a13129ba24c4bd233b4d2bb6b6739b627fd1f40edcdb675cb2"
+    },
+    "negative_controls": 4,
+    "scope": "Actual five functions with zeroed real allocations and a checked oracle closure interface. ntokens=0 avoids the original input biased inbounds pointer being outside its allocation. nvars in {0,1,2,3,7,31,32,33,65}; word/rule bitset boundaries, empty lists, terminals, cycles and varied rule lists.",
+    "artifacts": {
+      "wrong-reader-python_projected-0.ll": "5a8aa5c64f51dc868a3fcd85946c8bcbbc60cf8d8dfe282f061c4eeea8bb4013",
+      "wrong-reader-python_projected-1.ll": "5c89c6af3842f08d68046ee14ee33c4b2654ee30ee5a4dfd71effec4045350a2",
+      "wrong-reader-rust-0.ll": "a13fafa9b655a9beeb6b6617061028e74e685549f7b28a36d2cdcfaae9854e08",
+      "wrong-reader-rust-1.ll": "a86810b5228eb73b5d389f436186f60094c64240d3a6cf25932187c18aecbf7e",
+      "set-fderives.ll": "6ae051bafa362d0a780c8b8f5ac956dc8f6a71cc9729344ac4f86c1d673f3aee"
+    }
+  },
+  "pointer_update_placement_regressions": {
+    "report": "/tmp/llparse-lsr-pointer-placement-review-01/report.json",
+    "matched_graphs": 7,
+    "projected_modules_verified": 14,
+    "strings_report": "/tmp/llparse-lsr-pointer-placement-string-execution-01/report.json",
+    "loaded_report": "/tmp/llparse-lsr-pointer-placement-loaded-execution-01/report.json",
+    "previous_case_calls": 16330,
+    "previous_case_negative_controls": 12,
+    "scope": "The updated placement projection changes prior witnesses; actual input/Python/Rust/both new projections are rerun for all six previously accounted functions. Prior accepted witness evidence remains historical and valid.",
+    "graph_report_sha256": "fef3b92f951c648a1a37fc1e954b50a7764b619a838e529bc18d7a58e0f48024",
+    "strings_report_sha256": "c811e3742870465cee5b489a3499846a1de3dd8571a0bbe21527fc6a5706acb3",
+    "loaded_report_sha256": "8ccee9dff5d929ff180293bf90b0ad281c4e9de5a8de36543fe6b3cb3dffc4b6",
+    "witness_sha256": {
+      "case-00052": {
+        "python": "503880347d2523f1f4a5317096749c995f8631e517bbad29ffddc144a76ba4d2",
+        "rust": "9811aedb8578b6e6299c86f15c6837cc96a4b6346344ca1012a7a14b8ec31382"
+      },
+      "case-00059": {
+        "python": "739de6ee443c62162e7933f3c4727690d6a51455a537fbc95a6db0e9c6ff8335",
+        "rust": "eea5c7e913fdf24cc9120f4575edf35b147304475c670f55db2086f044d02874"
+      },
+      "case-00060": {
+        "python": "88b4a8a98d3928542d630bd91d026d83ec3073c721862529f15921bda6131b37",
+        "rust": "33cce16bc7b04014a5b04e6cac05c422edd90c05b04d54b786dc92d3b232263e"
+      },
+      "case-00072": {
+        "python": "967f404ab83d2ae565016f38ca6ed3799a5d14841bb42675f0f995f7b41ffafc",
+        "rust": "5a15b53018e03f9fb1fc747da9896b777043f3175bfa0ff4f836750ce8371900"
+      },
+      "case-00196": {
+        "python": "a4d2906d83016c6fb9f1192142d21aaccb34d9bec49abe84f5ec2829a1d659f0",
+        "rust": "db26da92828e52ec88124bd956fc81e5a080374d33ff5ab6d070d23379e2c62e"
+      },
+      "case-00276": {
+        "python": "a838befdb6e1e1c9493b4dda227b2312059fbc513e88a347647e3071091e893f",
+        "rust": "c5a4cef922c397a13129ba24c4bd233b4d2bb6b6739b627fd1f40edcdb675cb2"
+      },
+      "case-00327": {
+        "python": "d085ffe678e1146c44bc90683f1077995ccaeef953f8017d19276aeeaa22f030",
+        "rust": "30008e9b8517a5079d0f1da8c2adcc75045f2857585f6d3c013f66e704e0dbcf"
+      }
+    }
   }
 }
