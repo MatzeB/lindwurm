@@ -12031,3 +12031,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-unit-counter-check-04/report.json,
   /tmp/llparse-lsr-unit-counter-previous-check-01/report.json and
   /tmp/llparse-lsr-unit-counter-default-regression-01/report.json.
+
+## 2026-10-19 — Stored counter streams and exact exit-PHI transport
+
+- Account for yylex's single stored-current phase through an exact modular
+  recurrence rotation. Preserve the seed's single read and every stored value,
+  address and memory property. Twenty LLVM fixtures, 69,120 reduced calls
+  with whole-storage/alias checks and two defined controls pass.
+- Account for G_do_miller's two duplicate plain adds after explicit noundef
+  consumption of the same current PHI instances in the sole predecessor.
+  Keep this local proof separate from ordinary stable-value sharing. Record
+  Python's identity-only literal scan as missed optimization PY-027, with an
+  actual-helper reproducer and a read-only full-pipeline probe.
+- Add a separate native exit-PHI transport audit. New collectors must be
+  plain PHI/branch blocks with single-use carrier results and exact original
+  edge/value associations. Changed values, extra consumers and extra
+  operations decline. Strict dependency/use fields remain false on factored
+  PHIs. Twelve audit tests, Clippy, cleanup/scope guards and Ruff pass.
+- Check all 52 open cases; only these two gain dispositions, leaving 50.
+  Four new executable witnesses retain flags and verify. Both previous
+  integer-family pairs retain their hashes. No new whole-application execution
+  claim; native production/costs stay unchanged at 573c8ac2, with existing
+  all-486 verifier evidence and raw comparison counts 326/15/145.
+- Reports: /tmp/llparse-lsr-stored-and-call-open-triage-01/report.json,
+  /tmp/llparse-lsr-stored-phase-check-01/report.json,
+  /tmp/llparse-lsr-stored-and-call-previous-01/report.json and
+  /tmp/llparse-lsr-reference-literal-scan-01.json.

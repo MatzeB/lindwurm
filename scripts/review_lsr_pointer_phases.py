@@ -13,7 +13,7 @@ from check_lsr_cleanup_review import links  # noqa: E402
 from lsr_cleanup_review import (  # noqa: E402
     collapse_empty_forwarders, delete_unused_pure,
     share_dominating_integer_casts, share_stable_pure,
-    share_dominating_integer_arithmetic,
+    share_dominating_integer_arithmetic, share_noundef_call_arithmetic,
 )
 from lsr_fixed_trip_tests import normalize_fixed_trip_tests  # noqa: E402
 from lsr_counter_units import scale_private_counters  # noqa: E402
@@ -21,7 +21,7 @@ from lsr_counter_negation import hoist_private_counter_negations, rebase_countdo
 from lsr_counter_bits import normalize_low_bit_views, share_constant_integer_counters  # noqa: E402
 from lsr_counter_phases import (  # noqa: E402
     fold_inverse_integer_offsets, hoist_integer_counter_updates, normalize_fixed_iteration_tests,
-    normalize_private_unit_tests, retime_private_update_tests,
+    normalize_private_unit_tests, retime_private_update_tests, retime_stored_current_counters,
 )
 from lsr_affine_counters import (  # noqa: E402
     iteration_updates, normalize_affine_cycles, normalize_affine_observations, normalize_bounded_scaled_tests,
@@ -98,8 +98,10 @@ def project_affine_family(module, selected, *, integer_counters=False):
     stages['affine_dead_after'] = delete_unused_pure(module, selected)
     stages['private_update_test_phases'] = retime_private_update_tests(module, selected)
     if integer_counters:
+        stages['stored_current_phases'] = retime_stored_current_counters(module, selected)
         stages['private_unit_tests'] = normalize_private_unit_tests(module, selected)
         stages['integer_update_placement'] = hoist_integer_counter_updates(module, selected)
+        stages['noundef_call_arithmetic'] = share_noundef_call_arithmetic(module, selected)
     stages['inverse_integer_offsets'] = fold_inverse_integer_offsets(module, selected)
     stages['fixed_iteration_tests'] = normalize_fixed_iteration_tests(module, selected)
     stages['phase_dead'] = delete_unused_pure(module, selected)

@@ -384,3 +384,84 @@ def hoist_integer_counter_updates(module, selected):
             anchor = update
             changed += 1
     return changed
+
+
+def retime_stored_current_counters(module, selected):
+    """[seed+s,C+s], store C -> [seed,D+s], store D+s, modulo width.
+
+    One store observes the current value; the old update only feeds the PHI.
+    Move that plain update before the store in the same unconditional latch,
+    retaining the entire stored stream and the seed's one initialization read.
+    Reject additional observations, promises, attachments and nonlocal motion.
+    """
+    from isel.strength_reduction import dominator_tree
+    from llvm_analysis.loops import function_loops
+    from llvm_ir.basic_block import Instruction
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Add, Br, Phi, Store, Sub
+    from llvm_ir.transform import insert_before, set_operand
+    from llvm_ir.types import IntegerType
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
+    changes = []
+    for loop in function_loops(function):
+        header = loop.header
+        if any(not dominance.dominates(header, b) for b in loop.blocks if dominance.is_reachable(b)):
+            continue
+        for phi in list(header):
+            if (not isinstance(phi, Phi) or not isinstance(phi.type, IntegerType)
+                    or phi.flags or phi.metadata or len(phi.operands) != 4 or len(phi.uses) != 2):
+                continue
+            pairs = list(zip(phi.operands[::2], phi.operands[1::2], strict=True))
+            backs = [i for i, (_, pred) in enumerate(pairs) if pred in loop.blocks]
+            if len(backs) != 1:
+                continue
+            back = backs[0]
+            update, latch = pairs[back]
+            start, entry = pairs[1 - back]
+            if (entry in loop.blocks or len(header.predecessors()) != 2
+                    or set(header.predecessors()) != {entry, latch}
+                    or not isinstance(update, (Add, Sub)) or update.flags or update.metadata
+                    or update.parent is not latch or update.operands[0] is not phi
+                    or not isinstance(update.operands[1], ConstantInt)
+                    or len(update.uses) != 1 or update.uses[0].user is not phi
+                    or update.uses[0].index != 2 * back
+                    or not isinstance(start, (Add, Sub)) or start.flags or start.metadata
+                    or not isinstance(start.operands[1], ConstantInt)):
+                continue
+            branch = latch.terminator()
+            if not isinstance(branch, Br) or branch.operands != [header]:
+                continue
+            stores = [use for use in phi.uses if isinstance(use.user, Store) and use.index == 0]
+            if len(stores) != 1 or not any(use.user is update and use.index == 0 for use in phi.uses):
+                continue
+            store = stores[0].user
+            if store.parent is not latch or any(kind not in ('tbaa', 'dbg') for kind, _ in store.metadata):
+                continue
+            seed = start.operands[0]
+            if (seed.type != phi.type or isinstance(seed, Instruction)
+                    and (seed.parent in loop.blocks or not dominance.dominates(seed.parent, entry))):
+                continue
+            stable_seed = stable(seed)
+            private_seed = (len(start.uses) == 1 and start.uses[0].user is phi
+                            and start.uses[0].index == 2 * (1 - back))
+            if not stable_seed and not private_seed:
+                continue
+            modulus = 1 << phi.type.bits
+            step = update.operands[1].value * (-1 if isinstance(update, Sub) else 1) % modulus
+            offset = start.operands[1].value * (-1 if isinstance(start, Sub) else 1) % modulus
+            if step == 0 or offset != step:
+                continue
+            set_operand(phi, 2 * (1 - back), seed)
+            # Only a plain total computation moves; the store's identity,
+            # volatile/atomic properties, address and order are untouched.
+            if list(latch).index(update) > list(latch).index(store):
+                latch.instructions.remove(update)
+                update._parent = None
+                insert_before(store, update)
+            set_operand(store, 0, update)
+            changes.append({'header': list(function).index(header), 'bits': phi.type.bits,
+                            'step': step, 'seed_choices': 'stable' if stable_seed else 'single_read'})
+    return changes

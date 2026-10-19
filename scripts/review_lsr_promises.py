@@ -138,11 +138,13 @@ def pair_projected_graphs(left, right, selected, projector):
 
 
 def retained_original_overflow(change, provenance):
-    """Retained original promises, with strict/prepared dependencies or constant phases.
+    """Retained promises with strict/prepared dependencies or exact value views.
 
     Prepared dependencies are checked after the driver's scalar-GEP lowering;
     original instruction properties, direct inputs and uses must still agree.
-    The latter requires native input equivalence for entirely plain replacement
+    PHI transport additionally checks new single-use PHI/branch collectors and
+    exact original incoming values/edges, preserving the original root block.
+    Constant phases require native input equivalence for entirely plain replacement
     constant recurrences, the original block, and no new result use sites.
     """
     from llvm_ir.instructions import FLAG_NSW, FLAG_NUW
@@ -155,6 +157,9 @@ def retained_original_overflow(change, provenance):
                 "inputs_unchanged", "uses_equivalent")) and (
                     provenance.get("dependencies_unchanged", False)
                     or provenance.get("dependencies_after_gep_lowering_unchanged", False))
+                 or all(provenance.get(field, False) for field in (
+                     "inputs_unchanged", "same_block", "uses_equivalent_through_phi_transport",
+                     "dependencies_after_gep_and_phi_transport_equivalent"))
                  or all(provenance.get(field, False) for field in (
                      "same_block", "uses_subset", "constant_inputs_equivalent"))))
 

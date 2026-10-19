@@ -100,9 +100,11 @@ reviewed groups are:
 | Inverse integer offsets | 4 | basicmath main, NumberOfBitsNeeded, internet_checksum and assembler main: complete graphs and modular cancellation |
 | Fixed iteration exit tests | 7 | Complete graphs after exact first-positive modular solutions; reduced family execution |
 | Integer counter test/placement views | 2 | TreeCCParse/nodeListPrettyPrint: complete graphs, strict promises and reduced family execution |
-| Remaining formula/cleanup families | 41 | Open: grouped below |
+| Stored counter phase | 1 | yylex: identical stored stream, strict promise audit and reduced aliasing execution |
+| Local defined arithmetic / exit-PHI transport | 1 | G_do_miller: complete graphs, explicit noundef instances and exact original edge/value transport |
+| Remaining formula/cleanup families | 39 | Open: grouped below |
 
-There are **52 cases still open**. No automatic grouping claims that
+There are **50 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -115,7 +117,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 41 cases are leads based on graph inventories after guarded cleanup,
+These 39 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -123,7 +125,7 @@ have other formula differences after their removal.
 
 | Lead | Cases | Next question |
 | --- | ---: | --- |
-| Integer phase or exit | 3 | Are offset/counter phases compensated at every use, including returns? |
+| Integer phase or exit | 1 | Q_do_exact: are observed counter phases compensated at every use, including exits? |
 | Pointer phase or sharing | 7 | Shared pointer origins and remaining observed pointer phases still need review |
 | Address scale or width | 22 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 5 | Is this an alternative formula or a missing transform? |
@@ -158,9 +160,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 52 open
+  Dominating-cast sharing also accounts for runTestbench. There are 50 open
   cases: three counter excesses, seven counter reductions, dbisect's
-  remaining formulas and 41 cases in the families above.
+  remaining formulas and 39 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the

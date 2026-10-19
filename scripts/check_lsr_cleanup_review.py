@@ -6,7 +6,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from classify_lsr_differences import parse_module  # noqa: E402
-from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure, share_dominating_integer_arithmetic, share_dominating_integer_casts, share_stable_pure  # noqa: E402
+from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure, share_dominating_integer_arithmetic, share_dominating_integer_casts, share_noundef_call_arithmetic, share_stable_pure  # noqa: E402
 
 
 def links(module):
@@ -80,7 +80,48 @@ entry:
     assert share_stable_pure(parse_module(frozen), "f") == {"Add": 1}
     independent = frozen.replace(" %y = add", " %other = freeze i32 undef\n %y = add").replace("%y = add i32 %frozen", "%y = add i32 %other")
     assert share_stable_pure(parse_module(independent), "f") == {}
+    call_phi = '''declare void @observe(i8)
+define i8 @f(ptr %input, ptr %out, i1 %done) {
+entry:
+ %seed = load volatile i8, ptr %input
+ br label %head
+head:
+ %i = phi i8 [%seed, %entry], [%b, %latch]
+ call void @observe(i8 noundef %i)
+ br i1 %done, label %exit, label %latch
+latch:
+ %a = add i8 %i, 1
+ store i8 %a, ptr %out
+ %b = add i8 %i, 1
+ store i8 %b, ptr %out
+ br label %head
+exit: ret i8 %i
+}
+'''
     from lsr_cleanup_review import stable
+    module = parse_module(call_phi)
+    phi = next(i for f in module.functions for b in f for i in b if i.name == 'i')
+    assert not stable(phi)  # A load initializer never becomes globally stable.
+    assert share_noundef_call_arithmetic(module, 'f')['shared'] == {'Add': 1}
+    links(module)
+    assert not stable(phi)
+    assert share_noundef_call_arithmetic(module, 'f')['shared'] == {}
+    for text in [
+        call_phi.replace('i8 noundef %i', 'i8 %i'),
+        call_phi.replace('@observe(i8 noundef %i)', '@observe(i8 noundef %seed)'),
+        call_phi.replace('@observe(i8 noundef %i)', '@observe(i8 noundef %i) returns_twice'),
+        call_phi.replace('add i8 %i, 1', 'add nsw i8 %i, 1'),
+        call_phi.replace('%b = add i8 %i, 1', '%b = add i8 %i, 2'),
+        call_phi.replace('add i8 %i, 1', 'add i8 undef, 1'),
+        call_phi.replace('add i8 %i, 1', 'add i8 poison, 1'),
+        call_phi.replace(
+            'latch:\n', 'bridge: br label %latch\nlatch:\n').replace(
+                'br i1 %done, label %exit, label %latch', 'br i1 %done, label %bridge, label %latch'),
+        call_phi.replace(' %b = add i8 %i, 1', ' %b = add i8 %i, 1, !annotation !0') + '\n!0 = !{!"keep"}\n',
+    ]:
+        guarded = parse_module(text)
+        assert share_noundef_call_arithmetic(guarded, 'f')['shared'] == {}
+        links(guarded)
     stack = '''target datalayout = "e-p:64:64:64:64"
 define ptr @f(i64 %size) {
 entry:

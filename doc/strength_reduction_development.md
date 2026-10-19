@@ -21,9 +21,9 @@ another mandatory optimization before classifying it.
 Parity work follows the [grouped parity plan](strength_reduction_parity_plan.md).
 The saved broad comparison has 486 cases: 326 exact, 15 operand-order-only,
 and 145 other differences. All raw Rust outputs verify. The
-[case ledger](strength_reduction_cases.json) has **52 open reviews**: three
+[case ledger](strength_reduction_cases.json) has **50 open reviews**: three
 counter excesses, seven counter reductions, dbisect's remaining formulas and
-41 formula/cleanup leads. The latest production change is dominating plain
+39 formula/cleanup leads. The latest production change is dominating plain
 integer arithmetic reuse at `573c8ac2`. Later commits account for alternative
 outputs without changing production or target costs.
 
@@ -38,15 +38,21 @@ any differing original promises. The native auditor reports strict original
 dependencies separately from dependencies after the driver's scalar-GEP
 preparation. The latter still requires original instruction identity,
 properties, direct inputs and consuming use sites; later dependency changes
-remain rejected. Do not count a graph similarity or a passing
+remain rejected. A separate exit-PHI transport proof allows new single-use
+plain PHI/branch collectors only when original incoming values and edges agree;
+strict dependency/use metrics remain separate. Do not count a graph similarity or a passing
 bounded execution alone as equivalence.
 
 Current rule coverage includes affine current/update views, compensated pointer
 origins and widths, bounded units/tests, stable sharing, private test-counter
 phases, fixed first-exit congruences and inverse integer offsets. The opt-in
 `--integer-counters` profile additionally checks private unit-stride equality
-tests and stable literal-step update placement; stored/escaping counters remain
-outside its private-test rule. Exact spellings and PHI counts remain
+tests, stable literal-step update placement, and a single-store phase rule
+that preserves the complete stored stream. Local arithmetic sharing after an
+explicit noundef call consumption proves only the same current PHI instances
+in the direct successor. Other escaping counters remain outside those rules.
+Q_do_exact is the remaining integer-phase case; counter excess/reduction and
+address-scale families are the larger queue. Exact spellings and PHI counts remain
 diagnostics. Detailed target costs stay deferred. Historical counts, execution
 scopes and Python findings are recorded in the log, differences and bug notes.
 

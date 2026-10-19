@@ -923,3 +923,34 @@ and rolls back emitted instructions and operand edits. The regression is in
 unproven symbolic increments: splitting an unfrozen undef-bearing expression
 into repeated uses needs more than modular algebra. Such a decline alone is
 not recorded as another Python bug.
+
+## PY-027: Expansion misses reuse of equal integer literals
+
+**Affected:** `isel/lsr_expand.py::Expander._scan`. Reproduced on
+`af583f584cd339bab94fe36ddfd19d3b73b85670` on 2026-10-19; open.
+This is a missed optimization, with no wrong-code claim.
+
+The six-instruction scan compares both operands by object identity. Integer
+constants are not uniqued, so a fresh `ConstantInt(i32, 1)` misses an existing
+plain `add i32 %x, 1`, even when the left operand is identical. Passing the
+existing RHS object does find it. Both additions can remain live:
+
+```llvm
+%a = add i32 %x, 1
+store i32 %a, ptr %out
+%duplicate = add i32 %x, 1
+ret i32 %duplicate
+```
+
+Run the actual expansion helper and LLVM verifier:
+
+```sh
+~/dev/llparse/.venv/bin/python scripts/reproduce_python_literal_reuse.py --opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+`--expect-fixed` checks a future reuse fix. A read-only scan probe of the actual
+G_do_miller pipeline also records two such misses. Its freshly printed result
+is byte-identical to the frozen reference output; no Python sources changed.
+Probe: `/tmp/llparse-lsr-reference-literal-scan-01.json`. Sharing still needs
+definedness/stable-choice checks; this observation does not authorize general
+CSE of independent undef reads.

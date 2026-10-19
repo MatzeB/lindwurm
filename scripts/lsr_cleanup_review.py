@@ -131,6 +131,72 @@ def share_stable_pure(module, selected, *, excluded=frozenset()):
     return dict(sorted(shared.items()))
 
 
+def share_noundef_call_arithmetic(module, selected):
+    """Share exact scalar arithmetic after a direct current-PHI noundef use.
+
+    The target block has only one predecessor, whose ordinary call consumes
+    PHIs defined there as explicit noundef arguments. Reaching the target on
+    a defined execution proves those current PHI instances have no choices or
+    poison. The proof is local to that successor; do not make a loop-wide or
+    function-wide stable-value assumption. Calls/attributes stay untouched.
+    """
+    from llvm_ir.instructions import Add, Br, Call, Mul, Phi, Sub
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.types import IntegerType
+    from llvm_ir.transform import erase_instruction, replace_all_uses_with
+
+    function = next(f for f in module.functions if f.name == selected)
+    blocks = {b: i for i, b in enumerate(function)}
+    shared, witnesses = Counter(), []
+    for block in function:
+        predecessors = set(block.predecessors())
+        if len(predecessors) != 1:
+            continue
+        predecessor = next(iter(predecessors))
+        if predecessor is block or not isinstance(predecessor.terminator(), Br):
+            continue
+        defined, consumers = set(), []
+        for position, call in enumerate(predecessor):
+            if not isinstance(call, Call):
+                continue
+            attributes = [*call.attributes, *(a for g in call.attribute_groups for a in g.attributes)]
+            callee = call.operands[0]
+            if hasattr(callee, 'attribute_groups'):
+                attributes += [*callee.attributes, *(a for g in callee.attribute_groups for a in g.attributes)]
+            if any(a.name == 'returns_twice' and not a.is_string for a in attributes):
+                continue
+            for index, (value, attrs) in enumerate(zip(call.arguments, call.argument_attributes)):
+                if (isinstance(value, Phi) and value.parent is predecessor and isinstance(value.type, IntegerType)
+                        and any(a.name == 'noundef' and not a.is_string for a in attrs)):
+                    defined.add(value)
+                    consumers.append({'position': position, 'argument': index})
+        if not defined:
+            continue
+
+        def operand_key(value):
+            if isinstance(value, ConstantInt) and isinstance(value.type, IntegerType):
+                return ('literal', value.type.bits, value.value % (1 << value.type.bits))
+            return ('value', value)
+
+        available, removed = {}, Counter()
+        for inst in list(block):
+            if (not isinstance(inst, (Add, Sub, Mul)) or not isinstance(inst.type, IntegerType)
+                    or inst.flags or inst.metadata or not stable(inst, well_defined=defined)):
+                continue
+            key = (type(inst), inst.type.bits, tuple(operand_key(value) for value in inst.operands))
+            if key in available:
+                replace_all_uses_with(inst, available[key])
+                erase_instruction(inst)
+                removed[type(inst).__name__] += 1
+            else:
+                available[key] = inst
+        if removed:
+            shared.update(removed)
+            witnesses.append({'block': blocks[block], 'predecessor': blocks[predecessor],
+                              'noundef_arguments': consumers, 'shared': dict(sorted(removed.items()))})
+    return {'shared': dict(sorted(shared.items())), 'witnesses': witnesses}
+
+
 def collapse_empty_forwarders(module, selected):
     """Remove only unobservable, single-predecessor, metadata-free branches."""
     from llvm_ir.instructions import Br, Phi, Switch

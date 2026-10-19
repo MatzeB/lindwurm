@@ -167,6 +167,13 @@ body:
     assert not retained_original_overflow({**change, 'opcode': 'GetElementPtr'}, prepared)
     assert not retained_original_overflow({**change, 'python_flags': (FLAG_NSW, None)}, prepared)
     print('GEP-prepared promises: original identity/properties/inputs/uses and prepared dependencies are all required')
+    transported = dict.fromkeys(('original_instruction', 'properties_unchanged', 'inputs_unchanged',
+                                'same_block', 'uses_equivalent_through_phi_transport',
+                                'dependencies_after_gep_and_phi_transport_equivalent'), True)
+    assert retained_original_overflow(change, transported)
+    for field in transported:
+        assert not retained_original_overflow(change, {**transported, field: False}), field
+    print('PHI transport: original identity/properties/inputs/block, mapped consumers and prepared dependencies are all required')
 
 
 if __name__ == "__main__":

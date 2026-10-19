@@ -137,6 +137,7 @@ struct Source {
     use_sites: HashSet<(OperandOwner, usize)>,
     result_type: Option<Type>,
     parent: BlockId,
+    block_index: usize,
     position: usize,
 }
 struct Leaf {
@@ -149,6 +150,7 @@ struct Snapshot {
     leaves: HashMap<ValueId, Leaf>,
     blocks: HashSet<BlockId>,
 }
+type PhiInput = (ValueId, BlockId, (OperandOwner, usize));
 fn inputs(module: &Module, id: InstructionId) -> Result<Vec<ValueId>, IrError> {
     module
         .instruction(id)?
@@ -167,7 +169,7 @@ impl Snapshot {
             .collect();
         let mut instructions = HashMap::new();
         let mut leaves = HashMap::new();
-        for &block in module.function(function)?.blocks() {
+        for (block_index, &block) in module.function(function)?.blocks().iter().enumerate() {
             for (position, &id) in module.block(block)?.instructions().iter().enumerate() {
                 let inst = module.instruction(id)?;
                 let operands = inputs(module, id)?;
@@ -222,6 +224,7 @@ impl Snapshot {
                             .map(|value| module.value(value).map(|v| v.ty.clone()))
                             .transpose()?,
                         parent: block,
+                        block_index,
                         position,
                     },
                 );
@@ -323,6 +326,198 @@ impl Snapshot {
         }
         Ok(true)
     }
+    // Expand only newly inserted, effect-free PHI/branch exit collectors. A
+    // carrier has exactly one consumer, so forwarding cannot introduce a new
+    // observation. Keep the actual leaf use site as well as its original edge.
+    fn expand_phi_input(
+        &self,
+        module: &Module,
+        destination: BlockId,
+        incoming: PhiInput,
+        seen: &mut HashSet<BlockId>,
+    ) -> Result<Option<Vec<PhiInput>>, IrError> {
+        let (value, block, site) = incoming;
+        if !module.successors(block)?.contains(&destination) {
+            return Ok(None);
+        }
+        if self.blocks.contains(&block) {
+            return Ok(Some(vec![(value, block, site)]));
+        }
+        if !seen.insert(block) {
+            return Ok(None);
+        }
+        let instructions = module.block(block)?.instructions();
+        let Some((&branch, phis)) = instructions.split_last() else {
+            return Ok(None);
+        };
+        if module.instruction(branch)?.opcode != Opcode::Br
+            || module.successors(block)? != [destination]
+            || !module.instruction(branch)?.metadata().is_empty()
+        {
+            return Ok(None);
+        }
+        for &id in phis {
+            let inst = module.instruction(id)?;
+            if inst.data() != &InstructionData::Phi(Default::default())
+                || !inst.metadata().is_empty()
+            {
+                return Ok(None);
+            }
+        }
+        let mut result = Vec::new();
+        if let ValueKind::Instruction(id) = module.value(value)?.kind
+            && module.instruction(id)?.parent == block
+        {
+            if !phis.contains(&id) || module.value(value)?.uses().len() != 1 {
+                return Ok(None);
+            }
+            for (index, pair) in inputs(module, id)?.chunks_exact(2).enumerate() {
+                let ValueKind::Block(predecessor) = module.value(pair[1])?.kind else {
+                    return Ok(None);
+                };
+                let Some(leaves) = self.expand_phi_input(
+                    module,
+                    block,
+                    (
+                        pair[0],
+                        predecessor,
+                        (OperandOwner::Instruction(id), index * 2),
+                    ),
+                    seen,
+                )?
+                else {
+                    return Ok(None);
+                };
+                result.extend(leaves);
+            }
+        } else {
+            let predecessors = module.predecessors(block)?;
+            if predecessors.len() != 1 {
+                return Ok(None);
+            }
+            let Some(leaves) =
+                self.expand_phi_input(module, block, (value, predecessors[0], site), seen)?
+            else {
+                return Ok(None);
+            };
+            result.extend(leaves);
+        }
+        seen.remove(&block);
+        Ok(Some(result))
+    }
+    fn transported_phi_inputs(
+        &self,
+        module: &Module,
+        id: InstructionId,
+    ) -> Result<Option<Vec<PhiInput>>, IrError> {
+        let inst = module.instruction(id)?;
+        let mut result = Vec::new();
+        for (index, pair) in inputs(module, id)?.chunks_exact(2).enumerate() {
+            let ValueKind::Block(block) = module.value(pair[1])?.kind else {
+                return Ok(None);
+            };
+            let Some(leaves) = self.expand_phi_input(
+                module,
+                inst.parent,
+                (pair[0], block, (OperandOwner::Instruction(id), index * 2)),
+                &mut HashSet::new(),
+            )?
+            else {
+                return Ok(None);
+            };
+            result.extend(leaves);
+        }
+        Ok(Some(result))
+    }
+    fn original_phi_inputs(&self, source: &Source) -> Option<HashMap<BlockId, (ValueId, usize)>> {
+        let mut result = HashMap::new();
+        for (index, pair) in source.inputs.chunks_exact(2).enumerate() {
+            let ValueKind::Block(block) = self.leaves.get(&pair[1])?.kind else {
+                return None;
+            };
+            if result.insert(block, (pair[0], index * 2)).is_some() {
+                return None; // Parallel edges need another proof.
+            }
+        }
+        Some(result)
+    }
+    fn uses_equivalent_through_phi_transport(
+        &self,
+        module: &Module,
+        id: InstructionId,
+    ) -> Result<bool, IrError> {
+        let Some(source) = self.instructions.get(&id) else {
+            return Ok(false);
+        };
+        let Some(value) = module.instruction(id)?.result else {
+            return Ok(false);
+        };
+        let mut aliases = HashMap::new();
+        for (&phi, old) in &self.instructions {
+            if old.opcode != Opcode::Phi
+                || module.instruction(phi).is_err()
+                || !self.same_properties(module, phi)?
+                || module.instruction(phi)?.parent != old.parent
+            {
+                continue;
+            }
+            let (Some(mut original), Some(current)) = (
+                self.original_phi_inputs(old),
+                self.transported_phi_inputs(module, phi)?,
+            ) else {
+                continue;
+            };
+            let mut candidate = Vec::new();
+            for (incoming, predecessor, site) in current {
+                let Some((before, index)) = original.remove(&predecessor) else {
+                    break;
+                };
+                if before != incoming {
+                    break;
+                }
+                candidate.push((site, (OperandOwner::Instruction(phi), index)));
+            }
+            if original.is_empty() && candidate.len() == old.inputs.len() / 2 {
+                aliases.extend(candidate);
+            }
+        }
+        let mut remaining = source.use_sites.clone();
+        for &slot in module.value(value)?.uses() {
+            let operand = module.operand(slot)?;
+            let site = (operand.owner, operand.index);
+            let OperandOwner::Instruction(user) = operand.owner else {
+                return Ok(false);
+            };
+            if module.instruction(user)?.opcode == Opcode::Phi {
+                if !aliases
+                    .get(&site)
+                    .is_some_and(|original| remaining.remove(original))
+                {
+                    return Ok(false);
+                }
+            } else if !self.same_properties(module, user)? {
+                return Ok(false);
+            } else if !remaining.remove(&site) {
+                let Some(old) = self.instructions.get(&user) else {
+                    return Ok(false);
+                };
+                if operand.index > 1
+                    || !self.same_properties(module, user)?
+                    || !module
+                        .instruction(user)?
+                        .icmp_properties()
+                        .is_some_and(|p| {
+                            matches!(p.predicate, IcmpPredicate::Eq | IcmpPredicate::Ne)
+                        })
+                    || old.inputs.iter().rev().copied().collect::<Vec<_>>() != inputs(module, user)?
+                    || !remaining.remove(&(operand.owner, 1 - operand.index))
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(remaining.is_empty())
+    }
     fn constant_inputs_equivalent(
         &self,
         module: &Module,
@@ -360,6 +555,21 @@ impl Snapshot {
         Ok(true)
     }
     fn dependencies_unchanged(&self, module: &Module, root: ValueId) -> Result<bool, IrError> {
+        Ok(self.dependency_difference(module, root)?.is_none())
+    }
+    fn dependency_difference(
+        &self,
+        module: &Module,
+        root: ValueId,
+    ) -> Result<Option<String>, IrError> {
+        self.dependency_difference_with_transport(module, root, false)
+    }
+    fn dependency_difference_with_transport(
+        &self,
+        module: &Module,
+        root: ValueId,
+        transport: bool,
+    ) -> Result<Option<String>, IrError> {
         let mut pending = vec![root];
         let mut seen = HashSet::new();
         while let Some(value) = pending.pop() {
@@ -373,61 +583,99 @@ impl Snapshot {
                         && old.kind == current.kind
                         && old.constant == current.constant
                 }) {
-                    return Ok(false);
+                    return Ok(Some(format!("leaf {value:?} changed")));
                 }
                 continue;
             };
             if !self.same_properties(module, id)? {
-                return Ok(false);
+                return Ok(Some(format!(
+                    "properties of {id:?} changed or instruction is new"
+                )));
             }
             let old = &self.instructions[&id];
             let now = inputs(module, id)?;
-            if old.opcode == Opcode::Phi {
+            let location = format!("{:?} at {}:{}", old.opcode, old.block_index, old.position);
+            if old.opcode == Opcode::Phi && transport {
+                let (Some(mut original), Some(current)) = (
+                    self.original_phi_inputs(old),
+                    self.transported_phi_inputs(module, id)?,
+                ) else {
+                    return Ok(Some(format!("{location} transport is not transparent")));
+                };
+                if module.instruction(id)?.parent != old.parent {
+                    return Ok(Some(format!("{location} moved")));
+                }
+                for (incoming, block, _) in current {
+                    if original.remove(&block).map(|(v, _)| v) != Some(incoming) {
+                        return Ok(Some(format!("{location} transported incoming changed")));
+                    }
+                    pending.push(incoming);
+                }
+                if !original.is_empty() {
+                    return Ok(Some(format!("{location} lost incoming edges")));
+                }
+            } else if old.opcode == Opcode::Phi {
                 if old.inputs.len() != now.len() {
-                    return Ok(false);
+                    return Ok(Some(format!("{location} incoming count changed")));
                 }
                 let mut original = HashMap::new();
                 for pair in old.inputs.chunks_exact(2) {
                     let Some(leaf) = self.leaves.get(&pair[1]) else {
-                        return Ok(false);
+                        return Ok(Some(format!("{location} original incoming block missing")));
                     };
                     let ValueKind::Block(block) = leaf.kind else {
-                        return Ok(false);
+                        return Ok(Some(format!("{location} original incoming is not a block")));
                     };
                     // Parallel incoming edges require a separate proof.
                     if original.insert(block, pair[0]).is_some() {
-                        return Ok(false);
+                        return Ok(Some(format!("{location} has parallel incoming edges")));
                     }
                 }
                 for pair in now.chunks_exact(2) {
                     let ValueKind::Block(block) = module.value(pair[1])?.kind else {
-                        return Ok(false);
+                        return Ok(Some(format!("{location} current incoming is not a block")));
                     };
                     let Some(block) = self.original_predecessor(module, block)? else {
-                        return Ok(false);
+                        return Ok(Some(format!(
+                            "{location} incoming predecessor is not mapped"
+                        )));
                     };
-                    if original.remove(&block) != Some(pair[0]) {
-                        return Ok(false);
+                    let before = original.remove(&block);
+                    if before != Some(pair[0]) {
+                        return Ok(Some(format!(
+                            "{location} incoming value changed: {before:?} -> {:?}",
+                            pair[0]
+                        )));
                     }
                     pending.push(pair[0]);
                 }
                 if !original.is_empty() {
-                    return Ok(false);
+                    return Ok(Some(format!("{location} lost incoming edges")));
                 }
             } else {
                 if old.inputs != now {
-                    return Ok(false);
+                    return Ok(Some(format!(
+                        "{location} inputs changed: {:?} -> {now:?}",
+                        old.inputs
+                    )));
                 }
                 pending.extend(now);
             }
         }
-        Ok(true)
+        Ok(None)
     }
 }
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut args: Vec<_> = std::env::args().skip(1).collect();
+    let explain = args.first().is_some_and(|a| a == "--explain-dependencies");
+    if explain {
+        args.remove(0);
+    }
     let [path, selected, output] = args.as_slice() else {
-        return Err("usage: lsr_promise_provenance INPUT FUNCTION OUTPUT.ll".into());
+        return Err(
+            "usage: lsr_promise_provenance [--explain-dependencies] INPUT FUNCTION OUTPUT.ll"
+                .into(),
+        );
     };
     let mut module = llvm_parse::parse_module(&std::fs::read_to_string(path)?)?;
     let function = module
@@ -465,8 +713,65 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 false
             };
+            if explain && let Some(value) = inst.result {
+                for (label, baseline) in
+                    [("original", &snapshot), ("after GEP", &after_gep_lowering)]
+                {
+                    if let Some(reason) = baseline.dependency_difference(&module, value)? {
+                        eprintln!("{block_index}:{position} {label} dependency: {reason}");
+                    }
+                }
+                if !snapshot.uses_equivalent(&module, id)? {
+                    let mut before: Vec<_> = source
+                        .into_iter()
+                        .flat_map(|s| &s.use_sites)
+                        .map(|&(owner, index)| {
+                            if let OperandOwner::Instruction(user) = owner
+                                && let Some(s) = snapshot.instructions.get(&user)
+                            {
+                                format!(
+                                    "{:?} at {}:{} operand {index}",
+                                    s.opcode, s.block_index, s.position
+                                )
+                            } else {
+                                format!("{owner:?} operand {index}")
+                            }
+                        })
+                        .collect();
+                    let mut after = Vec::new();
+                    for &slot in module.value(value)?.uses() {
+                        let operand = module.operand(slot)?;
+                        if let OperandOwner::Instruction(user) = operand.owner {
+                            let instruction = module.instruction(user)?;
+                            let b = module
+                                .function(function)?
+                                .blocks()
+                                .iter()
+                                .position(|&b| b == instruction.parent)
+                                .ok_or(IrError::BrokenLink)?;
+                            let p = module
+                                .block(instruction.parent)?
+                                .instructions()
+                                .iter()
+                                .position(|&i| i == user)
+                                .ok_or(IrError::BrokenLink)?;
+                            after.push(format!(
+                                "{:?} at {b}:{p} operand {}",
+                                instruction.opcode, operand.index
+                            ));
+                        } else {
+                            after.push(format!("{:?} operand {}", operand.owner, operand.index));
+                        }
+                    }
+                    before.sort();
+                    after.sort();
+                    eprintln!(
+                        "{block_index}:{position} original uses: {before:?}\n{block_index}:{position} current uses: {after:?}"
+                    );
+                }
+            }
             println!(
-                "{separator}{{\"block\":{block_index},\"position\":{position},\"original_instruction\":{},\"properties_unchanged\":{},\"inputs_unchanged\":{},\"uses_unchanged\":{},\"uses_equivalent\":{},\"dependencies_unchanged\":{},\"dependencies_after_gep_lowering_unchanged\":{},\"same_block\":{},\"same_position\":{},\"uses_subset\":{},\"constant_inputs_equivalent\":{}}}",
+                "{separator}{{\"block\":{block_index},\"position\":{position},\"original_instruction\":{},\"properties_unchanged\":{},\"inputs_unchanged\":{},\"uses_unchanged\":{},\"uses_equivalent\":{},\"dependencies_unchanged\":{},\"dependencies_after_gep_lowering_unchanged\":{},\"uses_equivalent_through_phi_transport\":{},\"dependencies_after_gep_and_phi_transport_equivalent\":{},\"same_block\":{},\"same_position\":{},\"uses_subset\":{},\"constant_inputs_equivalent\":{}}}",
                 source.is_some(),
                 snapshot.same_properties(&module, id)?,
                 source.is_some_and(|s| inputs(&module, id).is_ok_and(|now| s.inputs == now)),
@@ -480,6 +785,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .map(|value| after_gep_lowering.dependencies_unchanged(&module, value))
                     .transpose()?
                     .unwrap_or(false),
+                snapshot.uses_equivalent_through_phi_transport(&module, id)?,
+                inst.result
+                    .map(|value| after_gep_lowering
+                        .dependency_difference_with_transport(&module, value, true))
+                    .transpose()?
+                    .is_some_and(|difference| difference.is_none()),
                 source.is_some_and(|s| s.parent == block),
                 source.is_some_and(|s| s.parent == block && s.position == position),
                 snapshot.uses_subset(&module, id)?,
@@ -629,6 +940,122 @@ exit: ret i32 %next
                 .dependencies_unchanged(&module, module.instruction(root).unwrap().result.unwrap())
                 .unwrap()
         );
+    }
+
+    const FACTORED_EXIT: &str = "define i8 @f(i8 %start, i8 %end, i1 %enter) {
+entry: br i1 %enter, label %head, label %exit
+head:
+ %i = phi i8 [%start, %entry], [%next, %latch]
+ %done = icmp eq i8 %i, %end
+ br i1 %done, label %exit, label %latch
+latch:
+ %next = add nsw i8 %i, 1
+ %last = icmp eq i8 %next, %end
+ br i1 %last, label %exit, label %head
+exit:
+ %result = phi i8 [%start, %entry], [%i, %head], [%next, %latch]
+ %observed = add nsw i8 %result, 1
+ ret i8 %observed
+}";
+
+    fn factor_exit() -> (Module, Snapshot, FunctionId, BlockId) {
+        let (mut module, snapshot, function) = setup(FACTORED_EXIT);
+        let header = module
+            .instruction(named(&module, function, "i"))
+            .unwrap()
+            .parent;
+        let added = llvm_passes::simplify_loop(&mut module, header)
+            .unwrap()
+            .unwrap();
+        assert_eq!(added.len(), 2); // A preheader and the shared exit collector.
+        let carrier = *added
+            .iter()
+            .find(|&&block| {
+                module
+                    .instruction(module.block(block).unwrap().instructions()[0])
+                    .unwrap()
+                    .opcode
+                    == Opcode::Phi
+            })
+            .unwrap();
+        module.verify().unwrap();
+        (module, snapshot, function, carrier)
+    }
+
+    #[test]
+    fn exit_phi_transport_is_separate_from_strict_preservation() {
+        let (module, snapshot, function, _) = factor_exit();
+        let next = named(&module, function, "next");
+        assert!(!snapshot.uses_equivalent(&module, next).unwrap());
+        assert!(
+            snapshot
+                .uses_equivalent_through_phi_transport(&module, next)
+                .unwrap()
+        );
+        let observed = module
+            .instruction(named(&module, function, "observed"))
+            .unwrap()
+            .result
+            .unwrap();
+        assert!(!snapshot.dependencies_unchanged(&module, observed).unwrap());
+        assert!(
+            snapshot
+                .dependency_difference_with_transport(&module, observed, true)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn exit_phi_transport_rejects_changed_values_extra_consumers_and_operations() {
+        for mutation in 0..3 {
+            let (mut module, snapshot, function, carrier_block) = factor_exit();
+            let instructions = module.block(carrier_block).unwrap().instructions().to_vec();
+            let carrier = instructions[0];
+            let branch = *instructions.last().unwrap();
+            let zero = module.add_integer_constant(Type::Integer(8), 0).unwrap();
+            if mutation == 0 {
+                let slot = module.instruction(carrier).unwrap().operands()[0];
+                module.set_operand(slot, zero).unwrap();
+            } else {
+                let value = if mutation == 1 {
+                    module.instruction(carrier).unwrap().result.unwrap()
+                } else {
+                    zero
+                };
+                let extra = module
+                    .insert_instruction_before(
+                        branch,
+                        Opcode::Freeze,
+                        Some((Type::Integer(8), None)),
+                        1,
+                    )
+                    .unwrap();
+                module
+                    .set_operand(module.instruction(extra).unwrap().operands()[0], value)
+                    .unwrap();
+            }
+            module.verify().unwrap();
+            let next = named(&module, function, "next");
+            assert!(
+                !snapshot
+                    .uses_equivalent_through_phi_transport(&module, next)
+                    .unwrap(),
+                "mutation {mutation}"
+            );
+            let observed = module
+                .instruction(named(&module, function, "observed"))
+                .unwrap()
+                .result
+                .unwrap();
+            assert!(
+                snapshot
+                    .dependency_difference_with_transport(&module, observed, true)
+                    .unwrap()
+                    .is_some(),
+                "mutation {mutation}"
+            );
+        }
     }
 
     #[test]

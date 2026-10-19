@@ -2774,3 +2774,50 @@ Reports: `/tmp/llparse-lsr-unit-counter-open-triage-02/report.json`,
 `/tmp/llparse-lsr-unit-counter-check-04/report.json`,
 `/tmp/llparse-lsr-unit-counter-previous-check-01/report.json` and
 `/tmp/llparse-lsr-unit-counter-default-regression-01/report.json`.
+
+## 2026-10-19 — Stored phases, locally defined arithmetic and exit PHIs
+
+Two more integer-family differences are accounted for:
+
+- **case-00340, yylex:** Python stores the current counter beginning at seed+1;
+  Rust stores the update beginning at seed. A narrow shared rule retimes
+  `[seed+s,C+s], store C` to `[seed,D+s], store D+s`. Require exactly the store
+  and plain update as current-value consumers, exactly the PHI backedge as the
+  old update's consumer, and a single unconditional latch. The same store,
+  address, ordering and volatile/atomic properties remain. An unstable seed's
+  offset has exactly one initialization read. Twenty fixtures and 69,120
+  original/projected calls check all i8 seeds, five strides, nine lengths,
+  three alias modes and the entire storage footprint; two defined controls
+  fail. Its remaining original Add nsw passes the strict native audit.
+- **case-00068, G_do_miller:** Python's scan misses two existing adds because
+  newly allocated constants with identical values have different identities
+  (PY-027). The PHI values are already explicitly passed as noundef arguments
+  in the sole predecessor. That proves these exact instances stable in the
+  direct successor, allowing local exact plain scalar arithmetic sharing.
+  It does not make the opaque initial load globally stable. All calls and
+  contracts remain. Guard fixtures reject missing contracts, a different
+  value, returns_twice witnesses, extra predecessors, promises, attachments,
+  independent choices and changed literals.
+
+G_do_miller also needs a separate native audit of exit preparation: a
+three-input original exit PHI is factored through new PHIs. Expand only new
+plain PHI/unconditional-branch blocks, require each used carrier result to
+have one consumer, and compare every leaf value on its original predecessor
+edge. Preserve original PHI properties and parent. Map result uses through
+the same fully checked transport. Dependencies and uses that fail the strict
+checks still report false; the new fields describe this separate proof.
+Twelve native tests pass, including changed values, added consumers and
+extra operations that must fail transport. Clippy and graph/scope checks pass.
+
+All four executable witnesses retain their flags and LLVM-verify. No new
+whole-application execution is claimed. All 52 formerly open cases were
+checked; only these two gain dispositions, leaving **50 open**. Q_do_exact
+remains the integer-phase lead. The two previously reviewed integer-family
+pairs retain their witness hashes. Production stays at `573c8ac2`, with the
+previous all-486 verifier evidence and raw 326/15/145 counts unchanged; target
+costs remain deferred.
+
+Reports: `/tmp/llparse-lsr-stored-and-call-open-triage-01/report.json`,
+`/tmp/llparse-lsr-stored-phase-check-01/report.json`,
+`/tmp/llparse-lsr-stored-and-call-previous-01/report.json` and
+`/tmp/llparse-lsr-reference-literal-scan-01.json`.
