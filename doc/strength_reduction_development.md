@@ -21,11 +21,11 @@ another mandatory optimization before classifying it.
 Parity work has resumed under the [grouped parity plan](strength_reduction_parity_plan.md). The latest
 saved broad comparison has 486 cases: 326 exact, 15 operand-order-only, and
 145 other differences. The [case ledger](strength_reduction_cases.json) now has
-80 open reviews after accounting for placement/layout, retained promises,
+78 open reviews after accounting for placement/layout, retained promises,
 equal-inventory formulas, 15 dead-pure/reuse/empty-forwarder cases and five
 negated-countdown cases, runTestbench's dominating extension reuse and the
 showboard/new_Array2D_double pointer follow-ups and four string pointer phases.
-The remaining 67 formula/cleanup cases have finite investigation groups in the
+The remaining 65 formula/cleanup cases have finite investigation groups in the
 plan; three counter excesses and nine reductions
 also remain open. The fourth extra-counter case, dbisect, now shares a safe
 available increment and has the same counter count as Python; its other
@@ -48,7 +48,11 @@ accounted for by complete graphs and 16,130 actual/source/projected calls with
 14 defined controls. Fillrand regeneration uses explicitly enlarged backing:
 the input corpus stores eight bytes into a four-byte global on that path.
 Original-size storage is tested separately on defined cached-state paths.
-Next inspect the remaining 29 address-scale/width leads for shared causes.
+test0 and list_print_n additionally combine reviewed graph simplifications
+with original overflow promises retained by Rust. Fresh native identity/input/
+dependency/use audits account for those flags; executable witnesses keep them.
+The all-open check finds no other such cases. Next inspect the remaining 28
+address-scale/width leads, starting with byte versus element counter units.
 getmove/suicide retain other differences after their partial index rewrites.
 Countdown sign/setup cost choices remain deferred with the detailed x86 cost
 model. The current checks do not establish parity.

@@ -88,6 +88,70 @@ merge:
         else:
             raise AssertionError("placement must not hide changed computations or outside promises")
     print("3 mixed promise/placement pairing checks pass")
+    from classify_lsr_differences import parse_module
+    from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure
+    from review_lsr_promises import pair_projected_graphs
+
+    projected_source = '''define i32 @f(i32 noundef %x) {
+entry:
+ %dead = mul i32 %x, 0
+ br label %edge
+edge: br label %body
+body:
+ %v = add i32 %x, 1
+ ret i32 %v
+}
+'''
+    flagged = projected_source.replace('add i32', 'add nsw i32')
+
+    def project(module, selected):
+        return {'dead': delete_unused_pure(module, selected), 'edges': collapse_empty_forwarders(module, selected)}
+
+    stages, witnesses, changes = pair_projected_graphs(parse_module(projected_source), parse_module(flagged), 'f', project)
+    assert stages['rust'] == {'dead': {'Mul': 1}, 'edges': 1}
+    assert len(changes) == 1 and (changes[0]['block'], changes[0]['position']) == (2, 0)
+    assert 'add nsw i32' in witnesses['rust'] and 'add nsw i32' not in witnesses['python']
+    assert not pair_projected_graphs(parse_module(flagged), parse_module(flagged), 'f', project)[2]
+
+    def reject(left, right, projector):
+        try:
+            pair_projected_graphs(parse_module(left), parse_module(right), 'f', projector)
+        except ValueError:
+            return
+        raise AssertionError('projection paired a changed graph or an unauditable promise')
+
+    reject(projected_source, flagged.replace('%x, 1', '%x, 2'), project)
+    reject(projected_source + extra, flagged + extra.replace('add i32', 'add nsw i32'), project)
+    from llvm_ir.instructions import Add, FLAG_NUW
+    from llvm_ir.transform import erase_instruction, replace_all_uses_with
+
+    def alter_promise(module, selected):
+        result = project(module, selected)
+        for function in module.functions:
+            for block in function:
+                for inst in block:
+                    if isinstance(inst, Add) and inst.flags:
+                        inst.flags = FLAG_NUW
+        return result
+
+    reject(projected_source, flagged, alter_promise)
+
+    def synthesize(module, selected):
+        result = project(module, selected)
+        for function in module.functions:
+            for block in function:
+                for inst in list(block):
+                    if isinstance(inst, Add) and inst.flags:
+                        fresh = Add(None, inst.type, *inst.operands)
+                        fresh.flags = inst.flags
+                        fresh._parent = block
+                        block.instructions.insert(block.instructions.index(inst), fresh)
+                        replace_all_uses_with(inst, fresh)
+                        erase_instruction(inst)
+        return result
+
+    reject(projected_source, flagged, synthesize)
+    print('projected promises: raw position/witness preservation, equal promises and 4 scope/identity/property controls pass')
 
 
 if __name__ == "__main__":

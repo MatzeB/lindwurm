@@ -1794,3 +1794,74 @@ source/artifact hashes and the corpus storage limitation. Open reviews fall
 **83 -> 80**, address-scale/width leads **32 -> 29**. Raw counts remain
 326/15/145 and production stays at 3a429368. Next identify common causes in the
 remaining address-scale/width leads before adding more diagnostic rules.
+
+## 2026-10-19 — Combine graph projections with retained source promises
+
+Checking all 80 open saved cases after the established graph projections finds
+two cases whose only residual difference is one overflow promise each:
+
+| Case / function | Graph simplification | Residual Rust instruction at raw coordinates |
+| --- | --- | --- |
+| case-00016 / test0 | One stable base association, seven constant offsets, stable sharing and forwarding blocks | Add nuw nsw, block 15 position 3 |
+| case-00458 / list_print_n | One exact stable duplicate add and forwarding blocks | Add nuw nsw, block 4 position 0 |
+
+Python weakens each add to plain arithmetic. Fresh native identity audits show
+that Rust retained the **original instruction** with unchanged properties,
+operands, recursive dependencies and original uses. Same block and position
+also hold. Fresh native outputs canonicalize exactly to the saved baseline.
+These are combined structural/provenance reviews, following the existing
+placement-plus-retained-promises rule; no new native optimization is missing.
+
+The two counters start at zero, increment by one and take their backedges only
+when the increment is below a signed i32 limit (also requiring another condition
+for the list). The body counter is inductively in [0, INT_MAX-1]: the increment
+fits both signed and unsigned i32; a backedge implies it is at most INT_MAX-1.
+The loaded test0 limit can change across external calls but cannot exceed
+INT_MAX. This also directly accounts for the retained promises' definedness.
+
+Factor promise pairing into one shared helper used by both the countdown and
+pointer reviewers. Capture raw Rust coordinates **before** any deletion or
+block collapse, and preserve printable witnesses **before** private flag
+removal for pairing. Every remaining promise difference must refer to a
+surviving original selected instruction with unchanged raw promise bits.
+The native audit then checks identity/properties/inputs/uses/dependencies.
+Reject synthesized instructions, promises changed by the projection, changes
+outside the selected function and any other differing graph/effect/operand.
+Reciprocal operand/use links and parent links are checked around projections.
+
+The pointer reviewer exposes explicit `--allow-retained-promises` and
+`--provenance-binary` options plus selected `--case` IDs. `graph_matches` stays
+**false** for these two cases; `graph_accounted` records the combined proof.
+All four executable witnesses keep every flag and LLVM-verify. Without the
+explicit audit mode both cases stay open and emit no witness. No actual test0
+timing/printf or C++ stream runtime execution is claimed here; full graph pairing
+retains every call, indirect callback, exception edge, operand and property.
+The common base/sharing rules already have their recorded execution coverage.
+
+New checks cover raw coordinate mapping across deletion/block collapse,
+flag preservation in witnesses, equal promises, changed computation,
+outside-function changes, synthesized instructions and altered promises.
+Rebuild the native audit through Nix and rerun all five countdown reviews:
+all ten witness hashes are unchanged and every module verifies. Existing
+counter/range/provenance tests and triage checks pass, as do Ruff/diff checks.
+
+```sh
+nix develop path:. -c env CARGO_TARGET_DIR=../llparse_rusty_target \
+  CARGO_INCREMENTAL=0 cargo build --example lsr_promise_provenance
+python3 scripts/review_lsr_pointer_phases.py --all-open \
+  --allow-retained-promises \
+  --provenance-binary ../llparse_rusty_target/debug/examples/lsr_promise_provenance \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-projected-promises \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_difference_groups.py
+python3 scripts/check_lsr_counter_negation.py
+```
+
+Reports: `/tmp/llparse-lsr-all-open-projected-promises-01/report.json` and
+`/tmp/llparse-lsr-projected-promise-counter-regression-01/report.json`.
+Only these two cases qualify among all 80 formerly open cases; others stay open.
+The superseded dbisect baseline remains explicitly marked. Open reviews fall
+**80 -> 78**, address-scale/width leads **29 -> 28**, integer phase/exit leads
+**17 -> 16**. Production remains at 3a429368 and raw counts at 326/15/145.
+No new Python bug. Next inspect byte versus element counter units in
+Crystal_pow and related cases.

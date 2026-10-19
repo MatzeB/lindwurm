@@ -8,54 +8,17 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
-from classify_lsr_differences import instructions, parse_module, printed, without_promises  # noqa: E402
+from classify_lsr_differences import parse_module  # noqa: E402
 from lsr_counter_negation import discharge_nonnegative_extensions, rebase_countdowns  # noqa: E402
-from lsr_graph_order import equal_under_pure_placement  # noqa: E402
-from review_lsr_promises import promise, unnamed  # noqa: E402
+from review_lsr_promises import pair_projected_graphs, retained_original_overflow as retained, unnamed  # noqa: E402
 
 
 def pair_graphs(left, right, selected):
     """Consume private graphs and return every residual promise difference."""
-    positions = {inst: (block, position) for function in right.functions if function.name == selected
-                 for block, body in enumerate(function) for position, inst in enumerate(body)}
-    projections = {}
-    for version, module in (("python", left), ("rust", right)):
-        projections[version] = {"counters": rebase_countdowns(module, selected),
-                                "nonnegative_extensions": discharge_nonnegative_extensions(module, selected)}
-    originals = {inst: promise(inst) for module in (left, right) for inst in instructions(module)}
-    witnesses = {version: unnamed(printed(module)) for version, module in (("python", left), ("rust", right))}
-    # Flag removal is private to pairing. Every changed promise must then pass
-    # a separate provenance check; unchanged flags remain part of the argument.
-    without_promises(left)
-    without_promises(right)
-    if not equal_under_pure_placement(left, right, allow_layout=True):
-        raise ValueError("counter projection does not explain the full graph")
-    changes = []
-    for a, b in zip(left.functions, right.functions, strict=True):
-        paired = {inst.name: inst for block in a for inst in block}
-        for block in b:
-            for actual in block:
-                expected = paired[actual.name]
-                if originals[expected] == originals[actual]:
-                    continue
-                if a.name != selected or actual not in positions:
-                    raise ValueError("promise change outside an original selected instruction")
-                original_block, original_position = positions[actual]
-                changes.append({"block": original_block, "position": original_position,
-                                "opcode": type(actual).__name__, "python_flags": originals[expected],
-                                "rust_flags": originals[actual]})
-    return projections, witnesses, changes
-
-
-def retained(change, provenance):
-    from llvm_ir.instructions import FLAG_NSW, FLAG_NUW
-
-    flags, gep = change["rust_flags"]
-    return (change["opcode"] in ("Add", "Sub", "Mul") and change["python_flags"] == (0, None)
-            and gep is None and flags != 0 and flags & ~(FLAG_NSW | FLAG_NUW) == 0
-            and all(provenance.get(field, False) for field in (
-                "original_instruction", "properties_unchanged", "inputs_unchanged",
-                "uses_equivalent", "dependencies_unchanged")))
+    def project(module, function):
+        return {"counters": rebase_countdowns(module, function),
+                "nonnegative_extensions": discharge_nonnegative_extensions(module, function)}
+    return pair_projected_graphs(left, right, selected, project)
 
 
 def main():

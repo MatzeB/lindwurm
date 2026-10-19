@@ -25,7 +25,7 @@ from lsr_pointer_formulas import (  # noqa: E402
     rebase_load_pointer_counters, remove_stable_zero_byte_offsets, reuse_pointer_increment_for_reads,
     split_shared_global_byte_bases,
 )
-from review_lsr_promises import unnamed  # noqa: E402
+from review_lsr_promises import pair_projected_graphs, retained_original_overflow, unnamed  # noqa: E402
 
 CASES = {'case-00291': 'showboard', 'case-00369': 'new_Array2D_double'}
 
@@ -74,9 +74,16 @@ def main():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--pointer-family', action='store_true', help='Triage all pointer leads; leave unmatched graphs open')
     scope.add_argument('--all-open', action='store_true', help='Triage every open saved case under the pointer-family rules')
+    scope.add_argument('--case', action='append', default=[], help='Review selected saved case IDs under the pointer-family rules')
+    parser.add_argument('--allow-retained-promises', action='store_true', help='Audit residual original overflow promises through native identities')
+    parser.add_argument('--provenance-binary', type=Path, help='Required with --allow-retained-promises')
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     ledger = json.loads(args.ledger.read_text())
+    if args.allow_retained_promises and not args.provenance_binary:
+        parser.error('--allow-retained-promises requires --provenance-binary')
+    if set(args.case) - {c['directory'] for c in ledger['cases']}:
+        parser.error('unknown selected case ID')
     reference = json.loads((args.comparison_dir / 'report.json').read_text())
     revision = subprocess.check_output(['git', '-C', str(args.python_root), 'rev-parse', 'HEAD'], text=True).strip()
     if revision != ledger['python_revision'] or revision != reference['python_revision']:
@@ -85,12 +92,15 @@ def main():
     rows = []
     if args.all_open:
         selected_cases = [(c['directory'], c['function']) for c in ledger['cases'] if c['review'] == 'open']
+    elif args.case:
+        selected_cases = [(c['directory'], c['function']) for c in ledger['cases'] if c['directory'] in args.case]
     elif args.pointer_family:
         selected_cases = [(c['directory'], c['function']) for c in ledger['cases']
                           if c['group'] == 'pointer_phase_or_sharing_review' or c.get('pointer_family_review')]
     else:
         selected_cases = CASES.items()
-    family_rules = args.pointer_family or args.all_open
+    family_rules = args.pointer_family or args.all_open or bool(args.case)
+    projector = project_pointer_family if family_rules else project
     superseded = ledger.get('current_increment_milestone', {}).get('changed_cases', [])
     for identity, selected in selected_cases:
         case = next(c for c in ledger['cases'] if c['directory'] == identity)
@@ -99,24 +109,47 @@ def main():
         saved = args.comparison_dir / identity
         target = args.output_dir / identity
         target.mkdir()
-        modules, projections, witnesses, sources = [], {}, {}, {}
+        modules, projections, witnesses, sources, original_sources = [], {}, {}, {}, {}
         for version in ('python', 'rust'):
             source = (saved / f'{version}.ll').read_text()
             digest = hashlib.sha256(source.encode()).hexdigest()
             if digest != case[f'{version}_sha256']:
                 raise ValueError('saved output hash changed')
             sources[version] = digest
+            original_sources[version] = source
             module = parse_module(source)
             links(module)
-            projections[version] = (project_pointer_family if family_rules else project)(module, selected)
+            projections[version] = projector(module, selected)
             links(module)
             witnesses[version] = unnamed(printed(module))
             modules.append(module)
         matched = equal_under_pure_placement(*modules, allow_layout=True)
-        if not matched and not family_rules:
+        accounted, changes, pairing_error = matched, [], None
+        if not matched and args.allow_retained_promises:
+            try:
+                paired, preserved, changes = pair_projected_graphs(
+                    *(parse_module(original_sources[v]) for v in ('python', 'rust')), selected, projector)
+            except ValueError as error:
+                pairing_error = str(error)
+            else:
+                assert paired == projections and preserved == witnesses
+                native = target / 'rust-output.ll'
+                result = subprocess.run([str(args.provenance_binary.resolve()), str(saved / 'input.ll'),
+                                         selected, str(native)], capture_output=True, text=True, timeout=120, check=True)
+                (target / 'provenance.json').write_text(result.stdout)
+                (target / 'rust.stderr').write_text(result.stderr)
+                if unnamed(native.read_text()) != original_sources['rust']:
+                    raise ValueError('fresh native output differs from saved baseline')
+                provenance = {(r['block'], r['position']): r for r in json.loads(result.stdout)['instructions']}
+                for change in changes:
+                    source = provenance.get((change['block'], change['position']), {})
+                    change['provenance'] = source
+                    change['accounted'] = retained_original_overflow(change, source)
+                accounted = all(c['accounted'] for c in changes)
+        if not accounted and not family_rules:
             raise ValueError(f'complete graph does not match: {identity}')
         hashes = {}
-        for version, source in (witnesses.items() if matched else []):
+        for version, source in (witnesses.items() if accounted else []):
             path = target / f'{version}-projected.ll'
             path.write_text(source)
             result = subprocess.run([str(args.llvm_opt), '-passes=verify', '-disable-output', str(path)],
@@ -125,12 +158,17 @@ def main():
             hashes[version] = hashlib.sha256(path.read_bytes()).hexdigest()
         row = {'directory': identity, 'function': selected, 'source_sha256': sources,
                'input_sha256': hashlib.sha256((saved / 'input.ll').read_bytes()).hexdigest(),
-               'projections': projections, 'projection_sha256': hashes, 'llvm_verified': matched,
-               'graph_matches': matched, 'review': 'graph_match_needs_execution' if matched else 'open',
+               'projections': projections, 'projection_sha256': hashes, 'llvm_verified': accounted,
+               'graph_matches': matched, 'graph_accounted': accounted, 'retained_promises': changes,
+               'promise_pairing_declined': pairing_error,
+               'review': ('graph_match_needs_execution' if matched else
+                          'graph_with_retained_promises_accounted' if accounted else 'open'),
                'baseline_output_superseded': identity in superseded,
-               'scope': 'All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.'}
+               'scope': 'Executable witnesses retain flags/effects. Any promise differences require separate native identity/operand/use/dependency provenance; strict graph matches are reported independently.'}
         rows.append(row)
-        print(identity, selected, 'full graphs match; projections LLVM-verify' if matched else 'open', flush=True)
+        status = ('full graphs match; projections LLVM-verify' if matched else
+                  'graph accounted with audited retained promises; witnesses LLVM-verify' if accounted else 'open')
+        print(identity, selected, status, flush=True)
     (args.output_dir / 'report.json').write_text(json.dumps({'python_revision': revision, 'cases': rows}, indent=2) + '\n')
 
 

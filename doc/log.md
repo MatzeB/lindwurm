@@ -11675,3 +11675,24 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   address-scale/width leads 32->29. Production remains 3a429368 and raw counts
   326/15/145. Report: /tmp/llparse-lsr-stable-base-execution-02/report.json.
   Next: investigate common causes in the remaining address-scale/width leads.
+
+## 2026-10-19 — Combine projected graphs with original overflow promises
+
+- Account for test0 and list_print_n after established base/duplicate-sharing/
+  forwarding projections and one original overflow promise each. Fresh native
+  audits prove retained instruction identity/properties/inputs/dependencies/uses;
+  raw outputs still equal the saved baseline. Both counters also have a direct
+  signed-limit range argument. No production rewrite or new Python bug.
+- Share promise pairing with the countdown reviewer, preserving raw coordinates
+  through projections and keeping every flag in executable witnesses. Expose
+  explicit audit mode; strict matches remain false, graph_accounted records the
+  combined proof. Without audit both cases stay open. Four witnesses verify.
+- All 80 formerly open cases checked; only these two qualify. New mapping/
+  property/identity/scope controls pass. Nix audit build, five countdown reviews
+  (ten identical witness hashes), existing triage/provenance checks, Ruff and
+  diff checks pass. No new actual-function runtime claim for these two cases.
+  Open reviews fall 80->78, address leads 29->28, integer phase/exit 17->16.
+  Production stays at 3a429368 and raw counts at 326/15/145. Reports:
+  /tmp/llparse-lsr-all-open-projected-promises-01/report.json and
+  /tmp/llparse-lsr-projected-promise-counter-regression-01/report.json.
+  Next: byte versus element counter units in Crystal_pow and related cases.

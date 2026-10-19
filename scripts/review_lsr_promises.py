@@ -95,6 +95,60 @@ def placed_changed_promises(expected: str, actual: str, selected: str):
     return differences
 
 
+def pair_projected_graphs(left, right, selected, projector):
+    """Pair projected private graphs; report promises at raw Rust positions.
+
+    Keep executable witnesses before stripping promises for pairing. The
+    caller must separately audit every difference against native provenance.
+    """
+    from classify_lsr_differences import instructions, without_promises
+    from check_lsr_cleanup_review import links
+    from lsr_graph_order import equal_under_pure_placement
+
+    positions = {inst: (block, position) for function in right.functions if function.name == selected
+                 for block, body in enumerate(function) for position, inst in enumerate(body)}
+    raw_promises = {inst: promise(inst) for inst in positions}
+    projections = {}
+    for version, module in (("python", left), ("rust", right)):
+        links(module)
+        projections[version] = projector(module, selected)
+        links(module)
+    originals = {inst: promise(inst) for module in (left, right) for inst in instructions(module)}
+    witnesses = {version: unnamed(printed(module)) for version, module in (("python", left), ("rust", right))}
+    without_promises(left)
+    without_promises(right)
+    if not equal_under_pure_placement(left, right, allow_layout=True):
+        raise ValueError("projection does not explain the complete graph apart from promises")
+    changes = []
+    for a, b in zip(left.functions, right.functions, strict=True):
+        paired = {inst.name: inst for block in a for inst in block}
+        for block in b:
+            for actual in block:
+                expected = paired[actual.name]
+                if originals[expected] == originals[actual]:
+                    continue
+                if (a.name != selected or actual not in positions
+                        or originals[actual] != raw_promises[actual]):
+                    raise ValueError("promise change outside an unchanged original selected promise")
+                raw_block, raw_position = positions[actual]
+                changes.append({"block": raw_block, "position": raw_position,
+                                "opcode": type(actual).__name__, "python_flags": originals[expected],
+                                "rust_flags": originals[actual]})
+    return projections, witnesses, changes
+
+
+def retained_original_overflow(change, provenance):
+    """Only unchanged original integer overflow promises qualify here."""
+    from llvm_ir.instructions import FLAG_NSW, FLAG_NUW
+
+    flags, gep = change["rust_flags"]
+    return (change["opcode"] in ("Add", "Sub", "Mul") and change["python_flags"] == (0, None)
+            and gep is None and flags != 0 and flags & ~(FLAG_NSW | FLAG_NUW) == 0
+            and all(provenance.get(field, False) for field in (
+                "original_instruction", "properties_unchanged", "inputs_unchanged",
+                "uses_equivalent", "dependencies_unchanged")))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--comparison-dir", required=True, type=Path)
