@@ -94,9 +94,10 @@ Next improvements, with priorities to be checked against real inputs:
    FP formats, and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
    `X86Policy.features` gates vectors, internal fp80 operations, FMA,
    ROUNDSS/ROUNDSD for the rounding intrinsics, and LZCNT, TZCNT and POPCNT
-   for `ctlz`, `cttz` and `ctpop`. Vector `ctpop`/`ctlz`/`cttz` still go
-   lane by lane; LLVM uses PSHUFB nibble lookups with SSSE3 and VPOPCNT with
-   AVX512-VPOPCNTDQ. Vector saturating arithmetic goes
+   for `ctlz`, `cttz` and `ctpop`; their vectors stay packed (SSE2 bit
+   sums, SSSE3 PSHUFB lookups, doc/x86_vectors.md "Bit counts"), but do not
+   use AVX-512's VPOPCNTD/Q, VPOPCNTB/W (BITALG) and VPLZCNTD/Q (CD) yet.
+   Vector saturating arithmetic goes
    lane by lane; SSE2's `paddsw`/`psubsw`/`paddusb` and friends would do
    gsm's `<8 x i16>` ones in one instruction. Extend FP select
    diamonds beyond the initial scalar recurrence/expensive-arm heuristic:

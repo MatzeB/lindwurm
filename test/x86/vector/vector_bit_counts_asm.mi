@@ -1,0 +1,1108 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Keep: vector ctpop, ctlz and cttz on SSE2 stay packed, as llc selects them
+// (bit_count() in x86/isel/_isel_vectors.py): bytes count their bits in
+// pairs, nibbles and bytes; words add their high byte, quadwords sum their
+// bytes with psadbw, dwords unpack to quadwords and pack back. ctlz copies
+// the highest set bit into the bits below and counts the zeros, cttz counts
+// ~x & (x - 1). 256-bit vectors go in halves. vector_bit_counts.ll is the
+// input, cg.vector_bit_counts.t runs it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @ctpop_v16i8(ptr, ptr) #0
+declare void @ctpop_v8i16(ptr, ptr) #0
+declare void @ctpop_v4i32(ptr, ptr) #0
+declare void @ctpop_v2i64(ptr, ptr) #0
+declare void @ctlz_v16i8(ptr, ptr) #0
+declare void @ctlz_v8i16(ptr, ptr) #0
+declare void @ctlz_v4i32(ptr, ptr) #0
+declare void @ctlz_v2i64(ptr, ptr) #0
+declare void @cttz_v16i8(ptr, ptr) #0
+declare void @cttz_v8i16(ptr, ptr) #0
+declare void @cttz_v4i32(ptr, ptr) #0
+declare void @cttz_v2i64(ptr, ptr) #0
+declare void @ctpop_v8i32(ptr, ptr) #0
+declare void @ctlz_v32i8(ptr, ptr) #0
+declare void @cttz_v4i64(ptr, ptr) #0
+declare void @ctpop_v2i32(ptr, ptr) #0
+declare void @ctlz_v8i8(ptr, ptr) #0
+declare <2 x i64> @llvm.ctlz.v2i64(<2 x i64>, i1) #1
+declare <4 x i32> @llvm.ctlz.v4i32(<4 x i32>, i1) #1
+declare <8 x i8> @llvm.ctlz.v8i8(<8 x i8>, i1) #1
+declare <8 x i16> @llvm.ctlz.v8i16(<8 x i16>, i1) #1
+declare <16 x i8> @llvm.ctlz.v16i8(<16 x i8>, i1) #1
+declare <32 x i8> @llvm.ctlz.v32i8(<32 x i8>, i1) #1
+declare <2 x i32> @llvm.ctpop.v2i32(<2 x i32>) #1
+declare <2 x i64> @llvm.ctpop.v2i64(<2 x i64>) #1
+declare <4 x i32> @llvm.ctpop.v4i32(<4 x i32>) #1
+declare <8 x i16> @llvm.ctpop.v8i16(<8 x i16>) #1
+declare <8 x i32> @llvm.ctpop.v8i32(<8 x i32>) #1
+declare <16 x i8> @llvm.ctpop.v16i8(<16 x i8>) #1
+declare <2 x i64> @llvm.cttz.v2i64(<2 x i64>, i1) #1
+declare <4 x i32> @llvm.cttz.v4i32(<4 x i32>, i1) #1
+declare <4 x i64> @llvm.cttz.v4i64(<4 x i64>, i1) #1
+declare <8 x i16> @llvm.cttz.v8i16(<8 x i16>, i1) #1
+declare <16 x i8> @llvm.cttz.v16i8(<16 x i8>, i1) #1
+attributes #0 = { nounwind }
+attributes #1 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+}
+g = import generic
+func @ctpop_v16i8 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v16i8:llvm<ptr> = g.global [@llvm.ctpop.v16i8]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i8>>, %3:state = g.call [function_type=llvm<"<16 x i8> (<16 x i8>)">] %llvm.ctpop.v16i8, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v16i8:
+// 	movups	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctpop_v16i8.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctpop_v16i8.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.ctpop_v16i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v16i8.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctpop_v16i8.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.ctpop_v16i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctpop_v8i16 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v8i16:llvm<ptr> = g.global [@llvm.ctpop.v8i16]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i16>>, %3:state = g.call [function_type=llvm<"<8 x i16> (<8 x i16>)">] %llvm.ctpop.v8i16, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v8i16:
+// 	movups	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctpop_v8i16.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctpop_v8i16.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.ctpop_v8i16.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psllw	$8, %xmm0
+// 	paddb	%xmm2, %xmm0
+// 	psrlw	$8, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v8i16.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctpop_v8i16.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.ctpop_v8i16.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctpop_v4i32 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v4i32:llvm<ptr> = g.global [@llvm.ctpop.v4i32]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i32>>, %3:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>)">] %llvm.ctpop.v4i32, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v4i32:
+// 	movups	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctpop_v4i32.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctpop_v4i32.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.ctpop_v4i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	xorps	%xmm0, %xmm0
+// 	movaps	%xmm2, %xmm1
+// 	punpckhdq	%xmm0, %xmm1
+// 	psadbw	%xmm0, %xmm1
+// 	punpckldq	%xmm0, %xmm2
+// 	psadbw	%xmm0, %xmm2
+// 	packuswb	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v4i32.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctpop_v4i32.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.ctpop_v4i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctpop_v2i64 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v2i64:llvm<ptr> = g.global [@llvm.ctpop.v2i64]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<2 x i64>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<2 x i64>>, %3:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>)">] %llvm.ctpop.v2i64, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v2i64:
+// 	movups	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctpop_v2i64.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctpop_v2i64.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.ctpop_v2i64.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	xorps	%xmm0, %xmm0
+// 	psadbw	%xmm0, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v2i64.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctpop_v2i64.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.ctpop_v2i64.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctlz_v16i8 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v16i8:llvm<ptr> = g.global [@llvm.ctlz.v16i8]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i8>>, %4:state = g.call [function_type=llvm<"<16 x i8> (<16 x i8>, i1)">] %llvm.ctlz.v16i8, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v16i8:
+// 	movups	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctlz_v16i8.v128.7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$2, %xmm1
+// 	movups	.Lconst.ctlz_v16i8.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$4, %xmm1
+// 	movups	.Lconst.ctlz_v16i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	pxor	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctlz_v16i8.v128.55555555555555555555555555555555(%rip), %xmm3
+// 	pand	%xmm3, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctlz_v16i8.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	pand	%xmm1, %xmm3
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm3
+// 	movaps	%xmm3, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm3
+// 	pand	%xmm2, %xmm3
+// 	movups	%xmm3, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v16i8.v128.7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f:
+// 	.quad	9187201950435737471
+// 	.quad	9187201950435737471
+// .section	.rodata
+// .Lconst.ctlz_v16i8.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f:
+// 	.quad	4557430888798830399
+// 	.quad	4557430888798830399
+// .section	.rodata
+// .Lconst.ctlz_v16i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctlz_v16i8.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctlz_v16i8.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// ```
+func @ctlz_v8i16 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v8i16:llvm<ptr> = g.global [@llvm.ctlz.v8i16]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<8 x i16>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i16>>, %4:state = g.call [function_type=llvm<"<8 x i16> (<8 x i16>, i1)">] %llvm.ctlz.v8i16, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v8i16:
+// 	movups	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$4, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$8, %xmm1
+// 	por	%xmm1, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	pxor	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctlz_v8i16.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctlz_v8i16.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.ctlz_v8i16.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psllw	$8, %xmm0
+// 	paddb	%xmm2, %xmm0
+// 	psrlw	$8, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v8i16.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctlz_v8i16.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.ctlz_v8i16.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctlz_v4i32 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v4i32:llvm<ptr> = g.global [@llvm.ctlz.v4i32]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<4 x i32>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i32>>, %4:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %llvm.ctlz.v4i32, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v4i32:
+// 	movups	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrld	$1, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrld	$2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrld	$4, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrld	$8, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrld	$16, %xmm1
+// 	por	%xmm1, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	pxor	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctlz_v4i32.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctlz_v4i32.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.ctlz_v4i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	xorps	%xmm0, %xmm0
+// 	movaps	%xmm2, %xmm1
+// 	punpckhdq	%xmm0, %xmm1
+// 	psadbw	%xmm0, %xmm1
+// 	punpckldq	%xmm0, %xmm2
+// 	psadbw	%xmm0, %xmm2
+// 	packuswb	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v4i32.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctlz_v4i32.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.ctlz_v4i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctlz_v2i64 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v2i64:llvm<ptr> = g.global [@llvm.ctlz.v2i64]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<2 x i64>>, %4:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %llvm.ctlz.v2i64, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v2i64:
+// 	movups	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlq	$1, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlq	$2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlq	$4, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlq	$8, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlq	$16, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlq	$32, %xmm1
+// 	por	%xmm1, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	pxor	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctlz_v2i64.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctlz_v2i64.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.ctlz_v2i64.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	xorps	%xmm0, %xmm0
+// 	psadbw	%xmm0, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v2i64.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctlz_v2i64.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.ctlz_v2i64.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @cttz_v16i8 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v16i8:llvm<ptr> = g.global [@llvm.cttz.v16i8]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i8>>, %4:state = g.call [function_type=llvm<"<16 x i8> (<16 x i8>, i1)">] %llvm.cttz.v16i8, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v16i8:
+// 	movups	(%rsi), %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	paddb	%xmm1, %xmm2
+// 	pandn	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.cttz_v16i8.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.cttz_v16i8.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.cttz_v16i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v16i8.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.cttz_v16i8.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.cttz_v16i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @cttz_v8i16 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v8i16:llvm<ptr> = g.global [@llvm.cttz.v8i16]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<8 x i16>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i16>>, %4:state = g.call [function_type=llvm<"<8 x i16> (<8 x i16>, i1)">] %llvm.cttz.v8i16, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v8i16:
+// 	movups	(%rsi), %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	paddw	%xmm1, %xmm2
+// 	pandn	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.cttz_v8i16.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.cttz_v8i16.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.cttz_v8i16.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psllw	$8, %xmm0
+// 	paddb	%xmm2, %xmm0
+// 	psrlw	$8, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v8i16.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.cttz_v8i16.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.cttz_v8i16.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @cttz_v4i32 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v4i32:llvm<ptr> = g.global [@llvm.cttz.v4i32]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<4 x i32>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i32>>, %4:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %llvm.cttz.v4i32, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v4i32:
+// 	movups	(%rsi), %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	paddd	%xmm1, %xmm2
+// 	pandn	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.cttz_v4i32.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.cttz_v4i32.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.cttz_v4i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	xorps	%xmm0, %xmm0
+// 	movaps	%xmm2, %xmm1
+// 	punpckhdq	%xmm0, %xmm1
+// 	psadbw	%xmm0, %xmm1
+// 	punpckldq	%xmm0, %xmm2
+// 	psadbw	%xmm0, %xmm2
+// 	packuswb	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v4i32.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.cttz_v4i32.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.cttz_v4i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @cttz_v2i64 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v2i64:llvm<ptr> = g.global [@llvm.cttz.v2i64]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<2 x i64>>, %4:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %llvm.cttz.v2i64, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v2i64:
+// 	movups	(%rsi), %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	paddq	%xmm1, %xmm2
+// 	pandn	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.cttz_v2i64.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.cttz_v2i64.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.cttz_v2i64.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	xorps	%xmm0, %xmm0
+// 	psadbw	%xmm0, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v2i64.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.cttz_v2i64.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.cttz_v2i64.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctpop_v8i32 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v8i32:llvm<ptr> = g.global [@llvm.ctpop.v8i32]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i32>>, %3:state = g.call [function_type=llvm<"<8 x i32> (<8 x i32>)">] %llvm.ctpop.v8i32, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v8i32:
+// 	movups	16(%rsi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	psrlw	$1, %xmm2
+// 	movups	.Lconst.ctpop_v8i32.v128.55555555555555555555555555555555(%rip), %xmm3
+// 	pand	%xmm3, %xmm2
+// 	psubb	%xmm2, %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	psrlw	$1, %xmm2
+// 	pand	%xmm3, %xmm2
+// 	psubb	%xmm2, %xmm1
+// 	movups	.Lconst.ctpop_v8i32.v128.33333333333333333333333333333333(%rip), %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	pand	%xmm2, %xmm3
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm2, %xmm0
+// 	paddb	%xmm0, %xmm3
+// 	movaps	%xmm1, %xmm0
+// 	pand	%xmm2, %xmm0
+// 	psrlw	$2, %xmm1
+// 	pand	%xmm2, %xmm1
+// 	paddb	%xmm1, %xmm0
+// 	movaps	%xmm3, %xmm1
+// 	psrlw	$4, %xmm1
+// 	paddb	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$4, %xmm1
+// 	paddb	%xmm1, %xmm0
+// 	movups	.Lconst.ctpop_v8i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	pand	%xmm1, %xmm3
+// 	pand	%xmm1, %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	punpckhdq	%xmm1, %xmm2
+// 	psadbw	%xmm1, %xmm2
+// 	punpckldq	%xmm1, %xmm0
+// 	psadbw	%xmm1, %xmm0
+// 	packuswb	%xmm2, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	movaps	%xmm3, %xmm0
+// 	punpckhdq	%xmm1, %xmm0
+// 	psadbw	%xmm1, %xmm0
+// 	punpckldq	%xmm1, %xmm3
+// 	psadbw	%xmm1, %xmm3
+// 	packuswb	%xmm0, %xmm3
+// 	movups	%xmm3, 16(%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v8i32.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctpop_v8i32.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.ctpop_v8i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctlz_v32i8 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v32i8:llvm<ptr> = g.global [@llvm.ctlz.v32i8]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<32 x i8>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<32 x i8>>, %4:state = g.call [function_type=llvm<"<32 x i8> (<32 x i8>, i1)">] %llvm.ctlz.v32i8, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v32i8:
+// 	movups	16(%rsi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	psrlw	$1, %xmm2
+// 	movups	.Lconst.ctlz_v32i8.v128.7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f(%rip), %xmm3
+// 	pand	%xmm3, %xmm2
+// 	por	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm2
+// 	psrlw	$2, %xmm2
+// 	movups	.Lconst.ctlz_v32i8.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f(%rip), %xmm4
+// 	pand	%xmm4, %xmm2
+// 	por	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm2
+// 	psrlw	$4, %xmm2
+// 	movups	.Lconst.ctlz_v32i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm5
+// 	pand	%xmm5, %xmm2
+// 	por	%xmm2, %xmm0
+// 	pcmpeqd	%xmm2, %xmm2
+// 	pxor	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm6
+// 	psrlw	$1, %xmm6
+// 	movups	.Lconst.ctlz_v32i8.v128.55555555555555555555555555555555(%rip), %xmm7
+// 	pand	%xmm7, %xmm6
+// 	psubb	%xmm6, %xmm0
+// 	movups	.Lconst.ctlz_v32i8.v128.33333333333333333333333333333333(%rip), %xmm6
+// 	movaps	%xmm0, %xmm8
+// 	pand	%xmm6, %xmm8
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm6, %xmm0
+// 	paddb	%xmm0, %xmm8
+// 	movaps	%xmm8, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm8
+// 	movaps	%xmm1, %xmm0
+// 	psrlw	$1, %xmm0
+// 	pand	%xmm3, %xmm0
+// 	por	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm4, %xmm0
+// 	por	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	psrlw	$4, %xmm0
+// 	pand	%xmm5, %xmm0
+// 	por	%xmm0, %xmm1
+// 	pxor	%xmm2, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	psrlw	$1, %xmm0
+// 	pand	%xmm7, %xmm0
+// 	psubb	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	pand	%xmm6, %xmm0
+// 	psrlw	$2, %xmm1
+// 	pand	%xmm6, %xmm1
+// 	paddb	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$4, %xmm1
+// 	paddb	%xmm1, %xmm0
+// 	pand	%xmm5, %xmm8
+// 	pand	%xmm5, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	movups	%xmm8, 16(%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v32i8.v128.7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f:
+// 	.quad	9187201950435737471
+// 	.quad	9187201950435737471
+// .section	.rodata
+// .Lconst.ctlz_v32i8.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f:
+// 	.quad	4557430888798830399
+// 	.quad	4557430888798830399
+// .section	.rodata
+// .Lconst.ctlz_v32i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctlz_v32i8.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctlz_v32i8.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// ```
+func @cttz_v4i64 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v4i64:llvm<ptr> = g.global [@llvm.cttz.v4i64]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i64>>, %4:state = g.call [function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %llvm.cttz.v4i64, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v4i64:
+// 	movups	16(%rsi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	pcmpeqd	%xmm2, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	paddq	%xmm2, %xmm3
+// 	pandn	%xmm3, %xmm0
+// 	movaps	%xmm1, %xmm3
+// 	paddq	%xmm2, %xmm3
+// 	pandn	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	psrlw	$1, %xmm2
+// 	movups	.Lconst.cttz_v4i64.v128.55555555555555555555555555555555(%rip), %xmm3
+// 	pand	%xmm3, %xmm2
+// 	psubb	%xmm2, %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	psrlw	$1, %xmm2
+// 	pand	%xmm3, %xmm2
+// 	psubb	%xmm2, %xmm1
+// 	movups	.Lconst.cttz_v4i64.v128.33333333333333333333333333333333(%rip), %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	pand	%xmm2, %xmm3
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm2, %xmm0
+// 	paddb	%xmm0, %xmm3
+// 	movaps	%xmm1, %xmm0
+// 	pand	%xmm2, %xmm0
+// 	psrlw	$2, %xmm1
+// 	pand	%xmm2, %xmm1
+// 	paddb	%xmm1, %xmm0
+// 	movaps	%xmm3, %xmm1
+// 	psrlw	$4, %xmm1
+// 	paddb	%xmm1, %xmm3
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$4, %xmm1
+// 	paddb	%xmm1, %xmm0
+// 	movups	.Lconst.cttz_v4i64.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	pand	%xmm1, %xmm3
+// 	pand	%xmm1, %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	psadbw	%xmm1, %xmm3
+// 	psadbw	%xmm1, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	movups	%xmm3, 16(%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v4i64.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.cttz_v4i64.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.cttz_v4i64.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctpop_v2i32 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v2i32:llvm<ptr> = g.global [@llvm.ctpop.v2i32]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<2 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<2 x i32>>, %3:state = g.call [function_type=llvm<"<2 x i32> (<2 x i32>)">] %llvm.ctpop.v2i32, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v2i32:
+// 	movsd	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctpop_v2i32.v128.55555555555555555555555555555555(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctpop_v2i32.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pand	%xmm1, %xmm2
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm2
+// 	movups	.Lconst.ctpop_v2i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm0
+// 	pand	%xmm0, %xmm2
+// 	xorps	%xmm0, %xmm0
+// 	movaps	%xmm2, %xmm1
+// 	punpckhdq	%xmm0, %xmm1
+// 	psadbw	%xmm0, %xmm1
+// 	punpckldq	%xmm0, %xmm2
+// 	psadbw	%xmm0, %xmm2
+// 	packuswb	%xmm1, %xmm2
+// 	movsd	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v2i32.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctpop_v2i32.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// .section	.rodata
+// .Lconst.ctpop_v2i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctlz_v8i8 {
+  attributes nounwind
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v8i8:llvm<ptr> = g.global [@llvm.ctlz.v8i8]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<8 x i8>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i8>>, %4:state = g.call [function_type=llvm<"<8 x i8> (<8 x i8>, i1)">] %llvm.ctlz.v8i8, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v8i8:
+// 	movsd	(%rsi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctlz_v8i8.v128.7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$2, %xmm1
+// 	movups	.Lconst.ctlz_v8i8.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$4, %xmm1
+// 	movups	.Lconst.ctlz_v8i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
+// 	pand	%xmm2, %xmm1
+// 	por	%xmm1, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	pxor	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$1, %xmm1
+// 	movups	.Lconst.ctlz_v8i8.v128.55555555555555555555555555555555(%rip), %xmm3
+// 	pand	%xmm3, %xmm1
+// 	psubb	%xmm1, %xmm0
+// 	movups	.Lconst.ctlz_v8i8.v128.33333333333333333333333333333333(%rip), %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	pand	%xmm1, %xmm3
+// 	psrlw	$2, %xmm0
+// 	pand	%xmm1, %xmm0
+// 	paddb	%xmm0, %xmm3
+// 	movaps	%xmm3, %xmm0
+// 	psrlw	$4, %xmm0
+// 	paddb	%xmm0, %xmm3
+// 	pand	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v8i8.v128.7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f:
+// 	.quad	9187201950435737471
+// 	.quad	9187201950435737471
+// .section	.rodata
+// .Lconst.ctlz_v8i8.v128.3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f:
+// 	.quad	4557430888798830399
+// 	.quad	4557430888798830399
+// .section	.rodata
+// .Lconst.ctlz_v8i8.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctlz_v8i8.v128.55555555555555555555555555555555:
+// 	.quad	6148914691236517205
+// 	.quad	6148914691236517205
+// .section	.rodata
+// .Lconst.ctlz_v8i8.v128.33333333333333333333333333333333:
+// 	.quad	3689348814741910323
+// 	.quad	3689348814741910323
+// ```

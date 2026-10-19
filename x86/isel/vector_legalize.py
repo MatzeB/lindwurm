@@ -126,8 +126,9 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
     """Whether vector selection has a packed form of element-wise intrinsic
     `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, with SSE4.1
     the floating roundings of `ROUNDING_IMMEDIATES`, integer bitreverse
-    with GFNI or SSSE3, and integer min/max where the CPU has the lane width
-    and signedness. Selection checks the rest.
+    with GFNI or SSSE3, integer ctpop, ctlz and cttz, and integer min/max
+    where the CPU has the lane width and signedness. Selection checks the
+    rest.
     """
     typ = g.attr(operation, "function_type").return_type
     if (
@@ -137,6 +138,13 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
         and name.startswith("llvm.bitreverse.")
     ):
         return bool(features & (X86Feature.FeatureGFNI | X86Feature.FeatureSSSE3))
+    if (
+        isinstance(typ, VectorType)
+        and isinstance(typ.element_type, IntegerType)
+        and typ.element_type.bits in (8, 16, 32, 64)
+        and name.removeprefix("llvm.").split(".")[0] in ("ctpop", "ctlz", "cttz")
+    ):
+        return True  # `bit_count()` in x86/isel/_isel_vectors.py.
     if isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType):
         return folded_saturation_only(operation) or (
             minmax_opcode(

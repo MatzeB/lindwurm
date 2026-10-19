@@ -81,7 +81,8 @@ and `cmov`. The policy keeps floating `sqrt`, `fabs`, `fmuladd`, with
 SSE4.1 the floating roundings `floor`, `ceil`, `trunc`, `rint`,
 `nearbyint` and `roundeven` (`roundps`/`roundpd`; `round` expands into a
 truncation first, doc/x86_isel.md), integer `bitreverse` with GFNI or
-SSSE3, and supported integer min/max packed.
+SSSE3, integer `ctpop`, `ctlz` and `cttz` ("Bit counts"), and supported
+integer min/max packed.
 SSE2 has signed word and unsigned byte min/max; SSE4.1 adds signed bytes,
 unsigned words, and signed/unsigned dwords. AVX2 uses the corresponding
 YMM forms; without it, wide integer operations split into XMM pieces.
@@ -141,7 +142,8 @@ allocation, avoiding copies to preserve a destructive instruction's first
 source. The conversion preserves operand and result identities for matching
 forms, copies immediate/address properties, and removes both sides of the
 legacy register tie. Scalar arithmetic, comparisons, conversions, bitcasts,
-loads/stores and the supported SSE2 packed operations use this path. AVX2 is
+loads/stores and the supported SSE2 packed operations, the logical
+`pand`/`pandn`/`por`/`pxor` and `psadbw` included, use this path. AVX2 is
 not required for these 128-bit packed integer forms.
 
 Scalar integer-to-FP conversion needs an explicit XMM input for unused upper
@@ -944,3 +946,29 @@ swaps. Scalars move through the low XMM bits and use the ordinary scalar
 byte swap for widths above eight bits. Without either feature, legalization
 continues to scalarize vector calls, using the baseline shift/mask expansion.
 This follows LLVM's `LowerBITREVERSE`; XOP's VPPERM path is not implemented.
+
+## Bit counts
+
+Vector `llvm.ctpop`, `ctlz` and `cttz` of 8- to 64-bit lanes stay packed
+through legalization on every x86-64, in YMM pieces with AVX2, and select
+as LLVM's `LowerVectorCTPOP` and `LowerVectorCTLZ` do (`bit_count()` in
+x86/isel/_isel_vectors.py). The count of each byte comes first: with SSSE3
+two PSHUFB lookups of the nibbles, masked out of each byte by a word shift
+and an `and`, added; with SSE2 alone the sums of bit pairs
+(`x - ((x >> 1) & 0x55)`), of nibbles and of bytes. Wider lanes then add up
+their bytes: a word adds its high byte by `psllw $8`, `paddb`, `psrlw $8`;
+a quadword is one PSADBW with zero, the sum of absolute differences; dwords
+are unpacked with zero into quadwords, summed, and packed back with
+`packuswb`.
+
+`cttz` counts `~x & (x - 1)`, the bits below the lowest set one, with
+`pandn`. `ctlz` with SSSE3 looks up the leading zeros of each nibble, the
+low nibble's counted only where the high one is zero; its lookup indexes by
+the whole byte, since a byte with its top bit set looks up zero and has a
+high nibble that is not zero. Each doubling of the lane width then adds the
+low half's count where the high half is zero (`pcmpeq` at the half's width,
+shifted down). Without SSSE3, `ctlz` copies the highest set bit into every
+bit below by shifts and `or`, bytes masking what a word shift brings in, and
+counts the zeros. A zero lane comes out as the width, so whether zero is
+poison does not matter. AVX-512's VPOPCNT (VPOPCNTDQ, BITALG) and VPLZCNT
+(CD) are not used yet.

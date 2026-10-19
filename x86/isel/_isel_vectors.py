@@ -2156,6 +2156,133 @@ def reverse_bits(ctx: X86ISel, block: Block, source: Value, width: int) -> Value
     return _binary(ctx, block, ins.I_PORrr, lo, hi)
 
 
+def _splat_bytes(ctx: X86ISel, byte: int) -> Value:
+    return _bits(ctx, int.from_bytes(bytes((byte,)) * 16, "little"))
+
+
+def _byte_counts(ctx: X86ISel, block: Block, source: Value) -> Value:
+    """The number of set bits of each byte, as LLVM's LowerVectorCTPOP: two
+    PSHUFB lookups of the nibbles with SSSE3, else the sums of bit pairs,
+    nibbles and bytes in SSE2 (LowerVectorCTPOPBitmath)."""
+    if X86Feature.FeatureSSSE3 in ctx.policy.features:
+        mask = _splat_bytes(ctx, 0x0F)
+        table = _bits(
+            ctx, int.from_bytes(bytes(i.bit_count() for i in range(16)), "little")
+        )
+        lo = _binary(ctx, block, ins.I_PANDrr, source, mask)
+        hi = _unary(ctx, block, ins.I_PSRLWri, source, 4)
+        hi = _binary(ctx, block, ins.I_PANDrr, hi, mask)
+        lo = _binary(ctx, block, ins.I_PSHUFBrr, table, lo)
+        hi = _binary(ctx, block, ins.I_PSHUFBrr, table, hi)
+        return _binary(ctx, block, ins.I_PADDBrr, lo, hi)
+    # x - ((x >> 1) & 0x55): the count of each pair of bits.
+    pairs = _unary(ctx, block, ins.I_PSRLWri, source, 1)
+    pairs = _binary(ctx, block, ins.I_PANDrr, pairs, _splat_bytes(ctx, 0x55))
+    value = _binary(ctx, block, ins.I_PSUBBrr, source, pairs)
+    # (x & 0x33) + ((x >> 2) & 0x33): of each nibble.
+    mask = _splat_bytes(ctx, 0x33)
+    low = _binary(ctx, block, ins.I_PANDrr, value, mask)
+    high = _unary(ctx, block, ins.I_PSRLWri, value, 2)
+    high = _binary(ctx, block, ins.I_PANDrr, high, mask)
+    value = _binary(ctx, block, ins.I_PADDBrr, low, high)
+    # (x + (x >> 4)) & 0x0F: of each byte.
+    high = _unary(ctx, block, ins.I_PSRLWri, value, 4)
+    value = _binary(ctx, block, ins.I_PADDBrr, value, high)
+    return _binary(ctx, block, ins.I_PANDrr, value, _splat_bytes(ctx, 0x0F))
+
+
+def _sum_bytes(ctx: X86ISel, block: Block, counts: Value, width: int) -> Value:
+    """The sums of the bytes of each `width`-bit lane, as LLVM's
+    LowerHorizontalByteSum: words add their high byte to the low one, and
+    PSADBW, the sum of the absolute differences with zero, adds the bytes of
+    each quadword; dwords are unpacked to quadwords first and packed back."""
+    if width == 8:
+        return counts
+    if width == 16:
+        shifted = _unary(ctx, block, ins.I_PSLLWri, counts, 8)
+        sums = _binary(ctx, block, ins.I_PADDBrr, shifted, counts)
+        return _unary(ctx, block, ins.I_PSRLWri, sums, 8)
+    zero = _bits(ctx, 0)
+    if width == 64:
+        return _binary(ctx, block, ins.I_PSADBWrr, counts, zero)
+    high = _binary(ctx, block, ins.I_PUNPCKHDQrr, counts, zero)
+    high = _binary(ctx, block, ins.I_PSADBWrr, high, zero)
+    low = _binary(ctx, block, ins.I_PUNPCKLDQrr, counts, zero)
+    low = _binary(ctx, block, ins.I_PSADBWrr, low, zero)
+    return _binary(ctx, block, ins.I_PACKUSWBrr, low, high)
+
+
+_LANE_ADD = {8: ins.I_PADDBrr, 16: ins.I_PADDWrr, 32: ins.I_PADDDrr, 64: ins.I_PADDQrr}
+_LANE_SHIFT_RIGHT = {16: ins.I_PSRLWri, 32: ins.I_PSRLDri, 64: ins.I_PSRLQri}
+_LANE_EQUAL = {8: ins.I_PCMPEQBrr, 16: ins.I_PCMPEQWrr, 32: ins.I_PCMPEQDrr}
+
+
+def _leading_zeros_lookup(
+    ctx: X86ISel, block: Block, source: Value, width: int
+) -> Value:
+    """The leading zeros of each lane with SSSE3, as LLVM's
+    LowerVectorCTLZInRegLUT: a PSHUFB lookup of each nibble's leading zeros,
+    the low nibble's counted only where the high one is zero. Its index is
+    the whole byte: one with the top bit set looks up zero, and its high
+    nibble is not zero. Then each doubling of the lane width adds the low
+    half's count to the high half's where the high half is zero."""
+    table = _bits(ctx, int.from_bytes(bytes((4, 3, 2, 2, 1, 1, 1, 1)), "little"))
+    zero = _bits(ctx, 0)
+    high = _unary(ctx, block, ins.I_PSRLWri, source, 4)
+    high = _binary(ctx, block, ins.I_PANDrr, high, _splat_bytes(ctx, 0x0F))
+    low = _binary(ctx, block, ins.I_PSHUFBrr, table, source)
+    high_zero = _binary(ctx, block, ins.I_PCMPEQBrr, high, zero)
+    low = _binary(ctx, block, ins.I_PANDrr, low, high_zero)
+    high = _binary(ctx, block, ins.I_PSHUFBrr, table, high)
+    result = _binary(ctx, block, ins.I_PADDBrr, low, high)
+    half = 8
+    while half < width:
+        upper_zero = _binary(ctx, block, _LANE_EQUAL[half], source, zero)
+        shift = _LANE_SHIFT_RIGHT[2 * half]
+        upper_zero = _unary(ctx, block, shift, upper_zero, half)
+        lower = _binary(ctx, block, ins.I_PANDrr, upper_zero, result)
+        upper = _unary(ctx, block, shift, result, half)
+        result = _binary(ctx, block, _LANE_ADD[2 * half], upper, lower)
+        half *= 2
+    return result
+
+
+def _shift_lanes_right(
+    ctx: X86ISel, block: Block, value: Value, width: int, amount: int
+) -> Value:
+    if width > 8:
+        return _unary(ctx, block, _LANE_SHIFT_RIGHT[width], value, amount)
+    # No byte shift: shift words and clear what came from the byte above.
+    shifted = _unary(ctx, block, ins.I_PSRLWri, value, amount)
+    return _binary(ctx, block, ins.I_PANDrr, shifted, _splat_bytes(ctx, 0xFF >> amount))
+
+
+def bit_count(
+    ctx: X86ISel, block: Block, kind: str, source: Value, width: int
+) -> Value:
+    """`ctpop`, `ctlz` or `cttz` of each `width`-bit lane of `source`.
+    `cttz` counts the bits of ~x & (x - 1), the ones below the lowest set
+    bit, and `ctlz` without SSSE3 the zeros of x with its highest set bit
+    copied into every bit below, as LLVM expands them. A zero lane gives the
+    width, which is correct whether or not zero is poison."""
+    if kind == "ctlz":
+        if X86Feature.FeatureSSSE3 in ctx.policy.features:
+            return _leading_zeros_lookup(ctx, block, source, width)
+        amount = 1
+        while amount < width:
+            shifted = _shift_lanes_right(ctx, block, source, width, amount)
+            source = _binary(ctx, block, ins.I_PORrr, source, shifted)
+            amount *= 2
+        source = _binary(ctx, block, ins.I_PXORrr, source, _bits(ctx, -1))
+    elif kind == "cttz":
+        less = _binary(ctx, block, _LANE_ADD[width], source, _bits(ctx, -1))
+        source = _binary(ctx, block, ins.I_PANDNrr, source, less)
+    return _sum_bytes(ctx, block, _byte_counts(ctx, block, source), width)
+
+
+BIT_COUNTS = ("ctpop", "ctlz", "cttz")
+
+
 def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     if name in PMADD_INTRINSICS:
         lanes = PMADD_INTRINSICS[name]
@@ -2202,6 +2329,18 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     ):
         (source,) = g.call_arguments(call)
         return reverse_bits(ctx, isel_parent(ctx, call), source, width)
+    kind = name.removeprefix("llvm.").split(".")[0]
+    if isinstance(typ.element_type, IntegerType) and kind in BIT_COUNTS:
+        arguments = g.call_arguments(call)
+        if (
+            name != f"llvm.{kind}.v{typ.num_elements}i{width}"
+            or width not in (8, 16, 32, 64)
+            or len(arguments) != (1 if kind == "ctpop" else 2)
+            or g.value_type(arguments[0]) != typ
+            or g.attr(call, "function_type").variable_arguments
+        ):
+            raise ValueError(f"Invalid vector bit count {name}")
+        return bit_count(ctx, isel_parent(ctx, call), kind, arguments[0], width)
     if isinstance(typ.element_type, IntegerType):
         kind = name.removeprefix("llvm.").split(".")[0]
         opcode = minmax_opcode(kind, width, ctx.policy.features)

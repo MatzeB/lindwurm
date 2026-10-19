@@ -1,0 +1,742 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Keep: with AVX2 the SSSE3 sequences take their VEX forms, vpand, vpandn and
+// vpsadbw included, and 256-bit vectors use YMM registers.
+// vector_bit_counts_avx2.ll is the input, cg.vector_bit_counts.t runs it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @ctpop_v16i8_avx2(ptr, ptr) #0
+declare void @ctpop_v8i16_avx2(ptr, ptr) #0
+declare void @ctpop_v4i32_avx2(ptr, ptr) #0
+declare void @ctpop_v2i64_avx2(ptr, ptr) #0
+declare void @ctlz_v16i8_avx2(ptr, ptr) #0
+declare void @ctlz_v8i16_avx2(ptr, ptr) #0
+declare void @ctlz_v4i32_avx2(ptr, ptr) #0
+declare void @ctlz_v2i64_avx2(ptr, ptr) #0
+declare void @cttz_v16i8_avx2(ptr, ptr) #0
+declare void @cttz_v8i16_avx2(ptr, ptr) #0
+declare void @cttz_v4i32_avx2(ptr, ptr) #0
+declare void @cttz_v2i64_avx2(ptr, ptr) #0
+declare void @ctpop_v8i32_avx2(ptr, ptr) #0
+declare void @ctlz_v32i8_avx2(ptr, ptr) #0
+declare void @cttz_v4i64_avx2(ptr, ptr) #0
+declare void @ctpop_v2i32_avx2(ptr, ptr) #0
+declare void @ctlz_v8i8_avx2(ptr, ptr) #0
+declare <2 x i64> @llvm.ctlz.v2i64(<2 x i64>, i1) #1
+declare <4 x i32> @llvm.ctlz.v4i32(<4 x i32>, i1) #1
+declare <8 x i8> @llvm.ctlz.v8i8(<8 x i8>, i1) #1
+declare <8 x i16> @llvm.ctlz.v8i16(<8 x i16>, i1) #1
+declare <16 x i8> @llvm.ctlz.v16i8(<16 x i8>, i1) #1
+declare <32 x i8> @llvm.ctlz.v32i8(<32 x i8>, i1) #1
+declare <2 x i32> @llvm.ctpop.v2i32(<2 x i32>) #1
+declare <2 x i64> @llvm.ctpop.v2i64(<2 x i64>) #1
+declare <4 x i32> @llvm.ctpop.v4i32(<4 x i32>) #1
+declare <8 x i16> @llvm.ctpop.v8i16(<8 x i16>) #1
+declare <8 x i32> @llvm.ctpop.v8i32(<8 x i32>) #1
+declare <16 x i8> @llvm.ctpop.v16i8(<16 x i8>) #1
+declare <2 x i64> @llvm.cttz.v2i64(<2 x i64>, i1) #1
+declare <4 x i32> @llvm.cttz.v4i32(<4 x i32>, i1) #1
+declare <4 x i64> @llvm.cttz.v4i64(<4 x i64>, i1) #1
+declare <8 x i16> @llvm.cttz.v8i16(<8 x i16>, i1) #1
+declare <16 x i8> @llvm.cttz.v16i8(<16 x i8>, i1) #1
+attributes #0 = { nounwind "target-features"="+avx2" }
+attributes #1 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+}
+g = import generic
+func @ctpop_v16i8_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v16i8:llvm<ptr> = g.global [@llvm.ctpop.v16i8]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i8>>, %3:state = g.call [function_type=llvm<"<16 x i8> (<16 x i8>)">] %llvm.ctpop.v16i8, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v16i8_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	.Lconst.ctpop_v16i8_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm2
+// 	vpsrlw	$4, %xmm0, %xmm0
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.ctpop_v16i8_avx2.v128.04030302030202010302020102010100(%rip), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm2
+// 	vpshufb	%xmm0, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v16i8_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctpop_v16i8_avx2.v128.04030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @ctpop_v8i16_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v8i16:llvm<ptr> = g.global [@llvm.ctpop.v8i16]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<8 x i16>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i16>>, %3:state = g.call [function_type=llvm<"<8 x i16> (<8 x i16>)">] %llvm.ctpop.v8i16, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v8i16_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	.Lconst.ctpop_v8i16_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm2
+// 	vpsrlw	$4, %xmm0, %xmm0
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.ctpop_v8i16_avx2.v128.04030302030202010302020102010100(%rip), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm2
+// 	vpshufb	%xmm0, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm2, %xmm2
+// 	vpsllw	$8, %xmm2, %xmm0
+// 	vpaddb	%xmm2, %xmm0, %xmm0
+// 	vpsrlw	$8, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v8i16_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctpop_v8i16_avx2.v128.04030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @ctpop_v4i32_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v4i32:llvm<ptr> = g.global [@llvm.ctpop.v4i32]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i32>>, %3:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>)">] %llvm.ctpop.v4i32, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v4i32_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	.Lconst.ctpop_v4i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm2
+// 	vpsrlw	$4, %xmm0, %xmm0
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.ctpop_v4i32_avx2.v128.04030302030202010302020102010100(%rip), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm2
+// 	vpshufb	%xmm0, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpunpckhdq	%xmm0, %xmm2, %xmm1
+// 	vpsadbw	%xmm0, %xmm1, %xmm1
+// 	vpunpckldq	%xmm0, %xmm2, %xmm2
+// 	vpsadbw	%xmm0, %xmm2, %xmm2
+// 	vpackuswb	%xmm1, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v4i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctpop_v4i32_avx2.v128.04030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @ctpop_v2i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v2i64:llvm<ptr> = g.global [@llvm.ctpop.v2i64]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<2 x i64>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<2 x i64>>, %3:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>)">] %llvm.ctpop.v2i64, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v2i64_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	.Lconst.ctpop_v2i64_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm2
+// 	vpsrlw	$4, %xmm0, %xmm0
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.ctpop_v2i64_avx2.v128.04030302030202010302020102010100(%rip), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm2
+// 	vpshufb	%xmm0, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpsadbw	%xmm0, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v2i64_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctpop_v2i64_avx2.v128.04030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @ctlz_v16i8_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v16i8:llvm<ptr> = g.global [@llvm.ctlz.v16i8]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i8>>, %4:state = g.call [function_type=llvm<"<16 x i8> (<16 x i8>, i1)">] %llvm.ctlz.v16i8, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v16i8_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vpsrlw	$4, %xmm0, %xmm1
+// 	vmovups	.Lconst.ctlz_v16i8_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
+// 	vpand	%xmm2, %xmm1, %xmm1
+// 	vmovups	.Lconst.ctlz_v16i8_avx2.v128.00000000000000000101010102020304(%rip), %xmm2
+// 	vpshufb	%xmm0, %xmm2, %xmm0
+// 	vpshufb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpcmpeqb	%xmm3, %xmm1, %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vpaddb	%xmm2, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v16i8_avx2.v128.00000000000000000101010102020304:
+// 	.quad	72340172854919940
+// 	.zero	8
+// .section	.rodata
+// .Lconst.ctlz_v16i8_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctlz_v8i16_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v8i16:llvm<ptr> = g.global [@llvm.ctlz.v8i16]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<8 x i16>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i16>>, %4:state = g.call [function_type=llvm<"<8 x i16> (<8 x i16>, i1)">] %llvm.ctlz.v8i16, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v8i16_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vpsrlw	$4, %xmm0, %xmm1
+// 	vmovups	.Lconst.ctlz_v8i16_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
+// 	vpand	%xmm2, %xmm1, %xmm1
+// 	vmovups	.Lconst.ctlz_v8i16_avx2.v128.00000000000000000101010102020304(%rip), %xmm2
+// 	vpshufb	%xmm0, %xmm2, %xmm3
+// 	vpshufb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm4, %xmm4, %xmm4
+// 	vpcmpeqb	%xmm4, %xmm1, %xmm1
+// 	vpand	%xmm1, %xmm3, %xmm3
+// 	vpaddb	%xmm2, %xmm3, %xmm3
+// 	vpcmpeqb	%xmm4, %xmm0, %xmm0
+// 	vpsrlw	$8, %xmm0, %xmm0
+// 	vpand	%xmm3, %xmm0, %xmm0
+// 	vpsrlw	$8, %xmm3, %xmm3
+// 	vpaddw	%xmm0, %xmm3, %xmm3
+// 	vmovups	%xmm3, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v8i16_avx2.v128.00000000000000000101010102020304:
+// 	.quad	72340172854919940
+// 	.zero	8
+// .section	.rodata
+// .Lconst.ctlz_v8i16_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctlz_v4i32_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v4i32:llvm<ptr> = g.global [@llvm.ctlz.v4i32]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<4 x i32>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i32>>, %4:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %llvm.ctlz.v4i32, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v4i32_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vpsrlw	$4, %xmm0, %xmm1
+// 	vmovups	.Lconst.ctlz_v4i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
+// 	vpand	%xmm2, %xmm1, %xmm1
+// 	vmovups	.Lconst.ctlz_v4i32_avx2.v128.00000000000000000101010102020304(%rip), %xmm2
+// 	vpshufb	%xmm0, %xmm2, %xmm3
+// 	vpshufb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm4, %xmm4, %xmm4
+// 	vpcmpeqb	%xmm4, %xmm1, %xmm1
+// 	vpand	%xmm1, %xmm3, %xmm3
+// 	vpaddb	%xmm2, %xmm3, %xmm3
+// 	vpcmpeqb	%xmm4, %xmm0, %xmm1
+// 	vpcmpeqw	%xmm4, %xmm0, %xmm0
+// 	vpsrlw	$8, %xmm1, %xmm1
+// 	vpand	%xmm3, %xmm1, %xmm1
+// 	vpsrlw	$8, %xmm3, %xmm3
+// 	vpaddw	%xmm1, %xmm3, %xmm3
+// 	vpsrld	$16, %xmm0, %xmm0
+// 	vpand	%xmm3, %xmm0, %xmm0
+// 	vpsrld	$16, %xmm3, %xmm3
+// 	vpaddd	%xmm0, %xmm3, %xmm3
+// 	vmovups	%xmm3, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v4i32_avx2.v128.00000000000000000101010102020304:
+// 	.quad	72340172854919940
+// 	.zero	8
+// .section	.rodata
+// .Lconst.ctlz_v4i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @ctlz_v2i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v2i64:llvm<ptr> = g.global [@llvm.ctlz.v2i64]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<2 x i64>>, %4:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %llvm.ctlz.v2i64, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v2i64_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vpsrlw	$4, %xmm0, %xmm1
+// 	vmovups	.Lconst.ctlz_v2i64_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
+// 	vpand	%xmm2, %xmm1, %xmm1
+// 	vmovups	.Lconst.ctlz_v2i64_avx2.v128.00000000000000000101010102020304(%rip), %xmm2
+// 	vpshufb	%xmm0, %xmm2, %xmm3
+// 	vpshufb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm4, %xmm4, %xmm4
+// 	vpcmpeqb	%xmm4, %xmm1, %xmm1
+// 	vpand	%xmm1, %xmm3, %xmm3
+// 	vpaddb	%xmm2, %xmm3, %xmm3
+// 	vpcmpeqb	%xmm4, %xmm0, %xmm1
+// 	vpsrlw	$8, %xmm1, %xmm1
+// 	vpand	%xmm3, %xmm1, %xmm1
+// 	vpsrlw	$8, %xmm3, %xmm3
+// 	vpaddw	%xmm1, %xmm3, %xmm3
+// 	vpcmpeqw	%xmm4, %xmm0, %xmm1
+// 	vpcmpeqd	%xmm4, %xmm0, %xmm0
+// 	vpsrld	$16, %xmm1, %xmm1
+// 	vpand	%xmm3, %xmm1, %xmm1
+// 	vpsrld	$16, %xmm3, %xmm3
+// 	vpaddd	%xmm1, %xmm3, %xmm3
+// 	vpsrlq	$32, %xmm0, %xmm0
+// 	vpand	%xmm3, %xmm0, %xmm0
+// 	vpsrlq	$32, %xmm3, %xmm3
+// 	vpaddq	%xmm0, %xmm3, %xmm3
+// 	vmovups	%xmm3, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v2i64_avx2.v128.00000000000000000101010102020304:
+// 	.quad	72340172854919940
+// 	.zero	8
+// .section	.rodata
+// .Lconst.ctlz_v2i64_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @cttz_v16i8_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v16i8:llvm<ptr> = g.global [@llvm.cttz.v16i8]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<16 x i8>>, %4:state = g.call [function_type=llvm<"<16 x i8> (<16 x i8>, i1)">] %llvm.cttz.v16i8, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v16i8_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vpcmpeqd	%xmm1, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm0, %xmm1
+// 	vpandn	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.cttz_v16i8_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm2
+// 	vpsrlw	$4, %xmm0, %xmm0
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.cttz_v16i8_avx2.v128.04030302030202010302020102010100(%rip), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm2
+// 	vpshufb	%xmm0, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v16i8_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.cttz_v16i8_avx2.v128.04030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @cttz_v8i16_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v8i16:llvm<ptr> = g.global [@llvm.cttz.v8i16]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<8 x i16>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i16>>, %4:state = g.call [function_type=llvm<"<8 x i16> (<8 x i16>, i1)">] %llvm.cttz.v8i16, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v8i16_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vpcmpeqd	%xmm1, %xmm1, %xmm1
+// 	vpaddw	%xmm1, %xmm0, %xmm1
+// 	vpandn	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.cttz_v8i16_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm2
+// 	vpsrlw	$4, %xmm0, %xmm0
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.cttz_v8i16_avx2.v128.04030302030202010302020102010100(%rip), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm2
+// 	vpshufb	%xmm0, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm2, %xmm2
+// 	vpsllw	$8, %xmm2, %xmm0
+// 	vpaddb	%xmm2, %xmm0, %xmm0
+// 	vpsrlw	$8, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v8i16_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.cttz_v8i16_avx2.v128.04030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @cttz_v4i32_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v4i32:llvm<ptr> = g.global [@llvm.cttz.v4i32]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<4 x i32>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i32>>, %4:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %llvm.cttz.v4i32, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v4i32_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vpcmpeqd	%xmm1, %xmm1, %xmm1
+// 	vpaddd	%xmm1, %xmm0, %xmm1
+// 	vpandn	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.cttz_v4i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm2
+// 	vpsrlw	$4, %xmm0, %xmm0
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.cttz_v4i32_avx2.v128.04030302030202010302020102010100(%rip), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm2
+// 	vpshufb	%xmm0, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpunpckhdq	%xmm0, %xmm2, %xmm1
+// 	vpsadbw	%xmm0, %xmm1, %xmm1
+// 	vpunpckldq	%xmm0, %xmm2, %xmm2
+// 	vpsadbw	%xmm0, %xmm2, %xmm2
+// 	vpackuswb	%xmm1, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v4i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.cttz_v4i32_avx2.v128.04030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @cttz_v2i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v2i64:llvm<ptr> = g.global [@llvm.cttz.v2i64]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<2 x i64>>, %4:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %llvm.cttz.v2i64, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v2i64_avx2:
+// 	vmovups	(%rsi), %xmm0
+// 	vpcmpeqd	%xmm1, %xmm1, %xmm1
+// 	vpaddq	%xmm1, %xmm0, %xmm1
+// 	vpandn	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.cttz_v2i64_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm2
+// 	vpsrlw	$4, %xmm0, %xmm0
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.cttz_v2i64_avx2.v128.04030302030202010302020102010100(%rip), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm2
+// 	vpshufb	%xmm0, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpsadbw	%xmm0, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v2i64_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.cttz_v2i64_avx2.v128.04030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @ctpop_v8i32_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v8i32:llvm<ptr> = g.global [@llvm.ctpop.v8i32]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<8 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i32>>, %3:state = g.call [function_type=llvm<"<8 x i32> (<8 x i32>)">] %llvm.ctpop.v8i32, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v8i32_avx2:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	.Lconst.ctpop_v8i32_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %ymm1
+// 	vpand	%ymm1, %ymm0, %ymm2
+// 	vpsrlw	$4, %ymm0, %ymm0
+// 	vpand	%ymm1, %ymm0, %ymm0
+// 	vmovups	.Lconst.ctpop_v8i32_avx2.v256.0403030203020201030202010201010004030302030202010302020102010100(%rip), %ymm1
+// 	vpshufb	%ymm2, %ymm1, %ymm2
+// 	vpshufb	%ymm0, %ymm1, %ymm1
+// 	vpaddb	%ymm1, %ymm2, %ymm2
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vpunpckhdq	%ymm0, %ymm2, %ymm1
+// 	vpsadbw	%ymm0, %ymm1, %ymm1
+// 	vpunpckldq	%ymm0, %ymm2, %ymm2
+// 	vpsadbw	%ymm0, %ymm2, %ymm2
+// 	vpackuswb	%ymm1, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rdi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v8i32_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctpop_v8i32_avx2.v256.0403030203020201030202010201010004030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @ctlz_v32i8_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v32i8:llvm<ptr> = g.global [@llvm.ctlz.v32i8]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<32 x i8>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<32 x i8>>, %4:state = g.call [function_type=llvm<"<32 x i8> (<32 x i8>, i1)">] %llvm.ctlz.v32i8, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v32i8_avx2:
+// 	vmovups	(%rsi), %ymm0
+// 	vpsrlw	$4, %ymm0, %ymm1
+// 	vmovups	.Lconst.ctlz_v32i8_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %ymm2
+// 	vpand	%ymm2, %ymm1, %ymm1
+// 	vmovups	.Lconst.ctlz_v32i8_avx2.v256.0000000000000000010101010202030400000000000000000101010102020304(%rip), %ymm2
+// 	vpshufb	%ymm0, %ymm2, %ymm0
+// 	vpshufb	%ymm1, %ymm2, %ymm2
+// 	vxorps	%ymm3, %ymm3, %ymm3
+// 	vpcmpeqb	%ymm3, %ymm1, %ymm1
+// 	vpand	%ymm1, %ymm0, %ymm0
+// 	vpaddb	%ymm2, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v32i8_avx2.v256.0000000000000000010101010202030400000000000000000101010102020304:
+// 	.quad	72340172854919940
+// 	.zero	8
+// 	.quad	72340172854919940
+// 	.zero	8
+// .section	.rodata
+// .Lconst.ctlz_v32i8_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
+func @cttz_v4i64_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.v4i64:llvm<ptr> = g.global [@llvm.cttz.v4i64]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<4 x i64>>, %4:state = g.call [function_type=llvm<"<4 x i64> (<4 x i64>, i1)">] %llvm.cttz.v4i64, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// cttz_v4i64_avx2:
+// 	vmovups	(%rsi), %ymm0
+// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm1
+// 	vpandn	%ymm1, %ymm0, %ymm0
+// 	vmovups	.Lconst.cttz_v4i64_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %ymm1
+// 	vpand	%ymm1, %ymm0, %ymm2
+// 	vpsrlw	$4, %ymm0, %ymm0
+// 	vpand	%ymm1, %ymm0, %ymm0
+// 	vmovups	.Lconst.cttz_v4i64_avx2.v256.0403030203020201030202010201010004030302030202010302020102010100(%rip), %ymm1
+// 	vpshufb	%ymm2, %ymm1, %ymm2
+// 	vpshufb	%ymm0, %ymm1, %ymm1
+// 	vpaddb	%ymm1, %ymm2, %ymm2
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vpsadbw	%ymm0, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rdi)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.cttz_v4i64_avx2.v256.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.cttz_v4i64_avx2.v256.0403030203020201030202010201010004030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @ctpop_v2i32_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %llvm.ctpop.v2i32:llvm<ptr> = g.global [@llvm.ctpop.v2i32]
+    %1:state = g.arbitrary [state]
+    %x:llvm<<2 x i32>>, %2:state = g.load [align=1] %in, %0
+    %r:llvm<<2 x i32>>, %3:state = g.call [function_type=llvm<"<2 x i32> (<2 x i32>)">] %llvm.ctpop.v2i32, %x, %1
+    %4:state = g.store [align=1] %r, %out, %2
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// ctpop_v2i32_avx2:
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovups	.Lconst.ctpop_v2i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm2
+// 	vpsrlw	$4, %xmm0, %xmm0
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vmovups	.Lconst.ctpop_v2i32_avx2.v128.04030302030202010302020102010100(%rip), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm2
+// 	vpshufb	%xmm0, %xmm1, %xmm1
+// 	vpaddb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm0, %xmm0, %xmm0
+// 	vpunpckhdq	%xmm0, %xmm2, %xmm1
+// 	vpsadbw	%xmm0, %xmm1, %xmm1
+// 	vpunpckldq	%xmm0, %xmm2, %xmm2
+// 	vpsadbw	%xmm0, %xmm2, %xmm2
+// 	vpackuswb	%xmm1, %xmm2, %xmm2
+// 	vmovsd	%xmm2, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctpop_v2i32_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// .section	.rodata
+// .Lconst.ctpop_v2i32_avx2.v128.04030302030202010302020102010100:
+// 	.quad	216737935419048192
+// 	.quad	289078108257124865
+// ```
+func @ctlz_v8i8_avx2 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.v8i8:llvm<ptr> = g.global [@llvm.ctlz.v8i8]
+    %2:state = g.arbitrary [state]
+    %x:llvm<<8 x i8>>, %3:state = g.load [align=1] %in, %0
+    %r:llvm<<8 x i8>>, %4:state = g.call [function_type=llvm<"<8 x i8> (<8 x i8>, i1)">] %llvm.ctlz.v8i8, %x, %1, %2
+    %5:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// ctlz_v8i8_avx2:
+// 	vmovsd	(%rsi), %xmm0
+// 	vpsrlw	$4, %xmm0, %xmm1
+// 	vmovups	.Lconst.ctlz_v8i8_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
+// 	vpand	%xmm2, %xmm1, %xmm1
+// 	vmovups	.Lconst.ctlz_v8i8_avx2.v128.00000000000000000101010102020304(%rip), %xmm2
+// 	vpshufb	%xmm0, %xmm2, %xmm0
+// 	vpshufb	%xmm1, %xmm2, %xmm2
+// 	vxorps	%xmm3, %xmm3, %xmm3
+// 	vpcmpeqb	%xmm3, %xmm1, %xmm1
+// 	vpand	%xmm1, %xmm0, %xmm0
+// 	vpaddb	%xmm2, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdi)
+// 	retq
+// .section	.rodata
+// .Lconst.ctlz_v8i8_avx2.v128.00000000000000000101010102020304:
+// 	.quad	72340172854919940
+// 	.zero	8
+// .section	.rodata
+// .Lconst.ctlz_v8i8_avx2.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f:
+// 	.quad	1085102592571150095
+// 	.quad	1085102592571150095
+// ```
