@@ -74,7 +74,7 @@ reviewed groups are:
 | Constant phase and original promises | 1 | PASS2: complete projected graphs; retained original properties, equivalent constant inputs and no new consuming uses |
 | More scalar PHIs in Rust | 3 | Open: address/exit counter choices still need review |
 | Remaining formulas after reuse fix | 1 | dbisect's extra counter is fixed; other formulas remain open |
-| Fewer scalar PHIs in Rust | 7 | Open: account for affected phases/uses |
+| Fewer scalar PHIs in Rust | 6 | Open: account for affected phases/uses |
 | Affine counter/address views | 5 | Cholesky, ParseInputFile, PSEUDO_BYTE, simulator main and strncmpic: complete graphs and scoped actual-function observer checks |
 | Pure block-local placement | 5 | Structurally accounted; effects/flags/CFG preserved |
 | Block/PHI layout | 3 | Structurally accounted by CFG/value bijection |
@@ -102,9 +102,10 @@ reviewed groups are:
 | Integer counter test/placement views | 2 | TreeCCParse/nodeListPrettyPrint: complete graphs, strict promises and reduced family execution |
 | Stored counter phase | 1 | yylex: identical stored stream, strict promise audit and reduced aliasing execution |
 | Local defined arithmetic / exit-PHI transport | 1 | G_do_miller: complete graphs, explicit noundef instances and exact original edge/value transport |
-| Remaining formula/cleanup families | 39 | Open: grouped below |
+| Scalar affine phases/equalities | 4 | Q_do_exact/count/suicide/update_crc: complete graphs, exact-width observations, strict promise audit where needed and reduced execution |
+| Remaining formula/cleanup families | 36 | Open: grouped below |
 
-There are **50 cases still open**. No automatic grouping claims that
+There are **46 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -117,7 +118,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 39 cases are leads based on graph inventories after guarded cleanup,
+These 36 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -125,10 +126,9 @@ have other formula differences after their removal.
 
 | Lead | Cases | Next question |
 | --- | ---: | --- |
-| Integer phase or exit | 1 | Q_do_exact: are observed counter phases compensated at every use, including exits? |
-| Pointer phase or sharing | 7 | Shared pointer origins and remaining observed pointer phases still need review |
+| Pointer phase or sharing | 6 | Shared pointer origins and remaining observed pointer phases still need review |
 | Address scale or width | 22 | Which scale/cast difference is selected, and is any reuse missing? |
-| Scale or mask | 5 | Is this an alternative formula or a missing transform? |
+| Scale or mask | 4 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
 | CFG preparation | 2 | Why do P_file_parse and initEamPot still differ after empty-edge cleanup? |
 
@@ -160,9 +160,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 50 open
-  cases: three counter excesses, seven counter reductions, dbisect's
-  remaining formulas and 39 cases in the families above.
+  Dominating-cast sharing also accounts for runTestbench. There are 46 open
+  cases: three counter excesses, six counter reductions, dbisect's
+  remaining formulas and 36 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the

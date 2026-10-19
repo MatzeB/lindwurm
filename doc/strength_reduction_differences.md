@@ -2821,3 +2821,56 @@ Reports: `/tmp/llparse-lsr-stored-and-call-open-triage-01/report.json`,
 `/tmp/llparse-lsr-stored-phase-check-01/report.json`,
 `/tmp/llparse-lsr-stored-and-call-previous-01/report.json` and
 `/tmp/llparse-lsr-reference-literal-scan-01.json`.
+
+## 2026-10-19 — Exact-width scalar phases and full modular equality forms
+
+Account for four cases using a shared opt-in `--scalar-affine-views` profile:
+
+| Case | Function | Explanation |
+| --- | --- | --- |
+| 00065 | Q_do_exact | Two stored-current phases become exact unit-iteration views; both compensated equality exits match. Keep the nonunit original Add nsw recurrence and audit it strictly. |
+| 00284 | count | Native counter sharing removes three PHIs; every address observation and affine equality still matches. |
+| 00292 | suicide | Shared address/counter origins and equality spellings yield the same full graph. |
+| 00376 | update_crc | Exact-width arithmetic association and stable sharing explain the difference; no missing CRC transform is established. |
+
+The existing affine helpers now take an explicit scalar width. Each width has
+its own modular iteration: a wrapping narrow counter is never promoted into
+a wider recurrence. Current and updated views cover every original use,
+including stores, calls, PHI edges and early exits. Seeds remain stable and
+available before the loop. The new profile chooses unit phases and leaves
+nonunit update state intact, retaining promised operations as opaque values.
+Restore stable counter update placement after rebuilding observations.
+
+Plain scalar EQ/NE comparisons use the entire modular difference against
+zero, with a deterministic choice of sign. This is subtraction/negation in
+the exact ring, not division by a coefficient. Keep zero-coefficient opaque
+terms as strict multiplications by zero, so canceled poison still propagates.
+No ordered or samesign comparison promise is canceled. An ablation confirms
+that Q_do_exact/count/suicide need the equality rule, while update_crc also
+pairs with that rule disabled.
+
+Twenty-two fixtures LLVM-verify at i1/i8/i17/i32/i64/i129 and check missing
+stability, promises, metadata and canceled poison dependencies. **147,456
+original/projected reduced calls** cover all i8 seeds, both unit directions,
+EQ/NE, unit and noninvertible even coefficients, four bound offsets and nine
+caps including zero and full wrap. Check every byte of the storage and the
+returned count; two defined mutations fail. Existing 64-bit checks still pass
+37 fixtures, 1,315,840 modular identities, 465 exit laws, 6,600 recurrence calls,
+524 scaled-test calls and three controls.
+
+All eight new executable witnesses retain their flags and LLVM-verify. The
+differing Q_do_exact Add nsw has unchanged original identity, properties,
+direct inputs, dependencies and consuming use sites. No new whole-application
+execution is claimed. All 50 open cases were checked; **46 remain open**.
+The 22 prior default and four prior integer-profile witness pairs retain their
+hashes under their original profiles. Keep those profiles separate: more
+normalization can expose a plain/promised recurrence boundary asymmetrically.
+Production remains `573c8ac2`, costs are unchanged, and raw comparison counts
+remain 326/15/145 with existing all-486 verifier evidence. No new Python bug.
+
+Reports: `/tmp/llparse-lsr-scalar-affine-open-triage-02/report.json`,
+`/tmp/llparse-lsr-scalar-affine-check-05/report.json`,
+`/tmp/llparse-lsr-scalar-affine-64-regression-01/report.json`,
+`/tmp/llparse-lsr-scalar-affine-default-regression-01/report.json`,
+`/tmp/llparse-lsr-scalar-affine-integer-regression-02/report.json` and
+`/tmp/llparse-lsr-scalar-affine-ablation-01.json`.

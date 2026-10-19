@@ -86,7 +86,7 @@ def project_pointer_family(module, selected):
     return stages
 
 
-def project_affine_family(module, selected, *, integer_counters=False):
+def project_affine_family(module, selected, *, integer_counters=False, scalar_affine=False):
     stages = project_pointer_family(module, selected)
     stages['affine_cycles'] = normalize_affine_cycles(module, selected)
     stages['affine_observations'] = normalize_affine_observations(module, selected)
@@ -104,6 +104,10 @@ def project_affine_family(module, selected, *, integer_counters=False):
         stages['noundef_call_arithmetic'] = share_noundef_call_arithmetic(module, selected)
     stages['inverse_integer_offsets'] = fold_inverse_integer_offsets(module, selected)
     stages['fixed_iteration_tests'] = normalize_fixed_iteration_tests(module, selected)
+    if scalar_affine:
+        from lsr_affine_counters import normalize_scalar_affine_views
+        stages['scalar_affine_views'] = normalize_scalar_affine_views(module, selected)
+        stages['scalar_update_placement'] = hoist_integer_counter_updates(module, selected)
     stages['phase_dead'] = delete_unused_pure(module, selected)
     stages['phase_forwarders'] = collapse_empty_forwarders(module, selected)
     return stages
@@ -126,6 +130,7 @@ def main():
     parser.add_argument('--keep-open-witnesses', action='store_true', help='Verify and save unmatched projections for execution; keep their graph reviews open')
     parser.add_argument('--affine-counters', action='store_true', help='Additionally expose checked i64/byte-pointer cycles through local iteration views')
     parser.add_argument('--integer-counters', action='store_true', help='With --affine-counters, compare private unit-counter tests and literal-step update placement')
+    parser.add_argument('--scalar-affine-views', action='store_true', help='With --integer-counters, compare exact-width observed unit phases and plain affine EQ/NE tests')
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     ledger = json.loads(args.ledger.read_text())
@@ -160,10 +165,12 @@ def main():
         parser.error('--affine-counters requires --case, --all-open or --pointer-family')
     if args.integer_counters and not args.affine_counters:
         parser.error('--integer-counters requires --affine-counters')
+    if args.scalar_affine_views and not args.integer_counters:
+        parser.error('--scalar-affine-views requires --integer-counters')
     projector = project_affine_family if args.affine_counters else project_pointer_family if family_rules else project
     if args.integer_counters:
         from functools import partial
-        projector = partial(project_affine_family, integer_counters=True)
+        projector = partial(project_affine_family, integer_counters=True, scalar_affine=args.scalar_affine_views)
     superseded = (set(ledger.get('current_increment_milestone', {}).get('changed_cases', []))
                   | set(ledger.get('current_output_changes', [])))
     for identity, selected in selected_cases:
@@ -255,7 +262,7 @@ def main():
                   'graph accounted with audited retained promises; witnesses LLVM-verify' if accounted else
                   'open; witnesses LLVM-verify' if save_witnesses else 'open')
         print(identity, selected, status, flush=True)
-    (args.output_dir / 'report.json').write_text(json.dumps({'python_revision': revision, 'integer_counter_views': args.integer_counters, 'cases': rows}, indent=2) + '\n')
+    (args.output_dir / 'report.json').write_text(json.dumps({'python_revision': revision, 'integer_counter_views': args.integer_counters, 'scalar_affine_views': args.scalar_affine_views, 'cases': rows}, indent=2) + '\n')
 
 
 if __name__ == '__main__':

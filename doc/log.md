@@ -12057,3 +12057,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-stored-phase-check-01/report.json,
   /tmp/llparse-lsr-stored-and-call-previous-01/report.json and
   /tmp/llparse-lsr-reference-literal-scan-01.json.
+
+## 2026-10-19 — Exact-width observed phases and affine equality views
+
+- Extend shared affine comparison helpers to explicit scalar widths and add
+  the opt-in --scalar-affine-views profile. Independent modular iterations
+  preserve every observed current/update value, including stores and exits.
+  Plain EQ/NE tests retain the full difference and strict opaque dependencies;
+  never divide even coefficients or cancel ordered/samesign promises.
+- Account for Q_do_exact, count, suicide and update_crc. Q_do_exact's differing
+  original Add nsw passes strict native provenance; three other full graphs
+  match directly. An ablation identifies which need the equality rule. All
+  eight executable witnesses retain flags and LLVM-verify.
+- Twenty-two LLVM fixtures, 147,456 reduced observed-phase calls and two
+  defined controls pass. Include both directions/EQ/NE, modular wrap, even
+  coefficients with multiple solutions, all storage and returned counts.
+  Existing 64-bit checks pass 37 fixtures, 1,315,840 identities, 465 exit laws,
+  6,600 recurrence calls, 524 scaled-test calls and three controls.
+- Check all 50 open cases; four gain dispositions, leaving 46. Under their
+  original profiles, all 22 prior default and four prior integer-family pairs
+  retain their witness hashes. Native production/costs remain 573c8ac2 with
+  existing all-486 verification and raw 326/15/145 counts. No new Python bug
+  or whole-application execution claim.
+- Reports: /tmp/llparse-lsr-scalar-affine-open-triage-02/report.json,
+  /tmp/llparse-lsr-scalar-affine-check-05/report.json,
+  /tmp/llparse-lsr-scalar-affine-64-regression-01/report.json,
+  /tmp/llparse-lsr-scalar-affine-default-regression-01/report.json,
+  /tmp/llparse-lsr-scalar-affine-integer-regression-02/report.json and
+  /tmp/llparse-lsr-scalar-affine-ablation-01.json.

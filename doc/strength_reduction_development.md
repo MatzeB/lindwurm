@@ -21,9 +21,9 @@ another mandatory optimization before classifying it.
 Parity work follows the [grouped parity plan](strength_reduction_parity_plan.md).
 The saved broad comparison has 486 cases: 326 exact, 15 operand-order-only,
 and 145 other differences. All raw Rust outputs verify. The
-[case ledger](strength_reduction_cases.json) has **50 open reviews**: three
-counter excesses, seven counter reductions, dbisect's remaining formulas and
-39 formula/cleanup leads. The latest production change is dominating plain
+[case ledger](strength_reduction_cases.json) has **46 open reviews**: three
+counter excesses, six counter reductions, dbisect's remaining formulas and
+36 formula/cleanup leads. The latest production change is dominating plain
 integer arithmetic reuse at `573c8ac2`. Later commits account for alternative
 outputs without changing production or target costs.
 
@@ -51,8 +51,13 @@ tests, stable literal-step update placement, and a single-store phase rule
 that preserves the complete stored stream. Local arithmetic sharing after an
 explicit noundef call consumption proves only the same current PHI instances
 in the direct successor. Other escaping counters remain outside those rules.
-Q_do_exact is the remaining integer-phase case; counter excess/reduction and
-address-scale families are the larger queue. Exact spellings and PHI counts remain
+`--scalar-affine-views` additionally uses independent iterations at each scalar
+width and preserves every current/update observation, with plain EQ/NE tests
+represented as a full modular difference. Zero coefficients retain strict
+opaque dependencies; even factors are never divided. The older profiles stay
+separate because plain/promised recurrence boundaries need different views.
+The integer-phase leads are accounted for; address-scale/width, counter choices
+and remaining pointer phases are next. Exact spellings and PHI counts remain
 diagnostics. Detailed target costs stay deferred. Historical counts, execution
 scopes and Python findings are recorded in the log, differences and bug notes.
 
