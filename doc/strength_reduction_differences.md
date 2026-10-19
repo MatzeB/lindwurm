@@ -979,3 +979,57 @@ There are still **98 open function reviews**: three extra-counter cases, nine
 reductions, dbisect's remaining formulas and the other 85 formula-family cases.
 Fixing this one gap does not establish full pass parity. Next review the three
 cast-width/reuse cases with the same use/definedness requirements.
+
+## 2026-10-18 — Review the cast-width/reuse group
+
+The three cast-only inventory leads include other graph differences. Account
+for case-00381 runTestbench; keep case-00291 showboard and case-00369
+new_Array2D_double open in the pointer-phase family.
+
+### runTestbench
+
+Python recomputes two sext i32-to-i64 conversions of the same noundef function
+argument. Rust uses the identical extension already present in the entry block.
+The diagnostic shares only scalar integer casts with equal opcode, both types,
+operand identity and flags, no attachments, and stable inputs. The source must
+precede the target in the same block or come from a dominating block. Nothing
+moves across a branch or call. Undef inputs and distinct freeze choices remain
+excluded by the stable-input rule; a sibling block cannot supply a cast.
+
+After sharing those two extensions, removing the unused Python zext nneg,
+and the existing guarded pure/empty-forwarder cleanup, **the entire module
+graphs match**. All call/memory operands, promises, effects and incoming-edge
+associations remain checked. Both projected modules LLVM-verify. Dropping the
+unused nneg result does not consume its poison or discard a live promise.
+This is a graph argument over the actual function, not an execution claim.
+
+The focused checks add dominating/sibling-block, input-definedness, opcode,
+flag and metadata guards, reciprocal-use checks and idempotence. The complete
+105-case cleanup replay now accounts for sixteen cases under these projections
+(the previous fifteen plus runTestbench); all thirty-two projected modules
+LLVM-verify. Five countdown cases have separate, stronger review evidence in
+the ledger and remain accounted for there. Ruff and diff checks pass. This
+step changes only diagnostics and records; production code remains at the
+current-read reuse milestone.
+
+### Reclassified pointer cases
+
+- showboard's duplicate truncation can be shared, but its pointer origin also
+  changes. Python's pointer is @p+322+19*n; Rust's is @p+19*n, with each GEP
+  offset increased by 322. Every affected read and update still needs checking.
+- new_Array2D_double has an unused extension, plus a backwards cleanup load
+  whose -8 offset moves from initialization to the per-load address. The
+  current scoped pointer rules do not account for that complete graph yet.
+
+Neither case is closed merely from these observed identities. The full Rust
+replay at the preceding production milestone leaves all three functions
+byte-identical, so their saved source hashes remain current.
+
+Verified report: `/tmp/llparse_lsr_dominating_cast_review.json`; witnesses:
+`/tmp/llparse-lsr-dominating-cast-review-01/`. Reproduce with the cleanup-review
+command in the parity plan. The case ledger retains per-side projection
+counts/hashes and the reclassification evidence.
+
+Open reviews fall **98 -> 97**. The pointer-phase family has 24 cases; the
+cast-width/reuse group is reviewed. Raw counts remain 326/15/145. No new Python
+bug was established. Next review the two newly identified pointer-phase cases.

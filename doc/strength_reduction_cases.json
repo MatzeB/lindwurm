@@ -17,19 +17,19 @@
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
     "byte_gep_association_accounted": 1,
-    "cast_width_or_reuse_review": 3,
     "cfg_preparation_review": 2,
     "counter_excess_review": 3,
     "counter_negation_accounted": 5,
     "counter_reduction_review": 9,
     "dead_pure_accounted": 10,
+    "dominating_cast_reuse_accounted": 1,
     "empty_forwarding_accounted": 1,
     "integer_phase_or_exit_review": 17,
     "intrinsic_bound_formula_review": 2,
     "operand_order_only": 15,
     "placement_and_retained_promises": 1,
     "pointer_phase_accounted": 1,
-    "pointer_phase_or_sharing_review": 22,
+    "pointer_phase_or_sharing_review": 24,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
     "retained_source_promises": 15,
@@ -8302,11 +8302,11 @@
       },
       "review": "open",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "The extra truncation is only part of the difference. Python carries C=@p+322+19*n, while Rust carries D=@p+19*n and adds 322 to each constant GEP offset. Every pointer use and the duplicate truncation still needs a scoped combined review.",
+        "Keep open and assign to the pointer-phase family. Exact stable cast sharing plus the existing guarded cleanup does not make the complete graphs match. Inventory similarity is not equivalence evidence.",
+        "The full Rust replay leaves this function byte-identical; original saved source hashes remain applicable. See the cast-group review in doc/strength_reduction_differences.md."
       ],
-      "group": "cast_width_or_reuse_review",
+      "group": "pointer_phase_or_sharing_review",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -8330,6 +8330,34 @@
         },
         "observable_inventory_delta": {},
         "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      },
+      "cast_review": {
+        "previous_group": "cast_width_or_reuse_review",
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 54,
+              "Trunc": 1
+            },
+            "dead_after_sharing": {},
+            "dominating_casts": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 54
+            },
+            "dead_after_sharing": {},
+            "dominating_casts": {},
+            "forwarders": 0
+          }
+        },
+        "source_python_sha256": "7bbce83d76594511a22e07680b0e3bef05a8ea99dc54b7480f0f60a70d42d6f2",
+        "source_rust_sha256": "140af3c01d3179b5ec2c89f94e57dfc814326b1284b5a41a7f4aacc11ddca27b",
         "projection_sha256": {},
         "llvm_verified": false
       }
@@ -10504,11 +10532,11 @@
       },
       "review": "open",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "The unused Python extension is only part of the difference. The backwards cleanup load moves an initial -8 pointer offset to the per-load address; counter/update phases still need a scoped review.",
+        "Keep open and assign to the pointer-phase family. Exact stable cast sharing plus the existing guarded cleanup does not make the complete graphs match. Inventory similarity is not equivalence evidence.",
+        "The full Rust replay leaves this function byte-identical; original saved source hashes remain applicable. See the cast-group review in doc/strength_reduction_differences.md."
       ],
-      "group": "cast_width_or_reuse_review",
+      "group": "pointer_phase_or_sharing_review",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -10529,6 +10557,31 @@
         },
         "observable_inventory_delta": {},
         "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      },
+      "cast_review": {
+        "previous_group": "cast_width_or_reuse_review",
+        "projections": {
+          "python": {
+            "dead": {
+              "ZExt": 1
+            },
+            "shared": {},
+            "dead_after_sharing": {},
+            "dominating_casts": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "dominating_casts": {},
+            "forwarders": 1
+          }
+        },
+        "source_python_sha256": "4e5dff750042725ef51044c52e2bfb8fefe658c9f2a8ca9df6194bfe709052ac",
+        "source_rust_sha256": "1cc9ceef4327f2cefe14fd6e29975df3194b7868ab3cba5159535d4cc51ae5c7",
         "projection_sha256": {},
         "llvm_verified": false
       }
@@ -10970,13 +11023,14 @@
         "SExt": -2,
         "ZExt": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_projection",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "Full module graphs match after guarded dead-pure/same-block sharing, sharing two identical sign extensions from the entry block, and equal empty-forwarder cleanup. Both projected modules LLVM-verify.",
+        "The shared operand is the same noundef i32 argument. Opcode, input/output types, operand identity and flags agree, attachments are excluded, and the surviving cast dominates each replacement. No instruction moves; all call/memory operands, effects, flags and CFG associations remain checked.",
+        "Python also retains one unused zext nneg; its poison-producing result is unconsumed and can be removed. The diagnostic does not discard a live promise or merge undef/freeze choices.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the cast-group review in doc/strength_reduction_differences.md."
       ],
-      "group": "cast_width_or_reuse_review",
+      "group": "dominating_cast_reuse_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -11003,6 +11057,40 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "cast_review": {
+        "previous_group": "cast_width_or_reuse_review",
+        "projections": {
+          "python": {
+            "dead": {
+              "ZExt": 1
+            },
+            "shared": {
+              "Shl": 1
+            },
+            "dead_after_sharing": {},
+            "dominating_casts": {
+              "SExt": 2
+            },
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Shl": 1
+            },
+            "dead_after_sharing": {},
+            "dominating_casts": {},
+            "forwarders": 1
+          }
+        },
+        "source_python_sha256": "75a3ef7e73b782c0e95fc3d36f233a8347f8ca02c5f66c7d9c2d858d5ee49195",
+        "source_rust_sha256": "d1b0d7bb74a0c9722d90e39e62815df03db6494f7c00fe602e5c7b2474c2408b",
+        "projection_sha256": {
+          "python": "3d86c4f305a54f880a3ab6a5b8d834f1f17e6ebe4a8f30cd861ef7421651bcfd",
+          "rust": "1dc06c29c954326f03cd9ea0ad8f58269d9ff71dacf04ef5c6536a5ec1d1d4a8"
+        },
+        "llvm_verified": true
       }
     },
     {
@@ -13609,9 +13697,9 @@
   "review_counts": {
     "accounted_combined_evidence": 1,
     "accounted_with_graph_and_execution": 7,
-    "accounted_with_graph_projection": 15,
+    "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 98,
+    "open": 97,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },

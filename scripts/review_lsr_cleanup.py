@@ -15,7 +15,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from classify_lsr_differences import parse_module, printed  # noqa: E402
-from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure, pure, share_stable_pure  # noqa: E402
+from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure, pure, share_dominating_integer_casts, share_stable_pure  # noqa: E402
 from lsr_graph_order import equal_under_pure_placement  # noqa: E402
 
 
@@ -80,9 +80,13 @@ def inspect_case(case, directory, artifacts=None, opt=None):
             group, review = "stable_pure_reuse_accounted", "accounted_with_graph_projection"
         else:
             for version, module in (("python", left), ("rust", right)):
+                stages[version]["dominating_casts"] = share_dominating_integer_casts(module, selected)
+            for version, module in (("python", left), ("rust", right)):
                 stages[version]["forwarders"] = collapse_empty_forwarders(module, selected)
             if matches(left, right):
-                group, review = "empty_forwarding_accounted", "accounted_with_graph_projection"
+                group = ("dominating_cast_reuse_accounted" if any(stages[v]["dominating_casts"] for v in stages)
+                         else "empty_forwarding_accounted")
+                review = "accounted_with_graph_projection"
             else:
                 review = "open"
                 changed = set(case["opcode_delta"])

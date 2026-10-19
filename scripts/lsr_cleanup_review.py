@@ -159,3 +159,37 @@ def collapse_empty_forwarders(module, selected):
             break
         else:
             return removed
+
+
+def share_dominating_integer_casts(module, selected):
+    """Share exact stable integer casts already available from a dominator.
+
+    Preserve opcode, both types, input identity, flags and attachment boundaries.
+    No instruction moves, and casts from independent undef/freeze choices cannot
+    match. A non-dominating cast in a sibling block is never a representative.
+    """
+    from isel.strength_reduction import dominator_tree
+    from llvm_ir.instructions import SExt, Trunc, ZExt
+    from llvm_ir.transform import erase_instruction, replace_all_uses_with
+    from llvm_ir.types import IntegerType
+
+    function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
+    available, shared = {}, Counter()
+    for block in function:
+        for inst in list(block):
+            if (not isinstance(inst, (SExt, Trunc, ZExt)) or inst.metadata
+                    or not isinstance(inst.type, IntegerType)
+                    or not isinstance(inst.operands[0].type, IntegerType) or not stable(inst)):
+                continue
+            key = (type(inst), inst.type, inst.operands[0], inst.flags)
+            candidates = available.setdefault(key, [])
+            source = next((value for value in candidates if value.parent is block
+                           or dominance.dominates(value.parent, block)), None)
+            if source is None:
+                candidates.append(inst)
+                continue
+            replace_all_uses_with(inst, source)
+            shared[type(inst).__name__] += 1
+            erase_instruction(inst)
+    return dict(sorted(shared.items()))

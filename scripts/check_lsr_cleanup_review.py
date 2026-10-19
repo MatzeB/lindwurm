@@ -6,7 +6,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from classify_lsr_differences import parse_module  # noqa: E402
-from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure, share_stable_pure  # noqa: E402
+from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure, share_dominating_integer_casts, share_stable_pure  # noqa: E402
 
 
 def links(module):
@@ -80,6 +80,36 @@ entry:
     assert share_stable_pure(parse_module(frozen), "f") == {"Add": 1}
     independent = frozen.replace(" %y = add", " %other = freeze i32 undef\n %y = add").replace("%y = add i32 %frozen", "%y = add i32 %other")
     assert share_stable_pure(parse_module(independent), "f") == {}
+    casts = """
+define i64 @f(i8 noundef %seed, i1 %cond, ptr %out) {
+entry:
+ %first = sext i8 %seed to i64
+ store i64 %first, ptr %out
+ br i1 %cond, label %left, label %right
+left:
+ %second = sext i8 %seed to i64
+ ret i64 %second
+right:
+ %third = sext i8 %seed to i64
+ ret i64 %third
+}
+"""
+    module = parse_module(casts)
+    assert share_dominating_integer_casts(module, "f") == {"SExt": 2}
+    links(module)
+    assert share_dominating_integer_casts(module, "f") == {}
+    for text in [casts.replace("i8 noundef %seed", "i8 %seed"),
+                 casts.replace("%first = sext", "%first = zext"),
+                 casts.replace("%first = sext i8 %seed to i64", '%first = sext i8 %seed to i64, !annotation !0') + '\n!0 = !{!"keep"}\n',
+                 casts.replace("%first = sext i8 %seed to i64", "%first = zext nneg i8 %seed to i64").replace("%second = sext", "%second = zext").replace("%third = sext", "%third = zext")]:
+        assert share_dominating_integer_casts(parse_module(text), "f") == {}
+    sibling = casts.replace(" %first = sext i8 %seed to i64\n store i64 %first, ptr %out\n", "").replace(
+        "left:\n", "left:\n %first = sext i8 %seed to i64\n store i64 %first, ptr %out\n")
+    module = parse_module(sibling)
+    assert share_dominating_integer_casts(module, "f") == {"SExt": 1}
+    # The right sibling keeps its independent cast; the left one is shared.
+    assert any(type(i).__name__ == "SExt" for f in module.functions for b in f if b.name == "right" for i in b)
+    links(module)
     forward = """
 define i32 @f(i1 %cond, i32 %a, i32 %b) {
 entry: br i1 %cond, label %edge, label %other
@@ -114,7 +144,7 @@ exit: ret i32 0
     module = parse_module(switch)
     assert collapse_empty_forwarders(module, "f") == 1
     links(module)
-    print("cleanup review: dead/live/barrier, stable/undef/freeze/flags, CFG/PHI/parallel-edge guards and reciprocal uses pass")
+    print("cleanup review: dead/live/barrier, stable/undef/freeze/flags, dominating casts, CFG/PHI/parallel edges and reciprocal uses pass")
 
 
 if __name__ == "__main__":

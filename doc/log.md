@@ -11477,3 +11477,19 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Reports: /tmp/llparse-lsr-current-increment-replay-01/report.json and
   /tmp/llparse-lsr-extra-counter-review-02/report.json. Open reviews remain 98;
   no new Python bug. Next review the three cast-width/reuse cases.
+
+## 2026-10-18 — Review cast reuse and separate pointer-phase differences
+
+- Account for runTestbench's two repeated sign extensions using exact stable
+  casts from a dominating block. Preserve types, flags, operand identity and
+  attachment boundaries; move no instruction. Complete module graphs match
+  after the existing dead-pure/forwarder cleanup. Both LLVM-verify.
+- Add definedness, opcode/flag/metadata, sibling-block, reciprocal-use and
+  idempotence checks. The saved 105-case cleanup review accounts for sixteen
+  cases under these projections; all thirty-two witnesses LLVM-verify. Ruff
+  and diff checks pass. Production code is unchanged from 3a429368.
+- showboard and new_Array2D_double also change pointer origin/read phase; move
+  them to that family and keep them open. Open reviews fall 98->97; raw counts
+  remain 326/15/145. Report: /tmp/llparse_lsr_dominating_cast_review.json;
+  witnesses: /tmp/llparse-lsr-dominating-cast-review-01/. No new Python bug.
+  Next review the two newly identified pointer cases.
