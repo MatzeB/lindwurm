@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from io import StringIO
 
-from llvm_ir.constants import BlockAddress
+from llvm_ir.constants import BlockAddress, ConstantArray
 from llvm_ir.transform import BlockLabelCache, block_labels
 from llvm_parse.parser import parse
 from llvm_print.print import block_address_label, block_name_in
@@ -37,6 +37,7 @@ def test_cache_agrees_with_numbering_each_function() -> None:
     module = parse(StringIO(SOURCE))
     assert module is not None
     table = module.globals[0].operands[0]
+    assert isinstance(table, ConstantArray)
     cache = BlockLabelCache()
     labels = []
     for constant in table.operands:
