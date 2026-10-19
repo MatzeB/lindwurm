@@ -13,11 +13,12 @@ anyway, whose dependency is a true one.
 
 The distance counts instructions in the final block order, the smallest
 over all paths into the operation: back through its block, then through
-each predecessor, around loops too. A call writes what it clobbers. At the
-start of the function, a register an entry argument arrives in counts as
-written just before the first instruction and any other as long ago, as in
-LLVM's ReachingDefAnalysis. Operations without a position of their own
-(`UNSCHEDULED`) and dependency-only operations (`NO_CODE`) are not counted.
+each predecessor, around loops too. A call writes its results but not the
+rest of what it clobbers, as LLVM's ReachingDefAnalysis ignores register
+masks. At the start of the function, a register an entry argument arrives
+in counts as written just before the first instruction and any other as
+long ago. Operations without a position of their own (`UNSCHEDULED`) and
+dependency-only operations (`NO_CODE`) are not counted.
 
 Requires REGISTERS_ASSIGNED and BLOCKS_LAYOUTED; run it last before
 emission, where no instruction moves any more. doc/false_dependencies.md
@@ -35,7 +36,6 @@ from mir.mifunction import (
     MIFunction,
     get_value_name,
 )
-from mir.mioperation import clobbered_register_units
 from mir.register import Register, RegisterUnits
 from mir.registers import assigned_register
 from mir.traits import NO_CODE, UNSCHEDULED
@@ -47,8 +47,6 @@ type InsertBreak = Callable[[Operation, Register], None]
 
 
 def _writes(operation: Operation, units: RegisterUnits) -> bool:
-    if clobbered_register_units(operation) & units:
-        return True
     for result in operation.results:
         register = assigned_register(result)
         if register is not None and register.register_units & units:

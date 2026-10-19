@@ -32,15 +32,22 @@ the actual distance and breaks where it is smaller.
 The distance is the smallest over all paths into the instruction, counted
 in instructions of the final block order: back through its block, then
 through each predecessor, around loops too, where the last write is often
-the same instruction in the previous iteration. A call counts as a write of
-every register it clobbers. At the start of the function, a register an
-argument arrives in counts as written just before the first instruction;
-the others as written long ago. This follows LLVM's `ReachingDefAnalysis`,
-which numbers instructions per block and carries the last write of each
-register unit across blocks, visiting loops twice (`LoopTraversal`). Here
-the distance is found by walking back from each instruction instead, with
-the clearance as the bound on the walk, which keeps it cheap without the
-analysis.
+the same instruction in the previous iteration. At the start of the
+function, a register an argument arrives in counts as written just before
+the first instruction; the others as written long ago. This follows LLVM's
+`ReachingDefAnalysis`, which numbers instructions per block and carries the
+last write of each register unit across blocks, visiting loops twice
+(`LoopTraversal`). Here the distance is found by walking back from each
+instruction instead, with the clearance as the bound on the walk, which
+keeps it cheap without the analysis.
+
+A call counts as a write of its results only, not of the other registers
+it clobbers. LLVM's definitions are register operands, and the register
+mask of a call is none of them. A callee's last write of a register lies
+at least its return before the instruction; counting every clobbered
+register as written at the call instead put a zero in front of each
+conversion of a loop that follows a call, since no register reached the
+clearance of 128 there, although the loop never touched `%xmm15`.
 
 `UNSCHEDULED` operations and dependency-only `NO_CODE` operations such as
 `StateJoin` do not count toward instruction distance. A join still has an
@@ -64,8 +71,7 @@ waiting for that register is already a true dependency. Otherwise it prefers
 the destination on ties and searches the class for the greatest clearance,
 stopping once it reaches 128 instructions. A register untouched in the loop
 can supply all its conversions without a zero in each iteration. The distance
-accounts for predecessors, backedges, entry definitions, and call clobbers as
-above.
+accounts for predecessors, backedges and entry definitions as above.
 
 A source with less clearance gets a zero only when its register is dead
 before the conversion. Sparse SSA liveness, walked backwards within the

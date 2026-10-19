@@ -180,3 +180,70 @@ func @defined_upper_lanes scheduled registers_assigned blocks_layouted {
 //   ^exit(%s1:state, %out:x.xmm0):
 // }
 // ```
+// A call writes its results, not every register it clobbers (LLVM's
+// ReachingDefAnalysis ignores register masks): the loop after it finds a
+// register it never writes and needs no zero.
+func @convert_after_call scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:x.gr64 = g.arbitrary [x.gr64]
+    %10:x.vr128 = g.arbitrary [x.vr128]
+    %11:state, %12:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
+    %13:state, %14:contents(stack) = x.MOV64mr [0(#2)] %11:state, %1:x.gr64, %12:x.gr64
+    %15:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+    %16:x.gr64<sub_32bit>[x.rax], %17:x.eflags = x.MOV32r0
+    %18:x.vr128[x.xmm0] = x.V_SET0
+    %19:state, %20:x.gr64[x.rcx] = x.MOV64rm [0(#2)] %11:state, %14:contents(stack), %12:x.gr64
+    x.JMP_1
+    > ^loop %15, %16, %18, %20
+  ^loop(%21:state, %22:x.gr64[x.rax], %23:x.vr128[x.xmm0], %24:x.gr64[x.rcx]) align=16:
+    %25:x.vr128[x.xmm1] = x.VCVTSI642SDrr %10:x.vr128, %22:x.gr64
+    %26:x.vr128[x.xmm0] = x.VADDSDrr %23:x.vr128, %25:x.vr128
+    %27:x.gr64[x.rax], %28:x.eflags = x.INC64r %22:x.gr64
+    %29:x.eflags = x.CMP64rr %24:x.gr64, %27:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %29:x.eflags
+    > ^exit.0 %21
+    > ^loop %21, %27, %26, %24
+  ^exit.0(%30:state):
+    %31:state, %32:x.gr64[x.rax], %33:x.rsp = x.POP64r %30:state, %12:x.rsp
+    x.RET64 %31:state
+    > ^exit %31, %26, %33, %3, %4, %5, %6, %7, %8
+  ^exit(%34:state, %35:x.xmm0, %36:x.rsp, %37:x.rbx, %38:x.rbp, %39:x.r12, %40:x.r13, %41:x.r14, %42:x.r15):
+  frame {
+    stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+    size=8
+  }
+}
+// ```output
+// func @convert_after_call scheduled registers_assigned frame_layouted frame_lowered blocks_layouted {
+//   attributes "target-cpu"="x86-64-v3"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64 = g.arbitrary [x.gr64]
+//     %10:x.vr128 = g.arbitrary [x.vr128]
+//     %11:state, %12:x.rsp = x.PUSH64r %0:state, %2:x.rsp, %9:x.gr64
+//     %13:state, %14:contents(stack) = x.MOV64mr [0(#2)] %11:state, %1:x.gr64, %12:x.gr64
+//     %15:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %11:state
+//     %16:x.gr64<sub_32bit>[x.rax], %17:x.eflags = x.MOV32r0
+//     %18:x.vr128[x.xmm0] = x.V_SET0
+//     %19:state, %20:x.gr64[x.rcx] = x.MOV64rm [0(#2)] %11:state, %14:contents(stack), %12:x.gr64
+//     x.JMP_1
+//     > ^loop %15, %16, %18, %20
+//   ^loop(%21:state, %22:x.gr64[x.rax], %23:x.vr128[x.xmm0], %24:x.gr64[x.rcx]) align=16:
+//     %25:x.vr128[x.xmm1] = x.VCVTSI642SDrr %10:x.xmm2, %22:x.gr64
+//     %26:x.vr128[x.xmm0] = x.VADDSDrr %23:x.vr128, %25:x.vr128
+//     %27:x.gr64[x.rax], %28:x.eflags = x.INC64r %22:x.gr64
+//     %29:x.eflags = x.CMP64rr %24:x.gr64, %27:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %29:x.eflags
+//     > ^exit.0 %21
+//     > ^loop %21, %27, %26, %24
+//   ^exit.0(%30:state):
+//     %31:state, %32:x.gr64[x.rax], %33:x.rsp = x.POP64r %30:state, %12:x.rsp
+//     x.RET64 %31:state
+//     > ^exit %31, %26, %33, %3, %4, %5, %6, %7, %8
+//   ^exit(%34:state, %35:x.xmm0, %36:x.rsp, %37:x.rbx, %38:x.rbp, %39:x.r12, %40:x.r13, %41:x.r14, %42:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     size=8
+//   }
+// }
+// ```
