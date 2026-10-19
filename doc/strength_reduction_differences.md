@@ -292,3 +292,51 @@ performance equivalence is claimed. Artifacts:
 - `/tmp/llparse-lsr-shift-congruence-bench-01/report.json`
 - `/tmp/llparse_lsr_shift_congruence_{before,gate,execution,clippy,verify,inventory}.log`
 - `/tmp/llparse-lsr-shift-congruence-inline-execution-01`
+
+
+## Actual corpus checksum: scalar exit phase and vector trip setup
+
+`internet_checksum` in Trimaran netbench-url `2_url.ll` has 14 scalar PHIs in
+Rust versus Python's 13. The extra scalar-tail recurrence starts two above the
+original residual length. With original header value R and emitted value C,
+C = R + 2 modulo i32. Both updates subtract two. Rust's exit expression is
+(C - 2) - 2 = R - 2, exactly the original post-update residual. The original
+counter remains live through the samesign unsigned comparison against three.
+Python leaves that scalar recurrence in its original phase. Rust thus retains
+an extra counter; matching results does not eliminate this quality difference.
+
+The vector setup also spells its rounded-down word count differently. For
+positive i32 lengths taking the vector path, W = ((n - 2) >> 1) + 1. Python's
+bound is W & -16; Rust computes 16 * zext(trunc_i28(W >> 4)). The quotient fits
+in 28 bits for this input domain, so the truncation is lossless. Both increment
+the vector word index by sixteen and use the same 32 bytes each iteration.
+The final carry-fold loop has the same recurrence and bounds.
+
+`scripts/check_lsr_checksum_difference.py` extracts the actual original,
+Python and Rust function definitions from a comparison output directory,
+retaining instruction promises. It removes reviewed TBAA/loop hints and target
+tuning groups to build a host-neutral program with the required LLVM reduction
+intrinsic. The oracle independently sums complemented little-endian words
+with u64 wrapping, adds the odd byte, folds carries and swaps bytes.
+
+All 2,070 calls over 690 scenarios pass the oracle. Six byte patterns include
+zero, all ones, both alternating orders, a linear pattern and deterministic
+pseudorandom data. Lengths cover every value 0..96, scalar/vector boundaries,
+several longer odd/even sizes through 2,048 bytes, and -1/INT_MIN. Two LLVM-valid
+negative controls (wrong return and missing scalar complement) are rejected.
+These bounded executions do not cover all lengths/buffers or prove performance.
+No new Python bug was found, and the extra PHI remains an open quality item.
+
+Reproduce with:
+
+```sh
+python scripts/check_lsr_checksum_difference.py \
+  --comparison-dir /tmp/llparse-lsr-shift-congruence-bench-01 \
+  --output-dir /tmp/llparse-lsr-checksum-execution-new \
+  --llvm-opt /nix/store/liidm35s6v45r15i8gnik7gnjg29k0lj-llvm-21.1.8/bin/opt
+```
+
+The output report records the Python revision and hashes of all three source
+artifacts. Verified outputs: `/tmp/llparse-lsr-checksum-execution-02`.
+Six separate Crystal_Cholesky reruns also produce byte-identical output; the
+previous counter-name swap has not reproduced as process nondeterminism.

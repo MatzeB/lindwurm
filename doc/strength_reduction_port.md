@@ -1675,3 +1675,19 @@ Flagged/variable/out-of-range shifts remain rejected. All 486 broader raw
 outputs LLVM-verify, with unchanged 326/16/144 raw counts and no pass failures.
 Inline execution checks still pass all 1,107 calls and three negative controls.
 Eleven broader functions retain extra scalar PHIs; full parity is unfinished.
+
+
+## Execute the actual corpus checksum difference
+
+Classified internet_checksum's extra scalar PHI as a counter two above the
+original residual length, with an equivalent post-update exit expression.
+The vector setup's i28 truncation is lossless for positive i32 lengths; both
+versions use the same rounded-down vector bound. The extra counter remains
+an optimization-quality gap; this classification does not remove it.
+
+The new checksum execution script uses actual saved corpus functions and an
+independent wrapping-sum oracle. All 2,070 original/Python/Rust calls over 690
+scenarios pass, including scalar/vector boundaries, odd tails and negative
+lengths; two LLVM-valid mutants are rejected. Source hashes and Python revision
+are saved in its report. No new Python correctness bug was found. Full parity
+and the remaining eleven extra-PHI cases are still unfinished.

@@ -11197,3 +11197,27 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining broader mismatch inventory: eleven cases with more scalar PHIs,
   eight fewer and 141 equal. No new Python correctness bug; full parity is
   unfinished and detailed cost modeling remains deferred.
+
+
+## 2026-10-18 — Execute and classify the actual corpus checksum difference
+
+- Investigate the remaining eleven extra-PHI functions. internet_checksum's
+  extra recurrence is the original scalar residual plus two; its final
+  expression subtracts four, agreeing with the original residual minus two.
+  Its vector trip setup truncates a quotient to i28, which is lossless on
+  positive i32 input lengths. Record the algebra and remaining quality gap.
+- Add scripts/check_lsr_checksum_difference.py, consuming saved comparison
+  outputs and the actual three function definitions. Keep instruction promises;
+  remove only reviewed TBAA/loop hints and target groups in the test program.
+  Check against an independent u64-wrapping checksum oracle, rather than only
+  comparing transformed versions to each other.
+- Pass 2,070 original/Python/Rust calls across 690 scenarios, six data patterns,
+  negative lengths, every length 0..96 and vector/odd/even boundaries through
+  2,048 bytes. Reject LLVM-valid wrong-return and lost-complement mutants.
+  Ruff lint/format and diff checks pass. Artifacts:
+  /tmp/llparse-lsr-checksum-execution-02 and
+  /tmp/llparse_lsr_checksum_execution.log. Source hashes/revision are recorded.
+- Six independent Crystal_Cholesky reruns produce identical bytes; the prior
+  name swap does not reproduce as process nondeterminism. No production IR
+  change or new Python bug this chunk. All eleven extra-PHI quality items
+  remain; full parity is unfinished.
