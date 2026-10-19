@@ -623,6 +623,16 @@ and passes its check with llc.
 ClamAV stopped compiling between `330b077` and `07b56296`: unwind emission
 raises "`@nsis_BZ2_bzDecompress`: the caller's RBX is lost at a call"
 (`x86/unwind.py`) on `33_libclamav_nsis_bzlib.ll`. codex_3 is bisecting it.
+The cause: `UChar pos[BZ_N_GROUPS]; for (v = 0; v < nGroups; v++) pos[v] = v;`
+is vectorized with 32-byte stores into the 6-byte array, on a path only
+nGroups of 128 or more takes, which never happens. The frame puts the
+pushed RBX right above the array, so the store overlaps its slot, and
+the unwind check cannot tell this from a real clobber: by emission the
+addresses are RSP offsets, and nothing names the object a store writes.
+Reduced: an `alloca [6 x i8]`, a `store <32 x i8>` to it, a call, and a
+value loaded before the call returned after it. A store that leaves its
+object has undefined behavior; clipping each store to its object needs
+the laid-out objects' extents at emission.
 
 ## Where llc executes fewer instructions
 
@@ -792,11 +802,35 @@ before keeping it.
 17. **Bit-packing loops** (~2.6e9; huffbench `compdecomp`): `setne` into a
     zeroed register and `add` where llc ORs the `setne` byte into the
     byte being built; the decoder takes one compare more per bit.
-18. **Zeroing before each conversion in a loop** (~1.6e9): mafft's
-    unrolled loop still has a `vxorps` before every `vcvtsi2ss`, and so
-    do neural, pi, mandel and CrystalMk. llc zeroes one register outside
-    the loop that the loop never writes and converts into it every time
-    (doc/false_dependencies.md).
+18. **Zeroing before each conversion in a loop** (~1.6e9): mostly done.
+    The distance counted a call as a write of every register it clobbers,
+    so no register reached the clearance in a loop after a call; LLVM
+    ignores register masks, and so do we now (doc/false_dependencies.md).
+    pi, mandel and most of mafft lost their zeros. Left: mafft's
+    Calignm1, Halignmm, MSalignmm and Ralignmm keep some, probably where
+    the loop uses every XMM register.
+24. **Loop invariants evicted inside the loop** (flops-5, flops-6/8): the
+    header takes all sixteen XMM registers with invariants, and the copy a
+    tied FMA needs of an invariant operand is the seventeenth. One
+    invariant is then evicted in the body, a store every round, and
+    reloaded on the back edge into its header register. The loop entry
+    budget (`_loop_entry_budgets()`) only holds back values needed after
+    the loop. llc leaves three invariants in memory from the start and
+    folds their reloads into the FMAs. With a loop peak above the
+    registers there are, the entry should leave the least used invariants
+    in memory.
+25. **AVX-512 hosts** (vultr-2 Genoa builds with -march=native): the IR
+    uses scatters, 512-bit vectors, masked stores of word lanes and
+    xmm16-31, none of which we select. Scatters expand to a store per lane
+    (Shootout-C++/ary2: 1774 instructions against 388), TSVC `init` takes
+    twice the instructions in YMM pieces with `vpmuludq` sequences for
+    `vpmullq`, flops-8 spills three invariants that llc keeps in xmm16 and
+    up, and nbench's `DoAssignIteration` expands about 200 masked accesses
+    into 2595 blocks, so that allocation's `compute_flow()` (about 65k
+    block summaries over some 340 live values each) takes minutes.
+    Masked loads and stores of 32/64-bit lanes wider than 256 bits are
+    split into `vmaskmov*` now. Comparisons between llpc and llc on such
+    hosts measure the missing AVX-512 support as much as anything else.
 19. **Address arithmetic per iteration** (~1.6e9): enc-3des recomputes the
     S-box table addresses by `lea` in each round (llc keeps them in
     registers); PAQ8p `Mixer::p` takes a `lea` per iteration for its second

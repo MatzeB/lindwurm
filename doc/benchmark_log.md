@@ -35,6 +35,46 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-19: the llc gaps of the vultr half runs
+
+**Data:** the half runs of `0283f861` on vultr-2 (AMD EPYC Genoa, AVX-512,
+`-march=native`) and vultr-1 (EPYC Rome, AVX2), one code offset, three runs.
+Reproduced here with clang and llc 23.1 and `--march znver4` or `znver2`;
+code built for AVX-512 does not run on this machine, so its numbers below
+are static or come from the same IR retargeted to `x86-64-v3` (the
+vectorized code unchanged, the AVX-512 features off).
+
+**Changes** (branch `claude_2_llcgap`): `c8fcbeab` (calls write only their
+results for false dependencies), `28031336` (a join of constants takes a
+register), `84c5ffaa` (masked loads and stores wider than a YMM register
+split into `vmaskmov*`), and the build and wrong-code fixes of ecbdes,
+blowfish, floyd-warshall, g721 and Bullet.
+
+Timed here, `-march=native` (Raptor Lake), one offset, cycles and
+instructions, base `0283f861`:
+
+| program | base | branch | llc |
+|---|---|---|---|
+| McCat bintr | 239M / 156M | 223M / 158M | 221M / 148M |
+| Misc/pi | 1.36G / 882M | 1.36G / 800M | 1.36G / 760M |
+| Shootout/ackermann@12 | 1.98G / 5.73G | 1.98G / 5.73G | 1.67G / 6.09G |
+| Prolangs-C++/life | 2.05G / 5.29G | 2.05G / 5.29G | 2.02G / 4.97G |
+| Misc/flops-8 | 1.48G / 3.81G | 1.48G / 3.81G | 1.46G / 3.65G |
+
+ackermann over 8 offsets: 1.76G (±9%) against llc's 1.77G (±10%); its
+vultr-2 ratio of 1.20 is code position. The Rome gaps (backprop 1.27,
+flops-5 1.10, CRC32 1.09 in cycles) do not show here with `--march
+znver2`: backprop 1.45G against llc's 1.56G, flops-5 and CRC32 even.
+
+TSVC ControlFlow-dbl, znver4 IR, static instructions / `(%rsp)` accesses:
+base 70860/5592, branch 51780/754, llc 25182/13 (the rest is mostly
+AVX-512: ZMM registers, `vpmullq`, scatters). Retargeted to `x86-64-v3`
+and run: base 3.38 s, branch 1.075 s, llc 1.074 s, the same output. Other
+static sizes, base to branch (llc): Puzzle 2790 to 1417 (1028), neural
+6099 to 3633 (2913), Obsequi 23557 to 18313 (11783), HACCKernels 3666 to
+2875 (1607). The `vxorps` in front of conversions in mafft: 116 to 3 in
+`mltaln9`, 57 to 0 in `Galign11`.
+
 ## 2026-10-18: shuffle chains, in-place blends, YMM lane splats and masks
 
 **Change:** `cac188d5`, rebased as `03ceb977` (shuffle chains of constants and a splat composed
