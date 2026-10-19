@@ -212,6 +212,8 @@ def plan_x86_abi(function: MIFunction) -> None:
                     _scalar_type(g.value_type(arg)) for arg in g.call_arguments(call)
                 )
                 or (isinstance(target, GlobalValue) and target.name.startswith("llvm."))
+                # Its constraints say where its operands go (x86/inline_asm.py).
+                or call.operands[0].value.owner.name is ops.I_InlineAsm
             ):
                 continue
             plan.calls[operation] = ABICallPlan(

@@ -1,0 +1,359 @@
+"""`INLINEASM`: a call of LLVM inline assembly, whose text goes into the
+output with its operands filled in (doc/x86_isel.md, "Inline assembly").
+
+The operation reads a state first and makes one; its other operands and
+results are the registers of the assembly's operands, and its properties
+say what each `$N` of the text stands for (`AsmOperands`):
+
+- a register result, for an output `=r` or `={ax}`;
+- a register operand, for an input `r`, `{cx}` or one tied to an output;
+- memory, whose address a register operand holds: `*m`, the operand of
+  `fnstcw $0`, prints as `(%rax)`;
+- an immediate, for a constant input of `i` or `n`, which prints as `$42`.
+
+The clobbered registers are a clobber mask, as for a call. The text is the
+LLVM template, AT&T syntax only; `format_inline_asm()` expands it.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass, field
+from enum import Enum
+
+from mir.mioperation import (
+    MI_CLOBBERS,
+    MIOperandSpec,
+    MIOperationProperties,
+    ReadState,
+    WriteState,
+    mioperation_name,
+    remapped_operand_index,
+)
+from mir.register import Register, RegisterClass, RegisterUnits
+
+from .gen import registers
+from .gen.registers import CLS_GR64, R_DF, R_EFLAGS, R_FPSW, X86SubReg
+
+
+class AsmOperandKind(Enum):
+    RESULT = "r"
+    OPERAND = "o"
+    MEMORY = "m"
+    IMMEDIATE = "i"
+
+
+@dataclass(slots=True, frozen=True)
+class AsmOperand:
+    """What `$N` of the template stands for: a result or an operand of the
+    operation by its index, or an immediate. `bits` is the width of the
+    value, which a register prints in unless a modifier says otherwise."""
+
+    kind: AsmOperandKind
+    index: int
+    bits: int = 64
+    # The class of a register operand, for the verifier; None where the
+    # operand is in a fixed register or the entry is no operand.
+    register_class: RegisterClass | None = field(default=None, compare=False)
+
+    def text(self) -> str:
+        return f"{self.kind.value}{self.index}:{self.bits}"
+
+
+@dataclass(slots=True)
+class AsmOperands:
+    """The template's operands in order, and the ties of inputs to outputs:
+    an operand index and the result it shares a register with."""
+
+    entries: tuple[AsmOperand, ...] = ()
+    ties: tuple[tuple[int, int], ...] = ()
+
+    def operand_indices(self) -> Iterable[int]:
+        for entry in self.entries:
+            if entry.kind in (AsmOperandKind.OPERAND, AsmOperandKind.MEMORY):
+                yield entry.index
+        for operand, _result in self.ties:
+            yield operand
+
+    def operand_classes(self) -> Iterable[tuple[int, RegisterClass]]:
+        for entry in self.entries:
+            if entry.register_class is not None:
+                yield entry.index, entry.register_class
+
+    def remap_operands(self, mapping: Sequence[int | None]) -> None:
+        self.entries = tuple(
+            AsmOperand(
+                entry.kind,
+                remapped_operand_index(mapping, entry.index),
+                entry.bits,
+                entry.register_class,
+            )
+            if entry.kind in (AsmOperandKind.OPERAND, AsmOperandKind.MEMORY)
+            else entry
+            for entry in self.entries
+        )
+        self.ties = tuple(
+            (remapped_operand_index(mapping, operand), result)
+            for operand, result in self.ties
+        )
+
+
+@dataclass(slots=True, frozen=True)
+class AsmOperandsSpec(MIOperandSpec):
+    """Names the properties field with the template's operands."""
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class InlineAsmProperties(MIOperationProperties):
+    template: str = ""
+    asm: AsmOperands = field(default_factory=AsmOperands, hash=False)
+    clobbers: RegisterUnits = 0
+
+
+I_INLINEASM = mioperation_name(
+    "INLINEASM",
+    "",
+    InlineAsmProperties,
+    (MI_CLOBBERS,),
+    namespace="x86",
+    text_name="INLINEASM",
+    OP_state=ReadState(None, 0),
+    OP_asm=AsmOperandsSpec("asm"),
+    RES_state=WriteState(None, 0),
+)
+
+
+class InlineAsmError(NotImplementedError):
+    """Inline assembly this backend cannot handle."""
+
+
+@dataclass(slots=True)
+class Constraint:
+    """One comma-separated entry of LLVM's constraint string."""
+
+    output: bool = False
+    indirect: bool = False
+    early_clobber: bool = False
+    # A digit: the output this input shares a register with.
+    tied: int | None = None
+    # `{ax}`, or a letter naming one register such as `a`.
+    register: Register | None = None
+    codes: str = ""
+
+
+@dataclass(slots=True)
+class Constraints:
+    operands: list[Constraint] = field(default_factory=list)
+    clobbers: RegisterUnits = 0
+
+
+_LETTER_REGISTERS = {
+    "a": "rax",
+    "b": "rbx",
+    "c": "rcx",
+    "d": "rdx",
+    "S": "rsi",
+    "D": "rdi",
+}
+# Constraint letters this backend satisfies: a general-purpose register,
+# memory, an immediate, an SSE register.
+_REGISTER_CODES = frozenset("rqQRlg")
+_MEMORY_CODES = frozenset("moVg")
+_IMMEDIATE_CODES = frozenset("inegIJKLMNOZ")
+_VECTOR_CODES = frozenset("xvY")
+
+
+def _registers_by_name() -> dict[str, Register]:
+    return {
+        value.asmname.lower(): value
+        for value in vars(registers).values()
+        if isinstance(value, Register) and value.asmname
+    }
+
+
+_REGISTERS = _registers_by_name()
+
+
+def register_named(name: str) -> Register:
+    """The register a constraint's `{name}` names, as LLVM spells it."""
+    register = _REGISTERS.get(name.lower())
+    if register is None:
+        raise InlineAsmError(f"inline asm register {{{name}}}")
+    return register
+
+
+def _clobber(name: str) -> RegisterUnits:
+    lowered = name.lower()
+    if lowered == "memory":
+        # The operation orders against every memory access by its state.
+        return 0
+    if lowered in ("cc", "flags", "eflags"):
+        return R_EFLAGS.register_units
+    if lowered == "dirflag":
+        return R_DF.register_units
+    if lowered == "fpsr":
+        return R_FPSW.register_units
+    return register_named(lowered).register_units
+
+
+def parse_constraints(text: str) -> Constraints:
+    """LLVM's constraint string, as `InlineAsm::ParseConstraints()` reads it,
+    for the forms this backend handles."""
+    result = Constraints()
+    if not text:
+        return result
+    for entry in text.split(","):
+        if entry.startswith("~"):
+            if not (entry.startswith("~{") and entry.endswith("}")):
+                raise InlineAsmError(f"inline asm clobber {entry}")
+            result.clobbers |= _clobber(entry[2:-1])
+            continue
+        constraint = Constraint()
+        rest = entry
+        if rest.startswith("="):
+            constraint.output = True
+            rest = rest[1:]
+        if rest.startswith("&"):
+            constraint.early_clobber = True
+            rest = rest[1:]
+        if rest.startswith("*"):
+            constraint.indirect = True
+            rest = rest[1:]
+        if "|" in rest or rest.startswith(("^", "!")):
+            raise InlineAsmError(f"inline asm constraint {entry}")
+        if rest.startswith("{") and rest.endswith("}"):
+            constraint.register = register_named(rest[1:-1])
+        elif rest.isdigit():
+            constraint.tied = int(rest)
+        elif len(rest) == 1 and rest in _LETTER_REGISTERS:
+            constraint.register = register_named(_LETTER_REGISTERS[rest])
+        elif rest and all(
+            code in _REGISTER_CODES | _MEMORY_CODES | _IMMEDIATE_CODES | _VECTOR_CODES
+            for code in rest
+        ):
+            constraint.codes = rest
+        else:
+            raise InlineAsmError(f"inline asm constraint {entry}")
+        result.operands.append(constraint)
+    return result
+
+
+def allows_register(constraint: Constraint) -> bool:
+    return any(code in _REGISTER_CODES for code in constraint.codes)
+
+
+def allows_vector(constraint: Constraint) -> bool:
+    return any(code in _VECTOR_CODES for code in constraint.codes)
+
+
+def allows_memory(constraint: Constraint) -> bool:
+    return any(code in _MEMORY_CODES for code in constraint.codes)
+
+
+def allows_immediate(constraint: Constraint) -> bool:
+    return any(code in _IMMEDIATE_CODES for code in constraint.codes)
+
+
+# `$N`, `${N}`, `${N:modifier}`, `${:name}`, `$$` and the dialect markers.
+_TEMPLATE = re.compile(r"\$(?:(\d+)|\{(\d*)(?::([a-zA-Z]+))?\}|(\$)|([(|)]))")
+
+_MODIFIER_SUB_REGISTERS = {
+    "b": X86SubReg.sub_8bit,
+    "h": X86SubReg.sub_8bit_hi,
+    "w": X86SubReg.sub_16bit,
+    "k": X86SubReg.sub_32bit,
+}
+_WIDTH_SUB_REGISTERS = {
+    8: X86SubReg.sub_8bit,
+    16: X86SubReg.sub_16bit,
+    32: X86SubReg.sub_32bit,
+}
+
+
+def operand_sub_register(bits: int, modifier: str | None) -> X86SubReg | None:
+    """The part of a 64-bit register `$N` prints: by its modifier, or by the
+    width of its value; None for all of it."""
+    if modifier is None:
+        return _WIDTH_SUB_REGISTERS.get(bits)
+    if modifier == "q":
+        return None
+    sub_register = _MODIFIER_SUB_REGISTERS.get(modifier)
+    if sub_register is None:
+        raise InlineAsmError(f"inline asm operand modifier {modifier}")
+    return sub_register
+
+
+def format_inline_asm(
+    template: str,
+    operand: Callable[[int, str | None], str],
+    unique_id: int,
+) -> Iterator[str]:
+    """The lines of the expanded template, AT&T variants chosen;
+    `operand(N, modifier)` renders `$N`."""
+    pieces: list[str] = []
+    position = 0
+    # Inside `$(att$|intel$)`: whether the text belongs to the second variant.
+    variant: int | None = None
+    for match in _TEMPLATE.finditer(template):
+        if variant != 1:
+            pieces.append(template[position : match.start()])
+        position = match.end()
+        number, braced, modifier, dollar, marker = match.groups()
+        if marker is not None:
+            if marker == "(":
+                variant = 0
+            elif marker == "|":
+                variant = 1
+            else:
+                variant = None
+            continue
+        if variant == 1:
+            continue
+        if dollar is not None:
+            pieces.append("$")
+        elif number is not None:
+            pieces.append(operand(int(number), None))
+        elif braced:
+            pieces.append(operand(int(braced), modifier))
+        elif modifier == "uid":
+            pieces.append(str(unique_id))
+        elif modifier == "comment":
+            pieces.append("#")
+        elif modifier == "private":
+            pieces.append(".L")
+        else:
+            raise InlineAsmError(f"inline asm template ${{:{modifier}}}")
+    if variant != 1:
+        pieces.append(template[position:])
+    for line in "".join(pieces).split("\n"):
+        line = line.strip()
+        if line:
+            yield line
+
+
+def asm_operands_text(properties: InlineAsmProperties) -> str:
+    """How MIR writes the template's operands: `("m1:16", "r1:32")`, then
+    the ties of operands to results, `ties=(2: 1)`."""
+    entries = ", ".join(f'"{entry.text()}"' for entry in properties.asm.entries)
+    text = f"({entries})"
+    if properties.asm.ties:
+        ties = ", ".join(
+            f"{operand}: {result}" for operand, result in properties.asm.ties
+        )
+        text += f", ties=({ties})"
+    return text
+
+
+def parse_asm_operand(text: str) -> AsmOperand:
+    """An entry of `asm_operands_text()` back; the class of a register
+    operand is left for the caller to take from its constraint."""
+    match = re.fullmatch(r"([romi])(-?\d+):(\d+)", text)
+    if match is None:
+        raise ValueError(f"malformed inline asm operand '{text}'")
+    return AsmOperand(
+        AsmOperandKind(match[1]),
+        int(match[2]),
+        int(match[3]),
+        CLS_GR64 if match[1] == "m" else None,
+    )

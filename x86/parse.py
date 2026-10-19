@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import Field, fields
+from dataclasses import Field, fields, replace
 from typing import Any, TextIO
 
 from ir.ir import Operation, OperationName, Type
@@ -42,6 +42,7 @@ from mir.scan import (
     Name,
     Number,
     OperandIndex,
+    QuotedName,
 )
 from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
@@ -50,6 +51,14 @@ from . import generic_ops
 from .fp80 import OPCODES as FP80_OPCODES
 from .gen import instructions, registers
 from .gen.registers import X86SubReg
+from .inline_asm import (
+    I_INLINEASM,
+    AsmOperand,
+    AsmOperandKind,
+    AsmOperands,
+    InlineAsmProperties,
+    parse_asm_operand,
+)
 from .operands import (
     CCODE,
     AddressProperties,
@@ -76,6 +85,7 @@ def _operation_names() -> dict[str, OperationName]:
         STATE_JOIN.name: STATE_JOIN,
         ARBITRARY.name: ARBITRARY,
         I_TRAP_KEEP.name: I_TRAP_KEEP,
+        I_INLINEASM.name: I_INLINEASM,
         LOOP_INFINITE.name: LOOP_INFINITE,
         I_SETCC32r.name: I_SETCC32r,
     }
@@ -414,6 +424,47 @@ def _resolve_trap_slots(
     properties.slots = tuple(slots)
 
 
+def _parse_inline_asm(parse: Parser) -> InlineAsmProperties:
+    """`["fnstcw $0", ("m1:16"), ties=(2: 1), 0x...]` (x86/inline_asm.py)."""
+    parse.expect(LBRACKET)
+    if not isinstance(parse.token, QuotedName):
+        raise parse.fail("expected the inline asm template in quotes")
+    template = parse.expect_name("the inline asm template")
+    parse.expect(COMMA)
+    parse.expect(LPAREN)
+    entries: list[AsmOperand] = []
+    while not parse.maybe(RPAREN):
+        if not isinstance(parse.token, QuotedName):
+            raise parse.fail("expected an inline asm operand in quotes")
+        try:
+            entries.append(parse_asm_operand(parse.expect_name("an asm operand")))
+        except ValueError as error:
+            raise parse.fail(str(error)) from error
+        if not parse.maybe(COMMA):
+            parse.expect(RPAREN)
+            break
+    parse.expect(COMMA)
+    ties: list[tuple[int, int]] = []
+    if parse.maybe_name("ties"):
+        parse.expect(EQUAL)
+        parse.expect(LPAREN)
+        while not parse.maybe(RPAREN):
+            operand = parse.expect_number("a tied operand")
+            parse.expect(COLON)
+            ties.append((operand, parse.expect_number("its result")))
+            if not parse.maybe(COMMA):
+                parse.expect(RPAREN)
+                break
+        parse.expect(COMMA)
+    clobbers = parse.expect_number("the clobbered register units")
+    parse.expect(RBRACKET)
+    return InlineAsmProperties(
+        template=template,
+        asm=AsmOperands(tuple(entries), tuple(ties)),
+        clobbers=clobbers,
+    )
+
+
 def parse_properties(parse: Parser, name: OperationName) -> Any:
     """The `print_attributes` hook read backwards: `[value, ...]` in field
     order, for an opcode with properties."""
@@ -421,6 +472,8 @@ def parse_properties(parse: Parser, name: OperationName) -> Any:
         return generic_parse.parse_properties(parse, name)
     if name is I_TRAP_KEEP:
         return _parse_trap(parse)
+    if name is I_INLINEASM:
+        return _parse_inline_asm(parse)
 
     # `MIOperationName.properties_type` is declared as a bare `type`; every
     # opcode's is in fact a properties dataclass, which is what makes the
@@ -481,6 +534,9 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
         return
     constraints = operand_constraints(operation)
     results = operation.results
+    if name is I_INLINEASM:
+        _finish_inline_asm(parse, operation)
+        return
     for spec in name.operands_results:
         if not isinstance(spec, WriteRegister) or spec.tied_to is None:
             continue
@@ -506,6 +562,33 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
             )
         operand_constraint.tied_to = spec.result_index
         result_constraint.tied_to = spec.tied_to
+
+
+def _finish_inline_asm(parse: Parser, operation: Operation) -> None:
+    """Re-tie the ties the properties list, and give each register operand
+    of the template the class its constraint has, for the verifier."""
+    properties = operation.properties
+    assert isinstance(properties, InlineAsmProperties)
+    constraints = operand_constraints(operation)
+    for operand, result in properties.asm.ties:
+        if operand >= len(constraints) or result >= len(operation.results):
+            raise parse.fail("INLINEASM ties a missing operand or result")
+        operand_constraint = constraints[operand]
+        result_constraint = operation.results[result].type
+        if not isinstance(operand_constraint, RegisterClassOperand) or not isinstance(
+            result_constraint, RegisterClassResult
+        ):
+            raise parse.fail("INLINEASM: a tied operand needs a register class")
+        operand_constraint.tied_to = result
+        result_constraint.tied_to = operand
+    entries = []
+    for entry in properties.asm.entries:
+        if entry.kind is AsmOperandKind.OPERAND and entry.index < len(constraints):
+            constraint = constraints[entry.index]
+            if isinstance(constraint, RegisterClassOperand):
+                entry = replace(entry, register_class=constraint.register_class)
+        entries.append(entry)
+    properties.asm.entries = tuple(entries)
 
 
 def parse_context() -> ParseContext:

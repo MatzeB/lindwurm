@@ -949,6 +949,11 @@ code_size = "medium"
 timed = false
 
 [[benchmark]]
+path = "MultiSource/Applications/minisat"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
 path = "MultiSource/Applications/aha"
 code_size = "medium"
 timed = false

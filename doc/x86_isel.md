@@ -202,6 +202,43 @@ i64 index and owns ordinary successor edges via its block. `_isel_switch.py`
 only selects these two operations; it does not construct decision blocks.
 Generated arithmetic and FP constants pass through ordinary scalar legalization.
 
+## Inline assembly
+
+A call of inline assembly becomes `INLINEASM` (`x86/inline_asm.py`,
+selection in `x86/isel/_isel_inline_asm.py`). ABI planning leaves such a
+call alone: its constraints say where its operands go. The operation takes
+the call's state and makes one, whether or not the assembly has side
+effects, so it stays where the program put it; it carries the clobbered
+registers as a mask the allocator and scheduler read as they do a call's.
+It does not make the function a caller: no aligned frame for it.
+
+LLVM numbers the constraints outputs first. A direct output is a result,
+a struct of results where there are several (the parts of the call, as for
+the overflow intrinsics); an indirect output (`=*m`) and each input take
+the call's arguments in order:
+
+| Constraint | Operand |
+|---|---|
+| `r`, `q`, `R`, `l`, `g` (integer, pointer) | a general-purpose register of the value's width |
+| `x`, `v`, `Y` (`float`, `double`) | an XMM register |
+| `{eax}`, `a`, `b`, `c`, `d`, `S`, `D` | that register, as a fixed-register operand or result |
+| `0`-`9` | the output's register, tied; an output in memory shares its memory |
+| `i`, `n`, `e` and the like, with a constant | an immediate, `$42` |
+| `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
+
+The properties map each `$N` to a result, an operand or an immediate, with
+the value's width; MIR prints them `x.INLINEASM ["fnstcw $0", ("m1:16"),
+ties=(2: 1), 0x...]`. Emission writes the template between `#APP` and
+`#NO_APP`, line by line: `$$` is `$`, `$(att$|intel$)` takes the first
+variant, `${N:b}`, `${N:h}`, `${N:w}`, `${N:k}` and `${N:q}` name a part of
+the register, `${N:c}` an immediate without `$`, `${:uid}` a number unique
+to the instance. Clobbers name registers in any width, `cc`/`flags`
+(EFLAGS), `dirflag`, `fpsr` and `memory`, which the state already covers.
+
+minisat's `_FPU_GETCW`/`_FPU_SETCW` change the x87 control word. Like llc,
+we do not order x87 arithmetic against them; only fp80 values use x87 here.
+Everything else raises `InlineAsmError` (TODO.md, item 8).
+
 ## Computed gotos
 
 An `indirectbr` jumps to a `blockaddress(@function, %label)`, the address

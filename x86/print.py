@@ -15,7 +15,9 @@ from mir.mistack import StackObject
 from mir.print import format_successor_probabilities
 from mir.print import print_context as mir_print_context
 from mir.register import RegisterClass
+from mir.scan import quote_string
 
+from .inline_asm import InlineAsmProperties, asm_operands_text
 from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
 from .trap import TrapProperties
 
@@ -140,6 +142,12 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
         return
     properties = operation.properties
     if not is_dataclass(properties) or isinstance(properties, type):
+        return
+    if isinstance(properties, InlineAsmProperties):
+        out.write(
+            f" [{quote_string(properties.template)}, "
+            f"{asm_operands_text(properties)}, {hex(properties.clobbers)}]"
+        )
         return
     if isinstance(properties, TrapProperties):
         if properties.slots:

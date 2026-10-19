@@ -22,6 +22,8 @@ from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import MI_CLOBBERS
 from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
 
+from .inline_asm import I_INLINEASM
+
 
 class FramePointerKind(Enum):
     """The `"frame-pointer"` attribute, as LLVM's TargetOptions reads it."""
@@ -441,9 +443,10 @@ def policy_from_attributes(
 
 
 def has_calls(function: MIFunction) -> bool:
-    """Ordinary selected calls; tail jumps do not require a caller's frame."""
+    """Ordinary selected calls; tail jumps do not require a caller's frame,
+    nor does inline assembly, which clobbers registers as a call does."""
     return any(
-        operation.has_trait(MI_CLOBBERS)
+        operation.has_trait(MI_CLOBBERS) and operation.name is not I_INLINEASM
         for block in function.blocks
         for operation in block.operations
     )

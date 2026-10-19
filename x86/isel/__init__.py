@@ -418,6 +418,7 @@ from . import (
     _isel_fp80,
     _isel_fp_select,
     _isel_gather,
+    _isel_inline_asm,
     _isel_intrinsics,
     _isel_switch,
     _isel_tls,
@@ -1625,6 +1626,11 @@ def _isel_call(
         # Their inputs are operands behind the arguments; taking them for
         # arguments would pass them to the callee.
         raise Exception("TODO: Call with operand bundles")
+
+    if llvm_target.owner.name is generic_ops.I_InlineAsm:
+        if invoke or tail:
+            raise _isel_inline_asm.InlineAsmError("inline asm as invoke or tail call")
+        return _isel_inline_asm.select_inline_asm(ctx, llvm_call)
 
     if isinstance(g.payload(llvm_target), LLVMGlobalValue):
         target_name = g.attr(llvm_target, "name")

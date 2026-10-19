@@ -64,7 +64,16 @@ from .gen.instructions import (
     I_TLS_desc64,
     I_TLSCall_64,
 )
-from .gen.registers import X86SubReg
+from .gen.registers import CLS_GR64, X86SubReg
+from .inline_asm import (
+    I_INLINEASM,
+    AsmOperand,
+    AsmOperandKind,
+    InlineAsmError,
+    InlineAsmProperties,
+    format_inline_asm,
+    operand_sub_register,
+)
 from .lsda import (
     CallSite,
     LSDAPlan,
@@ -288,6 +297,8 @@ class _EmitContext:
     gap_start: str = ""
     gap_has_call: bool = False
     labels: int = 0
+    # The inline assembly so far, for `${:uid}`.
+    inline_asm_count: int = 0
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -711,6 +722,10 @@ def _emit_operation(
         )
         return
 
+    if operation_name is I_INLINEASM:
+        _emit_inline_asm(ctx, operation)
+        return
+
     invoke_begin = _begin_call_site(ctx, operation)
     out.write("\t")
     template = (
@@ -766,6 +781,72 @@ def _emit_operation(
         false_target = targets[1]
         if false_target is not next_block:
             out.write(f"\tjmp\t{_block_label(ctx, false_target)}\n")
+
+
+def _inline_asm_register(operation: MIOperation, entry: AsmOperand) -> Register:
+    """The whole register an operand or result of `INLINEASM` is in."""
+    if entry.kind is AsmOperandKind.RESULT:
+        result_type = operation.results[entry.index].type
+        assert isinstance(result_type, (FixedRegisterResult, RegisterClassResult))
+        return result_type.register
+    value = operation.operands[entry.index].value
+    constraint = operand_constraints(operation)[entry.index]
+    assert isinstance(constraint, (FixedRegisterOperand, RegisterClassOperand))
+    if is_arbitrary(value):
+        return _arbitrary_register(operation, constraint)
+    value_type = value.type
+    assert isinstance(value_type, (FixedRegisterResult, RegisterClassResult))
+    return value_type.register
+
+
+def _inline_asm_operand(
+    operation: MIOperation, number: int, modifier: str | None
+) -> str:
+    """`$number` of an `INLINEASM` template, with its modifier."""
+    properties = operation.properties
+    assert isinstance(properties, InlineAsmProperties)
+    entries = properties.asm.entries
+    if number >= len(entries):
+        raise InlineAsmError(f"inline asm template refers to operand {number}")
+    entry = entries[number]
+    if entry.kind is AsmOperandKind.IMMEDIATE:
+        if modifier in ("c", "P"):
+            return f"{entry.index:d}"
+        if modifier == "n":
+            return f"{-entry.index:d}"
+        if modifier is not None:
+            raise InlineAsmError(f"inline asm modifier {modifier} of an immediate")
+        return f"${entry.index:d}"
+    register = _inline_asm_register(operation, entry)
+    if entry.kind is AsmOperandKind.MEMORY:
+        if modifier is not None:
+            raise InlineAsmError(f"inline asm modifier {modifier} of memory")
+        return f"({_att_register(register)})"
+    if register in CLS_GR64:
+        index = operand_sub_register(entry.bits, modifier)
+        if index is not None:
+            sub_register = get_recursive_sub_register(register, index)
+            assert sub_register is not None
+            register = sub_register
+    elif modifier not in (None, "x"):
+        raise InlineAsmError(f"inline asm modifier {modifier} of {register.asmname}")
+    return _att_register(register)
+
+
+def _emit_inline_asm(ctx: _EmitContext, operation: MIOperation) -> None:
+    """The template between the markers llc writes around it."""
+    properties = operation.properties
+    assert isinstance(properties, InlineAsmProperties)
+    ctx.inline_asm_count += 1
+    out = ctx.out
+    out.write("\t#APP\n")
+    for line in format_inline_asm(
+        properties.template,
+        partial(_inline_asm_operand, operation),
+        ctx.function_number * 1000 + ctx.inline_asm_count,
+    ):
+        out.write(f"\t{line}\n")
+    out.write("\t#NO_APP\n")
 
 
 def _call_site_label(ctx: _EmitContext) -> str:

@@ -34,7 +34,6 @@ each remaining program (fixing one may expose another):
 | First error with llpc | Programs |
 |---|---|
 | `llvm.stackrestore` (item 5) | 7zip, DOE-ProxyApps-C/SimpleMOC |
-| Inline assembly (item 8) | Applications/minisat |
 | Outgoing stack arguments with dynamic allocas (item 5) | Applications/oggenc |
 | Alloca alignment above 16 bytes, stack realignment (item 5) | UnitTests/C++11/frame_layout |
 
@@ -111,11 +110,13 @@ Next improvements, with priorities to be checked against real inputs:
 7. Atomics, operand bundles and further intrinsics; prioritize them from the
    inventory. Relax conservative load folding across intervening state only
    with alias and dependency-cycle analysis.
-8. Inline assembly selection: MultiSource/Applications/minisat's `main`
-   currently stops before allocation on side-effecting `fnstcw`/`fldcw`
-   calls with indirect memory operands. Support their memory constraints,
-   clobbers and x87 control-state effects before checking this module's
-   allocation and execution.
+8. Inline assembly (doc/x86_isel.md, "Inline assembly") covers register,
+   fixed-register, tied, immediate and indirect memory operands, the common
+   modifiers and clobbers; minisat builds and passes. Left: early-clobber
+   outputs (`=&r`), memory operands of a value (`m` without `*`), x87 and
+   flag-output constraints (`t`, `u`, `=@cc`), `alignstack`, Intel syntax,
+   `asm goto` (`callbr`), and a cheaper memory operand than the address in
+   a register (`(%rax)` where llc writes `-2(%rsp)`).
 
 ## Vector legalization: what is left
 
