@@ -33,131 +33,120 @@ Nobody works on these unless the user lifts the exclusion.
 
 ## Backend coverage and next steps
 
-Inventory at `330b077` on 2026-10-17 (doc/benchmark_log.md): of the 141
-SingleSource/Benchmarks programs, the 199 MultiSource applications and
-benchmarks and two MultiSource UnitTests, all but seven build, link and
-pass the suite's check with llpc, and every one passes with llc. All
-passing programs are in `scripts/benchmarks.toml`; the inventory additions
-are `timed = false` until their runtimes are measured. Since then 7zip,
-DOE-ProxyApps-C/SimpleMOC, Applications/oggenc and UnitTests/C++11/frame_layout
-build and pass too (2026-10-18). The first error of each remaining program
-(fixing one may expose another):
+Code and regression coverage checked at `38520c6e`. These are remaining
+limitations, not a list of features to reimplement. Program inventories and
+measurements live in `doc/benchmark_log.md`; `scripts/benchmarks.toml` names
+the whole-program inputs. This audit does not rerun that inventory. Item
+numbers are stable references, including the frozen item 8.
 
-| First error with llpc | Programs |
-|---|---|
-| Inline assembly (item 8; frozen, see Excluded) | Applications/minisat |
+**1. Whole-program coverage.** `scripts/backend_inventory.py` checks function
+bodies independently; it does not establish module emission, linkage or runtime
+correctness. Use `scripts/bench.py` to reproduce a reported program failure,
+then keep a minimized `.ll`/`.mi` regression for the failing stage. Regression
+inputs: the programs in `scripts/benchmarks.toml`; there is no single fixture
+covering this integration boundary. See the inventory notes in the benchmark
+log and [MultiSource failures](#multisource-benchmarks-what-fails).
 
-Byval scan on 2026-10-19 (vultr-1, znver2 IR, llvm-test-suite `95569a773`):
-the 16 programs whose IR passes `byval` memory (voronoi, McCat 08-main and
-09-vor, lencod, RSBench, ALAC encode and decode, Olden bh, SimpleMOC,
-Bullet, mason, city, oggenc, dbms, XSBench, obsequi) build with llpc and
-pass their checks. Their byval blocks are 12 to 152 bytes, and one of 8216
-in lencod; none passes a first-class aggregate.
+**2. Address preparation outside fixed x86 layouts.**
+`llvm_ir/gep.py:decompose_gep()` rejects scalable element sizes;
+`x86/isel/_isel_address.py` restricts pointer-add address spaces;
+`x86/isel/__init__.py:x86_select_instructions()` requires a 64-bit default
+pointer representation. `x86/strength_reduction.py:x86_strength_reduce()`
+skips narrow-index layouts: recurrence analysis/expansion must preserve their
+low-bit wrapping before LSR can run. Indices wider than i128 also need wider
+integer legalization (3). GEP flags are not retained beyond the scaling
+multiply. Regressions: `test/x86/address/gep_narrow_layout.mi`,
+`gep_narrow_memory_asm.mi`, `gep_symbolic.mi` and `address_segments.mi` in that
+directory cover the supported boundary; scalable GEPs have no backend fixture.
+Defer layout extensions until a real input needs them. See doc/isel.md,
+"GEP preparation", for the implemented normalization.
 
-Flag repair now unfolds a `VUCOMISSrm`/`VUCOMISDrm` whose flags a clobber
-separates from their user, which used to stop Bullet, miniAMR and CLAMR.
+**3. Wide integers beyond the two-word implementation.**
+`isel/wide_integers.py:lower_wide_integers()` handles general arithmetic
+through i128 and equality of whole-word loads/constants above i128;
+`lower_wide_integer_bitcasts()` and
+`x86/isel/lower_generic.py:_lower_i128_runtime()` only bridge i128.
+Remaining: i65..i127 runtime helpers/vector bitcasts, other operations above
+i128, a packed-vector implementation of the supported wide equality,
+conversions involving FP formats other than float/double, wide switches and
+intrinsics without an earlier expansion, recursive aggregate members (4),
+and sharing i128 quotient/remainder helper calls. Native-width div/rem sharing
+also stops at compatible same-block state edges; cross-block/effect-crossing
+sharing and a shared divisor load remain. Regressions:
+`test/x86/arith/odd_wide_asm.mi`, `wide_runtime_asm.mi`,
+`wide_bitcasts_asm.mi`, `wide_equality_asm.mi` and `pass_divrem_states.mi`
+in that directory.
+See doc/wide_integers.md and doc/x86_isel.md, "Division".
 
-Next improvements, with priorities to be checked against real inputs:
+**4. Calling-convention boundaries.**
+`x86/calling_convention.py:aggregate_members()` does not recursively flatten
+aggregates or accept wide-integer members; `_return_registers()` rejects
+results needing x87 ST0/ST1. `x86/isel/__init__.py:_isel_call()` rejects
+memory results on tail calls/invokes, and `_match_tail_call()` declines
+aggregate/wide arguments and byval forwarding: its eligibility check does not
+account for multipart argument placement. Other calling conventions and
+attributes such as `inreg`, `inalloca`, `preallocated` and Swift ABI attributes
+need lowering.
+`_isel_va_arg()` only retrieves scalar integer/pointer/float/double values;
+`_setup_function_arguments()` does not prune saves or guard XMM saves with AL.
+Regressions: `test/x86/calls/aggregate_arguments_asm.mi`,
+`memory_arguments_asm.mi`, `tailcall_asm.mi`, and the rejection cases in
+`test/unit/test_x86_calling_convention.py` and `test_isel_varargs.py`.
+See doc/x86_isel.md, "Calls"; result-table switches have their own
+[remaining steps](#switch-lowering-remaining-steps).
 
-1. Rerun the whole-program inventory after changes, including MultiSource.
-   `scripts/backend_inventory.py` compiles function bodies independently:
-   test whole-module emission, linking and execution too before claiming
-   that a program works.
-2. Extend address preparation beyond fixed layouts (doc/isel.md, "GEP
-   preparation"): scalable GEPs, address spaces other than 0 and the x86
-   segments' (256 to 258), and non-64-bit pointer representations. Symbolic
-   constant-expression indices now expand into ordinary MIR arithmetic.
-   Narrow index layouts preserve the upper pointer bits; loop strength
-   reduction still assumes 64-bit pointer sums and is skipped for these
-   layouts. Scalable vectors and narrow default pointer/index layouts do
-   not occur in the cached benchmark IR; defer them until a real input
-   needs them. Local fixed vector GEPs go lane by lane. Runtime i128 indices
-   truncate through wide-integer legalization, as do i65..i127 indices;
-   widths above 128 bits still need it. GEP flags other than those
-   carried to the scaling `mul` are dropped. Segment memory operands and
-   direct static-alloca memory operands are already implemented; only an
-   alloca address needed as a value takes a LEA.
-3. Integers wider than 64 bits: i128 add/sub/mul, shifts, comparisons,
-   bitwise operations, selects, loop values, non-atomic loads/stores and SysV
-   arguments/returns now lower to i64 words (doc/wide_integers.md). I128
-   division/remainder and float/double conversions use compiler runtime
-   helpers. I128/vector bitcasts bridge through two i64 lanes before vector
-   legalization, including constant expressions and unusual lane shapes.
-   I65..i127 register arithmetic, comparisons, shifts, casts, loop values
-   and arguments/returns now use two words as well, with masked high bits
-   and independent register/stack assignment for each argument word.
-   Non-atomic memory accesses cover their exact stored bytes, including
-   partial high words and volatile accesses, without touching allocation padding.
-   Left: widths above 128 bits; i65..i127 runtime helpers and vector
-   bitcasts; conversions for other FP formats,
-   sharing i128 quotient/remainder helper calls,
-   wide switches/intrinsics and nested aggregate members. Native scalar
-   quotient/remainder pairs now share one `div`/`idiv` when the same-block
-   state edges permit it (doc/x86_isel.md, "Division"). Cross-block sharing,
-   reuse across intervening effects and folding a shared divisor load remain.
-4. Calls: `byval` memory, `sret` returns, struct and array arguments and
-   results in memory follow SysV (doc/x86_isel.md, "Calls"). Left: results
-   with a third or fourth float or double, which LLVM returns in x87's ST0
-   and ST1; nested aggregates and `i128` members; tail calls and invokes
-   returning in memory, and tail calls passing aggregates or `byval`
-   memory, where llc jumps for an incoming `byval` block passed on at the
-   same position. The inventory's programs pass no first-class aggregate
-   and none of these results (2026-10-19 scan of their IR); C structs come
-   from clang coerced or as `byval`/`sret`. `inreg`, `inalloca`, `preallocated` and the swift attributes.
-   Other calling conventions are parsed but not implemented. Switch lowering with memory result tables;
-   see [Switch lowering: remaining steps](#switch-lowering-remaining-steps).
-   Vector and aggregate variadic arguments. The varargs prologue saves the
-   whole register area; it could skip unused argument registers and guard
-   the XMM saves with the incoming AL.
-5. Dynamic allocas, `stacksave` and `stackrestore` thread RSP as an SSA
-   value and the state, and use the frame pointer (doc/x86_isel.md,
-   "Stack"). A call with stack arguments in such a function allocates its
-   own area; tail calls and invokes with stack arguments are refused there.
-   Allocas aligned beyond 16 bytes are allocated like dynamic ones rather
-   than realigning the frame. `inalloca`, `swifterror`, nonzero
-   alloca address spaces and oversized frames fail explicitly. Lifetime-based
-   slot reuse works for completely modeled direct accesses, including partial
-   stores within whole-object lifetime regions. Private spill slots also share
-   offsets using contents-SSA interference. Address-taken allocas with complete
-   lifetime regions and proven noncapturing uses also share storage. Broader
-   pointer propagation and escape analysis remain (doc/stack_coloring.md).
-   Consider moving late combining after frame lowering separately, so combines
-   can inspect resolved addresses and prologue/epilogue instructions.
-6. Floating point: further libcalls, the external fp80 ABI and
-   explicit fp80 memory accesses (with them `frem` of `x86_fp80` as `fmodl`;
-   `float`/`double` `frem` calls `fmod`/`fmodf`, vectors lane by lane), other
-   FP formats, and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
-   `X86Policy.features` gates vectors, internal fp80 operations, FMA,
-   ROUNDSS/ROUNDSD for the rounding intrinsics, and LZCNT, TZCNT and POPCNT
-   for `ctlz`, `cttz` and `ctpop`; their vectors stay packed (SSE2 bit
-   sums, SSSE3 PSHUFB lookups, doc/x86_vectors.md "Bit counts"), but do not
-   use AVX-512's VPOPCNTD/Q, VPOPCNTB/W (BITALG) and VPLZCNTD/Q (CD) yet.
-   Vector saturating arithmetic goes
-   lane by lane; SSE2's `paddsw`/`psubsw`/`paddusb` and friends would do
-   gsm's `<8 x i16>` ones in one instruction. Extend FP select
-   diamonds beyond the initial scalar recurrence/expensive-arm heuristic:
-   group adjacent selects, use branch profiles and model misprediction cost.
-   Internal fp80 arithmetic now uses balanced x87 pseudos with XMM values;
-   reduce scratch traffic and model sequence costs before tuning performance.
-   Cheap integer-conditioned FP selects still use GPR CMOV; FCmp selects
-   have XMM masks/blends and exact min/max patterns. Vector constants come
-   from the constant pool and fold into their only reader.
-7. Atomics, operand bundles and further intrinsics; prioritize them from the
-   inventory. Atomics select directly where x86 has an instruction
-   (doc/x86_isel.md, "Atomics"); left are compare-exchange loops for the
-   other read-modify-writes, `cmpxchg16b`, and atomic FP/vector accesses.
-   The gcc-torture `execute` tests (1404 of 1487 that clang compiles pass,
-   every runtime failure also fails with llc) still miss `llvm.prefetch`
-   (6), `llvm.returnaddress` (4), `__builtin_longjmp` (4, excluded: see "Excluded"),
-   `llvm.frameaddress` and `llvm.ptrmask`. Relax conservative load folding across intervening state only
-   with alias and dependency-cycle analysis.
-8. Inline assembly (doc/x86_isel.md, "Inline assembly") covers register,
-   fixed-register, tied, immediate and indirect memory operands, the common
-   modifiers and clobbers; minisat builds and passes. Left: early-clobber
-   outputs (`=&r`), memory operands of a value (`m` without `*`), x87 and
-   flag-output constraints (`t`, `u`, `=@cc`), `alignstack`, Intel syntax,
-   `asm goto` (`callbr`), and a cheaper memory operand than the address in
-   a register (`(%rax)` where llc writes `-2(%rsp)`).
+**5. Stack boundaries and lifetime proofs.**
+`x86/isel/_isel_dynamic_stack.py` and `_isel_call()` still reject stack
+arguments on tail calls/invokes with dynamic stack allocation; over-aligned
+allocas after `stacksave`, `inalloca`/`swifterror` allocations and nonzero
+alloca address spaces also need explicit support. `x86/frame.py` limits frame
+sizes and displacements to signed 32-bit values. `isel/alloca_lifetime.py`
+and `x86/stack_ssa.py` need broader pointer propagation, capture proofs and
+byte-range coverage before more indirect objects can share frame storage.
+Regressions: `test/x86/frame_layout/dynamic_stack_arguments.mi`,
+`overaligned_alloca.mi`, `lifetime_scope_proof.mi` and
+`lifetime_region_fallback.mi`. See doc/stack_coloring.md and doc/x86_isel.md,
+"Stack". Frame realignment instead of dynamic allocation for over-aligned
+objects is a separate optimization, not missing alignment support.
+
+**6. Floating-point and vector arithmetic boundaries.**
+`x86/isel/_isel_fp80.py` lacks the external fp80 ABI, explicit fp80 memory,
+unsigned conversions and further extended-precision intrinsics; its scratch
+sequences also need accurate costs before tuning. Scalar `llvm.fma` has no
+single-rounding lowering (`_isel_intrinsics.py`); vector saturation still
+unrolls in `vector_legalize.py`, and packed bit counts in `_isel_vectors.py`
+do not select AVX-512 VPOPCNT/VPLZCNT forms. The select policy in
+`x86/isel/lower_selects.py` needs grouped selects and a profitability model
+using profiles/misprediction costs. Regressions:
+`test/unit/test_isel_fallbacks.py` (internal fp80),
+`test/x86/vector/vector_fma_rejected.ll`, `vector_fmuladd_features.mi`,
+`test/x86/arith/saturating_asm.mi`, and `test/unit/test_mir_select_diamonds.py`.
+Other FP formats need target rules too; strictfp remains excluded. See
+doc/x86_isel.md, "Internal extended precision", and doc/x86_vectors.md.
+
+**7. Remaining atomics, bundles and intrinsics.**
+`x86/isel/_isel_atomics.py:select_atomic_rmw()` needs compare-exchange loops
+for non-native RMWs and bitwise RMWs whose old value is read;
+`atomic_bits()` rejects types outside native integer/pointer widths.
+CMPXCHG16B and atomic FP/vector accesses remain unsupported. `_isel_call()`
+rejects operand bundles except on discarded intrinsics. The intrinsic
+selectors have no lowering for `llvm.prefetch`, `llvm.returnaddress`,
+`llvm.frameaddress` or `llvm.ptrmask`; setjmp/longjmp remains excluded.
+Regressions: `test/x86/memory/atomics_isel.mi`, `atomics_asm.mi`,
+`test/x86/arith/wide_atomic.mi` and `odd_wide_atomic.mi` cover native forms
+and rejected wide accesses. The missing intrinsic/bundle cases need minimized
+backend fixtures. Alias-aware load folding is tracked under performance item
+8; it must also preserve acyclic state/data dependencies.
+
+**8. Inline assembly — frozen.**
+`x86/isel/_isel_inline_asm.py:select_inline_asm()` and `x86/inline_asm.py`
+lack early-clobber outputs, direct value-memory operands, x87/flag outputs,
+`alignstack`, Intel syntax, unwinding asm and `callbr`/asm goto. Indirect
+memory operands also materialize an address register instead of using a
+folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
+`inline_asm_asm.mi` and `cg.inline_asm.t` cover the supported subset; dedicated
+rejection fixtures for the remaining constraints are absent. See doc/x86_isel.md,
+"Inline assembly", and leave this item paused as required by Excluded.
 
 ## Vector legalization: what is left
 
@@ -266,8 +255,10 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   model needs to account for edge moves and preservation copies that later
   get spilled anyway before this is a clear win; kept separate from `main`.
 
-A join argument that arrives in no register on any allocated edge goes to
-a slot of its own (`_argument_register()` returns None), so an edge whose
+A join argument whose inputs are all rematerializable now takes a free
+register (`test/x86/regalloc_loops/regalloc_join_constants.mi`). Other joins
+that arrive in no register on any allocated edge still go to
+a slot of their own (`_argument_register()` returns None), so an edge whose
 value sits in another slot copies it from slot to slot: a load and a
 store, where a register would take the load alone. Folding the reload of
 `cmp` and `test` against an immediate brought this out in fhourstones'
@@ -613,247 +604,279 @@ of only moves, 101 of them register copies. Why blocks stay, in that corpus:
 
 ## MultiSource benchmarks: what fails
 
-`scripts/bench.py --code-size medium` runs the llvm-test-suite MultiSource
-programs of `scripts/benchmarks.toml`. The four applications and benchmarks
-and the two UnitTests that do not compile yet are in the table under
-[Backend coverage and next steps](#backend-coverage-and-next-steps). Every
-program of the inventory, JM, sim, ALAC, lambda and 7zip included, builds
-and passes its check with llc.
+Use `scripts/bench.py --code-size medium` with the MultiSource entries in
+`scripts/benchmarks.toml` to refresh whole-program status (backend item 1).
+The historical inventories and failures are in doc/benchmark_log.md;
+parser/selector coverage alone is not a runtime result.
 
-ClamAV stopped compiling between `330b077` and `07b56296`: unwind emission
-raises "`@nsis_BZ2_bzDecompress`: the caller's RBX is lost at a call"
-(`x86/unwind.py`) on `33_libclamav_nsis_bzlib.ll`. codex_3 is bisecting it.
-The cause: `UChar pos[BZ_N_GROUPS]; for (v = 0; v < nGroups; v++) pos[v] = v;`
-is vectorized with 32-byte stores into the 6-byte array, on a path only
-nGroups of 128 or more takes, which never happens. The frame puts the
-pushed RBX right above the array, so the store overlaps its slot, and
-the unwind check cannot tell this from a real clobber: by emission the
-addresses are RSP offsets, and nothing names the object a store writes.
-Reduced: an `alloca [6 x i8]`, a `store <32 x i8>` to it, a call, and a
-value loaded before the call returned after it. A store that leaves its
-object has undefined behavior; clipping each store to its object needs
-the laid-out objects' extents at emission.
+ClamAV's lost caller-RBX diagnostic in `x86/unwind.py` for
+`@nsis_BZ2_bzDecompress` (`33_libclamav_nsis_bzlib.ll`) has been diagnosed:
+the vectorized initialization of `UChar pos[BZ_N_GROUPS]` contains wide
+stores into a six-byte alloca on a path requiring `nGroups >= 128`, which
+the program never takes. The frame places pushed RBX above that array.
+`_written()` sees a store overlapping RBX's slot and reports its value lost
+at the next call. At emission the addresses are RSP offsets, without the
+identity and extent of the original object to bound the store's effects.
+The reduced shape is an `alloca [6 x i8]`, a `store <32 x i8>` to it, a
+call, and a value loaded before the call returned afterward; no checked-in
+minimal regression exists. An access outside its object has undefined
+behavior, but restricting the unwind model to the object's extent needs
+that provenance through frame lowering. The diagnostic is not evidence of
+a runtime clobber on the benchmark's executed paths. See the benchmark log
+for the historical failure; this audit does not rerun ClamAV.
 
 ## Where llc executes fewer instructions
 
-The ranking in doc/benchmark_log.md ("2026-10-17: where llc executes fewer
-instructions") orders the work below by extra callgrind instructions of
-llpc over llc. Its re-measurement ("2026-10-18: where llc executes fewer
-instructions, re-measured") found the rest of the gap, 6.4e10 extra Ir over
-the 187 programs then still slower, mostly in the items from 13 on. Ir
-overstates the cycle cost of gathers and masked moves, so time a change
-before keeping it.
+These stable item numbers refer to the rankings in doc/benchmark_log.md,
+"where llc executes fewer instructions" and its re-measurement. Gaps in the
+numbering are intentional: completed work and categories whose remaining
+work belongs to another item have been removed. Code/fixture boundaries
+below were checked at `38520c6e`; a named benchmark is historical evidence,
+not a claim that its old instruction count still applies. Reproduce such a
+case on the current revision before changing code. "Coverage" names the
+closest checked-in regression; missing minimized cases are stated explicitly.
+Keep new measurements in the benchmark log, and measure cycles as well as
+instructions for gathers, masked memory and scheduling changes.
 
-1. **AVX2 gathers**: kept and selected under constant or variable masks,
-   with per-lane address rewrites (doc/x86_vectors.md, "Gathers"). AVX-512
-   CPUs are admitted even without FastGather tuning for at least a YMM
-   of data; shorter vectors still need that tuning with our AVX2 forms;
-   explicit gather avoidance still wins. Runtime shared counts in lencod's
-   weighted search paths now use packed shifts. The remaining byte and
-   independent shift-count cases are under "Vector legalization: what is
-   left". Gathers on AVX-512 CPUs still use AVX2 register pieces. Keep
-   whole-program timing alongside Ir when tuning these choices. Lencod's
-   default input leaves the weighted shifts cold; the remaining hot
-   `SetupFastFullPelSearch` work is sparse lookup packing and EVEX gathers.
-   See the 2026-10-18 benchmark-log entry for the native comparison.
+**1. Gather width and sparse lookup packing.**
+`x86/isel/_isel_gather.py:select_gather()` selects AVX2 forms even on AVX-512
+CPUs. EVEX gathers and packing sparse lookup work around lencod's
+`SetupFastFullPelSearch` remain candidates; variable masks are already handled
+by `isel/masked_memory.py:lower_masked_memory_masks()`. Coverage:
+`test/x86/vector/gather_avx512_policy_asm.mi`, `gather_masked_memory.mi`
+and `gather_narrow_indices_asm.mi`; no minimized fixture isolates the remaining
+lencod packing cost. Byte/independent shifts belong to vector legalization.
+See doc/x86_vectors.md, "Gathers".
 
-2. **Masked memory leftovers**: AVX masked loads and stores of whole XMM or
-   YMM registers are `vmaskmov*` now, and wider ones of a power of two of
-   them split into those. Still expanded: those narrower than 128 bits
-   (LLVM widens them), byte and
-   word lanes (AVX-512 only), and masks that `_lane_bound_masks()` keeps
-   `<N x i1>`. ReedSolomon `rsenc_204`'s remaining gap is its gathers under
-   a variable mask (1); `set_masked_mask()` shows the promotion they need.
-3. **Packed integer min/max and saturating truncation**: implemented for
-   SSE2 signed words/unsigned bytes, SSE4.1 byte/word/dword forms, and AVX2
-   wide forms. Supported power-of-two reductions expand as shuffle trees;
-   signed i32 clamps followed by i16 truncation use `packssdw` (+ `vpermq`
-   across YMM halves). See doc/x86_vectors.md and the benchmark log for
-   PAQ8p and mpeg2. Min/max without an instruction of their own, qwords
-   with SSE4.2 among them, are a compare and a select. Remaining: other
-   reduction shapes unroll; the narrowed YMM-to-XMM result still carries a
-   register-view copy; a qword clamp to the i16 range truncates by shuffles
-   and `pslld`/`psrad`/`packssdw` per half where llc packs the clamped
-   qwords with two `vpackssdw` (gsm's `Gsm_RPE_Encoding`). PAQ8p's multiply idioms belong to item 5 and mpeg2's `floor` to 10.
-5. **Vector multiply idioms and load folding**: adjacent signed word
-   products from even/odd shuffles now use `pmaddwd` (whole XMM/AVX2 YMM
-   shapes), and qword factors proven to fit dwords use `pmuldq`/`pmuludq`.
-   Native `pmulld` tries load folding, and scalar loads fold into lane
-   inserts and `movd`/`movq` builds with exact access widths. See
-   doc/x86_vectors.md and the benchmark log. Left: other multiply-add
-   arrangements and shapes, and folding widening loads into `pmovsx`/
-   `pmovzx` rather than keeping separate loads and casts. GSM's factor-four
-   `sext <32 x i16>` to `<32 x i64>` now stays in YMM registers, with the
-   widening loads folded into `vpmovsxwq` from memory. Shared pointers whose
-   constant-offset descendants only address memory now fold into those
-   memory operands, reducing PAQ8p's address temporaries and spills. Common-base
-   field-pointer joins now carry constant offsets instead of full pointers.
-   Scalar word builds and half-word shuffles use MOVD and immediate shuffles;
-   promoted arithmetic right shifts prefer sign-extending narrow loads.
-   Remaining PAQ8p work includes scalar boolean-mask/flag sequences and
-   residual register copies and stack traffic.
-8. **YMM shuffle leftovers**: cross-half shuffles have plans
-   (x86/isel/ymm_shuffle.py), the low half is read in place, `trunc(add C)`
-   narrows, qword lane 1 stores by `vmovhps`, a float lane 0 inserts by
-   `vblendpd`/`vblendps`, byte and word lanes within the halves shuffle by
-   `vpshufb`, a lane of an XMM vector splats by `vbroadcastss` and the like,
-   and shuffles reading more than two pieces have plans; lane splats come
-   from the lane's bytes in memory, by `vpermq` for qword lane 1, and
-   integer lane-0 inserts are `vmovq`+`vpblendd`. Left: s116's `vmulsd`
-   could fold the load that only it
-   reads, but that load comes before the vector store, which llc's alias
-   analysis proves to be elsewhere and our state chain does not.
-   VersaBench/beamformer `begin` (+0.6e9) and Bullet move float lanes by
-   `vpshufb` with separate `vmovss` loads where llc has neither; that
-   was measured at `07b56296`, before the half/YMM plan choice
-   (`9a2ccaca`, `ae85c5af`).
-   - **Shuffle chains of constants and splats** (done): a shuffle whose
-     lanes trace to constants and one scalar is a broadcast and one blend
-     per piece (isel/shuffle_chains.py); ldecod's `ercReset` builds its
-     interleave of zeros, a splat and ones so. Left: the constant of such a
-     blend is loaded separately where `vpblendd` could take it as its
-     memory operand once the operands are swapped, and on SSE2 a blend
-     with a constant could be `andps` and `orps` of the constant's part
-     instead of three instructions. Chains of two vectors other than
-     splats are not composed.
-9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects
-   in XMM registers (doc/x86_isel.md). Signed `cvtsi2ss`/`cvtsi2sd` loads
-   now fold, and VEX memory forms share the untouched-register policy for
-   undefined upper lanes (doc/false_dependencies.md). Multi-exit latches
-   now branch directly along the more probable edge when neither target
-   follows (doc/x86_emit.md). Hot-loop allocation now avoids evictions for
-   unavailable cross-PHI homes, keeps fixed-only invariants in memory when
-   their header register cannot survive, and restores hot memory live-ins
-   before simple inner loops by displacing dormant outer values. Netbench
-   search and LU's vector bound improve (doc/regalloc.md). Mafft's spilled
-   left-hand bound now folds into its comparison by swapping operands and
-   every condition user, removing a separate reload (doc/x86_isel.md).
-   Further pressure-dependent spills need whole-suite measurement.
-   Loop-carried copies and the shared LEA of seidel-2d are under "Smaller
-   items".
-10. **Small items with large ratios**: `bitreverse` now uses GFNI or SSSE3
-    nibble tables for scalar and packed integers, retaining packed vectors
-    through legalization (doc/x86_vectors.md). Left: fast-math FMA
-    contraction and `rsqrt` (HACC).
-    Done: `floor`, `ceil`, `trunc`, `rint`, `nearbyint` and `roundeven` as
-    `roundsd`/`roundpd` with SSE4.1 instead of libm (mpeg2 IDCT; not yet
-    measured), and `round` as LLVM's `LowerFROUND`; packed ones read their
-    load from memory.
+**2. Masked memory shapes.** The target legality hook in
+`x86/isel/memops.py:_legal_masked_load_store()` retains supported whole
+XMM/YMM accesses and power-of-two multiples, which vector legalization
+splits into native masked operations. Shorter-than-XMM accesses, byte/word
+lanes and variable masks left as `<N x i1>` still expand instead of
+widening or selecting an AVX-512 form. Coverage:
+`test/x86/memory/masked_memory_avx_asm.mi`, `masked_memory_wide_asm.mi`
+and `test/x86/vector/masked_memory_legalize.mi` cover supported shapes;
+`test/unit/test_masked_memory_legality.py` covers the generic legality hook,
+not all target-specific shape boundaries. See doc/isel.md, "Masked memory
+intrinsics". Variable-mask gathers are item 1; AVX-512 forms are item 25.
 
-11. **`sqrt` with errno: hardware path plus cold libcall** (SmallPT
-    `radiance`, +4.4e9 own Ir, 18.8e9 against 14.4e9; stack-reference
-    instructions 4.9e9 against 1.8e9): done, `partially_inline_libcalls()`
-    (doc/isel.md, "Square roots that set errno"); SmallPT not yet
-    measured. A `tail` library call right before the return is a tail jump
-    (`duplicate_returns_for_tail_calls()`), as in llc.
+**3. Min/max reductions and narrowing clamps.**
+`x86/isel/vector_legalize.py:_shuffle_reduction()` and `_expanded_minmax()`
+restrict packed expansion to supported power-of-two shapes. Odd masks need
+compatible splitting; qword comparisons without SSE4.2 still unroll.
+`x86/isel/_isel_vectors.py:_saturating_truncate()` handles i32-to-i16 clamps,
+not the qword-to-i16 clamp/pack opportunity reported for gsm's
+`Gsm_RPE_Encoding`; narrowed YMM results can also retain a register-view copy.
+Coverage: `test/x86/vector/packed_minmax_legalize.mi`,
+`packed_minmax_asm.mi` and `saturating_truncate.mi`; the qword clamp needs a
+minimized fixture. See doc/x86_vectors.md.
 
-12. **Pacing loads that miss** (candidate; Polybench lu, ludcmp): lu's
-    `init_array` walks a column, with 32 loads in a row that are 16000
-    bytes apart. The same code runs 12-17% faster with a `leaq` and an
-    `imulq $1` or `addq $0` in front of each load, faster even than the
-    scalar code before gathers, whose `lea`+`imul`+`add` per address spaced
-    the loads out by accident (doc/benchmark_log.md, "gathers under
-    variable masks; scalar-lane gathers dropped; lu load pacing"). Find out
-    why: page walks or fill buffers, with perf's `dtlb_load_misses` and
-    `l1d_pend_miss` counters. Check what llc and gcc emit there, then
-    consider a scheduler or isel heuristic that spaces such loads out.
+**5. Multiply idioms and blocked widening-load folds.**
+`x86/isel/integer_multiply.py` recognizes specific even/odd signed-word dot
+products; other lane arrangements, unsigned products and escaping
+intermediates need separate proofs. `_extend_load()` in
+`x86/isel/_isel_vectors.py` already folds legal widening loads, but its shared
+load matcher rejects multiple readers, volatile/atomic accesses and unsafe
+state contraction. Coverage: `test/x86/vector/multiply_idioms_isel.mi`
+(`dot_unsigned`, `dot_bad_lanes`, `dot_escaping`) and `widen_asm.mi`
+(shared-reader and SSE2 fallback cases). Remaining PAQ8p boolean sequences
+belong to 17 and register traffic to 13/15; do not redo the implemented
+common-base pointer joins or scalar word builds. See doc/x86_vectors.md.
 
-13. **Back-edge copies** (~1.5e10, the largest item left): loop-carried
-    values that do not get the register of their incoming value are
-    copied on the back edge. Often the copy lands in a block of its own
-    that ends in a `jmp`, where llc branches back directly. PAQ8p
-    `ContextMap::mix1` (3 copies, 4 reloads, 2 constants per iteration),
-    salsa20 (the 16 words rotate through registers), both nussinov loops,
-    netbench-url `find_destination`, scimark2 `SOR_execute` and
-    `SparseCompRow_matmult`, TSVC `s332`, mafft. See "Moves on
-    control-flow edges cost a jump each" for the allocator bias this needs.
-    Done: a value a commutable tied operation produces (an FMA tied to an
-    invariant factor, `x ^= t`) now keeps the header register, as the
-    preference reaches the operands the tied one commutes with
-    (doc/regalloc.md); `SOR_execute`'s floating-point copies are gone, salsa20 keeps
-    three of nine. Left: induction variables whose old value an exit still
-    reads (`SOR_execute`'s `leaq 4(%r11), %r12`), and register pressure
-    beyond the registers there are (salsa20's 16 words).
-14. **YMM compare masks from XMM halves** (~6e9; TSVC Searching `s332`):
-    a `<4 x double>` or `<8 x float>` compare that only feeds
-    `movmsk`/`cttz` becomes two XMM compares, two `vmovmskp*` and
-    `shl`/`or`/`and`; llc has one YMM compare and one `vmovmskp*`. The
-    search loop takes 17 instructions per iteration against llc's 9.
-15. **Reloads at every use, and values across calls** (~3e9): a spilled
-    value is reloaded for each use even when the uses are adjacent
-    (IRSmk `rmatmult3` reloads a base pointer for each of three FMAs).
-    Small functions with calls reload their values after every call where
-    llc keeps them in callee-saved registers (life `living::sums`, Perm,
-    CrystalMk, anagram, dijkstra, g721). This is the open M3 item of the
-    regalloc research (preservation across calls only into free callee-saved
-    registers, `_try_preserve()`); it is most of 7zip's +18% static size,
-    which costs it +0.7% executed instructions (doc/benchmark_log.md,
-    "7zip's static gap is cold code"). Shelved for now.
-16. **Per-row loop setup** (~3e9): guards built with `setb`/`and`,
-    sign extensions, copies and `jp` tests before each inner loop (AMGmk
-    `hypre_BoomerAMGSeqRelax` and `hypre_CSRMatrixMatvec`, IRSmk, miniGMG
-    `smooth`, the row prologue of scimark2's `SparseCompRow_matmult`).
-    Compound floating-point branches now test the ordinary comparison before
-    parity, so AMGmk's nonzero diagonal skips the second test while retaining
-    NaN semantics (doc/x86_flags.md). Guard materialization, sign extensions
-    and copies remain to be investigated separately.
-    See doc/benchmark_log.md, "ordinary comparisons before parity in AMGmk
-    row guards", for the measured scope.
-17. **Bit-packing loops** (~2.6e9; huffbench `compdecomp`): `setne` into a
-    zeroed register and `add` where llc ORs the `setne` byte into the
-    byte being built; the decoder takes one compare more per bit.
-18. **Zeroing before each conversion in a loop** (~1.6e9): mostly done.
-    The distance counted a call as a write of every register it clobbers,
-    so no register reached the clearance in a loop after a call; LLVM
-    ignores register masks, and so do we now (doc/false_dependencies.md).
-    pi, mandel and most of mafft lost their zeros. Left: mafft's
-    Calignm1, Halignmm, MSalignmm and Ralignmm keep some, probably where
-    the loop uses every XMM register.
-24. **Loop invariants evicted inside the loop** (flops-5, flops-6/8): the
-    header takes all sixteen XMM registers with invariants, and the copy a
-    tied FMA needs of an invariant operand is the seventeenth. One
-    invariant is then evicted in the body, a store every round, and
-    reloaded on the back edge into its header register. The loop entry
-    budget (`_loop_entry_budgets()`) only holds back values needed after
-    the loop. llc leaves three invariants in memory from the start and
-    folds their reloads into the FMAs. With a loop peak above the
-    registers there are, the entry should leave the least used invariants
-    in memory.
-25. **AVX-512 hosts** (vultr-2 Genoa builds with -march=native): the IR
-    uses scatters, 512-bit vectors, masked stores of word lanes and
-    xmm16-31, none of which we select. Scatters expand to a store per lane
-    (Shootout-C++/ary2: 1774 instructions against 388), TSVC `init` takes
-    twice the instructions in YMM pieces with `vpmuludq` sequences for
-    `vpmullq`, flops-8 spills three invariants that llc keeps in xmm16 and
-    up, and nbench's `DoAssignIteration` expands about 200 masked accesses
-    into 2595 blocks, so that allocation's `compute_flow()` (about 65k
-    block summaries over some 340 live values each) takes minutes.
-    Masked loads and stores of 32/64-bit lanes wider than 256 bits are
-    split into `vmaskmov*` now. Comparisons between llpc and llc on such
-    hosts measure the missing AVX-512 support as much as anything else.
-19. **Address arithmetic per iteration** (~1.6e9): enc-3des recomputes the
-    S-box table addresses by `lea` in each round (llc keeps them in
-    registers); PAQ8p `Mixer::p` takes a `lea` per iteration for its second
-    address; TSVC `s452`, miniFE.
-20. **Call arguments computed elsewhere** (~0.8e9; 8b10b `runTestbench`): a
-    shifted argument is computed in `rax` and then copied into `rsi`,
-    instead of being computed in the argument register.
-21. **Splats of a memory double** (~0.7e9; matmul_f64_4x4, McCat 08-main):
-    `vmovddup` from memory then `vbroadcastsd` from the register, where one
-    `vbroadcastsd` from memory does; still so after the lane-splat plans.
-22. **Store-to-load forwarding between statements** (~0.5e9; TSVC
-    `s235`, `s233`): the next statement reloads the value just stored to
-    the same address; llc reuses the register (and counts to zero).
-23. **Growth since `330b077`**: llpc's own Ir rose with llc's unchanged in
-    Ptrdist/anagram (+4.2%), Misc/whetstone (+3.7%), nussinov (+3.7%),
-    Stanford/Treesort (+2.5%), cdecl, spiff and five11. Bisect.
+**8. General shuffle chains, constant blends and state-limited folding.**
+`isel/shuffle_chains.py:compose_shuffle_chains()` only composes constants
+and one scalar; chains of two non-splat vectors remain. In
+`x86/isel/_isel_vectors.py:_inplace_blend()`, commute a constant to a foldable
+memory operand where legal, and simplify SSE2 constant blends instead of
+always emitting the full mask/and/and-not/or sequence. Coverage:
+`test/x86/vector/shuffle_chains_asm.mi` (`interleave_24`,
+`interleave_12_sse2`) and `ymm_shuffle_asm.mi`; the general two-vector chain
+needs a minimized fixture.
+`x86/isel/__init__.py:_match_load_address_operand()` also cannot prove that
+s116's intervening vector store is disjoint from a scalar load.
+`test/unit/test_isel_binary_load.py` guards state-safe folding; the s116
+alias proof needs a minimized fixture. Recheck the older beamformer/Bullet
+lane-move reports after the half/YMM plan changes before classifying them as
+open gaps. See doc/x86_vectors.md and doc/x86_isel.md.
 
-Follow-up profiling maps JM/lencod to gathers, TSVC Expansion-dbl and
-InductionVariable-dbl to masked memory (done) and cross-half shuffles, and
-SmallPT to `sqrt` libcall expansion. See doc/benchmark_log.md, "2026-10-17: shared
-search masks and the remaining profile gaps". All four had caught up on
-2026-10-18: Expansion-dbl 1.03, InductionVariable-dbl 0.99, SmallPT 0.95,
-lencod 1.05 (perf).
+**10. Fast-math contraction and reciprocal square roots.**
+`x86/isel/lower_generic.py:_lower_call()` handles explicit `llvm.fmuladd`,
+but does not form it from eligible multiply/add graphs or introduce an
+approximate reciprocal-square-root sequence. Define the permitted fast-math
+flags and error contract before using HACC's reported opportunity. Coverage:
+`test/x86/vector/vector_fmuladd_features.mi` and
+`vector_fma_rejected.ll` guard the distinction from required-fusion `llvm.fma`;
+there is no minimized HACC contraction/rsqrt fixture. Rounding and bitreverse
+implementations are documented in doc/x86_isel.md and doc/x86_vectors.md.
+
+**12. Load pacing — experimental candidate.**
+`scheduler/schedule.py` and `scheduler/pressure.py` have no model for page-walk
+or fill-buffer pressure. Reproduce the column-walking loads in Polybench
+lu/ludcmp's `init_array` before adding any spacing heuristic, and distinguish
+latency from extra address instructions using the hardware counters described
+in doc/benchmark_log.md, "gathers under variable masks; scalar-lane gathers
+dropped; lu load pacing". Regression inputs:
+`Polybench/linear-algebra/solvers/lu/lu.c` and
+`Polybench/linear-algebra/solvers/ludcmp/ludcmp.c` in llvm-test-suite;
+there is no minimized `.mi` that establishes a profitable pacing policy.
+
+**13. Loop-edge register copies.**
+`regalloc/regalloc.py:_inherit_tied_preferences()` now reaches dying operands
+that commute with a tied operand; remaining carries can still conflict in
+`_carried_preferences()`, `_move_carried_value()` and
+`_coalesce_header_registers()`. In particular, an induction variable whose
+old value an exit still reads cannot reuse that live register, and salsa20's
+working set exceeds the available registers. `scheduler/edge_moves.py` only
+hoists edge transfers when they are safe. Resolve these residual copies
+without adding spills on hotter paths. Coverage:
+`test/x86/regalloc/regalloc_tied_edge_hint.mi`,
+`test/x86/frame_layout/loop_rotation_asm.mi` and
+`test/x86/regalloc_loops/regalloc_loop_carried_fp_asm.mi`; the remaining
+`SOR_execute` induction-variable case needs a minimized fixture. Reproduce
+PAQ8p `ContextMap::mix1`, nussinov, netbench-url and `SparseCompRow_matmult`
+before assigning their residual cost to this mechanism. See doc/regalloc.md
+for the implemented commutation preference and
+[Moves on control-flow edges](#moves-on-control-flow-edges-cost-a-jump-each).
+
+**14. Shared first-match masks and vector width.**
+`isel/vector_intrinsics.py:_first_set_lane()` expands `cttz.elts` as a
+select/reduction even when a bitcast user already needs the mask bits.
+`x86/isel/vector_legalize.py:join_movmsk_pairs()` only rejoins masks whose
+source stayed YMM; it cannot recover a vector already split by another
+consumer. Coverage: `test/x86/vector/cttz_shared_mask.mi` (`mixed_f32`,
+`mixed_f64`) and `mask_bits_asm.mi` (the already-supported YMM-only mask
+case). `mask_bits_calls_asm.mi` also guards against treating unrelated calls
+as movmsk pairs; that rejection fix does not broaden mask sharing. Recheck
+TSVC Searching's `s332` against these distinct cases.
+See doc/x86_vectors.md, "Masks".
+
+**15. Values across calls and repeated reloads — shelved.**
+`regalloc/regalloc.py:_try_preserve()` only considers free surviving
+registers. Preserving a value by evicting a surviving register's occupant
+needs a spill-cost model; `_fold_reload()` does not itself establish profitable
+residency across adjacent uses/calls. Coverage:
+`test/x86/regalloc/regalloc_fold_reload.mi`,
+`test/x86/regalloc_loops/regalloc_loop_call_args.mi` and the call-preservation
+cases in `test/unit/test_regalloc_preservation.py`. Minimize the reported
+IRSmk `rmatmult3` and life/Perm/CrystalMk/anagram/dijkstra/g721 cases before
+changing policy.
+This is regalloc research item M3; see doc/regalloc.md. The 7zip evidence is
+in the benchmark log, not a reason to reopen its stack/alloca implementation.
+
+**16. Remaining per-row guards, extensions and copies.**
+`isel/branch_conditions.py` and `x86/isel/branch_conditions.py` deliberately
+materialize some compound guards; `isel/generic_rewrite.py` and register
+allocation determine the residual extensions/copies. Minimize and cost the
+AMGmk, IRSmk, miniGMG `smooth` and scimark2 row-prologue cases separately.
+Coverage: `test/x86/conditions/branch_conditions.mi` and
+`test/x86/conditions/fcmp_branch_order.mi`; the latter protects the completed
+parity-order fix, not the remaining setup cost. There is no minimized fixture
+isolating the remaining benchmark row prologue. See doc/x86_flags.md and the
+benchmark-log entry "ordinary comparisons before parity in AMGmk row guards".
+
+**17. Scalar bit-packing idioms.**
+`x86/isel/__init__.py:_setcc()` and `x86/setcc.py:widen_setcc()` choose boolean
+carriers without a dedicated huffbench byte-accumulator combine. Reproduce
+`compdecomp`'s zero-extend/add versus byte-OR encoding and its extra decoder
+comparison, then prove any bit-disjointness/narrowing rewrite.
+Coverage: `test/x86/conditions/byte_booleans.mi` and
+`test/x86/memory/setcc_store.mi` protect related byte/flag uses; no minimized
+huffbench encoder/decoder fixture exists. PAQ8p's reported boolean sequences
+need their own reproducer rather than assuming the same rule applies.
+
+**18. Conversion zeros when no cold source is available.**
+`scheduler/false_dependencies.py:_writes()` now counts only explicit call
+results, not the call's clobber mask. This removed the reported zeros in pi,
+mandel and most of mafft. `x86/false_dependencies.py:_pick_undef_source()`
+also handles destinations in the low XMM half of a YMM value. Remaining:
+mafft's `Calignm1`, `Halignmm`, `MSalignmm` and `Ralignmm` retain some local
+zeros; verify whether all suitable registers are recently written before
+proposing a reserved loop-invariant source. No minimized fixture establishes
+that cause for these functions yet. Coverage:
+`test/x86/frame_layout/undef_conversion_sources.mi` protects clearance after
+calls, low-half destinations and the recent-dead/live fallbacks;
+`test/x86/arith/fp_conversion_memory_asm.mi` covers memory conversions.
+See doc/false_dependencies.md and the vultr half-run notes in the benchmark
+log. A general hoisted-zero reservation before allocation remains absent.
+
+**19. Address recomputation under pressure.**
+`x86/isel/_isel_address.py:protected_addresses()`, `isel/address_uses.py`,
+`ir_transform/placement.py` and `regalloc/loop_invariants.py` trade folded
+addresses against retaining a register. The reported enc-3des S-box LEAs,
+PAQ8p `Mixer::p` second address, TSVC `s452` and miniFE need current captures
+that distinguish selection, placement and spill/rematerialization costs.
+Coverage: `test/x86/address/offset_tree.mi`, `address_arguments.mi` and
+`test/x86/loops/demand_placement.mi`; no minimized fixture isolates all of
+those hot-loop reports. See doc/x86_placement.md and doc/regalloc.md.
+
+**20. Computing call arguments in their required registers.**
+`regalloc/regalloc.py:_desire()` uses next-use and edge hints; the experimental
+two-phase allocator uses `regalloc/affinities.py:affinity_costs()`. Both must
+balance fixed call operands against other uses and clobbers. Capture 8b10b's
+`runTestbench` shift-to-RAX then copy-to-RSI case and determine why the
+preference loses before changing the policy. Coverage:
+`test/x86/regalloc/regalloc_carry_fixed.mi` and
+`test/x86/regalloc_loops/regalloc_loop_call_args.mi`; no minimized fixture
+covers this exact shifted-argument case.
+
+**21. Splats whose scalar load is shared or already materialized.**
+`x86/isel/_isel_vectors.py:_broadcast()` and `_lane_splat()` already fold
+single-reader loads. `_match_load_address_operand()` rejects shared or
+already-selected loads, while `splatted_load()` can select MOVDDUP for another
+reader. Reproduce the reported matmul_f64_4x4/McCat 08-main MOVDDUP followed
+by a broadcast to establish which restriction still applies. Coverage:
+`test/x86/vector/ymm_shuffle_asm.mi` and `test/unit/test_ymm_shuffle.py`
+protect direct memory splats; the shared-reader double-load case needs a
+minimized regression. See doc/x86_vectors.md.
+
+**22. Store-to-load forwarding.** `isel/simplify/load.py` folds constant
+globals; `isel/store_merging.py` merges stores. Neither provides general
+state-aware forwarding of a preceding store's value to a later load. Add
+alias/range and intervening-effect proofs for the reported TSVC `s235`/`s233`
+case before reusing values across statements. Coverage:
+`test/x86/memory/byte_combine_rewrite.mi` covers adjacent byte-load
+composition, not this optimization; no minimized store-forwarding fixture
+exists. Loop countdown is a separate strength-reduction question.
+
+**23. Re-establish reported whole-program regressions before bisecting.**
+Use `scripts/bench.py` with the same cached IR and two checkouts to reproduce
+the changes reported since `330b077` for anagram, whetstone, nussinov,
+Treesort, cdecl, spiff and five11. Then minimize the differing hot function
+and identify its owning pass; `scripts/static_diff.py` can rank the static
+assembly differences by function. Regression inputs: those entries in
+`scripts/benchmarks.toml`; no single compiler function or minimized fixture
+is established yet. The historical magnitudes are in doc/benchmark_log.md,
+"where llc executes fewer instructions, re-measured".
+
+**24. Loop invariants evicted inside the loop.**
+`regalloc/regalloc.py:_loop_entry_budgets()` reserves internal demand when
+admitting values needed only after the loop, but not when admitting all
+loop-used invariants. In flops-5/6/8, those invariants fill the XMM bank;
+a tied FMA then needs a temporary copy, evicts an invariant inside the body
+and reloads it on the backedge. Consider keeping less-used invariants in
+memory from entry and folding their loads instead of repeating the store.
+Coverage: `test/x86/regalloc_loops/regalloc_loop_dormant_exchange.mi` and
+`regalloc_loop_bound_residency.mi` protect related admission/restoration
+choices; the floating-point FMA peak needs a minimized fixture. Account for
+copies introduced by ties as well as SSA liveness. See doc/regalloc.md.
+
+**25. AVX-512 forms and expanded-mask compile time.**
+`x86/isel/memops.py:_legal_gather_scatter()` selects no scatter forms;
+`isel/masked_memory.py:expand_masked_memory()` expands them lane by lane.
+`x86/isel/vector_legalize.py` splits ZMM-sized arithmetic, and selection and
+allocation do not use the EVEX upper XMM bank. Missing word-mask stores,
+packed qword multiplication and those extra registers affect
+Shootout-C++/ary2, TSVC `init` and flops-8 on Genoa-native IR. Wider masked
+loads/stores of supported lanes now split into `vmaskmov` (item 2).
+Nbench's `DoAssignIteration` still turns unsupported masked accesses into
+many CFG blocks; `regalloc/flow.py:compute_flow()` repeatedly processes
+large live sets there. Coverage: `test/x86/memory/masked_memory.mi`,
+`masked_memory_wide_asm.mi` and
+`test/x86/vector/gather_avx512_policy_asm.mi` protect expansion/splitting and
+the AVX2 gather fallback; no minimized nbench compile-time fixture exists.
+Separate missing target forms from allocator quality when comparing against
+llc on AVX-512 hosts. See doc/x86_vectors.md and the benchmark log for the
+measured expansion and compile-time costs.
 
 ## Smaller items
 

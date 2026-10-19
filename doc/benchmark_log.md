@@ -482,6 +482,18 @@ static sizes, base to branch (llc): Puzzle 2790 to 1417 (1028), neural
 2875 (1607). The `vxorps` in front of conversions in mafft: 116 to 3 in
 `mltaln9`, 57 to 0 in `Galign11`.
 
+## 2026-10-19: byval inventory note archived from TODO
+
+The following inventory was recorded in `83b8a1f2` and is preserved here
+during the TODO cleanup. This is an existing result, not a new run.
+
+Byval scan on 2026-10-19 (vultr-1, znver2 IR, llvm-test-suite `95569a773`):
+the 16 programs whose IR passes `byval` memory (voronoi, McCat 08-main and
+09-vor, lencod, RSBench, ALAC encode and decode, Olden bh, SimpleMOC,
+Bullet, mason, city, oggenc, dbms, XSBench, obsequi) build with llpc and
+pass their checks. Their byval blocks are 12 to 152 bytes, and one of 8216
+in lencod; none passes a first-class aggregate.
+
 ## 2026-10-18: shuffle chains, in-place blends, YMM lane splats and masks
 
 **Change:** `cac188d5`, rebased as `03ceb977` (shuffle chains of constants and a splat composed
