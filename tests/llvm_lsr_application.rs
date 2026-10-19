@@ -997,3 +997,208 @@ entry:
         llvm_check(&text, true);
     }
 }
+
+#[test]
+fn a_private_phase_change_does_not_duplicate_an_existing_cheap_counter() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    const SOURCE: &str = include_str!("fixtures/lsr_private_counter_phase.ll");
+    for max_states in [0, 100_000] {
+        let mut m = llvm_parse::parse_module(SOURCE).unwrap();
+        let f = function(&m, "tail");
+        llvm_passes::run_lsr_pipeline(
+            &mut m,
+            f,
+            llvm_passes::x86_default_data_layout(),
+            &X86StrengthReductionPolicy::default(),
+            SelectionOptions { max_states },
+        )
+        .unwrap();
+        let phis = m
+            .function(f)
+            .unwrap()
+            .blocks()
+            .iter()
+            .flat_map(|&b| m.block(b).unwrap().instructions())
+            .filter(|&&i| m.instruction(i).unwrap().opcode == Opcode::Phi)
+            .count();
+        assert_eq!(phis, 1, "budget={max_states}: {}", stable(&m));
+        // Keep the original source and its promise, rather than deleting flags
+        // to make the source fit the general expression reuse cache.
+        let next = m
+            .instruction(instruction(&m, value(&m, f, "next")))
+            .unwrap();
+        assert!(next.integer_flags().unwrap().nsw);
+        let mut text = llvm_print::print_module(&m).unwrap();
+        text.push_str(&SOURCE.replace("@tail(", "@original("));
+        text.push_str("define i32 @main(){\nentry:\n");
+        for (index, n) in [
+            i32::MIN,
+            -1,
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            7,
+            16,
+            31,
+            32,
+            63,
+            127,
+            256,
+            1025,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let expected = if n <= 1 { n } else { n % 2 };
+            text.push_str(&format!(" %old{index}=call i32 @original(i32 {n})\n %new{index}=call i32 @tail(i32 {n})\n %same{index}=icmp eq i32 %old{index},%new{index}\n %expected{index}=icmp eq i32 %new{index},{expected}\n %ok{index}=and i1 %same{index},%expected{index}\n %all{index}=and i1 {},%ok{index}\n",if index==0 {"true".into()} else {format!("%all{}",index-1)}));
+        }
+        text.push_str(" %status=select i1 %all15,i32 0,i32 1\n ret i32 %status\n}\n");
+        llvm_check(&text, true);
+    }
+}
+
+#[test]
+fn phase_source_retention_does_not_block_sharing_with_other_counters_or_arithmetic() {
+    for separate_counter in [false, true] {
+        let second = if separate_counter {
+            "%b=phi i8 [0,%entry],[%bn,%loop]"
+        } else {
+            ""
+        };
+        let arithmetic = if separate_counter {
+            "%bn=add nuw i8 %b,1"
+        } else {
+            "%b=add i8 %a,7"
+        };
+        let source = format!(
+            "define i8 @f(i8 %n) {{\nentry:\n br label %loop\nloop:\n %a=phi i8 [0,%entry],[%an,%loop]\n {second}\n %an=add nsw i8 %a,1\n {arithmetic}\n %seen=xor i8 %a,%b\n %done=icmp eq i8 %an,%n\n br i1 %done,label %exit,label %loop\nexit:\n ret i8 %seen\n}}\n"
+        );
+        let mut m = llvm_parse::parse_module(&source).unwrap();
+        let f = function(&m, "f");
+        let h = block(&m, f, "loop");
+        let a = value(&m, f, "a");
+        let b = value(&m, f, "b");
+        let user = instruction(&m, value(&m, f, "seen"));
+        let slots = m.instruction(user).unwrap().operands().to_vec();
+        let layout = llvm_passes::x86_default_data_layout();
+        let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+        let a_expression = analysis.describe(h, a).unwrap().unwrap();
+        let b_expression = analysis.describe(h, b).unwrap().unwrap();
+        let mut shifted = a_expression.clone();
+        let one = analysis.expressions_mut().constant(8, 1).unwrap();
+        shifted.start = analysis
+            .expressions_mut()
+            .add(&shifted.start, &one, 1)
+            .unwrap();
+        let selected = vec![
+            (
+                single_group(&m, user, slots[0], a_expression, UseKind::Basic, 0),
+                Formula {
+                    base_regs: vec![shifted.clone()],
+                    unfolded_offset: -1,
+                    ..Default::default()
+                },
+            ),
+            (
+                single_group(&m, user, slots[1], b_expression, UseKind::Basic, 0),
+                Formula {
+                    base_regs: vec![shifted],
+                    unfolded_offset: if separate_counter { -1 } else { 6 },
+                    ..Default::default()
+                },
+            ),
+        ];
+        let plan = ApplicationPlan::prepare(
+            &mut analysis,
+            h,
+            &selected,
+            &X86StrengthReductionPolicy::default(),
+        )
+        .unwrap();
+        let inputs = ExpansionInputs::capture(analysis).unwrap();
+        let report = ExpressionExpander::new(&mut m, f, layout, &inputs)
+            .unwrap()
+            .apply(&plan)
+            .unwrap();
+        assert_eq!(
+            report.rewritten_slots, 2,
+            "separate_counter={separate_counter}"
+        );
+        assert_ne!(m.operand(slots[0]).unwrap().value, Some(a));
+        assert_ne!(m.operand(slots[1]).unwrap().value, Some(b));
+        if separate_counter {
+            assert_eq!(
+                m.operand(slots[0]).unwrap().value,
+                m.operand(slots[1]).unwrap().value
+            );
+        }
+        let mut text = stable(&m);
+        text.push_str(&source.replace("@f(", "@original("));
+        text.push_str("define i32 @main(){\nentry:\n");
+        for n in 1..=64 {
+            let expected = if separate_counter {
+                0
+            } else {
+                (n - 1) ^ (n + 6)
+            };
+            text.push_str(&format!(" %old{n}=call i8 @original(i8 {n})\n %new{n}=call i8 @f(i8 {n})\n %same{n}=icmp eq i8 %old{n},%new{n}\n %expected{n}=icmp eq i8 %new{n},{expected}\n %ok{n}=and i1 %same{n},%expected{n}\n %all{n}=and i1 {},%ok{n}\n",if n==1 {"true".into()} else {format!("%all{}",n-1)}));
+        }
+        text.push_str(" %status=select i1 %all64,i32 0,i32 1\n ret i32 %status\n}\n");
+        llvm_check(&text, true);
+    }
+}
+
+#[test]
+fn pointer_phase_retention_keeps_one_update_and_returns_the_original_address() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    const SOURCE: &str = "define ptr @scan(ptr %p) {
+entry:
+ br label %loop
+loop:
+ %q=phi ptr [%p,%entry],[%next,%loop]
+ %c=load i8,ptr %q,align 1
+ %more=icmp eq i8 %c,32
+ %next=getelementptr i8,ptr %q,i64 1
+ br i1 %more,label %loop,label %exit
+exit:
+ ret ptr %q
+}\n";
+    for max_states in [0, 100_000] {
+        let mut m = llvm_parse::parse_module(SOURCE).unwrap();
+        let f = function(&m, "scan");
+        llvm_passes::run_lsr_pipeline(
+            &mut m,
+            f,
+            llvm_passes::x86_default_data_layout(),
+            &X86StrengthReductionPolicy::default(),
+            SelectionOptions { max_states },
+        )
+        .unwrap();
+        let geps = m
+            .function(f)
+            .unwrap()
+            .blocks()
+            .iter()
+            .flat_map(|&b| m.block(b).unwrap().instructions())
+            .filter(|&&i| m.instruction(i).unwrap().opcode == Opcode::GetElementPtr)
+            .count();
+        assert_eq!(geps, 1, "budget={max_states}: {}", stable(&m));
+        let mut text = stable(&m);
+        text.push_str(&SOURCE.replace("@scan(", "@original("));
+        for n in 0..64 {
+            let data = format!("{}{}", "\\20".repeat(n), "\\00".repeat(64 - n));
+            text.push_str(&format!(
+                "@buffer{n}=global [64 x i8] c\"{data}\",align 1\n"
+            ));
+        }
+        text.push_str("define i32 @main(){\nentry:\n");
+        for n in 0..64 {
+            text.push_str(&format!(" %old{n}=call ptr @original(ptr @buffer{n})\n %new{n}=call ptr @scan(ptr @buffer{n})\n %same{n}=icmp eq ptr %old{n},%new{n}\n %expected{n}=icmp eq ptr %new{n},getelementptr ([64 x i8],ptr @buffer{n},i64 0,i64 {n})\n %ok{n}=and i1 %same{n},%expected{n}\n %all{n}=and i1 {},%ok{n}\n",if n==0 {"true".into()} else {format!("%all{}",n-1)}));
+        }
+        text.push_str(" %status=select i1 %all63,i32 0,i32 1\n ret i32 %status\n}\n");
+        llvm_check(&text, true);
+    }
+}

@@ -340,3 +340,64 @@ The output report records the Python revision and hashes of all three source
 artifacts. Verified outputs: `/tmp/llparse-lsr-checksum-execution-02`.
 Six separate Crystal_Cholesky reruns also produce byte-identical output; the
 previous counter-name swap has not reproduced as process nondeterminism.
+
+
+## Retain a cheap source when selected phase changes provide no sharing
+
+The checksum's extra counter was materialized for a complete formula equal to
+its original cheap backedge operand. Register-only own-slot reuse missed this
+because the selected register had a different phase and an unfolded offset.
+Another selected use already read the same physical source counter. Replacing
+both by a shifted counter added a register without eliminating the original
+promised counter, which remained live in its comparison.
+
+Application preparation now checks the full single-register formula against
+all normalized own-source descriptions, including folded/unfolded offsets.
+Types must agree; globals, scaled formulas and IcmpZero rewrites are excluded.
+Every selected consumer of that register must be an eligible cheap read of the
+same native PHI, identified by SSA identity. An expensive consumer or second
+physical counter keeps the selected sharing path. If expansion has already
+materialized the register (for example for a chain), use it as before. Otherwise
+retain the exact original operand at its own slot. No promise is removed, no
+new poison source is introduced, and no target costs/search settings change.
+The existing bounded cheap-counter heuristic still applies; this is not
+arbitrary whole-expression preservation or detailed backend cost modeling.
+
+The reduced scalar-tail test fails before the fix with two PHIs instead of one.
+New integer/pointer regressions pass 288 original/native/expected comparisons,
+including normal/zero budgets, retained nsw updates, whitespace scan addresses,
+two distinct source counters and sharing with expensive arithmetic. Existing
+shared phase, widened compare/address and delayed-PHI tests remain green.
+All 114 related tests and Clippy pass, including private scheduler tests.
+
+| Function | Rust before | Rust after | Python |
+| --- | ---: | ---: | ---: |
+| G_do_miller | 23 | 21 | 21 |
+| TreeCCParse | 84 | 83 | 83 |
+| internet_checksum | 14 | 13 | 13 |
+| list_print_n | 4 | 3 | 3 |
+| sgesl | 58 | 54 | 58 |
+
+The 486-case replay has no failures and every raw output LLVM-verifies. Fifteen
+functions change. Exact matches remain 326, order-only differences drop 16 to
+15, and other differences rise 144 to 145. The newly non-order-only case is
+plot2fig alabel: Rust keeps the original pointer P and one P+1 update; Python
+uses a P-1 counter and separate P-producing GEPs for the load/update. Both pass
+the same current pointer to printf after the whitespace loop. The new pointer
+scan regression checks this phase/address relation on 64 prefix lengths under
+both budgets. It is not a whole-program execution proof for alabel.
+
+The actual checksum checker still passes all 2,070 calls and both negative
+controls, now with 13 scalar PHIs matching Python. Inline counts stay 6/8/9,
+with 1,107 execution calls and three negative controls passing. Among the 160
+broader raw mismatches, seven now have more scalar PHIs, nine fewer and 144
+equal. Remaining excesses: dec_viterbi_F, nodeListPrettyPrint, dbisect, gnugo
+main, simulator main, L__align11 and genG__align11 (two extra in the last).
+Equal counts do not establish equivalence or runtime performance parity.
+
+Artifacts:
+
+- `/tmp/llparse-lsr-private-phase-bench-01/report.json`
+- `/tmp/llparse_lsr_private_phase_{before,gate,application,clippy,verify,inventory,classification_changes}.log`
+- `/tmp/llparse-lsr-private-phase-checksum-execution-01`
+- `/tmp/llparse-lsr-private-phase-inline-execution-01`

@@ -1691,3 +1691,24 @@ scenarios pass, including scalar/vector boundaries, odd tails and negative
 lengths; two LLVM-valid mutants are rejected. Source hashes and Python revision
 are saved in its report. No new Python correctness bug was found. Full parity
 and the remaining eleven extra-PHI cases are still unfinished.
+
+
+## Avoid materializing shifts of already cheap source counters
+
+Own-slot source retention now checks complete formulas including offsets,
+not only their register component. Every selected consumer must be a cheap
+read of the same native source PHI; other counters/expensive consumers and
+already materialized registers retain normal sharing. This preserves source
+promises and phase semantics while avoiding a duplicate counter solely for
+re-expressing its original operand. Target costs/search settings are unchanged.
+
+G_do_miller, TreeCCParse, internet_checksum and list_print_n now match Python's
+scalar-PHI counts; sgesl also loses four counters. All 114 related tests pass,
+including 288 new original/native/expected comparisons. The actual checksum
+checker passes 2,070 calls and two negative controls; inline checks retain
+1,107 calls and three controls. All 486 raw outputs LLVM-verify, without pass
+failures. Raw counts become 326/15/145; alabel's new text difference is a
+simpler equivalent pointer phase, documented in the differences file.
+Seven broader cases retain extra scalar PHIs. Full parity remains unfinished;
+selection cost reports still describe provisional selected formulas rather
+than a detailed cost of the retained source instructions.

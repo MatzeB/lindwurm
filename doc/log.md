@@ -11221,3 +11221,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   name swap does not reproduce as process nondeterminism. No production IR
   change or new Python bug this chunk. All eleven extra-PHI quality items
   remain; full parity is unfinished.
+
+
+## 2026-10-18 — Avoid duplicate counters for private phase changes
+
+- Trace checksum's extra scalar PHI to materialization of a full formula equal
+  to its own cheap source update, with a phase offset hiding the equality from
+  register-only source reuse. Check full normalized formulas and types, then
+  retain source operands only when every selected register consumer is a cheap
+  read of the same physical PHI. Distinct counters, expensive consumers and
+  already emitted registers retain normal sharing. Exclude scaled/global and
+  IcmpZero formulas; preserve all source promises and target cost settings.
+- Reduced scalar-tail regression fails before the fix (two PHIs vs one).
+  Integer/pointer tests execute 288 original/native/expected pairs covering
+  normal/zero budgets, nsw retention, scan addresses and sharing guards. All
+  114 related tests and Clippy pass; formatting/diff checks pass.
+- Broad486: no failures and all raw outputs LLVM-verify. G_do_miller 23->21,
+  TreeCCParse 84->83, checksum 14->13 and list_print_n 4->3 match Python;
+  sgesl 58->54 is below Python's 58. Fifteen functions change. Raw comparison
+  counts become 326 exact/15 order-only/145 other. The new non-order-only
+  alabel difference removes redundant pointer phase arithmetic; inspected and
+  documented alongside the pointer execution regression.
+- Actual checksum checker passes all 2,070 calls/two negative controls; inline
+  stays 6/8/9 with 1,107 calls/three negative controls. Artifacts and exact
+  proof limits are in doc/strength_reduction_differences.md. Seven broader
+  extra-PHI cases remain, nine have fewer and 144 equal among raw mismatches.
+  No new Python bug; full parity remains unfinished. Detailed costs stay TODO.
