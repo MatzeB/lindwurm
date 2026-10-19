@@ -1,5 +1,8 @@
 """Lower i65..i128 register computations to i64 words before scalar legalization.
 
+Wider integers are lowered only in equality comparisons of loads and
+constants, word by word; anything else wider than 128 bits is rejected.
+
 Join/extract operations retain logical values at CFG and ABI boundaries; a target
 must select those boundaries as two words, low first. Memory is little-endian,
 with serial state edges and the original access attributes. Atomic accesses are
@@ -12,7 +15,7 @@ from __future__ import annotations
 from math import gcd
 from typing import Any
 
-from ir.ir import Operation, OperationName, Value
+from ir.ir import Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -273,6 +276,23 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
 
 
 def _memory(operation: Operation, layout: DataLayout) -> None:
+    words, state = _split_memory(operation, layout)
+    replacement = None
+    if words is not None:
+        low, high = words
+        replacement = _join(operation, low, high)
+    for result in operation.results:
+        value = state if result.type is type_state else replacement
+        assert value is not None
+        replace_uses_with(result, value)
+    invalidate_operation(operation)
+
+
+def _split_memory(
+    operation: Operation, layout: DataLayout
+) -> tuple[list[Value] | None, Value]:
+    """Emit the word accesses of a wide load or store in front of it: the
+    loaded words, low first, or None for a store, and the last state."""
     inputs = g.data_inputs(operation)
     load = operation.name is ops.I_Load
     typ = g.value_type(operation.results[0] if load else inputs[0])
@@ -286,7 +306,7 @@ def _memory(operation: Operation, layout: DataLayout) -> None:
     pointer = inputs[0] if load else inputs[1]
     words = None if load else _parts(operation, inputs[0])
     state = input_state(operation)
-    results: list[Value | None] = [None, None]
+    results: list[Value | None] = [None] * -(-typ.bits // 64)
     alignment = g.attr(operation, "align", 0) or layout.abi_alignment(typ)
     size = layout.store_size(typ)
     offset = 0
@@ -340,16 +360,87 @@ def _memory(operation: Operation, layout: DataLayout) -> None:
                 word if previous is None else _emit(operation, ops.I_Or, previous, word)
             )
         offset += piece_size
-    replacement = None
-    if load:
-        low, high = results
-        assert low is not None and high is not None
-        replacement = _join(operation, low, high)
-    for result in operation.results:
-        value = state if result.type is type_state else replacement
-        assert value is not None
-        replace_uses_with(result, value)
-    invalidate_operation(operation)
+    if not load:
+        return None, state
+    words = [word for word in results if word is not None]
+    assert len(words) == len(results)
+    return words, state
+
+
+def _wide_equality(operation: Operation) -> bool:
+    """Whether `operation` is an equality comparison of integers of whole
+    words wider than 128 bits: what clang's memcmp expansion leaves for 32
+    or 64 bytes with AVX, two loads compared."""
+    if operation.name is not ops.I_ICmp or g.attr(operation, "pred") not in (
+        Predicate.EQ,
+        Predicate.NE,
+    ):
+        return False
+    typ = g.value_type(g.data_inputs(operation)[0])
+    return isinstance(typ, IntegerType) and typ.bits > 128 and typ.bits % 64 == 0
+
+
+def _equality_words(
+    operation: Operation,
+    value: Value,
+    layout: DataLayout,
+    loaded: dict[Value, list[Value]],
+) -> list[Value]:
+    typ = g.value_type(value)
+    assert isinstance(typ, IntegerType)
+    constant = g.int_constant(value)
+    if constant is not None:
+        return [_constant(operation, constant >> s) for s in range(0, typ.bits, 64)]
+    owner = value.owner
+    if owner.name is not ops.I_Load or not all(
+        isinstance(use, OpOperand) and _wide_equality(use.owner) for use in value.uses
+    ):
+        raise ValueError(
+            f"Unsupported i{typ.bits} value: only loads and constants compared "
+            "for equality are lowered beyond 128 bits"
+        )
+    assert isinstance(owner, Operation)
+    words = loaded.get(value)
+    if words is None:
+        words, state = _split_memory(owner, layout)
+        assert words is not None
+        for result in owner.results:
+            if result.type is type_state:
+                replace_uses_with(result, state)
+        loaded[value] = words
+    return words
+
+
+def _lower_wide_equalities(function: MIFunction, layout: DataLayout) -> None:
+    """Compare integers wider than 128 bits for equality word by word: the
+    differences of the i64 words or-ed together against zero."""
+    loaded: dict[Value, list[Value]] = {}
+    for block in function:
+        for operation in tuple(block.operations):
+            if not _wide_equality(operation):
+                continue
+            lhs, rhs = g.data_inputs(operation)
+            difference: Value | None = None
+            for left, right in zip(
+                _equality_words(operation, lhs, layout, loaded),
+                _equality_words(operation, rhs, layout, loaded),
+                strict=True,
+            ):
+                word = _emit(operation, ops.I_Xor, left, right)
+                difference = (
+                    word
+                    if difference is None
+                    else _emit(operation, ops.I_Or, difference, word)
+                )
+            assert difference is not None
+            pred = g.attr(operation, "pred")
+            replace_pure(
+                operation, _cmp(operation, pred, difference, _constant(operation, 0))
+            )
+    for value in loaded:
+        if not value.uses:
+            assert isinstance(value.owner, Operation)
+            invalidate_operation(value.owner)
 
 
 def _rewrite(operation: Operation, layout: DataLayout) -> None:
@@ -469,7 +560,10 @@ def check_wide_integers_lowered(function: MIFunction, before: str) -> None:
 
 
 def lower_wide_integers(function: MIFunction, layout: DataLayout) -> None:
-    """Expand i65..i128 computations; leave pairs for target boundaries."""
+    """Expand i65..i128 computations; leave pairs for target boundaries.
+    Wider integers are lowered only where loads or constants are compared
+    for equality."""
+    _lower_wide_equalities(function, layout)
     for block in function:
         for operation in tuple(block.operations):
             if any(

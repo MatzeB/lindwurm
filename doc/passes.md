@@ -120,7 +120,7 @@ removed, and by the checks in the last column.
 | `lower_x86_switches` | integer selectors of 1 to 64 bits | no `switch` left | raises on wider selectors |
 | `lower_x86_mir` | vectors legalized | constant expressions exposed (typed GEPs included); i128 division and conversions as runtime calls; odd-sized accesses split; dynamic allocas rounded | order |
 | `rewrite_generic_mir` | constant expressions exposed | scalar GEPs as `PtrAdd` chains with indices truncated to the index width; byte combining and store merging done | order |
-| `lower_wide_integers` | GEPs lowered, wide bitcasts bridged, constant expressions exposed (doc/wide_integers.md) | no i65..i128 computation; only `join_integers`/`extract_integer` pairs at calls, returns and edges | raises on a leftover GEP, wide bitcast or constant expression, naming the pass that removes it |
+| `lower_wide_integers` | GEPs lowered, wide bitcasts bridged, constant expressions exposed (doc/wide_integers.md) | no i65..i128 computation and no equality of wider loads; only `join_integers`/`extract_integer` pairs at calls, returns and edges | raises on a leftover GEP, wide bitcast or constant expression, naming the pass that removes it |
 | `lower_x86_selects` | before ABI materialization and scalar legalization | profitable FP selects as branch diamonds | order |
 | `split_x86_conditions` | before ABI materialization and legalization | branches and selects on `and`/`or` split | order |
 | `plan_x86_abi` | LLVM types, before legalization changes them; wide integers lowered | `function.abi_plan`; boundaries of unknown types are left out of the plan | `check_wide_integers_lowered()` at entry |

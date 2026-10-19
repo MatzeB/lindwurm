@@ -86,6 +86,20 @@ alignment applies. State passes serially through every piece before reaching
 the original users, including unused volatile loads. Atomic accesses remain
 explicitly rejected rather than becoming independently atomic pieces.
 
+## Equality beyond 128 bits
+
+Clang expands a `memcmp` or `bcmp` of 32 bytes with AVX, and of 64 with
+AVX-512, into two loads of an i256 or i512 and an equality comparison, as
+LLVM's ExpandMemCmp does when the target compares vectors of that size.
+LLVM's x86 backend turns that comparison into `vpxor` and `vptest`
+(`combineVectorSizedSetCCEquality()`). Here `lower_wide_integers()` first
+rewrites such a comparison word by word: each load becomes i64 loads with
+the memory rules above, the differences of the words are or-ed together, and
+the result is compared with zero. A constant operand splits into words too.
+Only whole words are covered, and only loads whose every user is such a
+comparison; any other value wider than 128 bits is still rejected. The
+vector form would take fewer instructions.
+
 ## Remaining work
 
 The x86 expression expansion pass now lowers i128 division/remainder and
@@ -93,7 +107,7 @@ conversions to and from float/double to compiler runtime calls before this
 pass. Their logical i128 arguments and results use the ordinary pair ABI;
 see [x86 runtime lowering](x86_isel.md#wide-integers).
 
-Widths above i128, runtime helpers for i65..i127, bitcasts for
+Widths above i128 beyond the equality of loads, runtime helpers for i65..i127, bitcasts for
 those widths, conversions involving other floating-point formats,
 wide switches, and wide intrinsics without an
 earlier expansion still need rules. Aggregate members containing wide
