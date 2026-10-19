@@ -500,6 +500,11 @@ takes the truncated operands (`_narrow_truncated_arithmetic()`), as LLVM's
 DAG combiner narrows binary operations under a truncation: the sums of an
 unrolled loop's steps and a qword induction variable truncate the variable
 once and add dwords.
+Squares whose results are only truncated use the same rule: one truncated
+operand supplies both factors, avoiding the cross-products of a qword
+multiply when only dword results are needed. All result users must truncate
+to the same type, and the narrowed arithmetic drops the original overflow
+flags because they need not hold at the smaller width.
 
 Two 128-bit values join as one `vinserti128 $1` of the upper one into the
 YMM register around the lower one, an operand of `x.vr128<in x.vr256>`, as

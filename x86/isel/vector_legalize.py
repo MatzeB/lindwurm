@@ -1260,14 +1260,15 @@ def _truncated_constant(value: Value, typ: VectorType) -> ConstantVector | None:
 
 
 def _narrow_truncated_arithmetic(function: MIFunction) -> None:
-    """Truncate before arithmetic with a constant whose result is only
+    """Truncate before arithmetic with a constant, or a square, whose result is only
     truncated: `trunc (add <8 x i64> %x, C)` to `<8 x i32>` becomes `add
     (trunc %x), (trunc C)`, as LLVM's DAG combiner narrows a binary
     operation under a truncation when one operand is a constant. The
     truncations of `%x` are the same wherever such a sum was (an unrolled
     loop adds steps to one induction variable: puzzle), and the dword sum
     takes one instruction where the qword one takes one per piece and the
-    truncation follows it."""
+    truncation follows it. A square also needs only one operand truncation;
+    computing its discarded high product bits can otherwise be expensive."""
     for block in function:
         for operation in list(block.operations):
             if operation.name not in _NARROWABLE or not operation.results:
@@ -1287,15 +1288,20 @@ def _narrow_truncated_arithmetic(function: MIFunction) -> None:
                 continue
             inputs = [o.value for o in operation.operands[:2]]
             constants = [_truncated_constant(v, typ) for v in inputs]
-            if constants[0] is None and constants[1] is None:
+            square = operation.name is ops.I_Mul and inputs[0] is inputs[1]
+            if constants[0] is None and constants[1] is None and not square:
                 continue
             for user in users:
-                narrowed = [
-                    emit_before(user, ops.I_Trunc, typ, (value,), flags=0)
-                    if constant is None
-                    else constant
-                    for value, constant in zip(inputs, constants, strict=True)
-                ]
+                if square:
+                    operand = emit_before(user, ops.I_Trunc, typ, (inputs[0],), flags=0)
+                    narrowed = [operand, operand]
+                else:
+                    narrowed = [
+                        emit_before(user, ops.I_Trunc, typ, (value,), flags=0)
+                        if constant is None
+                        else constant
+                        for value, constant in zip(inputs, constants, strict=True)
+                    ]
                 replace_pure(
                     user, emit_before(user, operation.name, typ, narrowed, flags=0)
                 )

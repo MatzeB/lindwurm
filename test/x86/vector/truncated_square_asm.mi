@@ -1,0 +1,160 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-i128:128-n8:16:32:64-S128"
+data {
+declare void @square2(ptr, ptr) #0
+declare void @square4(ptr, ptr) #1
+declare void @square8(ptr, ptr) #2
+declare void @square_users(ptr, ptr, ptr) #1
+declare void @square_full_use(ptr, ptr, ptr) #1
+attributes #0 = { "target-features"="+sse2,-sse4.1,-avx,-avx2" }
+attributes #1 = { "target-features"="+sse4.1,-avx,-avx2" }
+attributes #2 = { "target-features"="+avx2" }
+}
+g = import generic
+func @square2 {
+  attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<2 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<2 x i64>> = g.mul %v, %v
+    %narrow:llvm<<2 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %narrow, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// square2:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	pshufd	$136, %xmm0, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	pmuludq	%xmm0, %xmm1
+// 	pshufd	$136, %xmm1, %xmm1
+// 	psrldq	$4, %xmm0
+// 	movaps	%xmm0, %xmm2
+// 	pmuludq	%xmm0, %xmm2
+// 	pshufd	$136, %xmm2, %xmm2
+// 	punpckldq	%xmm2, %xmm1
+// 	movsd	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @square4 {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<4 x i64>> = g.mul %v, %v
+    %narrow:llvm<<4 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %narrow, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// square4:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movups	16(%rdi), %xmm1
+// 	shufps	$136, %xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	pmulld	%xmm0, %xmm1
+// 	movups	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @square8 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %v:llvm<<8 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<8 x i64>> = g.mul %v, %v
+    %narrow:llvm<<8 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %narrow, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// square8:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	vshufps	$136, %ymm1, %ymm0, %ymm0
+// 	vpermq	$216, %ymm0, %ymm0
+// 	vpmulld	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @square_users {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<4 x i64>> = g.mul [flags=("nuw", "nsw")] %v, %v
+    %first:llvm<<4 x i32>> = g.trunc %square
+    %second:llvm<<4 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %first, %a, %1
+    %3:state = g.store [align=1] %second, %b, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// square_users:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movups	16(%rdi), %xmm1
+// 	shufps	$136, %xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	pmulld	%xmm0, %xmm1
+// 	movups	%xmm1, (%rsi)
+// 	movups	%xmm1, (%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @square_full_use {
+  attributes "target-features"="+sse4.1,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %v:llvm<<4 x i64>>, %1:state = g.load [align=1] %p, %0
+    %square:llvm<<4 x i64>> = g.mul %v, %v
+    %narrow:llvm<<4 x i32>> = g.trunc %square
+    %2:state = g.store [align=1] %narrow, %a, %1
+    %3:state = g.store [align=1] %square, %b, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// square_full_use:
+// 	.cfi_startproc
+// 	movups	16(%rdi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	psrlq	$32, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pmuludq	%xmm1, %xmm2
+// 	pmuludq	%xmm0, %xmm1
+// 	paddq	%xmm1, %xmm2
+// 	psllq	$32, %xmm2
+// 	movaps	%xmm0, %xmm1
+// 	pmuludq	%xmm0, %xmm1
+// 	paddq	%xmm2, %xmm1
+// 	movups	(%rdi), %xmm0
+// 	movaps	%xmm0, %xmm2
+// 	psrlq	$32, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	pmuludq	%xmm2, %xmm3
+// 	pmuludq	%xmm0, %xmm2
+// 	paddq	%xmm2, %xmm3
+// 	psllq	$32, %xmm3
+// 	movaps	%xmm0, %xmm2
+// 	pmuludq	%xmm0, %xmm2
+// 	paddq	%xmm3, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	shufps	$136, %xmm1, %xmm0
+// 	movups	%xmm0, (%rsi)
+// 	movups	%xmm2, (%rdx)
+// 	movups	%xmm1, 16(%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```

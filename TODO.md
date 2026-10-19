@@ -669,7 +669,9 @@ not the qword-to-i16 clamp/pack opportunity reported for gsm's
 `Gsm_RPE_Encoding`; narrowed YMM results can also retain a register-view copy.
 Coverage: `test/x86/vector/packed_minmax_legalize.mi`,
 `packed_minmax_asm.mi` and `saturating_truncate.mi`; the qword clamp needs a
-minimized fixture. See doc/x86_vectors.md.
+minimized fixture. Truncated vector squares now compute at the result lane
+width; general products with distinct nonconstant operands still need a
+narrowing cost policy. See doc/x86_vectors.md.
 
 **5. Multiply idioms and blocked widening-load folds.**
 `x86/isel/integer_multiply.py` recognizes specific even/odd signed-word dot
