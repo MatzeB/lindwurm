@@ -247,3 +247,26 @@ func @convert_after_call scheduled registers_assigned frame_layouted frame_lower
 //   }
 // }
 // ```
+// A conversion into the low half of a YMM value (floyd-warshall with
+// AVX-512 tuning) writes the XMM subregister of its YMM register: its
+// destination is xmm1, which a cold register leaves untouched.
+func @convert_into_ymm_low_half scheduled registers_assigned blocks_layouted {
+  ^entry(%s:state, %n:x.rdi):
+    %u:x.vr128 = g.arbitrary [x.vr128]
+    %c:x.vr256<sub_xmm>[x.ymm1] = x.VCVTSI642SDrr %u:x.vr128, %n:x.gr64
+    %r:x.vr256[x.ymm0] = x.VPERMQYri [0] %c:x.vr256
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%s1:state, %out:x.ymm0):
+}
+// ```output
+// func @convert_into_ymm_low_half scheduled registers_assigned blocks_layouted {
+//   ^entry(%s:state, %n:x.rdi):
+//     %u:x.vr128 = g.arbitrary [x.vr128]
+//     %c:x.vr256<sub_xmm>[x.ymm1] = x.VCVTSI642SDrr %u:x.xmm1, %n:x.gr64
+//     %r:x.vr256[x.ymm0] = x.VPERMQYri [0] %c:x.vr256
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%s1:state, %out:x.ymm0):
+// }
+// ```

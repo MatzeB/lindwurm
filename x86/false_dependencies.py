@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from functools import partial
 
-from ir.ir import INVALID_BLOCK, Operation
+from ir.ir import INVALID_BLOCK, Operation, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import BLOCKS_LAYOUTED, REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
@@ -45,7 +45,7 @@ from mir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
-from mir.register import Register, RegisterUnits
+from mir.register import Register, RegisterUnits, get_recursive_sub_register
 from mir.registers import assigned_register
 from regalloc.liveness import LivenessInfo, compute_liveness, liveness_step_backward
 from scheduler.false_dependencies import (
@@ -113,14 +113,29 @@ def _partial_update(
     assert isinstance(name, MIOperationName)
     spec = name.RES_dst
     assert isinstance(spec, WriteRegister)
-    register = assigned_register(operation.results[spec.result_index])
+    register = _value_register(operation.results[spec.result_index])
     if register is None:
         return None
     for operand in operation.operands:
-        source = assigned_register(operand.value)
+        source = _value_register(operand.value)
         if source is not None and source.register_units & register.register_units:
             return None
     return register, PARTIAL_REGISTER_UPDATE_CLEARANCE
+
+
+def _value_register(value: Value) -> Register | None:
+    """The register that holds `value`: the subregister its type selects of
+    the assigned one, as `xmm5` for `x.vr256<sub_xmm>[x.ymm5]`, the low half
+    of a YMM value."""
+    register = assigned_register(value)
+    typ = value.type
+    if (
+        register is not None
+        and isinstance(typ, RegisterClassResult)
+        and typ.subregister_index is not None
+    ):
+        return get_recursive_sub_register(register, typ.subregister_index)
+    return register
 
 
 def _zero(operation: Operation, register: Register) -> None:
@@ -169,10 +184,10 @@ def _pick_undef_source(function: MIFunction, operation: Operation) -> Register |
         return None
     destination = name.RES_dst
     assert isinstance(destination, WriteRegister)
-    register = assigned_register(operation.results[destination.result_index])
+    register = _value_register(operation.results[destination.result_index])
     assert register is not None and register in constraint.register_class
     for operand in operation.operands:
-        actual = assigned_register(operand.value)
+        actual = _value_register(operand.value)
         if actual is not None and actual in constraint.register_class:
             constraints[index] = FixedRegisterOperand(actual)
             return None

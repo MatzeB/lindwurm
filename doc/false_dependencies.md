@@ -69,7 +69,9 @@ register, following LLVM's
 It first reuses a defined floating input of the same class, when present:
 waiting for that register is already a true dependency. Otherwise it prefers
 the destination on ties and searches the class for the greatest clearance,
-stopping once it reaches 128 instructions. A register untouched in the loop
+stopping once it reaches 128 instructions. A conversion into the low half
+of a YMM value writes the XMM register inside the YMM one it is assigned
+(`x.vr256<sub_xmm>`), and that XMM register is its destination here. A register untouched in the loop
 can supply all its conversions without a zero in each iteration. The distance
 accounts for predecessors, backedges and entry definitions as above.
 
