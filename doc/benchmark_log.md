@@ -35,6 +35,207 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-19: llpc versus llc wins audit
+
+**Scope:** `doc/llvm_comparison.md`; compiler `b2e07d0b`, no compiler changes.
+The supplied VM results measure `0283f861`, LLVM 23.1.0 and suite `95569a773`.
+Sources: `/home/matze/dev/llparse_bench_results/half1_vultr1.json` and
+`half2_vultr2.json`, with their READMEs. Half 1 ran on EPYC Rome; half 2 on
+EPYC Genoa. Both used native targets, a single code position and three perf
+samples. These are separate machines, not a combined same-host experiment.
+All ratios below are **llpc / llc**; lower is better. Rank only pairs whose
+status is `ok` and whose relevant counters are present.
+
+**Supplied cycle ranking, first ten:**
+
+| Benchmark | Half | Cycles | Instructions | Static instructions |
+|---|---:|---:|---:|---:|
+| Shootout-C++/ackermann | 1 | 0.6354 | 0.9412 | 0.9747 |
+| BenchmarkGame/recursive | 2 | 0.8289 | 0.8114 | 1.0357 |
+| MultiSource/Benchmarks/Ptrdist/yacr2 | 2 | 0.8885 | 0.9749 | 1.1693 |
+| Misc/salsa20 | 2 | 0.9054 | 1.0381 | 1.0312 |
+| MultiSource/Benchmarks/Trimaran/enc-md5 | 1 | 0.9069 | 1.0548 | 1.0711 |
+| Shootout/sieve | 2 | 0.9207 | 1.0040 | 0.8953 |
+| MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1 | 1 | 0.9267 | 1.0779 | 1.2075 |
+| Misc/mandel-2 | 2 | 0.9341 | 0.9376 | 1.0676 |
+| MultiSource/Benchmarks/BitBench/drop3 | 2 | 0.9509 | 1.0235 | 1.0433 |
+| Shootout-C++/wc@stdin20000000 | 1 | 0.9560 | 1.0057 | 1.0079 |
+
+**Supplied instruction ranking, first ten:**
+
+| Benchmark | Half | Instructions | Cycles |
+|---|---:|---:|---:|
+| Shootout/fib2 | 1 | 0.7308 | 1.0017 |
+| Shootout-C++/fibo | 2 | 0.7309 | 1.0000 |
+| BenchmarkGame/recursive | 2 | 0.8114 | 0.8289 |
+| Adobe-C++/functionobjects | 1 | 0.9260 | 0.9968 |
+| Misc/mandel-2 | 2 | 0.9376 | 0.9341 |
+| Shootout/ackermann@12 | 2 | 0.9412 | 1.2000 |
+| Shootout-C++/ackermann | 1 | 0.9412 | 0.6354 |
+| Shootout-C++/heapsort | 1 | 0.9494 | 1.0237 |
+| Shootout/heapsort | 2 | 0.9496 | 0.9817 |
+| BenchmarkGame/spectral-norm | 1 | 0.9564 | 0.9855 |
+
+**Supplied static ranking, first five (including untimed entries):**
+
+| Benchmark | Half | Static instructions |
+|---|---:|---:|
+| Misc/evalloop | 1 | 0.7468 |
+| MultiSource/Benchmarks/Prolangs-C++/fsm | 2 | 0.8646 |
+| Shootout/sieve | 2 | 0.8953 |
+| MultiSource/Benchmarks/Prolangs-C++/primes | 1 | 0.9103 |
+| Shootout-C++/heapsort | 1 | 0.9430 |
+
+**Local confirmation.** i5-1340P, LLVM/Clang 23.1.0, Python 3.14;
+suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`, target `znver2` for both
+backends. The VM suite revision is unavailable in the local clone. Each
+local pair consumes the same optimized IR, with identical hardening options;
+JSON records its SHA-256. This is not an exact replay of the VM binaries.
+All twelve programs passed the harness's output checks for both backends.
+
+Commands (LLVM 23's clang-wrapper and llvm bin directories first in PATH):
+
+```sh
+.venv/bin/python scripts/bench.py \
+  --state /home/matze/bench_state_codex3_llvm_comparison --march znver2 \
+  -c llpc -c llc --callgrind -e '' --core any -j 4 \
+  --json /tmp/codex3_llvm_comparison.json \
+  Shootout-C++/ackermann BenchmarkGame/recursive \
+  MultiSource/Benchmarks/Ptrdist/yacr2 Misc/salsa20 \
+  MultiSource/Benchmarks/Trimaran/enc-md5 Shootout/sieve \
+  MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1 Misc/mandel-2 \
+  Shootout-C++/fibo MultiSource/Benchmarks/BitBench/drop3 \
+  Misc/evalloop MultiSource/Benchmarks/Prolangs-C++/fsm
+.venv/bin/python scripts/static_diff.py run \
+  /home/matze/bench_state_codex3_llvm_comparison/work/run-yda_760s \
+  --a llc --b llpc --top 18
+```
+
+Artifacts: the above run directory retains assembly, executables, raw
+Callgrind profiles and annotated disassembly. Copies of the JSON, logs,
+static comparison and function-count extraction script are under that
+state's `reports/` directory. Whole-run Callgrind counts include libraries;
+function counts below are exclusive executable instructions. NOPs count as
+instructions. Explicit stack references exclude pushes/pops and do not
+alone measure all stack traffic.
+
+| Program | llpc Ir | llc Ir | Ir ratio | Static llpc / llc |
+|---|---:|---:|---:|---:|
+| Shootout-C++/ackermann | 5,728,178,717 | 6,085,961,298 | 0.94121 | 77 / 79 |
+| BenchmarkGame/recursive | 3,715,795,926 | 4,579,352,589 | 0.81142 | 174 / 168 |
+| MultiSource/Benchmarks/Ptrdist/yacr2 | 4,269,152,836 | 4,377,867,557 | 0.97517 | 7187 / 6141 |
+| Misc/salsa20 | 45,790,560,937 | 44,109,562,541 | 1.03811 | 264 / 258 |
+| MultiSource/Benchmarks/Trimaran/enc-md5 | 6,929,014,892 | 6,569,013,148 | 1.05480 | 1295 / 1209 |
+| Shootout/sieve | 21,847,203,417 | 21,976,913,450 | 0.99410 | 45 / 53 |
+| MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1 | 4,076,741,786 | 3,782,167,366 | 1.07789 | 1606 / 1330 |
+| Misc/mandel-2 | 2,354,894,383 | 2,511,737,344 | 0.93756 | 156 / 148 |
+| Shootout-C++/fibo | 9,696,159,233 | 13,266,449,831 | 0.73088 | 66 / 66 |
+| MultiSource/Benchmarks/BitBench/drop3 | 1,915,160,573 | 1,871,158,176 | 1.02352 | 313 / 300 |
+| Misc/evalloop | 3,224,465,476 | 1,639,466,228 | 1.96678 | 348 / 466 |
+| MultiSource/Benchmarks/Prolangs-C++/fsm | 2,938,343 | 2,938,342 | 1.00000 | 281 / 269 |
+
+**Attribution from annotated hot functions:**
+
+- `recursive::tak`: 956,490,934 versus 1,730,634,585 Ir. llpc's base return
+  executes 54,381,566 times without pushes or frame allocation. llc saves
+  and restores five registers on every call, base cases included.
+  `ack` is 1,430,968,031 versus 1,520,381,025; `fibFP` is
+  1,328,165,690 versus 1,328,165,691. The main gain is `tak`, not `fibFP`.
+- C++ `Ack`: 5,725,247,225 versus 6,083,030,142 Ir. llc's entry jump
+  executes 357,815,670 times; llpc avoids it but executes a padding NOP
+  that often. The argument decrement/copy becomes a single LEA. The
+  common loop exit falls through in llpc instead of taking llc's exit jump.
+- C++ `fib`: 9,693,230,284 versus 13,263,519,935 Ir. The base case lies
+  before llpc's pushes; llc sets up its saved-register accumulator first.
+- Mandel's inlined loop in `main`: 2,352,768,788 versus 2,509,611,749 Ir.
+  llc's old-counter copy executes 156,841,345 times. llpc compares the old
+  register then increments it with flag-preserving LEA, avoiding the copy.
+- `Maze3`: 3,383,684,320 versus 3,506,493,280 Ir, with 132,935,260 versus
+  167,421,200 explicit stack references. The dominant scans have register
+  bounds in both builds. llc also executes more alignment NOPs; this is
+  not a new vector or addressing-mode advantage in the scan itself.
+- `salsa20`: 41,285,321,932 versus 40,108,623,017 Ir, with 6,253,314,234
+  versus 6,387,794,110 explicit stack references. Same scalar RORX rounds,
+  different schedules, allocation and red-zone/frame choices.
+- `md5_process`: 6,871,630,630 versus 6,503,650,410 Ir; 327,982,370 versus
+  407,978,070 explicit stack references. llpc's additional XOR/move work
+  trades against llc's ANDN/OR forms and extra stack accesses.
+- `ab`: 3,847,431,563 versus 3,555,699,135 Ir; 468,869,555 versus
+  242,855,682 explicit stack references. The VM timing lead cannot be
+  credited to fewer instructions or better spill counts.
+- `drop_0xx`: 1,914,990,600 versus 1,870,988,220 Ir. No hot explicit
+  stack accesses; branch layout and bit-packing sequences differ.
+- `evalloop::eval`: 269 versus 378 static instructions, but 2,814,500,000
+  versus 1,229,400,000 executed instructions. Shared dispatch saves code
+  size while adding jumps/transfers and an unfused target load.
+- `fsm`: the supplied static ratio does not reproduce. Locally llpc has
+  281 static instructions versus llc's 269, and the test runs little of
+  either state-machine implementation. Original VM assembly is needed
+  before assigning the discrepancy to the target, frontend or suite.
+
+**Exploratory local cycles, four positions.** Same compiler, target and
+state as above; `--core p --offsets 4 --all-offsets -r 3 -j 2`, without
+`--callgrind`, on the eight programs below. Artifacts:
+`work/run-dyh925_i`, with per-position `*.perf.json`; aggregate JSON and
+log are copied to `reports/`. CPU 6, SMT sibling 7, controller excluded
+from both. The harness reported load average 2.1 at startup. This was not
+an exclusive quiet window. In particular, reject Fibonacci as cycle evidence:
+its llc samples reached 100% sibling disturbance.
+
+Each average is the mean of four per-position medians; each range is the
+minimum and maximum of those medians, in billions of cycles. Disturbance
+is the larger maximum sibling activity of the two configurations. These
+are exploratory comparisons, not claims about cross-host speedups.
+
+| Program | Cycle ratio | llpc range (G) | llc range (G) | Disturbance |
+|---|---:|---:|---:|---:|
+| Shootout-C++/ackermann | 0.6360 | 1.671–1.979 | 2.549–2.944 | 3.6% |
+| MultiSource/Benchmarks/Ptrdist/yacr2 | 1.0608 | 1.167–1.381 | 1.120–1.211 | 5.9% |
+| Misc/salsa20 | 1.0042 | 11.682–11.691 | 11.629–11.644 | 1.0% |
+| MultiSource/Benchmarks/Trimaran/enc-md5 | 0.8788 | 3.123–3.131 | 3.557–3.561 | 1.1% |
+| Shootout/sieve | 0.8625 | 5.520–6.944 | 7.082–7.980 | 0.6% |
+| MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1 | 1.0199 | 2.523–2.560 | 2.424–2.534 | 2.6% |
+| MultiSource/Benchmarks/BitBench/drop3 | 0.9799 | 0.381–0.399 | 0.382–0.419 | 0.0% |
+| Shootout-C++/fibo | 0.8727 | 4.007–4.564 | 4.302–5.351 | 100.0% |
+
+Ackermann, enc-md5 and sieve retain their leads across these local positions.
+Yacr2 and Fhourstones reverse the VM ranking; salsa20 is nearly tied.
+Drop3's small local lead has overlapping position ranges. Fibonacci's
+instruction saving remains valid, but its disturbed cycle samples do not.
+Mandel and recursive were confirmed by instruction profiles, not newly timed
+in this sweep. Do not mistake less executed work for a measured cycle gain.
+
+**Rejected MD5 hypothesis.** To test whether llc's three-input LEAs explain
+its loss, an analysis script replaces 63 `lea disp(base,index), dst` operations
+inside `md5_process` with `lea (base,index), dst; add disp, dst`. It verifies
+that the straight-line function has no EFLAGS consumers and leaves memory
+accesses and register assignments unchanged. Both original and perturbed
+assembly are linked with the same LLVM 23 clang wrapper; all outputs match
+for argument `10` at offsets 0/16/32/48. This changes no compiler code.
+The script alternates variants over three repetitions, pinning the program
+to CPU 6 and the perf controller to CPU 0, with cycles/instructions user events.
+A later activity snapshot found sibling 7 busy, so these are also exploratory.
+
+| MD5 assembly | Offset 0 cycles | 16 | 32 | 48 | Average |
+|---|---:|---:|---:|---:|---:|
+| llc original | 3,662,282,822 | 3,651,376,977 | 3,558,909,795 | 3,702,109,167 | 3,643,669,690 |
+| Split LEAs | 4,180,632,427 | 4,155,990,573 | 4,088,631,728 | 4,161,218,493 | 4,146,618,305 |
+
+Splitting makes this build slower (1.1380), rather than closing the gap.
+LLVM 23 `llvm-mca -mcpu=alderlake -iterations=1` on the function, with CFI
+removed, agrees in direction: 813 instructions / 633 modeled cycles become
+876 / 696. These are model estimates, not hardware latency measurements;
+MCA ignores the return's control transfer. This rejects the simple LEA
+explanation without identifying which remaining allocation/scheduling or
+boolean-expression difference causes the win.
+
+Probe source, assembly, binaries, raw perf files and JSON:
+`/home/matze/bench_state_codex3_llvm_comparison/md5_lea_probe/`;
+the script and MCA reports are also in `reports/`. No compiler bug was
+found during the successful local output checks. No code or regression
+fixtures were changed; the design note proposes tests for the confirmed
+mechanisms and explicitly leaves unresolved timing causes open.
+
 ## 2026-10-19: the llc gaps of the vultr half runs
 
 **Data:** the half runs of `0283f861` on vultr-2 (AMD EPYC Genoa, AVX-512,
