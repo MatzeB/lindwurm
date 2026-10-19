@@ -154,6 +154,10 @@ _HANDLED = frozenset(
         "no-jump-tables",
         # Unwind tables (doc/x86_unwind.md), whichever kind it asks for.
         "uwtable",
+        # The floating-point environment may change: llvm.set.rounding is
+        # selected, and llvm2mir refuses the operations that assume the
+        # default environment in such a function (doc/x86_isel.md).
+        "strictfp",
     )
 )
 # Function attributes that are facts about the function or permissions to

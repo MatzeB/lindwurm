@@ -662,3 +662,37 @@ def test_instruction_snapshot_keeps_interpreted_metadata() -> None:
     text = out.getvalue()
     assert "range=(0, 10)" in text and "nonnull=true" in text
     assert "unpredictable=true" in text and "probabilities=(" in text
+
+
+def test_overaligned_entry_alloca_keeps_its_state() -> None:
+    module = parse(
+        StringIO("""
+        target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+        define void @f() {
+          %fixed = alloca i32, align 16
+          %aligned = alloca i32, align 64
+          ret void
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[-1], fixed_alloca_state=True)
+    fixed, aligned = [op for op in function.entry() if op.name is I_Alloca]
+    assert len(fixed.results) == 1
+    assert len(aligned.results) == 2
+
+
+def test_strictfp_refuses_default_environment_operations() -> None:
+    module = parse(
+        StringIO("""
+        declare void @llvm.set.rounding(i32)
+        define float @f(float %x) strictfp {
+          call void @llvm.set.rounding(i32 0) strictfp
+          %y = fadd float %x, %x
+          ret float %y
+        }
+    """)
+    )
+    assert module is not None
+    with pytest.raises(ValueError, match="FAdd in a strictfp function"):
+        llvm2mir(module.functions[-1])

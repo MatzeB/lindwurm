@@ -26,7 +26,6 @@ each remaining program (fixing one may expose another):
 | Inline assembly (item 8) | Applications/minisat |
 | Outgoing stack arguments with dynamic allocas (item 5) | Applications/oggenc |
 | Alloca alignment above 16 bytes, stack realignment (item 5) | UnitTests/C++11/frame_layout |
-| `strictfp` functions (item 6) | UnitTests/Float/rounding |
 
 Flag repair now unfolds a `VUCOMISSrm`/`VUCOMISDrm` whose flags a clobber
 separates from their user, which used to stop Bullet, miniAMR and CLAMR.
@@ -80,9 +79,10 @@ Next improvements, with priorities to be checked against real inputs:
 6. Floating point: further libcalls, the external fp80 ABI and
    explicit fp80 memory accesses (with them `frem` of `x86_fp80` as `fmodl`;
    `float`/`double` `frem` calls `fmod`/`fmodf`, vectors lane by lane), other
-   FP formats, constrained FP with an
-   explicit rounding/exception-state design (`strictfp` functions are
-   refused: UnitTests/Float/rounding), and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
+   FP formats, constrained FP intrinsics (`strictfp` functions are
+   accepted with `llvm.get.rounding`/`set.rounding`, but ordinary FP
+   operations in them are refused; doc/x86_isel.md, "Floating-point
+   environment"), and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
    `X86Policy.features` gates vectors, internal fp80 operations, FMA,
    ROUNDSS/ROUNDSD for the rounding intrinsics, and LZCNT, TZCNT and POPCNT
    for `ctlz`, `cttz` and `ctpop`. Vector `ctpop`/`ctlz`/`cttz` still go

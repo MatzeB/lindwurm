@@ -1000,6 +1000,40 @@ This scalar lowering does not add vector-select IR support or branch-based
 selection. After selection, `doc/x86_cmov_conversion.md` turns CMOVs of
 innermost loops into branches where the loop's critical path profits.
 
+## Floating-point environment
+
+The rounding mode is kept twice, in the x87 control word (bits 10 and 11)
+and in MXCSR (bits 13 and 14), and both are read and written only through
+memory. `x86/isel/_isel_rounding.py` selects the two intrinsics that access
+it as LLVM does (LowerGET_ROUNDING, LowerSET_ROUNDING):
+
+- `llvm.get.rounding` stores the control word with `fnstcw` and maps its
+  rounding control to FLT_ROUNDS with a shift of a constant table,
+  `(0x2d >> ((cw >> 9) & 6)) & 3`.
+- `llvm.set.rounding` computes the rounding control from FLT_ROUNDS,
+  `(0xc9 << (2 * mode + 4)) & 0xc00`, folded for a constant mode, and puts
+  it into the control word (`fnstcw`, `fldcw`) and, three bits further up,
+  into MXCSR (`stmxcsr`, `ldmxcsr`), each through a stack slot.
+
+The environment is not modeled as registers. The ordinary floating-point
+instructions drop their MXCSR use (x86/llvmtables/make_instruction_defs.py)
+and assume the default environment, as LLVM's do outside constrained
+intrinsics. The four control instructions also drop their FPCW, FPSW and
+MXCSR operands and order by state instead, each like a store, so that a
+change of the environment stays where it is among the calls and the reads
+of the environment.
+
+What that does not order is ordinary arithmetic: MIR folds, moves and
+shares it as if the environment never changed. A function that may change
+it is `strictfp`, and LLVM requires such a function to use constrained
+intrinsics for its floating-point operations. The policy accepts the
+attribute, and `llvm2mir` refuses the operations that assume the default
+environment in such a function (`_validate_strictfp()` in
+`isel/llvm2mir.py`). The constrained intrinsics themselves are not
+selected yet. Functions without the attribute may be called with another
+rounding mode and round by it at run time, but anything folded at compile
+time assumes round to nearest, as in LLVM.
+
 ## Comparisons
 
 Integer comparisons support widths from `i1` through `i64`. Native 8/16-bit

@@ -1,0 +1,146 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// llvm.get.rounding stores the x87 control word and maps its rounding control
+// to FLT_ROUNDS; llvm.set.rounding computes the control from the mode, a
+// constant for a constant mode, and writes it into the control word and
+// MXCSR. Every access of the environment threads the call's state
+// (doc/x86_isel.md, "Floating-point environment").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @llvm.get.rounding()
+declare void @llvm.set.rounding(i32)
+declare i32 @get()
+declare void @set(i32) strictfp
+declare void @set_upward() strictfp
+declare void @set_nearest() strictfp
+}
+g = import generic
+x = import x86
+func @get {
+  ^entry(%0:state):
+    %llvm.get.rounding:i64<ptr> = g.global [@llvm.get.rounding]
+    %mode:i32, %1:state = g.call [function_type=llvm<"i32 ()">] %llvm.get.rounding, %0
+    g.return
+    > ^exit %1, %mode
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @get {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:state = x.FNSTCW16m [rounding] %0:state, %8:state
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm16 [rounding] %9:state, %8:state
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.SHR32ri [9] %11:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.AND32ri [6] %12:x.gr64<sub_32bit>
+//     %16:x.gr64<sub_32bit> = x.MOV32ri [45]
+//     %17:x.gr64<sub_32bit>, %18:x.eflags = x.SHR32rCL %14:x.rcx<sub_8bit>, %16:x.gr64<sub_32bit>
+//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.AND32ri [3] %17:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %10, %19, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//   frame {
+//     rounding: size=2, align=2
+//   }
+// }
+// ```
+func @set {
+  ^entry(%0:state, %mode:i32[x.rdi]):
+    %llvm.set.rounding:i64<ptr> = g.global [@llvm.set.rounding]
+    %1:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %mode, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// func @set {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64<sub_32bit> = x.LEA64_32r [4(,#0,2)] %1:x.gr64
+//     %11:x.gr64<sub_32bit> = x.MOV32ri [201]
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.SHL32rCL %10:x.rcx<sub_8bit>, %11:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.AND32ri [3072] %12:x.gr64<sub_32bit>
+//     %16:state = x.FNSTCW16m [rounding] %0:state, %9:state
+//     %17:state, %18:x.gr64<sub_32bit> = x.MOVZX32rm16 [rounding] %16:state, %9:state
+//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.AND32ri [-3073] %18:x.gr64<sub_32bit>
+//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.OR32rr %19:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %23:state = x.MOV16mr [rounding] %17:state, %21:x.gr64<sub_16bit>, %9:state
+//     %24:state = x.FLDCW16m [rounding] %23:state, %9:state
+//     %25:state = x.STMXCSR [rounding] %24:state, %9:state
+//     %26:state, %27:x.gr64<sub_32bit> = x.MOV32rm [rounding] %25:state, %9:state
+//     %28:x.gr64<sub_32bit>, %29:x.eflags = x.AND32ri [-24577] %27:x.gr64<sub_32bit>
+//     %30:x.gr64<sub_32bit>, %31:x.eflags = x.SHL32ri [3] %14:x.gr64<sub_32bit>
+//     %32:x.gr64<sub_32bit>, %33:x.eflags = x.OR32rr %28:x.gr64<sub_32bit>, %30:x.gr64<sub_32bit>
+//     %34:state = x.MOV32mr [rounding] %26:state, %32:x.gr64<sub_32bit>, %9:state
+//     %35:state = x.LDMXCSR [rounding] %34:state, %9:state
+//     x.RET64
+//     > ^exit %35, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%36:state, %37:x.rsp, %38:x.rbx, %39:x.rbp, %40:x.r12, %41:x.r13, %42:x.r14, %43:x.r15):
+//   frame {
+//     rounding: size=4, align=4
+//   }
+// }
+// ```
+func @set_upward {
+  ^entry(%0:state):
+    %1:i32 = g.iconst [2]
+    %llvm.set.rounding:i64<ptr> = g.global [@llvm.set.rounding]
+    %2:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @set_upward {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:state = x.FNSTCW16m [rounding] %0:state, %8:state
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm16 [rounding] %9:state, %8:state
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.AND32ri [-3073] %11:x.gr64<sub_32bit>
+//     %14:x.gr64<sub_32bit>, %15:x.eflags = x.OR32ri [2048] %12:x.gr64<sub_32bit>
+//     %16:state = x.MOV16mr [rounding] %10:state, %14:x.gr64<sub_16bit>, %8:state
+//     %17:state = x.FLDCW16m [rounding] %16:state, %8:state
+//     %18:state = x.STMXCSR [rounding] %17:state, %8:state
+//     %19:state, %20:x.gr64<sub_32bit> = x.MOV32rm [rounding] %18:state, %8:state
+//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.AND32ri [-24577] %20:x.gr64<sub_32bit>
+//     %23:x.gr64<sub_32bit>, %24:x.eflags = x.OR32ri [16384] %21:x.gr64<sub_32bit>
+//     %25:state = x.MOV32mr [rounding] %19:state, %23:x.gr64<sub_32bit>, %8:state
+//     %26:state = x.LDMXCSR [rounding] %25:state, %8:state
+//     x.RET64
+//     > ^exit %26, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//   frame {
+//     rounding: size=4, align=4
+//   }
+// }
+// ```
+func @set_nearest {
+  ^entry(%0:state):
+    %1:i32 = g.iconst [1]
+    %llvm.set.rounding:i64<ptr> = g.global [@llvm.set.rounding]
+    %2:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @set_nearest {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:state = x.FNSTCW16m [rounding] %0:state, %8:state
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm16 [rounding] %9:state, %8:state
+//     %12:x.gr64<sub_32bit>, %13:x.eflags = x.AND32ri [-3073] %11:x.gr64<sub_32bit>
+//     %14:state = x.MOV16mr [rounding] %10:state, %12:x.gr64<sub_16bit>, %8:state
+//     %15:state = x.FLDCW16m [rounding] %14:state, %8:state
+//     %16:state = x.STMXCSR [rounding] %15:state, %8:state
+//     %17:state, %18:x.gr64<sub_32bit> = x.MOV32rm [rounding] %16:state, %8:state
+//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.AND32ri [-24577] %18:x.gr64<sub_32bit>
+//     %21:state = x.MOV32mr [rounding] %17:state, %19:x.gr64<sub_32bit>, %8:state
+//     %22:state = x.LDMXCSR [rounding] %21:state, %8:state
+//     x.RET64
+//     > ^exit %22, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%23:state, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//   frame {
+//     rounding: size=4, align=4
+//   }
+// }
+// ```

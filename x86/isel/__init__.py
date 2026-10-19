@@ -1211,7 +1211,9 @@ class _MemoryAccess:
             add_state_op(operation, op.OP_state, self.state)
         return operation
 
-    def load(self, op: MIOperationName, base: Value, offset: int) -> Value:
+    def load(
+        self, op: MIOperationName, base: Value | StackObject, offset: int
+    ) -> Value:
         operation = self.begin(op)
         self.address(operation, op.OP_src, base, offset)
         self.state = add_state_res(operation, op.RES_state)

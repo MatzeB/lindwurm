@@ -236,6 +236,47 @@ def _parallel_read_call(instruction: Instruction) -> bool:
     )
 
 
+# The floating-point operations that assume the default environment: a
+# `strictfp` function uses the constrained intrinsics instead, which say
+# what they may assume.
+_DEFAULT_ENVIRONMENT_FP = (
+    llvm_instructions.FAdd,
+    llvm_instructions.FSub,
+    llvm_instructions.FMul,
+    llvm_instructions.FDiv,
+    llvm_instructions.FRem,
+    llvm_instructions.FNeg,
+    llvm_instructions.FCmp,
+    llvm_instructions.FPExt,
+    llvm_instructions.FPTrunc,
+    llvm_instructions.SIToFP,
+    llvm_instructions.UIToFP,
+    llvm_instructions.FPToSI,
+    llvm_instructions.FPToUI,
+)
+
+
+def _strictfp(function: Function) -> bool:
+    return any(
+        attribute.name == "strictfp" and not attribute.is_string
+        for attribute in (
+            *(a for group in function.attribute_groups for a in group.attributes),
+            *function.attributes,
+        )
+    )
+
+
+def _validate_strictfp(function: Function, instruction: Instruction) -> None:
+    """A `strictfp` function may change the floating-point environment, so
+    it cannot use the operations that assume the default one, which MIR
+    folds, moves and shares freely."""
+    if isinstance(instruction, _DEFAULT_ENVIRONMENT_FP):
+        raise ValueError(
+            f"@{function.name}: {type(instruction).__name__} in a strictfp "
+            "function; constrained floating point is not supported"
+        )
+
+
 def _validate_lifetime_intrinsic(instruction: Instruction) -> None:
     if not isinstance(instruction, CallBase):
         return
@@ -506,9 +547,12 @@ def llvm2mir(
     those named in `kept_attributes`, by default all."""
     if not llvm_function.basic_blocks:
         raise ValueError("Cannot transfer a function declaration")
+    strictfp = _strictfp(llvm_function)
     for block in llvm_function.basic_blocks:
         for instruction in block:
             _validate_lifetime_intrinsic(instruction)
+            if strictfp:
+                _validate_strictfp(llvm_function, instruction)
     layout = (
         llvm_function.parent.get_data_layout() if constant_load_state else DataLayout()
     )

@@ -390,6 +390,25 @@ def adjust(data: dict[str, Instance]) -> None:
         tail["hasSideEffects"] = 1
     data["TAILJMPm64"]["mayLoad"] = 1
 
+    # The control and status words of x87 and SSE, which llvm.get.rounding
+    # and llvm.set.rounding read and write through a stack slot. The
+    # floating-point environment is not modeled as registers: the ordinary
+    # instructions above drop their MXCSR use. These order by state
+    # instead, each like a store, so that a change of the environment stays
+    # between the calls and the reads of it around it (doc/x86_isel.md).
+    for name in (
+        "FNSTCW16m",
+        "FLDCW16m",
+        "STMXCSR",
+        "LDMXCSR",
+        "VSTMXCSR",
+        "VLDMXCSR",
+    ):
+        instance = data[name]
+        instance["Uses"] = []
+        instance["Defs"] = []
+        instance["mayStore"] = 1
+
     # LLVM leaves `ud2` an ordinary instruction and ends the block without a
     # terminator. Here it is what ends a block control never leaves.
     data["TRAP"]["isTerminator"] = 1

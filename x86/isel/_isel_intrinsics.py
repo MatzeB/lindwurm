@@ -23,6 +23,8 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
   or SETB for an unsigned sum or difference. The `{iN, i1}` result goes to
   `ISelContext.aggregate_parts` like any struct (`x86/isel/_isel_eh.py`).
 - `trap` feeding `unreachable` through state is left to its `ud2`.
+- `get.rounding` and `set.rounding` go through the x87 control word and
+  MXCSR (`x86/isel/_isel_rounding.py`).
 - `invariant.start` gives an unspecified pointer that only `invariant.end`
   reads, which is discarded (`_DISCARDED_INTRINSICS`).
 
@@ -52,6 +54,7 @@ from ..gen.registers import CLS_GR64
 from ..operands import CCODE, add_reg_op, add_reg_res, add_state_res
 from . import _isel_vectors
 from ._isel_bswap import byte_swap
+from ._isel_rounding import select_rounding
 from .isel_context import X86ISel
 
 # Intrinsics that are the libm function of the same name: `llvm.floor.f64`
@@ -372,6 +375,8 @@ def select_intrinsic(
         ):
             raise ValueError("llvm.trap requires unreachable consuming its state")
         return isel._isel_builtin_state(ctx, llvm_call), None
+    elif base in ("get", "set") and parts[2:] == ["rounding"]:
+        return select_rounding(ctx, llvm_call, name)
     elif base == "invariant" and parts[2:3] == ["start"]:
         result = isel.isel_undef_value(ctx, CLS_GR64)
     else:

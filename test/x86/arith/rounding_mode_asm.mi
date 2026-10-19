@@ -1,0 +1,179 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Reading and setting the rounding mode through the x87 control word and
+// MXCSR (doc/x86_isel.md, "Floating-point environment").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @llvm.get.rounding()
+declare void @llvm.set.rounding(i32)
+declare i32 @get()
+declare void @set(i32) strictfp
+declare void @set_upward() strictfp
+declare void @set_nearest() strictfp
+declare double @add(double, double) noinline
+}
+g = import generic
+func @get {
+  ^entry(%0:state):
+    %llvm.get.rounding:llvm<ptr> = g.global [@llvm.get.rounding]
+    %mode:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 ()">] %llvm.get.rounding, %0
+    g.return
+    > ^exit %1, %mode
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	get
+// .p2align	4, 0x90
+// .type	get,@function
+// get:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	fnstcw	(%rsp)
+// 	movzwl	(%rsp), %ecx
+// 	shrl	$9, %ecx
+// 	andl	$6, %ecx
+// 	movl	$45, %eax
+// 	shrl	%cl, %eax
+// 	andl	$3, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end0:
+// .size	get, .Lfunc_end0-get
+// 	.cfi_endproc
+// ```
+func @set {
+  ^entry(%0:state, %mode:llvm<i32>):
+    %llvm.set.rounding:llvm<ptr> = g.global [@llvm.set.rounding]
+    %1:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %mode, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// .text
+// .globl	set
+// .p2align	4, 0x90
+// .type	set,@function
+// set:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	leal	4(,%rdi,2), %ecx
+// 	movl	$201, %eax
+// 	shll	%cl, %eax
+// 	andl	$3072, %eax
+// 	fnstcw	(%rsp)
+// 	movzwl	(%rsp), %ecx
+// 	andl	$-3073, %ecx
+// 	orl	%eax, %ecx
+// 	movw	%cx, (%rsp)
+// 	shll	$3, %eax
+// 	fldcw	(%rsp)
+// 	stmxcsr	(%rsp)
+// 	movl	(%rsp), %ecx
+// 	andl	$-24577, %ecx
+// 	orl	%eax, %ecx
+// 	movl	%ecx, (%rsp)
+// 	ldmxcsr	(%rsp)
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end1:
+// .size	set, .Lfunc_end1-set
+// 	.cfi_endproc
+// ```
+func @set_upward {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.constant [constant="i32 2"]
+    %llvm.set.rounding:llvm<ptr> = g.global [@llvm.set.rounding]
+    %2:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// .text
+// .globl	set_upward
+// .p2align	4, 0x90
+// .type	set_upward,@function
+// set_upward:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	fnstcw	(%rsp)
+// 	movzwl	(%rsp), %eax
+// 	andl	$-3073, %eax
+// 	orl	$2048, %eax
+// 	movw	%ax, (%rsp)
+// 	fldcw	(%rsp)
+// 	stmxcsr	(%rsp)
+// 	movl	(%rsp), %eax
+// 	andl	$-24577, %eax
+// 	orl	$16384, %eax
+// 	movl	%eax, (%rsp)
+// 	ldmxcsr	(%rsp)
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end2:
+// .size	set_upward, .Lfunc_end2-set_upward
+// 	.cfi_endproc
+// ```
+func @set_nearest {
+  ^entry(%0:state):
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %llvm.set.rounding:llvm<ptr> = g.global [@llvm.set.rounding]
+    %2:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %1, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// .text
+// .globl	set_nearest
+// .p2align	4, 0x90
+// .type	set_nearest,@function
+// set_nearest:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	fnstcw	(%rsp)
+// 	movzwl	(%rsp), %eax
+// 	andl	$-3073, %eax
+// 	movw	%ax, (%rsp)
+// 	fldcw	(%rsp)
+// 	stmxcsr	(%rsp)
+// 	movl	(%rsp), %eax
+// 	andl	$-24577, %eax
+// 	movl	%eax, (%rsp)
+// 	ldmxcsr	(%rsp)
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end3:
+// .size	set_nearest, .Lfunc_end3-set_nearest
+// 	.cfi_endproc
+// ```
+func @add {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
+    %sum:llvm<double> = g.fadd %a, %b
+    g.return
+    > ^exit %0, %sum
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// .text
+// .globl	add
+// .p2align	4, 0x90
+// .type	add,@function
+// add:
+// 	.cfi_startproc
+// 	addsd	%xmm1, %xmm0
+// 	retq
+// .Lfunc_end4:
+// .size	add, .Lfunc_end4-add
+// 	.cfi_endproc
+// ```
