@@ -4,10 +4,17 @@ from collections.abc import Sequence
 from typing import Literal
 
 from analysis.register_pressure import PressureBank
-from ir.ir import Operation, OperationName
+from ir.ir import Operation, OperationName, OpOperand
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
-from mir.mioperation import MIOperation, MIOperationName
+from mir.mioperation import (
+    MIOperation,
+    MIOperationName,
+    RegisterClassOperand,
+    RegisterClassResult,
+    operand_constraints,
+)
 from mir.mistack import StackObject
+from mir.register import RegisterClass
 from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
@@ -78,6 +85,52 @@ VALUE_FLOW_HOOKS = ValueFlowHooks(
 )
 
 
+def _narrow_to_use_classes(function: MIFunction) -> None:
+    """Give a result the class its uses all accept, where that is a subclass
+    of its own: an EVEX instruction defines `x.vr128x`, xmm0 to xmm31, and a
+    VEX one that reads the result takes only xmm0 to xmm15 (`x.vr128`), as
+    LLVM's constrainRegClass() narrows a virtual register to what each of
+    its instructions accepts. The allocator picks from the result's class
+    and has no copy for a register outside an operand's."""
+    for block in function.blocks:
+        for operation in block.operations:
+            for result in operation.results:
+                typ = result.type
+                if (
+                    not isinstance(typ, RegisterClassResult)
+                    or typ.tied_to is not None
+                    or typ.subregister_index is not None
+                ):
+                    continue
+                narrowed = _use_class(result.uses, typ.register_class)
+                if narrowed is not None:
+                    typ.register_class = narrowed
+
+
+def _use_class(
+    uses: Sequence[object], register_class: RegisterClass
+) -> RegisterClass | None:
+    """The smallest class that operand uses ask for, if it lies within
+    `register_class` and within every other class asked for."""
+    classes = [register_class]
+    for use in uses:
+        if not isinstance(use, OpOperand):
+            continue
+        constraint = operand_constraints(use.owner)[use.number]
+        if (
+            isinstance(constraint, RegisterClassOperand)
+            and constraint.subregister_index is None
+            and constraint.outer_class is None
+        ):
+            classes.append(constraint.register_class)
+    smallest = min(classes, key=lambda cls: len(cls.members))
+    if smallest is register_class or not all(
+        set(smallest.members) <= set(cls.members) for cls in classes
+    ):
+        return None
+    return smallest
+
+
 def x86_allocate_registers(
     function: MIFunction,
     policy: X86Policy | None = None,
@@ -90,6 +143,7 @@ def x86_allocate_registers(
 
     if policy is None:
         policy = function_policy(function)
+    _narrow_to_use_classes(function)
     unallocatable_modeled = {R_RSP}
     if policy.reserve_frame_pointer:
         unallocatable_units |= R_RBP.register_units

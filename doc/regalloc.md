@@ -185,6 +185,14 @@ changes to boundary liveness still require a fresh query object.
 
 ## Choosing locations
 
+A result takes its register from its own class; nothing copies a value
+into an operand's narrower class. x86 therefore narrows a result's class to
+the one all its operand uses accept before allocation, where that lies
+within its own (`_narrow_to_use_classes()` in x86/regalloc.py, after LLVM's
+constrainRegClass()): an EVEX-only instruction such as `vpsravw` defines a
+value of `x.vr128x`, xmm0 to xmm31, which VEX instructions read only from
+xmm0 to xmm15.
+
 At ordinary joins, block arguments choose existing incoming registers by
 incoming-edge frequency. A value held only in memory on every predecessor
 stays in memory until an instruction needs it. An argument fed only
