@@ -74,6 +74,26 @@ def _sse_vector(typ: LLVMType) -> bool:
     return bits * typ.num_elements <= 128
 
 
+def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
+    """The scalars a struct or array argument or result passes as, one after
+    the other, as LLVM splits a first-class aggregate into its members
+    before CC_X86_64_C assigns each of them; anything else is itself. Only
+    one level: a member that is an aggregate itself is not supported."""
+    if isinstance(typ, LLVMStructType):
+        members: tuple[LLVMType, ...] = typ.contained_types
+    elif isinstance(typ, LLVMArrayType):
+        members = (typ.element_type,) * typ.num_elements
+    else:
+        return (typ,)
+    if any(
+        isinstance(m, (LLVMStructType, LLVMArrayType))
+        or (isinstance(m, LLVMIntegerType) and m.bits > 64)
+        for m in members
+    ):
+        raise ValueError(f"Unsupported aggregate argument or result: {typ}")
+    return members
+
+
 GR_PARAMETER_REGS = (R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9)
 FP_PARAMETER_REGS = CLS_VR128.members[:8]
 GR_RETURN_REGS = (R_RAX, R_RDX, R_RCX)
@@ -126,6 +146,54 @@ def sret_index(attributes: Sequence[tuple[Attribute, ...]]) -> int | None:
     )
 
 
+def _return_registers(return_types: Sequence[LLVMType]) -> list[Register] | None:
+    """The registers of RetCC_X86_64_C for the members of a result, or None
+    when they do not fit and the result goes to memory instead: more than
+    three integer registers' worth, or more than four floating-point members.
+    LLVM returns a third and fourth float or double in x87's ST0 and ST1,
+    which is not implemented."""
+    floating = sum(
+        typ in (typ_float, typ_double) or _sse_vector(typ) for typ in return_types
+    )
+    integer = sum(
+        2 if isinstance(typ, LLVMIntegerType) and typ.bits == 128 else 1
+        for typ in return_types
+        if not (typ in (typ_float, typ_double) or _sse_vector(typ))
+    )
+    if integer > len(GR_RETURN_REGS) or floating > 4:
+        return None
+    if floating > len(FP_RETURN_REGS):
+        raise ValueError("Results returning members in x87 registers")
+    return_values: list[Register] = []
+    gr_return_index = 0
+    fp_return_index = 0
+    for return_type in return_types:
+        if return_type in (typ_float, typ_double) or _sse_vector(return_type):
+            if fp_return_index >= len(FP_RETURN_REGS):
+                return None
+            return_values.append(FP_RETURN_REGS[fp_return_index])
+            fp_return_index += 1
+            continue
+        if isinstance(return_type, LLVMIntegerType):
+            if return_type.bits == 128:
+                if gr_return_index + 2 > len(GR_RETURN_REGS):
+                    return None
+                return_values.extend(
+                    GR_RETURN_REGS[gr_return_index : gr_return_index + 2]
+                )
+                gr_return_index += 2
+                continue
+            if return_type.bits > 64:
+                raise ValueError("Integer returns wider than 64 bits require i128")
+        elif not isinstance(return_type, LLVMPointerType):
+            raise Exception(f"TODO: return type {return_type}")
+        if gr_return_index >= len(GR_RETURN_REGS):
+            return None
+        return_values.append(GR_RETURN_REGS[gr_return_index])
+        gr_return_index += 1
+    return return_values
+
+
 def decide_calling_conv(
     llvm_function_type: LLVMFunctionType,
     for_call: bool,
@@ -163,7 +231,32 @@ def decide_calling_conv(
     arguments: list[Register] = []
     argument_locations: list[Register | int | StackBlock] = []
     stack_offset = 0
-    for index, llvm_parameter_type in enumerate(llvm_parameter_types):
+
+    llvm_return_type = llvm_function_type.return_type
+    if isinstance(llvm_return_type, (LLVMStructType, LLVMArrayType)):
+        # A struct or array of scalars returns member by member, as LLVM's
+        # RetCC_X86_64_C does: integers and pointers in RAX, RDX and RCX,
+        # float and double in XMM0 and XMM1. C's `_Complex double` is one.
+        return_types: Sequence[LLVMType] = aggregate_members(llvm_return_type)
+    elif llvm_return_type is llvm_typ_void:
+        return_types = ()
+    else:
+        return_types = (llvm_return_type,)
+    registers = _return_registers(return_types)
+    return_pointer = registers is None
+    if registers is None:
+        # Too many members for the registers: LLVM demotes the result to an
+        # sret argument in front of the others, which the callee returns in
+        # RAX (CanLowerReturn, insertSRetIncomingArgument).
+        arguments.append(GR_PARAMETER_REGS[0])
+        argument_locations.append(GR_PARAMETER_REGS[0])
+        gr_parameter_index = 1
+        return_values = [R_RAX]
+    else:
+        return_values = registers
+        if returns_sret and llvm_return_type is llvm_typ_void:
+            return_values.append(R_RAX)
+    for index, parameter_type in enumerate(llvm_parameter_types):
         memory = byval[index] if index < len(byval) else None
         if memory is not None:
             stack_offset = -(-stack_offset // memory.align) * memory.align
@@ -173,96 +266,58 @@ def decide_calling_conv(
             # The next argument's 8-byte slot comes after it.
             stack_offset = (stack_offset + memory.size + 7) & -8
             continue
-        if _sse_vector(llvm_parameter_type):
-            if fp_parameter_index >= len(FP_PARAMETER_REGS):
-                raise Exception("TODO: vector arguments on the stack")
-            register = FP_PARAMETER_REGS[fp_parameter_index]
-            arguments.append(register)
-            argument_locations.append(register)
-            fp_parameter_index += 1
-            continue
-        if llvm_parameter_type in (typ_float, typ_double):
-            if fp_parameter_index < len(FP_PARAMETER_REGS):
+        for llvm_parameter_type in aggregate_members(parameter_type):
+            if _sse_vector(llvm_parameter_type):
+                if fp_parameter_index >= len(FP_PARAMETER_REGS):
+                    raise Exception("TODO: vector arguments on the stack")
                 register = FP_PARAMETER_REGS[fp_parameter_index]
                 arguments.append(register)
                 argument_locations.append(register)
                 fp_parameter_index += 1
+                continue
+            if llvm_parameter_type in (typ_float, typ_double):
+                if fp_parameter_index < len(FP_PARAMETER_REGS):
+                    register = FP_PARAMETER_REGS[fp_parameter_index]
+                    arguments.append(register)
+                    argument_locations.append(register)
+                    fp_parameter_index += 1
+                else:
+                    argument_locations.append(stack_offset)
+                    stack_offset += 8
+                continue
+            if isinstance(llvm_parameter_type, LLVMIntegerType):
+                if llvm_parameter_type.bits == 128:
+                    # CC_X86_64_I128: the pair is wholly in registers or wholly
+                    # on a 16-byte-aligned stack slot. Keep a leftover register
+                    # available for a later scalar argument.
+                    if gr_parameter_index + 2 <= num_gr_parameter_regs:
+                        pair = GR_PARAMETER_REGS[
+                            gr_parameter_index : gr_parameter_index + 2
+                        ]
+                        arguments.extend(pair)
+                        argument_locations.extend(pair)
+                        gr_parameter_index += 2
+                    else:
+                        stack_offset = (stack_offset + 15) & -16
+                        argument_locations.extend((stack_offset, stack_offset + 8))
+                        stack_offset += 16
+                    continue
+                if llvm_parameter_type.bits > 64:
+                    raise ValueError(
+                        "Integer arguments wider than 64 bits require i128"
+                    )
+            elif isinstance(llvm_parameter_type, LLVMPointerType):
+                pass
+            else:
+                raise Exception(f"TODO: arg type {llvm_parameter_type}")
+            if gr_parameter_index < num_gr_parameter_regs:
+                register = GR_PARAMETER_REGS[gr_parameter_index]
+                arguments.append(register)
+                argument_locations.append(register)
             else:
                 argument_locations.append(stack_offset)
                 stack_offset += 8
-            continue
-        if isinstance(llvm_parameter_type, LLVMIntegerType):
-            if llvm_parameter_type.bits == 128:
-                # CC_X86_64_I128: the pair is wholly in registers or wholly
-                # on a 16-byte-aligned stack slot. Keep a leftover register
-                # available for a later scalar argument.
-                if gr_parameter_index + 2 <= num_gr_parameter_regs:
-                    pair = GR_PARAMETER_REGS[
-                        gr_parameter_index : gr_parameter_index + 2
-                    ]
-                    arguments.extend(pair)
-                    argument_locations.extend(pair)
-                    gr_parameter_index += 2
-                else:
-                    stack_offset = (stack_offset + 15) & -16
-                    argument_locations.extend((stack_offset, stack_offset + 8))
-                    stack_offset += 16
-                continue
-            if llvm_parameter_type.bits > 64:
-                raise ValueError("Integer arguments wider than 64 bits require i128")
-        elif isinstance(llvm_parameter_type, (LLVMPointerType, LLVMArrayType)):
-            pass
-        else:
-            raise Exception(f"TODO: arg type {llvm_parameter_type}")
-        if gr_parameter_index < num_gr_parameter_regs:
-            register = GR_PARAMETER_REGS[gr_parameter_index]
-            arguments.append(register)
-            argument_locations.append(register)
-        else:
-            argument_locations.append(stack_offset)
-            stack_offset += 8
-        gr_parameter_index += 1
-
-    llvm_return_type = llvm_function_type.return_type
-    return_values: list[Register] = []
-    if returns_sret and llvm_return_type is llvm_typ_void:
-        return_values.append(R_RAX)
-    if isinstance(llvm_return_type, LLVMStructType):
-        # A struct of scalars returns member by member, as LLVM's
-        # RetCC_X86_64_C does: integers and pointers in RAX, RDX and RCX,
-        # float and double in XMM0 and XMM1. C's `_Complex double` is one.
-        # LLVM returns a larger struct through memory instead.
-        return_types: Sequence[LLVMType] = llvm_return_type.contained_types
-    elif llvm_return_type is llvm_typ_void:
-        return_types = ()
-    else:
-        return_types = (llvm_return_type,)
-    gr_return_index = 0
-    fp_return_index = 0
-    for return_type in return_types:
-        if return_type in (typ_float, typ_double) or _sse_vector(return_type):
-            if fp_return_index >= len(FP_RETURN_REGS):
-                raise Exception("TODO: return in memory")
-            return_values.append(FP_RETURN_REGS[fp_return_index])
-            fp_return_index += 1
-            continue
-        if isinstance(return_type, LLVMIntegerType):
-            if return_type.bits == 128:
-                if gr_return_index + 2 > len(GR_RETURN_REGS):
-                    raise ValueError("TODO: return in memory")
-                return_values.extend(
-                    GR_RETURN_REGS[gr_return_index : gr_return_index + 2]
-                )
-                gr_return_index += 2
-                continue
-            if return_type.bits > 64:
-                raise ValueError("Integer returns wider than 64 bits require i128")
-        elif not isinstance(return_type, LLVMPointerType):
-            raise Exception(f"TODO: return type {return_type}")
-        if gr_return_index >= len(GR_RETURN_REGS):
-            raise Exception("TODO: return in memory")
-        return_values.append(GR_RETURN_REGS[gr_return_index])
-        gr_return_index += 1
+            gr_parameter_index += 1
 
     return CallingConvention(
         arguments=arguments,
@@ -270,4 +325,5 @@ def decide_calling_conv(
         callee_saves=callee_saves,
         clobbers=clobbers,
         argument_locations=argument_locations,
+        return_pointer=return_pointer,
     )

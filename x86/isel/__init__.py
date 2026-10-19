@@ -78,6 +78,7 @@ from llvm_ir.target import ObjectFormat
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
 from llvm_ir.types import PointerType as LLVMPointerType
+from llvm_ir.types import StructType as LLVMStructType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
@@ -131,6 +132,7 @@ from ..callee_saves import PUSH_ORDER
 from ..calling_convention import (
     FP_PARAMETER_REGS,
     GR_PARAMETER_REGS,
+    aggregate_members,
     decide_calling_conv,
     memory_arguments,
     sret_index,
@@ -1071,6 +1073,50 @@ def _stack_pointer(ctx: X86ISel, slot: StackObject) -> Value:
     return add_reg_res(operation, I_LEA64r.RES_dst)
 
 
+def _memory_result_members(ctx: X86ISel, typ: LLVMType) -> list[tuple[int, LLVMType]]:
+    """The offset and type of each member of a result returned in memory."""
+    members = aggregate_members(typ)
+    if isinstance(typ, LLVMStructType):
+        offsets = ctx.data_layout.struct_layout(typ).field_offsets
+    else:
+        size = ctx.data_layout.alloc_size(members[0]) if members else 0
+        offsets = tuple(index * size for index in range(len(members)))
+    return list(zip(offsets, members, strict=True))
+
+
+def _member_moves(typ: LLVMType) -> tuple[MIOperationName, MIOperationName]:
+    """The load and the store of a member of a result in memory."""
+    if typ is typ_float:
+        return I_MOVSSrm, I_MOVSSmr
+    if typ is typ_double:
+        return I_MOVSDrm, I_MOVSDmr
+    if isinstance(typ, LLVMVectorType):
+        return I_MOVUPSrm, I_MOVUPSmr
+    bits = 64 if isinstance(typ, LLVMPointerType) else cast(LLVMIntegerType, typ).bits
+    moves = {
+        8: (I_MOVZX32rm8, I_MOV8mr),
+        16: (I_MOVZX32rm16, I_MOV16mr),
+        32: (I_MOV32rm, I_MOV32mr),
+        64: (I_MOV64rm, I_MOV64mr),
+    }.get(bits)
+    if moves is None:
+        raise ValueError(f"Unsupported member of a result in memory: {typ}")
+    return moves
+
+
+def _incoming_stack_value(ctx: X86ISel, location: int, typ: LLVMType) -> Value:
+    """Load an argument of `typ` from its incoming stack slot at the entry."""
+    slot = StackObject(8, 8, incoming_offset=8 + location)
+    op = (
+        I_MOVSSrm if typ is typ_float else I_MOVSDrm if typ is typ_double else I_MOV64rm
+    )
+    operation = new_mi_operation(op, ctx.entry)
+    add_state_op(operation, op.OP_state, ctx.entry_state)
+    add_address_op(operation, op.OP_src, _stack_address(slot), None, None, 0)
+    ctx.entry_state = add_state_res(operation, op.RES_state)
+    return add_reg_res(operation, op.RES_dst)
+
+
 def _setup_function_arguments(ctx: X86ISel) -> None:
     """Capture incoming values before the body can overwrite their locations."""
     arguments = ctx.source.entry().arguments[1:]
@@ -1080,20 +1126,19 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
     convention = ctx.calling_convention
     register_values = dict(zip(convention.arguments, ctx.arguments, strict=True))
     locations = iter(convention.argument_locations)
+    if convention.return_pointer:
+        location = next(locations)
+        assert isinstance(location, Register)
+        ctx.return_pointer = register_values[location]
     for llvm_arg in arguments:
-        if g.value_type(llvm_arg) == LLVMIntegerType(128):
+        members = _isel_eh.scalar_parts(g.value_type(llvm_arg))
+        if members is not None:
+            # An i128, struct or array: a value per member, as it arrives.
             parts: list[Value] = []
-            for _ in range(2):
+            for member in members:
                 location = next(locations)
                 if isinstance(location, int):
-                    slot = StackObject(8, 8, incoming_offset=8 + location)
-                    operation = new_mi_operation(I_MOV64rm, ctx.entry)
-                    add_state_op(operation, I_MOV64rm.OP_state, ctx.entry_state)
-                    add_address_op(
-                        operation, I_MOV64rm.OP_src, _stack_address(slot), None, None, 0
-                    )
-                    ctx.entry_state = add_state_res(operation, I_MOV64rm.RES_state)
-                    parts.append(add_reg_res(operation, I_MOV64rm.RES_dst))
+                    parts.append(_incoming_stack_value(ctx, location, member))
                 else:
                     assert isinstance(location, Register)
                     parts.append(register_values[location])
@@ -1117,19 +1162,9 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
                 argument.type = replace(source_type.register_constraint)
             isel_map_value(ctx, llvm_arg, argument)
             continue
-        slot = StackObject(8, 8, incoming_offset=8 + location)
-        op = (
-            I_MOVSSrm
-            if g.value_type(llvm_arg) is typ_float
-            else I_MOVSDrm
-            if g.value_type(llvm_arg) is typ_double
-            else I_MOV64rm
+        isel_map_value(
+            ctx, llvm_arg, _incoming_stack_value(ctx, location, g.value_type(llvm_arg))
         )
-        operation = new_mi_operation(op, ctx.entry)
-        add_state_op(operation, op.OP_state, ctx.entry_state)
-        add_address_op(operation, op.OP_src, _stack_address(slot), None, None, 0)
-        ctx.entry_state = add_state_res(operation, op.RES_state)
-        isel_map_value(ctx, llvm_arg, add_reg_res(operation, op.RES_dst))
 
     starts = [
         inst
@@ -1773,16 +1808,39 @@ def _isel_call(
         area_pointer, stack_access.state = _isel_dynamic_stack.select_call_area(
             ctx, llvm_call, area_size, state_input
         )
-    arguments: list[tuple[Value, OperandConstraintType | None]] = []
+    # Each argument, or each member of an i128, struct or array one, with
+    # its constraint and LLVM type.
+    arguments: list[tuple[Value, OperandConstraintType | None, LLVMType]] = []
+    result_slot = None
+    if calling_convention.return_pointer:
+        # A frame slot for the result, its address the hidden first argument.
+        if tail or invoke:
+            raise ValueError("A tail call or invoke returning in memory")
+        return_type = g.attr(llvm_call, "function_type").return_type
+        result_slot = StackObject(
+            ctx.data_layout.alloc_size(return_type),
+            ctx.data_layout.abi_alignment(return_type),
+        )
+        arguments.append((_stack_pointer(ctx, result_slot), None, LLVMPointerType(0)))
     constraints = operand_constraints(llvm_call)
     for index, argument in enumerate(g.call_arguments(llvm_call), start=1):
-        if g.value_type(argument) == LLVMIntegerType(128):
+        members = _isel_eh.scalar_parts(g.value_type(argument))
+        if members is not None:
             arguments.extend(
-                (part, None) for part in _isel_eh.aggregate_parts(ctx, argument)
+                (part, None, member)
+                for part, member in zip(
+                    _isel_eh.aggregate_parts(ctx, argument), members, strict=True
+                )
             )
         else:
-            arguments.append((argument, constraints[index] if constraints else None))
-    for (argument, _), location in zip(
+            arguments.append(
+                (
+                    argument,
+                    constraints[index] if constraints else None,
+                    g.value_type(argument),
+                )
+            )
+    for (argument, _, typ), location in zip(
         arguments, calling_convention.argument_locations, strict=True
     ):
         if isinstance(location, StackBlock):
@@ -1801,11 +1859,9 @@ def _isel_call(
         # A narrow argument's upper bits are unspecified by the ABI.
         op = (
             I_MOVSSmr
-            if not g.is_selected(argument, ctx.function)
-            and g.value_type(argument) is typ_float
+            if typ is typ_float
             else I_MOVSDmr
-            if not g.is_selected(argument, ctx.function)
-            and g.value_type(argument) is typ_double
+            if typ is typ_double
             else I_MOV64mr
         )
         stack_access.store(op, slot, location, argument)
@@ -1865,7 +1921,7 @@ def _isel_call(
         _isel_address_op(ctx, operation, op.OP_dst, address)
     elif not isinstance(g.payload(llvm_target), LLVMGlobalValue):
         _isel_reg_op(ctx, operation, op.OP_dst, llvm_target)
-    for (argument, constraint), register in zip(
+    for (argument, constraint, _), register in zip(
         arguments, calling_convention.argument_locations, strict=True
     ):
         if not isinstance(register, Register):
@@ -1901,6 +1957,18 @@ def _isel_call(
         result_state = _isel_dynamic_stack.release_call_area(
             ctx, llvm_call, area_pointer, area_size, result_state
         )
+    if result_slot is not None:
+        # The members come back from the frame slot.
+        access = _MemoryAccess(ctx, llvm_call)
+        access.state = result_state
+        parts = tuple(
+            access.load(_member_moves(member)[0], result_slot, offset)
+            for offset, member in _memory_result_members(
+                ctx, g.attr(llvm_call, "function_type").return_type
+            )
+        )
+        assert access.state is not None
+        result_state = access.state
     isel_map_state(ctx, llvm_call, result_state)
 
     result_constraints = [
@@ -1922,7 +1990,9 @@ def _isel_call(
     ):
         # One value per member; an invoke passes them on along its normal
         # edge (`x86/isel/_isel_eh.py`).
-        ctx.aggregate_parts[g.result_value(llvm_call)] = results
+        ctx.aggregate_parts[g.result_value(llvm_call)] = (
+            results if result_slot is None else parts
+        )
         return result_state, None
     result_value = None
     if results:
@@ -2558,11 +2628,18 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     because its storage must remain alive until the callee has returned.
     """
     function = ctx.source
+    if ctx.calling_convention.return_pointer:
+        return None
     call = ctx.previous_effect.get(llvm_return)
     if call is None or call.name is not generic_ops.I_Call:
         return None
-    if any(g.value_type(arg) == LLVMIntegerType(128) for arg in g.call_arguments(call)):
-        # Wide tail-call stack placement needs a separate eligibility check.
+    if any(
+        _isel_eh.scalar_parts(g.value_type(arg)) is not None
+        for arg in g.call_arguments(call)
+    ):
+        # An i128, struct or array passes as several parts, which the count
+        # of arguments below does not see: its stack placement needs a
+        # separate eligibility check.
         return None
     if (
         len(g.call_arguments(call)) > len(GR_PARAMETER_REGS)
@@ -2667,6 +2744,33 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
             returned.extend(_isel_eh.aggregate_parts(ctx, source_value))
     if ctx.sret_argument is not None:
         returned.append(ctx.sret_argument)
+    if ctx.return_pointer is not None:
+        # Store the members where the caller's pointer says, then return it.
+        source_block = g.value_block(llvm_return)
+        if source_block.outs:
+            block_end = source_block.outs[0].operands[0].value
+        else:
+            block_end = _state_input(ctx, llvm_return)
+        access = _MemoryAccess(ctx, llvm_return, input_state=block_end)
+        (source_value,) = [
+            operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]
+        ]
+        for (offset, member), value in zip(
+            _memory_result_members(ctx, g.value_type(source_value)),
+            returned,
+            strict=True,
+        ):
+            if not is_arbitrary(value):  # Poison members are left alone.
+                access.store(
+                    _member_moves(member)[1], ctx.return_pointer, offset, value
+                )
+        if access.state is None:
+            _set_or_enqueue_block_end(ctx, operand, source_block)
+        else:
+            operand.set(access.state)
+        edge.add_operand(ctx.return_pointer)
+        isel_add_callee_save_return_operands(ctx, edge)
+        return
     assert len(ctx.return_values) == len(returned)
     for value in returned:
         if g.is_selected(value, ctx.function):

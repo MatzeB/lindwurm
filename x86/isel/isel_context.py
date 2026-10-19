@@ -44,6 +44,9 @@ class X86ISel(ISelContext):
     varargs: VarArgs | None = None
     # The argument a function defined with `sret` returns in RAX.
     sret_argument: Value | None = field(default=None, repr=False)
+    # The pointer to the memory a result too large for the registers goes to
+    # (`CallingConvention.return_pointer`).
+    return_pointer: Value | None = field(default=None, repr=False)
     fp80_scratch: StackObject | None = None
     # The frame slot of each static alloca selected so far.
     alloca_slots: dict[Operation, StackObject] = field(default_factory=dict)

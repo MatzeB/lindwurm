@@ -1328,13 +1328,24 @@ this hook.
 
 - **SysV** (`decide_calling_conv()`): integer and pointer arguments in `rdi`,
   `rsi`, `rdx`, `rcx`, `r8`, `r9`, floating-point ones in `xmm0`–`xmm7`, the rest
-  on the stack; results in `rax` or `xmm0`. A struct of scalars, such as
-  C's `_Complex double` or a C++ `std::pair` of pointers, returns member by
-  member as in LLVM's `RetCC_X86_64_C`: integers and pointers in `rax`,
-  `rdx` and `rcx`, `float` and `double` in `xmm0` and `xmm1`; each member is
-  its own value (`aggregate_parts`), through calls, tail calls, invokes and
-  `ret`. LLVM returns a larger struct through memory, which is not
-  implemented. A vector of up to 16 bytes of floats, doubles or whole-byte
+  on the stack; results in `rax` or `xmm0`. A struct or array of scalars,
+  such as C's `_Complex double` or a C++ `std::pair` of pointers, returns
+  member by member as in LLVM's `RetCC_X86_64_C`: integers and pointers in
+  `rax`, `rdx` and `rcx`, `float` and `double` in `xmm0` and `xmm1`; each
+  member is its own value (`aggregate_parts`), through calls, tail calls,
+  invokes and `ret`. As an argument it passes as its members, each assigned
+  as if it were an argument of its own (`aggregate_members()`), as LLVM
+  splits first-class aggregates: in the next register of its class, or the
+  next stack slot once those are taken; such a call is never a tail call.
+  A result with more integer members than `rax`, `rdx` and `rcx` hold, or
+  more than four floating-point ones, goes to memory, as LLVM demotes it to
+  a hidden `sret` argument (`CallingConvention.return_pointer`): the caller
+  passes a frame slot in `rdi`, in front of the arguments, and loads the
+  members back after the call; the callee stores them, poison ones left
+  out, and returns the pointer in `rax`. Calls returning in memory are not
+  made tail calls or invokes. LLVM returns a third and fourth float or
+  double in x87's `st0` and `st1`; such results are refused. Members that
+  are aggregates themselves, or `i128`, are not supported. A vector of up to 16 bytes of floats, doubles or whole-byte
   integers is SysV's SSE class: one XMM register, the next floating-point
   one, as argument and as result (`<2 x float>` in the low half). Wider
   vectors, and vector arguments past `xmm7`, are not implemented. A call

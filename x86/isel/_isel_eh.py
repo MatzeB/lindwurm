@@ -39,7 +39,7 @@ from isel.isel import isel_block, isel_map_value
 from isel.legalize import legalize_type
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import LandingPadClause as LLVMClause
-from llvm_ir.types import IntegerType, PointerType, StructType
+from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType
 from llvm_ir.types import Type as LLVMType
 from mir.exceptions import (
     ClauseKind,
@@ -69,9 +69,12 @@ from .lower_generic import (
 
 
 def scalar_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
-    """Scalar types of a struct or i128 value selected into multiple values."""
+    """Scalar types of a struct, array or i128 value selected into multiple
+    values."""
     if isinstance(source_type, IntegerType) and source_type.bits == 128:
         return (IntegerType(64), IntegerType(64))
+    if isinstance(source_type, ArrayType):
+        return (source_type.element_type,) * source_type.num_elements
     if not isinstance(source_type, StructType):
         return None
     return source_type.contained_types

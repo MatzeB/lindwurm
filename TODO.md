@@ -76,9 +76,14 @@ Next improvements, with priorities to be checked against real inputs:
    quotient/remainder pairs now share one `div`/`idiv` when the same-block
    state edges permit it (doc/x86_isel.md, "Division"). Cross-block sharing,
    reuse across intervening effects and folding a shared divisor load remain.
-4. Aggregate arguments, structs returned through memory and the associated
-   `byval`/`sret` handling. Other calling conventions are parsed but not
-   implemented. Switch lowering with memory result tables;
+4. Calls: `byval` memory, `sret` returns, struct and array arguments and
+   results in memory follow SysV (doc/x86_isel.md, "Calls"). Left: results
+   with a third or fourth float or double, which LLVM returns in x87's ST0
+   and ST1; nested aggregates and `i128` members; tail calls and invokes
+   returning in memory, and tail calls passing aggregates or `byval`
+   memory; `rep movsq` for long `byval` copies, as LLVM uses above 128
+   bytes; `inreg`, `inalloca`, `preallocated` and the swift attributes.
+   Other calling conventions are parsed but not implemented. Switch lowering with memory result tables;
    see [Switch lowering: remaining steps](#switch-lowering-remaining-steps).
    Vector and aggregate variadic arguments. The varargs prologue saves the
    whole register area; it could skip unused argument registers and guard

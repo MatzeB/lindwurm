@@ -27,6 +27,10 @@ class CallingConvention:
     # or for a `byval` argument the block it is copied to. GP and FP banks
     # are independent; stack arguments need not form a suffix.
     argument_locations: list[Register | int | StackBlock] = field(default_factory=list)
+    # The result goes to memory: the caller passes a pointer to it as the
+    # first argument (in `argument_locations`, not among the IR arguments),
+    # which the callee returns in the single return value.
+    return_pointer: bool = False
 
     def stack_end(self) -> int:
         """The size of the stack arguments: where the first variadic one in
