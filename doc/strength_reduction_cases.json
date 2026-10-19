@@ -13,7 +13,7 @@
     "python_unsupported": 0
   },
   "groups": {
-    "address_scale_or_width_review": 26,
+    "address_scale_or_width_review": 22,
     "affine_counter_views_accounted": 5,
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
@@ -28,6 +28,7 @@
     "dead_pure_accounted": 10,
     "dominating_cast_reuse_accounted": 1,
     "empty_forwarding_accounted": 1,
+    "fixed_iteration_tests_accounted": 7,
     "integer_phase_or_exit_review": 8,
     "intrinsic_bound_formula_review": 2,
     "inverse_integer_offsets_accounted": 3,
@@ -37,14 +38,14 @@
     "pointer_increment_phase_accounted": 4,
     "pointer_origins_and_fixed_trips_accounted": 1,
     "pointer_phase_accounted": 2,
-    "pointer_phase_or_sharing_review": 8,
+    "pointer_phase_or_sharing_review": 7,
     "pointer_update_placement_accounted": 1,
     "private_counter_test_phase_accounted": 4,
     "projected_graph_and_retained_promises": 3,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
     "retained_source_promises": 14,
-    "scale_or_mask_review": 7,
+    "scale_or_mask_review": 5,
     "shared_global_index_origins_accounted": 1,
     "stable_constant_pointer_offsets_accounted": 1,
     "stable_pointer_view_and_indexed_base_accounted": 5,
@@ -5271,13 +5272,15 @@
         "GetElementPtr": -5,
         "Shl": -36
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after solving the canonical iteration counter header equality at its first positive modular solution. First exits: [12]. Every other value, observation, edge, property and effect is paired; no promise differences remain. The changed comparison uses only a defined I=[1,I+1] and plain total constant arithmetic, with no opaque dependencies.",
+        "Family checks pass 24 LLVM fixtures, 86,870 exhaustively enumerated small-width congruences and 672 reduced calls covering self loops, separate latches, early exits, even/odd/negative scales and full-period wrap. Two defined wrong-exit controls return failure as expected. This is graph/local-proof evidence with representative reduced execution, not a whole-application execution claim or a cost change."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "fixed_iteration_tests_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -5305,6 +5308,49 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "address_scale_or_width_review",
+      "fixed_iteration_review": {
+        "directory": "case-00086",
+        "function": "init",
+        "input_sha256": "8ea6e6336e8edede6bfd703b99ddb32ee6ba5879f67c63e7f73d595331ed9191",
+        "source_sha256": {
+          "python": "fdac0ab79a61bbf85a671bdbb8817f704fdb980b4dd9f001aca33e1bdea9c94d",
+          "rust": "8e2eaaafef057a27db2be2f27e9ad239c1651302e8a045bf2a4aa5b718ad1946"
+        },
+        "projection_sha256": {
+          "python": "b5b3697bf2b14b41a4c95d403bbae7ee1d0c097a048abc42ad64fbcb759d2a83",
+          "rust": "b5b3697bf2b14b41a4c95d403bbae7ee1d0c097a048abc42ad64fbcb759d2a83"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "d96c0acea58c2fde40bc71bcd0d5e49b8b5e817cc1eb09ba82d435b3b5f19d3c"
+        },
+        "report": "/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json",
+        "report_sha256": "71e2e9a91357d30840ad79d69e959dd17d740c39d847a589b353e9187b240fc3",
+        "tests": {
+          "python": [
+            {
+              "header": 1,
+              "bits": 64,
+              "coefficient": 12,
+              "delta": 144,
+              "first_exit": 12
+            }
+          ],
+          "rust": [
+            {
+              "header": 1,
+              "bits": 64,
+              "coefficient": 96,
+              "delta": 1152,
+              "first_exit": 12
+            }
+          ]
+        }
       }
     },
     {
@@ -12155,14 +12201,16 @@
       "opcode_delta": {
         "GetElementPtr": 1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
         "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
-        "A guarded equality-tested index origin now normalizes, but the whole graph still differs. Current pointer/address phases remain open; no closure from this partial rewrite."
+        "A guarded equality-tested index origin now normalizes, but the whole graph still differs. Current pointer/address phases remain open; no closure from this partial rewrite.",
+        "Complete graphs match after solving the canonical iteration counter header equality at its first positive modular solution. First exits: [19]. Every other value, observation, edge, property and effect is paired; no promise differences remain. The changed comparison uses only a defined I=[1,I+1] and plain total constant arithmetic, with no opaque dependencies.",
+        "Family checks pass 24 LLVM fixtures, 86,870 exhaustively enumerated small-width congruences and 672 reduced calls covering self loops, separate latches, early exits, even/odd/negative scales and full-period wrap. Two defined wrong-exit controls return failure as expected. This is graph/local-proof evidence with representative reduced execution, not a whole-application execution claim or a cost change."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "fixed_iteration_tests_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -12283,6 +12331,49 @@
         "llvm_verified": false,
         "graph_matches": false,
         "report": "/tmp/llparse-lsr-global-index-review-03/report.json"
+      },
+      "previous_group": "pointer_phase_or_sharing_review",
+      "fixed_iteration_review": {
+        "directory": "case-00286",
+        "function": "getmove",
+        "input_sha256": "4b3546f253f0de5ebe1613eff6ff9f0aada30edd11722a493d57b42676d47927",
+        "source_sha256": {
+          "python": "8205ae865500e8d2ad9b0bd677fa40259b0e74f974eb162a93b71864861b5930",
+          "rust": "beaf518ad3d1c3871bf482c6e96e8077d66cc11e272d1709cb281cb0fa17109c"
+        },
+        "projection_sha256": {
+          "python": "0c85d857aae5d5d069da329f768c73cb7d2bc84b9a2f22b65f45dbf90af86d47",
+          "rust": "0c85d857aae5d5d069da329f768c73cb7d2bc84b9a2f22b65f45dbf90af86d47"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "6c88347579b9d8cd9229a6d5d35fe3e701c16b96c83b59b42e1511b653955ddc"
+        },
+        "report": "/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json",
+        "report_sha256": "71e2e9a91357d30840ad79d69e959dd17d740c39d847a589b353e9187b240fc3",
+        "tests": {
+          "python": [
+            {
+              "header": 4,
+              "bits": 64,
+              "coefficient": 19,
+              "delta": 361,
+              "first_exit": 19
+            }
+          ],
+          "rust": [
+            {
+              "header": 4,
+              "bits": 64,
+              "coefficient": 19,
+              "delta": 361,
+              "first_exit": 19
+            }
+          ]
+        }
       }
     },
     {
@@ -14898,13 +14989,15 @@
         "GetElementPtr": -3,
         "Shl": -15
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after solving the canonical iteration counter header equality at its first positive modular solution. First exits: [62]. Every other value, observation, edge, property and effect is paired; no promise differences remain. The changed comparison uses only a defined I=[1,I+1] and plain total constant arithmetic, with no opaque dependencies.",
+        "Family checks pass 24 LLVM fixtures, 86,870 exhaustively enumerated small-width congruences and 672 reduced calls covering self loops, separate latches, early exits, even/odd/negative scales and full-period wrap. Two defined wrong-exit controls return failure as expected. This is graph/local-proof evidence with representative reduced execution, not a whole-application execution claim or a cost change."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "fixed_iteration_tests_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -14930,6 +15023,49 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "address_scale_or_width_review",
+      "fixed_iteration_review": {
+        "directory": "case-00356",
+        "function": "glibc_compat_srand",
+        "input_sha256": "152d6a136ba6ab6e87ee4a0d9968b6b522fc1753fdfa9091b4caa31a7101cf7d",
+        "source_sha256": {
+          "python": "9b2bc9c9fd058220a63d1ea7c43025def66ac75685f2831cf1e6034513195113",
+          "rust": "e0a3bce4927b2aaf354e7f9711b9e849a7a56b9f4b4cb0f0a3e95f1b3b9f99a8"
+        },
+        "projection_sha256": {
+          "python": "ae821f77a67658f6e3059e02992c391baa5234f1e8298b947876e0c6dd72d189",
+          "rust": "ae821f77a67658f6e3059e02992c391baa5234f1e8298b947876e0c6dd72d189"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "378f938d065c6e9b130c7a760c0227a0e99a303bbc5a8ca27ed2577af37e4714"
+        },
+        "report": "/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json",
+        "report_sha256": "71e2e9a91357d30840ad79d69e959dd17d740c39d847a589b353e9187b240fc3",
+        "tests": {
+          "python": [
+            {
+              "header": 2,
+              "bits": 64,
+              "coefficient": 5,
+              "delta": 310,
+              "first_exit": 62
+            }
+          ],
+          "rust": [
+            {
+              "header": 2,
+              "bits": 64,
+              "coefficient": 20,
+              "delta": 1240,
+              "first_exit": 62
+            }
+          ]
+        }
       }
     },
     {
@@ -15150,13 +15286,15 @@
         "Shl": -20,
         "ZExt": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after solving the canonical iteration counter header equality at its first positive modular solution. First exits: [50]. Every other value, observation, edge, property and effect is paired; no promise differences remain. The changed comparison uses only a defined I=[1,I+1] and plain total constant arithmetic, with no opaque dependencies.",
+        "Family checks pass 24 LLVM fixtures, 86,870 exhaustively enumerated small-width congruences and 672 reduced calls covering self loops, separate latches, early exits, even/odd/negative scales and full-period wrap. Two defined wrong-exit controls return failure as expected. This is graph/local-proof evidence with representative reduced execution, not a whole-application execution claim or a cost change."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "fixed_iteration_tests_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -15183,6 +15321,49 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "address_scale_or_width_review",
+      "fixed_iteration_review": {
+        "directory": "case-00360",
+        "function": "initialize",
+        "input_sha256": "83a0ef9494c468cdb656ef422776f2b67309029edfa6d5b9ff75b270e5432fde",
+        "source_sha256": {
+          "python": "31b09e95ba7eaeb29b074ca8c386bc00a624686ddde04c9728edefec8383e112",
+          "rust": "2713a34dda643e8097333a7dc775aeaef92a316fdfce9b21fec5ec501f9e4c1b"
+        },
+        "projection_sha256": {
+          "python": "b78a910fd216fa8a7e557974c21aa430719f4ce7ddaede18aaa43703854f0e01",
+          "rust": "9daa8cae98b1fb0e3579e96bbab619e5ef58a3fb6693d1bf81f8fc65039c7aba"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "c21b31a87740e460b3f9f0bebcb5675d1b007dbc7975e0f15fef449786a57f27"
+        },
+        "report": "/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json",
+        "report_sha256": "71e2e9a91357d30840ad79d69e959dd17d740c39d847a589b353e9187b240fc3",
+        "tests": {
+          "python": [
+            {
+              "header": 8,
+              "bits": 64,
+              "coefficient": 10,
+              "delta": 500,
+              "first_exit": 50
+            }
+          ],
+          "rust": [
+            {
+              "header": 8,
+              "bits": 64,
+              "coefficient": 40,
+              "delta": 2000,
+              "first_exit": 50
+            }
+          ]
+        }
       }
     },
     {
@@ -15236,13 +15417,15 @@
         "GetElementPtr": -3,
         "Shl": -15
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after solving the canonical iteration counter header equality at its first positive modular solution. First exits: [62]. Every other value, observation, edge, property and effect is paired; no promise differences remain. The changed comparison uses only a defined I=[1,I+1] and plain total constant arithmetic, with no opaque dependencies.",
+        "Family checks pass 24 LLVM fixtures, 86,870 exhaustively enumerated small-width congruences and 672 reduced calls covering self loops, separate latches, early exits, even/odd/negative scales and full-period wrap. Two defined wrong-exit controls return failure as expected. This is graph/local-proof evidence with representative reduced execution, not a whole-application execution claim or a cost change."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "fixed_iteration_tests_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -15268,6 +15451,49 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "address_scale_or_width_review",
+      "fixed_iteration_review": {
+        "directory": "case-00362",
+        "function": "glibc_compat_srand",
+        "input_sha256": "152d6a136ba6ab6e87ee4a0d9968b6b522fc1753fdfa9091b4caa31a7101cf7d",
+        "source_sha256": {
+          "python": "9b2bc9c9fd058220a63d1ea7c43025def66ac75685f2831cf1e6034513195113",
+          "rust": "e0a3bce4927b2aaf354e7f9711b9e849a7a56b9f4b4cb0f0a3e95f1b3b9f99a8"
+        },
+        "projection_sha256": {
+          "python": "ae821f77a67658f6e3059e02992c391baa5234f1e8298b947876e0c6dd72d189",
+          "rust": "ae821f77a67658f6e3059e02992c391baa5234f1e8298b947876e0c6dd72d189"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "378f938d065c6e9b130c7a760c0227a0e99a303bbc5a8ca27ed2577af37e4714"
+        },
+        "report": "/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json",
+        "report_sha256": "71e2e9a91357d30840ad79d69e959dd17d740c39d847a589b353e9187b240fc3",
+        "tests": {
+          "python": [
+            {
+              "header": 2,
+              "bits": 64,
+              "coefficient": 5,
+              "delta": 310,
+              "first_exit": 62
+            }
+          ],
+          "rust": [
+            {
+              "header": 2,
+              "bits": 64,
+              "coefficient": 20,
+              "delta": 1240,
+              "first_exit": 62
+            }
+          ]
+        }
       }
     },
     {
@@ -15442,13 +15668,15 @@
       "opcode_delta": {
         "Shl": -2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after solving the canonical iteration counter header equality at its first positive modular solution. First exits: [9]. Every other value, observation, edge, property and effect is paired; no promise differences remain. The changed comparison uses only a defined I=[1,I+1] and plain total constant arithmetic, with no opaque dependencies.",
+        "Family checks pass 24 LLVM fixtures, 86,870 exhaustively enumerated small-width congruences and 672 reduced calls covering self loops, separate latches, early exits, even/odd/negative scales and full-period wrap. Two defined wrong-exit controls return failure as expected. This is graph/local-proof evidence with representative reduced execution, not a whole-application execution claim or a cost change."
       ],
-      "group": "scale_or_mask_review",
+      "group": "fixed_iteration_tests_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -15469,6 +15697,49 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "scale_or_mask_review",
+      "fixed_iteration_review": {
+        "directory": "case-00365",
+        "function": "new_Random_seed",
+        "input_sha256": "79f37efb5fbcf920ff812009ede827a156a5528761afbe72f7a406921e5ad0dc",
+        "source_sha256": {
+          "python": "6dec0f83255d7dd79c5508cfc139eaf11a88b5ecdc47e875cbe0dd80d0cf70d7",
+          "rust": "404f926d01dc9fd1395a63b64b646ec37bf10cf642c730e85b7d8cb47eba4996"
+        },
+        "projection_sha256": {
+          "python": "8ded229fb28abb7d4ace83f1e2f3bb799ddaf980b11b49412b5612c682d82efe",
+          "rust": "8ded229fb28abb7d4ace83f1e2f3bb799ddaf980b11b49412b5612c682d82efe"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "f2a72a54dd19e488fdd738e9bf29679e9583de2885fca7bc745c4654876af51e"
+        },
+        "report": "/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json",
+        "report_sha256": "71e2e9a91357d30840ad79d69e959dd17d740c39d847a589b353e9187b240fc3",
+        "tests": {
+          "python": [
+            {
+              "header": 1,
+              "bits": 64,
+              "coefficient": 2,
+              "delta": 18,
+              "first_exit": 9
+            }
+          ],
+          "rust": [
+            {
+              "header": 1,
+              "bits": 64,
+              "coefficient": 8,
+              "delta": 72,
+              "first_exit": 9
+            }
+          ]
+        }
       }
     },
     {
@@ -15522,13 +15793,15 @@
       "opcode_delta": {
         "Shl": -2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after solving the canonical iteration counter header equality at its first positive modular solution. First exits: [9]. Every other value, observation, edge, property and effect is paired; no promise differences remain. The changed comparison uses only a defined I=[1,I+1] and plain total constant arithmetic, with no opaque dependencies.",
+        "Family checks pass 24 LLVM fixtures, 86,870 exhaustively enumerated small-width congruences and 672 reduced calls covering self loops, separate latches, early exits, even/odd/negative scales and full-period wrap. Two defined wrong-exit controls return failure as expected. This is graph/local-proof evidence with representative reduced execution, not a whole-application execution claim or a cost change."
       ],
-      "group": "scale_or_mask_review",
+      "group": "fixed_iteration_tests_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -15549,6 +15822,49 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "scale_or_mask_review",
+      "fixed_iteration_review": {
+        "directory": "case-00366",
+        "function": "new_Random",
+        "input_sha256": "79f37efb5fbcf920ff812009ede827a156a5528761afbe72f7a406921e5ad0dc",
+        "source_sha256": {
+          "python": "30f55ef0865fb15517687f0c2f701eb7759960d015eb1f55918ece00062625dc",
+          "rust": "f3ffaa067ad6c9a8a79676b3bb9835098f178775bab4e6ee214631b15e32efe1"
+        },
+        "projection_sha256": {
+          "python": "c759d6b25e2b494302c420457b8cd4dbe3190cf16abffb248a2976a8dd444368",
+          "rust": "c759d6b25e2b494302c420457b8cd4dbe3190cf16abffb248a2976a8dd444368"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "b7f1367ee98adf1490d7f488da9b2eaa0bb53b1224a54b47facfd293a081bf17"
+        },
+        "report": "/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json",
+        "report_sha256": "71e2e9a91357d30840ad79d69e959dd17d740c39d847a589b353e9187b240fc3",
+        "tests": {
+          "python": [
+            {
+              "header": 1,
+              "bits": 64,
+              "coefficient": 2,
+              "delta": 18,
+              "first_exit": 9
+            }
+          ],
+          "rust": [
+            {
+              "header": 1,
+              "bits": 64,
+              "coefficient": 8,
+              "delta": 72,
+              "first_exit": 9
+            }
+          ]
+        }
       }
     },
     {
@@ -20598,10 +20914,10 @@
   "review_counts": {
     "accounted_combined_evidence": 5,
     "accounted_with_graph_and_execution": 30,
-    "accounted_with_graph_and_reduced_execution": 7,
+    "accounted_with_graph_and_reduced_execution": 14,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 64,
+    "open": 57,
     "retained_input_promises": 14,
     "structurally_accounted": 23
   },
@@ -22168,5 +22484,45 @@
       "case-00326"
     ],
     "scope": "Complete graph pairing under checked local rules plus native original-promise audits and representative reduced family execution. Every ADPCM counter observation is its private comparison. Inverse offsets cancel modulo the exact scalar width while keeping strict root dependencies and shared inner users. Full corpus application execution is not claimed here. Native production remains 573c8ac2; costs remain deferred."
+  },
+  "fixed_iteration_milestone": {
+    "accounted_cases": [
+      "case-00086",
+      "case-00286",
+      "case-00356",
+      "case-00360",
+      "case-00362",
+      "case-00365",
+      "case-00366"
+    ],
+    "open_cases_checked": 64,
+    "remaining_open": 57,
+    "graph_report": "/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json",
+    "graph_report_sha256": "71e2e9a91357d30840ad79d69e959dd17d740c39d847a589b353e9187b240fc3",
+    "rule_check": "/tmp/llparse-lsr-fixed-iteration-check-04/report.json",
+    "rule_check_sha256": "58bd574c8a138aec0601968df270ce688d95a302bb5474fd0e1555ee549ba3be",
+    "rule_check_summary": {
+      "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+      "fixtures": 30,
+      "execution_calls": 164352,
+      "defined_controls": 2,
+      "scope": "Reduced private test phases: every i8 seed, eight bounds, four fuel limits, ten predicates. Corpus applications are not executed here.",
+      "fixed_iteration": {
+        "fixtures": 24,
+        "modular_laws": 86870,
+        "execution_calls": 672,
+        "defined_controls": 2
+      },
+      "sources_sha256": {
+        "lsr_counter_phases.py": "f83968cc5922d4c4df3b587cf47f5d0b99495d5f35bc9a907be2353a12d822bf",
+        "lsr_phi_roles.py": "45a3b616e457e55a9430a81c4a9c8dfa4421d9e8e255c07dd46122b10699ea7b",
+        "lsr_graph_order.py": "c9a78c77e2d20f83a40e46c8d39c0e797f765e467d2ab6dc04d8ae2a0a82b453",
+        "check_lsr_counter_phases.py": "d550756697c4fc3e5e606b5f776a554636ad0955d8d9993010d68d363f53a2cd"
+      }
+    },
+    "regression_report": "/tmp/llparse-lsr-fixed-iteration-regression-01/report.json",
+    "regression_report_sha256": "cb8a8da2ceb6d80116725f10047655c608486fd38824b9080a610d975a79f14f",
+    "previous_affine_witness_pairs_unchanged": 12,
+    "scope": "Solve a*I+b == c modulo the exact scalar width only at a natural loop header whose EQ/NE branch exits on equality and whose canonical counter starts at 1 with a plain +1 backedge. Choose the first positive solution using gcd and modular inversion; do not claim ordinary cancellation of even scales. Keep other observers and all properties/effects intact. All fourteen new witnesses LLVM-verify and strict complete graphs match. Earlier twelve opt-in affine witness pairs retain their hashes. No production transformation or cost change; native production stays 573c8ac2."
   }
 }

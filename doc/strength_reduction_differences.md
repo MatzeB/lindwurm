@@ -2556,3 +2556,60 @@ Reproduce the reduced checks with `scripts/check_lsr_counter_phases.py
 --llvm-opt "$LLVM_OPT" --output-dir ...`. The seven selected cases use
 `scripts/review_lsr_pointer_phases.py --affine-counters
 --allow-retained-promises` with the recorded replay and provenance binary.
+
+## 2026-10-19 — Fixed first-exit formulas
+
+Seven cases now have complete strict graph matches after normalizing constant
+arithmetic in their header exit comparisons:
+
+| Cases | Function | Python/Rust comparison coefficients | First matching header visit |
+| --- | --- | --- | ---: |
+| 00086 | init | 12 / 96 | 12 |
+| 00286 | getmove | 19 / 19 | 19 |
+| 00356, 00362 | glibc_compat_srand | 5 / 20 | 62 |
+| 00360 | initialize | 10 / 40 | 50 |
+| 00365, 00366 | new_Random_seed, new_Random | 2 / 8 | 9 |
+
+These coefficients refer to a plain canonical iteration counter `I=[1,I+1]`
+after the existing affine views. For a width `w`, write the complete comparison
+as `a*I == d (mod 2^w)`. With `g=gcd(a,2^w)`, a solution exists only if `g`
+divides `d`. Its residue is `(d/g)*inverse(a/g) mod (2^w/g)`; choose the first
+positive representative `T`, using the period itself for residue zero.
+
+Before the first match, the loop visits `I=1,2,...,T`, so comparing `I` with
+`T mod 2^w` takes the same exits. This also handles a full-period wrap. The
+predicates may disagree after `T`, but the equality branch must leave the loop
+there. The comparison has no other user. Other early exits and all other
+counter observations remain unchanged. A separate latch may perform additional
+work only on continuing iterations, as in the random constructors; the header
+branch decides identically whether that work runs.
+
+The opt-in rule requires a natural loop, a unique entry/backedge pair, a plain
+constant-one counter seed/update, and an EQ/NE header branch that exits on
+equality. It expands only same-width plain Add/Sub, constant linear Mul and
+valid constant Shl over that defined counter and constants. Opaque dependencies,
+promises, metadata, nonlinear products and no-solution congruences decline.
+Other observers keep their arithmetic; constant/scaled address values are not
+rewritten merely because the exit uses a different view. Thus no ordinary
+cancellation of a wrapping even scale is assumed.
+
+Twenty-four guard/shape fixtures LLVM-verify. An independent enumeration checks
+86,870 congruences for all nonzero coefficients and deltas through i8. The 672
+original/projected reduced calls check odd/even/negative scales, full-period
+wrap, self loops, separate latches, early exits, return counts and an independent
+stored value. Two defined wrong-exit controls return status one. Existing phase,
+inverse-offset, graph association and promise-scope checks continue to pass.
+
+All seven complete module graphs match with every property and effect retained;
+there are no differing promises to audit. All fourteen executable witnesses
+LLVM-verify. Rechecking the twelve previously accounted affine pairs preserves
+their complete dispositions and executable witness hashes. All 64 formerly
+open cases were checked; only these seven gain a disposition. **57 remain
+open**. These are family-proof and reduced-execution dispositions, with no new
+whole-application or machine-cost claim. Native production remains `573c8ac2`;
+the existing all-486 verification and raw 326/15/145 counts are unchanged.
+No new Python correctness defect was found.
+
+Reports: `/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json`,
+`/tmp/llparse-lsr-fixed-iteration-check-04/report.json` and
+`/tmp/llparse-lsr-fixed-iteration-regression-01/report.json`.

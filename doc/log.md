@@ -11944,3 +11944,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-private-phase-regression-01/report.json,
   /tmp/llparse-lsr-inverse-integer-review-01/report.json and
   /tmp/llparse-lsr-private-test-phase-open-triage-01/report.json.
+
+## 2026-10-19 — Group fixed first-exit formulas by their modular solution
+
+- Account for init, getmove, two glibc_compat_srand copies, initialize,
+  new_Random_seed and new_Random using complete strict graph matches. Their
+  canonical header counter is I=[1,I+1]; compared plain constant arithmetic
+  has the form a*I+b == c modulo its exact width. Solve the congruence for its
+  first positive solution, rather than unsafely cancelling an even scale.
+  Preserve other observers, all effects, flags and early exits.
+- Cover self loops and separate latches in natural loops, including an exit
+  before the latch body. Reject opaque dependencies, promises/attachments,
+  noncanonical seeds/steps, non-exiting equality branches and no-solution
+  congruences. A second application is a no-op.
+- Twenty-four fixtures LLVM-verify; 86,870 exhaustive small-width congruences
+  and 672 reduced execution calls pass, with two defined wrong-exit controls
+  returning failure. Existing 30 fixtures/164,352 phase/inverse calls and their
+  controls pass too. Graph/scope checks, Ruff and ledger bindings pass.
+- Check all 64 open cases: only these seven gain complete matches. All fourteen
+  new witnesses verify without differing promises. All twelve previously
+  accounted affine witness pairs retain their hashes and complete dispositions.
+  The ledger now has 57 open reviews. Native production remains 573c8ac2; raw
+  counts and all-486 verifier evidence stay unchanged. No new application
+  execution or machine-cost claim, and no new Python correctness bug.
+- Reports: /tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json,
+  /tmp/llparse-lsr-fixed-iteration-check-04/report.json and
+  /tmp/llparse-lsr-fixed-iteration-regression-01/report.json.

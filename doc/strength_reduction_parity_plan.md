@@ -98,9 +98,10 @@ reviewed groups are:
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
 | Private comparison-counter phases | 4 | Complete graphs, strict original-promise audit and reduced family execution |
 | Inverse integer offsets | 3 | basicmath main, NumberOfBitsNeeded and internet_checksum: complete graphs and modular cancellation |
-| Remaining formula/cleanup families | 53 | Open: grouped below |
+| Fixed iteration exit tests | 7 | Complete graphs after exact first-positive modular solutions; reduced family execution |
+| Remaining formula/cleanup families | 46 | Open: grouped below |
 
-There are **64 cases still open**. No automatic grouping claims that
+There are **57 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -113,7 +114,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 53 cases are leads based on graph inventories after guarded cleanup,
+These 46 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -122,9 +123,9 @@ have other formula differences after their removal.
 | Lead | Cases | Next question |
 | --- | ---: | --- |
 | Integer phase or exit | 8 | Are offset/counter phases compensated at every use, including returns? |
-| Pointer phase or sharing | 8 | Shared pointer origins and remaining observed pointer phases still need review |
-| Address scale or width | 26 | Which scale/cast difference is selected, and is any reuse missing? |
-| Scale or mask | 7 | Is this an alternative formula or a missing transform? |
+| Pointer phase or sharing | 7 | Shared pointer origins and remaining observed pointer phases still need review |
+| Address scale or width | 22 | Which scale/cast difference is selected, and is any reuse missing? |
+| Scale or mask | 5 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
 | CFG preparation | 2 | Why do P_file_parse and initEamPot still differ after empty-edge cleanup? |
 
@@ -156,9 +157,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 64 open
+  Dominating-cast sharing also accounts for runTestbench. There are 57 open
   cases: three counter excesses, seven counter reductions, dbisect's
-  remaining formulas and 53 cases in the families above.
+  remaining formulas and 46 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -322,11 +323,19 @@ remains deferred; the checks do not establish equal machine costs.
   retain their hashes. Use family proofs and representative reduced execution
   for these local alternatives; add bespoke corpus harnesses only to resolve
   a concrete remaining risk.
+- Fixed first-exit predicates account for init, getmove, two copies of
+  glibc_compat_srand, initialize, new_Random_seed and new_Random. Solve the
+  complete plain comparison modulo its width on a canonical I=[1,I+1];
+  choose its first positive solution, preserving all other observations.
+  All seven complete graphs match strictly and fourteen witnesses verify.
+  Twenty-four fixtures, 86,870 exhaustive congruences and 672 reduced calls
+  with two defined controls check self loops, separate latches and early exits.
+  All twelve earlier affine witness pairs retain their hashes. Native output
+  and costs stay unchanged; open count 64->57.
 - Next bounded review: resume remaining counter/address families, starting
   with the first divergent analysis/expansion/cleanup stage for a repeated gap.
-  Retain
-  getmove/suicide's partial index rewrites as open until their
-  complete pointer phases are accounted for.
+  Retain suicide's partial index rewrites as open until its complete pointer
+  phases are accounted for.
   Prove source choices and affected reads before broadening the guard.
   Keep detailed target costs deferred.
   Any correctness/support finding takes priority over quality work.

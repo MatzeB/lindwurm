@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check private comparison phases and inverse offsets with bounded LLVM runs.
+"""Check private phases, inverse offsets and fixed exits with bounded LLVM runs.
 
 The execution oracle models modular counters independently of the IR rewrite.
 This is representative reduced execution, not execution of corpus ADPCM/FFT IO.
@@ -14,7 +14,7 @@ import sys
 sys.dont_write_bytecode = True
 from check_lsr_cleanup_review import links  # noqa: E402
 from classify_lsr_differences import parse_module, printed  # noqa: E402
-from lsr_counter_phases import fold_inverse_integer_offsets, retime_private_update_tests  # noqa: E402
+from lsr_counter_phases import fold_inverse_integer_offsets, normalize_fixed_iteration_tests, retime_private_update_tests  # noqa: E402
 
 SOURCE = '''define i16 @f(i8 noundef %seed, i8 %stop, i16 %fuel) {
 entry:
@@ -52,7 +52,7 @@ def verify(opt, directory, name, source, *, execute=False, success=True):
     if execute:
         result = subprocess.run([str(opt.with_name('lli')), str(path)], capture_output=True, timeout=60)
         path.with_suffix('.stderr').write_bytes(result.stderr)
-        assert (result.returncode == 0) == success, (name, result.returncode, result.stderr)
+        assert result.returncode == (0 if success else 1), (name, result.returncode, result.stderr)
 
 
 def fixture_checks(opt, directory):
@@ -213,6 +213,133 @@ exit:
     return calls + 512
 
 
+FIXED = '''define i16 @f(ptr %out) {
+entry: br label %loop
+loop:
+ %i = phi i8 [1, %entry], [%next, %loop]
+ %ticks = phi i16 [0, %entry], [%count, %loop]
+ %next = add i8 %i, 1
+ %count = add i16 %ticks, 1
+ %scaled = mul i8 %i, 2
+ %value = add i8 %scaled, 5
+ store i8 %value, ptr %out
+ %test = icmp eq i8 %value, 39
+ br i1 %test, label %exit, label %loop
+exit: ret i16 %count
+}
+'''
+
+
+def fixed_checks(opt, directory):
+    from itertools import product
+    from math import gcd
+
+    annotation = '\n!0 = !{!"keep"}\n'
+    two_blocks = FIXED.replace('[%next, %loop]', '[%next, %latch]').replace('[%count, %loop]', '[%count, %latch]')
+    two_blocks = two_blocks.replace('label %exit, label %loop', 'label %exit, label %latch')
+    two_blocks = two_blocks.replace('exit: ret', 'latch: br label %loop\nexit: ret')
+    cases = [
+        (FIXED, 1), (FIXED.replace('i8', 'i129'), 1),
+        (two_blocks, 1),
+        (two_blocks.replace('latch: br label %loop', 'latch:\n %early = icmp eq i16 %count, 3\n br i1 %early, label %exit, label %loop'), 1),
+        (FIXED.replace('icmp eq', 'icmp ne').replace('label %exit, label %loop', 'label %loop, label %exit'), 1),
+        (FIXED.replace('i8 %value, 39', 'i8 39, %value'), 1),
+        (FIXED.replace('mul i8 %i, 2', 'shl i8 %i, 1'), 1),
+        (FIXED.replace('add i8 %scaled, 5', 'sub i8 %scaled, -5'), 1),
+        (FIXED.replace('icmp eq i8 %value, 39', 'icmp eq i8 %i, 17'), 0),
+        (FIXED.replace('i8 %value, 39', 'i8 %value, 40'), 0),  # No modular solution.
+        (FIXED.replace('mul i8 %i, 2', 'mul i8 %i, 0'), 0),
+        (FIXED.replace('[1, %entry]', '[0, %entry]'), 0),
+        (FIXED.replace('add i8 %i, 1', 'add i8 %i, 2'), 0),
+        (FIXED.replace('mul i8', 'mul nsw i8'), 0),
+        (FIXED.replace('add i8 %scaled', 'add nuw i8 %scaled'), 0),
+        (FIXED.replace('add i8 %i', 'add nsw i8 %i'), 0),
+        (FIXED.replace('mul i8 %i, 2', 'shl i8 %i, 8'), 0),
+        (FIXED.replace('mul i8 %i, 2', 'mul i8 %i, undef'), 0),
+        (FIXED.replace('mul i8 %i, 2', 'mul i8 %i, poison'), 0),
+        (FIXED.replace('%value, 39\n', '%value, 39, !annotation !0\n') + annotation, 0),
+        (FIXED.replace('i8 %scaled, 5\n', 'i8 %scaled, 5, !annotation !0\n') + annotation, 0),
+        (FIXED.replace('[%next, %loop]\n', '[%next, %loop], !annotation !0\n') + annotation, 0),
+        (FIXED.replace(' br i1 %test', ' %other = xor i1 %test, true\n br i1 %test'), 0),
+        (FIXED.replace('label %exit, label %loop', 'label %loop, label %exit'), 0),
+    ]
+    for i, (source, expected) in enumerate(cases):
+        module = parse_module(source)
+        assert len(normalize_fixed_iteration_tests(module, 'f')) == expected, i
+        assert normalize_fixed_iteration_tests(module, 'f') == []
+        links(module)
+        text = printed(module)
+        assert 'store i' in text and '%value =' in text  # Shared scaled observer remains.
+        verify(opt, directory, f'fixed-guard-{i}', text)
+
+    # Exhaust the congruence law in all widths through i8. Build the true first
+    # occurrence by enumeration, independently of the inverse/gcd solver.
+    laws = 0
+    for bits in range(1, 9):
+        size = 1 << bits
+        for a in range(1, size):
+            firsts = {}
+            for turn in range(1, size + 1):
+                firsts.setdefault(a * turn % size, turn)
+            divisor = gcd(a, size)
+            for delta in range(size):
+                if delta % divisor:
+                    assert delta not in firsts
+                else:
+                    period = size // divisor
+                    first = delta // divisor * pow(a // divisor, -1, period) % period
+                    assert (first or period) == firsts[delta]
+                laws += 1
+
+    calls, controls = 0, 0
+    for predicate in ('eq', 'ne'):
+        parts, checks = [], []
+        for a, b, target, shape in product((1, 2, 3, 6, 16, 128, 255), (0, 5), (1, 2, 17, 256), ('self', 'latch', 'early')):
+            bound = (a * target + b) % 256
+            first = next(turn for turn in range(1, 257) if (a * turn + b) % 256 == bound)
+            source = FIXED if shape == 'self' else two_blocks
+            first_observed = first
+            if shape == 'early':
+                early = first // 2 + 1
+                source = source.replace('latch: br label %loop', f'latch:\n %early = icmp eq i16 %count, {early}\n br i1 %early, label %exit, label %loop')
+                first_observed = min(first, early)
+            source = source.replace('mul i8 %i, 2', f'mul i8 %i, {a}').replace('add i8 %scaled, 5', f'add i8 %scaled, {b}')
+            source = source.replace('i8 %value, 39', f'i8 %value, {bound}')
+            if predicate == 'ne':
+                source = source.replace('icmp eq i8', 'icmp ne i8')
+                continuation = 'loop' if shape == 'self' else 'latch'
+                source = source.replace('label %exit, label %' + continuation, 'label %' + continuation + ', label %exit', 1)
+            module = parse_module(source)
+            assert len(normalize_fixed_iteration_tests(module, 'f')) == 1
+            tag = str(len(checks))
+            projected_name = 'projected' + tag
+            parts.extend((source.replace('@f(', '@original' + tag + '('),
+                          printed(module).replace('@f(', '@' + projected_name + '(')))
+            for version in ('original', 'projected'):
+                i = str(len(checks))
+                checks.append(f''' %r{i} = call i16 @{version}{tag}(ptr %out)
+ %m{i} = load i8, ptr %out
+ %t{i} = icmp eq i16 %r{i}, {first_observed}
+ %v{i} = icmp eq i8 %m{i}, {(a * first_observed + b) % 256}
+ %ok{i} = and i1 %t{i}, %v{i}
+ %all{i} = and i1 {'true' if i == '0' else '%all' + str(int(i) - 1)}, %ok{i}
+''')
+            calls += 2
+        harness = '\ndefine i32 @main() {\nentry:\n %out = alloca i8\n' + ''.join(checks)
+        harness += f' %status = select i1 %all{len(checks) - 1}, i32 0, i32 1\n ret i32 %status\n}}\n'
+        program = ''.join(parts) + harness
+        verify(opt, directory, 'execute-fixed-' + predicate, program, execute=True)
+        # The last function has an early exit: shifting its canonical bound to
+        # one forces an earlier, defined exit instead of hiding behind that exit.
+        target_test = f'icmp {predicate} i8 %i, {first % 256}'
+        mutated = printed(module).replace(target_test, f'icmp {predicate} i8 %i, 1')
+        assert mutated != printed(module)
+        mutant = ''.join(parts[:-1]) + mutated.replace('@f(', '@' + projected_name + '(') + harness
+        verify(opt, directory, 'wrong-fixed-' + predicate, mutant, execute=True, success=False)
+        controls += 1
+    return len(cases), laws, calls, controls
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--python-root', type=Path, default=Path.home() / 'dev/llparse')
@@ -223,13 +350,17 @@ def main():
     args.output_dir.mkdir(parents=True, exist_ok=False)
     fixtures = fixture_checks(args.llvm_opt, args.output_dir)
     calls = execution(args.llvm_opt, args.output_dir)
+    fixed_fixtures, fixed_laws, fixed_calls, fixed_controls = fixed_checks(args.llvm_opt, args.output_dir)
     revision = subprocess.check_output(['git', '-C', str(args.python_root), 'rev-parse', 'HEAD'], text=True).strip()
     report = {'python_revision': revision, 'fixtures': fixtures, 'execution_calls': calls,
-              'defined_controls': 2, 'scope': 'Reduced private test phases: every i8 seed, eight bounds, four fuel limits, ten predicates. Corpus ADPCM/FFT functions are not executed here.',
+              'defined_controls': 2, 'scope': 'Reduced private test phases: every i8 seed, eight bounds, four fuel limits, ten predicates. Corpus applications are not executed here.',
+              'fixed_iteration': {'fixtures': fixed_fixtures, 'modular_laws': fixed_laws,
+                                  'execution_calls': fixed_calls, 'defined_controls': fixed_controls},
               'sources_sha256': {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
                                  for name in ('lsr_counter_phases.py', 'lsr_phi_roles.py', 'lsr_graph_order.py', Path(__file__).name)}}
     (args.output_dir / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
     print(f'{fixtures} LLVM fixtures; {calls} reduced executions; two wrong-phase controls rejected')
+    print(f'Fixed exits: {fixed_fixtures} fixtures; {fixed_laws} congruences; {fixed_calls} executions; {fixed_controls} controls')
 
 
 if __name__ == '__main__':
