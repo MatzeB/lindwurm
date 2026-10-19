@@ -731,6 +731,7 @@ TRAITMAP: list[tuple[str, str]] = [
     ("callLike", "IS_CALL"),
     ("isReMaterializable", "REMATERIALIZABLE"),
     ("isAsCheapAsAMove", "AS_CHEAP_AS_MOVE"),
+    ("hasLockPrefix", "LOCK_PREFIX"),
 ]
 
 
@@ -799,7 +800,7 @@ from mir.mioperation import (
 from ir.ir import TERMINATOR
 from mir.register import RegisterUnits
 from mir.traits import AS_CHEAP_AS_MOVE, REMATERIALIZABLE
-from x86.traits import HAS_SIDEEFFECTS, MAY_LOAD, MAY_STORE
+from x86.traits import HAS_SIDEEFFECTS, LOCK_PREFIX, MAY_LOAD, MAY_STORE
 from x86.operands import (
     AddressOperand,
     AddressProperties,
