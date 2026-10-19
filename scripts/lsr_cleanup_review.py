@@ -204,3 +204,40 @@ def share_dominating_integer_casts(module, selected):
             shared[type(inst).__name__] += 1
             erase_instruction(inst)
     return dict(sorted(shared.items()))
+
+
+def share_dominating_integer_arithmetic(module, selected):
+    """Share exact plain stable scalar arithmetic already in a dominator.
+
+    Preserve ordered operands; compare integer literals by their typed bits.
+    No operation moves, no promises/attachments qualify, and traversal follows
+    dominance rather than requiring the original block layout to be ordered.
+    """
+    from isel.strength_reduction import dominator_tree
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Add, Sub, Mul, Shl, LShr, UDiv
+    from llvm_ir.transform import erase_instruction, replace_all_uses_with
+    from llvm_ir.types import IntegerType
+
+    function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
+    available, shared = {}, Counter()
+    for block in dominance.preorder:
+        for inst in list(block):
+            if (not isinstance(inst, (Add, Sub, Mul, Shl, LShr, UDiv))
+                    or not isinstance(inst.type, IntegerType) or inst.flags or inst.metadata
+                    or not all(stable(value) for value in inst.operands)):
+                continue
+            operands = tuple(('literal', value.type, value.value % (1 << value.type.bits))
+                             if isinstance(value, ConstantInt) else value for value in inst.operands)
+            key = (type(inst), inst.type, operands)
+            candidates = available.setdefault(key, [])
+            source = next((value for value in candidates if value.parent is block
+                           or dominance.dominates(value.parent, block)), None)
+            if source is None:
+                candidates.append(inst)
+            else:
+                replace_all_uses_with(inst, source)
+                erase_instruction(inst)
+                shared[type(inst).__name__] += 1
+    return dict(sorted(shared.items()))

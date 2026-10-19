@@ -6,7 +6,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from classify_lsr_differences import parse_module  # noqa: E402
-from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure, share_dominating_integer_casts, share_stable_pure  # noqa: E402
+from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure, share_dominating_integer_arithmetic, share_dominating_integer_casts, share_stable_pure  # noqa: E402
 
 
 def links(module):
@@ -138,6 +138,52 @@ right:
     # The right sibling keeps its independent cast; the left one is shared.
     assert any(type(i).__name__ == "SExt" for f in module.functions for b in f if b.name == "right" for i in b)
     links(module)
+    arithmetic = """
+define i8 @f(i8 noundef %seed, i1 %cond) {
+entry: br label %setup
+left:
+ %second = add i8 %seed, -1
+ ret i8 %second
+right:
+ %third = add i8 %seed, -1
+ ret i8 %third
+setup:
+ %first = add i8 %seed, 255
+ br i1 %cond, label %left, label %right
+}
+"""
+    # Dominators can follow their children in layout. Literals match by bits;
+    # every supported opcode preserves the original available Value identity.
+    for opcode, name in [('add', 'Add'), ('sub', 'Sub'), ('mul', 'Mul'),
+                         ('shl', 'Shl'), ('lshr', 'LShr'), ('udiv', 'UDiv')]:
+        text = arithmetic.replace(' = add ', f' = {opcode} ')
+        module = parse_module(text)
+        first = next(i for f in module.functions for b in f for i in b if i.name == 'first')
+        assert share_dominating_integer_arithmetic(module, 'f') == {name: 2}
+        assert all(i.operands[0] is first for f in module.functions for b in f
+                   for i in b if type(i).__name__ == 'Ret')
+        links(module)
+        assert share_dominating_integer_arithmetic(module, 'f') == {}
+    for text in [
+        arithmetic.replace('i8 noundef %seed', 'i8 %seed'),
+        arithmetic.replace('%first = add', '%first = sub'),
+        arithmetic.replace('%first = add', '%first = add nsw'),
+        arithmetic.replace('%first = add', '%first = add nuw'),
+        arithmetic.replace('%seed, 255', '%seed, 254'),
+        arithmetic.replace('%seed, 255', '%seed, 255, !annotation !0') + '\n!0 = !{!"keep"}\n',
+        arithmetic.replace(' %first = add i8 %seed, 255\n', ''),
+        arithmetic.replace('entry: br', 'entry: %a = freeze i8 undef\n %b = freeze i8 undef\n br')
+        .replace('%first = add i8 %seed', '%first = add i8 %a')
+        .replace('%second = add i8 %seed', '%second = add i8 %b'),
+    ]:
+        guarded = parse_module(text)
+        assert share_dominating_integer_arithmetic(guarded, 'f') == {}
+        links(guarded)
+    common_choice = arithmetic.replace('entry: br', 'entry: %frozen = freeze i8 undef\n br').replace(
+        'add i8 %seed', 'add i8 %frozen')
+    module = parse_module(common_choice)
+    assert share_dominating_integer_arithmetic(module, 'f') == {'Add': 2}
+    links(module)
     forward = """
 define i32 @f(i1 %cond, i32 %a, i32 %b) {
 entry: br i1 %cond, label %edge, label %other
@@ -172,7 +218,7 @@ exit: ret i32 0
     module = parse_module(switch)
     assert collapse_empty_forwarders(module, "f") == 1
     links(module)
-    print("cleanup review: dead/live/barrier, stable/undef/freeze/flags, dominating casts, CFG/PHI/parallel edges and reciprocal uses pass")
+    print("cleanup review: dead/live/barrier, stable/undef/freeze/flags, dominating arithmetic/casts, CFG/PHI/parallel edges and reciprocal uses pass")
 
 
 if __name__ == "__main__":

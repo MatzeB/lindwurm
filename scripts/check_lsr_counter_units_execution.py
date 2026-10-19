@@ -10,7 +10,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from check_lsr_pointer_increment_execution import digest  # noqa: E402
-from check_lsr_pointer_phase_execution import functions, replace_function, verify_run  # noqa: E402
+from check_lsr_pointer_phase_execution import current_sources, functions, replace_function, verify_run  # noqa: E402
 from check_lsr_stable_base_execution import double, main_loop, field  # noqa: E402
 from review_lsr_promises import unnamed  # noqa: E402
 
@@ -85,6 +85,7 @@ def main():
     evidence = next(c for c in proof['cases'] if c['directory'] == identity)
     assert evidence['graph_matches'] and evidence['llvm_verified'] and not evidence['baseline_output_superseded']
     saved, projected = args.comparison_dir / identity, args.projected_dir / identity
+    saved = current_sources(saved, projected, evidence)
     assert digest(saved / 'input.ll') == evidence['input_sha256']
     for version in ('python', 'rust'):
         assert digest(saved / f'{version}.ll') == evidence['source_sha256'][version]

@@ -80,7 +80,7 @@ reviewed groups are:
 | Block/PHI layout | 3 | Structurally accounted by CFG/value bijection |
 | Reviewed alternative formula | 1 | gnugo: exact address/order execution and equal outside-loop graph |
 | Combined placement/retained promises | 1 | Accounted by graph pairing and native provenance |
-| Combined projections/retained promises | 2 | test0/list_print_n: complete graph pairing, unchanged original overflow promises and flags retained in witnesses |
+| Combined projections/retained promises | 3 | test0/list_print_n/wc: complete graph pairing, unchanged original overflow promises and flags retained in witnesses |
 | Byte-GEP association / pointer phase | 3 | Accounted by scoped full-graph rules and actual-function execution |
 | Pointer increment read phase | 4 | Four string routines: full graphs and actual-function oracles; Rust already shares the update |
 | Previously consumed pointer phase | 2 | S_skipword/encode: exact loaded pointer has a dominating direct access; full graphs and execution |
@@ -96,7 +96,7 @@ reviewed groups are:
 | Dominating integer-cast reuse | 1 | runTestbench: two stable extensions shared; full graphs match |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
-| Remaining formula/cleanup families | 64 | Open: grouped below |
+| Remaining formula/cleanup families | 63 | Open: grouped below |
 
 There are **77 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
@@ -111,7 +111,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 64 cases are leads based on graph inventories after guarded cleanup,
+These 63 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -119,7 +119,7 @@ have other formula differences after their removal.
 
 | Lead | Cases | Next question |
 | --- | ---: | --- |
-| Integer phase or exit | 16 | Are offset/counter phases compensated at every use, including returns? |
+| Integer phase or exit | 15 | Are offset/counter phases compensated at every use, including returns? |
 | Pointer phase or sharing | 10 | Shared pointer origins and remaining observed pointer phases still need review |
 | Address scale or width | 27 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 7 | Is this an alternative formula or a missing transform? |
@@ -154,9 +154,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 77 open
+  Dominating-cast sharing also accounts for runTestbench. There are 76 open
   cases: three counter excesses, eight counter reductions, dbisect/Cholesky's
-  remaining formulas and 64 cases in the families above.
+  remaining formulas and 63 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -269,7 +269,23 @@ remains deferred; the checks do not establish equal machine costs.
   Its complete graphs still differ by scalar setup and pointer/index phases.
   All 486 outputs verify; only Cholesky changes since 9fc952b5. All 88 related
   tests and the 1,680 Cholesky calls/four controls pass. Open count stays 77.
-- Next bounded review: inspect Cholesky's repeated scalar setup, then its
+- Native expansion now reuses exact plain scalar arithmetic from a dominating
+  instruction using native operand uses and the actual hoisted insertion point.
+  Stable operands prevent correlating independent choices; flags and attachments
+  block this new reuse. Eighteen current outputs change, losing 117 instructions
+  and one Jacobi PHI. Cholesky raw instructions drop 853->838. Both projections
+  now have identical inventories (709 instructions, 53 counter/78 total PHIs),
+  while complete graph pairing still fails. All 486 raw outputs verify and
+  104 related tests pass. Current Cholesky, Crystal_pow and allocation execution
+  checks pass within their documented scopes. Four previously accounted changed
+  cases retain full graph matches; twelve earlier pointer pairs keep their hashes.
+- The word-count benchmark is accounted for by dominating duplicate-Add sharing,
+  checked forwarding-block removal and a native audit of one retained original
+  overflow promise. Full graph pairing preserves calls/effects and flags; this
+  adds combined structural/provenance evidence without a whole C++ runtime claim.
+  All 77 formerly open cases were checked; only this one is newly accounted for.
+  Open count is now 76. Raw comparison counts remain 326/15/145.
+- Next bounded review: inspect Cholesky's
   back substitution pointer/index phases and
   reconstructed 32-bit exit values, then any residual retained promises. Retain
   getmove/suicide's partial index rewrites as open until their

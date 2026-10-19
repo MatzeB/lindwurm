@@ -18,6 +18,16 @@ from review_lsr_promises import unnamed  # noqa: E402
 VERSIONS = [('original', 'input.ll'), ('python', 'python.ll'), ('rust', 'rust-output.ll')]
 
 
+def current_sources(saved, projected, evidence):
+    """Select replay snapshots while binding unchanged input/reference files."""
+    if evidence.get('current_outputs_saved'):
+        for filename in ('input.ll', 'python.ll'):
+            assert (saved / filename).read_bytes() == (projected / filename).read_bytes()
+        assert hashlib.sha256((projected / 'rust-output.ll').read_bytes()).hexdigest() == evidence['rust_replay']['rust_output_sha256']
+        return projected
+    return saved
+
+
 def verify_run(opt, path):
     result = subprocess.run([str(opt), '-passes=verify', '-disable-output', str(path)], capture_output=True, timeout=30, check=True)
     path.with_suffix('.verify.stderr').write_bytes(result.stderr)
@@ -418,8 +428,12 @@ def main():
     sys.path.insert(0, str(args.python_root.resolve()))
     args.output_dir.mkdir(parents=True, exist_ok=False)
     proof = json.loads((args.projected_dir / 'report.json').read_text())
+    sources = {}
     for case in proof['cases']:
-        saved = args.comparison_dir / case['directory']
+        projected = args.projected_dir / case['directory']
+        saved = current_sources(args.comparison_dir / case['directory'], projected, case)
+        sources[case['directory']] = saved
+        assert hashlib.sha256((saved / 'input.ll').read_bytes()).hexdigest() == case['input_sha256']
         for label, expected in case['source_sha256'].items():
             if hashlib.sha256((saved / f'{label}.ll').read_bytes()).hexdigest() != expected:
                 raise ValueError('saved output changed')
@@ -428,7 +442,7 @@ def main():
         for label, expected in case['projection_sha256'].items():
             if hashlib.sha256((args.projected_dir / case['directory'] / f'{label}-projected.ll').read_bytes()).hexdigest() != expected:
                 raise ValueError('projected output changed')
-    board, hashes, calls = board_program(args.comparison_dir / 'case-00291', args.projected_dir / 'case-00291')
+    board, hashes, calls = board_program(sources['case-00291'], args.projected_dir / 'case-00291')
     path = args.output_dir / 'showboard.ll'
     path.write_text(board)
     result = verify_run(args.llvm_opt, path)
@@ -456,7 +470,7 @@ def main():
     if verify_run(args.llvm_opt, path).returncode != 1:
         raise ValueError('backward negative control did not fail its checksum')
     allocation, allocation_hashes, allocation_calls = allocation_program(
-        args.comparison_dir / 'case-00369', args.projected_dir / 'case-00369')
+        sources['case-00369'], args.projected_dir / 'case-00369')
     path = args.output_dir / 'allocation.ll'
     path.write_text(allocation)
     if verify_run(args.llvm_opt, path).returncode:

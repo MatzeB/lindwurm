@@ -13,6 +13,7 @@ from check_lsr_cleanup_review import links  # noqa: E402
 from lsr_cleanup_review import (  # noqa: E402
     collapse_empty_forwarders, delete_unused_pure,
     share_dominating_integer_casts, share_stable_pure,
+    share_dominating_integer_arithmetic,
 )
 from lsr_fixed_trip_tests import normalize_fixed_trip_tests  # noqa: E402
 from lsr_counter_units import scale_private_counters  # noqa: E402
@@ -72,6 +73,9 @@ def project_pointer_family(module, selected):
     stages['low_bit_views'] = normalize_low_bit_views(module, selected)
     stages['counter_dead'] = delete_unused_pure(module, selected)
     stages['counter_shared'] = share_stable_pure(module, selected)
+    stages['dominating_arithmetic'] = share_dominating_integer_arithmetic(module, selected)
+    stages['arithmetic_casts'] = share_dominating_integer_casts(module, selected)
+    stages['arithmetic_dead'] = delete_unused_pure(module, selected)
     return stages
 
 

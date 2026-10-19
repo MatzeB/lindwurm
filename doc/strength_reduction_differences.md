@@ -2247,3 +2247,78 @@ Reports: `/tmp/llparse-lsr-low-observed-replay-01/report.json`,
 `/tmp/llparse-lsr-low-observed-review-01/report.json`,
 `/tmp/llparse-lsr-low-observed-cholesky-execution-01/report.json` and
 `/tmp/llparse-lsr-low-observed-promise-regression-01/report.json`.
+
+## 2026-10-19 — Reuse existing dominating arithmetic
+
+Repeated setup such as `zext(n-1)` exposed a native expansion gap: the emitter's
+six-instruction local search missed an already available `n-1` in a dominating
+block. Creating another Add also prevented reuse of its existing extension.
+The emitter now searches the native use list of a nonliteral operand before
+emitting plain scalar Add/Sub/Mul/Shl/LShr/UDiv. Require exact ordered operands,
+matching result type, no arithmetic promises or metadata, and stable operand
+choices. Integer literals compare by their typed bit pattern. The representative
+must be available at the actual emission point, including preheader hoisting;
+matching at the later requesting instruction alone is insufficient. Share the
+existing cast availability/type/layout-order helper. Existing instructions are
+neither moved nor weakened. Common poison dependencies stay common, independent
+undef/freeze choices cannot match, and a sibling/future definition is unavailable.
+Division reuse borrows an already dominating operation without speculating one.
+
+The emitter regression fails before the change and passes afterward. Six opcode
+positives, distant values, equivalent literal spelling and cast reuse are checked;
+guards cover promises, metadata, unstable arguments, independent choices,
+nonmatching calculations, sibling/future definitions and the hoisted point.
+All **104 related Rust/auditor tests** pass with LLVM checks enabled, as do
+Clippy, Ruff and graph/scope checks. The diagnostic graph projection has an
+independently checked dominating plain-arithmetic rule, traversed in dominance
+order even when block layout differs. It retains flags/effects and checks typed
+literal bits, stable choices, dominance, reciprocal uses and idempotence.
+
+The corpus replay changes **18 functions since 8032a304**, removing **117 raw
+instructions** and one Jacobi PHI; all **486 raw outputs LLVM-verify**. Relative
+to the frozen comparison, 19 outputs are changed and 467 are byte-identical.
+Every changed output is an existing non-order-only ledger case. Raw comparison
+counts therefore stay **326 exact / 15 operand-order-only / 145 other**.
+These instruction savings alone are not whole-function equivalence evidence.
+
+Cholesky raw instructions drop **853->838**. Its reviewed projections now have
+identical complete inventories: **68 blocks, 709 instructions, 53 counter PHIs,
+78 total PHIs**, including equal opcode counts. The full graph pairing still
+fails: back substitution pointer/index phases and reconstructed exits need
+review. **Cholesky stays open.** All **1,680 actual/source/projected memory/FP
+calls and four defined controls** pass again under the previously documented
+allocation, overlap and numerical scope.
+
+The four changed, previously accounted cases retain full graph matches:
+Crystal_pow, map, new_Array2D_double and runTestbench. Fresh execution checks
+pass **1,800 Crystal_pow calls/four controls**, **345 allocation calls/two
+controls**, and **320 board calls/two controls**. Reduced backward/fixed-trip
+checks pass **5,300 calls/two controls**. These retain their prior bounded
+execution scopes. Twelve earlier pointer witness pairs and all five dedicated
+countdown pairs keep their hashes; the fourteen strict retained-promise audits
+pass. The general pointer-family reviewer deliberately does not discharge the
+Python-only `nneg` in case-00459; its dedicated nonnegative-range/countdown
+review still passes unchanged. This is a checker scope difference.
+
+All **77 formerly open cases** were triaged with current snapshots. One more
+case is accounted for: **case-00467, Shootout-C++ wc main**. Python repeats an
+unflagged `counter+1` in a successor of the block computing that exact value.
+Dominating stable Add sharing plus two checked forwarding-block collapses
+permits complete module pairing except for one original Add nuw nsw retained
+by Rust. The native audit at original raw block 9 position 1 proves unchanged
+identity, properties, operands, recursive dependencies and exact consuming
+uses. Both witnesses retain their flags and verify. Stream loads/stores,
+indirect calls, switches, lifetime operations and all output operands remain
+in the complete pairing. This is combined structural/provenance evidence;
+there is **no new whole C++ stream runtime execution claim**. Strict
+`graph_matches` remains false; audited `graph_accounted` is true.
+
+Open count is now **76**. No new Python correctness defect is established.
+Historical ledger inventories/hashes are preserved; current reviews bind
+verified replay snapshots and the fresh execution source hashes. Reports:
+`/tmp/llparse-lsr-dominating-binary-replay-01/report.json`,
+`/tmp/llparse-lsr-dominating-binary-review-01/report.json`,
+`/tmp/llparse-lsr-dominating-binary-open-triage-01/report.json`,
+`/tmp/llparse-lsr-dominating-binary-cholesky-execution-01/report.json`,
+`/tmp/llparse-lsr-dominating-binary-pow-execution-01/report.json` and
+`/tmp/llparse-lsr-dominating-binary-board-execution-01/report.json`.

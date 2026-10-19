@@ -53,6 +53,176 @@ fn stable(m: &Module) -> String {
     );
     s
 }
+
+#[test]
+fn stable_arithmetic_reuses_a_dominating_setup_and_its_cast() {
+    let source = "define i64 @f(i32 noundef %n, i1 %choose) {
+entry:
+ %base = add i32 %n, -1
+ %wide = zext i32 %base to i64
+ br i1 %choose, label %left, label %right
+left: ret i64 %wide
+right: ret i64 0
+}";
+    let mut m = llvm_parse::parse_module(source).unwrap();
+    let f = function(&m, "f");
+    let n = value(&m, f, "n");
+    let base = value(&m, f, "base");
+    let wide = value(&m, f, "wide");
+    let left = m.function(f).unwrap().blocks()[1];
+    let before = *m.block(left).unwrap().instructions().last().unwrap();
+    let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
+    let minus = e.integer_constant(32, -1).unwrap();
+    let reused = e.binary(Opcode::Add, n, minus, before).unwrap();
+    assert_eq!(reused, base);
+    assert_eq!(
+        e.cast(Opcode::ZExt, reused, Type::Integer(64), before)
+            .unwrap(),
+        wide
+    );
+    assert!(e.inserted().is_empty());
+    e.module().verify().unwrap();
+}
+
+#[test]
+fn dominating_binary_reuse_covers_plain_opcodes_literal_bits_and_distant_values() {
+    for (opcode, name) in [
+        (Opcode::Add, "add"),
+        (Opcode::Sub, "sub"),
+        (Opcode::Mul, "mul"),
+        (Opcode::Shl, "shl"),
+        (Opcode::LShr, "lshr"),
+        (Opcode::UDiv, "udiv"),
+    ] {
+        let source = format!(
+            "define i8 @f(i8 noundef %n, i1 %choose) {{
+entry: %existing = {name} i8 %n, 3
+ br i1 %choose, label %left, label %right
+left: ret i8 %existing
+right: ret i8 0
+}}"
+        );
+        let mut m = llvm_parse::parse_module(&source).unwrap();
+        let f = function(&m, "f");
+        let n = value(&m, f, "n");
+        let existing = value(&m, f, "existing");
+        let before = end(&m, f);
+        let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
+        let rhs = e.integer_constant(8, 3).unwrap();
+        assert_eq!(e.binary(opcode, n, rhs, before).unwrap(), existing);
+        assert!(e.inserted().is_empty());
+        e.module().verify().unwrap();
+    }
+    let source = "define i8 @f(i8 noundef %n) {\nentry:\n %existing=add i8 %n,255\n".to_owned()
+        + &(0..10)
+            .map(|i| format!(" %noise{i}=xor i8 %n,{i}\n"))
+            .collect::<String>()
+        + " ret i8 %n\n}";
+    let mut m = llvm_parse::parse_module(&source).unwrap();
+    let f = function(&m, "f");
+    let n = value(&m, f, "n");
+    let existing = value(&m, f, "existing");
+    let before = end(&m, f);
+    let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
+    let minus = e.integer_constant(8, -1).unwrap();
+    assert_eq!(e.binary(Opcode::Add, n, minus, before).unwrap(), existing);
+    assert!(e.inserted().is_empty());
+    e.module().verify().unwrap();
+}
+
+#[test]
+fn dominating_binary_reuse_respects_promises_metadata_choices_and_sibling_blocks() {
+    const INPUT: &str = "define i8 @f(i8 noundef %n, i1 %choose) {
+entry:
+ %existing = add i8 %n, 3
+ br i1 %choose, label %left, label %right
+left: ret i8 %existing
+right: ret i8 0
+}";
+    let sibling = INPUT
+        .replace(" %existing = add i8 %n, 3\n", "")
+        .replace("left: ret", "left: %existing = add i8 %n, 3\n ret");
+    let independent = INPUT
+        .replace(
+            " %existing =",
+            " %first=freeze i8 undef\n %second=freeze i8 undef\n %existing =",
+        )
+        .replace("%existing = add i8 %n", "%existing = add i8 %first");
+    let later = INPUT.replace(" %existing =", " %marker=add i8 %n,0\n %existing =");
+    let cases = [
+        (INPUT.replace("add i8", "add nsw i8"), "n", false),
+        (INPUT.replace("add i8", "add nuw i8"), "n", false),
+        (
+            INPUT.replace("%n, 3\n", "%n, 3, !annotation !0\n") + "\n!0 = !{!\"keep\"}\n",
+            "n",
+            false,
+        ),
+        (INPUT.replace("i8 noundef %n", "i8 %n"), "n", false),
+        (INPUT.replace("%n, 3", "%n, 4"), "n", false),
+        (
+            INPUT.replace("%existing = add", "%existing = sub"),
+            "n",
+            false,
+        ),
+        (sibling, "n", false),
+        (independent, "second", false),
+        (later, "n", true),
+    ];
+    for (index, (source, root, early)) in cases.into_iter().enumerate() {
+        let mut m = llvm_parse::parse_module(&source).unwrap();
+        let f = function(&m, "f");
+        let n = value(&m, f, root);
+        let existing = value(&m, f, "existing");
+        let before = if early {
+            instruction(&m, value(&m, f, "marker"))
+        } else {
+            end(&m, f)
+        };
+        let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
+        let rhs = e.integer_constant(8, 3).unwrap();
+        assert_ne!(
+            e.binary(Opcode::Add, n, rhs, before).unwrap(),
+            existing,
+            "case {index}"
+        );
+        e.module().verify().unwrap();
+    }
+}
+
+#[test]
+fn new_global_reuse_checks_availability_at_the_hoisted_point() {
+    let input = "define i32 @f(i32 noundef %n, i8 %trips) {
+entry: br label %loop
+loop:
+ %i=phi i8 [0,%entry],[%next,%latch]
+ %existing=add i32 %n,-1
+ br label %latch
+latch:
+ %next=add i8 %i,1
+ %done=icmp eq i8 %next,%trips
+ br i1 %done,label %exit,label %loop
+exit: ret i32 %existing
+}";
+    let mut m = llvm_parse::parse_module(input).unwrap();
+    let f = function(&m, "f");
+    let n = value(&m, f, "n");
+    let old = value(&m, f, "existing");
+    let before = instruction(&m, value(&m, f, "next"));
+    let entry = m.function(f).unwrap().blocks()[0];
+    let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
+    let rhs = e.integer_constant(32, -1).unwrap();
+    let new = e.binary(Opcode::Add, n, rhs, before).unwrap();
+    assert_ne!(new, old);
+    assert_eq!(
+        e.module()
+            .instruction(instruction(e.module(), new))
+            .unwrap()
+            .parent,
+        entry
+    );
+    e.module().verify().unwrap();
+}
+
 #[test]
 fn emission_produces_linked_loop_ir_and_checks_llvm_when_configured() {
     let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_emitter.ll")).unwrap();

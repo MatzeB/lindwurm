@@ -27,7 +27,7 @@
     "dead_pure_accounted": 10,
     "dominating_cast_reuse_accounted": 1,
     "empty_forwarding_accounted": 1,
-    "integer_phase_or_exit_review": 16,
+    "integer_phase_or_exit_review": 15,
     "intrinsic_bound_formula_review": 2,
     "inverse_pointer_phase_accounted": 1,
     "operand_order_only": 15,
@@ -37,7 +37,7 @@
     "pointer_phase_accounted": 2,
     "pointer_phase_or_sharing_review": 10,
     "pointer_update_placement_accounted": 1,
-    "projected_graph_and_retained_promises": 2,
+    "projected_graph_and_retained_promises": 3,
     "pure_placement_only": 5,
     "remaining_formulas_after_pointer_sharing_review": 1,
     "remaining_formulas_after_reuse_fix": 1,
@@ -2065,7 +2065,8 @@
       },
       "review": "open",
       "evidence": [
-        "The same stable pointer recurrence rule removes one Python duplicate PHI and its unused GEP update. Both open witnesses LLVM-verify; projected counter counts are 57 versus 53, so four counter gaps and all other full-function differences remain open. This review does not claim actual sgesl execution."
+        "The same stable pointer recurrence rule removes one Python duplicate PHI and its unused GEP update. Both open witnesses LLVM-verify; projected counter counts are 57 versus 53, so four counter gaps and all other full-function differences remain open. This review does not claim actual sgesl execution.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "counter_reduction_review",
       "pointer_congruence_review": {
@@ -2202,6 +2203,32 @@
             "pointer_phis": 20
           }
         }
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "850befd6dbfc81bbc34b114be183ad33400013ef89b204952901873548f3268b",
+          "rust": "f59351e3234fc0c055b30c44af433d59a3b3f6c9e12594520d4e096749fee48f"
+        },
+        "input_sha256": "b6970534b73fb2dbe605778cd3e33852c21d106a6e1b0fcb4f61a8e4bd788671",
+        "projection_sha256": {
+          "python": "30b430d1c111f15150ce481d974357d232900e7fc61f1a9227d12372f21fc9b2",
+          "rust": "0f6ae54b4347959b029d1a5cc32a6ec00c6ba3ac5b9d7ac9fce15b7afaacd73a"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "01f271642e24e9b7464165bb013a9ea7b19e731bad6b5aacd505640acab90fa5"
+        },
+        "instructions_before": 833,
+        "instructions_after": 832,
+        "counter_phis_before": 53,
+        "counter_phis_after": 53
       }
     },
     {
@@ -3464,7 +3491,8 @@
         "Production follow-up: a proven equal-phase plain literal-step update can move after the header PHIs when required for current-read dominance. Verify operands, all uses and mandatory EH layout; reject new motion for promised/attached updates or debug/metadata users. Three raw PHIs and two adds retire: current native counter PHIs 54 (formerly 57), total PHIs 79, instructions 857. The frozen raw inventory remains historical.",
         "Fresh current raw Rust and both new projections pass 1,680 actual/source/projected matrix/vector calls and four defined controls under the existing allocation/alias/numerical scope. Fresh pinned Python output is unchanged with the baseline normalized input. Projected Python/Rust counter PHIs are 53/54 (78/79 total); back substitution pointer/index and reconstructed 32-bit exit formulas remain open. Current source/witness hashes equal the snapshot executed by the recorded harness.",
         "Native follow-up removes the wide counter seeded with zext(trunc(seed,32)-1): its only observations pass through plain additions into i32 truncations, and a live plain counter seeded at seed has the same -2 step. Share source-minus-one modulo 2^32 after proving same entry/latch, stable seeds and identical strict opaque dependencies, retaining cancelled poison dependencies. Reject wider/updated escapes, promises before truncation and dead sources. This is an unbounded modular induction proof, not an observed-trip approximation.",
-        "Current native counter PHIs fall 54->53, total PHIs 79->78 and instructions 857->853. Current Python/Rust projections both have 53 counters/78 total PHIs, with 709/714 instructions: four extra adds and one extension remain alongside pointer/index phase differences. Full graphs still differ, so keep the case open. All 1,680 current/source/projected memory/FP calls and four defined controls pass again under the recorded scope."
+        "Current native counter PHIs fall 54->53, total PHIs 79->78 and instructions 857->853. Current Python/Rust projections both have 53 counters/78 total PHIs, with 709/714 instructions: four extra adds and one extension remain alongside pointer/index phase differences. Full graphs still differ, so keep the case open. All 1,680 current/source/projected memory/FP calls and four defined controls pass again under the recorded scope.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "remaining_formulas_after_pointer_sharing_review",
       "pointer_congruence_review": {
@@ -4475,6 +4503,36 @@
             "instructions": 714
           }
         }
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "8a0a168311a867fbcc8c79c94b28d07aba3532a79764c88deedcce54a9dc339c",
+          "rust": "c407adac1309a509d04df9899ee563ec79707e3c7cecebe5c6b02087fe78c3ad"
+        },
+        "input_sha256": "a3e9de041b663c9f07d49bb4fa012f3f08251f6c2d353c0968ce3004d0b94cbf",
+        "projection_sha256": {
+          "python": "258dbcdafcbe1125fb3fc5d4a0673b6eae4103c1d3723e392acd7e547ff40b2a",
+          "rust": "a83a697150fb7906891b56f074ea2c7fe755028ddfe3e6d1f645ec6fe0b3283b"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "2c042b42302eb847614631d6b1178b5e73df9fce2e481cd5e0f9950a86f3d31f"
+        },
+        "instructions_before": 853,
+        "instructions_after": 838,
+        "counter_phis_before": 53,
+        "counter_phis_after": 53,
+        "execution": {
+          "report": "/tmp/llparse-lsr-dominating-binary-cholesky-execution-01/report.json",
+          "report_sha256": "6076158f5e793bd43f78f21b936670f551aed441ef27b7f5f54dee8b90c76ea7"
+        }
       }
     },
     {
@@ -4545,7 +4603,8 @@
         "Ordinary AS0 allocations with a constant nonnegative count provide stable pointer identities, enabling the existing checked three-base association and constant offsets. Dynamic/special allocations remain declined. Allocations are never pure/dead/shared under this change, and distinct allocation identities are not merged.",
         "640 exhaustive i4 predicate/arm/order range checks, 180 expression-range checks and a misleading-diamond control pass. Four positive and 19 property/wrap/escape/phase/unreachable guards retain links and fixture idempotence; all 27 source/witness/guard modules verify. Reduced execution passes 3,134 calls, including signed-bit crossing in i8, live shifted stores/returns and early exits. Two defined output/bound controls verify and fail.",
         "Actual input/Python/Rust and both projections pass 1,800 calls over 360 patterns with host pow and LLVM fmuladd. Check returned element against an independent binary64 oracle, classifying quiet NaN/Inf with 1e-12 absolute tolerance. Execute only n=4..12: smaller inputs leave the returned stack slot uninitialized, larger inputs overrun fixed arrays. Four initialized/in-bounds controls change a return address or pow scale and fail. Unobserved local stack cells, errno and FP exception state are not separately exposed.",
-        "All 12 earlier family witness pairs retain hashes. sturm/zeromatrix tail-unit witnesses change but their actual suites pass; fillrand witnesses remain unchanged. All 78 previously open cases checked; only this new complete graph match closes. Other partial unit rewrites remain open, and dbisect baseline is still superseded. Production unchanged; choosing byte versus element units with detailed x86 costs remains deferred."
+        "All 12 earlier family witness pairs retain hashes. sturm/zeromatrix tail-unit witnesses change but their actual suites pass; fillrand witnesses remain unchanged. All 78 previously open cases checked; only this new complete graph match closes. Other partial unit rewrites remain open, and dbisect baseline is still superseded. Production unchanged; choosing byte versus element units with detailed x86 costs remains deferred.",
+        "Current output after native dominating arithmetic reuse retains a complete graph match under the scoped projections. Existing review category remains; current source/projection hashes and replay are recorded in dominating_arithmetic_review."
       ],
       "group": "bounded_counter_units_accounted",
       "triage_group": "formula_or_cleanup_review",
@@ -4705,6 +4764,36 @@
         "report": "/tmp/llparse-lsr-counter-units-review-02/report.json",
         "actual_execution_report": "/tmp/llparse-lsr-counter-units-actual-execution-02/report.json",
         "reduced_execution_report": "/tmp/llparse-lsr-counter-units-execution-03/report.json"
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "b434833f92fd4152d42d60f1b0cd21cea24269658b9059ee18fad5189929b39b",
+          "rust": "e39be084da79e09b548b652039b983b0f69e8be483641d530ccab3dc3086726d"
+        },
+        "input_sha256": "3ea903d02225cc886a5a873c5dbcfa1dfd5023aae4800eaad2f67fff187a477c",
+        "projection_sha256": {
+          "python": "ceb495611370d281f1b3108265fcd698fd05647242175c432c92d065f7fd15ae",
+          "rust": "c8fee5171cba1887d889d5c1f3c4b71d172236f296a59219304507747ecc8839"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "b859ac2cafe097ab95e10d7ace400573dc51570858f997f563fbac3b2c7befe5"
+        },
+        "instructions_before": 154,
+        "instructions_after": 149,
+        "counter_phis_before": 6,
+        "counter_phis_after": 6,
+        "execution": {
+          "report": "/tmp/llparse-lsr-dominating-binary-pow-execution-01/report.json",
+          "report_sha256": "08c7a4564ec735bc964ad9b779b6e8dab793b11c3210ab45593ccfd4fed28cad"
+        }
       }
     },
     {
@@ -6248,8 +6337,36 @@
         "ZExt": 6
       },
       "review": "open",
-      "evidence": [],
-      "group": "counter_reduction_review"
+      "evidence": [
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
+      ],
+      "group": "counter_reduction_review",
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "61b53535d85e2d77380f5607598f832ae3ad43b4a8ad83a8322d258c60044a98",
+          "rust": "ddc87bb8cd24ac8d08accdb43bee1e694b052e75952e5b26506780508084f58a"
+        },
+        "input_sha256": "c4430578a6f302f0d900b2097005ea78c627e840e4d4df80309633e5ccf3b101",
+        "projection_sha256": {
+          "python": "e92b99ec9e33bfa89f415c540126321cba02508750ea95fec7bd7b0603b8d1f4",
+          "rust": "dfff2a2a6ad44c66a5eb2de2c9f88981ade8fdcde3ad39b4fd5bb870fbb682e8"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "42b56ad951d6d261011cca16be3f106e5103d17953a19903b9983a2745219971"
+        },
+        "instructions_before": 560,
+        "instructions_after": 559,
+        "counter_phis_before": 26,
+        "counter_phis_after": 26
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_FreeBench_pcompress2/3_unarithmetic.ll",
@@ -6323,7 +6440,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "address_scale_or_width_review",
       "triage_group": "formula_or_cleanup_review",
@@ -6352,6 +6470,32 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "e42fe77c03681e630ae6e91074a3faa9eba34f0f2a7ad51b255fa32fa92ae4b2",
+          "rust": "24b3ef491cd7daea46d2a78dcd8c5fa8116db6a1cb399572b658e5d9946ada16"
+        },
+        "input_sha256": "59d49eb74751ac84d9b6d1d6a3bf04e5b5d0bda4dff3f31d8f258a26bec0323b",
+        "projection_sha256": {
+          "python": "3c8d6aa39a312340d93847d58766d1ac89f40ce3a9ecbd1f353442bafcce025b",
+          "rust": "5350d5a98606c16ffaac34e90fbdd79a44ab5d51cce3c0befd0fc4bb7048995b"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "7b6c747fc953ead6769fccaac5cf532b26065055a5092e2219659243190e7db0"
+        },
+        "instructions_before": 510,
+        "instructions_after": 507,
+        "counter_phis_before": 42,
+        "counter_phis_after": 42
       }
     },
     {
@@ -7422,7 +7566,8 @@
         "The native fix checks the canonical source definedness proof, literal constant step and dominance of every use, then rebuilds the analysis after each edit. A focused late check retires the redundant cycle after old users are removed.",
         "Fresh pinned Python output is unchanged. Rust removes one PHI and two adds; both now have 23 scalar PHIs. Other cast, pointer and formula differences remain open, so this does not account for the complete function.",
         "Failing-before cleanup/pipeline regressions pass with original/Rust execution over 8192 i8 scenarios and original/Python/Rust nested execution over 375 scenarios. All 486 replay outputs LLVM-verify; only this function changes.",
-        "See the current-read reuse entry in doc/strength_reduction_differences.md and tests/llvm_congruent_ivs.rs."
+        "See the current-read reuse entry in doc/strength_reduction_differences.md and tests/llvm_congruent_ivs.rs.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "remaining_formulas_after_reuse_fix",
       "current_increment_review": {
@@ -7474,7 +7619,33 @@
         },
         "scope": "Follow-up on the current-read reuse fix; original case inventories and hashes above remain the saved 549b8446 baseline."
       },
-      "triage_group": "counter_excess_review"
+      "triage_group": "counter_excess_review",
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "fff14c9528547f2a340f1083b0db511b60512c12471eba2f7e7a5b1844f35453",
+          "rust": "eaca076fdeaa59f464335f584b6cd97661c7c3a4e0ae312dcdd53c6e56e20cb4"
+        },
+        "input_sha256": "99be7bb9e27bc6db0834d64a51ce4433cb3a1834ccd309677fa985ab0452cfe5",
+        "projection_sha256": {
+          "python": "ee3496daf67afc2a7c1df1c1aedfd33c8f5e0e8856210ebe5c43c5bb8e1b521d",
+          "rust": "fb9cceb8847383593f65841b9ed7b747edb9f2fddbbe8cbdbeb68cb4a553d8cd"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "49d722ded615c93dd395330b417fcc49232d9d410c49edaa0b501d1af83c49ca"
+        },
+        "instructions_before": 536,
+        "instructions_after": 533,
+        "counter_phis_before": 22,
+        "counter_phis_after": 22
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_05-eks_eks/1_Jacobi.ll",
@@ -7551,7 +7722,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "address_scale_or_width_review",
       "triage_group": "formula_or_cleanup_review",
@@ -7584,6 +7756,32 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "e950331a89d35bc8fa3dc542c9fff20aee06bc2023a93bce6c717f07f738fd1a",
+          "rust": "89180e181edc52d10f77734dc5e64d99f6a72fe79704b15f2d14bcb78c78134e"
+        },
+        "input_sha256": "15688e73f01be194a4b5d9855d877f51676900b2b76eb02cd9b221ecbbd64b98",
+        "projection_sha256": {
+          "python": "768b9bf82e3ba9d0912d36042c05af476ad2ad6fd0213fbc16e9a1477d038c97",
+          "rust": "e0c5d54c3ed83274549e63ad1b25c875cc65e4f0f51529906238dbc5c1608279"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "95eba79316d7d04f5e2e9b0a76582d8187ffe2911f1d8814a9aeedb1f7440b75"
+        },
+        "instructions_before": 328,
+        "instructions_after": 323,
+        "counter_phis_before": 10,
+        "counter_phis_after": 10
       }
     },
     {
@@ -7665,8 +7863,36 @@
         "ZExt": -3
       },
       "review": "open",
-      "evidence": [],
-      "group": "counter_reduction_review"
+      "evidence": [
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
+      ],
+      "group": "counter_reduction_review",
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "29e5a608f55d54c0c0e778c3dade10851737f8f301464e547cf299594bf78c2e",
+          "rust": "291d41803345ebc2edf3bb30b781755667eee59ac34874a1bf03b46f22ef7199"
+        },
+        "input_sha256": "15688e73f01be194a4b5d9855d877f51676900b2b76eb02cd9b221ecbbd64b98",
+        "projection_sha256": {
+          "python": "b7f499f9acb0fb5fec59a7584ea825eddf55ca51a1c88080b4a9d5fd796569ef",
+          "rust": "98aca4b1c91579929cfe3d3aedf37e9b0eebf396a5d6de967a4e45e8830d68ec"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "73204f44f632336c95dc40daceae9f8458f5ecd4424a5bca7ffb49536ad9be25"
+        },
+        "instructions_before": 821,
+        "instructions_after": 789,
+        "counter_phis_before": 39,
+        "counter_phis_after": 38
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_05-eks_eks/5_main.ll",
@@ -9932,7 +10158,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "address_scale_or_width_review",
       "triage_group": "formula_or_cleanup_review",
@@ -9959,6 +10186,32 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "c10e02b78a5c821c80a2a8e54ce3d11df66bdee92cf4177f10d87fb609f2b14f",
+          "rust": "fea3bd5f2731b7a099cfa2c8eace634229f215e40543b900c8a9e2d950e96f0d"
+        },
+        "input_sha256": "8a2256568fb96ac49c89d6feb13cad576eec8e757519610dacf562c65b8da389",
+        "projection_sha256": {
+          "python": "c470a0b4ee6da28e588e72c19b5ae0262f615c65a44dee8a1638a502970ee456",
+          "rust": "d8224cb306bf2e3ab7c57fd86b26784adc4cdb38d0dcc6690239bb3544177c1a"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "126c1d09e09a0982a072043844a4bb6733ba417e70449382279639ce55997cac"
+        },
+        "instructions_before": 130,
+        "instructions_after": 128,
+        "counter_phis_before": 12,
+        "counter_phis_after": 12
       }
     },
     {
@@ -10032,7 +10285,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "address_scale_or_width_review",
       "triage_group": "formula_or_cleanup_review",
@@ -10059,6 +10313,32 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "d8d936de30f78b54eeeb107a0b75b1712d6fbb6df3e6c251cc77d8cf5ceb107a",
+          "rust": "f000dd45cf08452421c3dfa87aa0102a9d0bd3023ef28d6a2811b2395fb92593"
+        },
+        "input_sha256": "8a2256568fb96ac49c89d6feb13cad576eec8e757519610dacf562c65b8da389",
+        "projection_sha256": {
+          "python": "28c57fc3b965f8aaf2bbbfe2292b889ca0195fc786b8c68faff7b5d007564e66",
+          "rust": "4c9b3710ba85a746ecd4d6587c733b0bf809ad968e64e431c7c36ff4062cc1bf"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "d88bb7599149e1ae78e52e251d1e475e0f55aed247d0181698840ac6890599c9"
+        },
+        "instructions_before": 145,
+        "instructions_after": 143,
+        "counter_phis_before": 14,
+        "counter_phis_after": 14
       }
     },
     {
@@ -12594,7 +12874,8 @@
         "Full module graphs match after dead-pure cleanup and exact same-block sharing with stable operands. All flags, operand identities and metadata guards are checked; undef choices are not shared.",
         "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
         "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
-        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Current output after native dominating arithmetic reuse retains a complete graph match under the scoped projections. Existing review category remains; current source/projection hashes and replay are recorded in dominating_arithmetic_review."
       ],
       "group": "stable_pure_reuse_accounted",
       "triage_group": "formula_or_cleanup_review",
@@ -12624,6 +12905,32 @@
           "rust": "5f8ce667fbb1e4ab6bc5a2d8743580b9a45ff8ae8ae61294d32e491ac863ee2c"
         },
         "llvm_verified": true
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "7128c75f1bb4754138ffb5407d09b0a986ad83451f2cf02fca7f0b4609c63fd3",
+          "rust": "c500716e75b9c0c7e21429d45d9d0099427123a85df343756e9a4e4782b9e048"
+        },
+        "input_sha256": "cda0a0aa1d88f270751d7069a416244ee05250e579764300bad90ce7ac9b97a7",
+        "projection_sha256": {
+          "python": "f91f636a900ee0a6b62c726485ee95a94cb36dd34fed4103e997b7c76c6e994a",
+          "rust": "622115cc0225c9caad1196ee0f8bce63952649b9976d06f6e3a5344b0625debc"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "76156263fe38f79631786317effa5966ccfd4f98f0d3dd5a250d151ccc8de69c"
+        },
+        "instructions_before": 62,
+        "instructions_after": 60,
+        "counter_phis_before": 4,
+        "counter_phis_after": 4
       }
     },
     {
@@ -13469,7 +13776,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "address_scale_or_width_review",
       "triage_group": "formula_or_cleanup_review",
@@ -13499,6 +13807,32 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "81a56f52856239bbde05019de3b6c64696a455edb481b471adc9ef713f130b5d",
+          "rust": "5a5bd3b8221b230b355a4bae7f0e1925e238422d26b3cab147493ea9b417c199"
+        },
+        "input_sha256": "1692fe92bdb8a709bc73dbd859551d80776e801560ed47385786fcd289c9c34b",
+        "projection_sha256": {
+          "python": "6deb91d91d5ec480872b626c57761fe6d7debe4311048494496ae894c0ed381d",
+          "rust": "e3cb9a346552ee5addabe4b7e3f9c135479ef802ba9390c6821489ff4a5ee7b2"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "111ecfa1ae541cf9b7abff2bb514c3db2cdbe797574e2912cbe2f48592c7b422"
+        },
+        "instructions_before": 171,
+        "instructions_after": 165,
+        "counter_phis_before": 9,
+        "counter_phis_after": 9
       }
     },
     {
@@ -13796,7 +14130,8 @@
         "Both initial GEPs and the update are private to the recurrence; the current pointer has only its update and one load as users. The arbitrary base and index are neither cloned nor shared. Only plain byte GEPs with integral 64-bit default pointers and i64 indices are accepted. Both projected modules LLVM-verify.",
         "Actual original/Python/Rust and both projected allocation functions pass 345 calls: successful matrix layout/content and allocation size/hash/free counts, first allocation failures and defined later-row failures. Early-row failure paths that already walk out of bounds in the input are excluded from execution; graph projection still preserves their addresses.",
         "The reduced backward-load relation passes 150 original/projected checksum calls with negative/positive indices and varying bases/steps. Wrong read offset, oversized row allocation and wrong return controls LLVM-verify and fail their oracles.",
-        "See scripts/review_lsr_pointer_phases.py, scripts/check_lsr_pointer_phase_execution.py and the dated evidence in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_pointer_phases.py, scripts/check_lsr_pointer_phase_execution.py and the dated evidence in doc/strength_reduction_differences.md.",
+        "Current output after native dominating arithmetic reuse retains a complete graph match under the scoped projections. Existing review category remains; current source/projection hashes and replay are recorded in dominating_arithmetic_review."
       ],
       "group": "pointer_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
@@ -13882,6 +14217,36 @@
         "llvm_verified": true,
         "scope": "All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.",
         "execution_evidence": "pointer_phase_execution"
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "4e5dff750042725ef51044c52e2bfb8fefe658c9f2a8ca9df6194bfe709052ac",
+          "rust": "5ba5fdadee737b31ec58960b0140d2d514497a73228d875ba297d640e9991885"
+        },
+        "input_sha256": "3327935936671f8d1da4eb7be9abdc1005c3d264b10f4dd760ba10873693e5d8",
+        "projection_sha256": {
+          "python": "70783911b219e254737cea8dae2f90e17b26581466e916c166a35b48bd904751",
+          "rust": "ac1763970941dc36585d726825fb13e92696ba9e515fd5d16b4b730cbd8e5843"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "3dfc04790b072e4dbb3ccb82a297a9e526f4006a9c3995b795aac2d41c24fa0c"
+        },
+        "instructions_before": 37,
+        "instructions_after": 36,
+        "counter_phis_before": 3,
+        "counter_phis_after": 3,
+        "execution": {
+          "report": "/tmp/llparse-lsr-dominating-binary-board-execution-01/report.json",
+          "report_sha256": "a2b4aebad24103e5f9a43d893ebec207a182e6cf5d81916702e3beb850abd325"
+        }
       }
     },
     {
@@ -14157,7 +14522,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "address_scale_or_width_review",
       "triage_group": "formula_or_cleanup_review",
@@ -14183,6 +14549,32 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "accb6105468c097dbe8ce90ddd9b64d97d9088711d352518c45446dde2870c90",
+          "rust": "a769c4b15fcdedc334cab8a65d8fa112c1b8ef6f2dc680617965bd45cf9f0e6f"
+        },
+        "input_sha256": "e1fdcd7ce43fdd61e2cc58c87744a799f9872164e6ea806c22b5857b04af56c1",
+        "projection_sha256": {
+          "python": "1a1a3ce534437d2b2ef8f5121cf82ffab4c3670a8c23fb602b25af389227f1d5",
+          "rust": "3c07efd6e82bb3a228dc2dab9d1a658db9dc29e6728445e9872ff5a96ba485b6"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "289980154face07f08564f9c78ba61d7f945c2e2f110ed6ac473b06d668d81f4"
+        },
+        "instructions_before": 99,
+        "instructions_after": 98,
+        "counter_phis_before": 13,
+        "counter_phis_after": 13
       }
     },
     {
@@ -14326,7 +14718,8 @@
         "Full module graphs match after guarded dead-pure/same-block sharing, sharing two identical sign extensions from the entry block, and equal empty-forwarder cleanup. Both projected modules LLVM-verify.",
         "The shared operand is the same noundef i32 argument. Opcode, input/output types, operand identity and flags agree, attachments are excluded, and the surviving cast dominates each replacement. No instruction moves; all call/memory operands, effects, flags and CFG associations remain checked.",
         "Python also retains one unused zext nneg; its poison-producing result is unconsumed and can be removed. The diagnostic does not discard a live promise or merge undef/freeze choices.",
-        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the cast-group review in doc/strength_reduction_differences.md."
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the cast-group review in doc/strength_reduction_differences.md.",
+        "Current output after native dominating arithmetic reuse retains a complete graph match under the scoped projections. Existing review category remains; current source/projection hashes and replay are recorded in dominating_arithmetic_review."
       ],
       "group": "dominating_cast_reuse_accounted",
       "triage_group": "formula_or_cleanup_review",
@@ -14389,6 +14782,32 @@
           "rust": "1dc06c29c954326f03cd9ea0ad8f58269d9ff71dacf04ef5c6536a5ec1d1d4a8"
         },
         "llvm_verified": true
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "75a3ef7e73b782c0e95fc3d36f233a8347f8ca02c5f66c7d9c2d858d5ee49195",
+          "rust": "95877428659a4c0c97586b3a0b205ae4f41ae6abbd73034bccca11957364c980"
+        },
+        "input_sha256": "d23d062eeb63dd32070681008ebbd0e04b3d09f61803df1b348070b20f073aca",
+        "projection_sha256": {
+          "python": "0a998e648b2ea1dabef672fbd293dcd5c235d60cc2eeb3f652e5d57ebbc9184a",
+          "rust": "afede19ffbe02a302904c792c9eface61b8a55279940b6bc850ae4c7fe2f9125"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "316e3ce933576edb624c235ab64d69e059095336bc53a34c50fed4dd81268a84"
+        },
+        "instructions_before": 46,
+        "instructions_after": 45,
+        "counter_phis_before": 3,
+        "counter_phis_after": 3
       }
     },
     {
@@ -14835,7 +15254,8 @@
       "evidence": [
         "The extra i64 counter separates zero-test progression from the invariant-plus-count address progression. The original i32 exit value remains live. The changed counter layout and other formulas still need review.",
         "Fresh pinned Python agrees with the saved Python baseline, and Rust output is unchanged by the current-read reuse fix. Both outputs LLVM-verify. Inventory/role observations alone do not establish equivalence or prove a missing transformation.",
-        "See the current-read reuse entry in doc/strength_reduction_differences.md."
+        "See the current-read reuse entry in doc/strength_reduction_differences.md.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "counter_excess_review",
       "current_increment_review": {
@@ -14895,6 +15315,32 @@
           }
         },
         "scope": "Follow-up on the current-read reuse fix; original case inventories and hashes above remain the saved 549b8446 baseline."
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "c5c775e77138c7a6963d559ef4a75053cbbea1ab50dfb1ccf582cd52004ab9bd",
+          "rust": "5a93b09900774aaad3bb0234526d042fe9a4d9e9c2b05c6846346a0f6f1e4104"
+        },
+        "input_sha256": "7e87548a6cedf87d2ddd453eb630db75a0df6ea5978dfe5b259a58c2b42997f4",
+        "projection_sha256": {
+          "python": "4cd4a795e3aab7aaaa555d6899bec8efe6dea7e767393e96711639fc29d7d32b",
+          "rust": "340d9ca755569d8a5ea9f3fbd7235a63f8331eb7883b36c963c6c829efe878fc"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "ad3f503fd7166ded9676f98070770c24a11c8f36de130d94d965d6f5afce7895"
+        },
+        "instructions_before": 1323,
+        "instructions_after": 1317,
+        "counter_phis_before": 96,
+        "counter_phis_after": 96
       }
     },
     {
@@ -14990,7 +15436,8 @@
       "evidence": [
         "Two loops have extra i64 counters: one separates address origin from zero-test origin, and the tail also retains the original i32 exit value. Selected formulas and affected exits still need review.",
         "Fresh pinned Python agrees with the saved Python baseline, and Rust output is unchanged by the current-read reuse fix. Both outputs LLVM-verify. Inventory/role observations alone do not establish equivalence or prove a missing transformation.",
-        "See the current-read reuse entry in doc/strength_reduction_differences.md."
+        "See the current-read reuse entry in doc/strength_reduction_differences.md.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "counter_excess_review",
       "current_increment_review": {
@@ -15053,6 +15500,32 @@
           }
         },
         "scope": "Follow-up on the current-read reuse fix; original case inventories and hashes above remain the saved 549b8446 baseline."
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "c7cf4a76775b81c25a022fed4194d442f1f1fb2dd779639a21ce65b1e895965e",
+          "rust": "0d5903d6aac98a30a3722d6944ffa2d4b08537e09927973b372a6bcf260cb349"
+        },
+        "input_sha256": "af7ba7b95890ed853de71f877ab0a01095d5761050454d908d57462e07a69bc7",
+        "projection_sha256": {
+          "python": "65ff304de2a963221ffcfdcd1d07dc4416f2111dc72371b521acd4837d992112",
+          "rust": "b079eb7229bc8c196f2a4fecddd561308e5d2d2b57e4722d18e9bb209378e4d4"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "d8a53440480d960fb783a8957ac6c9a9eb0e938cc4f1aee5802db8de2a965acb"
+        },
+        "instructions_before": 1724,
+        "instructions_after": 1696,
+        "counter_phis_before": 96,
+        "counter_phis_after": 96
       }
     },
     {
@@ -16505,13 +16978,16 @@
       "opcode_delta": {
         "Add": -1
       },
-      "review": "open",
+      "review": "accounted_combined_evidence",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Exact ordered plain Add sharing from a dominating block and two checked forwarding-block collapses account for the remaining extra arithmetic. The stable loop-counter input denotes the same choice; no instruction is moved, no arithmetic promises are erased by the sharing rule.",
+        "Complete module pairing succeeds except for one original Add nuw nsw retained by Rust and weakened by Python. Native audit at original raw block 9 position 1 proves unchanged identity, properties, operands, recursive dependencies and exact original users. Both executable witnesses retain their flags and LLVM-verify; graph_matches is false and graph_accounted is true.",
+        "All stream loads, stores, virtual/indirect calls, switch edges, lifetime intrinsics and output operands remain in the full graph pairing. This is combined structural/provenance evidence; no new C++ stream runtime execution is claimed. Frozen original inventories/hashes are preserved."
       ],
-      "group": "integer_phase_or_exit_review",
+      "group": "projected_graph_and_retained_promises",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -16532,6 +17008,170 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "projected_promise_review": {
+        "directory": "case-00467",
+        "function": "main",
+        "source_sha256": {
+          "python": "0f2fee1c88b530bbc84a1945b0b9a3790126ef8e1336bd81e69808f36e91e64d",
+          "rust": "7f2d27e1f983ab91148d1c72c4df3537573db99e9bb90a668351f9557f1412a6"
+        },
+        "input_sha256": "ec79d1153d9c200e058343f5abf46a5d92d808ad10530be7a17b25da84129291",
+        "projections": {
+          "python": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [],
+            "indexed_pointer_origins": 0,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 0,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "countdown_sign": [],
+            "counter_initializer_placement": 0,
+            "forwarders": 2,
+            "pointer_counter_sharing": {
+              "phis": 0,
+              "rounds": 0,
+              "dead": {},
+              "shared": {}
+            },
+            "integer_counter_sharing": {
+              "phis": 0,
+              "truncated_views": 0,
+              "updated_views": 0
+            },
+            "low_bit_views": {
+              "casts": 0,
+              "shared_masks": 0
+            },
+            "counter_dead": {},
+            "counter_shared": {},
+            "dominating_arithmetic": {
+              "Add": 1
+            },
+            "arithmetic_casts": {},
+            "arithmetic_dead": {}
+          },
+          "rust": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [],
+            "indexed_pointer_origins": 0,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 0,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "countdown_sign": [],
+            "counter_initializer_placement": 0,
+            "forwarders": 2,
+            "pointer_counter_sharing": {
+              "phis": 0,
+              "rounds": 0,
+              "dead": {},
+              "shared": {}
+            },
+            "integer_counter_sharing": {
+              "phis": 0,
+              "truncated_views": 0,
+              "updated_views": 0
+            },
+            "low_bit_views": {
+              "casts": 0,
+              "shared_masks": 0
+            },
+            "counter_dead": {},
+            "counter_shared": {},
+            "dominating_arithmetic": {},
+            "arithmetic_casts": {},
+            "arithmetic_dead": {}
+          }
+        },
+        "projection_sha256": {
+          "python": "1deef691a36a83a88169048bbaf555b37d0ca517c36bea37ef26e6f0a3f61db2",
+          "rust": "86bcea76fa91420f7531aa54419c732eb0a5447498e2b312251f9a594ff0a09b"
+        },
+        "llvm_verified": true,
+        "open_witnesses_saved": false,
+        "graph_matches": false,
+        "graph_accounted": true,
+        "retained_promises": [
+          {
+            "block": 9,
+            "position": 1,
+            "opcode": "Add",
+            "python_flags": [
+              0,
+              null
+            ],
+            "rust_flags": [
+              3,
+              null
+            ],
+            "provenance": {
+              "block": 9,
+              "position": 1,
+              "original_instruction": true,
+              "properties_unchanged": true,
+              "inputs_unchanged": true,
+              "uses_unchanged": true,
+              "uses_equivalent": true,
+              "dependencies_unchanged": true,
+              "same_block": true,
+              "same_position": true,
+              "uses_subset": true,
+              "constant_inputs_equivalent": true
+            },
+            "accounted": true
+          }
+        ],
+        "promise_pairing_declined": null,
+        "review": "graph_with_retained_promises_accounted",
+        "baseline_output_superseded": false,
+        "scope": "Executable witnesses retain flags/effects. Any promise differences require separate native identity/operand/use/dependency provenance; strict graph matches are reported independently.",
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "2e8f4276e90a2621959b88c367848556d7a3486202aa29c85062f4d94f3abb22"
+        },
+        "report": "/tmp/llparse-lsr-dominating-binary-open-triage-01/report.json",
+        "report_sha256": "8b605daeea2bcddb035238e0f07f3c8587d44ee9224a3997567ab45efd96b4da",
+        "provenance_sha256": "0240fd2e54598a52202c9529864e5f6e2275468f9c82970289e479ce598a84fa"
       }
     },
     {
@@ -16675,7 +17315,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Dominating plain arithmetic reuse changes the current native output; all current raw/projected modules LLVM-verify. The complete graph review remains open. Current replay hashes and instruction/counter counts are bound in dominating_arithmetic_review; original baseline fields remain historical."
       ],
       "group": "address_scale_or_width_review",
       "triage_group": "formula_or_cleanup_review",
@@ -16704,6 +17345,32 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "dominating_arithmetic_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea",
+        "source_sha256": {
+          "python": "77ca7c345da861e84125f8c81b35fc56a205b620cac827f6a1e80b86499b02a8",
+          "rust": "251c27438c85c08a0583f68f846bb7fbbe887b4500b91c5c83df8f899dbd4a8e"
+        },
+        "input_sha256": "3cd50b1023265dd786b372626ea1d42ae43aca3280cad6e2af8fc1e4a858ca5b",
+        "projection_sha256": {
+          "python": "59fe227c03ea4a85b98da5781bb3007e58160c7e3c404c20422ee727a052627f",
+          "rust": "a9783679e2644f19924c45731b789533b7b93c5536b3a58ea29df2d0a393b47c"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "6a90227061f74e3da0afda81188afa05a88fbca7a4a07c77b90261e60de40849"
+        },
+        "instructions_before": 236,
+        "instructions_after": 233,
+        "counter_phis_before": 14,
+        "counter_phis_after": 14
       }
     },
     {
@@ -17330,11 +17997,11 @@
     }
   ],
   "review_counts": {
-    "accounted_combined_evidence": 4,
+    "accounted_combined_evidence": 5,
     "accounted_with_graph_and_execution": 25,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 77,
+    "open": 76,
     "retained_input_promises": 14,
     "structurally_accounted": 23
   },
@@ -18204,9 +18871,25 @@
     ]
   },
   "current_output_changes": [
+    "case-00054",
     "case-00084",
+    "case-00085",
+    "case-00134",
+    "case-00136",
     "case-00160",
-    "case-00301"
+    "case-00161",
+    "case-00162",
+    "case-00273",
+    "case-00274",
+    "case-00301",
+    "case-00331",
+    "case-00364",
+    "case-00369",
+    "case-00377",
+    "case-00381",
+    "case-00411",
+    "case-00412",
+    "case-00470"
   ],
   "hoisted_current_milestone": {
     "reference": "af583f584cd339bab94fe36ddfd19d3b73b85670",
@@ -18379,6 +19062,228 @@
     "next": [
       "repeated scalar setup in Cholesky",
       "remaining back substitution pointer/index phases",
+      "residual promises after complete graph pairing"
+    ]
+  },
+  "dominating_arithmetic_milestone": {
+    "parent_revision": "8032a304",
+    "reference": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "reports": {
+      "replay": {
+        "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+        "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2"
+      },
+      "current_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-review-01/report.json",
+        "report_sha256": "0f4d983dacb1c1a6de20d04b763dc727293c5b5c727ffa622279620292987aea"
+      },
+      "all_open_triage": {
+        "report": "/tmp/llparse-lsr-dominating-binary-open-triage-01/report.json",
+        "report_sha256": "8b605daeea2bcddb035238e0f07f3c8587d44ee9224a3997567ab45efd96b4da"
+      },
+      "pointer_family_regression": {
+        "report": "/tmp/llparse-lsr-dominating-binary-pointer-triage-01/report.json",
+        "report_sha256": "67ca981d080a70adb3bab39770014b03eb1e8016ba3b7d6fbea83ff54ec55192"
+      },
+      "raw_classification": {
+        "report": "/tmp/llparse-lsr-dominating-binary-raw-classification-01.json",
+        "report_sha256": "a3094c414c40ff07cc1ba6bbbb53029ced20d5d4f5181faf2dfef94e58743930"
+      },
+      "board_review": {
+        "report": "/tmp/llparse-lsr-dominating-binary-board-review-01/report.json",
+        "report_sha256": "eb6bbe31c025295c851f4b6a1372056c31748c06fb77015d785659434b87a34e"
+      },
+      "strict_promise_regression": {
+        "report": "/tmp/llparse-lsr-dominating-binary-promise-regression-01/report.json",
+        "report_sha256": "1afac0f67426344b885a241c945d06b1f21e85bfa44d96798b88d658d76ffc89"
+      },
+      "countdown_regression": {
+        "report": "/tmp/llparse-lsr-dominating-binary-countdown-regression-01/report.json",
+        "report_sha256": "3391d2473e524fff524cc7a163aed9d1972ee1de35554063eea2b0ad4473a921"
+      },
+      "combined_regression": {
+        "report": "/tmp/llparse-lsr-dominating-binary-combined-regression-01/report.json",
+        "report_sha256": "4077a930c5d3416a70f5d38d23ca08a213e9cf7c8419e7fc14c76ae87c647515"
+      },
+      "cholesky_execution": {
+        "report": "/tmp/llparse-lsr-dominating-binary-cholesky-execution-01/report.json",
+        "report_sha256": "6076158f5e793bd43f78f21b936670f551aed441ef27b7f5f54dee8b90c76ea7"
+      },
+      "counter_units_execution": {
+        "report": "/tmp/llparse-lsr-dominating-binary-pow-execution-01/report.json",
+        "report_sha256": "08c7a4564ec735bc964ad9b779b6e8dab793b11c3210ab45593ccfd4fed28cad"
+      },
+      "pointer_phase_execution": {
+        "report": "/tmp/llparse-lsr-dominating-binary-board-execution-01/report.json",
+        "report_sha256": "a2b4aebad24103e5f9a43d893ebec207a182e6cf5d81916702e3beb850abd325"
+      }
+    },
+    "new_changed_cases": [
+      "case-00054",
+      "case-00084",
+      "case-00085",
+      "case-00134",
+      "case-00136",
+      "case-00160",
+      "case-00161",
+      "case-00162",
+      "case-00273",
+      "case-00274",
+      "case-00331",
+      "case-00364",
+      "case-00369",
+      "case-00377",
+      "case-00381",
+      "case-00411",
+      "case-00412",
+      "case-00470"
+    ],
+    "baseline_changed_cases": [
+      "case-00054",
+      "case-00084",
+      "case-00085",
+      "case-00134",
+      "case-00136",
+      "case-00160",
+      "case-00161",
+      "case-00162",
+      "case-00273",
+      "case-00274",
+      "case-00301",
+      "case-00331",
+      "case-00364",
+      "case-00369",
+      "case-00377",
+      "case-00381",
+      "case-00411",
+      "case-00412",
+      "case-00470"
+    ],
+    "replay_counts": {
+      "unchanged": 467,
+      "changed": 19,
+      "failed": 0
+    },
+    "replay_elapsed_seconds": 46.32,
+    "all_486_outputs_verified": true,
+    "raw_counts_unchanged": true,
+    "raw_counts": {
+      "exact": 326,
+      "operand_order_only": 15,
+      "other": 145
+    },
+    "retired_raw_instructions": 117,
+    "retired_raw_phis": {
+      "Jacobi": 1
+    },
+    "cholesky_raw_instructions_before": 853,
+    "cholesky_raw_instructions_after": 838,
+    "cholesky_projected_inventory": {
+      "python": {
+        "blocks": 68,
+        "instructions": 709,
+        "scalar_phis": 53,
+        "opcodes": {
+          "Add": 38,
+          "And": 14,
+          "Br": 67,
+          "Call": 40,
+          "ExtractElement": 8,
+          "FDiv": 7,
+          "FNeg": 12,
+          "FSub": 3,
+          "GetElementPtr": 164,
+          "ICmp": 45,
+          "InsertElement": 1,
+          "LShr": 6,
+          "Load": 110,
+          "Mul": 27,
+          "Or": 2,
+          "Phi": 78,
+          "PtrToInt": 2,
+          "Return": 1,
+          "SExt": 1,
+          "Shl": 25,
+          "ShuffleVector": 1,
+          "Store": 38,
+          "Sub": 7,
+          "Trunc": 3,
+          "ZExt": 9
+        }
+      },
+      "rust": {
+        "blocks": 68,
+        "instructions": 709,
+        "scalar_phis": 53,
+        "opcodes": {
+          "Add": 38,
+          "And": 14,
+          "Br": 67,
+          "Call": 40,
+          "ExtractElement": 8,
+          "FDiv": 7,
+          "FNeg": 12,
+          "FSub": 3,
+          "GetElementPtr": 164,
+          "ICmp": 45,
+          "InsertElement": 1,
+          "LShr": 6,
+          "Load": 110,
+          "Mul": 27,
+          "Or": 2,
+          "Phi": 78,
+          "PtrToInt": 2,
+          "Return": 1,
+          "SExt": 1,
+          "Shl": 25,
+          "ShuffleVector": 1,
+          "Store": 38,
+          "Sub": 7,
+          "Trunc": 3,
+          "ZExt": 9
+        }
+      }
+    },
+    "rust_and_audit_tests": 104,
+    "emitter_tests": 16,
+    "cholesky_calls": 1680,
+    "cholesky_controls": 4,
+    "counter_units_calls": 1800,
+    "counter_units_controls": 4,
+    "allocation_calls": 345,
+    "allocation_controls": 2,
+    "board_calls": 320,
+    "board_controls": 2,
+    "reduced_backward_calls": 150,
+    "reduced_backward_controls": 1,
+    "reduced_fixed_trip_calls": 5150,
+    "reduced_fixed_trip_controls": 1,
+    "unchanged_pointer_witness_pairs": 12,
+    "unchanged_countdown_witness_pairs": 5,
+    "unchanged_dependency_promise_cases": 14,
+    "open_cases_checked": 77,
+    "new_strict_matches": [],
+    "new_combined_matches": [
+      "case-00467"
+    ],
+    "remaining_open": 76,
+    "source_sha256": {
+      "src/llvm_passes/lsr_expand.rs": "2a9e8401272c8a5bee49fef524d64b4cda4ff023d1405e8f5a4be531be3e9cea",
+      "tests/llvm_lsr_emitter.rs": "747e5f83891ba3803cde65b78279b9b72d63752b7528a9790b64ba0804d7dd76",
+      "scripts/lsr_cleanup_review.py": "68c5ea1cb9270ad1bf5a9a276d6e867dd06b6337fff17af9244f3d94c2cd7ed3",
+      "scripts/review_lsr_pointer_phases.py": "61c68cb4ed6a257b9c59ad42abad03c5a74e8e3668765d1b5c5e301ad7d1e5ae",
+      "scripts/check_lsr_cleanup_review.py": "d13fada0529837f8e9df248faddeff087ee015f16ba0a846db0de23195976b72",
+      "scripts/check_lsr_pointer_phase_execution.py": "12a663f13da3071ec89782d6b7ed2c04daff2e5acece89ba460bac758892842e",
+      "scripts/check_lsr_cholesky_execution.py": "a056d4ed43e94c688fe01ae46718b6799c9076e3407bbf3be7c88ac94e8fa11a",
+      "scripts/check_lsr_counter_units_execution.py": "87add82c31b876cc3e4a2b09a0f62af4f9219e0fe3fbca4ec27327aee3ac57ce"
+    },
+    "binary_sha256": {
+      "x86_strength_reduce": "caf2fe8ee51801bca13f3e67c571dfd2da3680c87fcd17a2008ea59d7ab7c84c",
+      "lsr_promise_provenance": "6835ef37b6ab4c1863c07d67625ed7916d1a0410a7e36121a3dd667be50e766e"
+    },
+    "scope": "Reuse exact ordered plain scalar arithmetic through native use lists only when operands are stable and the existing result dominates the actual, possibly hoisted, insertion point. Preserve promises, metadata and independent choices; do not move existing arithmetic. Native tests plus exact-value proof cover the reuse; execution scopes remain bounded as documented. The word-count case is combined graph/provenance evidence, without a whole C++ runtime claim. The generic family checker deliberately does not discharge case-00459 Python-only nneg; its unchanged dedicated range/countdown proof still passes. Cholesky remains open despite equal complete inventories. Frozen baseline identities/inventories/hashes stay unchanged; no new Python correctness defect.",
+    "next": [
+      "remaining Cholesky back substitution pointer/index phases and reconstructed exits",
       "residual promises after complete graph pairing"
     ]
   }

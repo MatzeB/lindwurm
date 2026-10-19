@@ -10,7 +10,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from check_lsr_pointer_increment_execution import digest, byte_global  # noqa: E402
-from check_lsr_pointer_phase_execution import functions, replace_function, verify_run  # noqa: E402
+from check_lsr_pointer_phase_execution import current_sources, functions, replace_function, verify_run  # noqa: E402
 from check_lsr_stable_base_execution import double, field, main_loop  # noqa: E402
 from classify_lsr_differences import parse_module  # noqa: E402
 from review_lsr_promises import unnamed  # noqa: E402
@@ -200,11 +200,7 @@ def main():
     evidence = next(c for c in proof['cases'] if c['directory'] == identity)
     assert evidence['llvm_verified'] and not evidence['baseline_output_superseded']
     saved, projected = args.comparison_dir / identity, args.projected_dir / identity
-    if evidence.get('current_outputs_saved'):
-        for filename in ('input.ll', 'python.ll'):
-            assert digest(saved / filename) == digest(projected / filename)
-        assert digest(projected / 'rust-output.ll') == evidence['rust_replay']['rust_output_sha256']
-        saved = projected
+    saved = current_sources(saved, projected, evidence)
     assert digest(saved / 'input.ll') == evidence['input_sha256']
     for version in ('python', 'rust'):
         assert digest(saved / f'{version}.ll') == evidence['source_sha256'][version]

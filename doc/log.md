@@ -11823,3 +11823,33 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   no new Python correctness bug. Next: repeated scalar setup, then remaining
   pointer/index origins. Reports: /tmp/llparse-lsr-low-observed-replay-01/report.json
   and /tmp/llparse-lsr-low-observed-cholesky-execution-01/report.json.
+
+## 2026-10-19 — Reuse dominating arithmetic during expansion
+
+- Fix repeated scalar setup: expansion now finds exact ordered plain integer
+  arithmetic through native operand uses. Require stable operands, no promises/
+  attachments and availability at the actual, possibly hoisted, insertion point.
+  Compare integer literals by typed bits. Preserve independent choices and reuse
+  the original ValueId; share availability/order logic with existing cast reuse.
+- The failing-before emitter regression passes. Four new tests cover all six
+  supported opcodes, distant values, cast reuse and promise/metadata/choice/
+  dominance/hoisting guards. All 104 related Rust/auditor tests, Clippy, Ruff,
+  graph/scope and diagnostic cleanup checks pass.
+- All 486 raw outputs verify. Eighteen change since 8032a304, removing 117
+  instructions and one Jacobi PHI. Cholesky raw instructions 853->838; both
+  projections now have 709 instructions, 53 counter/78 total PHIs. Its full
+  graph remains open: remaining pointer/index phases and exits need review.
+- Fresh execution checks pass 1,680 Cholesky, 1,800 Crystal_pow, 345 allocation
+  and 320 board calls, plus twelve defined controls. Reduced backward/fixed-trip
+  checks pass 5,300 calls/two controls. Keep existing input/allocation/FP scopes.
+  Four previously accounted changed cases keep full matches; twelve earlier
+  pointer pairs and five dedicated countdown pairs keep witness hashes. The
+  fourteen strict original-promise audits pass.
+- One new case accounted for: wc's duplicate dominating Add plus one retained
+  original overflow promise. Complete graph/provenance evidence preserves all
+  stream calls/effects; no whole C++ runtime execution claim. All 77 formerly
+  open cases triaged; 76 remain open. Frozen raw counts stay 326/15/145. No new
+  Python correctness bug. Reports:
+  /tmp/llparse-lsr-dominating-binary-replay-01/report.json,
+  /tmp/llparse-lsr-dominating-binary-review-01/report.json and
+  /tmp/llparse-lsr-dominating-binary-open-triage-01/report.json.
