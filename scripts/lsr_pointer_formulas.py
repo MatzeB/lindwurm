@@ -112,3 +112,251 @@ def rebase_load_pointer_counters(module, selected):
             set_operand(load, 0, start)
             changed += 1
     return changed
+
+
+def _plain_pointer_cycle(module, phi):
+    """Two incoming edges, a private plain initializer and a private update."""
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Phi
+
+    if not isinstance(phi, Phi) or len(phi.operands) != 4 or phi.flags or phi.metadata:
+        return None
+    pairs = list(zip(phi.operands[::2], phi.operands[1::2], strict=True))
+    backedges = [i for i, (value, _) in enumerate(pairs)
+                 if plain_byte_gep(module, value) and value.operands[0] is phi]
+    if len(backedges) != 1:
+        return None
+    backedge = backedges[0]
+    start, preheader = pairs[1 - backedge]
+    update, latch = pairs[backedge]
+    if (not plain_byte_gep(module, start) or start.parent is not preheader
+            or update.parent is not latch or not isinstance(update.operands[1], ConstantInt)
+            or len(start.uses) != 1 or start.uses[0].user is not phi
+            or len(update.uses) != 1 or update.uses[0].user is not phi):
+        return None
+    header = phi.parent
+    if (preheader is latch or set(header.predecessors()) != {preheader, latch}
+            or preheader.successors() != [header] or header not in latch.successors()):
+        return None
+    return 2 * (1 - backedge), start, preheader, update, latch
+
+
+def rebase_global_pointer_origins(module, selected):
+    """C=[global+K,C+S] -> D=[global,D+S], compensate every read by K.
+
+    Only plain constant GEPs and at most one direct load may read C. Reuse the
+    private initialization GEP for that load's compensated address, or erase it
+    if no direct load exists. No changed intermediate pointer can escape.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.globals import GlobalValue
+    from llvm_ir.instructions import Load
+    from llvm_ir.transform import erase_instruction, set_operand
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for header in function:
+        for phi in list(header):
+            cycle = _plain_pointer_cycle(module, phi)
+            if cycle is None:
+                continue
+            index, start, preheader, update, _ = cycle
+            base, offset = start.operands
+            if not isinstance(base, GlobalValue) or not isinstance(offset, ConstantInt) or offset.value == 0:
+                continue
+            geps, loads = [], []
+            for use in list(phi.uses):
+                if use.user is update and use.index == 0:
+                    continue
+                if (use.index == 0 and plain_byte_gep(module, use.user)
+                        and isinstance(use.user.operands[1], ConstantInt)):
+                    geps.append(use.user)
+                elif isinstance(use.user, Load) and use.index == 0:
+                    loads.append(use.user)
+                else:
+                    break
+            else:
+                if len(loads) > 1:
+                    continue
+                set_operand(phi, index, base)
+                for gep in geps:
+                    value = (gep.operands[1].value + offset.value + (1 << 63)) % (1 << 64) - (1 << 63)
+                    set_operand(gep, 1, ConstantInt(type=offset.type, value=value))
+                if loads:
+                    load = loads[0]
+                    set_operand(start, 0, phi)
+                    preheader.instructions.remove(start)
+                    load.parent.instructions.insert(load.parent.instructions.index(load), start)
+                    start._parent = load.parent
+                    set_operand(load, 0, start)
+                else:
+                    erase_instruction(start)
+                changed += 1
+    return changed
+
+
+def move_initial_byte_offset_to_load(module, selected):
+    """C=[(base-8)+index,C-8] -> D=[base+index,D-8], load at D-8.
+
+    Both initial GEPs and the update are private to this recurrence. Move the
+    initial constant GEP to the single load, preserving the number of base and
+    index operand occurrences. The arbitrary base is neither cloned nor shared.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Load
+    from llvm_ir.transform import set_operand
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for header in function:
+        for phi in list(header):
+            cycle = _plain_pointer_cycle(module, phi)
+            if cycle is None:
+                continue
+            _, start, preheader, update, latch = cycle
+            inner = start.operands[0]
+            if (not plain_byte_gep(module, inner) or inner.parent is not preheader
+                    or not isinstance(inner.operands[1], ConstantInt)
+                    or inner.operands[1].value != -8 or update.operands[1].value != -8
+                    or len(inner.uses) != 1 or inner.uses[0].user is not start):
+                continue
+            uses = list(phi.uses)
+            loads = [use.user for use in uses if isinstance(use.user, Load) and use.index == 0]
+            if (len(uses) != 2 or len(loads) != 1
+                    or not any(use.user is update and use.index == 0 for use in uses)):
+                continue
+            load = loads[0]
+            if load.parent is not latch or list(latch).index(load) >= list(latch).index(update):
+                continue
+            set_operand(start, 0, inner.operands[0])
+            set_operand(inner, 0, phi)
+            preheader.instructions.remove(inner)
+            latch.instructions.insert(latch.instructions.index(load), inner)
+            inner._parent = latch
+            set_operand(load, 0, inner)
+            changed += 1
+    return changed
+
+
+def _constant_gep_reads(module, value):
+    """Address users whose existing result can keep the compensated value."""
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Load
+
+    geps, loads = [], []
+    for use in value.uses:
+        if (use.index == 0 and plain_byte_gep(module, use.user)
+                and isinstance(use.user.operands[1], ConstantInt)):
+            geps.append(use.user)
+        elif isinstance(use.user, Load) and use.index == 0:
+            loads.append(use.user)
+        else:
+            return None
+    return geps, loads
+
+
+def _add_gep_offset(gep, offset):
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.transform import set_operand
+
+    old = gep.operands[1]
+    value = (old.value + offset + (1 << 63)) % (1 << 64) - (1 << 63)
+    set_operand(gep, 1, ConstantInt(type=old.type, value=value))
+
+
+def fold_global_byte_bases(module, selected):
+    """(global+K)+index+O -> global+index+(K+O), compensating every use.
+
+    A private global+K GEP supplies at most one formerly direct load after
+    relocation. All other users must be plain constant GEPs. No CSE is done.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.globals import GlobalValue
+    from llvm_ir.transform import erase_instruction, set_operand
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for block in function:
+        for indexed in list(block):
+            if not plain_byte_gep(module, indexed) or isinstance(indexed.operands[1], ConstantInt):
+                continue
+            base = indexed.operands[0]
+            if (not plain_byte_gep(module, base) or not isinstance(base.operands[0], GlobalValue)
+                    or not isinstance(base.operands[1], ConstantInt)
+                    or len(base.uses) != 1 or base.uses[0].user is not indexed):
+                continue
+            reads = _constant_gep_reads(module, indexed)
+            if reads is None or len(reads[1]) > 1:
+                continue
+            geps, loads = reads
+            offset = base.operands[1].value
+            set_operand(indexed, 0, base.operands[0])
+            for gep in geps:
+                _add_gep_offset(gep, offset)
+            if loads:
+                load = loads[0]
+                set_operand(base, 0, indexed)
+                base.parent.instructions.remove(base)
+                load.parent.instructions.insert(load.parent.instructions.index(load), base)
+                base._parent = load.parent
+                set_operand(load, 0, base)
+            else:
+                erase_instruction(base)
+            changed += 1
+    return changed
+
+
+def rebase_constant_address_indices(module, selected):
+    """I=[K,I+S] -> J=[0,J+S], add K to all constant GEP read offsets.
+
+    Restrict the integer PHI/update to plain i64 operations. Every current read
+    must index a global byte address whose only users are constant-offset GEPs.
+    There are no scalar live-outs, tests or unadjusted direct pointer reads.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.globals import GlobalValue
+    from llvm_ir.instructions import Add, Phi
+    from llvm_ir.transform import set_operand
+    from llvm_ir.types import IntegerType
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for header in function:
+        for phi in list(header):
+            if (not isinstance(phi, Phi) or phi.type != IntegerType(64)
+                    or len(phi.operands) != 4 or phi.flags or phi.metadata):
+                continue
+            pairs = list(zip(phi.operands[::2], phi.operands[1::2], strict=True))
+            starts = [i for i, (value, _) in enumerate(pairs) if isinstance(value, ConstantInt)]
+            if len(starts) != 1:
+                continue
+            index = starts[0]
+            start, preheader = pairs[index]
+            update, latch = pairs[1 - index]
+            if (start.value == 0 or not isinstance(update, Add) or update.flags or update.metadata
+                    or update.operands[0] is not phi or not isinstance(update.operands[1], ConstantInt)
+                    or update.parent is not latch or len(update.uses) != 1 or update.uses[0].user is not phi
+                    or preheader is latch or set(header.predecessors()) != {preheader, latch}
+                    or preheader.successors() != [header] or header not in latch.successors()):
+                continue
+            indexed, offsets = [], []
+            for use in phi.uses:
+                if use.user is update and use.index == 0:
+                    continue
+                gep = use.user
+                if (use.index != 1 or not plain_byte_gep(module, gep)
+                        or not isinstance(gep.operands[0], GlobalValue)):
+                    break
+                reads = _constant_gep_reads(module, gep)
+                if reads is None or reads[1]:
+                    break
+                indexed.append(gep)
+                offsets.extend(reads[0])
+            else:
+                if not indexed:
+                    continue
+                set_operand(phi, 2 * index, ConstantInt(type=start.type, value=0))
+                for gep in offsets:
+                    _add_gep_offset(gep, start.value)
+                changed += 1
+    return changed

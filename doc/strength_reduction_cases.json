@@ -28,8 +28,9 @@
     "intrinsic_bound_formula_review": 2,
     "operand_order_only": 15,
     "placement_and_retained_promises": 1,
-    "pointer_phase_accounted": 1,
-    "pointer_phase_or_sharing_review": 24,
+    "pointer_origins_and_fixed_trips_accounted": 1,
+    "pointer_phase_accounted": 2,
+    "pointer_phase_or_sharing_review": 22,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
     "retained_source_promises": 15,
@@ -8300,13 +8301,15 @@
       "opcode_delta": {
         "Trunc": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "The extra truncation is only part of the difference. Python carries C=@p+322+19*n, while Rust carries D=@p+19*n and adds 322 to each constant GEP offset. Every pointer use and the duplicate truncation still needs a scoped combined review.",
-        "Keep open and assign to the pointer-phase family. Exact stable cast sharing plus the existing guarded cleanup does not make the complete graphs match. Inventory similarity is not equivalence evidence.",
-        "The full Rust replay leaves this function byte-identical; original saved source hashes remain applicable. See the cast-group review in doc/strength_reduction_differences.md."
+        "Complete module graphs match after stable pure sharing, three private global-base offset folds, three bounded fixed-trip tests on each side, three Rust address-index origin changes and one Python pointer-origin change. All instruction flags and opaque operations remain checked.",
+        "The three exit predicates first exit at iterations 3, 5 and 5. The direct constant recurrences and every candidate update are checked through that horizon, including poison flags and the candidate first-exit period. Only the sole backedge condition changes; scalar/display values and side effects stay intact.",
+        "All affected byte GEPs are plain i64-indexed operations in the integral 64-bit default address space. Compensate every observed read; changed counter values and private initializer/update pointers cannot escape unadjusted. Both projected modules LLVM-verify.",
+        "Actual original/Python/Rust and both projected functions pass 320 calls over 64 board/color/capture scenarios: byte-identical output, independent cell/star-point and capture-text oracles, and unchanged board/global state. Wrong-address and short-trip controls LLVM-verify and fail the oracle.",
+        "Reduced bounded-counter normalization passes 5150 original/projected calls across starts/wrap, EQ/NE, early exits and the 256-iteration limit. Its wrong-trip control fails. See the dated pointer-phase review and reproduction scripts."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "pointer_origins_and_fixed_trips_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -8360,6 +8363,83 @@
         "source_rust_sha256": "140af3c01d3179b5ec2c89f94e57dfc814326b1284b5a41a7f4aacc11ddca27b",
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_phase_review": {
+        "input_sha256": "699615a645af1d5f93744ca36bfaed82397df318d31dfa3bda57ae7d5ccdfb31",
+        "projections": {
+          "python": {
+            "dead_before": {},
+            "shared_before": {
+              "GetElementPtr": 54,
+              "Trunc": 1
+            },
+            "global_bases": 3,
+            "fixed_trip_tests": [
+              {
+                "header": 1,
+                "source_bits": 64,
+                "canonical_bits": 32,
+                "trips": 3
+              },
+              {
+                "header": 7,
+                "source_bits": 64,
+                "canonical_bits": 32,
+                "trips": 5
+              },
+              {
+                "header": 16,
+                "source_bits": 64,
+                "canonical_bits": 32,
+                "trips": 5
+              }
+            ],
+            "address_indices": 0,
+            "pointer_origins": 1,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {}
+          },
+          "rust": {
+            "dead_before": {},
+            "shared_before": {
+              "GetElementPtr": 54
+            },
+            "global_bases": 0,
+            "fixed_trip_tests": [
+              {
+                "header": 1,
+                "source_bits": 64,
+                "canonical_bits": 32,
+                "trips": 3
+              },
+              {
+                "header": 7,
+                "source_bits": 64,
+                "canonical_bits": 32,
+                "trips": 5
+              },
+              {
+                "header": 16,
+                "source_bits": 64,
+                "canonical_bits": 32,
+                "trips": 5
+              }
+            ],
+            "address_indices": 3,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {}
+          }
+        },
+        "projection_sha256": {
+          "python": "c948279ecbf726481991564bfa7b35f03fada4384fd4e2ef71b58be8653fb95c",
+          "rust": "b102b12589a281b2681e079fa74e017486bbc307f8599e7b42c71fab3f92a9cb"
+        },
+        "llvm_verified": true,
+        "scope": "All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.",
+        "execution_evidence": "pointer_phase_execution"
       }
     },
     {
@@ -10530,13 +10610,15 @@
       "opcode_delta": {
         "ZExt": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "The unused Python extension is only part of the difference. The backwards cleanup load moves an initial -8 pointer offset to the per-load address; counter/update phases still need a scoped review.",
-        "Keep open and assign to the pointer-phase family. Exact stable cast sharing plus the existing guarded cleanup does not make the complete graphs match. Inventory similarity is not equivalence evidence.",
-        "The full Rust replay leaves this function byte-identical; original saved source hashes remain applicable. See the cast-group review in doc/strength_reduction_differences.md."
+        "Complete module graphs match after deleting one unused Python extension and moving the private initial -8 byte offset to the single backward load. The pointer recurrence changes from (base-8)+index to base+index and every load compensates by -8; step -8, flags, effects and CFG remain unchanged.",
+        "Both initial GEPs and the update are private to the recurrence; the current pointer has only its update and one load as users. The arbitrary base and index are neither cloned nor shared. Only plain byte GEPs with integral 64-bit default pointers and i64 indices are accepted. Both projected modules LLVM-verify.",
+        "Actual original/Python/Rust and both projected allocation functions pass 345 calls: successful matrix layout/content and allocation size/hash/free counts, first allocation failures and defined later-row failures. Early-row failure paths that already walk out of bounds in the input are excluded from execution; graph projection still preserves their addresses.",
+        "The reduced backward-load relation passes 150 original/projected checksum calls with negative/positive indices and varying bases/steps. Wrong read offset, oversized row allocation and wrong return controls LLVM-verify and fail their oracles.",
+        "See scripts/review_lsr_pointer_phases.py, scripts/check_lsr_pointer_phase_execution.py and the dated evidence in doc/strength_reduction_differences.md."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "pointer_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -10584,6 +10666,42 @@
         "source_rust_sha256": "1cc9ceef4327f2cefe14fd6e29975df3194b7868ab3cba5159535d4cc51ae5c7",
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_phase_review": {
+        "input_sha256": "3327935936671f8d1da4eb7be9abdc1005c3d264b10f4dd760ba10873693e5d8",
+        "projections": {
+          "python": {
+            "dead_before": {
+              "ZExt": 1
+            },
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 1,
+            "dead_after": {},
+            "shared_after": {}
+          },
+          "rust": {
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {}
+          }
+        },
+        "projection_sha256": {
+          "python": "dd8eb556de7274527094343169203cc0cb792e3acbeb090866224840c4a06e24",
+          "rust": "1cc9ceef4327f2cefe14fd6e29975df3194b7868ab3cba5159535d4cc51ae5c7"
+        },
+        "llvm_verified": true,
+        "scope": "All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.",
+        "execution_evidence": "pointer_phase_execution"
       }
     },
     {
@@ -13696,10 +13814,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 1,
-    "accounted_with_graph_and_execution": 7,
+    "accounted_with_graph_and_execution": 9,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 97,
+    "open": 95,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },
@@ -13744,5 +13862,44 @@
     "review_report": "/tmp/llparse-lsr-extra-counter-review-02/report.json",
     "raw_counts_unchanged": true,
     "limits": "The dbisect counter gap is fixed, but the complete function still has unreviewed formula differences. The nested Python comparison also differs in enclosing counter setup."
+  },
+  "pointer_phase_execution": {
+    "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "showboard_calls": 320,
+    "showboard_scenarios": 64,
+    "showboard_sources": {
+      "original": "699615a645af1d5f93744ca36bfaed82397df318d31dfa3bda57ae7d5ccdfb31",
+      "python": "7bbce83d76594511a22e07680b0e3bef05a8ea99dc54b7480f0f60a70d42d6f2",
+      "rust": "d545bd60d2a8c6ba21f9c50a9be823506c2d84b5176d390c02aeb4747ae83379",
+      "python_projected": "c948279ecbf726481991564bfa7b35f03fada4384fd4e2ef71b58be8653fb95c",
+      "rust_projected": "b102b12589a281b2681e079fa74e017486bbc307f8599e7b42c71fab3f92a9cb"
+    },
+    "showboard_negative_controls": 2,
+    "backward_calls": 150,
+    "backward_negative_controls": 1,
+    "allocation_calls": 345,
+    "allocation_sources": {
+      "original": "3327935936671f8d1da4eb7be9abdc1005c3d264b10f4dd760ba10873693e5d8",
+      "python": "4e5dff750042725ef51044c52e2bfb8fefe658c9f2a8ca9df6194bfe709052ac",
+      "rust": "b633726ca6bfe09791c1e2e230ab0ac694289ff63289333ef353fd3a0b2b3a9c",
+      "python_projected": "dd8eb556de7274527094343169203cc0cb792e3acbeb090866224840c4a06e24",
+      "rust_projected": "1cc9ceef4327f2cefe14fd6e29975df3194b7868ab3cba5159535d4cc51ae5c7"
+    },
+    "allocation_negative_controls": 2,
+    "fixed_trip_calls": 5150,
+    "fixed_trip_negative_controls": 1,
+    "artifacts": {
+      "fixed-wrong-trip.ll": "a4e885168947cde0cb78e4c361186516a97dab012d64307f9a720a1088f8d396",
+      "allocation-oversize-row.ll": "1df1bae8db672f6f641444d741aaa38b2b28b7f8ac9456ea6b3da5e38ed29ce5",
+      "showboard.ll": "85cd4cd685e70a894fb762064ffc613c1809b2c456b4140bbbb62ce024e58774",
+      "showboard-wrong-trip.ll": "446bf646fa09386388b666cb1cfefb24fcba63dd013ac28e9241619567f80b46",
+      "fixed-trips.ll": "36a9da747a8275da3fd2a59f0369a512762b32f88e28af03a323ad1ccd7d4532",
+      "backward-wrong-offset.ll": "f805e78d24ada3d3be7d03e608a42a54e1cfab0a8d9422ea6ddde2a440964dd2",
+      "showboard-wrong-address.ll": "c8ce76b158385837d60d057c0a8d031fafdedfae78f28a0cdc308c3e93e5b630",
+      "allocation-null-result.ll": "30ef674170b35e4cabb29bdaead1e032791bde9d0b111b85e1229de8479909c5",
+      "backward.ll": "eb1c4c7d93cb01d20b17726d95902e0abfa0b97efda763cb96fa7656ff0af0f9",
+      "allocation.ll": "121cc157712f108eb90d5af6665204369f38f69bef3d2b8ae5b5e6e9d38edb23"
+    },
+    "scope": "Actual original/Python/Rust and both projected functions, with host stdio or a tracked real allocator; reduced backward-load and bounded-counter relation checks. Undefined early-row allocation-failure paths in the original are not executed."
   }
 }

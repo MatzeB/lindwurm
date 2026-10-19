@@ -78,15 +78,16 @@ reviewed groups are:
 | Block/PHI layout | 3 | Structurally accounted by CFG/value bijection |
 | Reviewed alternative formula | 1 | gnugo: exact address/order execution and equal outside-loop graph |
 | Combined placement/retained promises | 1 | Accounted by graph pairing and native provenance |
-| Byte-GEP association / pointer phase | 2 | Accounted by scoped full-graph rules and actual-function execution |
+| Byte-GEP association / pointer phase | 3 | Accounted by scoped full-graph rules and actual-function execution |
+| Combined pointer origins / fixed trips | 1 | showboard: every address and three constant trip predicates checked |
 | Dead pure cleanup | 10 | Full graphs match after guarded dead cleanup |
 | Stable pure reuse | 4 | Full graphs match after exact same-block sharing with stable operands |
 | Dominating integer-cast reuse | 1 | runTestbench: two stable extensions shared; full graphs match |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
-| Remaining formula/cleanup families | 84 | Open: grouped below |
+| Remaining formula/cleanup families | 82 | Open: grouped below |
 
-There are **97 cases still open**. No automatic grouping claims that
+There are **95 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -99,7 +100,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 84 cases are leads based on graph inventories after guarded cleanup,
+These 82 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -108,7 +109,7 @@ have other formula differences after their removal.
 | Lead | Cases | Next question |
 | --- | ---: | --- |
 | Integer phase or exit | 17 | Are offset/counter phases compensated at every use, including returns? |
-| Pointer phase or sharing | 24 | Are all effective addresses and escaping pointer values preserved? |
+| Pointer phase or sharing | 22 | Are all effective addresses and escaping pointer values preserved? |
 | Address scale or width | 32 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 7 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
@@ -137,9 +138,9 @@ under the agreed cost-model scope. This is not an exact-output match.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 97 open
+  Dominating-cast sharing also accounts for runTestbench. There are 95 open
   cases: three counter excesses, nine counter reductions, dbisect's remaining
-  formulas and 84 cases in the families above.
+  formulas and 82 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -149,9 +150,13 @@ under the agreed cost-model scope. This is not an exact-output match.
 - The other three extra-counter functions carry separate address/exit values
   or memcpy destinations. Their final shapes expose arithmetic/register
   tradeoffs; candidate selection and complete semantics still need review.
-- The cast-width group is reviewed: runTestbench is accounted for; showboard
-  and new_Array2D_double also change pointer phase and remain open in that group.
-- Next bounded review: those two pointer-phase cases, preserving every address,
-  update and escaping use. Keep detailed target costs deferred.
+- The cast-width group and its pointer follow-ups are accounted for. showboard
+  additionally required three fixed-trip predicates, global-base/index origins
+  and stable sharing; new_Array2D_double moves a private initial offset to each
+  backward load. Full modules match after the checked projections, with all
+  flags retained. Actual/source/projected executions and six controls pass.
+- Next bounded review: apply the established guarded projections as triage to
+  the remaining 22 pointer-phase/sharing cases, then investigate the unmatched
+  affected uses and phases. Keep detailed target costs deferred.
   Any correctness/support finding takes priority over quality work.
 - Full corpus reruns are reserved for milestones and concrete regression risks.

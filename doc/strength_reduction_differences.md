@@ -1033,3 +1033,115 @@ counts/hashes and the reclassification evidence.
 Open reviews fall **98 -> 97**. The pointer-phase family has 24 cases; the
 cast-width/reuse group is reviewed. Raw counts remain 326/15/145. No new Python
 bug was established. Next review the two newly identified pointer-phase cases.
+
+## 2026-10-19 — Account for showboard and new_Array2D_double
+
+Both formerly cast-group leads now have complete graph and execution evidence.
+Their whole module graphs match after the narrowly checked projections below,
+plus established stable pure sharing. **No instruction flags are removed.**
+All four projected modules LLVM-verify. Production code remains unchanged from
+3a429368; these two outputs were byte-identical in that 486-case replay.
+
+### showboard: address origins and bounded exit predicates
+
+Three scalar address counters have constant origins: Python starts at zero,
+while Rust starts at -57/-95/-95, each advancing by 19. Fold three private
+Python global-base offsets into the observed byte-GEP offsets. Normalize
+Rust's scalar origins to zero and compensate every derived address by the old
+origin. The current indices may feed only their update and plain byte GEPs;
+the update may feed only the backedge after the exit proof below.
+
+The final pointer loop has C=@p+322+19*n versus D=@p+19*n. Add 322 to every
+constant GEP read offset, and move the private initial GEP to compensate the
+single formerly direct load. The initializer and update have no extra users;
+no changed pointer may escape without compensation. Source byte GEPs must be
+unflagged and unattached, with i64 indices and integral 64-bit default pointers.
+The same restrictions apply to private global-base folding. Retain all
+memory/call order and properties, including each store or pointer read.
+
+There are also three different exit-counter origins. For each sole-backedge
+EQ/NE predicate, solve the first exiting iteration of its literal constant
+recurrence exactly modulo its integer width. The trips are **3, 5 and 5** in
+both outputs. Use the existing 32-bit display counter to express that same
+exit, checking every compared/candidate update through the horizon for NSW/NUW
+poison and rejecting an earlier matching value in the candidate's period.
+Only the sole branch condition can consume the comparison; early exits retain
+an agreeing prefix. Bound this diagnostic rule to at most 256 iterations and
+scalar widths at most 64. Counter values, displayed numbers, flags and body
+computations remain unchanged. This is a bounded recurrence proof, not an
+assumption that counters of different widths always have equal periods.
+
+Stable sharing removes one duplicate Python truncation and the same 54 plain
+GEP duplicates on both sides. After these projections, the full module graph
+bijection checks every other value, operand, property, effect and CFG edge.
+
+Actual original, Python, Rust and both projected functions pass **320 calls
+over 64 scenarios**. Compare stdout byte for byte across all five versions.
+An independent board oracle checks all 361 cell glyphs, nine star points,
+row order/numbers, header and captured-piece text. Check that board bytes and
+all color/capture globals remain unchanged after each call. Patterns include
+all byte values as well as all-empty/white/black/unknown boards; color switches
+include ordinary and default cases; capture counts include i32 boundaries.
+Use host printf/puts/putchar with the actual function bodies, preserving their
+instruction promises and semantic function attribute groups; remove reviewed
+TBAA/loop hints and target tuning for host execution. Wrong-address and shorter
+first-loop variants LLVM-verify, execute without faults and fail the oracles.
+
+### new_Array2D_double: a private backward-load offset
+
+Python initializes C=(base-8)+index, updates C-8 and loads at C. Rust initializes
+D=base+index, updates D-8 and loads at D-8. Thus C=D-8 on every iteration. Move
+only the private constant initialization GEP to the load, preserving the number
+of arbitrary base/index operand occurrences. The PHI may feed just that load
+and its update; both initial GEPs and the update are private to this recurrence.
+No pointer value escapes. Keep the load/free order, flags and incoming edges.
+Removing one unused Python extension completes the full graph match.
+
+Actual original, Python, Rust and both projections pass **345 allocation calls
+over 69 scenarios**. A thin allocator calls real malloc, tracks requested byte
+sizes/order and can inject null returns; real allocations stay fresh. Check
+successful table/row layout and all matrix cells after writing distinct row/cell
+markers, plus result/null, allocation-size hash, allocation count and internal
+free count. Cases include first-allocation failures and defined later-row
+failures. The input itself has an unbounded, out-of-bounds cleanup for failures
+in row zero/one; those executions are excluded. This is inherited input behavior,
+not a new Python-port finding, and the graph projection still preserves that
+cleanup's address sequence. Oversized-row and null-result controls remain
+LLVM-valid/defined for the selected scenarios and fail the oracle.
+
+A separate valid bounded backward-load loop passes **150 original/projected
+checksum calls** with positive/negative indices, interior bases and varying
+trip counts. This directly exercises the offset move on a defined load path.
+A zeroed compensation offset verifies and fails the checksum oracle.
+
+### Boundaries, execution and reproduction
+
+The new fixed-trip normalizer passes **5,150 original/projected calls** with
+wrapping starts, 3/5-trip exits, EQ/NE, early exits and the 256-trip limit.
+Independent expectations check iteration count, exit kind and the observed
+unchanged display counter. Its wrong-trip control verifies and fails.
+
+Focused graph checks cover four pointer projections and idempotence, twenty
+scope/flag/use/layout guards, and fixed-trip NE, wrapping/poison, unreachable
+modular bounds, candidate periods, iteration limits and extra predicate users.
+Reciprocal operand/use links and parents are checked. Existing pointer,
+placement/layout and cleanup checks pass; Ruff and diff checks pass. The six
+negative execution controls all LLVM-verify and fail their intended oracle.
+
+```sh
+python3 scripts/check_lsr_pointer_phases.py
+python3 scripts/review_lsr_pointer_phases.py \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-pointer-phases \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_pointer_phase_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-pointer-phases \
+  --output-dir /tmp/lsr-pointer-phase-execution --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-pointer-phases-review-01/report.json` and
+`/tmp/llparse-lsr-pointer-phase-execution-03/report.json`. The case ledger
+retains source/projection hashes, each applied projection, exact trip proofs
+and execution artifact hashes. Open reviews fall **97 -> 95**. Raw broad
+counts remain 326/15/145; no new Python bug. Next triage the remaining 22
+pointer-phase/sharing cases with the established rules and inspect unmatched
+uses or phases explicitly.

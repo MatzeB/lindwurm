@@ -11493,3 +11493,23 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   remain 326/15/145. Report: /tmp/llparse_lsr_dominating_cast_review.json;
   witnesses: /tmp/llparse-lsr-dominating-cast-review-01/. No new Python bug.
   Next review the two newly identified pointer cases.
+
+## 2026-10-19 — Account for two pointer-phase follow-ups
+
+- Account for showboard's three scalar address origins, global-base offsets,
+  final pointer origin and fixed-trip exit predicates (3/5/5 iterations).
+  Prove the first exit modulo each width, candidate update definedness and
+  periods; preserve display counters, effects and all flags. Account for
+  new_Array2D_double's private -8 initialization offset moving to its load.
+  Complete module graphs match; all four projections LLVM-verify.
+- Actual original/Python/Rust and both projected functions pass 320 board calls
+  against byte-output/cell/global oracles and 345 allocation calls against
+  size/result/memory/free-count oracles. Exclude already undefined early-row
+  allocation failures in the input. Reduced checks add 150 backward-load calls
+  and 5,150 fixed-trip/wrapping/early-exit calls. Six LLVM-valid controls fail.
+- Scope/flag/use/layout/period and reciprocal-link checks pass, with existing
+  pointer/layout/cleanup checks, Ruff and diff checks. Production stays at
+  3a429368; raw counts stay 326/15/145. Open reviews fall 97->95. No new Python
+  bug. Reports: /tmp/llparse-lsr-pointer-phases-review-01/report.json and
+  /tmp/llparse-lsr-pointer-phase-execution-03/report.json. Next: remaining 22
+  pointer-phase/sharing cases.
