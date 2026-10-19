@@ -4,6 +4,7 @@ from ir.critical_edges import critical_edges as ir_critical_edges
 from ir.critical_edges import split_edge as ir_split_edge
 from ir.ir import Block, BlockEdge
 
+from .block_address import move_block_address
 from .mifunction import MIFunction, get_value_name, set_value_name
 
 
@@ -11,6 +12,7 @@ def split_edge(function: MIFunction, edge: BlockEdge) -> Block:
     """`ir.critical_edges.split_edge()` with MIR block naming."""
     source, target = edge.source, edge.dest
     new_block = ir_split_edge(function, edge)
+    move_block_address(source, target, new_block)
     set_value_name(new_block, f"{get_value_name(source)}_{get_value_name(target)}")
     return new_block
 

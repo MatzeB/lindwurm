@@ -123,9 +123,17 @@ takes the weak-reference directive, since Mach-O has no weak definition of
 a symbol set to an expression, and on Mach-O an alias of an offset into an
 object is an `.alt_entry`, so that the linker does not split the object.
 
-Not supported: `blockaddress`, which needs `indirectbr`; vectors of
-addresses from a vector `getelementptr`; pointer authentication, which x86
-does not have; ifuncs.
+A `blockaddress(@f, %label)` is the private label `.LBA<n>_<f>_<label>`,
+`n` being the length of the function's name, which keeps the names apart.
+The emitter defines it in front of the block an indirect branch lands in,
+after the block's own label. A label that no block carries any more, as
+when the block merged into its predecessor, is defined at the end of the
+function, as llc writes "Address of block that was removed by CodeGen";
+data and code still refer to it. Differences of two labels are resolved by
+the assembler (`doc/x86_isel.md`).
+
+Not supported: vectors of addresses from a vector `getelementptr`; pointer
+authentication, which x86 does not have; ifuncs.
 
 
 ## Jump tables

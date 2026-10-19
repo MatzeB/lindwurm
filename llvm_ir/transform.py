@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from identity import identity_key
+from ir.names import format_name
 
-from .basic_block import Instruction
+from .basic_block import BasicBlock, Instruction
+from .constants import BlockAddress, BlockLabel
 from .function import Function
+from .types import typ_label, typ_void
 from .values import Use, User, Value
 
 
@@ -51,11 +54,41 @@ def replace_all_uses_with(value: Value, replacement: Value) -> None:
     value.uses.clear()
 
 
+def block_labels(function: Function) -> dict[BasicBlock, str]:
+    """The name of each block as written behind `%`: its own, or its number
+    among the unnamed values of the function, as the printer numbers them."""
+    labels: dict[BasicBlock, str] = {}
+    number = sum(1 for argument in function.arguments if argument.name is None)
+    for basic_block in function:
+        if basic_block.name is not None:
+            labels[basic_block] = format_name(basic_block.name)
+        else:
+            labels[basic_block] = str(number)
+            number += 1
+        for instruction in basic_block:
+            if instruction.name is None and instruction.type is not typ_void:
+                number += 1
+    return labels
+
+
 def strip_definition(function: Function) -> None:
     """Make a defined function its declaration: drop the body, the metadata
     attachments, the personality and the prefix and prologue data, along
     with the uses they made of other values. The attributes stay, as a
-    declaration has them for its callers."""
+    declaration has them for its callers; a `blockaddress` of one of its
+    blocks names a `BlockLabel` from then on."""
+    labels: dict[BasicBlock, str] | None = None
+    for basic_block in function:
+        uses = [use for use in basic_block.uses if isinstance(use.user, BlockAddress)]
+        if not uses:
+            continue
+        if labels is None:
+            labels = block_labels(function)
+        label = BlockLabel(typ_label, labels[basic_block])
+        for use in uses:
+            use.user.operands[use.index] = label
+            label.uses.append(use)
+        basic_block.uses[:] = [use for use in basic_block.uses if use not in uses]
     dead: set[object] = {identity_key(function)}
     used: dict[object, Value] = {}
     for user in (function, *(i for block in function for i in block)):

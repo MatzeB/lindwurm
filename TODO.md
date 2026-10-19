@@ -34,7 +34,6 @@ each remaining program (fixing one may expose another):
 | First error with llpc | Programs |
 |---|---|
 | `llvm.stackrestore` (item 5) | 7zip, DOE-ProxyApps-C/SimpleMOC |
-| `indirectbr` and `blockaddress` ("Global data: what is left") | Misc/evalloop |
 | Inline assembly (item 8) | Applications/minisat |
 | Outgoing stack arguments with dynamic allocas (item 5) | Applications/oggenc |
 | Alloca alignment above 16 bytes, stack realignment (item 5) | UnitTests/C++11/frame_layout |
@@ -169,6 +168,18 @@ enabled by default; the planner retains a comparison fallback. See
 - Extend pointer-result tables when symbolic constants and relocations can be
   retained through emission. Selectors wider than 64 bits need multiword
   comparisons and index arithmetic before x86 can enable them.
+
+## Computed gotos: what is left
+
+`indirectbr` and `blockaddress` work (doc/x86_isel.md, "Computed gotos");
+evalloop builds and passes. Left:
+
+- Fold the load of the target into `jmp *table(,%index,8)`, as llc does.
+- Copy the dispatch into each handler, as llc's tail duplication does for
+  indirect branches: one indirect jump per handler predicts better than the
+  one evalloop's handlers all jump back to.
+- A block that several `indirectbr` enter is rejected in `llvm2mir`; clang
+  merges computed gotos into one, but other optimizers may duplicate it.
 
 ## Late combining: flags liveness across blocks
 
@@ -834,8 +845,6 @@ discards `llvm.lifetime.start` and `llvm.lifetime.end`. Left:
 `x86/emit_data.py` writes every global variable the SingleSource benchmarks have
 (`doc/x86_emit.md`); of the forms `test/llvm_parse/globals.ll` has, these remain:
 
-- `blockaddress`, together with `indirectbr` in instruction selection:
-  address-taken blocks need labels that survive block layout (evalloop).
 - A vector `getelementptr` in an initializer, element by element.
 - Aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
 - Functions in comdats: data goes into its section group, functions still

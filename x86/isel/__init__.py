@@ -63,6 +63,7 @@ from isel.mir_state import (
     load_fold_would_cycle,
     previous_effects,
 )
+from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
 from llvm_ir.constants import ConstantFP as LLVMConstantFP
 from llvm_ir.constants import UndefValue as LLVMUndefValue
@@ -80,6 +81,7 @@ from llvm_ir.types import VectorType as LLVMVectorType
 from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.arbitrary import ARBITRARY, ArbitraryProperties, is_arbitrary
+from mir.block_address import constant_block_address_symbol
 from mir.dead_arguments import remove_unused_block_arguments
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
@@ -218,6 +220,7 @@ from ..gen.instructions import (
     I_IMUL64rmi32,
     I_IMUL64rr,
     I_IMUL64rri32,
+    I_JMP64r,
     I_LEA64_32r,
     I_LEA64r,
     I_MOV8mi,
@@ -2435,6 +2438,21 @@ def _isel_br(ctx: X86ISel, llvm_br: Operation) -> None:
         properties.successor_probabilities = successor_probabilities(source_block)
         operation = new_mi_operation(I_JCC_1, block, properties)
         add_reg_op(operation, I_JCC_1.OP_EFLAGS, eflags)
+
+
+def _isel_indirect_br(ctx: X86ISel, llvm_indirect_br: Operation) -> None:
+    """`jmp *%reg` to a `blockaddress`, with an edge to every block it may
+    land in. The landing blocks carry their labels (mir/block_address.py)."""
+    source_block = g.value_block(llvm_indirect_br)
+    assert source_block is not INVALID_BLOCK
+    block = isel_block(ctx, source_block)
+    assert len(g.data_inputs(llvm_indirect_br)) == 1
+    for edge in source_block.outs:
+        _isel_jumptarget(ctx, source_block, edge.dest)
+    properties = I_JMP64r.properties_type()
+    properties.successor_probabilities = successor_probabilities(source_block)
+    jump = new_mi_operation(I_JMP64r, block, properties)
+    _isel_reg_op(ctx, jump, I_JMP64r.OP_dst, llvm_indirect_br.operands[0].value)
 
 
 def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
@@ -5339,6 +5357,21 @@ def _isel_constant(ctx: X86ISel, operation: Operation) -> Value:
     if constant.type is typ_x86_fp80:
         assert isinstance(constant, LLVMConstantFP)
         return _isel_vectors._bits(ctx, constant.bits)
+    if isinstance(constant, LLVMBlockAddress):
+        operation = new_mi_operation(I_LEA64r, ctx.entry)
+        add_address_op(
+            operation,
+            I_LEA64r.OP_src,
+            ConstantAddress(
+                offset=0,
+                relocation=RelocationType.RIPREL,
+                symbol_or_stackaddress=constant_block_address_symbol(constant),
+            ),
+            None,
+            None,
+            0,
+        )
+        return add_reg_res(operation, I_LEA64r.RES_dst)
     if (result := _isel_vectors.select_constant(ctx, constant)) is not None:
         return result
     raise NotImplementedError(f"No x86 constant rewrite for {type(constant).__name__}")
@@ -5465,6 +5498,7 @@ STATE_RULES: dict[OperationName, StateRule] = {
     generic_ops.I_Call: _isel_call_state,
     generic_ops.I_Invoke: _isel_eh.select_invoke,
     generic_ops.I_Br: _isel_br,
+    generic_ops.I_IndirectBr: _isel_indirect_br,
     LOOP_INFINITE: _isel_loop_infinite,
     generic_ops.I_JumpTable: _isel_switch.select_jump_table,
     generic_ops.I_Return: _isel_return,
@@ -5549,6 +5583,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.function.declaration = ir_function.declaration
     ctx.function.attributes = ir_function.attributes
     ctx.function.personality = ir_function.personality
+    ctx.function.block_addresses = ir_function.block_addresses
     ctx.previous_effect = previous_effects(graph)
     ctx.divrem_pairs = division_pairs(graph)
     function = _select_function(ctx)

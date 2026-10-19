@@ -36,6 +36,8 @@ class Fragments:
 
     def _finish(self) -> None:
         parser = self.parser
+        if parser.detached_block_labels:
+            parser.resolve_detached_block_labels()
         if parser._errors or parser._scanner.had_error() or parser._t is not eos:
             raise ValueError("invalid LLVM fragment or trailing tokens")
 
@@ -62,12 +64,17 @@ class Fragments:
         return result
 
 
-def module_fragments(text: str) -> tuple[Module, Fragments]:
+def module_fragments(
+    text: str, *, detached_block_labels: bool = False
+) -> tuple[Module, Fragments]:
     """The module `text` holds, and fragments that resolve against it.
-    Raises ValueError with the parser's messages."""
+    With `detached_block_labels`, a `blockaddress` in a function that is
+    only declared names a `BlockLabel`, as MIR's data does. Raises
+    ValueError with the parser's messages."""
     scanner = Scanner(StringIO(text))
     scanner.begin()
     parser = Parser(scanner)
+    parser.detached_block_labels = detached_block_labels
     parser.begin()
     module = parser.parse()
     if module is None:

@@ -202,6 +202,40 @@ i64 index and owns ordinary successor edges via its block. `_isel_switch.py`
 only selects these two operations; it does not construct decision blocks.
 Generated arithmetic and FP constants pass through ordinary scalar legalization.
 
+## Computed gotos
+
+An `indirectbr` jumps to a `blockaddress(@function, %label)`, the address
+of one of its function's blocks; selection makes it `JMP64r` with an edge
+to each block it lists, a block listed twice getting a single edge. Where
+the address lands is a label, which MIR keeps as the text LLVM writes behind
+`%` (`mir/block_address.py`):
+
+- `llvm2mir` marks the block an `indirectbr` edge enters with its label
+  (`MIBlockProperties.block_address`, printed `block_address="label"` after
+  the block arguments), and lists in `MIFunction.block_addresses`
+  (`block_addresses ["label", ...]` before the first block) every label of
+  the function that a `blockaddress` anywhere in the module names.
+- An `indirectbr` edge is critical where its block has other predecessors,
+  as the handlers of an interpreter that the first opcode reaches through a
+  switch. Critical-edge splitting gives it a block of its own like any other
+  edge, and the label moves to that block: the branch lands there, and the
+  moves into the join's arguments happen there. Block layout never forwards
+  or removes a labeled block, so the label always marks the edge's moves.
+- A block that two `indirectbr` enter would need both to leave its
+  arguments in the same places, without an edge of its own for the moves;
+  `llvm2mir` rejects that. Clang makes all computed gotos of a function go
+  through one `indirectbr`, so its code does not have that shape.
+- A `blockaddress` in code is `lea` of a RIP-relative symbol of LLVM's
+  spelling, `blockaddress(@f, %label)`, which the emitter turns into the
+  label; data refers to the same label (`doc/x86_emit.md`).
+- When the module only declares the function, as MIR's data does once its
+  definition is transferred, a `blockaddress` names a `BlockLabel` rather
+  than a block (`strip_definition()`, and the parser for MIR's data).
+
+Not done: folding the load of the target into `jmp *table(,%index,8)` as
+llc does, and duplicating the dispatch into each handler (llc's tail
+duplication of indirect branches), which predicts better.
+
 ## Addresses
 
 `match_address()` takes a native MIR pointer or integer `Value` and produces

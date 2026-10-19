@@ -27,6 +27,7 @@ from llvm_ir.constants import (
     BINARY_OPCODES,
     CAST_OPCODES,
     BlockAddress,
+    BlockLabel,
     Constant,
     ConstantAggregateZero,
     ConstantArray,
@@ -366,6 +367,15 @@ def block_name_in(function: Function, basic_block: BasicBlock) -> str:
     return "<unnamed>"
 
 
+def block_address_label(constant: BlockAddress) -> str:
+    """The block a `blockaddress` names, as it is written behind `%`."""
+    function, basic_block = constant.operands
+    if isinstance(basic_block, BlockLabel):
+        return basic_block.label
+    assert isinstance(function, Function) and isinstance(basic_block, BasicBlock)
+    return block_name_in(function, basic_block)
+
+
 def get_value_name(out: _PrintContext, value: Value) -> str:
     """The name of a local value as it is written behind `%`, or in front of
     the `:` of a label."""
@@ -510,13 +520,13 @@ def print_constant(out: _PrintContext, value: Value) -> None:
         function, basic_block = value.operands
         out.write("blockaddress(")
         if not isinstance(function, Function) or not isinstance(
-            basic_block, BasicBlock
+            basic_block, (BasicBlock, BlockLabel)
         ):
             out.write("$INVALID VALUES$")
         else:
             print_constant(out, function)
             out.write(", ")
-            out.write(f"%{block_name_in(function, basic_block)}")
+            out.write(f"%{block_address_label(value)}")
         out.write(")")
     elif isinstance(value, (DSOLocalEquivalent, NoCFIValue)):
         keyword = "no_cfi" if isinstance(value, NoCFIValue) else "dso_local_equivalent"

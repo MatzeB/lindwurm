@@ -31,6 +31,7 @@ from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
     MIFunction,
     register_stack_object,
+    set_block_address,
     set_block_alignment,
     set_landing_pad,
     set_no_edge_hoist,
@@ -525,9 +526,16 @@ class Parser:
                 raise self.fail("expected 'cleanup', 'catch' or 'filter'")
         return LandingPadActions(cleanup, tuple(clauses))
 
+    def _quoted_text(self, what: str) -> str:
+        token = self.token
+        if not isinstance(token, QuotedName):
+            raise self.fail(f"expected {what} in quotes, got '{token.text}'")
+        self.advance()
+        return token.text
+
     def _maybe_function_entry(self, function: MIFunction) -> bool:
-        """`type_infos` or `constant_pool` before the first
-        block (doc/mir_syntax.md)."""
+        """`type_infos`, `block_addresses` or `constant_pool` before the
+        first block (doc/mir_syntax.md)."""
         if type(self.token) is not Name or function.blocks:
             return False
         keyword = self.token.text
@@ -540,6 +548,18 @@ class Parser:
                 raise self.fail("malformed constant pool")
             function.constant_pool = self.context.parse_llvm(self, "globals", text)
             self.advance()
+            self.end_of_line()
+            return True
+        if keyword == "block_addresses":
+            self.advance()
+            self.expect(LBRACKET)
+            labels: list[str] = []
+            while not self.maybe(RBRACKET):
+                labels.append(self._quoted_text("a blockaddress label"))
+                if not self.maybe(COMMA):
+                    self.expect(RBRACKET)
+                    break
+            function.block_addresses = tuple(labels)
             self.end_of_line()
             return True
         if keyword == "type_infos":
@@ -751,6 +771,9 @@ class Parser:
             )
         if self.maybe_name("no_edge_hoist"):
             set_no_edge_hoist(block)
+        if self.maybe_name("block_address"):
+            self.expect(EQUAL)
+            set_block_address(block, self._quoted_text("a blockaddress label"))
 
         if self.token is LBRACE:
             raise self.fail("block bodies no longer use braces; end the label with ':'")

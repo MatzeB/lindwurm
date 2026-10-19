@@ -77,6 +77,10 @@ class MIBlockProperties:
     # Preparation deliberately made this computation conditional. Do not
     # undo that choice by speculating its instructions in edge-move hoisting.
     no_edge_hoist: bool = False
+    # Where an indirect branch lands for `blockaddress(@function, %label)`:
+    # the label as LLVM writes it after `%` (mir/block_address.py). The
+    # block's only in-edge comes from that branch; it is never bypassed.
+    block_address: str | None = None
 
 
 def has_no_edge_hoist(block: Block) -> bool:
@@ -146,6 +150,23 @@ def set_successor_probabilities(
     properties.successor_probabilities = probabilities
 
 
+def block_address(block: Block) -> str | None:
+    """The `blockaddress` label that lands in the block, if any."""
+    properties = block.properties
+    if not isinstance(properties, MIBlockProperties):
+        return None
+    return properties.block_address
+
+
+def set_block_address(block: Block, label: str | None) -> None:
+    properties = block.properties
+    if properties is None:
+        properties = MIBlockProperties()
+        block.properties = properties
+    assert isinstance(properties, MIBlockProperties)
+    properties.block_address = label
+
+
 def set_block_alignment(block: Block, alignment: int) -> None:
     assert alignment > 0 and alignment & (alignment - 1) == 0, alignment
     properties = block.properties
@@ -197,6 +218,11 @@ class MIFunction(Region):
     # The personality and type infos of a function with landing pads, for
     # its exception table (mir/exceptions.py); selection sets it.
     exceptions: FunctionExceptions | None = field(init=False, default=None, repr=False)
+    # The labels of the function's LLVM blocks that a `blockaddress` refers
+    # to, anywhere in the module. Each one is defined: at the block an
+    # indirect branch lands in (MIBlockProperties.block_address), or at the
+    # end of the function when no branch can land there any more.
+    block_addresses: tuple[str, ...] = field(init=False, default=(), repr=False)
 
     def __repr__(self) -> str:
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"

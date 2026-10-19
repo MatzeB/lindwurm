@@ -26,8 +26,10 @@ from isel.extension import KnownExtensions
 from llvm_ir.data_layout import DataLayout
 from mir.mifunction import (
     MIFunction,
+    block_address,
     get_value_name,
     has_no_edge_hoist,
+    set_block_address,
     set_no_edge_hoist,
     set_value_name,
 )
@@ -231,6 +233,8 @@ def isel_block(ctx: ISelContext, source_block: Block) -> Block:
         set_value_name(block, get_value_name(source_block))
         if has_no_edge_hoist(source_block):
             set_no_edge_hoist(block)
+        if (label := block_address(source_block)) is not None:
+            set_block_address(block, label)
         ctx.function.blocks.insert(-1, block)
         value_map[source_block] = block
     else:

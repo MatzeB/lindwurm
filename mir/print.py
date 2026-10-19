@@ -28,6 +28,7 @@ from .jump_table import jump_tables
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
     MIFunction,
+    block_address,
     block_alignment,
     get_stack_object_name,
     get_value_name,
@@ -202,8 +203,9 @@ def format_landing_pad_actions(actions: LandingPadActions) -> str:
 
 def print_block_attributes(out: PrintContext, block: Block) -> None:
     """`align=16` after the block arguments, when layout aligned the block, and
-    `landing_pad` for an unwind target, and `no_edge_hoist` for deliberately
-    conditional computation that edge-move hoisting must preserve."""
+    `landing_pad` for an unwind target, `no_edge_hoist` for deliberately
+    conditional computation that edge-move hoisting must preserve, and
+    `block_address="label"` where an indirect branch lands for that label."""
     alignment = block_alignment(block)
     if alignment != 1:
         out.write(f" align={alignment}")
@@ -214,6 +216,9 @@ def print_block_attributes(out: PrintContext, block: Block) -> None:
             out.write(f"({format_landing_pad_actions(actions)})")
     if has_no_edge_hoist(block):
         out.write(" no_edge_hoist")
+    label = block_address(block)
+    if label is not None:
+        out.write(f" block_address={quote_string(label)}")
 
 
 def print_context(out: TextIO) -> PrintContext:
@@ -300,6 +305,9 @@ def print_function(out: PrintContext, function: MIFunction) -> None:
     if function.exceptions is not None:
         infos = ", ".join(map(_type_info, function.exceptions.type_infos))
         out.write(f"  type_infos [{infos}]\n")
+    if function.block_addresses:
+        labels = ", ".join(map(quote_string, function.block_addresses))
+        out.write(f"  block_addresses [{labels}]\n")
     if function.constant_pool:
         out.write("  constant_pool {\n")
         for entry in function.constant_pool:

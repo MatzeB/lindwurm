@@ -37,8 +37,11 @@ where the aliasee is a function (`_emit_alias()`); C++ compilers make the
 complete-object constructors and destructors aliases of the base-object
 ones.
 
-Not supported: `blockaddress`, and constant expressions other than address
-offsets.
+A `blockaddress` is the private label of the block an indirect branch
+lands in (mir/block_address.py).
+
+Not supported: constant expressions other than address offsets and
+differences.
 """
 
 from __future__ import annotations
@@ -80,11 +83,13 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.types import ArrayType, IntegerType, StructType, Type, VectorType
 from llvm_ir.values import Value
+from mir.block_address import constant_block_address_symbol
 
 from .emit import (
     _assembly_format,
     _AssemblyFormat,
     _quoted,
+    block_address_assembly_label,
     symbol_directives,
     x86_symbol_names,
 )
@@ -262,7 +267,10 @@ class _DataWriter:
         if isinstance(constant, ConstantExpr):
             return self._evaluate_expression(constant)
         if isinstance(constant, BlockAddress):
-            raise ValueError("blockaddress in data is not supported")
+            symbol = constant_block_address_symbol(constant)
+            label = block_address_assembly_label(self.format, symbol)
+            assert label is not None
+            return _Relocatable(plus=label)
         raise ValueError(f"Cannot emit initializer {type(constant).__name__}")
 
     def _evaluate_expression(self, expression: ConstantExpr) -> _Relocatable:

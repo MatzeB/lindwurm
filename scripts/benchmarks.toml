@@ -90,6 +90,11 @@ path = "Misc-C++/stepanov_v1p2.cpp"
 code_size = "small"
 
 [[benchmark]]
+path = "Misc/evalloop.c"
+code_size = "small"
+timed = false
+
+[[benchmark]]
 path = "Misc/flops-1.c"
 code_size = "small"
 

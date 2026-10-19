@@ -22,6 +22,7 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
 from mir.arbitrary import ARBITRARY, is_arbitrary
+from mir.block_address import block_address_symbol, split_block_address_symbol
 from mir.infinite_loops import emitted_blocks
 from mir.jump_table import MIJumpTable, jump_tables
 from mir.mifunction import (
@@ -29,6 +30,7 @@ from mir.mifunction import (
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
+    block_address,
     block_alignment,
     successor_probabilities,
 )
@@ -289,7 +291,24 @@ class _EmitContext:
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
-    return ctx.symbol_names.get(name, f"{ctx.format.global_prefix}{name}")
+    known = ctx.symbol_names.get(name)
+    if known is not None:
+        return known
+    label = block_address_assembly_label(ctx.format, name)
+    if label is not None:
+        return label
+    return f"{ctx.format.global_prefix}{name}"
+
+
+def block_address_assembly_label(format: _AssemblyFormat, symbol: str) -> str | None:
+    """The private label of a symbol from `block_address_symbol()`, where an
+    indirect branch lands (mir/block_address.py); None for other symbols."""
+    parts = split_block_address_symbol(symbol)
+    if parts is None:
+        return None
+    function, label = parts
+    # The length keeps `a_b` and `c` apart from `a` and `b_c`.
+    return _quoted(format.private_label(f"BA{len(function)}_{function}_{label}"))
 
 
 def _block_label(ctx: _EmitContext, block: Block) -> str:
@@ -844,6 +863,9 @@ def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> No
     label = ctx.block_labels.get(block)
     if label is not None:
         ctx.out.write(f"{label}:\n")
+    address = block_address(block)
+    if address is not None:
+        ctx.out.write(f"{_block_address_label(ctx, address)}:\n")
     cfi = ctx.cfi
     if cfi is not None:
         _emit_cfi(ctx, cfi.at_top.get(block, ()))
@@ -851,6 +873,13 @@ def _emit_block(ctx: _EmitContext, block: Block, next_block: Block | None) -> No
         _emit_operation(ctx, operation, next_block)
         if cfi is not None:
             _emit_cfi(ctx, cfi.after.get(operation, ()))
+
+
+def _block_address_label(ctx: _EmitContext, label: str) -> str:
+    symbol = block_address_symbol(ctx.function_name, label)
+    result = block_address_assembly_label(ctx.format, symbol)
+    assert result is not None
+    return result
 
 
 def _referenced_blocks(layout: list[Block]) -> set[Block]:
@@ -994,6 +1023,12 @@ def x86_emit_function(
         next_block = layout[index + 1] if index + 1 < len(layout) else None
         _emit_block(ctx, block, next_block)
 
+    # Labels whose block went away, which nothing can jump to any more,
+    # still need a definition for what refers to them, as llc gives them.
+    landed = {block_address(block) for block in layout}
+    for label in function.block_addresses:
+        if label not in landed:
+            out.write(f"{_block_address_label(ctx, label)}:\n")
     end_label = format.private_label(f"func_end{function_number}")
     out.write(f"{end_label}:\n")
     if lsda is not None and ctx.gap_has_call:

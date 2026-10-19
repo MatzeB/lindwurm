@@ -23,6 +23,7 @@ from llvm_ir.types import Type as LLVMType
 from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value as LLVMValue
 from llvm_ir.visibility import Visibility
+from mir.block_address import BLOCK_ADDRESS_BRANCH
 from mir.jump_table import JUMP_TABLE_DISPATCH
 from mir.mioperation import MIOperationProperties, RegisterValueType
 from mir.module_data import constant_globals
@@ -65,6 +66,7 @@ I_CallBr = _name("call_br", terminator=True)
 I_LandingPad = _name("landing_pad")
 I_Resume = _name("resume", terminator=True)
 I_IndirectBr = _name("indirect_br", terminator=True)
+I_IndirectBr.traits.add(BLOCK_ADDRESS_BRANCH)
 I_CatchSwitch = _name("catch_switch", terminator=True)
 I_CatchPad = _name("catch_pad")
 I_CleanupPad = _name("cleanup_pad")

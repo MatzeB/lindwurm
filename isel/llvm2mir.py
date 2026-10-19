@@ -28,6 +28,7 @@ from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constant_bytes import constant_global_address
 from llvm_ir.constants import (
+    BlockAddress,
     Constant,
     ConstantInt,
     PoisonValue,
@@ -39,6 +40,7 @@ from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import (
     Alloca,
     CallBase,
+    IndirectBr,
     InlineAsm,
     Load,
     MetadataAsValue,
@@ -47,10 +49,16 @@ from llvm_ir.instructions import (
     Select,
 )
 from llvm_ir.metadata import MDTuple, ValueAsMetadata
+from llvm_ir.transform import block_labels
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
 from llvm_ir.values import Value as LLVMValue
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
-from mir.mifunction import MIFunction, set_successor_probabilities, set_value_name
+from mir.mifunction import (
+    MIFunction,
+    set_block_address,
+    set_successor_probabilities,
+    set_value_name,
+)
 from mir.mimodule import MIModule
 from mir.mistate import type_state
 from mir.state_join import join_states
@@ -459,6 +467,66 @@ class _Transfer:
         return result
 
 
+def _destinations(terminator: Instruction) -> list[BasicBlock]:
+    """The successors of `terminator`, in order, an edge each. An
+    `indirectbr` that lists a block twice still has one edge to it: the
+    address it jumps to is the same."""
+    destinations = [
+        operand for operand in terminator.operands if isinstance(operand, BasicBlock)
+    ]
+    if isinstance(terminator, IndirectBr):
+        destinations = list(dict.fromkeys(destinations))
+    return destinations
+
+
+def _merged_probabilities(
+    terminator: IndirectBr, probabilities: tuple[int, ...] | None
+) -> tuple[int, ...] | None:
+    """The probabilities of an `indirectbr`'s successors, those of a block
+    it lists several times added up, as `_destinations()` gives them."""
+    if probabilities is None:
+        return None
+    merged: dict[BasicBlock, int] = {}
+    targets = [
+        operand for operand in terminator.operands if isinstance(operand, BasicBlock)
+    ]
+    for target, probability in zip(targets, probabilities, strict=True):
+        merged[target] = merged.get(target, 0) + probability
+    return tuple(merged.values())
+
+
+def _transfer_block_addresses(
+    llvm_function: Function, function: MIFunction, blocks: dict[BasicBlock, Block]
+) -> None:
+    """Record the labels a `blockaddress` names, and mark the blocks an
+    `indirectbr` lands in with theirs (mir/block_address.py)."""
+    taken = [
+        source
+        for source in llvm_function.basic_blocks
+        if any(isinstance(use.user, BlockAddress) for use in source.uses)
+    ]
+    if not taken:
+        return
+    labels = block_labels(llvm_function)
+    function.block_addresses = tuple(labels[source] for source in taken)
+    entered: set[BasicBlock] = set()
+    for source in llvm_function.basic_blocks:
+        terminator = source.terminator()
+        if not isinstance(terminator, IndirectBr):
+            continue
+        for destination in _destinations(terminator):
+            if destination in entered:
+                # Each indirect branch would have to leave the same values
+                # in the same places, where moves have no edge of their own.
+                raise NotImplementedError(
+                    f"@{llvm_function.name}: %{labels[destination]} is the "
+                    "target of several indirectbr"
+                )
+            entered.add(destination)
+            if destination in taken:
+                set_block_address(blocks[destination], labels[destination])
+
+
 def _phi_input(phi: Phi, source: BasicBlock, occurrence: int) -> LLVMValue:
     matches = [
         phi.operands[index]
@@ -706,14 +774,11 @@ def llvm2mir(
             else transfer.state(plan.ends[source])
         )
 
+    _transfer_block_addresses(llvm_function, function, blocks)
     for source in llvm_function.basic_blocks:
         block = blocks[source]
         terminator = source.terminator()
-        destinations = [
-            operand
-            for operand in terminator.operands
-            if isinstance(operand, BasicBlock)
-        ]
+        destinations = _destinations(terminator)
         if isinstance(terminator, Return):
             values_on_edge = [transfer.state_out[source]]
             if terminator.operands:
@@ -732,6 +797,9 @@ def llvm2mir(
             block.add_successor(blocks[destination], edge_values)
     # The successors in the order of the IR's, which the edges keep.
     for source, probabilities in llvm_branch_probabilities(llvm_function).items():
+        terminator = source.terminator()
+        if isinstance(terminator, IndirectBr):
+            probabilities = _merged_probabilities(terminator, probabilities)
         set_successor_probabilities(blocks[source], probabilities)
     # What MIR keeps of each instruction is a copy of its fields, never the
     # instruction itself: the attributes the parser reads back from their

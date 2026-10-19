@@ -209,10 +209,23 @@ class PtrAddConstantExpr(ConstantExpr):
 
 
 class BlockAddress(Constant):
-    """`blockaddress(@function, %block)`"""
+    """`blockaddress(@function, %block)`. The block is a `BasicBlock` of the
+    function, or a `BlockLabel` where the module only declares it."""
 
     OP_function: ClassVar[int] = 0
     OP_block: ClassVar[int] = 1
+
+
+@dataclass(slots=True)
+class BlockLabel(Value):
+    """A block that a `blockaddress` names in a function whose body is not
+    in the module: the module's data beside MIR (doc/mir_self_contained.md).
+    `label` is the block's name as it is written behind `%`."""
+
+    label: str
+
+    __eq__ = object.__eq__
+    __hash__ = object.__hash__
 
 
 class DSOLocalEquivalent(Constant):

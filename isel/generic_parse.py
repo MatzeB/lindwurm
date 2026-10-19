@@ -106,7 +106,7 @@ def parse_data(parse: Parser, text: str, line: int) -> None:
         f"target triple = {format_string(target.triple.encode())}\n"
     )
     try:
-        data, fragments = module_fragments(header + text)
+        data, fragments = module_fragments(header + text, detached_block_labels=True)
     except ValueError as error:
         raise parse.fail(f"in the data block from line {line}: {error}") from error
     parse.module.data = data
@@ -160,6 +160,7 @@ def _fragments(parse: Parser) -> Fragments:
     context = parse.dialect_state.get("llvm_fragments")
     if context is None:
         context = Fragments()
+        context.parser.detached_block_labels = True
         parse.dialect_state["llvm_fragments"] = context
     assert isinstance(context, Fragments)
     return context

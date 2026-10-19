@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from io import StringIO
 from typing import TextIO, TypeVar, cast
 
+from ir.names import format_name
 from llvm_ir.attributes import Attribute, AttributeGroup
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.calling_convention import (
@@ -16,6 +17,7 @@ from llvm_ir.calling_convention import (
 from llvm_ir.calling_convention import C as CALLING_CONVENTION_C
 from llvm_ir.constants import (
     BlockAddress,
+    BlockLabel,
     ConstantAggregateZero,
     ConstantArray,
     ConstantByte,
@@ -1205,6 +1207,9 @@ class Parser:
     # The labels of every function defined so far, for `blockaddress`.
     _function_blocks: dict[str | int, dict[str | int, BasicBlock]]
     _pending_block_addresses: list[PendingBlockAddress]
+    # Whether a `blockaddress` in a function the text never defines names a
+    # `BlockLabel`, as in MIR's data, rather than being an error.
+    detached_block_labels: bool
     # `!N` used before its definition: where to put the node once it exists.
     _metadata_patches: list[tuple[int, int, Callable[[MDNode], None]]]
     # Values mentioned inside metadata nodes of the function being read.
@@ -1232,6 +1237,7 @@ class Parser:
         self._undefined_types = {}
         self._function_blocks = {}
         self._pending_block_addresses = []
+        self.detached_block_labels = False
         self._metadata_patches = []
         self._function_metadata_values = []
 
@@ -2259,6 +2265,20 @@ class Parser:
             # Its own function included: that one is only complete at its end.
             self._pending_block_addresses.append(pending)
         return block_address
+
+    def resolve_detached_block_labels(self) -> None:
+        """Let each `blockaddress` still waiting for its function's body
+        name a `BlockLabel`, if the function is a declaration or unknown."""
+        still_pending = []
+        for pending in self._pending_block_addresses:
+            function = pending.block_address.operands[BlockAddress.OP_function]
+            if isinstance(function, Function) and function.basic_blocks:
+                still_pending.append(pending)
+                continue
+            label = pending.placeholder.name_or_id
+            text = str(label) if isinstance(label, int) else format_name(label)
+            replace_all_uses_with(pending.placeholder, BlockLabel(typ_label, text))
+        self._pending_block_addresses = still_pending
 
     def _resolve_block_address(self, pending: PendingBlockAddress) -> None:
         label = pending.placeholder.name_or_id
@@ -4184,6 +4204,8 @@ class Parser:
                 )
                 continue
             patch(node)
+        if self.detached_block_labels:
+            self.resolve_detached_block_labels()
         for pending in self._pending_block_addresses:
             self._error(
                 f"line {pending.line}: Expected function name in blockaddress",

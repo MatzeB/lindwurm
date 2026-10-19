@@ -45,6 +45,7 @@ from mir.register import (
 )
 
 from .arbitrary import ARBITRARY, is_arbitrary
+from .block_address import is_block_address_branch
 from .jump_table import JUMP_TABLE_DISPATCH, jump_table_users, jump_tables
 from .mifunction import (
     FRAME_LAYOUTED,
@@ -52,6 +53,7 @@ from .mifunction import (
     REGISTERS_ASSIGNED,
     SCHEDULED,
     MIFunction,
+    block_address,
     get_value_name,
     is_landing_pad,
 )
@@ -761,6 +763,24 @@ def _check_block(
             _check_operation(ctx, block, operation, is_last=operation is last)
 
 
+def _check_block_addresses(ctx: MIVerifyContext, function: MIFunction) -> None:
+    """A `blockaddress` label lands in one block, which one indirect branch
+    at most enters (mir/block_address.py)."""
+    labels: set[str] = set()
+    for block in function.blocks:
+        label = block_address(block)
+        if label is None:
+            continue
+        with context_block(ctx, block):
+            if label in labels:
+                ctx.error(f"blockaddress label {label} lands in several blocks")
+            labels.add(label)
+            if label not in function.block_addresses:
+                ctx.error(f"blockaddress label {label} is not in block_addresses")
+            if sum(is_block_address_branch(edge.source) for edge in block.ins) > 1:
+                ctx.error(f"Several indirect branches land on label {label}")
+
+
 def _check_register_definitions(
     ctx: MIVerifyContext, block: Block, definitions: set[Value]
 ) -> None:
@@ -940,6 +960,7 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
                 ctx.error(f"Jump table {index} has empty or invalid successor slots")
             elif set(table.entries) != set(range(len(dispatch.outs))):
                 ctx.error(f"Jump table {index} does not cover every successor")
+    _check_block_addresses(ctx, function)
     definitions: set[Value] = {
         argument for block in function.blocks for argument in block.arguments
     }
