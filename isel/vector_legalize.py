@@ -1816,10 +1816,16 @@ def _widen_sources(
     vector of the most lanes among them and `typ`, lanes past its own
     undefined: a shuffle within its register, so that one shuffle of two
     sources, or a fold of more, takes them, rather than lane by lane. None
-    where they differ in more or already agree."""
+    where they differ in more or already agree, and for a piece of two
+    lanes, which lane by lane takes as few instructions."""
     types = [g.value_type(v) for v in sources]
-    if len(sources) < 2 or not all(
-        isinstance(t, VectorType) and t.element_type == typ.element_type for t in types
+    if (
+        len(sources) < 2
+        or typ.num_elements < 4
+        or not all(
+            isinstance(t, VectorType) and t.element_type == typ.element_type
+            for t in types
+        )
     ):
         return None
     lanes = max(typ.num_elements, *(t.num_elements for t in types))  # ty: ignore[unresolved-attribute]
