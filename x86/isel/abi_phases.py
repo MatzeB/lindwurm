@@ -95,7 +95,7 @@ def _supported_attributes(attributes: tuple[Attribute, ...]) -> bool:
     )
 
 
-def _call_argument_attributes(call: Operation, index: int) -> tuple[Attribute, ...]:
+def call_argument_attributes(call: Operation, index: int) -> tuple[Attribute, ...]:
     all_attributes = g.attr(call, "argument_attributes", ())
     attributes = all_attributes[index] if index < len(all_attributes) else ()
     target = g.payload(call.operands[0].value)
@@ -200,7 +200,7 @@ def plan_x86_abi(function: MIFunction) -> None:
                 or g.attr(call, "function_type").variable_arguments
                 or not _supported_attributes(_call_return_attributes(call))
                 or any(
-                    not _supported_attributes(_call_argument_attributes(call, index))
+                    not _supported_attributes(call_argument_attributes(call, index))
                     for index in range(len(g.call_arguments(call)))
                 )
                 # `tail` and `notail` are hints; a musttail call needs its
@@ -227,7 +227,7 @@ def plan_x86_abi(function: MIFunction) -> None:
                 tuple(
                     _extension(
                         g.value_type(arg),
-                        _call_argument_attributes(call, index),
+                        call_argument_attributes(call, index),
                     )
                     for index, arg in enumerate(g.call_arguments(call))
                 ),
@@ -266,7 +266,7 @@ def _entry_registers(function: MIFunction, plan: ABIPlan) -> bool:
     assert convention is not None
     entry = function.entry()
     if len(convention.argument_locations) != len(entry.arguments) - 1 or any(
-        isinstance(location, int) for location in convention.argument_locations
+        not isinstance(location, Register) for location in convention.argument_locations
     ):
         return False
     for argument, location, extension in zip(
@@ -314,7 +314,9 @@ def _calls(plan: ABIPlan) -> None:
         convention = call_plan.convention
         if (
             len(convention.return_values) > 1
-            or any(isinstance(loc, int) for loc in convention.argument_locations)
+            or any(
+                not isinstance(loc, Register) for loc in convention.argument_locations
+            )
             or len(call.operands) < 1 + len(g.call_arguments(call))
         ):
             continue

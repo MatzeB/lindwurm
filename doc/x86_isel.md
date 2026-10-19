@@ -1349,6 +1349,22 @@ this hook.
   those stores and the call, and the consumed load output is excluded from the
   incoming join. See [state DAG integration](x86_state_dag.md). A variadic call sets `al` to the number of vector registers used by all
   arguments.
+- **Memory arguments** (`byval`, `sret`): a `byval` pointer takes no
+  register. The memory it points to is the argument, passed on the stack as
+  LLVM's `CCPassByVal<8, 8>` places it: its allocation size at the next
+  offset aligned to at least 8 bytes, or more as its `align` attribute (else
+  its type's ABI alignment) asks, with the following 8-byte slots after it
+  (a `StackBlock` location, `memory_arguments()` in
+  x86/calling_convention.py). The caller copies it into its outgoing block
+  in the call's state chain (`_copy_byval()`), as LLVM's
+  `CreateCopyOfByValArgument`: quadwords and a tail of 4, 2 and 1 bytes,
+  beyond 32 bytes XMM moves first. LLVM switches to `rep movsq` above 128
+  bytes; the moves here stay unrolled at any size. The callee's pointer is
+  the address of its incoming block, which it may write. An `sret` pointer
+  is an ordinary first argument, but a function defined with one returns it
+  in `rax`, as SysV requires and C callers may rely on (`sret_argument`);
+  a call ignores that result. A tail call passing `byval` memory is not
+  made, nor are tail calls from functions with `sret` arguments.
 - **Tail calls** (`_match_tail_call()`): a `ret` of a direct call's result
   with at most six arguments, no allocas in the function, no byval-like
   attributes and a non-variadic caller becomes `jmp sym`, or a memory jump

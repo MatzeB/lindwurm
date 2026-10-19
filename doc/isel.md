@@ -344,7 +344,8 @@ Unsupported signatures remain without a function plan, and special calls
 remain without a call plan. This is partial conversion: no later pass may
 infer that every call has been lowered merely because ABI planning ran.
 ABI-changing attributes such as `byval`, `sret`, `inreg`, `nest`, and
-`swifterror` leave the boundary generic, as do variadics and non-C calling
+`swifterror` leave the boundary generic (x86 selection then places `byval`
+memory and returns `sret` pointers itself, doc/x86_isel.md), as do variadics and non-C calling
 conventions. Direct calls combine call-site and declaration attributes.
 
 Planning and materialization remain separate inspection points. No SSA

@@ -42,6 +42,8 @@ class X86ISel(ISelContext):
     ymm: bool = False
     # Set up for a function that calls `va_start`.
     varargs: VarArgs | None = None
+    # The argument a function defined with `sret` returns in RAX.
+    sret_argument: Value | None = field(default=None, repr=False)
     fp80_scratch: StackObject | None = None
     # The frame slot of each static alloca selected so far.
     alloca_slots: dict[Operation, StackObject] = field(default_factory=dict)

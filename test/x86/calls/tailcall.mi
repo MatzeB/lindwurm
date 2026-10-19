@@ -266,10 +266,15 @@ func @ordinary_byval {
 // func @ordinary_byval {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state = g.frame_setup %0:state
-//     %10:state = x.CALL64pcrel32 [@byval_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %1:x.rdi, %9:state
+//     %10:state, %11:x.gr64 = x.MOV64rm [0(#1)] %0:state, %1:x.gr64
+//     %12:state = x.MOV64mr [stack] %10:state, %11:x.gr64, %9:state
+//     %13:state = x.CALL64pcrel32 [@byval_sink@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %12:state, %9:state
 //     x.RET64
-//     > ^exit %10, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+//     > ^exit %13, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+//   frame {
+//     stack: size=8, align=8, outgoing=0
+//   }
 // }
 // ```
 func @tail_count {

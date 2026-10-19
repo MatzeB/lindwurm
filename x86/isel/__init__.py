@@ -29,6 +29,7 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.alloca_lifetime import has_scoped_lifetime
 from isel.branch_conditions import logical_parts
+from isel.calling_convention import StackBlock
 from isel.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.extension import ExtensionKind, KnownExtensions
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
@@ -117,11 +118,11 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import StateType as StateType
 from mir.mistate import type_state
-from mir.register import RegisterClass
+from mir.register import Register, RegisterClass
 from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
-from x86.isel.abi_phases import ABIPlan
+from x86.isel.abi_phases import ABIPlan, call_argument_attributes
 from x86.isel.legalize import prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer
 
@@ -131,6 +132,8 @@ from ..calling_convention import (
     FP_PARAMETER_REGS,
     GR_PARAMETER_REGS,
     decide_calling_conv,
+    memory_arguments,
+    sret_index,
 )
 from ..extension import x86_extension_rule
 from ..frame import STACK_ALIGNMENT, stack_addresses
@@ -258,6 +261,7 @@ from ..gen.instructions import (
     I_MOVSX64rr16,
     I_MOVSX64rr32,
     I_MOVUPSmr,
+    I_MOVUPSrm,
     I_MOVZX32rm8,
     I_MOVZX32rm16,
     I_MOVZX32rr8,
@@ -1091,10 +1095,18 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
                     ctx.entry_state = add_state_res(operation, I_MOV64rm.RES_state)
                     parts.append(add_reg_res(operation, I_MOV64rm.RES_dst))
                 else:
+                    assert isinstance(location, Register)
                     parts.append(register_values[location])
             ctx.aggregate_parts[llvm_arg] = tuple(parts)
             continue
         location = next(locations)
+        if isinstance(location, StackBlock):
+            # The caller copied the memory there: its address is the value.
+            block_slot = StackObject(
+                location.size, location.align, incoming_offset=8 + location.offset
+            )
+            isel_map_value(ctx, llvm_arg, _stack_pointer(ctx, block_slot))
+            continue
         if not isinstance(location, int):
             argument = register_values[location]
             source_type = llvm_arg.type
@@ -1140,15 +1152,7 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
             0,
             8,
             name="varargs.overflow",
-            incoming_offset=8
-            + max(
-                (
-                    loc + 8
-                    for loc in convention.argument_locations
-                    if isinstance(loc, int)
-                ),
-                default=0,
-            ),
+            incoming_offset=8 + convention.stack_end(),
         ),
         sum(reg in GR_PARAMETER_REGS for reg in convention.arguments) * 8,
         48 + sum(reg in FP_PARAMETER_REGS for reg in convention.arguments) * 16,
@@ -1244,6 +1248,54 @@ class _MemoryAccess:
         assert self.state is not None
         isel_map_state(self.ctx, self.anchor, self.state)
         return self.state
+
+
+# The moves of a byval copy, by size: XMM moves for long blocks, then the
+# largest integer move that fits for the rest.
+_COPY_MOVES = (
+    (16, I_MOVUPSrm, I_MOVUPSmr),
+    (8, I_MOV64rm, I_MOV64mr),
+    (4, I_MOV32rm, I_MOV32mr),
+    (2, I_MOVZX32rm16, I_MOV16mr),
+    (1, I_MOVZX32rm8, I_MOV8mr),
+)
+
+
+def _copy_byval(
+    ctx: X86ISel,
+    stack_access: _MemoryAccess,
+    pointer: Value,
+    location: StackBlock,
+    area_pointer: Value | None,
+) -> None:
+    """Copy the memory a `byval` argument points to into its block of the
+    outgoing arguments, in the call's state chain, as LLVM's
+    CreateCopyOfByValArgument does. Blocks of up to 32 bytes move in
+    quadwords like llc's, longer ones in XMM registers first."""
+    source = pointer
+    if not g.is_selected(source, ctx.function):
+        selected = _isel_value_now(ctx, source)
+        assert selected is not None
+        source = selected
+    if area_pointer is not None:
+        destination: Value | StackObject = area_pointer
+        base = location.offset
+    else:
+        destination = StackObject(
+            location.size, location.align, outgoing_offset=location.offset
+        )
+        base = 0
+    offset = 0
+    while offset < location.size:
+        left = location.size - offset
+        size, load, store = next(
+            move
+            for move in _COPY_MOVES
+            if move[0] <= left and (move[0] != 16 or location.size > 32)
+        )
+        value = stack_access.load(load, source, offset)
+        stack_access.store(store, destination, base + offset, value)
+        offset += size
 
 
 def _va_pointer(value: Value) -> None:
@@ -1679,6 +1731,13 @@ def _isel_call(
             argument_types=[
                 g.value_type(argument) for argument in g.call_arguments(llvm_call)
             ],
+            byval=memory_arguments(
+                [
+                    call_argument_attributes(llvm_call, index)
+                    for index in range(len(g.call_arguments(llvm_call)))
+                ],
+                ctx.data_layout,
+            ),
         )
     )
     block = isel_parent(ctx, llvm_call)
@@ -1703,18 +1762,14 @@ def _isel_call(
     # argument area would be: each call allocates its own instead.
     area_size = 0
     area_pointer: Value | None = None
-    stack_locations = [
-        location
-        for location in calling_convention.argument_locations
-        if isinstance(location, int)
-    ]
-    if stack_locations and ctx.function.has_property(DYNAMIC_STACK):
+    stack_end = calling_convention.stack_end()
+    if stack_end and ctx.function.has_property(DYNAMIC_STACK):
         if tail or invoke:
             raise ValueError(
                 "Stack arguments of a tail call or invoke in a function with "
                 "a dynamic stack"
             )
-        area_size = (max(stack_locations) + 8 + 15) & -16
+        area_size = (stack_end + 15) & -16
         area_pointer, stack_access.state = _isel_dynamic_stack.select_call_area(
             ctx, llvm_call, area_size, state_input
         )
@@ -1730,6 +1785,11 @@ def _isel_call(
     for (argument, _), location in zip(
         arguments, calling_convention.argument_locations, strict=True
     ):
+        if isinstance(location, StackBlock):
+            if tail:
+                raise ValueError("A tail call cannot pass memory byval")
+            _copy_byval(ctx, stack_access, argument, location, area_pointer)
+            continue
         if not isinstance(location, int):
             continue
         slot: Value | StackObject = (
@@ -1808,7 +1868,7 @@ def _isel_call(
     for (argument, constraint), register in zip(
         arguments, calling_convention.argument_locations, strict=True
     ):
-        if isinstance(register, int):
+        if not isinstance(register, Register):
             continue
         operand_constraint = (
             replace(constraint)
@@ -2605,6 +2665,8 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
             returned.append(source_value)
         else:
             returned.extend(_isel_eh.aggregate_parts(ctx, source_value))
+    if ctx.sret_argument is not None:
+        returned.append(ctx.sret_argument)
     assert len(ctx.return_values) == len(returned)
     for value in returned:
         if g.is_selected(value, ctx.function):
@@ -5588,17 +5650,23 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     if not isinstance(plan, ABIPlan):
         raise ValueError("x86 selection requires an ABI plan")
     graph = ir_function
-    function_type = cast(LLVMFunctionType, g.function_declaration(graph).value_type)
-    calling_convention = plan.function or decide_calling_conv(
-        function_type, for_call=False
-    )
+    declaration = g.function_declaration(graph)
+    function_type = cast(LLVMFunctionType, declaration.value_type)
     data_layout = (
         graph.module.data_layout
         if graph.module is not None
         else DataLayout(
-            g.function_declaration(graph).parent.data_layout
+            declaration.parent.data_layout
             or b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
         )
+    )
+    parameter_attributes = [argument.attributes for argument in declaration.arguments]
+    sret = sret_index(parameter_attributes)
+    calling_convention = plan.function or decide_calling_conv(
+        function_type,
+        for_call=False,
+        byval=memory_arguments(parameter_attributes, data_layout),
+        returns_sret=sret is not None,
     )
     if not data_layout.little_endian or data_layout.pointer_size_bits() != 64:
         raise ValueError("X86 ISel requires little-endian data and 64-bit pointers")
@@ -5611,6 +5679,8 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         data_layout=data_layout,
     )
     ctx.policy = policy
+    if sret is not None and function_type.return_type is llvm_typ_void:
+        ctx.sret_argument = graph.entry().arguments[1 + sret]
     if policy.isel_am_protect:
         ctx.protected_addresses = protected_addresses(graph)
     ctx.function.name = ir_function.name

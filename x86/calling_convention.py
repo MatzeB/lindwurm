@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
-from isel.calling_convention import CallingConvention
+from isel.calling_convention import CallingConvention, StackBlock
+from llvm_ir.attributes import Attribute
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import ArrayType as LLVMArrayType
 from llvm_ir.types import FunctionType as LLVMFunctionType
 from llvm_ir.types import IntegerType as LLVMIntegerType
@@ -77,16 +80,69 @@ GR_RETURN_REGS = (R_RAX, R_RDX, R_RCX)
 FP_RETURN_REGS = CLS_VR128.members[:2]
 
 
+@dataclass(slots=True, frozen=True)
+class ByvalArgument:
+    """The size and alignment of the memory a `byval` argument passes."""
+
+    size: int
+    align: int
+
+
+def memory_arguments(
+    attributes: Sequence[tuple[Attribute, ...]], layout: DataLayout
+) -> tuple[ByvalArgument | None, ...]:
+    """What each argument with these attributes passes in memory: the
+    `byval` type's allocation size, at least 8 bytes aligned as LLVM's
+    CC_X86_64_C (`CCPassByVal<8, 8>`) places it, or more as its `align`
+    attribute, else the type's ABI alignment, asks."""
+    result: list[ByvalArgument | None] = []
+    for group in attributes:
+        byval = next((a for a in group if not a.is_string and a.name == "byval"), None)
+        if byval is None:
+            result.append(None)
+            continue
+        typ = byval.argument
+        if not isinstance(typ, LLVMType):
+            raise ValueError("byval without a type")
+        align = next(
+            (a.argument for a in group if not a.is_string and a.name == "align"),
+            None,
+        )
+        if not isinstance(align, int):
+            align = layout.abi_alignment(typ)
+        result.append(ByvalArgument(max(layout.alloc_size(typ), 1), max(align, 8)))
+    return tuple(result)
+
+
+def sret_index(attributes: Sequence[tuple[Attribute, ...]]) -> int | None:
+    """The argument carrying the `sret` pointer, which SysV returns in RAX."""
+    return next(
+        (
+            index
+            for index, group in enumerate(attributes)
+            if any(not a.is_string and a.name == "sret" for a in group)
+        ),
+        None,
+    )
+
+
 def decide_calling_conv(
     llvm_function_type: LLVMFunctionType,
     for_call: bool,
     argument_types: Sequence[LLVMType] | None = None,
+    byval: Sequence[ByvalArgument | None] = (),
+    *,
+    returns_sret: bool = False,
 ) -> CallingConvention:
     """Register and stack locations used to pass arguments and return values.
 
     `argument_types` overrides the declared parameter types and has to be
     supplied at a call to a variadic function, whose function type does not
-    describe the variadic part.
+    describe the variadic part. `byval` gives the memory the arguments pass
+    whole, `memory_arguments()`: their pointer takes no register, and the
+    caller copies the memory to the stack block of the location. A function
+    defined with an `sret` argument, `returns_sret`, returns that pointer in
+    RAX.
     """
     callee_saves: list[Register] = []
     if for_call:
@@ -105,9 +161,18 @@ def decide_calling_conv(
     else:
         llvm_parameter_types = argument_types
     arguments: list[Register] = []
-    argument_locations: list[Register | int] = []
+    argument_locations: list[Register | int | StackBlock] = []
     stack_offset = 0
-    for llvm_parameter_type in llvm_parameter_types:
+    for index, llvm_parameter_type in enumerate(llvm_parameter_types):
+        memory = byval[index] if index < len(byval) else None
+        if memory is not None:
+            stack_offset = -(-stack_offset // memory.align) * memory.align
+            argument_locations.append(
+                StackBlock(stack_offset, memory.size, memory.align)
+            )
+            # The next argument's 8-byte slot comes after it.
+            stack_offset = (stack_offset + memory.size + 7) & -8
+            continue
         if _sse_vector(llvm_parameter_type):
             if fp_parameter_index >= len(FP_PARAMETER_REGS):
                 raise Exception("TODO: vector arguments on the stack")
@@ -160,6 +225,8 @@ def decide_calling_conv(
 
     llvm_return_type = llvm_function_type.return_type
     return_values: list[Register] = []
+    if returns_sret and llvm_return_type is llvm_typ_void:
+        return_values.append(R_RAX)
     if isinstance(llvm_return_type, LLVMStructType):
         # A struct of scalars returns member by member, as LLVM's
         # RetCC_X86_64_C does: integers and pointers in RAX, RDX and RCX,
