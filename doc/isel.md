@@ -722,16 +722,18 @@ new edges.
 
 ## GEP preparation
 
-`isel_preparation()` lowers every scalar, fixed-layout `getelementptr` to a
+`isel_preparation()` lowers scalar, fixed-layout `getelementptr` instructions to a
 chain of `PtrAdd`s (`llvm_ir/instructions.py`): exactly two operands, a
 pointer and an integer byte offset of the address space's index width, with
 the base's type and the semantics of an unflagged `getelementptr i8` — not
 integer addition on the pointer, so a narrower index width leaves the higher
 pointer bits alone. There is no element type and no implicit scale. A
 `PtrAdd` prints as `getelementptr i8`; reading that back gives a GEP, and
-preparing again gives the same `PtrAdd`, as the pass is idempotent. It mutates
-the function `x86_select_instructions()` receives, and it and selection have
-to use the same data layout, target defaults included.
+preparing again gives the same `PtrAdd`, as the pass is idempotent. The LLVM
+preparation runs before strength reduction in loops. The normal pipeline
+also lowers GEPs in `rewrite_generic_mir()`, after LLVM-to-MIR transfer and
+constant-expression expansion. Both use `decompose_gep()` and the same data
+layout, target defaults included.
 
 The normal form, after LLVM's `emitGEPOffset` and `collectOffset`:
 
@@ -774,8 +776,25 @@ The normal form, after LLVM's `emitGEPOffset` and `collectOffset`:
 The chain exposes common intermediate addresses to CSE and strength
 reduction, and the address matcher still folds a single-use chain into one
 address. GEP constant expressions become `PtrAddConstantExpr`s, recursively,
-and stay constants, also on phi edges. They are copied, so that other users
-of a shared constant keep theirs; their indices have to be literal integers.
+and stay constants, also on phi edges, when their indices are literal
+integers. Symbolic indices, such as a `ptrtoint` of a global or a difference
+of symbol addresses, keep the typed GEP constant expression during LLVM
+preparation: LLVM constant expressions cannot spell the required sign
+extension and multiplication. `lower_x86_mir()` exposes these as ordinary
+MIR GEPs and expands their index expressions; the generic GEP rewrite then
+applies the same casts and scales as for instruction indices. Constant
+graphs are copied, so shared users and global initializers stay unchanged.
+
+For integral pointers whose index width is smaller than their representation,
+the generic rewrite expands `PtrAdd` into integer operations: retain the
+base's high bits, add the offset to its low bits at index width, zero-extend
+that result and join the two disjoint parts. This implements LLVM's
+[GEP wrapping semantics](https://llvm.org/docs/LangRef.html#getelementptr-instruction)
+without letting an address-mode fold carry or borrow into the upper bits.
+The final pointer keeps its address space, including a segment's. Non-integral
+pointer representations are left for a target-specific lowering. The x86
+strength-reduction wrapper skips narrow-index layouts until recurrence
+analysis and expansion stop assuming full 64-bit pointer sums.
 
 Upstream LLVM points the same way: InstCombine splits GEPs with several
 non-zero offsets

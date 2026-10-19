@@ -37,14 +37,18 @@ Next improvements, with priorities to be checked against real inputs:
    `scripts/backend_inventory.py` compiles function bodies independently:
    test whole-module emission, linking and execution too before claiming
    that a program works.
-2. Extend address preparation beyond fixed scalar GEPs (doc/isel.md, "GEP
-   preparation"): scalable GEPs, symbolic constant-expression indices,
-   address spaces other than 0 and the x86 segments' (256 to 258), and non-64-bit
-   pointer or index layouts. Local fixed vector GEPs go lane by lane.
-   Runtime i128 indices now truncate through wide-integer legalization; other
-   widths above 64 bits still need it. GEP flags other than those carried to the scaling
-   `mul` are dropped. Fold static alloca addresses into memory operands
-   rather than materializing each with a LEA.
+2. Extend address preparation beyond fixed layouts (doc/isel.md, "GEP
+   preparation"): scalable GEPs, address spaces other than 0 and the x86
+   segments' (256 to 258), and non-64-bit pointer representations. Symbolic
+   constant-expression indices now expand into ordinary MIR arithmetic.
+   Narrow index layouts preserve the upper pointer bits; loop strength
+   reduction still assumes 64-bit pointer sums and is skipped for these
+   layouts. Local fixed vector GEPs go lane by lane. Runtime i128 indices
+   truncate through wide-integer legalization; other widths above 64 bits
+   still need it. GEP flags other than those
+   carried to the scaling `mul` are dropped. Segment memory operands and
+   direct static-alloca memory operands are already implemented; only an
+   alloca address needed as a value takes a LEA.
 3. Integers wider than 64 bits: i128 add/sub/mul, shifts, comparisons,
    bitwise operations, selects, loop values, non-atomic loads/stores and SysV
    arguments/returns now lower to i64 words (doc/wide_integers.md). Left:

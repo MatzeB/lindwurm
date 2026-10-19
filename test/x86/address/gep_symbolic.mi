@@ -1,0 +1,183 @@
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-p:64:64-i64:64"
+data {
+@address_object = dso_local global [64 x i8] zeroinitializer
+declare ptr @symbolic_scaled()
+declare ptr @symbolic_narrow()
+declare ptr @symbolic_nested()
+declare ptr @symbolic_phi(i1)
+declare ptr @symbolic_loop(i32)
+declare ptr @symbolic_segment_cast()
+}
+g = import generic
+func @symbolic_scaled {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i32, ptr null, i64 ptrtoint (ptr @address_object to i64))"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// func @symbolic_scaled {
+//   ^entry(%0:state):
+//     %1:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %2, %3
+//     %2:llvm<ptr> = g.constant [constant="ptr null"]
+//     %3:llvm<i64> = g.ptrtoint %4
+//     %4:llvm<ptr> = g.global [@address_object]
+//     g.return
+//     > ^exit %0, %1
+//   ^exit(%5:state, %6:llvm<ptr>):
+// }
+// ```
+func @symbolic_narrow {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i32, ptr null, i32 trunc (i64 ptrtoint (ptr @address_object to i64) to i32))"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// func @symbolic_narrow {
+//   ^entry(%0:state):
+//     %1:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %2, %3
+//     %2:llvm<ptr> = g.constant [constant="ptr null"]
+//     %3:llvm<i32> = g.trunc %4
+//     %4:llvm<i64> = g.ptrtoint %5
+//     %5:llvm<ptr> = g.global [@address_object]
+//     g.return
+//     > ^exit %0, %1
+//   ^exit(%6:state, %7:llvm<ptr>):
+// }
+// ```
+func @symbolic_nested {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr getelementptr (i8, ptr null, i64 ptrtoint (ptr @address_object to i64)), i64 12)"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// func @symbolic_nested {
+//   ^entry(%0:state):
+//     %1:llvm<ptr> = g.ptr_add %2, %3
+//     %2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %4, %5
+//     %3:llvm<i64> = g.constant [constant="i64 12"]
+//     %4:llvm<ptr> = g.constant [constant="ptr null"]
+//     %5:llvm<i64> = g.ptrtoint %6
+//     %6:llvm<ptr> = g.global [@address_object]
+//     g.return
+//     > ^exit %0, %1
+//   ^exit(%7:state, %8:llvm<ptr>):
+// }
+// ```
+func @symbolic_phi {
+  ^entry(%0:state, %choose:llvm<i1>):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i32, ptr null, i64 ptrtoint (ptr @address_object to i64))"]
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr null, i64 ptrtoint (ptr @address_object to i64))"]
+    g.br [probabilities=(0x40000000, 0x40000000)] %choose
+    > ^a %0
+    > ^b %0
+  ^a(%3:state):
+    g.br
+    > ^join %3, %2
+  ^b(%4:state):
+    g.br
+    > ^join %4, %1
+  ^join(%5:state, %p:llvm<ptr>):
+    g.return
+    > ^exit %5, %p
+  ^exit(%6:state, %7:llvm<ptr>):
+}
+// ```output
+// func @symbolic_phi {
+//   ^entry(%0:state, %choose:llvm<i1>):
+//     %1:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %3, %4
+//     %2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %5, %6
+//     %3:llvm<ptr> = g.constant [constant="ptr null"]
+//     %4:llvm<i64> = g.ptrtoint %7
+//     %5:llvm<ptr> = g.constant [constant="ptr null"]
+//     %6:llvm<i64> = g.ptrtoint %8
+//     %7:llvm<ptr> = g.global [@address_object]
+//     %8:llvm<ptr> = g.global [@address_object]
+//     g.br [probabilities=(0x40000000, 0x40000000)] %choose
+//     > ^a %0
+//     > ^b %0
+//   ^a(%9:state):
+//     g.br
+//     > ^join %9, %2
+//   ^b(%10:state):
+//     g.br
+//     > ^join %10, %1
+//   ^join(%11:state, %p:llvm<ptr>):
+//     g.return
+//     > ^exit %11, %p
+//   ^exit(%12:state, %13:llvm<ptr>):
+// }
+// ```
+func @symbolic_loop {
+  ^entry(%0:state, %count:llvm<i32>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr null, i64 ptrtoint (ptr @address_object to i64))"]
+    %3:llvm<i64> = g.constant [constant="i64 1"]
+    g.br
+    > ^loop %0, %1
+  ^loop(%4:state, %lsr.iv:llvm<i64>):
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+    %lsr.cast:llvm<i32> = g.trunc %lsr.iv.next
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.cast, %count
+    %scevgep:llvm<ptr> = g.ptr_add %2, %lsr.iv.next
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %4, %lsr.iv.next
+    > ^exit %4
+  ^exit(%5:state):
+    g.return
+    > ^abi_exit %5, %scevgep
+  ^abi_exit(%6:state, %7:llvm<ptr>):
+}
+// ```output
+// func @symbolic_loop {
+//   ^entry(%0:state, %count:llvm<i32>):
+//     %1:llvm<i64> = g.constant [constant="i64 0"]
+//     %2:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %4, %5
+//     %3:llvm<i64> = g.constant [constant="i64 1"]
+//     %4:llvm<ptr> = g.constant [constant="ptr null"]
+//     %5:llvm<i64> = g.ptrtoint %6
+//     %6:llvm<ptr> = g.global [@address_object]
+//     g.br
+//     > ^loop %0, %1
+//   ^loop(%7:state, %lsr.iv:llvm<i64>):
+//     %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %3
+//     %lsr.cast:llvm<i32> = g.trunc %lsr.iv.next
+//     %more:llvm<i1> = g.icmp [pred=$g.ult] %lsr.cast, %count
+//     %scevgep:llvm<ptr> = g.ptr_add %2, %lsr.iv.next
+//     g.br [probabilities=(0x7c000000, 0x04000000)] %more
+//     > ^loop %7, %lsr.iv.next
+//     > ^exit %7
+//   ^exit(%8:state):
+//     g.return
+//     > ^abi_exit %8, %scevgep
+//   ^abi_exit(%9:state, %10:llvm<ptr>):
+// }
+// ```
+func @symbolic_segment_cast {
+  ^entry(%0:state):
+    %1:llvm<ptr> = g.constant [constant="ptr getelementptr (i8, ptr null, i64 ptrtoint (ptr addrspacecast (ptr addrspace(256) inttoptr (i64 1234 to ptr addrspace(256)) to ptr) to i64))"]
+    g.return
+    > ^exit %0, %1
+  ^exit(%2:state, %3:llvm<ptr>):
+}
+// ```output
+// func @symbolic_segment_cast {
+//   ^entry(%0:state):
+//     %1:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %2, %3
+//     %2:llvm<ptr> = g.constant [constant="ptr null"]
+//     %3:llvm<i64> = g.ptrtoint %4
+//     %4:llvm<ptr> = g.addr_space_cast %5
+//     %5:llvm<ptr addrspace(256)> = g.inttoptr %6
+//     %6:llvm<i64> = g.constant [constant="i64 1234"]
+//     g.return
+//     > ^exit %0, %1
+//   ^exit(%7:state, %8:llvm<ptr>):
+// }
+// ```

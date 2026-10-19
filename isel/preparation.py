@@ -21,7 +21,7 @@ from llvm_ir.constants import (
     GetElementPtrConstantExpr,
     PtrAddConstantExpr,
 )
-from llvm_ir.data_layout import DataLayout, LayoutError
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.gep import GEPOffset, decompose_gep
 from llvm_ir.globals import GlobalValue
@@ -81,7 +81,8 @@ def lower_geps(
     `nuw`, which strength reduction relies on; the PtrAdds are unflagged.
     Validate decomposition before mutating so a bad GEP doesn't half-lower a
     function. Constant graphs are copied, not changed in other functions or
-    global initializers that happen to share them.
+    global initializers that happen to share them. GEP constant expressions
+    with symbolic indices stay typed GEPs until MIR can expose their arithmetic.
     """
     instructions = [inst for block in function for inst in block]
     plans: dict[GetElementPtr | GetElementPtrConstantExpr, GEPOffset] = {}
@@ -95,11 +96,11 @@ def lower_geps(
             scalar_only and isinstance(value.type, VectorType)
         ):
             plan = decompose_gep(value, data_layout)
-            if isinstance(value, GetElementPtrConstantExpr) and plan.terms:
-                raise LayoutError(
-                    "GEP constant expression requires literal integer indices"
-                )
-            plans[value] = plan
+            # LLVM constant expressions cannot spell the sext/mul needed for
+            # symbolic indices. Keep their typed GEP until MIR expansion can
+            # introduce ordinary SSA operations, including on phi inputs.
+            if not isinstance(value, GetElementPtrConstantExpr) or not plan.terms:
+                plans[value] = plan
         if isinstance(value, Constant) and not isinstance(value, GlobalValue):
             for operand in value.operands:
                 validate(operand)

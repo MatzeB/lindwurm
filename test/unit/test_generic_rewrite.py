@@ -196,11 +196,21 @@ def test_relative_load_uses_current_operands_and_preserves_state(
     assert rewrite_generic_mir(function, module.get_data_layout())
     assert not rewrite_generic_mir(function, module.get_data_layout())
     assert not any(op.name is ops.I_Call for op in block)
-    adds = [op for op in block if op.name is ops.I_PtrAdd]
+    if pointer_index_bits == 32:
+        adds = [op for op in block if op.name is ops.I_Add]
+        addresses = [op.results[0] for op in block if op.name is ops.I_IntToPtr]
+        bases = [op for op in block if op.name is ops.I_PtrToInt]
+        assert len(bases) == 2
+        assert all(cast.operands[0].value is base for cast in bases)
+        assert not any(op.name is ops.I_PtrAdd for op in block)
+    else:
+        adds = [op for op in block if op.name is ops.I_PtrAdd]
+        addresses = [op.results[0] for op in adds]
+        assert all(add.operands[0].value is base for add in adds)
     load = next(op for op in block if op.name is ops.I_Load)
     first_store, last_store = [op for op in block if op.name is ops.I_Store]
     assert len(adds) == 2
-    assert all(add.operands[0].value is base for add in adds)
+    assert len(addresses) == 2
     offset = adds[0].operands[1].value
     if index_bits == pointer_index_bits:
         assert offset is block.arguments[2]
@@ -211,14 +221,14 @@ def test_relative_load_uses_current_operands_and_preserves_state(
         )
         assert offset.owner.operands[0].value is block.arguments[2]
     assert g.value_type(offset) == IntegerType(pointer_index_bits)
-    assert load.operands[0].value is adds[0].results[0]
+    assert load.operands[0].value is addresses[0]
     assert g.value_type(load.results[0]) == IntegerType(32)
     assert g.attr(load, "align") == 4
     # Metadata stays behind in LLVM: MIR keeps what passes interpret.
     assert not g.attr(load, "metadata")
     assert load.operands[-1].value is first_store.results[-1]
     assert last_store.operands[-1].value is load.results[-1]
-    assert last_store.operands[0].value is adds[1].results[0]
+    assert last_store.operands[0].value is addresses[1]
     displacement = adds[1].operands[1].value
     if pointer_index_bits == 32:
         assert displacement is load.results[0]
@@ -226,7 +236,7 @@ def test_relative_load_uses_current_operands_and_preserves_state(
         assert isinstance(displacement.owner, Operation)
         assert displacement.owner.name is ops.I_SExt
         assert displacement.owner.operands[0].value is load.results[0]
-    assert block.outs[0].operands[1].value is adds[1].results[0]
+    assert block.outs[0].operands[1].value is addresses[1]
     assert tuple(source.basic_blocks[0].instructions) == original
     assert llvm_call.operands[1] is source.arguments[0]
     ctx = MIVerifyContext()

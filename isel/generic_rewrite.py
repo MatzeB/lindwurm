@@ -4,7 +4,8 @@ Each rule recognizes a generic operation and may replace it with operations
 inserted immediately before the original. Replacements use ordinary SSA
 mutation, preserve source provenance, and leave state edges intact. Rules are
 run to a fixed point so an expansion's new operations may simplify
-immediately. This pass does not edit LLVM IR.
+immediately. Integral pointer additions with narrow indices explicitly preserve
+the upper pointer bits before address matching. This pass does not edit LLVM IR.
 """
 
 from __future__ import annotations
@@ -27,12 +28,13 @@ from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep
 from llvm_ir.instructions import (
+    FLAG_DISJOINT,
     FLAG_NSW,
     FLAG_NUW,
     Call,
     Predicate,
 )
-from llvm_ir.types import IntegerType, VectorType, typ_i1
+from llvm_ir.types import IntegerType, PointerType, VectorType, typ_i1
 from mir.mifunction import MIFunction
 from mir.mistate import StateType
 
@@ -191,6 +193,46 @@ def _rewrite_gep(ctx: RewriteContext, operation: Operation) -> bool:
     ctx.replace(operation, base)
     for value in peeled_indices:
         _remove_unread(value)
+    return True
+
+
+def _rewrite_narrow_ptradd(ctx: RewriteContext, operation: Operation) -> bool:
+    """Wrap the low index-width bits without carrying into higher pointer bits.
+
+    Integer reconstruction is valid only for integral pointer representations.
+    It must happen before address matching can absorb a PtrAdd into a native
+    full-width memory operand or LEA.
+    """
+    if operation.name is not ops.I_PtrAdd:
+        return False
+    pointer_type = g.value_type(operation.results[0])
+    assert isinstance(pointer_type, PointerType)
+    space = pointer_type.address_space_id
+    bits = ctx.layout.index_size_bits(space)
+    pointer_bits = ctx.layout.pointer_size_bits(space)
+    if bits == pointer_bits or space in ctx.layout.non_integral_address_spaces:
+        return False
+    base, offset = g.data_inputs(operation)
+    index_type = LLVMValueType(IntegerType(bits))
+    integer_type = LLVMValueType(IntegerType(pointer_bits))
+    address = ctx.emit(operation, ops.I_PtrToInt, (base,), integer_type)
+    low = ctx.emit(operation, ops.I_Trunc, (address,), index_type)
+    offset_type = g.value_type(offset)
+    assert isinstance(offset_type, IntegerType)
+    if offset_type.bits != bits:
+        cast = ops.I_SExt if offset_type.bits < bits else ops.I_Trunc
+        offset = ctx.emit(operation, cast, (offset,), index_type)
+    low = ctx.emit(operation, ops.I_Add, (low, offset), index_type)
+    low = ctx.emit(operation, ops.I_ZExt, (low,), integer_type)
+    mask = ctx.constant(operation, IntegerType(pointer_bits), -(1 << bits))
+    high = ctx.emit(operation, ops.I_And, (address, mask), integer_type)
+    combined = ctx.emit(
+        operation, ops.I_Or, (high, low), integer_type, flags=FLAG_DISJOINT
+    )
+    result = ctx.emit(
+        operation, ops.I_IntToPtr, (combined,), LLVMValueType(pointer_type)
+    )
+    ctx.replace(operation, result)
     return True
 
 
@@ -1249,6 +1291,7 @@ def _merge_offset_arguments(ctx: RewriteContext) -> bool:
 REWRITE_RULES = (
     _rewrite_double_fmul,
     _rewrite_gep,
+    _rewrite_narrow_ptradd,
     _rewrite_abs,
     _rewrite_freeze,
     _fold_constant_cast,

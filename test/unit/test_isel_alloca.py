@@ -202,7 +202,7 @@ def test_nonzero_alloca_address_space_is_rejected() -> None:
         """)
 
 
-@pytest.mark.parametrize("layout", ["E", "p:32:32", "p:64:64:64:32"])
+@pytest.mark.parametrize("layout", ["E", "p:32:32"])
 def test_incompatible_target_layout_is_rejected(layout: str) -> None:
     with pytest.raises(ValueError, match="little-endian data and 64-bit pointers"):
         _select(f'target datalayout = "{layout}"\ndefine void @test() {{ ret void }}')

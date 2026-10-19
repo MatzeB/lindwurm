@@ -270,6 +270,11 @@ participate in address matching.
   flags (`doc/x86_cse.md`).
 - With `bits=32` it matches 32-bit arithmetic for `LEA64_32r`, wrapping
   modulo 2^32; memory addresses always use 64 bits.
+  A 64-bit pointer may have a narrower index layout: generic rewriting
+  performs its low-bit addition separately and preserves the base's upper
+  bits before address matching. This also applies to segment offsets;
+  it is not a 32-bit address-size override. Pointer representations other
+  than 64 bits remain unsupported.
 - A pointer in address space 256, 257 or 258 is an offset from the `%gs`,
   `%fs` or `%ss` segment base (LLVM's `X86AS`, clang's `__seg_gs` and
   `__seg_fs`). The root's type gives the segment

@@ -2,7 +2,8 @@
 
 Target choices (FMA availability and runtime calls) live here. Replacements
 belong to real blocks with explicit state. Constant-expression and aggregate
-children are exposed before legalization; selection never builds scratch MIR.
+children are exposed before legalization, including typed GEPs with symbolic
+indices for the generic GEP rewrite; selection never builds scratch MIR.
 Run after vector legalization and before rewrite_generic_mir.
 """
 
@@ -239,7 +240,18 @@ def _lower_constant(operation: Operation, layout: DataLayout) -> bool:
         if isinstance(constant, GetElementPtrConstantExpr):
             plan = decompose_gep(constant, layout)
             if plan.terms:
-                raise ValueError("Nonconstant index in a constant GEP")
+                replacement = emit_before(
+                    operation,
+                    ops.I_GetElementPtr,
+                    typ,
+                    tuple(_constant_operand(v) for v in constant.operands),
+                    source_element_type=constant.source_element_type,
+                    inbounds=constant.inbounds,
+                    nusw=constant.nusw,
+                    nuw=constant.nuw,
+                )
+                replace_pure(operation, replacement)
+                return True
             operands = (
                 _constant_operand(constant.operands[0]),
                 ConstantInt(plan.index_type, plan.constant),

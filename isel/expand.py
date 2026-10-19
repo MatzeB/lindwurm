@@ -158,6 +158,7 @@ def expand_constant_expression(value: Operation) -> Operation | None:
         ConstantExprOpcode.PTRTOINT: generic_ops.I_PtrToInt,
         ConstantExprOpcode.PTRTOADDR: generic_ops.I_PtrToInt,
         ConstantExprOpcode.BITCAST: generic_ops.I_BitCast,
+        ConstantExprOpcode.ADDRSPACECAST: generic_ops.I_AddrSpaceCast,
         ConstantExprOpcode.TRUNC: generic_ops.I_Trunc,
     }
     binary = {

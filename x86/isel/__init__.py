@@ -5530,14 +5530,8 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
             or b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
         )
     )
-    if (
-        not data_layout.little_endian
-        or data_layout.pointer_size_bits() != 64
-        or data_layout.index_size_bits() != 64
-    ):
-        raise ValueError(
-            "X86 ISel requires little-endian data and 64-bit pointers/indices"
-        )
+    if not data_layout.little_endian or data_layout.pointer_size_bits() != 64:
+        raise ValueError("X86 ISel requires little-endian data and 64-bit pointers")
     require_vector_features(graph, policy)
     _isel_fp80.require_features(graph, policy)
     ctx = isel_begin_function(

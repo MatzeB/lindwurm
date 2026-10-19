@@ -22,6 +22,7 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import Type
 from x86.gen.features import X86Feature
+from x86.operands import SEGMENT_ADDRESS_SPACES
 from x86.policy import X86Policy
 
 
@@ -116,6 +117,13 @@ def x86_strength_reduce(
     for MIR vector legalization; non-loop functions need no LLVM preparation.
     """
     if not function.basic_blocks or not function_loops(function):
+        return False
+    # Recurrences and their expander currently model pointers as full i64
+    # sums. Narrow index arithmetic must not carry into the upper pointer
+    # bits; leave these loops for the layout-aware MIR GEP rewrite.
+    if any(
+        layout.index_size_bits(space) != 64 for space in (0, *SEGMENT_ADDRESS_SPACES)
+    ):
         return False
     lowered = lower_geps(function, layout, scalar_only=True)
     reduced = strength_reduce(function, X86StrengthReductionPolicy(policy))
