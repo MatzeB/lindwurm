@@ -18,7 +18,7 @@ Exact printed output and PHI counts help locate differences. They are not
 correctness or performance criteria. Do not turn each count difference into
 another mandatory optimization before classifying it.
 
-Parity work is paused while structure and iteration are improved. The latest
+Parity work has resumed under the [grouped parity plan](strength_reduction_parity_plan.md). The latest
 saved broad comparison has 486 cases: 326 exact, 15 operand-order-only, and
 145 other differences. Those 145 cases still need classification; the current
 checks do not establish parity.
@@ -100,7 +100,9 @@ python3 scripts/test_check_lsr_replay.py
 
 - [x] Centralize request-dependent source reuse checks.
 - [x] Add saved-output replay for refactors without rerunning Python.
-- [ ] Record an explicit category for each remaining comparison difference:
+- [x] Generate conservative triage groups for every saved difference in the
+  [case ledger](strength_reduction_cases.json). Reviewed dispositions remain open.
+- [ ] Review and record an explicit disposition for each remaining difference:
   ordering/naming, equivalent formula choice, missing transformation, suspected
   semantic defect, unsupported input, or unclassified. Preserve the evidence
   and Python revision; never infer equivalence from counts alone.

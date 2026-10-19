@@ -11322,3 +11322,19 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   queue. Further difference classification and runtime profiling remain open;
   this refactor does not advance or claim Python parity. Parity work stays
   paused while addressing structure/iteration at the user's request.
+
+
+## 2026-10-18 — Resume parity with explicit groups and a case ledger
+
+- Write doc/strength_reduction_parity_plan.md with correctness/support,
+  missing-transform, formula, cleanup and deferred-cost groups, an ordered
+  work sequence and a completion gate. Preserve unclassified cases explicitly.
+- Generate doc/strength_reduction_cases.json for all 160 raw differences from
+  the saved 486-case comparison (Python af583f58, Rust output unchanged through
+  549b8446). Record input identity, output hashes, graph inventories and review
+  state. Triage: 15 operand-order-only, 15 promise-only, five counter excesses,
+  nine counter reductions, 11 equal inventories, 105 other formula/cleanup.
+- Add graph-based scripts/classify_lsr_differences.py and 14 boundary checks.
+  Promise removal is diagnostic only; changed flags/associations/constants/live
+  uses remain open. Raw counts remain 326/15/145; no parity claim or production
+  behavior change. Begin reviewing recurring families before new transforms.
