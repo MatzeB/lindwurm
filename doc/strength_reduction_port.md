@@ -51,6 +51,20 @@ contain stronger Rust DCE or different equivalent counter phases; none of those
 are automatically classified as matching. This broader comparison exposed the
 delayed-source-PHI counter retention fixed below.
 
+For real-world modules, `--rust-roundtrip PATH/llvm_roundtrip` explicitly starts
+the Python pass from the verified native reader/printer output. This separates
+reader normalization (data-layout spelling, installed intrinsic attributes,
+legacy syntax upgrades) from pass behavior. Rust still transforms the original
+input. The default comparison remains unchanged, and artifacts retain both the
+original input and `normalized-input.ll`; the report records this mode.
+
+An evenly spaced sample of 30 benchmark files at most 20,000 bytes, checking up
+to three definitions per file, covers 55 functions: 42 exact, 3 further
+operand-order-only, 10 remaining differences, no unsupported cases/failures.
+All 55 raw Rust outputs LLVM-verify. The same sample without reader normalization
+has 55 raw mismatches, including parser spelling/default differences; the
+normalized numbers measure the pass comparison, not whole-pipeline equality.
+
 ## Implementation order and checks
 
 1. **Shared recurrence algebra — started.**

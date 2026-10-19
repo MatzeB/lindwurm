@@ -67,6 +67,7 @@ def main() -> int:
     )
     options.add_argument("--classify-operand-order", action="store_true", help="Separately count exact mismatches explained solely by PHI pair or symmetric integer-compare operand order")
     options.add_argument("--output-dir", type=Path, help="Save input and both canonical outputs per case; destination must be empty")
+    options.add_argument("--rust-roundtrip", type=Path, help="Feed the verified Rust reader/printer output to Python before its pass, isolating pass differences from reader normalization (llvm_roundtrip binary)")
     options.add_argument("--max-functions", type=int, metavar="N", help="check at most N definitions per file in per-function mode")
     options.add_argument("--sample-files", type=int, metavar="N", help="sample N evenly spaced files from the sorted input")
     options.add_argument("--max-bytes", type=int, metavar="N", help="skip files larger than N bytes before sampling")
@@ -148,7 +149,15 @@ def main() -> int:
     saved_cases = []
     for path in files:
         try:
-            source = path.read_text()
+            original_source = path.read_text()
+            source = original_source
+            if args.rust_roundtrip:
+                normalized = subprocess.run([str(args.rust_roundtrip), "--print", str(path)], capture_output=True, text=True, check=False)
+                if normalized.returncode:
+                    counts["rust_failed"] += 1
+                    print(f"RUST NORMALIZATION ERROR {path}: {normalized.stderr.strip()}")
+                    continue
+                source = normalized.stdout
             before = canonical(source, False)
             cases = definitions(source) if args.per_function else [None]
             if args.max_functions is not None and args.per_function:
@@ -163,7 +172,9 @@ def main() -> int:
             case_dir = args.output_dir / f"case-{checked:05}" if args.output_dir else None
             if case_dir:
                 case_dir.mkdir()
-                (case_dir / "input.ll").write_text(source)
+                (case_dir / "input.ll").write_text(original_source)
+                if args.rust_roundtrip:
+                    (case_dir / "normalized-input.ll").write_text(source)
                 saved_cases.append({"path": str(path), "function": selected, "directory": case_dir.name})
             try:
                 expected = canonical(source, True, selected)
@@ -227,7 +238,7 @@ def main() -> int:
         print(f"of the {counts['mismatched']} exact mismatches: operand_order_only={order_only}, remaining={counts['mismatched'] - order_only}")
     if args.output_dir:
         revision = subprocess.run(["git", "-C", str(args.python_root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
-        (args.output_dir / "report.json").write_text(json.dumps({"checked": checked, "counts": counts, "operand_order_only": order_only if args.classify_operand_order else None, "python_root": str(args.python_root.resolve()), "python_revision": revision.stdout.strip() if revision.returncode == 0 else None, "stage": args.stage, "ignore_local_names": args.ignore_local_names, "cases": saved_cases}, indent=2) + "\n")
+        (args.output_dir / "report.json").write_text(json.dumps({"checked": checked, "counts": counts, "operand_order_only": order_only if args.classify_operand_order else None, "python_root": str(args.python_root.resolve()), "python_revision": revision.stdout.strip() if revision.returncode == 0 else None, "stage": args.stage, "ignore_local_names": args.ignore_local_names, "rust_roundtrip": str(args.rust_roundtrip.resolve()) if args.rust_roundtrip else None, "rust_binary": str(args.rust_binary.resolve()) if args.rust_binary else None, "rust_args": args.rust_arg, "cases": saved_cases}, indent=2) + "\n")
     return int(counts["mismatched"] > 0 or counts["rust_failed"] > 0)
 
 

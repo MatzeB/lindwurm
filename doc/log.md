@@ -10688,3 +10688,31 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_lsr_delayed_counter_inline.log. Stronger DCE, intrinsic defaults,
   phase/formula choices and ordering still need investigation; full parity is
   not established.
+
+## Isolate reader normalization in broader final-pass comparisons
+
+- Added optional --rust-roundtrip PATH/llvm_roundtrip to both comparison drivers.
+  Python's pass starts from the verified native reader/printer output while
+  Rust's pass still reads the original file. The default comparison is unchanged.
+  This prevents data-layout spelling, installed intrinsic attributes and legacy
+  syntax normalization from obscuring the actual strength-reduction comparison.
+  Artifacts keep input.ll and normalized-input.ll, and report.json records the
+  normalizer binary, pass binary and forwarded arguments.
+- Rebuilt the existing llvm_roundtrip inspector; it verifies parse/reparse and
+  stable printing. No production pass/parser changes were needed. Existing
+  operand-order classifier positive/negative/use-list/idempotence checks pass.
+- Expanded to ~/llparse_bench_state/ll_files/ir: thirty evenly spaced files at
+  most 20,000 bytes, up to three definitions each. All 55 function cases run
+  without unsupported cases or failures. Starting Python from normalized input
+  gives 42 exact matches, three further operand-order-only matches and ten
+  remaining differences. All 55 raw Rust outputs independently LLVM-verify.
+  Artifacts: /tmp/llparse-lsr-bench-final-02; logs:
+  /tmp/llparse_lsr_bench_final_02.log and
+  /tmp/llparse_lsr_bench_verify_02.log. Without normalization the same 55 cases
+  are all raw mismatches, including unchanged functions differing only in
+  data-layout spelling (/tmp/llparse_lsr_bench_final_01.log).
+- Normalized-input replay of the 46 candidate functions remains fourteen exact,
+  four further operand-order-only and twenty-eight remaining differences, with
+  zero unsupported cases/failures: /tmp/llparse_lsr_normalized_candidates.log.
+  These new results separate reader behavior from the pass; they do not erase
+  raw mismatch counts or establish complete strength-reduction parity.

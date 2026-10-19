@@ -18,6 +18,7 @@ def main() -> int:
     parser.add_argument("--ignore-local-names", action="store_true")
     parser.add_argument("--classify-operand-order", action="store_true")
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--rust-roundtrip", type=Path)
     args = parser.parse_args()
     source = args.python_root / "test/unit/test_strength_reduction.py"
     tree = ast.parse(source.read_text())
@@ -48,6 +49,7 @@ def main() -> int:
                 *(["--ignore-local-names"] if args.ignore_local_names else []),
                 *(["--classify-operand-order"] if args.classify_operand_order else []),
                 *(["--output-dir", str(args.output_dir)] if args.output_dir else []),
+                *(["--rust-roundtrip", str(args.rust_roundtrip)] if args.rust_roundtrip else []),
                 str(root),
             ],
             check=False,
