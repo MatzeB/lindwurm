@@ -99,6 +99,35 @@ exit: ret i8 %i
 }
 '''
     from lsr_cleanup_review import stable
+    contracted = '''declare noundef i64 @opaque()
+define i64 @f(ptr %out) {
+ %x = call i64 @opaque()
+ %y = call i64 @opaque()
+ %unused = call i64 @opaque()
+ %a = add i64 %x, 1
+ store i64 %a, ptr %out
+ %b = add i64 %x, 1
+ %other = add i64 %y, 1
+ %sum = add i64 %b, %other
+ ret i64 %sum
+}
+'''
+    for text in (contracted, contracted.replace('declare noundef', 'declare').replace('call i64', 'call noundef i64')):
+        module = parse_module(text)
+        calls = [i for f in module.functions for b in f for i in b if type(i).__name__ == 'Call']
+        assert len(calls) == 3 and all(stable(c) for c in calls)
+        assert share_stable_pure(module, 'f') == {'Add': 1}
+        delete_unused_pure(module, 'f')
+        assert all(c.parent is not None for c in calls)
+        links(module)
+    for text in (contracted.replace('declare noundef', 'declare'),
+                 contracted.replace('declare noundef i64 @opaque()', 'declare i64 @opaque() "noundef"'),
+                 contracted.replace('declare noundef i64 @opaque()', 'declare i64 @opaque(i64 noundef)').replace('call i64 @opaque()', 'call i64 @opaque(i64 1)')):
+        module = parse_module(text)
+        calls = [i for f in module.functions for b in f for i in b if type(i).__name__ == 'Call']
+        assert all(not stable(c) for c in calls)
+        assert share_stable_pure(module, 'f') == {}
+        links(module)
     module = parse_module(call_phi)
     phi = next(i for f in module.functions for b in f for i in b if i.name == 'i')
     assert not stable(phi)  # A load initializer never becomes globally stable.

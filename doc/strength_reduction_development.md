@@ -21,9 +21,9 @@ another mandatory optimization before classifying it.
 Parity work follows the [grouped parity plan](strength_reduction_parity_plan.md).
 The saved broad comparison has 486 cases: 326 exact, 15 operand-order-only,
 and 145 other differences. All raw Rust outputs verify. The
-[case ledger](strength_reduction_cases.json) has **42 open reviews**: three
+[case ledger](strength_reduction_cases.json) has **41 open reviews**: three
 counter excesses, six counter reductions, dbisect's remaining formulas and
-32 formula/cleanup leads. The latest production change is dominating plain
+31 formula/cleanup leads. The latest production change is dominating plain
 integer arithmetic reuse at `573c8ac2`. Later commits account for alternative
 outputs without changing production or target costs.
 
@@ -59,10 +59,13 @@ separate because plain/promised recurrence boundaries need different views.
 The integer-phase leads are accounted for; address-scale/width, counter choices
 and remaining pointer phases are next. Single-use plain byte-GEP association
 also combines stable offsets while preserving the one opaque base read and
-all outer observers. It never makes the pointer globally stable. Some remaining
-malloc-derived pointers have an explicit direct-callee noundef return contract
-that the comparison's stability helper currently ignores; inspect that before
-treating their nesting as an unsupported width transform.
+all outer observers. It never makes an opaque pointer globally stable.
+Explicit call-site/direct-callee noundef return contracts now make each returned
+instance stable, enabling mkmatrix's existing affine address views. Calls stay
+effectful and separate, with their arguments and contracts intact. Nonnull,
+noalias, argument-only noundef and string attributes do not prove defined returns.
+pcmp's observed pointer phases and promised shift/multiply forms are a remaining
+lead; inspect the exact flag domains and first differing stage.
 Exact spellings and PHI counts remain
 diagnostics. Detailed target costs stay deferred. Historical counts, execution
 scopes and Python findings are recorded in the log, differences and bug notes.

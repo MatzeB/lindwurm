@@ -56,12 +56,14 @@ def stable(root, *, well_defined=frozenset()):
 
     Default CSE callers supply no extra leaves. A contextual phase projection
     may establish a particular load result before its own initialization.
+    Explicit call-site/direct-callee noundef returns define each returned
+    instance; they never make the call pure or equate separate invocations.
     """
     from llvm_ir.basic_block import Instruction
     from llvm_ir.constants import Constant, ConstantInt, UndefValue
-    from llvm_ir.function import Argument
+    from llvm_ir.function import Argument, Function
     from llvm_ir.globals import GlobalValue
-    from llvm_ir.instructions import Alloca, Freeze, Phi
+    from llvm_ir.instructions import Alloca, Call, Freeze, Phi
 
     pending, seen = [root], set()
     leaves = 0
@@ -79,6 +81,15 @@ def stable(root, *, well_defined=frozenset()):
                 return False
             leaves += 1
         elif isinstance(value, (GlobalValue, Freeze)):
+            leaves += 1
+        elif isinstance(value, Call) and any(
+            attr.name == 'noundef' and not attr.is_string
+            for attr in [*value.return_attributes,
+                         *(value.operands[0].return_attributes if isinstance(value.operands[0], Function) else [])]
+        ):
+            # A returned instance is defined by its explicit call-site or
+            # direct-callee contract. The call stays effectful and distinct;
+            # never recurse into its arguments or share calls by spelling.
             leaves += 1
         elif (isinstance(value, Alloca) and value.type.address_space_id == 0
               and not (value.inalloca or value.swifterror)

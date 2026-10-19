@@ -2916,3 +2916,40 @@ currently treats as opaque; investigate that contract boundary next.
 Reports: `/tmp/llparse-lsr-single-use-gep-open-triage-01/report.json`,
 `/tmp/llparse-lsr-single-use-gep-check-01/report.json` and
 `/tmp/llparse-lsr-single-use-gep-scalar-regression-01/report.json`.
+
+## 2026-10-19 — Explicit noundef returns unlock existing address views
+
+Account for **mkmatrix (00474)**. Its malloc declaration explicitly guarantees
+a noundef return, while the comparison helper previously treated every general
+call result as opaque. Recognize noundef on the call's return or its direct
+Function callee's return. This proves each particular returned SSA instance
+defined; it never makes the call pure, moves it or equates separate calls.
+Indirect calls need an explicit call-site return contract. Keep arguments,
+return contracts, call attributes/bundles and effects intact.
+
+Existing affine pointer/counter views can then cover mkmatrix's allocation
+bases across its vector and scalar inner loops. The complete graphs match
+with every flag and effect retained, and both executable witnesses LLVM-verify.
+This is a diagnostic contract gap; native production is unchanged.
+
+The checker now verifies **31 LLVM fixtures**. Reject argument-only noundef,
+nonnull/noalias-only returns, and a string attribute named noundef. Cleanup
+guards keep two distinct call-result computations distinct and retain an
+unused effectful third call. **6,912 original/projected pointer-bit calls**
+cover the opaque loaded base and both return-contract locations, full-width
+modular boundaries, stored/returned pointers, guard cells, the original slot
+and exact counts from a side-effecting producer. Addresses are not dereferenced;
+no new mkmatrix/application execution is claimed. Two defined mutations fail.
+
+All 42 open cases were checked; only mkmatrix gains a disposition, leaving
+**41 open**. All **34** selected earlier pairs remain accounted. Twenty-nine
+retain witness hashes; case 00013, 00365, 00366, 00358 and 00359 gain additional
+sharing/views from their existing contracts. Their old witness hashes are not
+claimed unchanged. These are shared-contract/local-rule proofs, with the
+representative producer-count execution above. Production stays `573c8ac2`,
+costs stay deferred, and existing all-486 verification/raw 326/15/145 counts
+remain unchanged. No new Python bug.
+
+Reports: `/tmp/llparse-lsr-noundef-return-open-triage-01/report.json`,
+`/tmp/llparse-lsr-noundef-return-check-02/report.json` and
+`/tmp/llparse-lsr-noundef-return-regression-{default,integer,scalar}-01/report.json`.

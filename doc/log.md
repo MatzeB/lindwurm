@@ -12106,3 +12106,24 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Reports: /tmp/llparse-lsr-single-use-gep-open-triage-01/report.json,
   /tmp/llparse-lsr-single-use-gep-check-01/report.json and
   /tmp/llparse-lsr-single-use-gep-scalar-regression-01/report.json.
+
+## 2026-10-19 — Honor explicit defined-return contracts in comparison views
+
+- Treat an explicit call-site/direct-callee noundef return as a defined
+  particular SSA instance. Keep calls effectful, distinct and in place, even
+  when their result is unused. Arguments/contracts/effects remain intact.
+  Argument-only noundef, nonnull/noalias and string attributes do not qualify.
+- Account for mkmatrix through the existing affine address views over its
+  allocation bases. Both full graphs match and executable witnesses verify
+  with all flags/effects retained. Check all 42 open cases; 41 remain open.
+- Thirty-one LLVM fixtures, cleanup guards and 6,912 reduced pointer-bit calls
+  pass, including both return-contract locations and exact side-effecting call
+  counts. Two defined controls fail. Formed addresses are not dereferenced;
+  no new whole-application execution or Python bug is claimed.
+- All 34 selected earlier pairs remain accounted; 29 keep their witness
+  hashes. Cases 00013/00365/00366/00358/00359 gain further contract-justified
+  views/sharing. Native production and costs remain unchanged at 573c8ac2,
+  with existing all-486 verifier evidence and raw 326/15/145 counts.
+- Reports: /tmp/llparse-lsr-noundef-return-open-triage-01/report.json,
+  /tmp/llparse-lsr-noundef-return-check-02/report.json and
+  /tmp/llparse-lsr-noundef-return-regression-{default,integer,scalar}-01/report.json.

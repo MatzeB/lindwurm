@@ -13,7 +13,7 @@
     "python_unsupported": 0
   },
   "groups": {
-    "address_scale_or_width_review": 19,
+    "address_scale_or_width_review": 18,
     "affine_counter_views_accounted": 5,
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
@@ -26,6 +26,7 @@
     "counter_negation_accounted": 5,
     "counter_reduction_review": 6,
     "dead_pure_accounted": 10,
+    "defined_return_address_views_accounted": 1,
     "dominating_cast_reuse_accounted": 1,
     "empty_forwarding_accounted": 1,
     "fixed_iteration_tests_accounted": 7,
@@ -21551,13 +21552,15 @@
         "Shl": 1,
         "ZExt": -2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_local_proof",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "mkmatrix has a direct malloc declaration with an explicit noundef return contract. The comparison helper now recognizes the particular returned SSA instance as stable, enabling existing exact affine address/counter views across the inner loops. Keep every call, argument, contract and effect; distinct calls never become equal or pure. The full graphs match with all original flags/effects retained.",
+        "Thirty-one LLVM fixtures plus cleanup guards distinguish call-site/direct-callee noundef from argument-only, nonnull/noalias and string attributes, with an explicit indirect-call contract positive. 6912 reduced pointer-bit calls check opaque loads and both return-contract forms, full-width wrap, stored/returned addresses, guard cells, original slots and exact side-effecting call counts. Unused effectful calls remain and separate invocations are never merged. No corpus application execution or production/cost change is claimed."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "defined_return_address_views_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -21580,6 +21583,32 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "address_scale_or_width_review",
+      "defined_return_review": {
+        "directory": "case-00474",
+        "function": "mkmatrix",
+        "input_sha256": "a79bb3172f106fcb74ab6bf6a9574d5f9a15e2e2b7869ef4defe923479032885",
+        "source_sha256": {
+          "python": "ef0e30084d86285af7703a4d96fbe6d22a67c4352c52cd2f3a4d284cd8425315",
+          "rust": "fb5cc4937f8607f95e9d3caba3722599bf40da009dc42f97a2e234cd538a738a"
+        },
+        "projection_sha256": {
+          "python": "5c87f38b2e3fb36e1e91b253d0f1ce86f07756d78339d51e2c1ff260d60b8d5a",
+          "rust": "ba219d35d28089833b25d9ac364dde787a0a27fff6934b63b6ec3b668d7794dc"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "retained_promises": [],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "917581cc70089d619af10be82c05e209410f719eb87939107b55cbf3a674b996"
+        },
+        "report": "/tmp/llparse-lsr-noundef-return-open-triage-01/report.json",
+        "report_sha256": "cd8071b087989821fad0837151370b8ab5f3ce347705e4dbb531dce8cf6de2fe",
+        "profile": "--affine-counters --integer-counters --scalar-affine-views"
       }
     },
     {
@@ -23868,5 +23897,56 @@
       "scripts/check_lsr_byte_association.py": "790a5d4de472442b68d511701cdd3ea03fc610ee65c1622af4393bcadfaa0a99"
     },
     "scope": "Four complete graph matches after exact local byte-address association. Stable offsets, single-use inner GEP and same-block execution retain opaque base reads without global stability assumptions. Preserve the allocation root and all outer observers, promises and effects. Eight executable witnesses LLVM-verify; four prior scalar-profile pairs keep their hashes. Primitive pointer-bit execution never dereferences formed addresses and is not corpus application execution. Production remains 573c8ac2 and costs stay deferred."
+  },
+  "defined_return_address_milestone": {
+    "accounted_cases": [
+      "case-00474"
+    ],
+    "open_cases_checked": 42,
+    "remaining_open": 41,
+    "graph_report": "/tmp/llparse-lsr-noundef-return-open-triage-01/report.json",
+    "graph_report_sha256": "cd8071b087989821fad0837151370b8ab5f3ce347705e4dbb531dce8cf6de2fe",
+    "rule_report": "/tmp/llparse-lsr-noundef-return-check-02/report.json",
+    "rule_report_sha256": "680c218630ae17b02ef2ced7c2709a8bf5179d447dca8e2f79b42690e68166d0",
+    "rule_summary": {
+      "fixtures": 31,
+      "execution_calls": 6912,
+      "defined_controls": 2,
+      "sources_sha256": {
+        "check_lsr_byte_association.py": "8f6aaba9b8649719e5542a91a79014ba45857503dd53a18f8272f39904320ef8",
+        "lsr_pointer_formulas.py": "105be8349c9fab7a27b7c1b31f074dc15dbbc955598d9f1959457d16e0b2cb19",
+        "lsr_cleanup_review.py": "a5247b6317f6332e82fc5f2e135121a9995e5b1fa2483bbc62b5b39ae02ec5ab"
+      },
+      "scope": "Single-use plain integral 64-bit byte-GEP chains, stable offsets and an opaque volatile-loaded pointer read once. Explicit call-site/direct-callee noundef return contracts additionally stabilize each particular result without sharing calls. Exact returned/stored pointer bits, guard cells, original slot and side-effecting call counts checked at modular boundaries. Formed addresses are never dereferenced. Poison/undef cases are structural only. No corpus application executed."
+    },
+    "regressions": {
+      "default": {
+        "report": "/tmp/llparse-lsr-noundef-return-regression-default-01/report.json",
+        "report_sha256": "fdefe4e904b48e18954fbd6c71f53dcbb1871873f29afc39ce7412b363045b5a"
+      },
+      "integer": {
+        "report": "/tmp/llparse-lsr-noundef-return-regression-integer-01/report.json",
+        "report_sha256": "d60c2ba56eaa97a4455793490ec2def1e8b25e3f4e16451be99f4eaf06949753"
+      },
+      "scalar": {
+        "report": "/tmp/llparse-lsr-noundef-return-regression-scalar-01/report.json",
+        "report_sha256": "143416b562cfb314859f50833fdc071f879797e94b7df040d2a3984e49e7bc05"
+      }
+    },
+    "previous_pairs_accounted": 34,
+    "witness_pairs_unchanged": 29,
+    "changed_witnesses": [
+      "case-00013",
+      "case-00365",
+      "case-00366",
+      "case-00358",
+      "case-00359"
+    ],
+    "source_sha256": {
+      "scripts/lsr_cleanup_review.py": "a5247b6317f6332e82fc5f2e135121a9995e5b1fa2483bbc62b5b39ae02ec5ab",
+      "scripts/check_lsr_cleanup_review.py": "1a4d7638e216a84f37b9c50601fb9783654f52223811e8b284eb92321d449c92",
+      "scripts/check_lsr_byte_association.py": "8f6aaba9b8649719e5542a91a79014ba45857503dd53a18f8272f39904320ef8"
+    },
+    "scope": "An explicit call-site/direct-callee noundef return contract proves only each returned instance defined. Calls remain effectful, separate and at their original locations; all attributes/arguments stay. mkmatrix graphs match with all effects/flags retained; executable witnesses verify. Representative NN-pointer execution checks exact call counts and arithmetic geometry, not corpus applications. All 34 previous selected pairs remain accounted; five witness pairs gain additional already-justified sharing/views rather than retaining their old hashes. Production stays 573c8ac2; target costs remain deferred."
   }
 }
