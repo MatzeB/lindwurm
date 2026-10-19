@@ -1,10 +1,11 @@
 // RUN: --start-before=isel.infinite_loops.end_infinite_loops
 // Keep: a byval struct is copied into the caller's outgoing arguments, in
-// quadwords and its tail or, beyond 32 bytes, in XMM moves first, and takes
-// no register; the callee's pointer is the address of that incoming block
+// quadwords and its tail or, beyond 32 bytes, in XMM moves first, beyond
+// 128 bytes with rep movsq and the tail, and takes no register; the callee's pointer is the address of that incoming block
 // (StackBlock locations, x86/calling_convention.py). Blocks are aligned to
 // at least 8 bytes, or 16 as align asks. A function defined with sret
-// returns its pointer in RAX. memory_arguments.ll is the input,
+// returns its pointer in RAX, and one passing that pointer on as the sret
+// argument of its last call jumps to the callee. memory_arguments.ll is the input,
 // cg.memory_arguments.t runs it.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -339,46 +340,11 @@ func @call_huge {
 // 	.cfi_startproc
 // 	subq	$328, %rsp
 // 	.cfi_def_cfa_offset 336
-// 	movups	(%rdi), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	16(%rdi), %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	movups	32(%rdi), %xmm0
-// 	movups	%xmm0, 32(%rsp)
-// 	movups	48(%rdi), %xmm0
-// 	movups	%xmm0, 48(%rsp)
-// 	movups	64(%rdi), %xmm0
-// 	movups	%xmm0, 64(%rsp)
-// 	movups	80(%rdi), %xmm0
-// 	movups	%xmm0, 80(%rsp)
-// 	movups	96(%rdi), %xmm0
-// 	movups	%xmm0, 96(%rsp)
-// 	movups	112(%rdi), %xmm0
-// 	movups	%xmm0, 112(%rsp)
-// 	movups	128(%rdi), %xmm0
-// 	movups	%xmm0, 128(%rsp)
-// 	movups	144(%rdi), %xmm0
-// 	movups	%xmm0, 144(%rsp)
-// 	movups	160(%rdi), %xmm0
-// 	movups	%xmm0, 160(%rsp)
-// 	movups	176(%rdi), %xmm0
-// 	movups	%xmm0, 176(%rsp)
-// 	movups	192(%rdi), %xmm0
-// 	movups	%xmm0, 192(%rsp)
-// 	movups	208(%rdi), %xmm0
-// 	movups	%xmm0, 208(%rsp)
-// 	movups	224(%rdi), %xmm0
-// 	movups	%xmm0, 224(%rsp)
-// 	movups	240(%rdi), %xmm0
-// 	movups	%xmm0, 240(%rsp)
-// 	movups	256(%rdi), %xmm0
-// 	movups	%xmm0, 256(%rsp)
-// 	movups	272(%rdi), %xmm0
-// 	movups	%xmm0, 272(%rsp)
-// 	movups	288(%rdi), %xmm0
-// 	movups	%xmm0, 288(%rsp)
-// 	movups	304(%rdi), %xmm0
-// 	movups	%xmm0, 304(%rsp)
+// 	movq	%rdi, %rax
+// 	leaq	(%rsp), %rdi
+// 	movl	$40, %ecx
+// 	movq	%rax, %rsi
+// 	rep;movsq (%rsi), %es:(%rdi)
 // 	movsd	.Lconst.call_huge.f64.4014000000000000(%rip), %xmm0
 // 	callq	check_huge@PLT
 // 	addq	$328, %rsp

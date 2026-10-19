@@ -12,11 +12,13 @@ target triple = "x86_64-unknown-linux-gnu"
 %Odd = type { i8, i16, i8, i8 }
 %A16 = type { i64, i64 }
 %Huge = type { [40 x i64] }
+%Packed = type <{ [17 x i64], i16, i8 }>
 
 declare i64 @check_big(i64, ptr byval(%Big) align 8)
 declare i64 @check_after_registers(i64, i64, i64, i64, i64, i64, ptr byval(%S12) align 4, i64)
 declare i64 @check_huge(ptr byval(%Huge) align 8, double)
 declare void @check_make(ptr sret(%Big) align 8, i64)
+declare i64 @check_packed(ptr byval(%Packed), i64)
 
 ; a + the three members.
 define i64 @sum_big(i64 %a, ptr byval(%Big) align 8 %b) {
@@ -121,6 +123,13 @@ define void @make_big(ptr sret(%Big) align 8 %out, i64 %x) {
   ret void
 }
 
+; Forwards its own sret pointer: a tail jump, the callee returning the
+; pointer in RAX for us.
+define void @forward_make(ptr sret(%Big) align 8 %out, i64 %x) {
+  tail call void @check_make(ptr sret(%Big) align 8 %out, i64 %x)
+  ret void
+}
+
 ; Callers of the checker's functions, which see what these pass.
 define i64 @call_big(ptr %b) {
   %r = call i64 @check_big(i64 7, ptr byval(%Big) align 8 %b)
@@ -134,6 +143,12 @@ define i64 @call_after_registers(ptr %s) {
 
 define i64 @call_huge(ptr %h) {
   %r = call i64 @check_huge(ptr byval(%Huge) align 8 %h, double 5.0)
+  ret i64 %r
+}
+
+; 139 bytes: rep movsq for 17 quadwords, then 2 bytes and 1.
+define i64 @call_packed(ptr %p) {
+  %r = call i64 @check_packed(ptr byval(%Packed) %p, i64 3)
   ret i64 %r
 }
 

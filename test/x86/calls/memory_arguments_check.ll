@@ -11,12 +11,14 @@ target triple = "x86_64-unknown-linux-gnu"
 %Odd = type { i8, i16, i8, i8 }
 %A16 = type { i64, i64 }
 %Huge = type { [40 x i64] }
+%Packed = type <{ [17 x i64], i16, i8 }>
 
 @big = global %Big { i64 1, i64 2, i64 3 }
 @s12 = global %S12 { i32 1, i32 -2, i32 3 }
 @odd = global %Odd { i8 5, i16 300, i8 7, i8 9 }
 @a16 = global %A16 { i64 11, i64 13 }, align 16
 @huge = global %Huge zeroinitializer
+@packed = global %Packed <{ [17 x i64] [i64 1, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, i64 8, i64 9, i64 10, i64 11, i64 12, i64 13, i64 14, i64 15, i64 16, i64 17], i16 300, i8 7 }>
 
 @name.sum_big = private constant [8 x i8] c"sum_big\00"
 @name.clobber_big = private constant [12 x i8] c"clobber_big\00"
@@ -30,6 +32,8 @@ target triple = "x86_64-unknown-linux-gnu"
 @name.call_after_registers = private constant [21 x i8] c"call_after_registers\00"
 @name.call_huge = private constant [10 x i8] c"call_huge\00"
 @name.call_make = private constant [10 x i8] c"call_make\00"
+@name.forward_make = private constant [13 x i8] c"forward_make\00"
+@name.call_packed = private constant [12 x i8] c"call_packed\00"
 
 declare i32 @puts(ptr)
 declare i64 @sum_big(i64, ptr byval(%Big) align 8)
@@ -43,6 +47,38 @@ declare i64 @call_big(ptr)
 declare i64 @call_after_registers(ptr)
 declare i64 @call_huge(ptr)
 declare i64 @call_make(i64)
+declare ptr @forward_make(ptr, i64)
+declare i64 @call_packed(ptr)
+
+; The sum of the 17 quadwords, 1000 times the i16, 100000 times the i8 and
+; 10000000 times x.
+define i64 @check_packed(ptr byval(%Packed) %p, i64 %x) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %sum = phi i64 [ 0, %entry ], [ %add, %loop ]
+  %q = getelementptr inbounds i64, ptr %p, i64 %i
+  %v = load i64, ptr %q, align 1
+  %add = add i64 %sum, %v
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 17
+  br i1 %done, label %exit, label %loop
+exit:
+  %ph = getelementptr inbounds i8, ptr %p, i64 136
+  %h = load i16, ptr %ph, align 1
+  %pb = getelementptr inbounds i8, ptr %p, i64 138
+  %b = load i8, ptr %pb, align 1
+  %hw = zext i16 %h to i64
+  %bw = zext i8 %b to i64
+  %ht = mul i64 %hw, 1000
+  %bt = mul i64 %bw, 100000
+  %xt = mul i64 %x, 10000000
+  %s1 = add i64 %add, %ht
+  %s2 = add i64 %s1, %bt
+  %s3 = add i64 %s2, %xt
+  ret i64 %s3
+}
 
 define i32 @check(ptr %name, i1 %ok, i32 %failures) {
   br i1 %ok, label %pass, label %fail
@@ -186,5 +222,16 @@ run:
   %r12 = call i64 @call_make(i64 3)
   %ok12 = icmp eq i64 %r12, 12
   %f12 = call i32 @check(ptr @name.call_make, i1 %ok12, i32 %f11)
-  ret i32 %f12
+  %t = alloca %Big, align 8
+  %forwarded = call ptr @forward_make(ptr %t, i64 2)
+  %pt2 = getelementptr inbounds i8, ptr %t, i64 16
+  %t2 = load i64, ptr %pt2
+  %ok13a = icmp eq ptr %forwarded, %t
+  %ok13b = icmp eq i64 %t2, 8
+  %ok13 = and i1 %ok13a, %ok13b
+  %f13 = call i32 @check(ptr @name.forward_make, i1 %ok13, i32 %f12)
+  %r14 = call i64 @call_packed(ptr @packed)
+  %ok14 = icmp eq i64 %r14, 31000153
+  %f14 = call i32 @check(ptr @name.call_packed, i1 %ok14, i32 %f13)
+  ret i32 %f14
 }

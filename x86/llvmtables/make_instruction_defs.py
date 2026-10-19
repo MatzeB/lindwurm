@@ -350,6 +350,12 @@ def adjust(data: dict[str, Instance]) -> None:
         ):
             instance["mayLoad"] = 1
 
+    # `rep movsq` copies long byval arguments (x86/isel `_copy_byval()`);
+    # its operands are registers, so LLVM's patterns do not say it reads and
+    # writes memory.
+    data["REP_MOVSQ_64"]["mayLoad"] = 1
+    data["REP_MOVSQ_64"]["mayStore"] = 1
+
     for i in ("CALL64pcrel32", "CALL64r", "CALL64m"):
         instance = data[i]
         instance["mayLoad"] = 1

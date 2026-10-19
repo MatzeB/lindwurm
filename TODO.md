@@ -89,8 +89,10 @@ Next improvements, with priorities to be checked against real inputs:
    with a third or fourth float or double, which LLVM returns in x87's ST0
    and ST1; nested aggregates and `i128` members; tail calls and invokes
    returning in memory, and tail calls passing aggregates or `byval`
-   memory; `rep movsq` for long `byval` copies, as LLVM uses above 128
-   bytes; `inreg`, `inalloca`, `preallocated` and the swift attributes.
+   memory, where llc jumps for an incoming `byval` block passed on at the
+   same position. The inventory's programs pass no first-class aggregate
+   and none of these results (2026-10-19 scan of their IR); C structs come
+   from clang coerced or as `byval`/`sret`. `inreg`, `inalloca`, `preallocated` and the swift attributes.
    Other calling conventions are parsed but not implemented. Switch lowering with memory result tables;
    see [Switch lowering: remaining steps](#switch-lowering-remaining-steps).
    Vector and aggregate variadic arguments. The varargs prologue saves the

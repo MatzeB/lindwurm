@@ -1369,13 +1369,18 @@ this hook.
   x86/calling_convention.py). The caller copies it into its outgoing block
   in the call's state chain (`_copy_byval()`), as LLVM's
   `CreateCopyOfByValArgument`: quadwords and a tail of 4, 2 and 1 bytes,
-  beyond 32 bytes XMM moves first. LLVM switches to `rep movsq` above 128
-  bytes; the moves here stay unrolled at any size. The callee's pointer is
+  beyond 32 bytes XMM moves first, and beyond 128 bytes, where llc's moves
+  would exceed `MaxStoresPerMemcpy`, `rep movsq` with the tail moved after
+  it (`_repeat_move_quadwords()`). The callee's pointer is
   the address of its incoming block, which it may write. An `sret` pointer
   is an ordinary first argument, but a function defined with one returns it
   in `rax`, as SysV requires and C callers may rely on (`sret_argument`);
-  a call ignores that result. A tail call passing `byval` memory is not
-  made, nor are tail calls from functions with `sret` arguments.
+  a call ignores that result, but for a tail call that passes the
+  function's own `sret` pointer on as the callee's: as in llc, it jumps, and
+  the callee's RAX is the function's result. Other calls from functions
+  with `sret` arguments, and calls passing `byval` memory, are not tail
+  calls; llc also jumps where an incoming `byval` block goes on unchanged
+  to the same stack position, which needs stack arguments in tail calls.
 - **Tail calls** (`_match_tail_call()`): a `ret` of a direct call's result
   with at most six arguments, no allocas in the function, no byval-like
   attributes and a non-variadic caller becomes `jmp sym`, or a memory jump

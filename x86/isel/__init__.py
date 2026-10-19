@@ -146,6 +146,7 @@ from ..gen.instructions import (
     I_CQO,
     I_JCC_1,
     I_JMP_1,
+    I_REP_MOVSQ_64,
     I_RET64,
     I_TRAP,
     I_ADD32ri,
@@ -1296,6 +1297,42 @@ _COPY_MOVES = (
 )
 
 
+# The longest byval copy made of moves: eight XMM stores, LLVM's
+# MaxStoresPerMemcpy for x86-64 with SSE.
+_INLINE_COPY_BYTES = 128
+
+
+def _repeat_move_quadwords(
+    ctx: X86ISel,
+    stack_access: _MemoryAccess,
+    source: Value,
+    destination: Value | StackObject,
+    base: int,
+    count: int,
+) -> None:
+    """`rep movsq` of `count` quadwords from `source` to `destination` plus
+    `base`, in `stack_access`'s state chain."""
+    block = isel_parent(ctx, stack_access.anchor)
+    lea = new_mi_operation(I_LEA64r, block)
+    if isinstance(destination, StackObject):
+        add_address_op(
+            lea, I_LEA64r.OP_src, _stack_address(destination, base), None, None, 0
+        )
+    else:
+        add_address_op(
+            lea, I_LEA64r.OP_src, ConstantAddress(offset=base), destination, None, 0
+        )
+    target = add_reg_res(lea, I_LEA64r.RES_dst)
+    op = I_REP_MOVSQ_64
+    operation = stack_access.begin(op)
+    add_reg_op(operation, op.OP_RCX, _isel_int_constant(ctx, count, 64))
+    add_reg_op(operation, op.OP_RDI, target)
+    add_reg_op(operation, op.OP_RSI, source)
+    stack_access.state = add_state_res(operation, op.RES_state)
+    for result in (op.RES_RCX, op.RES_RDI, op.RES_RSI):
+        add_reg_res(operation, result)
+
+
 def _copy_byval(
     ctx: X86ISel,
     stack_access: _MemoryAccess,
@@ -1306,7 +1343,10 @@ def _copy_byval(
     """Copy the memory a `byval` argument points to into its block of the
     outgoing arguments, in the call's state chain, as LLVM's
     CreateCopyOfByValArgument does. Blocks of up to 32 bytes move in
-    quadwords like llc's, longer ones in XMM registers first."""
+    quadwords like llc's, longer ones in XMM registers first. Beyond
+    `_INLINE_COPY_BYTES`, `rep movsq` copies the quadwords, as llc's
+    getMemcpy does once the moves would take more stores than
+    MaxStoresPerMemcpy allows, and moves the tail."""
     source = pointer
     if not g.is_selected(source, ctx.function):
         selected = _isel_value_now(ctx, source)
@@ -1321,6 +1361,11 @@ def _copy_byval(
         )
         base = 0
     offset = 0
+    if location.size > _INLINE_COPY_BYTES:
+        offset = location.size & -8
+        _repeat_move_quadwords(
+            ctx, stack_access, source, destination, base, offset // 8
+        )
     while offset < location.size:
         left = location.size - offset
         size, load, store = next(
@@ -1757,6 +1802,10 @@ def _isel_call(
     abi_plan = ctx.source.abi_plan
     assert isinstance(abi_plan, ABIPlan)
     call_plan = abi_plan.calls.get(llvm_call)
+    call_attributes = [
+        call_argument_attributes(llvm_call, index)
+        for index in range(len(g.call_arguments(llvm_call)))
+    ]
     calling_convention = (
         call_plan.convention
         if call_plan is not None
@@ -1766,13 +1815,9 @@ def _isel_call(
             argument_types=[
                 g.value_type(argument) for argument in g.call_arguments(llvm_call)
             ],
-            byval=memory_arguments(
-                [
-                    call_argument_attributes(llvm_call, index)
-                    for index in range(len(g.call_arguments(llvm_call)))
-                ],
-                ctx.data_layout,
-            ),
+            byval=memory_arguments(call_attributes, ctx.data_layout),
+            # What a tail call forwarding our sret pointer returns in RAX.
+            returns_sret=tail and sret_index(call_attributes) is not None,
         )
     )
     block = isel_parent(ctx, llvm_call)
@@ -1974,7 +2019,9 @@ def _isel_call(
     result_constraints = [
         FixedRegisterResult(register) for register in calling_convention.return_values
     ]
-    if len(result_constraints) == 1:
+    if len(result_constraints) == 1 and llvm_function_type.return_type is not (
+        llvm_typ_void
+    ):
         source_type = g.result_value(llvm_call).type
         if (
             isinstance(source_type, RegisterValueType)
@@ -1997,7 +2044,7 @@ def _isel_call(
     result_value = None
     if results:
         (result_value,) = results
-        if not invoke:
+        if not invoke and llvm_function_type.return_type is not llvm_typ_void:
             isel_map_value(ctx, llvm_call, result_value)
 
     return result_state, result_value
@@ -2688,7 +2735,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         return None
     if any(inst.name is generic_ops.I_Alloca for block in function for inst in block):
         return None
-    unsupported_attributes = {"byval", "sret", "inalloca", "preallocated"}
+    unsupported_attributes = {"byval", "inalloca", "preallocated"}
     attributes = [
         *g.attr(call, "argument_attributes"),
         *(g.attr(arg, "attributes") for arg in function.entry().arguments[1:]),
@@ -2698,6 +2745,17 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         attributes.extend(arg.attributes for arg in declaration.arguments)
     if any(
         attr.name in unsupported_attributes for group in attributes for attr in group
+    ):
+        return None
+    # An sret call may be a tail call where it passes our own sret pointer:
+    # the callee returns that pointer in RAX for us, as llc allows.
+    call_sret = sret_index(
+        [call_argument_attributes(call, i) for i in range(len(g.call_arguments(call)))]
+    )
+    if (ctx.sret_argument is not None or call_sret is not None) and (
+        ctx.sret_argument is None
+        or call_sret is None
+        or g.call_arguments(call)[call_sret] is not ctx.sret_argument
     ):
         return None
     return call
