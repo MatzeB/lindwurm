@@ -11437,3 +11437,21 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   four counter excesses and nine reductions separately. Overall open reviews
   fall 118->103. Next review five counter negations and every affected use/exit.
   Raw counts remain 326/15/145; no new Python bug was established.
+
+## 2026-10-18 — Review the five negated-countdown cases
+
+- Account for eight plain modular counters through a guarded sign projection
+  and complete module graph matching. Counter reads are restricted to updates
+  and zero tests, with no live-outs. All ten projected modules LLVM-verify.
+- Audit two retained original overflow promises by native identity and prove
+  lists1's nonnegative extension from its constant/signed-max inputs. Boundary
+  tests reject changed phases/effects, escaping counters, flags, unsupported
+  ranges and incomplete provenance. Native outputs still match the baseline.
+- Pass 15,360 reduced calls over every i8 start and bounded early/wrapping exits;
+  execute the actual C random computation for 423 original/Python/Rust calls
+  against an independent oracle. All five LLVM-valid negative controls fail.
+  Existing graph/triage/cleanup checks and Ruff/diff checks pass.
+- Open reviews fall 103->98. Sign/setup target costs remain deferred; no
+  production code changes, broad pass replay or new Python bug. Reports:
+  /tmp/llparse-lsr-counter-negation-review-04/report.json and
+  /tmp/llparse-lsr-counter-execution-05/report.json. Next: four counter excesses.

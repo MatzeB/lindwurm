@@ -20,7 +20,7 @@
     "cast_width_or_reuse_review": 3,
     "cfg_preparation_review": 2,
     "counter_excess_review": 4,
-    "counter_negation_review": 5,
+    "counter_negation_accounted": 5,
     "counter_reduction_review": 9,
     "dead_pure_accounted": 10,
     "empty_forwarding_accounted": 1,
@@ -12050,13 +12050,16 @@
       "opcode_delta": {
         "Sub": 2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "The isolated plain countdown obeys R=-C modulo its integer width. The PHI feeds only its update, whose only users are the PHI backedge and an eq/ne-zero comparison. There are no counter live-outs or effect operands.",
+        "After the guarded sign projection, complete module graphs match under established pure placement/CFG/typed PHI pairing and separately checked promises. Both projected modules LLVM-verify.",
+        "Every differing overflow promise is an unchanged original native instruction with unchanged properties, inputs, dependencies and users. The one Python-only nneg extension is proved from a positive constant/signed-max PHI.",
+        "Reduced relation checks pass 15360 calls over 5120 all-i8-start/step/origin/fuel scenarios. Actual case-00477 computations pass 423 original/Python/Rust calls; full C++ library functions are not executed. Five LLVM-valid negative controls fail.",
+        "Rust emits extra setup negations with the same number of recurrences/updates. Accurate target sign/setup cost selection remains deferred by agreement; production output is unchanged.",
+        "See scripts/lsr_counter_negation.py, scripts/review_lsr_counter_negation.py and the dated evidence in doc/strength_reduction_differences.md."
       ],
-      "group": "counter_negation_review",
+      "group": "counter_negation_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -12077,6 +12080,80 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "negation_review": {
+        "input_sha256": "6d600b0600cf4165b0458acc17789f5f75c5893341c10712042631104b6552c5",
+        "projections": {
+          "python": {
+            "counters": [
+              {
+                "bits": 64,
+                "step": 1,
+                "folded_plain_start_add": true,
+                "phi": {
+                  "block": 18,
+                  "position": 0
+                },
+                "update": {
+                  "block": 19,
+                  "position": 0
+                }
+              },
+              {
+                "bits": 64,
+                "step": 1,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 31,
+                  "position": 0
+                },
+                "update": {
+                  "block": 32,
+                  "position": 0
+                }
+              }
+            ],
+            "nonnegative_extensions": []
+          },
+          "rust": {
+            "counters": [],
+            "nonnegative_extensions": []
+          }
+        },
+        "retained_promises": [
+          {
+            "block": 9,
+            "position": 2,
+            "opcode": "Add",
+            "python_flags": [
+              0,
+              null
+            ],
+            "rust_flags": [
+              3,
+              null
+            ],
+            "provenance": {
+              "block": 9,
+              "position": 2,
+              "original_instruction": true,
+              "properties_unchanged": true,
+              "inputs_unchanged": true,
+              "uses_unchanged": true,
+              "uses_equivalent": true,
+              "dependencies_unchanged": true,
+              "same_block": true,
+              "same_position": true
+            }
+          }
+        ],
+        "projection_sha256": {
+          "python": "773344bc0cd9d158a9d81b9b67008bdf56c8b6b54d4f9b83de37cb8d03b29324",
+          "rust": "b330d6c5db07232ed724e1342d8f862886c70fc742dbd26f62112c15f87c5e40"
+        },
+        "llvm_verified": true,
+        "execution_evidence": "counter_negation_execution",
+        "extra_setup_negations": 2
       }
     },
     {
@@ -12125,13 +12202,16 @@
       "opcode_delta": {
         "Sub": 1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "The isolated plain countdown obeys R=-C modulo its integer width. The PHI feeds only its update, whose only users are the PHI backedge and an eq/ne-zero comparison. There are no counter live-outs or effect operands.",
+        "After the guarded sign projection, complete module graphs match under established pure placement/CFG/typed PHI pairing and separately checked promises. Both projected modules LLVM-verify.",
+        "Every differing overflow promise is an unchanged original native instruction with unchanged properties, inputs, dependencies and users. The one Python-only nneg extension is proved from a positive constant/signed-max PHI.",
+        "Reduced relation checks pass 15360 calls over 5120 all-i8-start/step/origin/fuel scenarios. Actual case-00477 computations pass 423 original/Python/Rust calls; full C++ library functions are not executed. Five LLVM-valid negative controls fail.",
+        "Rust emits extra setup negations with the same number of recurrences/updates. Accurate target sign/setup cost selection remains deferred by agreement; production output is unchanged.",
+        "See scripts/lsr_counter_negation.py, scripts/review_lsr_counter_negation.py and the dated evidence in doc/strength_reduction_differences.md."
       ],
-      "group": "counter_negation_review",
+      "group": "counter_negation_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -12152,6 +12232,41 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "negation_review": {
+        "input_sha256": "6d600b0600cf4165b0458acc17789f5f75c5893341c10712042631104b6552c5",
+        "projections": {
+          "python": {
+            "counters": [
+              {
+                "bits": 64,
+                "step": 1,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 4,
+                  "position": 0
+                },
+                "update": {
+                  "block": 4,
+                  "position": 2
+                }
+              }
+            ],
+            "nonnegative_extensions": []
+          },
+          "rust": {
+            "counters": [],
+            "nonnegative_extensions": []
+          }
+        },
+        "retained_promises": [],
+        "projection_sha256": {
+          "python": "29e9114f809dfd94ecea7e6683f97bc5585a9e80b98474ea82e65e3178eee569",
+          "rust": "b65df8400f2c1aa079a59f06cd16fde614bd47306a7d94d72281e8381b8c4704"
+        },
+        "llvm_verified": true,
+        "execution_evidence": "counter_negation_execution",
+        "extra_setup_negations": 1
       }
     },
     {
@@ -12290,13 +12405,16 @@
       "opcode_delta": {
         "Sub": 1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "The isolated plain countdown obeys R=-C modulo its integer width. The PHI feeds only its update, whose only users are the PHI backedge and an eq/ne-zero comparison. There are no counter live-outs or effect operands.",
+        "After the guarded sign projection, complete module graphs match under established pure placement/CFG/typed PHI pairing and separately checked promises. Both projected modules LLVM-verify.",
+        "Every differing overflow promise is an unchanged original native instruction with unchanged properties, inputs, dependencies and users. The one Python-only nneg extension is proved from a positive constant/signed-max PHI.",
+        "Reduced relation checks pass 15360 calls over 5120 all-i8-start/step/origin/fuel scenarios. Actual case-00477 computations pass 423 original/Python/Rust calls; full C++ library functions are not executed. Five LLVM-valid negative controls fail.",
+        "Rust emits extra setup negations with the same number of recurrences/updates. Accurate target sign/setup cost selection remains deferred by agreement; production output is unchanged.",
+        "See scripts/lsr_counter_negation.py, scripts/review_lsr_counter_negation.py and the dated evidence in doc/strength_reduction_differences.md."
       ],
-      "group": "counter_negation_review",
+      "group": "counter_negation_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -12317,6 +12435,73 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "negation_review": {
+        "input_sha256": "e178f2a8214ef619b5137b5715daa428df21734f04b0c54a86850b25cb5e8b6b",
+        "projections": {
+          "python": {
+            "counters": [
+              {
+                "bits": 64,
+                "step": 1,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 3,
+                  "position": 0
+                },
+                "update": {
+                  "block": 4,
+                  "position": 6
+                }
+              }
+            ],
+            "nonnegative_extensions": [
+              {
+                "block": 2,
+                "position": 8,
+                "operand_bits": 32
+              }
+            ]
+          },
+          "rust": {
+            "counters": [],
+            "nonnegative_extensions": []
+          }
+        },
+        "retained_promises": [
+          {
+            "block": 10,
+            "position": 2,
+            "opcode": "Add",
+            "python_flags": [
+              0,
+              null
+            ],
+            "rust_flags": [
+              3,
+              null
+            ],
+            "provenance": {
+              "block": 10,
+              "position": 2,
+              "original_instruction": true,
+              "properties_unchanged": true,
+              "inputs_unchanged": true,
+              "uses_unchanged": true,
+              "uses_equivalent": true,
+              "dependencies_unchanged": true,
+              "same_block": true,
+              "same_position": true
+            }
+          }
+        ],
+        "projection_sha256": {
+          "python": "b3aa216713fc001a879dd2a05521745dd9c71a1d98f912cda1ae9a549a6d1879",
+          "rust": "a085c19864720a872bdc45cbaad2a633039bfdff94fda9effa68ba0d7503a386"
+        },
+        "llvm_verified": true,
+        "execution_evidence": "counter_negation_execution",
+        "extra_setup_negations": 1
       }
     },
     {
@@ -12431,13 +12616,16 @@
       "opcode_delta": {
         "Sub": 2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "The isolated plain countdown obeys R=-C modulo its integer width. The PHI feeds only its update, whose only users are the PHI backedge and an eq/ne-zero comparison. There are no counter live-outs or effect operands.",
+        "After the guarded sign projection, complete module graphs match under established pure placement/CFG/typed PHI pairing and separately checked promises. Both projected modules LLVM-verify.",
+        "Every differing overflow promise is an unchanged original native instruction with unchanged properties, inputs, dependencies and users. The one Python-only nneg extension is proved from a positive constant/signed-max PHI.",
+        "Reduced relation checks pass 15360 calls over 5120 all-i8-start/step/origin/fuel scenarios. Actual case-00477 computations pass 423 original/Python/Rust calls; full C++ library functions are not executed. Five LLVM-valid negative controls fail.",
+        "Rust emits extra setup negations with the same number of recurrences/updates. Accurate target sign/setup cost selection remains deferred by agreement; production output is unchanged.",
+        "See scripts/lsr_counter_negation.py, scripts/review_lsr_counter_negation.py and the dated evidence in doc/strength_reduction_differences.md."
       ],
-      "group": "counter_negation_review",
+      "group": "counter_negation_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -12458,6 +12646,54 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "negation_review": {
+        "input_sha256": "3ebe9529aaebad5c97ffa99097a6ffa7e1c3bcc1286edb487416a175ea53bdfb",
+        "projections": {
+          "python": {
+            "counters": [
+              {
+                "bits": 32,
+                "step": 1,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 4,
+                  "position": 0
+                },
+                "update": {
+                  "block": 4,
+                  "position": 5
+                }
+              },
+              {
+                "bits": 32,
+                "step": 8,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 8,
+                  "position": 0
+                },
+                "update": {
+                  "block": 8,
+                  "position": 23
+                }
+              }
+            ],
+            "nonnegative_extensions": []
+          },
+          "rust": {
+            "counters": [],
+            "nonnegative_extensions": []
+          }
+        },
+        "retained_promises": [],
+        "projection_sha256": {
+          "python": "41d8d4a5e82633bcb78c01307815824c0e28ad0a0380ab1fdaee6f5a97f4a3f1",
+          "rust": "09b07905735780f229009f099ffbd0925faf0b914d2970c72375a21e6c81cba5"
+        },
+        "llvm_verified": true,
+        "execution_evidence": "counter_negation_execution",
+        "extra_setup_negations": 2
       }
     },
     {
@@ -12997,13 +13233,16 @@
       "opcode_delta": {
         "Sub": 2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "The isolated plain countdown obeys R=-C modulo its integer width. The PHI feeds only its update, whose only users are the PHI backedge and an eq/ne-zero comparison. There are no counter live-outs or effect operands.",
+        "After the guarded sign projection, complete module graphs match under established pure placement/CFG/typed PHI pairing and separately checked promises. Both projected modules LLVM-verify.",
+        "Every differing overflow promise is an unchanged original native instruction with unchanged properties, inputs, dependencies and users. The one Python-only nneg extension is proved from a positive constant/signed-max PHI.",
+        "Reduced relation checks pass 15360 calls over 5120 all-i8-start/step/origin/fuel scenarios. Actual case-00477 computations pass 423 original/Python/Rust calls; full C++ library functions are not executed. Five LLVM-valid negative controls fail.",
+        "Rust emits extra setup negations with the same number of recurrences/updates. Accurate target sign/setup cost selection remains deferred by agreement; production output is unchanged.",
+        "See scripts/lsr_counter_negation.py, scripts/review_lsr_counter_negation.py and the dated evidence in doc/strength_reduction_differences.md."
       ],
-      "group": "counter_negation_review",
+      "group": "counter_negation_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -13024,6 +13263,54 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "negation_review": {
+        "input_sha256": "4441bc3f99dd235ee02d26c608f26f3e78d636e554b9128cbd9933721400d468",
+        "projections": {
+          "python": {
+            "counters": [
+              {
+                "bits": 32,
+                "step": 1,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 5,
+                  "position": 0
+                },
+                "update": {
+                  "block": 5,
+                  "position": 5
+                }
+              },
+              {
+                "bits": 32,
+                "step": 8,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 9,
+                  "position": 0
+                },
+                "update": {
+                  "block": 9,
+                  "position": 23
+                }
+              }
+            ],
+            "nonnegative_extensions": []
+          },
+          "rust": {
+            "counters": [],
+            "nonnegative_extensions": []
+          }
+        },
+        "retained_promises": [],
+        "projection_sha256": {
+          "python": "690b3412b6e2115526a157cc1f71fb3f7be491e6659863b9a048c4e45e6ce275",
+          "rust": "af032095fb40585c1b3e4c209de942af4dcb7b76e76f58135d33084a6c71b491"
+        },
+        "llvm_verified": true,
+        "execution_evidence": "counter_negation_execution",
+        "extra_setup_negations": 2
       }
     },
     {
@@ -13084,11 +13371,37 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 1,
-    "accounted_with_graph_and_execution": 2,
+    "accounted_with_graph_and_execution": 7,
     "accounted_with_graph_projection": 15,
     "accounted_with_scoped_execution": 1,
-    "open": 103,
+    "open": 98,
     "retained_input_promises": 15,
     "structurally_accounted": 23
+  },
+  "counter_negation_execution": {
+    "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "actual_case": "case-00477",
+    "reduced_scenarios": 5120,
+    "reduced_calls": 15360,
+    "reduced_negative_controls": 3,
+    "actual_random_scenarios": 141,
+    "actual_random_calls": 423,
+    "actual_sources": {
+      "input.ll": "4441bc3f99dd235ee02d26c608f26f3e78d636e554b9128cbd9933721400d468",
+      "python.ll": "6f5ff7b6dc7257fa7ff29a0303306dc72bbc17e56bcf00fd7c759912835a798f",
+      "rust-output.ll": "0a507f99378627ee9b3f043f5189b83d3655c3cbd9bb6e5c5320aa9e2edfebf8"
+    },
+    "actual_negative_controls": 2,
+    "artifacts": {
+      "reduced-wrong-step.ll": "655d68d268764f1e6af913b3d3073561680d886f14b79a51d447817493cd8003",
+      "actual-omitted-store.ll": "96519af91890e0d6c6e3b04916bbce676cb77001a88a225490632641d7f721b4",
+      "reduced.ll": "bf1e4c27c4484b8b6f28378b5f1cb52ff0471737c94e6f19bf66ee372527d8e5",
+      "reduced-wrong-phase.ll": "a1cfb7859b64b09a56398a95f19daa0dbea195f7926d56006e9ee67531a32f54",
+      "actual-wrong-phase.ll": "f77f03f4d610678c4b665958a9c1f7830a1525c734f8cc78bde09e96eeb72960",
+      "actual-random.ll": "c54bebf1f55785b4bc28d446ad8e672a0e55ffc78f5661f2abff2a9f10b363c0",
+      "reduced-omitted-store.ll": "5155e4f1f129ec011cc0a76457de53990cf9bf7a571e783d40523bde95d19ad9"
+    },
+    "scope": "Reduced countdown/sign-projection/negated forms cover all five reviewed cases. Only case-00477 executes actual original/Python/Rust corpus computations, with controlled input/output interfaces.",
+    "provenance_binary_sha256": "d29f52ff48a6002e4fe278a2ac84d414212e1660621bc1877ce76731adc4a1d1"
   }
 }

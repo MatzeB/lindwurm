@@ -81,9 +81,10 @@ reviewed groups are:
 | Dead pure cleanup | 10 | Full graphs match after guarded dead cleanup |
 | Stable pure reuse | 4 | Full graphs match after exact same-block sharing with stable operands |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
-| Remaining formula/cleanup families | 90 | Open: grouped below |
+| Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
+| Remaining formula/cleanup families | 85 | Open: grouped below |
 
-There are **103 cases still open**. No automatic grouping claims that
+There are **98 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -96,7 +97,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 90 cases are leads based on graph inventories after guarded cleanup,
+These 85 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -104,7 +105,6 @@ have other formula differences after their removal.
 
 | Lead | Cases | Next question |
 | --- | ---: | --- |
-| Counter negation | 5 | Do all current/post reads, zero tests and exits obey the same sign relation? |
 | Integer phase or exit | 17 | Are offset/counter phases compensated at every use, including returns? |
 | Pointer phase or sharing | 22 | Are all effective addresses and escaping pointer values preserved? |
 | Address scale or width | 32 | Which scale/cast difference is selected, and is any reuse missing? |
@@ -122,18 +122,25 @@ python3 scripts/review_lsr_cleanup.py \
 python3 scripts/check_lsr_cleanup_review.py
 ```
 
+### Deferred target choices
+
+The five reviewed countdown cases use equal numbers of counters and updates,
+with opposite signs and identical zero tests. Rust emits an extra setup
+negation for each of their eight variable counters. Their behavior is accounted
+for; choosing the cheaper sign/setup with accurate x86 costs remains deferred
+under the agreed cost-model scope. This is not an exact-output match.
+
 ## Current work
 
 - All promise-only and equal-inventory cases are accounted for under the
   documented rules. The next 15 cleanup cases are also accounted for through
-  complete graph checks; all 30 projected modules LLVM-verify. There are 103
-  open cases: four counter excesses, nine counter reductions and 90 cases in
-  the formula families above.
-- Next bounded review: the five counter-negation cases. Establish the modular
-  sign relation, check every affected use/exit and preserve all source promises.
-  Add a reduced execution check and reject wrong-phase/use variants. Any
-  correctness/support finding takes priority over grouping or quality work.
-- Investigate the four remaining
-  extra-counter functions (`dec_viterbi_F`, `dbisect`, `L__align11`,
-  `genG__align11`). These are investigation leads, not established bugs.
+  complete graph checks; all 30 projected modules LLVM-verify. Five countdown
+  cases are now also accounted for with graph, promise and execution evidence.
+  There are 98 open cases: four counter excesses, nine counter reductions and
+  85 cases in the formula families above.
+- Next bounded review: investigate the four extra-counter functions
+  (`dec_viterbi_F`, `dbisect`, `L__align11`, `genG__align11`). Locate the first
+  divergent preparation/analysis/selection/expansion stage and distinguish
+  missing reuse from stronger transformation. Counts alone do not establish a
+  bug. Any correctness/support finding takes priority over quality work.
 - Full corpus reruns are reserved for milestones and concrete regression risks.

@@ -765,3 +765,108 @@ verification stderr: `/tmp/llparse-lsr-cleanup-review-02/`. Projection changes,
 source hashes and witness hashes are retained in the case ledger. Overall
 open count falls **118 -> 103**; raw counts stay 326/15/145. Production output
 is unchanged, and no new Python bug was established.
+
+## 2026-10-18 — Account for five negated-countdown cases
+
+The five cases contain eight differing recurrences:
+
+| Case / function | Width and steps | Additional promise review |
+| --- | --- | --- |
+| case-00456 _Z10test_listsv | Two i64 counters, step one | One retained original nuw/nsw add |
+| case-00457 main (lists) | One i64 counter, step one | None |
+| case-00459 main (lists1) | One i64 counter, step one | One retained original nuw/nsw add; Python's nneg extension |
+| case-00463 main (C++ random) | Two i32 counters, steps one/eight | None |
+| case-00477 main (C random) | Two i32 counters, steps one/eight | None |
+
+### Counter relation and scope
+
+Python has C(0)=start and C(n+1)=C(n)-K. Rust has R(0)=-start
+and R(n+1)=R(n)+K. Thus R(n)=-C(n) modulo 2^width for every
+iteration, including wrapping starts. Their current and next zero tests agree.
+The checked projection requires exactly two PHI incoming edges, a unique entry
+and latch, and a plain negative-step add. The PHI has only that update as a
+user; the update has only its PHI backedge and one eq/ne-zero comparison as
+users. That comparison controls the latch branch. There are **no counter
+live-outs, effect operands or other reads** to compensate.
+
+The PHI, update and comparison cannot carry promises or metadata. Negating
+initialization and reversing the update add introduces no wrap assumptions.
+All body computations, effects, early exits, exception edges and terminator
+metadata remain in place. No freeze is moved or merged. For the first lists
+counter, initialization is -(X+1)=-1-X: fold only the plain, unannotated add,
+using X once in the new expression and preserving its existing other uses.
+Flagged initial computations are retained as operands of an explicit negation.
+The sign relation preserves poison propagation; the plain initial identity
+neither shares independent undef choices nor removes an operand occurrence.
+
+After this projection, **the complete module graphs match** under the established
+placement/layout pairing and the separately checked promise rules below. This
+accounts for every affected use and exit, including the invokes in the list
+cases. All ten projected modules LLVM-verify. Rust still emits one setup
+negation per variable counter; choosing a cheaper sign with accurate x86 costs
+is explicitly deferred. Both versions use the same number of recurrences and
+updates. These are accepted alternative formulas, not new exact matches.
+
+### Promise evidence
+
+The native source-identity audit confirms the two differing Rust nuw/nsw adds
+retain their original instruction, properties, operands, recursive dependencies
+and users. Fresh native outputs match the saved Rust baseline. Promise pairing
+uses original Rust block/instruction positions captured before diagnostic graph
+rewrites. Any other flag difference, an outside-function difference or a
+failed provenance field rejects the review.
+
+In lists1, Python extends a PHI of 1000000 and llvm.smax.i32(x, 1).
+Every defined incoming value is nonnegative, so its zext nneg promise already
+holds. A separate narrow proof follows acyclic PHIs, nonnegative constants and
+signed-max constant bounds. It rejects negative/undef inputs, unsigned max and
+cycles; it does not globally discard nneg. Poison inputs remain poison with or
+without this promise. This is the only additional diagnostic promise discharge.
+
+### Execution and controls
+
+The reduced harness checks **5,120 scenarios / 15,360 calls** across the original
+countdown form, its actual graph projection and the negated form. It covers
+every i8 start, steps one/eight, direct and start+1 origins (including wrapping),
+and fuel limits 1/2/7/32/257. The independent integer oracle checks iteration
+count, normal-zero versus early exit, an ordered rolling checksum, the observed
+original start, stored checksum and surrounding guards. Starts that never hit
+zero with step eight are bounded by the independent early exit. Wrong phase,
+wrong step and omitted-store variants LLVM-verify and fail this oracle.
+
+The actual C random main is also checked: **141 scenarios / 423 original,
+Python and Rust calls**. Preserve its arithmetic, branches, memory and promises;
+remove reviewed target tuning and TBAA/loop hints for host execution. Control
+strtol through a requested-input stub and replace the one variadic printf
+interface with a fixed-signature value capture. Check return status, final RNG
+state, exact double value and exactly one output call. Independent LCG results
+cover seeds 0/42/139967, small counts and eight-iteration boundaries through
+4097, plus i64 inputs that truncate to positive i32 counts. Actual wrong-phase
+and omitted-state-store variants LLVM-verify and fail. This tests the actual
+computation with controlled interfaces, not libc formatting or the C++ library.
+The other four corpus functions have graph evidence and the reduced relation
+checks; their full C++ library behavior was not executed here.
+
+Focused tests cover sign/step/folding positives, ten projection guards, four
+whole-graph effect/origin/phase/update mutations, negative and cyclic range
+proofs, and all required native provenance fields. Existing graph, triage and
+cleanup checks pass with Ruff and diff checks. No production IR changes; no
+broad pass replay or native rebuild was necessary.
+
+```sh
+python3 scripts/review_lsr_counter_negation.py \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-negation-review \
+  --provenance-binary "$LSR_PROVENANCE_BINARY" --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_counter_negation.py
+python3 scripts/check_lsr_counter_execution.py \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-counter-execution \
+  --llvm-opt "$LLVM_OPT"
+```
+
+Verified graphs/provenance: `/tmp/llparse-lsr-counter-negation-review-04/report.json`.
+Execution evidence and five negative controls:
+`/tmp/llparse-lsr-counter-execution-05/report.json`. Source, witness and execution
+artifact hashes are retained in the ledger. Open reviews fall **103 -> 98**:
+four counter excesses, nine reductions and 85 remaining formula cases. Raw
+comparison counts stay 326/15/145; no new Python bug was established. Next
+investigate the four extra-counter cases at their first divergent pass stage.
