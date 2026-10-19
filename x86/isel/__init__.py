@@ -421,6 +421,7 @@ from ..operands import (
 )
 from ..trap import I_TRAP_KEEP
 from . import (
+    _isel_atomics,
     _isel_bswap,
     _isel_dynamic_stack,
     _isel_eh,
@@ -5320,6 +5321,8 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
     swapped = _isel_bswap.select_store(ctx, llvm_store)
     if swapped is not None:
         return swapped
+    if (exchange := _isel_atomics.select_seq_cst_store(ctx, llvm_store)) is not None:
+        return exchange
     read_modify_write = _match_read_modify_write(ctx, llvm_store)
     if read_modify_write is not None:
         return _isel_read_modify_write(ctx, read_modify_write)
@@ -5542,6 +5545,16 @@ def _state_alloca(ctx: X86ISel, value: Operation) -> Value | Forward:
     return _isel_builtin_state(ctx, value)
 
 
+def _state_atomic_rmw(ctx: X86ISel, value: Operation) -> Value:
+    state, _old = _isel_atomics.select_atomic_rmw(ctx, value)
+    return state
+
+
+def _value_atomic_rmw(ctx: X86ISel, value: Operation) -> Value:
+    _state, old = _isel_atomics.select_atomic_rmw(ctx, value)
+    return old
+
+
 def _value_freeze(ctx: X86ISel, value: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, value)) is not None:
         return result
@@ -5694,6 +5707,7 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_UndefValue: _isel_undef_value,
     generic_ops.I_PoisonValue: _isel_undef_value,
     generic_ops.I_Freeze: _value_freeze,
+    generic_ops.I_AtomicRMW: _value_atomic_rmw,
     generic_ops.I_BSwap: _isel_bswap.select_bswap,
     generic_ops.I_SDiv: _value_divrem,
     generic_ops.I_UDiv: _value_divrem,
@@ -5757,6 +5771,9 @@ STATE_RULES: dict[OperationName, StateRule] = {
     generic_ops.I_Invoke: _isel_eh.select_invoke,
     generic_ops.I_Br: _isel_br,
     generic_ops.I_IndirectBr: _isel_indirect_br,
+    generic_ops.I_Fence: _isel_atomics.select_fence,
+    generic_ops.I_AtomicCmpXchg: _isel_atomics.select_cmpxchg,
+    generic_ops.I_AtomicRMW: _state_atomic_rmw,
     LOOP_INFINITE: _isel_loop_infinite,
     generic_ops.I_JumpTable: _isel_switch.select_jump_table,
     generic_ops.I_Return: _isel_return,

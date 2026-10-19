@@ -1,0 +1,234 @@
+"""Select atomic memory operations (doc/x86_isel.md, "Atomics").
+
+x86's ordinary loads and stores are acquire and release already; locked
+instructions are full barriers. So, as in LLVM's X86 lowering:
+
+- `fence seq_cst` is MFENCE; a weaker fence, or one for a single thread,
+  emits nothing but stays in the state chain, which keeps the compiler
+  from moving memory accesses across it.
+- `cmpxchg` is LOCK CMPXCHG, the expected value in RAX, and success the
+  zero flag; its `{ T, i1 }` result is the old value and a SETE.
+- `atomicrmw xchg` is XCHG, implicitly locked; `add` and `sub` whose old
+  value is read are LOCK XADD, of the negated operand for `sub`; `add`,
+  `sub`, `and`, `or` and `xor` whose old value is not read are the LOCK
+  forms on memory, with an immediate where one fits.
+- A `seq_cst` store is XCHG, which a later load cannot pass.
+
+The other read-modify-writes (`nand`, `min`/`max`, the floating-point
+ones, and `and`/`or`/`xor` whose old value is read) need a loop of
+compare-exchanges, which is not done yet: they raise. Widths are 8 to 64
+bits; the address takes any addressing mode, a static alloca included.
+"""
+
+from __future__ import annotations
+
+from ir.ir import Block, Operation, Value
+from isel import matchers as g
+from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
+from llvm_ir.instructions import AtomicOrdering
+from llvm_ir.types import IntegerType, PointerType, StructType, Type
+from mir.mioperation import (
+    FixedRegisterOperand,
+    FixedRegisterResult,
+    MIOperationName,
+    new_mi_operation,
+)
+
+from .. import isel
+from ..gen import instructions as insn
+from ..gen.registers import R_RAX, X86SubReg
+from ..operands import (
+    CCODE,
+    add_reg_op,
+    add_reg_res,
+    add_reg_res_direct,
+    add_state_res,
+)
+from ._isel_address import match_address
+from .isel_context import X86ISel
+
+_SUB_REGISTERS = {
+    8: X86SubReg.sub_8bit,
+    16: X86SubReg.sub_16bit,
+    32: X86SubReg.sub_32bit,
+    64: None,
+}
+# The operations whose LOCK form on memory serves an unread old value.
+_LOCKED = {"add": "ADD", "sub": "SUB", "and": "AND", "or": "OR", "xor": "XOR"}
+# The read-modify-writes this module selects.
+NATIVE_OPERATIONS = frozenset(("xchg", "add", "sub", "and", "or", "xor"))
+
+
+def atomic_bits(typ: Type, what: str) -> int:
+    if isinstance(typ, PointerType):
+        return 64
+    if isinstance(typ, IntegerType) and typ.bits in (8, 16, 32, 64):
+        return typ.bits
+    raise ValueError(f"Unsupported type in {what}: {typ}")
+
+
+def _opcode(stem: str, bits: int, suffix: str = "") -> MIOperationName:
+    op = getattr(insn, f"I_{stem}{bits}{suffix}")
+    assert isinstance(op, MIOperationName), (stem, bits, suffix)
+    return op
+
+
+def _address(ctx: X86ISel, operation: Operation, spec: object, pointer: Value) -> None:
+    address = match_address(pointer, ctx.data_layout, protected=ctx.protected_addresses)
+    isel._isel_address_op(ctx, operation, spec, address)  # ty: ignore[invalid-argument-type]
+
+
+def _old_value_read(instruction: Operation) -> bool:
+    """Whether anything, an edge included, reads the old value."""
+    return bool(instruction.results[0].uses)
+
+
+def select_fence(ctx: X86ISel, fence: Operation) -> Value | Forward:
+    if (
+        g.attr(fence, "ordering") is not AtomicOrdering.SEQUENTIALLY_CONSISTENT
+        or g.attr(fence, "sync_scope") == b"singlethread"
+    ):
+        return isel._isel_builtin_state(ctx, fence)
+    operation = new_mi_operation(insn.I_MFENCE, isel_parent(ctx, fence))
+    isel._isel_state_op(
+        ctx, operation, insn.I_MFENCE.OP_state, isel._state_input(ctx, fence)
+    )
+    state = add_state_res(operation, insn.I_MFENCE.RES_state)
+    isel_map_state(ctx, fence, state)
+    return state
+
+
+def select_cmpxchg(ctx: X86ISel, cmpxchg: Operation) -> Value:
+    """The state after it; its old value and success are the parts of its
+    struct result."""
+    known = ctx.state_map.get(cmpxchg)
+    if isinstance(known, Value):
+        return known
+    result_type = g.value_type(cmpxchg.results[0])
+    assert isinstance(result_type, StructType)
+    bits = atomic_bits(result_type.contained_types[0], "cmpxchg")
+    pointer, expected, new = g.data_inputs(cmpxchg)
+    op = _opcode("LCMPXCHG", bits)
+    block = isel_parent(ctx, cmpxchg)
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, cmpxchg))
+    sub_register = _SUB_REGISTERS[bits]
+    isel._isel_reg_op_direct(
+        ctx, operation, FixedRegisterOperand(R_RAX, sub_register), expected
+    )
+    isel._isel_reg_op(ctx, operation, op.OP_swap, new)
+    _address(ctx, operation, op.OP_ptr, pointer)
+    state = add_state_res(operation, op.RES_state)
+    old = add_reg_res_direct(operation, FixedRegisterResult(R_RAX, sub_register))
+    flags = add_reg_res(operation, op.RES_EFLAGS)
+    success = isel._setcc(ctx, block, flags, CCODE.EQUAL)
+    ctx.aggregate_parts[g.result_value(cmpxchg)] = (old, success)
+    isel_map_state(ctx, cmpxchg, state)
+    return state
+
+
+def select_atomic_rmw(ctx: X86ISel, rmw: Operation) -> tuple[Value, Value]:
+    """The state after it and the old value."""
+    known = ctx.state_map.get(rmw)
+    if isinstance(known, Value):
+        old = ctx.value_map.get(rmw.results[0])
+        assert isinstance(old, Value)
+        return known, old
+    kind = g.attr(rmw, "operation")
+    bits = atomic_bits(g.value_type(rmw.results[0]), f"atomicrmw {kind}")
+    if kind not in NATIVE_OPERATIONS:
+        raise NotImplementedError(f"atomicrmw {kind} needs a compare-exchange loop")
+    pointer, value = g.data_inputs(rmw)
+    block = isel_parent(ctx, rmw)
+    input_state = isel._state_input(ctx, rmw)
+    read = _old_value_read(rmw)
+    if kind in _LOCKED and not read:
+        state = _locked(ctx, rmw, kind, bits, pointer, value, input_state)
+        # Nothing reads it; any register does.
+        old = isel._isel_undef_value(ctx, rmw)
+    else:
+        if kind == "xchg":
+            op = _opcode("XCHG", bits, "rm")
+        elif kind in ("add", "sub"):
+            op = _opcode("LXADD", bits)
+        else:
+            raise NotImplementedError(
+                f"atomicrmw {kind} whose result is read needs a compare-exchange loop"
+            )
+        operation = new_mi_operation(op, block)
+        isel._isel_state_op(ctx, operation, op.OP_state, input_state)
+        if kind == "sub":
+            add_reg_op(operation, op.OP_val, _negate(ctx, block, value, bits))
+        else:
+            isel._isel_reg_op(ctx, operation, op.OP_val, value)
+        _address(ctx, operation, op.OP_ptr, pointer)
+        state = add_state_res(operation, op.RES_state)
+        old = add_reg_res(operation, op.RES_dst)
+        if kind != "xchg":
+            add_reg_res(operation, op.RES_EFLAGS)
+    isel_map_state(ctx, rmw, state)
+    isel_map_value(ctx, rmw, old)
+    return state, old
+
+
+def _negate(ctx: X86ISel, block: Block, value: Value, bits: int) -> Value:
+    """`-value`, whose low `bits` are those of the narrower negation."""
+    op = insn.I_NEG64r if bits == 64 else insn.I_NEG32r
+    negation = new_mi_operation(op, block)
+    isel._isel_reg_op(ctx, negation, op.OP_src1, value)
+    result = add_reg_res(negation, op.RES_dst)
+    add_reg_res(negation, op.RES_EFLAGS)
+    return result
+
+
+def _locked(
+    ctx: X86ISel,
+    rmw: Operation,
+    kind: str,
+    bits: int,
+    pointer: Value,
+    value: Value,
+    input_state: Value,
+) -> Value:
+    stem = f"LOCK_{_LOCKED[kind]}"
+    immediate = (
+        isel._match_arithmetic_immediate(value)
+        if bits >= 32
+        else isel._match_immediate(value, bits)
+    )
+    if immediate is not None:
+        op = _opcode(stem, bits, "mi32" if bits == 64 else "mi")
+        properties = op.properties_type(src2=immediate)
+    else:
+        op = _opcode(stem, bits, "mr")
+        properties = op.properties_type()
+    operation = new_mi_operation(op, isel_parent(ctx, rmw), properties)
+    isel._isel_state_op(ctx, operation, op.OP_state, input_state)
+    if immediate is None:
+        isel._isel_reg_op(ctx, operation, op.OP_src2, value)
+    _address(ctx, operation, op.OP_dst, pointer)
+    state = add_state_res(operation, op.RES_state)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return state
+
+
+def select_seq_cst_store(ctx: X86ISel, store: Operation) -> Value | None:
+    """A `seq_cst` store of an integer or pointer as XCHG, whose implicit
+    lock keeps later loads behind it; None for any other store."""
+    if g.attr(store, "ordering") is not AtomicOrdering.SEQUENTIALLY_CONSISTENT:
+        return None
+    value, pointer = g.data_inputs(store)
+    typ = g.value_type(value)
+    if not isinstance(typ, (IntegerType, PointerType)):
+        # Floating-point and vector stores raise where they are selected.
+        return None
+    bits = atomic_bits(typ, "a seq_cst store")
+    op = _opcode("XCHG", bits, "rm")
+    operation = new_mi_operation(op, isel_parent(ctx, store))
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, store))
+    isel._isel_reg_op(ctx, operation, op.OP_val, value)
+    _address(ctx, operation, op.OP_ptr, pointer)
+    state = add_state_res(operation, op.RES_state)
+    add_reg_res(operation, op.RES_dst)
+    isel_map_state(ctx, store, state)
+    return state

@@ -139,7 +139,13 @@ Next improvements, with priorities to be checked against real inputs:
    have XMM masks/blends and exact min/max patterns. Vector constants come
    from the constant pool and fold into their only reader.
 7. Atomics, operand bundles and further intrinsics; prioritize them from the
-   inventory. Relax conservative load folding across intervening state only
+   inventory. Atomics select directly where x86 has an instruction
+   (doc/x86_isel.md, "Atomics"); left are compare-exchange loops for the
+   other read-modify-writes, `cmpxchg16b`, and atomic FP/vector accesses.
+   The gcc-torture `execute` tests (1404 of 1487 that clang compiles pass,
+   every runtime failure also fails with llc) still miss `llvm.prefetch`
+   (6), `llvm.returnaddress` (4), `__builtin_longjmp` (4),
+   `llvm.frameaddress` and `llvm.ptrmask`. Relax conservative load folding across intervening state only
    with alias and dependency-cycle analysis.
 8. Inline assembly (doc/x86_isel.md, "Inline assembly") covers register,
    fixed-register, tied, immediate and indirect memory operands, the common

@@ -202,6 +202,31 @@ i64 index and owns ordinary successor edges via its block. `_isel_switch.py`
 only selects these two operations; it does not construct decision blocks.
 Generated arithmetic and FP constants pass through ordinary scalar legalization.
 
+## Atomics
+
+`x86/isel/_isel_atomics.py` selects atomic memory operations as LLVM's X86
+lowering does. x86's ordinary loads and stores are acquire and release, so
+atomic loads and non-`seq_cst` stores are plain moves; locked instructions
+are full barriers.
+
+| LLVM | x86 |
+|---|---|
+| `fence seq_cst` | `mfence` |
+| other fences, `syncscope("singlethread")` | nothing; the state chain keeps the compiler's order |
+| `store atomic ... seq_cst` | `xchg`, which later loads cannot pass |
+| `cmpxchg` | `lock cmpxchg`, expected value in RAX; success is `sete` |
+| `atomicrmw xchg` | `xchg` |
+| `atomicrmw add`/`sub`, old value read | `lock xadd`, of the negated operand for `sub` |
+| `atomicrmw add`/`sub`/`and`/`or`/`xor`, old value unread | `lock add` etc. on memory, immediate where one fits |
+
+Each takes and makes a state; the generator gives `LCMPXCHG*`, `XCHG*rm`
+and the fences the memory effects LLVM infers from their patterns, and the
+emitter writes the `lock` prefix that LLVM's encoding flags carry. Widths
+are 8 to 64 bits. Not done: the read-modify-writes that need a loop of
+compare-exchanges (`nand`, `min`/`max`, the floating-point ones, and
+`and`/`or`/`xor` whose old value is read), `cmpxchg16b` for 128 bits, and
+atomic floating-point and vector loads and stores; they raise.
+
 ## Inline assembly
 
 A call of inline assembly becomes `INLINEASM` (`x86/inline_asm.py`,

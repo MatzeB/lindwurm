@@ -34,7 +34,12 @@ def test_measurement_separates_state_groups_from_machine_instructions() -> None:
 
 
 def test_failed_pipeline_does_not_publish_partial_measurements() -> None:
-    module = parse(StringIO("define void @f() { fence seq_cst\nret void\n}"))
+    module = parse(
+        StringIO(
+            "define void @f(ptr %p) {\n"
+            "%c = atomicrmw nand ptr %p, i64 1 seq_cst\nret void\n}"
+        )
+    )
     assert module is not None
     metrics, error = measure(module.functions[0], "pressure", "current", True)
     assert not metrics

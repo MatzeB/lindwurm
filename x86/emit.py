@@ -747,6 +747,8 @@ def _emit_operation(
     )
     assert template, f"Unlowered operation: {operation_name.name}"
     asmstring = _att_asmstring(template)
+    if operation_name.name.startswith(_LOCKED_PREFIXES):
+        asmstring = f"lock\t{asmstring}"
 
     # Build operand representations
     for operand_spec in operation_name.operands_results:
@@ -858,6 +860,11 @@ def _emit_inline_asm(ctx: _EmitContext, operation: MIOperation) -> None:
     ):
         out.write(f"\t{line}\n")
     out.write("\t#NO_APP\n")
+
+
+# Instructions LLVM marks with the LOCK prefix in their encoding, which its
+# printer writes in front of the mnemonic; their asm strings leave it out.
+_LOCKED_PREFIXES = ("LOCK_", "LXADD", "LCMPXCHG")
 
 
 def _call_site_label(ctx: _EmitContext) -> str:

@@ -469,8 +469,12 @@ def test_dynamic_alloca_preserves_load_policy_and_store_dependencies(
 
 
 def test_unsupported_unused_effect_cannot_disappear() -> None:
-    with pytest.raises(NotImplementedError, match="state"):
-        _select(READS.replace("ret void", "fence seq_cst\nret void"))
+    with pytest.raises(NotImplementedError, match="compare-exchange"):
+        _select(
+            READS.replace(
+                "ret void", "%c = atomicrmw nand ptr %p, i64 1 seq_cst\nret void"
+            )
+        )
 
 
 @pytest.mark.parametrize("kind", ["volatile", "atomic"])

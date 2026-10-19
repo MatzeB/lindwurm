@@ -59,6 +59,7 @@ from mir.mistate import type_state
 from .. import isel
 from ..gen import instructions as insn
 from ..gen.registers import CLS_GR64, R_RAX, R_RDX
+from . import _isel_atomics
 from .isel_context import X86ISel
 from .legalize import X86_SCALAR_LEGALIZATION
 from .lower_generic import (
@@ -107,6 +108,9 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     elif g.matches(source_value, generic_ops.I_Call):
         # An intrinsic returning a struct, such as `umul.with.overflow`.
         isel._isel_call(ctx, g.operation(source_value))
+        parts = ctx.aggregate_parts[source_value]
+    elif g.matches(source_value, generic_ops.I_AtomicCmpXchg):
+        _isel_atomics.select_cmpxchg(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]
     elif g.matches(source_value, generic_ops.I_Invoke):
         select_invoke(ctx, g.operation(source_value))

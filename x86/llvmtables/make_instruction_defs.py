@@ -193,6 +193,24 @@ def adjust(data: dict[str, Instance]) -> None:
         instance = data[i]
         instance["mayStore"] = 1
 
+    # Atomic read-modify-writes and fences, whose effects LLVM infers from
+    # their patterns: they take and make a state, which orders them.
+    for i in (
+        "LCMPXCHG8",
+        "LCMPXCHG16",
+        "LCMPXCHG32",
+        "LCMPXCHG64",
+        "XCHG8rm",
+        "XCHG16rm",
+        "XCHG32rm",
+        "XCHG64rm",
+    ):
+        instance = data[i]
+        instance["mayLoad"] = 1
+        instance["mayStore"] = 1
+    for i in "MFENCE", "LFENCE", "SFENCE":
+        data[i]["hasSideEffects"] = 1
+
     # Ordinary LLVM floating-point instructions assume the default FP
     # environment. Constrained intrinsics / dynamic rounding are not selected.
     # Do not introduce an unmodeled physical MXCSR operand for these opcodes.
