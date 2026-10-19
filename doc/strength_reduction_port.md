@@ -45,11 +45,11 @@ revision. `check_lsr_comparison_normalization.py` checks positive permutations,
 negative graph changes, use indices and idempotence.
 
 Final per-function comparison across the 17 pinned candidate fixture files
-covers 46 functions: 13 exact matches, 4 additional operand-order-only matches,
-29 other differences, no unsupported cases or failures. Many remaining cases
+covers 46 functions: 14 exact matches, 4 additional operand-order-only matches,
+28 other differences, no unsupported cases or failures. Many remaining cases
 contain stronger Rust DCE or different equivalent counter phases; none of those
-are automatically classified as matching. Delayed source PHIs retaining extra
-counter cycles are one confirmed optimization gap in this broader comparison.
+are automatically classified as matching. This broader comparison exposed the
+delayed-source-PHI counter retention fixed below.
 
 ## Implementation order and checks
 
@@ -1378,3 +1378,21 @@ the loop-skipping branch. All 59 related tests and the 46-function LLVM verifier
 replay pass. Raw comparison is now 6 exact/17 differences/0 failures: the former
 exit-test-without-maximum match differs only in independent instruction order
 after the application-order change. No formula or arithmetic was added there.
+
+## Do not retain delayed PHIs as cheap source counters
+
+Own-slot reuse now requires a header PHI to update itself through a bounded
+Add/Sub/byte-GEP chain (at most eight arithmetic instructions). A backedge
+through a different PHI is a delayed counter and does not qualify. Retaining
+such a source could keep multiple counter cycles live despite selecting only
+one register. Flagged genuine counters remain eligible at their exact slots;
+general source reuse still requires its independent definedness proof.
+
+The scalar delayed example now uses one counter instead of two, and the bounded
+example one instead of three. Both retain equivalent phase differences from
+Python. The multiple-backedge example now matches Python exactly. Execution
+regressions cover 128 wrapping original/native comparisons under normal and
+zero search budgets, plus the bounded narrow post-compare result. Poison lags
+which recover a defined value remain opaque and pass their execution checks.
+All 46 final corpus outputs LLVM-verify; comparison is 14 exact, 4 further
+operand-order-only, 28 remaining differences, zero failures.

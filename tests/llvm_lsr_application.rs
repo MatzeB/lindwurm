@@ -739,6 +739,68 @@ fn a_prepared_loop_shares_the_selected_counter_between_argument_and_exit_test() 
 }
 
 #[test]
+fn delayed_phis_do_not_keep_an_extra_source_counter_cycle_alive() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    let source = include_str!("fixtures/lsr_delayed_counter.ll");
+    for max_states in [0, 100_000] {
+        let mut m = llvm_parse::parse_module(source).unwrap();
+        let f = function(&m, "delayed");
+        llvm_passes::run_lsr_pipeline(
+            &mut m,
+            f,
+            llvm_passes::x86_default_data_layout(),
+            &X86StrengthReductionPolicy::default(),
+            SelectionOptions { max_states },
+        )
+        .unwrap();
+        let header = block(&m, f, "loop");
+        let counters = m
+            .block(header)
+            .unwrap()
+            .instructions()
+            .iter()
+            .filter(|&&i| {
+                let inst = m.instruction(i).unwrap();
+                inst.opcode == Opcode::Phi
+                    && m.value(inst.result.unwrap()).unwrap().ty == Type::Integer(32)
+            })
+            .count();
+        assert_eq!(counters, 1, "budget={max_states}\n{}", stable(&m));
+        let mut text = stable(&m);
+        text.push_str(&source.replace("@delayed(", "@original("));
+        text.push_str("\ndefine i32 @main() {\nentry:\n");
+        for seed in 0..64u32 {
+            let start = seed.wrapping_mul(0x9e3779b9);
+            let stride = seed.wrapping_mul(997).wrapping_sub(1199);
+            let trips = seed % 7 + 1;
+            let expected = start.wrapping_add(stride.wrapping_mul(trips - 1));
+            text.push_str(&format!(" %a{seed} = call i32 @delayed(i32 {start}, i32 {stride}, i8 {trips})\n %b{seed} = call i32 @original(i32 {start}, i32 {stride}, i8 {trips})\n %same{seed} = icmp eq i32 %a{seed}, %b{seed}\n %expected{seed} = icmp eq i32 %a{seed}, {expected}\n %ok{seed} = and i1 %same{seed}, %expected{seed}\n %all{seed} = and i1 {}, %ok{seed}\n", if seed == 0 { "true".into() } else { format!("%all{}",seed-1) }));
+        }
+        text.push_str(" %status = select i1 %all63, i32 0, i32 1\n ret i32 %status\n}\n");
+        llvm_check(&text, true);
+    }
+}
+
+#[test]
+fn a_bounded_delayed_phi_and_post_compare_use_one_narrow_counter() {
+    let mut m = llvm_parse::parse_module(include_str!("fixtures/recurrence_shifted.ll")).unwrap();
+    let f = function(&m, "bounded");
+    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    let header = block(&m, f, "loop");
+    let phis = m
+        .block(header)
+        .unwrap()
+        .instructions()
+        .iter()
+        .filter(|&&i| m.instruction(i).unwrap().opcode == Opcode::Phi)
+        .count();
+    assert_eq!(phis, 1, "{}", stable(&m));
+    let mut text = stable(&m);
+    text.push_str("\ndefine i32 @main() {\n %r = call i64 @bounded()\n %ok = icmp eq i64 %r, 9\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}
+
+#[test]
 fn scaled_stores_keep_one_counter_and_execute_through_the_default_pipeline() {
     use llparse::llvm_analysis::lsr_selection::SelectionOptions;
     let source = include_str!("fixtures/lsr_source_reuse.ll");

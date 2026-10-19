@@ -10654,3 +10654,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   cycles in recurrence_shifted.ll scalar/bounded. Other differences include
   stronger Rust DCE, intrinsic defaults, phase/formula choices and instruction
   ordering; they remain unclassified rather than assumed equivalent.
+
+## Stop treating delayed PHIs as free source counters
+
+- Tightened own-slot cheap-source eligibility for header PHIs: the incoming
+  update must reach the same PHI through at most eight Add/Sub/byte-GEP nodes.
+  Another PHI on the path is a delay, not a self-updating counter. Previously
+  the shortcut accepted every header PHI and could retain multiple counter
+  cycles for a one-register selected solution. Genuine flagged counters remain
+  available only at their original slots; general expansion keeps its separate
+  definedness checks. Analysis continues rejecting poison-recovering lags.
+- recurrence_shifted.ll scalar drops from two counters to one; bounded drops
+  from three to one. The multiple-backedge example now matches Python exactly.
+  Scalar/bounded keep equivalent phase choices relative to Python rather than
+  adding work solely to imitate its printed phase.
+- Added a finite delayed-counter fixture and 128 wrapping original/native
+  execution comparisons under normal and zero search budgets, checking modular
+  expected results as well. A separate bounded narrow post-compare regression
+  checks one PHI and the expected result nine.
+- All 63 related tests pass (application/expansion/selection/chains/congruence/
+  unreachable/native pipeline plus poison-lag analysis/execution), followed by
+  the bounded narrow regression: 64 tests total. LLVM_OPT was explicitly set.
+  Logs: /tmp/llparse_lsr_delayed_counter_gate.log and
+  /tmp/llparse_lsr_delayed_counter_bounded.log. Formatting/diff checks and
+  library/application Clippy with denied warnings pass.
+- Final comparison over 46 functions: fourteen exact, four further operand-
+  order-only, twenty-eight remaining differences, zero unsupported/failures.
+  All 46 saved raw Rust outputs LLVM-verify. Artifacts:
+  /tmp/llparse-lsr-delayed-candidate-final-01; logs:
+  /tmp/llparse_lsr_delayed_counter_comparison.log and
+  /tmp/llparse_lsr_delayed_counter_verify.log. Inline comparison remains six
+  exact/eight further operand-order-only/nine remaining/zero failures:
+  /tmp/llparse_lsr_delayed_counter_inline.log. Stronger DCE, intrinsic defaults,
+  phase/formula choices and ordering still need investigation; full parity is
+  not established.

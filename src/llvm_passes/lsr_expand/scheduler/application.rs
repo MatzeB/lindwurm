@@ -80,7 +80,43 @@ fn cheap_counter_source(module: &Module, header: BlockId, value: ValueId) -> Res
     };
     let instruction = module.instruction(id)?;
     if instruction.opcode == Opcode::Phi {
-        return Ok(instruction.parent == header);
+        if instruction.parent != header {
+            return Ok(false);
+        }
+        // A delayed PHI can describe a recurrence but carries another PHI
+        // through its backedge. Keeping it retains that whole counter chain.
+        // Only a bounded arithmetic update of this PHI is a cheap source.
+        for incoming in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
+            let mut current = module
+                .operand(incoming.value)?
+                .value
+                .ok_or(IrError::BrokenLink)?;
+            for _ in 0..=8 {
+                if current == value {
+                    return Ok(true);
+                }
+                let ValueKind::Instruction(update) = module.value(current)?.kind else {
+                    break;
+                };
+                let update = module.instruction(update)?;
+                if !matches!(
+                    update.opcode,
+                    Opcode::Add | Opcode::Sub | Opcode::GetElementPtr
+                ) || update.operands().len() != 2
+                    || update.opcode == Opcode::GetElementPtr
+                        && !update
+                            .gep_properties()
+                            .is_some_and(|p| p.source_element_type == Type::Integer(8))
+                {
+                    break;
+                }
+                current = module
+                    .operand(update.operands()[0])?
+                    .value
+                    .ok_or(IrError::BrokenLink)?;
+            }
+        }
+        return Ok(false);
     }
     if !matches!(
         instruction.opcode,
