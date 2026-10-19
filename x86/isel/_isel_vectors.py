@@ -977,8 +977,10 @@ def _ymm_shuffle(
     assert isinstance(typ, VectorType)
     lanes = typ.num_elements
     defined = [(i, lane) for i, lane in enumerate(mask) if lane is not None]
-    if all(lane == 0 for _, lane in defined) and g.matches(
-        a, generic_ops.I_InsertElement
+    if (
+        all(lane == 0 for _, lane in defined)
+        and g.matches(a, generic_ops.I_InsertElement)
+        and g.int_constant(g.input_value(a, 2)) == 0
     ):
         return _broadcast(ctx, block, a, typ)
     source_bits = vector_bits(typ)

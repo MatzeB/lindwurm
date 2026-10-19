@@ -440,7 +440,8 @@ selection is of that kind: lane-wise arithmetic, logic and shifts, constant
 division, loads and stores, mask compares and their extensions, bitcasts
 between vectors, conversions between `i32` and `float` lanes (`vcvtdq2ps`,
 `vcvttps2dq`), the native lane-wise intrinsics, and splats of a scalar
-(an insert into lane 0 of an undefined vector, shuffled into all lanes),
+(an insert into lane 0 of an undefined vector, shuffled into all lanes;
+lane 0 after an insert into another lane is an ordinary 256-bit shuffle),
 which are one `vpbroadcast`/`vbroadcastss`/`vbroadcastsd`, from memory where
 the scalar is loaded, and splats of a lane of a vector of at most 128 bits
 (`lane_splat()`): the same from the XMM register, or from the lane's bytes

@@ -196,4 +196,18 @@ define void @splat_v8f32(ptr %p, ptr %q) #0 {
   ret void
 }
 
+; ecbdes (des_encrypt): lane 0 of a vector whose lane 2 a scalar was
+; inserted into, in all four lanes. The broadcast of an inserted scalar
+; applies only to an insert into lane 0; this one is vpermq.
+define void @splat_after_insert_v4i64(ptr %p, ptr %q) #0 {
+  %v = load <2 x i64>, ptr %p, align 8
+  %a = getelementptr inbounds i8, ptr %p, i64 16
+  %x = load i64, ptr %a, align 8
+  %w = shufflevector <2 x i64> %v, <2 x i64> poison, <4 x i32> <i32 0, i32 1, i32 poison, i32 poison>
+  %i = insertelement <4 x i64> %w, i64 %x, i64 2
+  %s = shufflevector <4 x i64> %i, <4 x i64> poison, <4 x i32> zeroinitializer
+  store <4 x i64> %s, ptr %q, align 8
+  ret void
+}
+
 attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
