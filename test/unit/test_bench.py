@@ -387,6 +387,67 @@ def test_git_identity_rejects_all_uncommitted_changes(tmp_path: Path) -> None:
         bench.git_version(tmp_path)
 
 
+def _commit_all(root: Path) -> None:
+    bench.checked_run(["git", "add", "-A"], root)
+    bench.checked_run(
+        [
+            "git",
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "-qm",
+            "Change",
+        ],
+        root,
+    )
+
+
+def test_compiler_snapshot_keys_code_not_docs(tmp_path: Path) -> None:
+    root = tmp_path / "checkout"
+    (root / "x86" / "gen").mkdir(parents=True)
+    (root / "isel").mkdir()
+    (root / "doc").mkdir()
+    (root / ".gitignore").write_text("x86/gen/\n")
+    (root / "cg_test.py").write_text("print('compiler')\n")
+    (root / "identity.py").write_text("")
+    (root / "isel" / "a.py").write_text("A = 1\n")
+    (root / "isel" / "README.md").write_text("notes\n")
+    (root / "doc" / "x.md").write_text("doc\n")
+    (root / "x86" / "gen" / "instructions.py").write_text("I = 1\n")
+    bench.checked_run(["git", "init", "-q"], root)
+    _commit_all(root)
+    store = bench.ArtifactStore(tmp_path / "state")
+    config = bench.Config("llpc", "llpc", root)
+    bench.snapshot_compiler(config, store, allow_dirty=False)
+    first = config.source_sha256
+    assert config.source is not None and not config.dirty
+    assert (config.source / "x86" / "gen" / "instructions.py").read_text() == "I = 1\n"
+    assert not (config.source / "doc").exists()
+    # A commit of docs alone keeps the key.
+    (root / "doc" / "x.md").write_text("more doc\n")
+    (root / "isel" / "README.md").write_text("more notes\n")
+    _commit_all(root)
+    bench.snapshot_compiler(config, store, allow_dirty=False)
+    assert config.source_sha256 == first
+    # Uncommitted code is refused, or with allow_dirty compiled from its
+    # snapshot under a key of its own; untracked compiler files count.
+    (root / "isel" / "b.py").write_text("B = 2\n")
+    with pytest.raises(SystemExit, match="--allow-dirty"):
+        bench.snapshot_compiler(config, store, allow_dirty=False)
+    bench.snapshot_compiler(config, store, allow_dirty=True)
+    assert config.dirty and config.source_sha256 != first
+    assert (config.source / "isel" / "b.py").read_text() == "B = 2\n"
+    # The generated tables are part of the compiler.
+    (root / "isel" / "b.py").unlink()
+    (root / "x86" / "gen" / "instructions.py").write_text("I = 2\n")
+    bench.snapshot_compiler(config, store, allow_dirty=False)
+    assert not config.dirty and config.source_sha256 != first
+
+
 def test_assembly_reuse_and_invalidation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -783,7 +844,9 @@ def test_instruction_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 def test_instruction_db_appends_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    duckdb = pytest.importorskip("duckdb")
+    # A duckdb that cannot load its library (libstdc++ missing outside a
+    # Nix shell) raises ImportError, not ModuleNotFoundError.
+    duckdb = pytest.importorskip("duckdb", exc_type=ImportError)
     profile, exe = _profiled_program(tmp_path, monkeypatch)
     rows = bench.cached_instruction_rows(profile, exe, tmp_path / "state")
     config = bench.Config("base", "llc")
@@ -1317,8 +1380,8 @@ def test_compiler_content_identity_across_checkouts_and_doc_commits(
         generated = checkout / "x86/gen/instructions.py"
         generated.parent.mkdir(parents=True)
         generated.write_text("generated\n")
-    first = bench.compiler_identity(root)
-    assert bench.compiler_identity(other) == first
+    first = bench.compiler_identity(bench.Config("llpc", "llpc", root))
+    assert bench.compiler_identity(bench.Config("llpc", "llpc", other)) == first
     for name in (
         "doc/note.md",
         "test/example.py",
@@ -1327,19 +1390,19 @@ def test_compiler_content_identity_across_checkouts_and_doc_commits(
     ):
         (root / name).write_text("documentation/testing changes\n")
     _commit_fixture(root)
-    assert bench.compiler_identity(root) == first
+    assert bench.compiler_identity(bench.Config("llpc", "llpc", root)) == first
     (root / "identity.py").write_text("changed identity helper\n")
     _commit_fixture(root)
-    helper_changed = bench.compiler_identity(root)
+    helper_changed = bench.compiler_identity(bench.Config("llpc", "llpc", root))
     assert helper_changed != first
     (root / "x86/policy.toml").write_text("changed data\n")
     _commit_fixture(root)
-    assert bench.compiler_identity(root) != helper_changed
+    assert bench.compiler_identity(bench.Config("llpc", "llpc", root)) != helper_changed
     (other / "x86/gen/instructions.py").write_text("changed generated table\n")
-    assert bench.compiler_identity(other) != first
+    assert bench.compiler_identity(bench.Config("llpc", "llpc", other)) != first
     (root / "doc/note.md").write_text("uncommitted\n")
     with pytest.raises(SystemExit, match="modified"):
-        bench.compiler_identity(root)
+        bench.compiler_identity(bench.Config("llpc", "llpc", root))
 
 
 def test_compiler_manifest_covers_local_imports() -> None:

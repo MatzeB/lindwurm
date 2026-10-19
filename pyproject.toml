@@ -21,6 +21,12 @@ dev = [
     "ty>=0.0.21",
 ]
 
+[tool.ruff]
+# The generated tables (make generated): tens of megabytes that ruff takes
+# minutes over, even where a path names them explicitly (force-exclude).
+extend-exclude = ["x86/gen", "asm2mir/gen"]
+force-exclude = true
+
 [tool.ruff.lint]
 preview = true
 select = [

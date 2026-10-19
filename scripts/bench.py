@@ -47,13 +47,16 @@ assembly, executables, profile links and a writable runtime-data snapshot.
 children. The printed artifact path also appears in JSON as work_directory.
 Delete old run directories to reclaim space; data/ remains reusable.
 Suite IR keys include the selected sources, compiler versions, flags and
-suite commit; suite and llpc checkouts must have no staged, modified or
-untracked files. Assembly keys include compiler identity and IR contents.
-llpc assembly keys hash tracked compiler code/data and the actual x86/gen
-content, including transitive analysis/LLVM-printer dependencies and the Python
-interpreter. Docs/tests/scripts and checkout paths are excluded: identical code
-in separate checkouts or docs-only commits reuses assembly. Dirty checkouts are
-still rejected; generated-table content changes invalidate entries.
+suite commit; the suite checkout must have no staged, modified or untracked
+files. Assembly keys include compiler identity and IR contents. llpc assembly
+keys hash tracked compiler code/data and the actual x86/gen content, including
+transitive analysis/LLVM-printer dependencies and the Python interpreter.
+Docs/tests/scripts and checkout paths are excluded: identical code in separate
+checkouts or docs-only commits reuses assembly; generated-table content changes
+invalidate entries. Each run compiles from a snapshot of that code in the
+state, so edits during the run do not reach it. An llpc checkout with
+uncommitted changes is refused unless --allow-dirty, which snapshots the
+changes, untracked compiler files included (doc/bench.md, "Cache keys").
 Keys hash the environment variables that configure the compilers (Nix's
 wrapper flags, PATH, the interpreter settings), not the shell's session or
 the checkout it was opened in. Linking drops the `-rpath $out/lib` a Nix
@@ -396,6 +399,11 @@ class Config:
     label: str
     kind: str
     root: Path = ROOT
+    # For llpc, the snapshot of the compiler the run compiles with
+    # (`snapshot_compiler()`), and whether it has changes not committed.
+    source: Path | None = None
+    source_sha256: str = ""
+    dirty: bool = False
 
 
 @dataclass(slots=True)
@@ -1217,20 +1225,84 @@ def tracked_compiler_hashes(root: Path, _commit: str) -> tuple[tuple[str, str], 
     )
 
 
-def compiler_source_hash(root: Path) -> str:
-    """Path-independent code/data identity, including ignored generated tables."""
-    commit = git_version(root)
-    files = dict(tracked_compiler_hashes(root, commit))
+def _generated_files(root: Path) -> list[str]:
+    """The ignored generated tables the compiler imports (x86/gen)."""
     generated = root / "x86" / "gen"
-    if generated.exists():
-        for path in sorted(generated.rglob("*")):
-            if (
-                path.is_file()
-                and "__pycache__" not in path.parts
-                and path.suffix not in (".pyc", ".pyo")
-            ):
-                files[str(path.relative_to(root))] = file_hash(path)
-    return digest(sorted(files.items()))
+    if not generated.exists():
+        return []
+    return [
+        str(path.relative_to(root))
+        for path in sorted(generated.rglob("*"))
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and path.suffix not in (".pyc", ".pyo")
+    ]
+
+
+def compiler_files(root: Path, *, dirty: bool) -> dict[str, str]:
+    """The compiler's code and data in the checkout, by path, with their
+    hashes: tracked files, the generated tables and, for a checkout with
+    changes, untracked compiler files too. Docs, tests and scripts are not
+    the compiler (`compiler_source_file()`), so changing them keeps the
+    hash."""
+    if dirty:
+        listed = checked_run(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            root,
+        ).split("\0")
+        files = {
+            name: file_hash(root / name)
+            for name in sorted(set(listed))
+            if name and compiler_source_file(name) and (root / name).is_file()
+        }
+    else:
+        files = dict(tracked_compiler_hashes(root, git_version(root)))
+    for name in _generated_files(root):
+        files[name] = file_hash(root / name)
+    return files
+
+
+def compiler_source_hash(root: Path, *, dirty: bool = False) -> str:
+    """Path-independent code/data identity, including ignored generated tables."""
+    return digest(sorted(compiler_files(root, dirty=dirty).items()))
+
+
+def checkout_dirty(root: Path) -> bool:
+    return bool(
+        checked_run(["git", "status", "--porcelain", "--untracked-files=all"], root)
+    )
+
+
+def snapshot_compiler(config: Config, store: ArtifactStore, allow_dirty: bool) -> None:
+    """Copy the compiler of an llpc configuration into the store, under the
+    hash of its files, and compile from that copy: edits to the checkout
+    while the run goes on do not reach it, and every build of the run is
+    made by the same code. A checkout with uncommitted changes is refused
+    unless `allow_dirty` (--allow-dirty); its snapshot holds the changes
+    and keys the cache like any other."""
+    dirty = checkout_dirty(config.root)
+    if dirty and not allow_dirty:
+        status = checked_run(
+            ["git", "status", "--porcelain", "--untracked-files=all"], config.root
+        )
+        fail(
+            f"{config.root}: checkout has staged, modified or untracked files "
+            f"(--allow-dirty compiles them):\n{status}"
+        )
+    files = compiler_files(config.root, dirty=dirty)
+    source_sha256 = digest(sorted(files.items()))
+    with store.entry("llpc_source", source_sha256) as (path, cached):
+        if not cached:
+            for name in files:
+                target = path / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(config.root / name, target)
+            for name in ("cg_test.py", "identity.py"):
+                if name not in files:
+                    shutil.copyfile(config.root / name, path / name)
+    config.source = store.path("llpc_source", source_sha256)
+    config.source_sha256 = source_sha256
+    config.dirty = dirty
 
 
 def compiler_python(root: Path) -> Path:
@@ -1247,10 +1319,10 @@ def python_identity(python: Path) -> dict[str, str]:
     }
 
 
-def compiler_identity(root: Path) -> dict[str, object]:
+def compiler_identity(config: Config) -> dict[str, object]:
     return {
-        "source_sha256": compiler_source_hash(root),
-        "python": python_identity(compiler_python(root)),
+        "source_sha256": config.source_sha256 or compiler_source_hash(config.root),
+        "python": python_identity(compiler_python(config.root)),
     }
 
 
@@ -1262,7 +1334,7 @@ def assembly_environment(config: Config) -> dict[str, str]:
 
 def assembly_key(config: Config, ll: Path) -> dict[str, object]:
     if config.kind == "llpc":
-        identity: object = compiler_identity(config.root)
+        identity: object = compiler_identity(config)
     else:
         identity = tool_version(config.kind)
     return {
@@ -1282,7 +1354,7 @@ def compile_assembly(config: Config, ll: Path, out: Path) -> None:
     if config.kind == "llpc":
         python = compiler_python(config.root)
         command = [str(python), "cg_test.py", "-o", str(out), str(ll)]
-        result = run(command, cwd=config.root, timeout=COMPILE_TIMEOUT)
+        result = run(command, cwd=config.source or config.root, timeout=COMPILE_TIMEOUT)
     elif config.kind == "llc":
         command = ["llc", "-O2", "-relocation-model=pic", "-o", str(out), str(ll)]
         result = run(command)
@@ -2376,7 +2448,9 @@ def _write_instruction_db(
             program_id += 1
             config = program.config
             if config.kind == "llpc":
-                compiler = git_version(config.root)
+                compiler = checked_run(["git", "rev-parse", "HEAD"], config.root)
+                if config.dirty:
+                    compiler += f"+dirty:{config.source_sha256[:12]}"
             else:
                 # llc's first line is "LLVM (http://llvm.org/):".
                 lines = tool_version(config.kind)["version"].splitlines()
@@ -2856,6 +2930,11 @@ def main() -> None:
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--no-run", action="store_true", help="build and check only")
     parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="compile an llpc checkout with uncommitted changes, from a snapshot",
+    )
+    parser.add_argument(
         "--callgrind",
         action="store_true",
         help="also count instructions exactly under callgrind (event Ir)",
@@ -3023,7 +3102,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         fail("configuration labels must differ; name them with LABEL=...")
     for config in configs:
         if config.kind == "llpc":
-            git_version(config.root)
+            snapshot_compiler(config, ArtifactStore(args.build), args.allow_dirty)
     cpu: int | None = None
     pmu = ""
     load = float(Path("/proc/loadavg").read_text(encoding="utf-8").split()[0])

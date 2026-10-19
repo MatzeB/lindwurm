@@ -8,6 +8,11 @@ Only fresh perf measurements take `perf.lock`. Callgrind, compilation,
 lock; `ll_files` is an atomic link to immutable inputs. Delete old work runs
 to reclaim space without removing reusable `data/` entries.
 
+`--instruction-db` needs duckdb, from the `bench` dependency group (`uv run
+--group bench`), which uv installs into the project's `.venv`; `uv sync`
+takes it out again. Outside a Nix shell its library may not find
+`libstdc++`; test_bench.py then skips the database test.
+
 For instruction counts without cycle timing:
 
 ```sh
@@ -126,6 +131,24 @@ names and final path components take precedence over substring matches.
 
 Measurements are keyed by what decides them, so that checkouts, state
 directories and shells share them where nothing that runs differs.
+
+- **The llpc compiler.** llpc assembly is keyed by the content of the
+  compiler, not by a commit (`compiler_files()`): the tracked files of its
+  packages and `cg_test.py`, without docs, READMEs or test trees, the
+  generated tables of `x86/gen` (ignored by git, but what the code reads),
+  and the interpreter. A commit that changes docs, tests or scripts alone,
+  or the same code in another checkout, reuses the assembly; regenerated
+  tables do not. At the start of a run each llpc configuration's compiler
+  is copied into the state under that hash (`snapshot_compiler()`,
+  `data/*.llpc_source`) and compiled from there, so editing the checkout
+  while a run goes on reaches none of its builds.
+- **Uncommitted changes.** A checkout with staged, modified or untracked
+  files is refused, as the cache would otherwise mix code no commit names,
+  unless `--allow-dirty` asks for it: then the snapshot holds the changes,
+  untracked compiler files included, and keys the cache like any other;
+  the instruction database records the compiler as the commit plus
+  `+dirty:` and the start of the snapshot's hash. The llvm-test-suite
+  checkout still has to be clean.
 
 - **Executables.** A Nix shell's stdenv setup puts `-rpath $out/lib` in front
   of `NIX_LDFLAGS`, where `out` is `outputs/out` below the checkout the shell
