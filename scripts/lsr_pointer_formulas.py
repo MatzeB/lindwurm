@@ -508,3 +508,63 @@ def fold_stable_constant_byte_offsets(module, selected):
                 _add_gep_offset(outer, inner.operands[1].value)
                 changed += 1
     return changed
+
+
+def advance_inverse_pointer_origins(module, selected):
+    """C=[base-S,C+S], observe only C+S -> D=[base,D+S], observe D.
+
+    Every current read must be a plain constant +S GEP. Its observed value is
+    the rebased PHI, including live-outs. Only the recurrence edge advances by
+    another step. Reuse the private initializer as that new latch update.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Phi
+    from llvm_ir.transform import erase_instruction, replace_all_uses_with, set_operand
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for header in function:
+        for phi in list(header):
+            if not isinstance(phi, Phi) or len(phi.operands) != 4 or phi.flags or phi.metadata:
+                continue
+            pairs = list(zip(phi.operands[::2], phi.operands[1::2], strict=True))
+            backs = [i for i, (v, b) in enumerate(pairs) if plain_byte_gep(module, v)
+                     and v.operands[0] is phi and v.parent is b]
+            if len(backs) != 1:
+                continue
+            back = backs[0]
+            update, latch = pairs[back]
+            start, preheader = pairs[1 - back]
+            if (not plain_byte_gep(module, start) or start.parent is not preheader
+                    or not isinstance(start.operands[1], ConstantInt)
+                    or not isinstance(update.operands[1], ConstantInt)
+                    or update.operands[1].value == 0
+                    or (start.operands[1].value + update.operands[1].value) % (1 << 64)
+                    or len(start.uses) != 1 or start.uses[0].user is not phi
+                    or preheader is latch or set(header.predecessors()) != {preheader, latch}
+                    or preheader.successors() != [header] or header not in latch.successors()
+                    or not stable(phi)):
+                continue
+            step = update.operands[1]
+            readers = set()
+            for use in phi.uses:
+                gep = use.user
+                if (use.index != 0 or not plain_byte_gep(module, gep)
+                        or not isinstance(gep.operands[1], ConstantInt)
+                        or (gep.operands[1].value - step.value) % (1 << 64)):
+                    break
+                readers.add(gep)
+            else:
+                set_operand(phi, 2 * (1 - back), start.operands[0])
+                set_operand(phi, 2 * back, start)
+                set_operand(start, 0, phi)
+                set_operand(start, 1, step)
+                preheader.instructions.remove(start)
+                latch.instructions.insert(latch.instructions.index(update), start)
+                start._parent = latch
+                for gep in readers:
+                    replace_all_uses_with(gep, phi)
+                    erase_instruction(gep)
+                changed += 1
+    return changed

@@ -16,6 +16,7 @@ from lsr_cleanup_review import (  # noqa: E402
 from lsr_fixed_trip_tests import normalize_fixed_trip_tests  # noqa: E402
 from lsr_graph_order import equal_under_pure_placement  # noqa: E402
 from lsr_pointer_formulas import (  # noqa: E402
+    advance_inverse_pointer_origins,
     commute_constant_byte_offsets, fold_global_byte_bases, fold_stable_constant_byte_offsets,
     hoist_plain_pointer_updates,
     move_initial_byte_offset_to_load,
@@ -40,7 +41,8 @@ def project(module, selected):
 
 
 def project_pointer_family(module, selected):
-    stages = project(module, selected)
+    stages = {'inverse_pointer_phase': advance_inverse_pointer_origins(module, selected)}
+    stages.update(project(module, selected))
     stages['commute_offsets'] = commute_constant_byte_offsets(module, selected)
     stages['load_pointer_counter'] = rebase_load_pointer_counters(module, selected)
     stages['reuse_pointer_increment'] = reuse_pointer_increment_for_reads(module, selected)

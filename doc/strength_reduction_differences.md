@@ -1458,3 +1458,78 @@ review matches eight full graphs and verifies all sixteen witnesses. Fourteen
 pointer leads remain open. Open reviews fall **88 -> 87**; raw broad counts stay
 326/15/145 and production stays at 3a429368. Next inspect inverse read phases
 and derived origins, beginning with alabel. Detailed target costs remain deferred.
+
+## 2026-10-19 — Account for alabel's inverse pointer phase and live-out
+
+Python carries C=[base-1,C+1] and observes C+1; Rust carries D=[base,D+1] and
+observes D. Crucially, the observation includes the final **printf label
+pointer**, not just the loop load. Rebase the current PHI to D, replace every
+plain +1 GEP read with that current value, and use the private initial GEP as
+the new D+1 latch update. Only the recurrence edge receives this increment;
+ordinary readers and other outgoing uses receive D. Erase the old read GEPs.
+No effect or existing read moves, and all flags remain intact.
+
+Require a private unflagged/unattached initializer at base-S and a plain literal
+nonzero +S update. Every current PHI use must be an unflagged/unattached +S byte
+GEP; any direct current escape, different offset, flag or metadata blocks the
+projection. The origin and step must sum to zero modulo 64 bits. Check the
+unique preheader/latch shape, stable dependencies and integral 64-bit byte-GEP
+layout. The initializer's original arbitrary base occurrence is retained in
+the PHI, with no new load/freeze/unknown choice. The rule also checks negative
+and nonunit steps and outgoing pointer reads in its fixtures.
+
+After this phase and established cleanup/layout rules, **the whole alabel
+module graphs match**; both witnesses LLVM-verify. The previous eight pointer
+witness pairs retain exactly the same hashes. Rust already carries the observed
+current pointer, so no missing native transform or Python bug is established.
+
+Execute actual original/Python/Rust and both projections for **4,640 calls over
+928 scenarios**. Host printf emits the real function's formatted fields and
+label bytes. An independent oracle checks every byte, including the horizontal
+alignment, three-decimal rotation, bounded finite-style coordinates, skipped
+whitespace prefix, control/high-byte label contents and final terminator.
+All 256 byte values, empty labels, embedded zeroes, multiple whitespace classes,
+long prefixes and horizontal/vertical branches are represented. A controlled
+signed-index ctype table and draw interface make their behavior explicit.
+Check the return value, exactly one draw event, and bitwise preservation of all
+eleven numeric globals, including negative zero. Numeric styles have finite
+values and nonzero scales so both FP-to-int conversions are defined. General
+draw_line effects and undefined numeric inputs are not claimed executed.
+
+Four defined LLVM-valid controls target the live-out and event oracles in raw
+Rust and projected Python. Advancing only the escaped printf pointer by one
+byte still returns normally but fails the independent stdout oracle; the
+padded input keeps it valid and terminated. Omitting the draw call preserves
+stdout and fails the draw-event check. This distinguishes a correct loop load
+from preservation of all observed pointer uses and other effects.
+
+Sixty-four phase/placement source/guard/witness fixtures LLVM-verify. The new
+inverse-phase checks add three step/live-out positives and thirteen rejected
+stability, origin, step, privacy, property, read-offset and layout cases, with
+reciprocal links and idempotence. Existing pointer, cleanup and graph checks
+plus Ruff/diff checks pass. No production code changed from 3a429368.
+
+Apply the current pointer/cleanup rules to **all 87 previously open saved
+cases**, including other inventory groups. Only alabel obtains a full graph
+match; no broader equivalence or bug is inferred from the failures. The saved
+dbisect output remains a superseded baseline, with its separate production
+reuse milestone still authoritative. This read-only triage does not rerun the
+pass or relabel other open cases. The family report now matches nine full
+graphs and verifies all eighteen witnesses; thirteen pointer leads remain open.
+
+```sh
+python3 scripts/check_lsr_pointer_increment.py --llvm-opt "$LLVM_OPT"
+python3 scripts/review_lsr_pointer_phases.py --pointer-family \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-inverse-pointers \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_inverse_pointer_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-inverse-pointers \
+  --output-dir /tmp/lsr-inverse-pointer-execution --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-inverse-pointer-review-02/report.json` and
+`/tmp/llparse-lsr-inverse-pointer-execution-01/report.json`; all-open triage:
+`/tmp/llparse-lsr-all-open-pointer-triage-01.json`. The ledger retains hashes,
+projection counts, execution scope and artifact hashes. Open reviews fall
+**87 -> 86**; raw comparison counts stay 326/15/145. Next inspect shared global
+base/address-index origins in RESET_DEVICES. Detailed target costs remain deferred.

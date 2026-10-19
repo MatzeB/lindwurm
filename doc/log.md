@@ -11592,3 +11592,23 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-pointer-offsets-review-02/report.json and
   /tmp/llparse-lsr-pointer-offset-execution-01/report.json.
   Next: inverse phases/derived origins, starting with alabel.
+
+## 2026-10-19 — Review alabel inverse phase and escaped label
+
+- Account for C=[base-1,C+1] versus D=[base,D+1], preserving every observed
+  C+1 as D and only advancing the recurrence edge. Check the private initializer,
+  stable roots, all current reads/properties and inverse literal steps. This
+  includes the escaped printf label. Whole graphs match; both witnesses verify.
+- Actual original/Python/Rust and both projections pass 4,640 calls over 928
+  scenarios against an independent byte/format/coordinate oracle. Check return,
+  bitwise globals and draw events. Four defined live-out/event controls verify
+  and fail their intended checks. Finite numeric styles and controlled ctype/
+  draw behavior bound the execution claims. All 64 phase guard fixtures verify.
+- Current projections find only this new match among all 87 formerly open saved
+  cases. Eight prior witness pairs are unchanged; nine family graphs/eighteen
+  witnesses verify. Existing scope/graph/cleanup checks, Ruff and diff checks
+  pass. Open reviews fall 87->86; 13 pointer cases remain. Production stays at
+  3a429368, raw counts at 326/15/145. No new Python bug. Reports:
+  /tmp/llparse-lsr-inverse-pointer-review-02/report.json and
+  /tmp/llparse-lsr-inverse-pointer-execution-01/report.json.
+  Next: shared global/address-index origins, beginning with RESET_DEVICES.

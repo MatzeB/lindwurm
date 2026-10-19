@@ -10,7 +10,8 @@ sys.dont_write_bytecode = True
 from classify_lsr_differences import parse_module, printed  # noqa: E402
 from check_lsr_cleanup_review import links  # noqa: E402
 from lsr_pointer_formulas import (  # noqa: E402
-    consumed_loaded_pointer, hoist_plain_pointer_updates, reuse_pointer_increment_for_reads,
+    advance_inverse_pointer_origins, consumed_loaded_pointer,
+    hoist_plain_pointer_updates, reuse_pointer_increment_for_reads,
 )
 
 SOURCE = '''
@@ -39,6 +40,11 @@ LOADED = SOURCE.replace('ptr noundef %base', 'ptr %slot').replace('entry:\n', ''
  %base = load ptr, ptr %slot
  %first = load i8, ptr %base
 ''')
+
+INVERSE = SOURCE.replace('ptr %base, i64 1', 'ptr %base, i64 -1').replace(
+    ' br i1 %early', ' %read = getelementptr i8, ptr %p, i64 1\n br i1 %early').replace(
+    'store ptr %p,', 'store ptr %read,').replace('load i8, ptr %p', 'load i8, ptr %read').replace(
+    'exit:\n', 'exit:\n store ptr %read, ptr %out\n')
 
 
 def main():
@@ -160,8 +166,46 @@ init:'''),
         assert hoist_plain_pointer_updates(module, 'f') == 0
         assert printed(module) == before
         links(module)
+    inverse_sources = [INVERSE, INVERSE.replace('i64 -1', 'i64 8').replace('i64 1', 'i64 -8'),
+                       INVERSE.replace('i64 -1', 'i64 -8').replace('i64 1', 'i64 8')]
+    from llvm_ir.instructions import Phi, Store
+
+    for text in inverse_sources:
+        module = parse_module(text)
+        assert advance_inverse_pointer_origins(module, 'f') == 1
+        links(module)
+        output = printed(module)
+        witnesses.append(output)
+        assert advance_inverse_pointer_origins(module, 'f') == 0
+        assert printed(module) == output
+        function = next(f for f in module.functions if f.name == 'f')
+        pointer_phi = next(i for b in function for i in b if isinstance(i, Phi) and i.name == 'p')
+        assert pointer_phi.operands[0] is function.arguments[0]
+        assert all(i.operands[0] is pointer_phi for b in function for i in b if isinstance(i, Store))
+    inverse_rejections = [
+        INVERSE.replace('ptr noundef %base', 'ptr %base'),
+        INVERSE.replace('ptr %base, i64 -1', 'ptr undef, i64 -1'),
+        INVERSE.replace('ptr %base, i64 -1', 'ptr %base, i64 -2'),
+        INVERSE.replace('i64 -1', 'i64 0').replace('ptr %p, i64 1', 'ptr %p, i64 0'),
+        INVERSE.replace('%read = getelementptr i8', '%read = getelementptr inbounds i8'),
+        INVERSE.replace('%next = getelementptr i8', '%next = getelementptr nuw i8'),
+        INVERSE.replace('%start = getelementptr i8', '%start = getelementptr nusw i8'),
+        INVERSE.replace(' %read =', ' store ptr %p, ptr %out\n %read ='),
+        INVERSE.replace(' br label %head', ' store ptr %start, ptr %out\n br label %head'),
+        INVERSE.replace('i64 -1\n', 'i64 %trips\n'),
+        INVERSE.replace(' %read = getelementptr i8, ptr %p, i64 1', ' %read = getelementptr i8, ptr %p, i64 2'),
+        INVERSE.replace('e-p:64:64:64:64', 'e-p:64:64:64:32'),
+        INVERSE.replace('i64 -1\n', 'i64 -1, !test !0\n') + '!0 = !{}\n',
+    ]
+    for text in inverse_rejections:
+        module = parse_module(text)
+        before = printed(module)
+        assert advance_inverse_pointer_origins(module, 'f') == 0
+        assert printed(module) == before
+        links(module)
     if args.llvm_opt:
-        sources = [*positives, *negatives, LOADED, dominating, *unproved, *motion_rejections, *witnesses]
+        sources = [*positives, *negatives, LOADED, dominating, *unproved, *motion_rejections,
+                   *inverse_sources, *inverse_rejections, *witnesses]
         with tempfile.TemporaryDirectory(prefix='lsr-pointer-increment-') as directory:
             for i, source in enumerate(sources):
                 path = Path(directory) / f'{i}.ll'
@@ -171,6 +215,7 @@ init:'''),
         print(len(sources), 'source/projected guard fixtures LLVM-verify')
     print('pointer increment: 4 stable/2 consumed-load positives; 11 phase guards/8 contextual-witness rejections; links and idempotence pass')
     print('pointer update placement: 3 stable/consumed phase positives; 11 flag/layout/undef/witness guards pass')
+    print('inverse pointer phase: 3 step/live-out positives; 13 stability/phase/use/property guards pass')
 
 
 if __name__ == '__main__':

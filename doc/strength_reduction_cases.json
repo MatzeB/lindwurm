@@ -27,12 +27,13 @@
     "empty_forwarding_accounted": 1,
     "integer_phase_or_exit_review": 17,
     "intrinsic_bound_formula_review": 2,
+    "inverse_pointer_phase_accounted": 1,
     "operand_order_only": 15,
     "placement_and_retained_promises": 1,
     "pointer_increment_phase_accounted": 4,
     "pointer_origins_and_fixed_trips_accounted": 1,
     "pointer_phase_accounted": 2,
-    "pointer_phase_or_sharing_review": 14,
+    "pointer_phase_or_sharing_review": 13,
     "pointer_update_placement_accounted": 1,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
@@ -9478,13 +9479,14 @@
       "opcode_delta": {
         "GetElementPtr": -2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "Private stable recurrence C=[base-1,C+1] is observed only through plain +1 GEPs. Rebase to D=[base,D+1], replace every observed +1 result with D, including the escaped printf label, and use the old initializer as the new latch update. Only the recurrence edge receives the next D+1 value.",
+        "Guard all current reads, properties, step/origin relation, initializer privacy and CFG shape. Preserve all flags, effects and every live-out. Complete module graphs match after recorded established cleanup/layout rules; both witnesses LLVM-verify.",
+        "Actual original/Python/Rust and both projections pass 4,640 calls over 928 scenarios. An independent byte-output oracle checks the skipped label, formatting and finite-style coordinates; bit checks preserve all globals, and return/draw-event checks also pass. Four LLVM-valid defined escaped-pointer/event controls fail their intended oracle.",
+        "Controlled signed-index ctype and draw interfaces plus host printf cover empty/embedded-zero labels, all 256 bytes, whitespace prefixes and alignment choices. General draw_line effects and undefined numeric inputs are outside execution scope. Eight previous witness pairs retain their hashes."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "inverse_pointer_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -9528,6 +9530,69 @@
           "rust": {}
         },
         "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
+      },
+      "inverse_pointer_review": {
+        "directory": "case-00304",
+        "function": "alabel",
+        "source_sha256": {
+          "python": "0f00941beafc25363522eba927f02cc00f1bbb0f86c09c3ea4132b69b8da7ece",
+          "rust": "d6f84b3c8765f60e4fefc250abd76f33a3c98e6103541f5a0bc508cbd80c7479"
+        },
+        "input_sha256": "ca62174a49a07da5459ff44a2916edec96d78cb3d8621e734db6a0d78033f82c",
+        "projections": {
+          "python": {
+            "inverse_pointer_phase": 1,
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 0
+          }
+        },
+        "projection_sha256": {
+          "python": "667cd54a2a1e5313ef3088900d9c165ba74043584acd948cd41ea225beb79761",
+          "rust": "d6f84b3c8765f60e4fefc250abd76f33a3c98e6103541f5a0bc508cbd80c7479"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "report": "/tmp/llparse-lsr-inverse-pointer-review-02/report.json",
+        "execution_report": "/tmp/llparse-lsr-inverse-pointer-execution-01/report.json"
       }
     },
     {
@@ -14579,10 +14644,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 1,
-    "accounted_with_graph_and_execution": 17,
+    "accounted_with_graph_and_execution": 18,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 87,
+    "open": 86,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },
@@ -14887,5 +14952,44 @@
     "previous_witnesses_unchanged": 7,
     "scope": "Only fsm has new constant-offset folds; all seven previously matched witness pairs retain their hashes. Fourteen pointer graphs remain open.",
     "report_sha256": "5b75e18e4452b3f7ce10006c7e6c06c8968f9b1e10326cf7335f9e44f908cdbc"
+  },
+  "inverse_pointer_execution": {
+    "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "directory": "case-00304",
+    "scenarios": 928,
+    "calls": 4640,
+    "source_sha256": {
+      "original": "ca62174a49a07da5459ff44a2916edec96d78cb3d8621e734db6a0d78033f82c",
+      "python": "0f00941beafc25363522eba927f02cc00f1bbb0f86c09c3ea4132b69b8da7ece",
+      "rust": "12e664c031972cf1b6800e69c224bf23521612b0918c079f1b9d4c1a83a5d7b4",
+      "python_projected": "667cd54a2a1e5313ef3088900d9c165ba74043584acd948cd41ea225beb79761",
+      "rust_projected": "d6f84b3c8765f60e4fefc250abd76f33a3c98e6103541f5a0bc508cbd80c7479"
+    },
+    "negative_controls": 4,
+    "scope": "Actual five alabel bodies with host printf and controlled ctype/draw interfaces; finite numeric styles with nonzero scales, all byte values, whitespace prefixes, embedded zeroes and live-out label bytes. Check stdout, globals, return values and draw counts. General draw_line effects and undefined numeric inputs are not executed.",
+    "artifacts": {
+      "alabel.ll": "d73d571d05c867dab1507b591ce8b907ef9e42303e3b1533a2d129c2d7874b93",
+      "python_projected-wrong-liveout.ll": "b582e4b277dbc5f545b602e460c9acbfe5dbc0bcd6aa2863606e630b09b1a99a",
+      "python_projected-omitted-draw.ll": "b0f956f5dcfe4a2ae931d8ca31e474214168ed3433c802284772290a109f99be",
+      "rust-wrong-liveout.ll": "a6845f09ab0c13975037c87c74cc611aa42f2d7c824e5da22aa9a5b79d9067d7",
+      "rust-omitted-draw.ll": "0611d05f84d9cbe64fdc79f53f49146209462ea73f81ef9d4c55c20072ccfa43"
+    }
+  },
+  "all_open_pointer_triage": {
+    "report": "/tmp/llparse-lsr-all-open-pointer-triage-01.json",
+    "report_sha256": "cf189f16e6b9ea5ad6e3cf587027fe64dc0d8ad00b443f3c308d84b4fd2f1450",
+    "considered": 87,
+    "matches": [
+      "case-00304"
+    ],
+    "scope": "Saved baseline outputs under all current pointer/cleanup projections; failed matches remain open. dbisect baseline is superseded by the separately recorded production reuse milestone. No new equivalence or bug inferred from a failed match."
+  },
+  "inverse_pointer_review": {
+    "report": "/tmp/llparse-lsr-inverse-pointer-review-02/report.json",
+    "report_sha256": "b363e5b70175d61c261eafd615b7e576105c5439b21779c5590821e5447bafa7",
+    "matched_graphs": 9,
+    "verified_witnesses": 18,
+    "previous_witnesses_unchanged": 8,
+    "remaining_pointer_open": 13
   }
 }
