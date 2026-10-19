@@ -57,8 +57,8 @@ Next improvements, with priorities to be checked against real inputs:
    value and the state, and use the frame pointer (doc/x86_isel.md,
    "Stack"). A call with stack arguments in such a function allocates its
    own area; tail calls and invokes with stack arguments are refused there.
-   Left: stack realignment above 16 bytes
-   (UnitTests/C++11/frame_layout). `inalloca`, `swifterror`, nonzero
+   Allocas aligned beyond 16 bytes are allocated like dynamic ones rather
+   than realigning the frame. `inalloca`, `swifterror`, nonzero
    alloca address spaces and oversized frames fail explicitly. Lifetime-based
    slot reuse needs control-flow and escape analysis; lifetime markers emit
    nothing and every alloca keeps its own slot until then. Private spill slots

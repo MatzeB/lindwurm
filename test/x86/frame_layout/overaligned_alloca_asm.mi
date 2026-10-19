@@ -1,0 +1,200 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// Allocas aligned beyond 16 bytes are allocated below the frame like
+// dynamic ones, rounded down to their alignment (doc/x86_isel.md, "Stack").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @use(ptr)
+declare ptr @llvm.stacksave.p0()
+declare void @llvm.stackrestore.p0(ptr)
+declare i32 @aligned(i32)
+declare i32 @aligned_array(i32, i64)
+declare i64 @aligned_arguments(i64, i64, i64, i64, i64, i64, i64, i64)
+}
+g = import generic
+func @aligned {
+  ^entry(%0:state, %x:llvm<i32>):
+    %use:llvm<ptr> = g.global [@use]
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %2:llvm<i32> = g.constant [constant="i32 1"]
+    %3:llvm<i32> = g.constant [constant="i32 1"]
+    %a:llvm<ptr>, %4:state = g.alloca [align=4096, allocated_type=llvm<i32>] %3, %0
+    %b:llvm<ptr>, %5:state = g.alloca [align=64, allocated_type=llvm<double>] %2, %4
+    %c:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %1
+    %6:state = g.store [volatile=true] %x, %a, %5
+    %7:state = g.store %x, %c, %6
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %7
+    %9:state = g.call [function_type=llvm<"void (ptr)">] %use, %b, %8
+    %10:state = g.call [function_type=llvm<"void (ptr)">] %use, %c, %9
+    %r:llvm<i32>, %11:state = g.load [volatile=true] %a, %10
+    %s:llvm<i32>, %12:state = g.load %c, %11
+    %t:llvm<i32> = g.add %r, %s
+    g.return
+    > ^exit %12, %t
+  ^exit(%13:state, %14:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	aligned
+// .p2align	4, 0x90
+// .type	aligned,@function
+// aligned:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	%rbp, 32(%rsp)
+// 	.cfi_offset %rbp, -16
+// 	leaq	32(%rsp), %rbp
+// 	movq	%rsp, %rax
+// 	subq	$16, %rax
+// 	andq	$-4096, %rax
+// 	movq	%rax, %rsp
+// 	.cfi_def_cfa %rbp, 16
+// 	movq	%rbx, -32(%rbp)
+// 	.cfi_offset %rbx, -48
+// 	movq	%rsp, %rbx
+// 	movq	%rbx, %rax
+// 	subq	$16, %rax
+// 	andq	$-64, %rax
+// 	movq	%rax, %rsp
+// 	movq	%r14, -24(%rbp)
+// 	.cfi_offset %r14, -40
+// 	movq	%rsp, %r14
+// 	movl	%edi, (%rbx)
+// 	movl	%edi, -16(%rbp)
+// 	movq	%rbx, %rdi
+// 	callq	use@PLT
+// 	movq	%r14, %rdi
+// 	callq	use@PLT
+// 	leaq	-16(%rbp), %rdi
+// 	callq	use@PLT
+// 	movl	(%rbx), %eax
+// 	addl	-16(%rbp), %eax
+// 	movq	-32(%rbp), %rbx
+// 	movq	-24(%rbp), %r14
+// 	leaq	-32(%rbp), %rsp
+// 	.cfi_def_cfa %rsp, 48
+// 	movq	(%rbp), %rbp
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end0:
+// .size	aligned, .Lfunc_end0-aligned
+// 	.cfi_endproc
+// ```
+func @aligned_array {
+  ^entry(%0:state, %x:llvm<i32>, %n:llvm<i64>):
+    %llvm.stackrestore.p0:llvm<ptr> = g.global [@llvm.stackrestore.p0]
+    %use:llvm<ptr> = g.global [@use]
+    %llvm.stacksave.p0:llvm<ptr> = g.global [@llvm.stacksave.p0]
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %a:llvm<ptr>, %2:state = g.alloca [align=4096, allocated_type=llvm<i32>] %1, %0
+    %3:state = g.store [volatile=true] %x, %a, %2
+    %sp:llvm<ptr>, %4:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave.p0, %3
+    %d:llvm<ptr>, %5:state = g.alloca [align=2048, allocated_type=llvm<i8>] %n, %4
+    %6:state = g.call [function_type=llvm<"void (ptr)">] %use, %d, %5
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %llvm.stackrestore.p0, %sp, %6
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %a, %7
+    %r:llvm<i32>, %9:state = g.load [volatile=true] %a, %8
+    g.return
+    > ^exit %9, %r
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	aligned_array
+// .p2align	4, 0x90
+// .type	aligned_array,@function
+// aligned_array:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rbp, 16(%rsp)
+// 	.cfi_offset %rbp, -16
+// 	leaq	16(%rsp), %rbp
+// 	movq	%rsp, %rax
+// 	subq	$16, %rax
+// 	andq	$-4096, %rax
+// 	movq	%rax, %rsp
+// 	.cfi_def_cfa %rbp, 16
+// 	movq	%rbx, -16(%rbp)
+// 	.cfi_offset %rbx, -32
+// 	movq	%rsp, %rbx
+// 	movl	%edi, (%rbx)
+// 	addq	$15, %rsi
+// 	andq	$-16, %rsi
+// 	movq	%rbx, %rax
+// 	subq	%rsi, %rax
+// 	andq	$-2048, %rax
+// 	movq	%rax, %rsp
+// 	movq	%rsp, %rdi
+// 	callq	use@PLT
+// 	movq	%rbx, %rsp
+// 	movq	%rbx, %rdi
+// 	callq	use@PLT
+// 	movl	(%rbx), %eax
+// 	movq	-16(%rbp), %rbx
+// 	leaq	-16(%rbp), %rsp
+// 	.cfi_def_cfa %rsp, 32
+// 	movq	(%rbp), %rbp
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end1:
+// .size	aligned_array, .Lfunc_end1-aligned_array
+// 	.cfi_endproc
+// ```
+func @aligned_arguments {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %h:llvm<i64>):
+    %use:llvm<ptr> = g.global [@use]
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %slot:llvm<ptr>, %2:state = g.alloca [align=256, allocated_type=llvm<i64>] %1, %0
+    %3:state = g.store [volatile=true] %h, %slot, %2
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %use, %slot, %3
+    %v:llvm<i64>, %5:state = g.load [volatile=true] %slot, %4
+    %s:llvm<i64> = g.add %v, %g
+    g.return
+    > ^exit %5, %s
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// .text
+// .globl	aligned_arguments
+// .p2align	4, 0x90
+// .type	aligned_arguments,@function
+// aligned_arguments:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rbp, 16(%rsp)
+// 	.cfi_offset %rbp, -16
+// 	leaq	16(%rsp), %rbp
+// 	movq	%rsp, %rax
+// 	subq	$16, %rax
+// 	andq	$-256, %rax
+// 	movq	%rbx, -16(%rbp)
+// 	.cfi_offset %rbx, -32
+// 	movq	16(%rbp), %rbx
+// 	movq	24(%rbp), %rcx
+// 	movq	%rax, %rsp
+// 	.cfi_def_cfa %rbp, 16
+// 	movq	%r14, -8(%rbp)
+// 	.cfi_offset %r14, -24
+// 	movq	%rsp, %r14
+// 	movq	%rcx, (%r14)
+// 	movq	%r14, %rdi
+// 	callq	use@PLT
+// 	movq	(%r14), %r14
+// 	leaq	(%r14,%rbx), %rax
+// 	movq	-16(%rbp), %rbx
+// 	movq	-8(%rbp), %r14
+// 	leaq	-16(%rbp), %rsp
+// 	.cfi_def_cfa %rsp, 32
+// 	movq	(%rbp), %rbp
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .Lfunc_end2:
+// .size	aligned_arguments, .Lfunc_end2-aligned_arguments
+// 	.cfi_endproc
+// ```

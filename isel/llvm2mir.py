@@ -306,7 +306,13 @@ def _threadlocal_address(instruction: Instruction) -> bool:
     return True
 
 
-def _fixed_entry_alloca(instruction: Instruction, entry: BasicBlock) -> bool:
+def _fixed_entry_alloca(
+    instruction: Instruction, entry: BasicBlock, layout: DataLayout
+) -> bool:
+    """A constant-size alloca of the entry block that a frame slot can hold:
+    aligned no more than the stack, or 16 bytes, which most 64-bit ABIs
+    keep, where the layout does not say. One aligned beyond it moves the
+    stack pointer, which it has to be ordered against."""
     if (
         not isinstance(instruction, Alloca)
         or instruction.parent is not entry
@@ -315,6 +321,9 @@ def _fixed_entry_alloca(instruction: Instruction, entry: BasicBlock) -> bool:
         or not isinstance(instruction.type, PointerType)
         or instruction.type.address_space_id != 0
     ):
+        return False
+    alignment = instruction.align or layout.abi_alignment(instruction.allocated_type)
+    if alignment > (layout.stack_alignment or 16):
         return False
     count = instruction.operands[Alloca.OP_num_elements]
     return isinstance(count, ConstantInt) and count.value >= 0
@@ -514,7 +523,11 @@ def llvm2mir(
         transparent=lambda instruction: (
             (
                 fixed_alloca_state
-                and _fixed_entry_alloca(instruction, llvm_function.basic_blocks[0])
+                and _fixed_entry_alloca(
+                    instruction,
+                    llvm_function.basic_blocks[0],
+                    llvm_function.parent.get_data_layout(),
+                )
             )
             or (no_code_intrinsic_state and _no_code_intrinsic(instruction))
             or _threadlocal_address(instruction)

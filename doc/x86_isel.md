@@ -1514,6 +1514,24 @@ caused when the first pointer was used after the second alloca (oggenc's
 `vorbis_lpc_from_data`). The allocator never moves RSP and so takes such a
 value where its definition put it.
 
+An alloca aligned beyond the stack's 16 bytes is dynamic too, even a
+static one in the entry block: the copy of RSP minus its size is rounded
+down to its alignment with an `and` before it goes into RSP, as llc does
+for an over-aligned dynamic alloca. LLVM realigns the whole frame instead,
+`and` of RSP in the prologue, which leaves the frame pointer unaligned:
+locals then go through RSP, and with dynamic allocas besides, which move
+RSP, through a base pointer, RBX, reserved for the function. Allocating
+only the over-aligned objects below the frame keeps everything else as it
+is, RBP addressing the frame and no register reserved; it costs the bytes
+the rounding skips per object rather than once, and a `sub`/`and` per
+object, in the entry block where they run once. Spill slots never need
+more than 16 bytes, as vectors spill with unaligned moves. The transfer
+keeps such an alloca in the state chain, unlike the fixed ones of the entry
+block (`_fixed_entry_alloca()` in `isel/llvm2mir.py`), so that its write of
+RSP is ordered like a dynamic one's. As it has to outlive any restore, one
+after an `llvm.stacksave` of the entry block is refused; frontends put the
+allocas first.
+
 Such a function has the `DYNAMIC_STACK` property: it always gets a frame
 pointer, which addresses its stack objects, and the epilogue restores RSP
 from RBP before releasing the frame.
@@ -1605,8 +1623,8 @@ The LLVM `"frame-pointer"` attribute controls RBP:
 
 These decisions match LLVM's [frame-pointer policy implementation](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/MachineFunction.cpp)
 and [x86 register reservation](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/X86/X86RegisterInfo.cpp).
-LLVM also forces frame pointers for dynamic allocas, as this backend does
-(below), and for stack realignment, which it does not yet support.
+LLVM also forces frame pointers for dynamic allocas and for stack
+realignment, as this backend does for both (below).
 
 With a frame pointer, layout reserves eight bytes immediately below the return
 address. The prologue stores the caller's RBP there and defines RBP to point to

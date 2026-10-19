@@ -1,0 +1,152 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// An alloca aligned beyond 16 bytes arrives as a dynamic one of its rounded
+// size; selection rounds RSP minus that size down to the alignment with an
+// AND before copying it into RSP (doc/x86_isel.md, "Stack").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @use(ptr)
+declare ptr @llvm.stacksave.p0()
+declare void @llvm.stackrestore.p0(ptr)
+declare i32 @aligned(i32)
+declare i32 @aligned_array(i32, i64)
+declare i64 @aligned_arguments(i64, i64, i64, i64, i64, i64, i64, i64)
+}
+g = import generic
+x = import x86
+func @aligned {
+  ^entry(%0:state, %x:i32[x.rdi]):
+    %use:i64<ptr> = g.global [@use]
+    %1:i32 = g.iconst [1]
+    %a:i64<ptr>, %2:state = g.alloca [align=4096, allocated_type=llvm<i8>, dynamic_size_lowered=true] %11, %0
+    %b:i64<ptr>, %3:state = g.alloca [align=64, allocated_type=llvm<i8>, dynamic_size_lowered=true] %12, %2
+    %c:i64<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %1
+    %4:state = g.store [volatile=true] %x, %a, %3
+    %5:state = g.store %x, %c, %4
+    %6:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %5
+    %7:state = g.call [function_type=llvm<"void (ptr)">] %use, %b:x.rdi, %6
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %c:x.rdi, %7
+    %r:i32, %9:state = g.load [volatile=true] %a, %8
+    %s:i32, %10:state = g.load %c, %9
+    %t:i32 = g.add %r, %s
+    %11:i64 = g.iconst [16]
+    %12:i64 = g.iconst [16]
+    g.return
+    > ^exit %10, %t
+  ^exit(%13:state, %14:i32[x.rax]):
+}
+// ```output
+// func @aligned dynamic_stack {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64 = x.MOV64rr %2:x.gr64
+//     %11:x.gr64, %12:x.eflags = x.SUB64ri32 [16] %10:x.gr64
+//     %13:x.gr64, %14:x.eflags = x.AND64ri32 [-4096] %11:x.gr64
+//     %15:x.rsp, %16:state = x.MOV64rr %13:x.gr64, %0:state
+//     %17:x.gr64, %18:state = x.MOV64rr %15:x.gr64, %16:state
+//     %19:x.gr64, %20:x.eflags = x.SUB64ri32 [16] %17:x.gr64
+//     %21:x.gr64, %22:x.eflags = x.AND64ri32 [-64] %19:x.gr64
+//     %23:x.rsp, %24:state = x.MOV64rr %21:x.gr64, %18:state
+//     %25:x.gr64, %26:state = x.MOV64rr %23:x.gr64, %24:state
+//     %27:state, %28:x.gr64<sub_32bit>, %29:x.eflags = x.ADD32rm [c] %30:state, %31:x.gr64<sub_32bit>, %9:state
+//     %30:state, %31:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %32:state, %17:x.gr64
+//     %32:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %34:state, %33:x.rdi, %9:state
+//     %33:x.gr64 = x.LEA64r [c] %9:state
+//     %34:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %35:state, %25:x.rdi, %9:state
+//     %35:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %36:state, %17:x.rdi, %9:state
+//     %36:state = x.MOV32mr [c] %37:state, %1:x.gr64<sub_32bit>, %9:state
+//     %37:state = x.MOV32mr [(#2)] %26:state, %1:x.gr64<sub_32bit>, %17:x.gr64
+//     x.RET64
+//     > ^exit %27, %28, %23, %3, %4, %5, %6, %7, %8
+//   ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+//   frame {
+//     c: size=4, align=4
+//   }
+// }
+// ```
+func @aligned_array {
+  ^entry(%0:state, %x:i32[x.rdi], %n:i64[x.rsi]):
+    %llvm.stackrestore.p0:i64<ptr> = g.global [@llvm.stackrestore.p0]
+    %use:i64<ptr> = g.global [@use]
+    %llvm.stacksave.p0:i64<ptr> = g.global [@llvm.stacksave.p0]
+    %1:i32 = g.iconst [1]
+    %a:i64<ptr>, %2:state = g.alloca [align=4096, allocated_type=llvm<i8>, dynamic_size_lowered=true] %12, %0
+    %3:state = g.store [volatile=true] %x, %a, %2
+    %sp:i64<ptr>, %4:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave.p0, %3
+    %5:i64 = g.add [name="alloca.size.0"] %n, %13
+    %6:i64 = g.and [name="alloca.size.1"] %5, %14
+    %d:i64<ptr>, %7:state = g.alloca [align=2048, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %4
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %d:x.rdi, %7
+    %9:state = g.call [function_type=llvm<"void (ptr)">] %llvm.stackrestore.p0, %sp, %8
+    %10:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %9
+    %r:i32, %11:state = g.load [volatile=true] %a, %10
+    %12:i64 = g.iconst [16]
+    %13:i64 = g.iconst [15]
+    %14:i64 = g.iconst [-16]
+    g.return
+    > ^exit %11, %r
+  ^exit(%15:state, %16:i32[x.rax]):
+}
+// ```output
+// func @aligned_array dynamic_stack {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64 = x.MOV64rr %3:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.SUB64ri32 [16] %11:x.gr64
+//     %14:x.gr64, %15:x.eflags = x.AND64ri32 [-4096] %12:x.gr64
+//     %16:x.rsp, %17:state = x.MOV64rr %14:x.gr64, %0:state
+//     %18:x.gr64, %19:state = x.MOV64rr %16:x.gr64, %17:state
+//     %20:x.gr64, %21:x.eflags = x.SUB64rr %18:x.gr64, %30:x.gr64
+//     %22:x.gr64, %23:x.eflags = x.AND64ri32 [-2048] %20:x.gr64
+//     %24:x.rsp, %25:state = x.MOV64rr %22:x.gr64, %37:state
+//     %26:x.gr64, %27:state = x.MOV64rr %24:x.gr64, %25:state
+//     %28:x.rsp, %29:state = x.MOV64rr %18:x.gr64, %36:state
+//     %30:x.gr64, %31:x.eflags = x.AND64ri32 [-16] %32:x.gr64
+//     %32:x.gr64 = x.LEA64r [15(#0)] %2:x.gr64
+//     %33:state, %34:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %35:state, %18:x.gr64
+//     %35:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %29:state, %18:x.rdi, %10:state
+//     %36:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %26:x.rdi, %10:state
+//     %37:state = x.MOV32mr [(#2)] %19:state, %1:x.gr64<sub_32bit>, %18:x.gr64
+//     x.RET64
+//     > ^exit %33, %34, %28, %4, %5, %6, %7, %8, %9
+//   ^exit(%38:state, %39:x.rax, %40:x.rsp, %41:x.rbx, %42:x.rbp, %43:x.r12, %44:x.r13, %45:x.r14, %46:x.r15):
+// }
+// ```
+func @aligned_arguments {
+  ^entry(%0:state, %a:i64, %b:i64, %c:i64, %d:i64, %e:i64, %f:i64, %g:i64, %h:i64):
+    %use:i64<ptr> = g.global [@use]
+    %1:i32 = g.iconst [1]
+    %slot:i64<ptr>, %2:state = g.alloca [align=256, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %0
+    %3:state = g.store [volatile=true] %h, %slot, %2
+    %4:state = g.call [function_type=llvm<"void (ptr)">] %use, %slot:x.rdi, %3
+    %v:i64, %5:state = g.load [volatile=true] %slot, %4
+    %s:i64 = g.add %v, %g
+    %6:i64 = g.iconst [16]
+    g.return
+    > ^exit %5, %s
+  ^exit(%7:state, %8:i64[x.rax]):
+}
+// ```output
+// func @aligned_arguments dynamic_stack {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+//     %14:state = g.frame_setup %0:state
+//     %15:state, %16:x.gr64 = x.MOV64rm [stack] %0:state, %14:state
+//     %17:state, %18:x.gr64 = x.MOV64rm [stack.0] %15:state, %14:state
+//     %19:x.gr64 = x.MOV64rr %7:x.gr64
+//     %20:x.gr64, %21:x.eflags = x.SUB64ri32 [16] %19:x.gr64
+//     %22:x.gr64, %23:x.eflags = x.AND64ri32 [-256] %20:x.gr64
+//     %24:x.rsp, %25:state = x.MOV64rr %22:x.gr64, %17:state
+//     %26:x.gr64, %27:state = x.MOV64rr %24:x.gr64, %25:state
+//     %28:x.gr64 = x.LEA64r [(#0,#1)] %30:x.gr64, %16:x.gr64
+//     %29:state, %30:x.gr64 = x.MOV64rm [(#1)] %31:state, %26:x.gr64
+//     %31:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %32:state, %26:x.rdi, %14:state
+//     %32:state = x.MOV64mr [(#2)] %27:state, %18:x.gr64, %26:x.gr64
+//     x.RET64
+//     > ^exit %29, %28, %24, %8, %9, %10, %11, %12, %13
+//   ^exit(%33:state, %34:x.rax, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+//   frame {
+//     stack: size=8, align=8, incoming=8
+//     stack.0: size=8, align=8, incoming=16
+//   }
+// }
+// ```

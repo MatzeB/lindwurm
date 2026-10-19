@@ -176,7 +176,6 @@ def test_marker_only_alloca_does_not_allocate_storage() -> None:
 @pytest.mark.parametrize(
     "allocation,message",
     [
-        ("i8, align 32", "stack realignment"),
         ("inalloca i64", "inalloca and swifterror"),
         ("swifterror ptr", "inalloca and swifterror"),
         ("i8, i64 -1", "signed 32-bit frame size"),

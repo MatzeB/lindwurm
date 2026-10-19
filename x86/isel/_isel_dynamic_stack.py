@@ -81,21 +81,35 @@ _I64 = IntegerType(64)
 
 
 def is_dynamic_alloca(alloca: Operation, function: MIFunction) -> bool:
+    """Whether `alloca` moves the stack pointer: outside the entry block, of
+    a size known only at run time, or aligned beyond the stack's 16 bytes,
+    which `lower_dynamic_allocas()` has marked."""
     return (
         alloca.block is not function.entry()
         or g.int_constant(alloca.operands[0].value) is None
+        or g.attr(alloca, "dynamic_size_lowered", False)
+    )
+
+
+def _alignment(alloca: Operation, layout: DataLayout) -> int:
+    return g.attr(alloca, "align") or layout.abi_alignment(
+        g.attr(alloca, "allocated_type")
     )
 
 
 def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
-    """Rewrite each dynamic alloca into an `alloca i8` of its size in bytes,
-    a multiple of 16; whether there was one."""
+    """Rewrite each dynamic alloca, and each aligned beyond 16 bytes, into an
+    `alloca i8` of its size in bytes, a multiple of 16, keeping an alignment
+    above 16; whether there was one."""
     allocas = [
         instruction
         for block in function
         for instruction in block
         if instruction.name is generic_ops.I_Alloca
-        and is_dynamic_alloca(instruction, function)
+        and (
+            is_dynamic_alloca(instruction, function)
+            or _alignment(instruction, layout) > STACK_ALIGNMENT
+        )
         and not g.attr(instruction, "dynamic_size_lowered", False)
     ]
     if not allocas:
@@ -126,11 +140,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
     for alloca in allocas:
         if g.attr(alloca, "inalloca") or g.attr(alloca, "swifterror"):
             raise ValueError("inalloca and swifterror allocations are not supported")
-        alignment = g.attr(alloca, "align") or layout.abi_alignment(
-            g.attr(alloca, "allocated_type")
-        )
-        if alignment > STACK_ALIGNMENT:
-            raise ValueError("Alloca alignment above 16 bytes requires realignment")
+        alignment = _alignment(alloca, layout)
         element_size = layout.alloc_size(g.attr(alloca, "allocated_type"))
         count = alloca.operands[0].value
         size: Value
@@ -196,7 +206,7 @@ def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
             )
         set_operand(alloca, 0, size)
         set_attribute(alloca, "allocated_type", IntegerType(8))
-        set_attribute(alloca, "align", STACK_ALIGNMENT)
+        set_attribute(alloca, "align", max(alignment, STACK_ALIGNMENT))
         set_attribute(alloca, "dynamic_size_lowered", True)
     return True
 
@@ -239,6 +249,13 @@ def select_dynamic_alloca(
         isel._isel_reg_op(ctx, operation, op.OP_src2, size)
     difference = add_reg_res(operation, op.RES_dst)
     add_reg_res(operation, op.RES_EFLAGS)
+    alignment = g.attr(alloca, "align") or STACK_ALIGNMENT
+    if alignment > STACK_ALIGNMENT:
+        op = insn.I_AND64ri32
+        operation = new_mi_operation(op, block, op.properties_type(src2=-alignment))
+        add_reg_op(operation, op.OP_src1, difference)
+        difference = add_reg_res(operation, op.RES_dst)
+        add_reg_res(operation, op.RES_EFLAGS)
     move = new_mi_operation(insn.I_MOV64rr, block)
     add_reg_op(move, insn.I_MOV64rr.OP_src, difference)
     stack_pointer = add_reg_res_direct(move, FixedRegisterResult(R_RSP))
@@ -306,14 +323,26 @@ def select_dynamic_allocas(ctx: X86ISel) -> None:
     for block in function:
         # A selected value equal to RSP at this point of the block.
         base: Value | None = None
+        saved = False
         for instruction in block:
             if instruction.name is generic_ops.I_Alloca and is_dynamic_alloca(
                 instruction, function
             ):
+                if (
+                    saved
+                    and block is function.entry()
+                    and g.int_constant(instruction.operands[0].value) is not None
+                ):
+                    # An over-aligned static alloca has to outlive any
+                    # restore, as if it were in the frame.
+                    raise ValueError(
+                        "An alloca aligned beyond 16 bytes after llvm.stacksave"
+                    )
                 base, accesses[instruction] = select_dynamic_alloca(
                     ctx, instruction, base
                 )
             elif (intrinsic := stack_intrinsic(instruction)) == "stacksave":
+                saved = True
                 base, accesses[instruction] = select_stack_save(ctx, instruction, base)
             elif intrinsic == "stackrestore":
                 accesses[instruction] = select_stack_restore(ctx, instruction)
