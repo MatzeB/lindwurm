@@ -16,7 +16,8 @@ from lsr_cleanup_review import (  # noqa: E402
 from lsr_fixed_trip_tests import normalize_fixed_trip_tests  # noqa: E402
 from lsr_graph_order import equal_under_pure_placement  # noqa: E402
 from lsr_pointer_formulas import (  # noqa: E402
-    commute_constant_byte_offsets, fold_global_byte_bases, hoist_plain_pointer_updates,
+    commute_constant_byte_offsets, fold_global_byte_bases, fold_stable_constant_byte_offsets,
+    hoist_plain_pointer_updates,
     move_initial_byte_offset_to_load,
     rebase_constant_address_indices, rebase_global_pointer_origins,
     rebase_load_pointer_counters, reuse_pointer_increment_for_reads,
@@ -46,6 +47,7 @@ def project_pointer_family(module, selected):
     stages['reuse_consumed_pointer_increment'] = reuse_pointer_increment_for_reads(
         module, selected, allow_consumed_loads=True)
     stages['pointer_update_placement'] = hoist_plain_pointer_updates(module, selected)
+    stages['constant_byte_offsets'] = fold_stable_constant_byte_offsets(module, selected)
     stages['dead_final'] = delete_unused_pure(module, selected)
     stages['shared_final'] = share_stable_pure(module, selected)
     stages['dominating_casts'] = share_dominating_integer_casts(module, selected)

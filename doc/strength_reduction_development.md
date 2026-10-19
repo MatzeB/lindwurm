@@ -21,21 +21,22 @@ another mandatory optimization before classifying it.
 Parity work has resumed under the [grouped parity plan](strength_reduction_parity_plan.md). The latest
 saved broad comparison has 486 cases: 326 exact, 15 operand-order-only, and
 145 other differences. The [case ledger](strength_reduction_cases.json) now has
-88 open reviews after accounting for placement/layout, retained promises,
+87 open reviews after accounting for placement/layout, retained promises,
 equal-inventory formulas, 15 dead-pure/reuse/empty-forwarder cases and five
 negated-countdown cases, runTestbench's dominating extension reuse and the
 showboard/new_Array2D_double pointer follow-ups and four string pointer phases.
-The remaining 75 formula/cleanup cases have finite investigation groups in the
+The remaining 74 formula/cleanup cases have finite investigation groups in the
 plan; three counter excesses and nine reductions
 also remain open. The fourth extra-counter case, dbisect, now shares a safe
 available increment and has the same counter count as Python; its other
 formulas still need review. The cast group and its pointer follow-ups are
-accounted for. All 22 pointer leads were triaged; 15 remain open. S_skipword and
+accounted for. All 22 pointer leads were triaged; 14 remain open. S_skipword and
 encode's loaded bases are accounted for using an exact dominating nonempty
 access before initialization. Ordinary stable CSE still declines loaded pointer
 origins. set_fderives is accounted for after one stable plain update moves to
 the dominating header; full graphs and controlled grammar execution agree.
-Next inspect reads outside the latch, including the fsm constructor.
+The fsm constructor's three field addresses also match after stable constant
+offset folding. Next inspect inverse phases/derived origins, starting with alabel.
 Countdown sign/setup cost choices remain deferred with the detailed x86 cost
 model. The current checks do not establish parity.
 

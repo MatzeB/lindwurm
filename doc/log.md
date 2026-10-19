@@ -11572,3 +11572,23 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-pointer-placement-review-01/report.json and
   /tmp/llparse-lsr-pointer-placement-execution-02/report.json.
   Next: pointer reads outside the latch, starting with the fsm constructor.
+
+## 2026-10-19 — Review fsm constant field addresses
+
+- Finish the fsm constructor after its two existing private pointer phases by
+  folding three stable plain nested byte offsets to +4/+8. Keep the +12 carry
+  updates and all observed inner pointers. Full module graphs match; both verify.
+- Actual input/Python/Rust and both projections pass 1,185 calls across 237 edge
+  tables, checking allocation size/object fields and every transition cell.
+  Real fresh allocations start nonzero; empty tables, all characters 0..127,
+  duplicate overwrite order and long lists pass. Four defined field/store
+  controls verify and fail. Exception/destructor/negative-character execution
+  is explicitly outside this harness's scope.
+- Seventeen new association guard/witness fixtures verify, with existing scope,
+  graph and cleanup checks, Ruff and diff checks passing. Seven earlier witness
+  pairs retain their hashes. Eight family graphs/sixteen witnesses now verify.
+  Open reviews fall 88->87; 14 pointer leads remain. Production stays at
+  3a429368, raw counts at 326/15/145. No new Python bug. Reports:
+  /tmp/llparse-lsr-pointer-offsets-review-02/report.json and
+  /tmp/llparse-lsr-pointer-offset-execution-01/report.json.
+  Next: inverse phases/derived origins, starting with alabel.

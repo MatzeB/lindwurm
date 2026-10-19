@@ -478,3 +478,33 @@ def hoist_plain_pointer_updates(module, selected):
             update._parent = header
             changed += 1
     return changed
+
+
+def fold_stable_constant_byte_offsets(module, selected):
+    """(stable_base+K)+C -> stable_base+(K+C), keeping other inner uses.
+
+    Both GEPs are plain integral 64-bit byte operations. Repeating the base
+    operand cannot introduce independent undef choices. Only the outer address
+    changes representation; any still-observed inner pointer is retained.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.transform import set_operand
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for block in function:
+        for outer in block:
+            if not plain_byte_gep(module, outer) or not isinstance(outer.operands[1], ConstantInt):
+                continue
+            seen = {outer}
+            while True:
+                inner = outer.operands[0]
+                if (inner in seen or not plain_byte_gep(module, inner)
+                        or not isinstance(inner.operands[1], ConstantInt) or not stable(inner.operands[0])):
+                    break
+                seen.add(inner)
+                set_operand(outer, 0, inner.operands[0])
+                _add_gep_offset(outer, inner.operands[1].value)
+                changed += 1
+    return changed

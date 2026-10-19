@@ -1389,3 +1389,72 @@ and `/tmp/llparse-lsr-pointer-placement-loaded-execution-01/report.json`.
 The ledger records hashes and scopes. Open reviews fall **89 -> 88**; pointer
 leads **16 -> 15**. Raw counts stay 326/15/145. Next inspect pointer reads outside
 the latch, beginning with the fsm constructor; detailed costs remain deferred.
+
+## 2026-10-19 — Account for the fsm constructor's constant field addresses
+
+The fsm constructor already fits two stable private pointer-phase rewrites.
+Its remaining reads in Python use `(D+12)-8` for the target i32 field twice and
+`(D+12)-4` for the character byte once. Rust reads `D+4` and `D+8` directly.
+Fold these **three nested constant offsets**, keeping the +12 updates observed
+by the next iteration and the next-record source load. All pointer reads,
+transition stores, maximum-state calculations and exiting tests are retained.
+
+The diagnostic requires a stable root and two plain, unflagged, unattached byte
+GEPs with integral 64-bit pointers/indices. Add their constants modulo 64 bits.
+Reusing the root operand cannot split undef choices because it is stable;
+bare or loaded unknown roots, flags, metadata, variable offsets, narrower index
+layouts and nonintegral spaces are declined. Do not erase a still-observed
+inner pointer. A guarded chain walk reaches the same form irrespective of
+block layout; subsequent dead cleanup can erase only genuinely unused pure
+instructions. No memory effect or existing inner value is changed.
+
+With these offsets and the recorded two phase/cleanup/layout projections,
+**the complete constructor module graphs match**, preserving all flags and
+opaque calls/properties. Both witnesses LLVM-verify. Rust already expresses
+these addresses directly, so no missing native transformation or Python
+correctness bug is established.
+
+Execute the actual input/Python/Rust and both projected constructors for
+**1,185 calls across 237 edge tables**. An independent last-write-wins oracle
+checks every pointer cell in every allocated state, including all unassigned
+cells being null. Test the empty edge table, the original sample, every valid
+character 0..127, state zero as a destination, duplicate transitions, varied
+state counts and edge-list lengths up to 63. Check the allocated byte count,
+one allocation call, vtable identity, stored state-array pointer and null spare
+object field. Real fresh allocations start with nonzero bytes; the actual
+constructor must zero the table. The harness frees each allocation afterward.
+
+Retain original instruction promises, semantic parameter/return/call attributes
+and the constructor's personality reference. Supply a known vtable identity,
+a successful real array-allocation interface and an unused personality stub;
+no exception execution or class destruction is claimed. Original source IDs
+are positive until the sentinel, destination IDs are valid and character bytes
+are 0..127; negative signed characters would not meet these scenarios' original
+inbounds indexing assumptions. Input and object buffers are separate.
+
+Four LLVM-valid controls, in raw Rust and projected Python, read the character
+from defined zero padding instead of its actual byte or omit the transition
+store. Both changes stay within allocated objects and fail the cell oracle.
+Seventeen source/guard/witness fixtures verify and check modular constant
+addition, chain/idempotence, shared inner-pointer preservation, reciprocal
+links and eleven guard rejections. Existing phase/placement/cleanup/graph checks,
+Ruff and diff checks pass. The seven previously accounted pointer witness pairs
+have **unchanged hashes** after adding this rule, so their prior execution
+reports remain applicable without another pass or execution replay.
+
+```sh
+python3 scripts/check_lsr_pointer_formulas.py --llvm-opt "$LLVM_OPT"
+python3 scripts/review_lsr_pointer_phases.py --pointer-family \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-pointer-offsets \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_pointer_offset_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-pointer-offsets \
+  --output-dir /tmp/lsr-pointer-offset-execution --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-pointer-offsets-review-02/report.json` and
+`/tmp/llparse-lsr-pointer-offset-execution-01/report.json`. The current family
+review matches eight full graphs and verifies all sixteen witnesses. Fourteen
+pointer leads remain open. Open reviews fall **88 -> 87**; raw broad counts stay
+326/15/145 and production stays at 3a429368. Next inspect inverse read phases
+and derived origins, beginning with alabel. Detailed target costs remain deferred.

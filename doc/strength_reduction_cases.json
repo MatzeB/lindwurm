@@ -32,12 +32,13 @@
     "pointer_increment_phase_accounted": 4,
     "pointer_origins_and_fixed_trips_accounted": 1,
     "pointer_phase_accounted": 2,
-    "pointer_phase_or_sharing_review": 15,
+    "pointer_phase_or_sharing_review": 14,
     "pointer_update_placement_accounted": 1,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
     "retained_source_promises": 15,
     "scale_or_mask_review": 7,
+    "stable_constant_pointer_offsets_accounted": 1,
     "stable_pure_reuse_accounted": 4
   },
   "cases": [
@@ -7411,13 +7412,14 @@
       "opcode_delta": {
         "GetElementPtr": -2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "Two stable private pointer recurrences use the existing increment for every current read. Fold three plain nested constant byte-GEP reads: (D+12)-8 to D+4 twice, and (D+12)-4 to D+8. Keep both still-observed +12 updates, all effects/flags and every live pointer read.",
+        "The root is stable, both byte GEPs are unflagged and unattached with integral 64-bit pointers/indices, and constant offsets add modulo 64 bits. Full module graphs match after the recorded phase/cleanup/layout rules; both witnesses LLVM-verify.",
+        "Actual original/Python/Rust and both projected constructors pass 1,185 calls across 237 edge tables. Check allocation size/count, all object fields and every transition cell, including zero initialization, destination state zero, all characters 0..127, duplicate-edge overwrite order and varied list lengths.",
+        "Four LLVM-valid controls change the character address to defined zero padding or omit the transition store in raw Rust/projected Python; all remain defined and fail. Use real fresh successful allocations and a known vtable identity. Exception paths, other class methods, negative characters and overlapping object/input buffers are not executed."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "stable_constant_pointer_offsets_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -7460,6 +7462,67 @@
           }
         },
         "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
+      },
+      "constant_pointer_offsets_review": {
+        "directory": "case-00232",
+        "function": "_ZN3fsmC2EP6triple",
+        "source_sha256": {
+          "python": "f84b16c08855e3bf5c0ef856b8725dd72ec54871126284ce3b761432c8a217c6",
+          "rust": "4b1e01d2b130ea8ed863025e19e7fedd257450d48d880eb47580595546bdcc79"
+        },
+        "input_sha256": "b05353dc9457f435a55bd283a6ef1c778435a552d8c4fa0a37db240f3ebfe9fc",
+        "projections": {
+          "python": {
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 2,
+            "reuse_consumed_pointer_increment": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 3,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 4
+          },
+          "rust": {
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 4
+          }
+        },
+        "projection_sha256": {
+          "python": "4669fd9762145d9135cebdcbf938c699b0c1328746556cb2f1bdc6f6e644e1c5",
+          "rust": "e7bc60d197e0b11faedbccdf8afe2f19123fc9ef7e69052c52883b3963bfdfd1"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "report": "/tmp/llparse-lsr-pointer-offsets-review-02/report.json",
+        "execution_report": "/tmp/llparse-lsr-pointer-offset-execution-01/report.json"
       }
     },
     {
@@ -14516,10 +14579,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 1,
-    "accounted_with_graph_and_execution": 16,
+    "accounted_with_graph_and_execution": 17,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 88,
+    "open": 87,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },
@@ -14794,5 +14857,35 @@
         "rust": "30008e9b8517a5079d0f1da8c2adcc75045f2857585f6d3c013f66e704e0dbcf"
       }
     }
+  },
+  "constant_pointer_offsets_execution": {
+    "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "directory": "case-00232",
+    "scenarios": 237,
+    "calls": 1185,
+    "source_sha256": {
+      "original": "b05353dc9457f435a55bd283a6ef1c778435a552d8c4fa0a37db240f3ebfe9fc",
+      "python": "f84b16c08855e3bf5c0ef856b8725dd72ec54871126284ce3b761432c8a217c6",
+      "rust": "361dec5cd5df5265d1f655e3b75a367f8409ba3a8676b657c08ffe015005b382",
+      "python_projected": "4669fd9762145d9135cebdcbf938c699b0c1328746556cb2f1bdc6f6e644e1c5",
+      "rust_projected": "e7bc60d197e0b11faedbccdf8afe2f19123fc9ef7e69052c52883b3963bfdfd1"
+    },
+    "negative_controls": 4,
+    "scope": "Actual constructor bodies with real fresh successful allocation, known vtable identity and no exception execution. Valid state IDs and every character 0..127; all transition cells, object fields and allocation sizes checked. Other methods/destruction, negative characters, exceptional allocation and overlapping object/input buffers are not executed.",
+    "artifacts": {
+      "python_projected-omitted-transition.ll": "cb9ca4f2af609bb5451e6e4d53e5421a55ad3570e316624527a72ce951c59a43",
+      "fsm.ll": "09acdf359e480260fecf91e4b6c0f10a0d62c77b60292a006540d8af85768996",
+      "rust-wrong-character.ll": "dd754415d24371fe18e46d99748caf57d3fb00d4891b3a899b7e0e598c363892",
+      "python_projected-wrong-character.ll": "a3c08a60990edaa71d74e70742011572ad47868014f3295923a59c13906f30b5",
+      "rust-omitted-transition.ll": "18a4fcc71458af1e04ea1b069316b62b3f974c37c21e9847676ce5e3455ddbcb"
+    }
+  },
+  "constant_pointer_offsets_review": {
+    "report": "/tmp/llparse-lsr-pointer-offsets-review-02/report.json",
+    "matched_graphs": 8,
+    "verified_witnesses": 16,
+    "previous_witnesses_unchanged": 7,
+    "scope": "Only fsm has new constant-offset folds; all seven previously matched witness pairs retain their hashes. Fourteen pointer graphs remain open.",
+    "report_sha256": "5b75e18e4452b3f7ce10006c7e6c06c8968f9b1e10326cf7335f9e44f908cdbc"
   }
 }
