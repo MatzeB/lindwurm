@@ -11634,3 +11634,26 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-global-index-execution-03/report.json.
   Next: shared pointer origins under indexed reads (examboard), then remaining
   getmove/suicide phases. Origin/setup target costs remain deferred.
+
+## 2026-10-19 — Review stable pointer views and indexed bases
+
+- Preserve all current-pointer reads as D+K while rebasing a private stable
+  C=[base+K,C+S] recurrence to D=[base,D+S]. Associate stable indexed bases
+  without changing observed inner results. Keep all properties/effects;
+  decline unstable choices, nonprivate updates and unsuitable layouts/pads.
+- examboard and bmh_init complete graphs match; their four witnesses verify.
+  Actual input/Python/Rust and both projections pass 5,940 calls with independent
+  whole-board/global/event and skip-table/shift oracles. Eight defined controls
+  verify and fail. Controlled eval, bounded patterns and explicit prefix
+  storage for legacy empty input delimit the execution claim.
+- Twenty-eight new scope fixtures and existing graph/cleanup/phase/triage checks
+  pass. Eight prior family witness pairs are unchanged; changed string/fsm
+  witnesses pass 13,350 calls and twelve controls. Ruff/diff checks pass.
+  Add --all-open review: among 85 open saved cases, sturm/fillrand/zeromatrix
+  also fully match but stay open pending execution. Twelve family graphs and
+  24 witnesses verify. Open reviews fall 85->83, pointer leads 12->10.
+  Production remains 3a429368, raw counts 326/15/145. No new Python bug.
+  Reports: /tmp/llparse-lsr-indexed-pointer-review-02/report.json,
+  /tmp/llparse-lsr-indexed-pointer-execution-02/report.json and
+  /tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json.
+  Next: execute the three stable-base matches; keep partial phase leads open.

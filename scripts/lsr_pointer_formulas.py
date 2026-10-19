@@ -463,7 +463,7 @@ def hoist_plain_pointer_updates(module, selected):
     """
     from isel.strength_reduction import dominator_tree
     from llvm_ir.constants import ConstantInt
-    from llvm_ir.instructions import CatchPad, CleanupPad, LandingPad, Phi
+    from llvm_ir.instructions import CatchPad, CatchSwitch, CleanupPad, LandingPad, Phi
     from lsr_cleanup_review import stable
 
     function = next(f for f in module.functions if f.name == selected)
@@ -490,7 +490,7 @@ def hoist_plain_pointer_updates(module, selected):
             if not stable(phi, well_defined=established):
                 continue
             position = next((i for i, inst in enumerate(header) if not isinstance(inst, Phi)), len(header.instructions))
-            if position < len(header.instructions) and isinstance(header.instructions[position], (CatchPad, CleanupPad, LandingPad)):
+            if position < len(header.instructions) and isinstance(header.instructions[position], (CatchPad, CatchSwitch, CleanupPad, LandingPad)):
                 continue
             latch.instructions.remove(update)
             header.instructions.insert(position, update)
@@ -589,11 +589,12 @@ def advance_inverse_pointer_origins(module, selected):
     return changed
 
 
-def split_shared_global_byte_bases(module, selected):
+def split_shared_global_byte_bases(module, selected, *, allow_stable_roots=False):
     """(global+K)+I -> (global+I)+K, preserving the indexed value and its uses.
 
     Create one unshifted address at the original insertion point. A shared
     global+K value remains for its other users until ordinary dead cleanup.
+    Optional stable roots include the compensated view of a pointer recurrence.
     Stable operands prevent new independent undef choices during association.
     """
     from llvm_ir.constants import ConstantInt
@@ -609,7 +610,8 @@ def split_shared_global_byte_bases(module, selected):
             if not plain_byte_gep(module, indexed) or isinstance(indexed.operands[1], ConstantInt):
                 continue
             base = indexed.operands[0]
-            if (not plain_byte_gep(module, base) or not isinstance(base.operands[0], GlobalValue)
+            if (not plain_byte_gep(module, base)
+                    or (not allow_stable_roots and not isinstance(base.operands[0], GlobalValue))
                     or not isinstance(base.operands[1], ConstantInt) or base.operands[1].value == 0
                     or not stable(indexed)):
                 continue
@@ -619,6 +621,44 @@ def split_shared_global_byte_bases(module, selected):
             insert_before(indexed, root)
             set_operand(indexed, 0, root)
             set_operand(indexed, 1, base.operands[1])
+            changed += 1
+    return changed
+
+
+def rebase_stable_pointer_origins(module, selected):
+    """C=[base+K,C+S] -> D=[base,D+S], retain C as a D+K view.
+
+    The private initializer becomes a header view for every old current use.
+    The private update alone consumes D directly. This preserves arbitrary
+    indexed, escaping and incoming-edge reads without guessing their phase.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import CatchPad, CatchSwitch, CleanupPad, LandingPad, Phi
+    from llvm_ir.transform import set_operand
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for header in function:
+        for phi in list(header):
+            cycle = _plain_pointer_cycle(module, phi)
+            if cycle is None:
+                continue
+            index, start, preheader, update, _ = cycle
+            base, offset = start.operands
+            if (not isinstance(offset, ConstantInt) or offset.value % (1 << 64) == 0 or not stable(phi)):
+                continue
+            position = next((i for i, inst in enumerate(header) if not isinstance(inst, Phi)), len(header.instructions))
+            if position < len(header.instructions) and isinstance(header.instructions[position], (CatchPad, CatchSwitch, CleanupPad, LandingPad)):
+                continue
+            readers = [use for use in phi.uses if not (use.user is update and use.index == 0)]
+            set_operand(phi, index, base)
+            set_operand(start, 0, phi)
+            preheader.instructions.remove(start)
+            header.instructions.insert(position, start)
+            start._parent = header
+            for use in readers:
+                set_operand(use.user, use.index, start)
             changed += 1
     return changed
 

@@ -1622,3 +1622,93 @@ applied rules, execution scope and artifact hashes. Open reviews fall **86 -> 85
 pointer leads **13 -> 12**. Raw counts stay 326/15/145 and production at 3a429368.
 No Python bug. Next investigate shared pointer origins under variable indexed
 reads, beginning with examboard, and the remaining getmove/suicide phases.
+
+## 2026-10-19 — Account for stable pointer views and indexed bases
+
+The diagnostic pointer projection now preserves arbitrary current-pointer
+observers while changing a private recurrence's origin:
+
+```text
+C = phi(base+K, C+S)   ->   D = phi(base, D+S)
+every original C read  ->   view = D+K
+```
+
+Reuse the private initializer as the view, placing it after every header PHI
+and before ordinary instructions. Redirect all old current uses, including
+stores, returns, variable indexed addresses and other PHIs' incoming-edge
+uses. Only the private backedge update uses D directly. At iteration n, both
+the original C and view are base+K+n*S modulo the 64-bit pointer index width;
+the same root provenance and strict poison dependencies are retained.
+Require the checked unique preheader/latch, private initializer/update,
+literal nonzero K and literal S, stable root, integral AS0 pointer/index width
+64, and plain unflagged/unattached byte GEPs. Decline exception-pad placement,
+unstable roots, dynamic steps, observed initializers/updates and other layouts.
+Ordinary sharing still rejects unknown loaded/call pointer origins.
+
+Also permit stable roots in the existing shared-base association:
+`(base+K)+I -> (base+I)+K`. Keep the observed outer result and any other
+observers of base+K unchanged. Require stable strict operands; an unknown
+argument or undef choice cannot be reassociated under this rule. The prior
+global-only mode remains available. Subsequent constant/zero-offset cleanup
+and full graph comparison retain every flag, opaque operation and CFG edge.
+
+This accounts for four pointer origins and 24 indexed-base associations in
+**examboard**, and one noundef argument-base association in **bmh_init**.
+Both complete module graphs match and all four witnesses LLVM-verify.
+No native missing transformation is established; setup/address target costs
+remain deferred. Production code is unchanged.
+
+Execute the actual input, Python, Rust and both projected bodies:
+
+- **examboard: 4,200 calls / 840 scenarios.** Check every board/liberty byte,
+  both capture counts and coordinate pairs, mymove, eval count and color.
+  Controlled eval writes the supplied liberties and changes mymove, exposing
+  effect ordering. Cover byte patterns, colors 0/1/2/3/255/256/-1, no/single/
+  many captures, edge positions and signed-safe counter boundaries. Four
+  LLVM-valid controls omit a board clear or eval; they remain defined and fail.
+  General eval implementations are outside the execution claim.
+- **bmh_init: 1,740 calls / 348 patterns.** Check the pattern pointer/length,
+  all 256 skip entries and skip2 against independent last-write-wins results.
+  Include every nonzero byte, repeated/alternating patterns, embedded NUL and
+  vector/tail boundary lengths through 129. Empty input has explicit prefix
+  storage for the original pattern[-1] read; arbitrary unprefixed empty input
+  and huge lengths are not claimed defined. Host strlen is used. Four defined
+  controls omit vector initialization or change the sentinel and fail.
+
+Twenty-eight source/guard/witness fixtures verify, covering positive/negative
+steps, stable global/argument roots, multiple leading PHIs, incoming-edge uses,
+escaping current pointers and rejection of unstable choices, properties,
+dynamic steps, metadata and layouts. Links and idempotence pass. Existing
+scope, graph, cleanup and triage checks, Ruff and diff checks pass. Eight of
+ten prior family witness pairs retain their hashes. The changed
+TreeCCHashString/fsm witnesses pass the four-string suite (12,165 calls/eight
+controls) and constructor suite (1,185 calls/four controls), respectively.
+The family review now matches twelve graphs and verifies 24 witnesses.
+
+The reviewer gains `--all-open` to apply the same rules to every open ledger
+case, pin source hashes and flag superseded baseline outputs. Checking all
+85 formerly open cases also finds full matches for **sturm, fillrand and
+zeromatrix**. Keep those three open pending actual-function execution review.
+PSEUDO_BYTE/stringappend and getmove/suicide have partial rewrites only and
+remain open. The old dbisect baseline stays superseded by its production fix.
+
+```sh
+python3 scripts/check_lsr_indexed_pointer_origins.py --llvm-opt "$LLVM_OPT"
+python3 scripts/review_lsr_pointer_phases.py --pointer-family \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-indexed-pointers \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_indexed_pointer_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-indexed-pointers \
+  --output-dir /tmp/lsr-indexed-execution --llvm-opt "$LLVM_OPT"
+python3 scripts/review_lsr_pointer_phases.py --all-open \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-all-open-pointers \
+  --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-indexed-pointer-review-02/report.json`,
+`/tmp/llparse-lsr-indexed-pointer-execution-02/report.json` and
+`/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json`. The ledger
+retains hashes, applied projections, execution scope and artifact hashes.
+Open reviews fall **85 -> 83**, pointer leads **12 -> 10**. Raw comparison
+counts stay 326/15/145 and production at 3a429368. No new Python bug.
+Next execute the three stable-base matches, then return to remaining phases.
