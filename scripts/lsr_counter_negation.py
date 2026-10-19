@@ -50,7 +50,11 @@ def rebase_countdowns(module, selected):
             latch = pairs[backedge][1]
             if update.parent is not latch or set(header.predecessors()) != {preheader, latch}:
                 continue
-            if preheader is latch or preheader.successors() != [header]:
+            # Negation is a total bitvector operation. On a bypass edge its
+            # unused result (including poison) has no effect. Restrict entry
+            # to a branch so an invoke/callbr result is never read too early.
+            if (preheader is latch or not isinstance(preheader.terminator(), Br)
+                    or preheader.successors().count(header) != 1):
                 continue
             tests = [use.user for use in update.uses if use.user is not phi]
             if len(tests) != 1 or not isinstance(tests[0], ICmp):
@@ -83,6 +87,59 @@ def rebase_countdowns(module, selected):
             changes.append({"bits": phi.type.bits, "step": -step, "folded_plain_start_add": folded,
                             "phi": positions[phi], "update": positions[update]})
     return changes
+
+
+def hoist_private_counter_negations(module, selected):
+    """Place a private plain negation before a conditional loop-entry branch.
+
+    A dedicated initializer block must contain only sub(0, X) and an ordinary
+    branch, with its sole result use a PHI on that edge. X must already be
+    available at the predecessor's branch. This preserves X's use count;
+    evaluating unused poison on the bypass path does not consume it.
+    Empty-block cleanup remains responsible for checking observable block uses.
+    """
+    from isel.strength_reduction import dominator_tree
+    from llvm_ir.basic_block import Instruction
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Br, Phi, Sub
+
+    function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
+    changed = 0
+    for block in function:
+        if len(block.instructions) != 2 or not dominance.is_reachable(block):
+            continue
+        value, branch = block.instructions
+        if (not isinstance(value, Sub) or value.flags or value.metadata
+                or not isinstance(value.operands[0], ConstantInt) or value.operands[0].value != 0
+                or not isinstance(branch, Br) or len(branch.operands) != 1 or branch.flags or branch.metadata
+                or len(value.uses) != 1):
+            continue
+        predecessors = block.predecessors()
+        if len(predecessors) != 1:
+            continue
+        predecessor = predecessors[0]
+        entry = predecessor.terminator()
+        if (not isinstance(entry, Br) or len(entry.operands) != 3
+                or predecessor.successors().count(block) != 1
+                or not dominance.is_reachable(predecessor)):
+            continue
+        use = value.uses[0]
+        if (not isinstance(use.user, Phi) or use.index % 2
+                or use.user.parent is not branch.operands[0]
+                or use.user.operands[use.index + 1] is not block):
+            continue
+        root = value.operands[1]
+        if isinstance(root, Instruction) and (
+                not dominance.is_reachable(root.parent)
+                or not dominance.dominates(root.parent, predecessor)
+                or root is root.parent.terminator()):
+            continue
+        block.instructions.remove(value)
+        predecessor.instructions.insert(predecessor.instructions.index(entry), value)
+        value._parent = predecessor
+        changed += 1
+    return changed
 
 
 def nonnegative(value, active=None):

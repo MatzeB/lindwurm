@@ -232,8 +232,16 @@ remains deferred; the checks do not establish equal machine costs.
   controls against an independent matrix/vector oracle, including overlapping
   RHS/output buffers and explicitly larger LLVM allocations. Cases remain open.
   sgesl also loses one duplicate pointer PHI with four counter gaps remaining.
-- Next bounded review: Cholesky's conditional countdown entry and two i3 versus
-  i64 counter representations, then its scalar phase/retained flags. Retain
+- Cholesky's conditional countdown entry is accounted for by plain negation
+  before the entry branch and checked removal of a private initializer block.
+  Its two constant i3 recurrences equal the low bits of existing plain i64
+  recurrences on every iteration, including wrap. Preserve observed updates;
+  normalize plain trunc/zext views to masks and share only dominating masks.
+  Both projected CFGs now have 68 blocks; Python has 80 total/55 counter PHIs
+  versus Rust's 82/57. Full graphs still differ. All 1,680 actual/source/projected
+  Cholesky calls and four controls pass again. The 77 open-case total is unchanged.
+- Next bounded review: Cholesky's back substitution pointer/index phases and
+  reconstructed 32-bit exit values, then any residual retained promises. Retain
   getmove/suicide's partial index rewrites as open until their
   complete pointer phases are accounted for.
   Prove source choices and affected reads before broadening the guard.

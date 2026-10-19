@@ -16,6 +16,8 @@ from lsr_cleanup_review import (  # noqa: E402
 )
 from lsr_fixed_trip_tests import normalize_fixed_trip_tests  # noqa: E402
 from lsr_counter_units import scale_private_counters  # noqa: E402
+from lsr_counter_negation import hoist_private_counter_negations, rebase_countdowns  # noqa: E402
+from lsr_counter_bits import normalize_low_bit_views, share_constant_integer_counters  # noqa: E402
 from lsr_graph_order import equal_under_pure_placement  # noqa: E402
 from lsr_pointer_formulas import (  # noqa: E402
     advance_inverse_pointer_origins,
@@ -62,8 +64,14 @@ def project_pointer_family(module, selected):
     stages['dead_final'] = delete_unused_pure(module, selected)
     stages['shared_final'] = share_stable_pure(module, selected)
     stages['dominating_casts'] = share_dominating_integer_casts(module, selected)
+    stages['countdown_sign'] = rebase_countdowns(module, selected)
+    stages['counter_initializer_placement'] = hoist_private_counter_negations(module, selected)
     stages['forwarders'] = collapse_empty_forwarders(module, selected)
     stages['pointer_counter_sharing'] = share_stable_pointer_counters(module, selected)
+    stages['integer_counter_sharing'] = share_constant_integer_counters(module, selected)
+    stages['low_bit_views'] = normalize_low_bit_views(module, selected)
+    stages['counter_dead'] = delete_unused_pure(module, selected)
+    stages['counter_shared'] = share_stable_pure(module, selected)
     return stages
 
 

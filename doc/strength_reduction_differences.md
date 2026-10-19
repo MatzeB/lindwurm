@@ -2053,3 +2053,64 @@ fall **9 -> 8**, with Cholesky's remaining formulas tracked separately.
 Production remains at 3a429368 and raw counts at 326/15/145. No new Python
 correctness defect is established. Next: conditional countdown entry, narrow
 counter representations and remaining scalar phase/promises in Cholesky.
+
+## 2026-10-19 — Conditional countdown entries and modular integer views
+
+Cholesky's copy remainder loop enters conditionally. Negating a private
+zero-tested countdown before that branch is valid: plain modular subtraction
+does not consume poison, and an unused result on the bypass edge has no effect.
+Preserve the initializer operand's use count. Only ordinary branch entries
+qualify; never insert a read before an invoke/callbr defining the incoming
+value. A separate private initializer block can move its plain `sub(0,X)`
+before its single predecessor's conditional branch when X is already available.
+Require exactly the subtraction and an ordinary branch, with one result user
+on the successor PHI edge. Existing forwarding cleanup still checks observable
+block uses and PHI associations. Flags, attachments and other effects stay.
+
+For constant-seeded, plain same-header integer recurrences, matching incoming
+edges and congruent steps prove `narrow = trunc(wide)` by induction modulo the
+narrow width. Both recurrences and their updates must be unflagged and without
+attachments. In particular, a promised wide update can poison while the narrow
+value remains defined, so it cannot supply the view. Constant seeds exclude
+independent undef/freeze choices. Keep every current and updated observer;
+insert a truncation after all header PHIs, excluding mandatory EH-pad positions.
+The wide update must dominate the backedge, but need not be in the latch itself.
+Plain `zext(trunc(X,k))` back to X's width becomes `X & (2**k-1)`. Share masks
+only with identical stable inputs and an existing dominating computation.
+
+These diagnostic rules account for Cholesky's two i3 recurrences and conditional
+initializer placement. Both projected CFGs now have **68 blocks**. Python has
+**80 total/55 counter PHIs**, versus Rust's **82/57**. All memory-operation counts
+agree, but their complete graphs still differ, particularly in back substitution
+pointer/index phases and reconstructed 32-bit exit values. **Keep the case open**;
+this is neither a new production optimization nor a complete parity finding.
+
+Validation:
+
+- 5,008 exhaustive small-width seed/step identities, six recurrence positives
+  and seventeen recurrence/cast/dominance guards; thirty fixtures LLVM-verify.
+  Four hundred reduced calls check current/updated values, wrapping and early
+  stops against an independent integer hash, with two defined failing controls.
+- Conditional entry/placement tests retain the previous sign/range/provenance
+  checks and add nine property/effect/availability guards. Thirteen fixtures
+  verify; 2,056 calls cover all i8 seeds, bypasses, and bypass-only poison/undef
+  arguments. Two defined controls detect omitted effects and wrong negation.
+- Both new Cholesky witnesses verify and pass the existing 1,680 actual calls
+  and four defined controls against the full matrix/vector oracle. Its numeric,
+  allocation, alias and FP observation scopes remain as documented above.
+- All twelve earlier pointer witness pairs keep their hashes and graph matches.
+  Four changed reviewed function pairs still match and pass 17,930 actual calls
+  and eighteen controls (Crystal_pow, sturm, fillrand, zeromatrix), retaining
+  their documented input/storage scopes. Fresh native promise audits still
+  account for test0/list_print_n. Scope/graph/triage checks and Ruff pass.
+- All 77 open cases triaged; no additional complete matches. Open count remains
+  **77**. Production stays at **3a429368**, raw counts **326/15/145**; no new
+  Python correctness bug is established.
+
+Reports: `/tmp/llparse-lsr-cholesky-counter-bits-01/report.json`,
+`/tmp/llparse-lsr-cholesky-counter-bits-execution-01/report.json`,
+`/tmp/llparse-lsr-counter-bits-execution-03/report.json`,
+`/tmp/llparse-lsr-conditional-countdown-execution-02/report.json` and
+`/tmp/llparse-lsr-all-open-counter-bits-01/report.json`.
+The ledger binds report and executable artifact hashes. Next: the remaining
+back substitution pointer/index phases, before reviewing residual promises.

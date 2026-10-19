@@ -11747,3 +11747,27 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-pointer-congruence-execution-01/report.json and
   /tmp/llparse-lsr-cholesky-pointer-execution-03/report.json.
   Next: Cholesky conditional countdown/narrow counters/scalar phase and promises.
+
+## 2026-10-19 — Review conditional countdowns and modular integer views
+
+- Account for conditional countdown entry via plain negation, preserving root
+  use counts and bypass poison behavior. Move only private negation initializers
+  whose operand is available before the predecessor branch; keep CFG/block-use
+  guards. Share constant-seeded plain integer recurrences through exact low-bit
+  views, preserving observed updates and rejecting potentially poison promises.
+  Normalize plain trunc/zext views to masks with checked dominating reuse.
+- Cholesky's two i3 PHIs retire. Both projected CFGs have 68 blocks; Python has
+  80 total/55 counter PHIs versus Rust 82/57. Complete graphs remain different:
+  back substitution pointer/index phases and reconstructed exit values are next.
+  All 1,680 actual/source/projected memory checks and four defined controls pass.
+- Reduced checks pass 5,008 exhaustive seed/step identities, thirty integer-view
+  and thirteen conditional-entry LLVM fixtures, 2,456 calls and four controls.
+  Include modular wrap, observed updates, early stops and bypass poison/undef.
+  Twelve earlier pointer pairs retain hashes; four changed reviewed pairs pass
+  17,930 actual calls/eighteen controls. Both retained-promise audits still pass.
+  All 77 open cases triaged with no new full matches; count stays 77. Scope/
+  graph/triage checks, Ruff and diff checks pass. Production stays 3a429368,
+  raw counts 326/15/145. No new Python correctness bug. Reports:
+  /tmp/llparse-lsr-cholesky-counter-bits-01/report.json,
+  /tmp/llparse-lsr-counter-bits-execution-03/report.json and
+  /tmp/llparse-lsr-conditional-countdown-execution-02/report.json.
