@@ -35,6 +35,212 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-19: llpc versus llc next candidates
+
+**Scope:** docs-only follow-up to the first wins audit below. Compiler
+`38520c6e`; LLVM/Clang 23.1.0; i5-1340P; shared `znver2` IR from suite
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`. The supplied halves still measure
+`0283f861`, suite `95569a773`, native Rome/Genoa targets. The local suite
+revision differs and the VM assembly is unavailable; local results verify
+mechanisms, not a bit-identical replay of those machines.
+
+**Selection:** the next ten unexamined cycle candidates are ranks 10–19,
+including wc, which was listed but not investigated in the first audit.
+Add functionobjects, C++ heapsort and primes for the leading remaining
+instruction/static candidates. C fib2 and C Ackermann duplicate mechanisms
+already covered by their C++ versions; no new profile is claimed for them.
+This is not an arbitrary combined score: the columns show each source rank
+independently, across valid pairs from both halves. Static ranking includes
+untimed entries. All ratios are llpc / llc; lower is better.
+
+| Benchmark | Half | Cycle rank / ratio | Instruction rank / ratio | Static rank / ratio |
+|---|---:|---:|---:|---:|
+| Shootout-C++/wc@stdin20000000 | 1 | 10 / 0.95604 | 40 / 1.00569 | 31 / 1.00787 |
+| MultiSource/Benchmarks/Ptrdist/ks | 1 | 11 / 0.96529 | 11 / 0.96158 | 138 / 1.12721 |
+| Shootout-C++/random | 1 | 12 / 0.96549 | 59 / 1.08328 | 18 / 1.00000 |
+| Shootout/heapsort | 2 | 13 / 0.98166 | 9 / 0.94958 | 83 / 1.07724 |
+| MultiSource/Benchmarks/VersaBench/bmm | 1 | 14 / 0.98219 | 32 / 1.00031 | 158 / 1.13531 |
+| MultiSource/Benchmarks/Trimaran/enc-rc4 | 2 | 15 / 0.98529 | 46 / 1.03033 | 273 / 1.31992 |
+| Misc/richards_benchmark | 1 | 16 / 0.98546 | 19 / 0.99756 | 72 / 1.06637 |
+| BenchmarkGame/spectral-norm | 1 | 17 / 0.98548 | 10 / 0.95643 | 44 / 1.03207 |
+| CoyoteBench/huffbench | 2 | 18 / 0.98746 | 47 / 1.03521 | 94 / 1.09217 |
+| McGill/queens | 1 | 19 / 0.99098 | 48 / 1.03767 | 86 / 1.08202 |
+| Adobe-C++/functionobjects | 1 | 24 / 0.99683 | 4 / 0.92599 | 70 / 1.06405 |
+| MultiSource/Benchmarks/Prolangs-C++/primes | 1 | 37 / 1.00238 | 21 / 1.00000 | 4 / 0.91026 |
+| Shootout-C++/heapsort | 1 | 53 / 1.02365 | 8 / 0.94936 | 5 / 0.94304 |
+
+**Local instruction confirmation.** Every configuration passed the harness's
+reference-output check; the same IR hash feeds both backends for each pair.
+Callgrind totals include libraries; exclusive hot-function counts below do
+not. RSP references exclude pushes/pops and RBP-relative frame accesses.
+Static instruction counts exclude emitted alignment padding and measure
+instructions, not bytes.
+
+```sh
+# LLVM 23 clang-wrapper and llvm bin directories first in PATH
+.venv/bin/python scripts/bench.py \
+  --state /home/matze/bench_state_codex3_llvm_comparison --march znver2 \
+  -c llpc -c llc --callgrind -e '' --core any -j 4 \
+  --json /tmp/codex3_llvm_comparison_next.json \
+  'Shootout-C++/wc@stdin20000000' MultiSource/Benchmarks/Ptrdist/ks \
+  Shootout-C++/random Shootout/heapsort MultiSource/Benchmarks/VersaBench/bmm \
+  MultiSource/Benchmarks/Trimaran/enc-rc4 Misc/richards_benchmark \
+  BenchmarkGame/spectral-norm CoyoteBench/huffbench McGill/queens \
+  Adobe-C++/functionobjects Shootout-C++/heapsort \
+  MultiSource/Benchmarks/Prolangs-C++/primes
+.venv/bin/python scripts/static_diff.py run \
+  /home/matze/bench_state_codex3_llvm_comparison/work/run-ppvsnuw3 \
+  --a llc --b llpc --top 25
+```
+
+| Program | llpc Ir | llc Ir | Ir ratio | Static llpc / llc |
+|---|---:|---:|---:|---:|
+| Shootout-C++/wc@stdin20000000 | 3,825,579,663 | 3,803,939,599 | 1.00569 | 128 / 127 |
+| MultiSource/Benchmarks/Ptrdist/ks | 4,227,846,987 | 4,396,772,896 | 0.96158 | 1400 / 1242 |
+| Shootout-C++/random | 5,202,932,021 | 4,802,932,990 | 1.08328 | 68 / 69 |
+| Shootout/heapsort | 3,422,682,089 | 3,613,859,506 | 0.94710 | 148 / 158 |
+| MultiSource/Benchmarks/VersaBench/bmm | 7,698,454,034 | 7,696,103,784 | 1.00031 | 344 / 303 |
+| MultiSource/Benchmarks/Trimaran/enc-rc4 | 4,966,171,546 | 4,660,171,519 | 1.06566 | 437 / 360 |
+| Misc/richards_benchmark | 3,921,171,793 | 3,930,745,286 | 0.99756 | 707 / 663 |
+| BenchmarkGame/spectral-norm | 1,760,817,840 | 1,841,057,975 | 0.95642 | 354 / 343 |
+| CoyoteBench/huffbench | 77,184,305,299 | 74,596,785,631 | 1.03469 | 630 / 587 |
+| McGill/queens | 4,339,504,737 | 4,181,934,150 | 1.03768 | 343 / 317 |
+| Adobe-C++/functionobjects | 7,768,463,167 | 8,359,757,148 | 0.92927 | 3384 / 3185 |
+| Shootout-C++/heapsort | 3,425,446,578 | 3,616,624,203 | 0.94714 | 148 / 158 |
+| MultiSource/Benchmarks/Prolangs-C++/primes | 706,304,403 | 706,304,408 | 1.00000 | 71 / 78 |
+
+**Attribution:**
+
+- KS `FindMaxGpAndSwap`: 4,219,526,540 / 4,388,380,803 Ir.
+  llc's nonempty-net entry jump executes 137,446,368 times; llpc's null
+  test branches directly into the scan instead. Total unconditional jumps
+  are 36,791,385 / 174,294,884; integer moves 1,090,638,964 / 1,122,249,118.
+  This explains most of the work reduction, without claiming fewer spills:
+  explicit RSP accesses are 507,849 / 474,099.
+- C and C++ heapsort `main`: both local variants are
+  3,422,516,870 / 3,613,694,287 Ir. Integer moves are
+  349,213,718 / 535,180,832; comparisons, floating comparisons, sign
+  extensions and heap data accesses agree. Reusing the selected child index
+  removes recurrent copies; llc also executes 11,999,999 padding NOPs where
+  llpc executes essentially none. C++'s static win also reproduces,
+  including a smaller uncalled out-of-line heapsort. Both local variants
+  have the same static counts, unlike the native-target VM pair.
+- Spectral-norm `eval_AtA_times_u`: 1,760,640,460 / 1,840,880,600 Ir.
+  Each inner loop runs 80,000,000 times; the transposed half retains a
+  multiply in llpc while llc uses a sum recurrence, a copied old sum, a
+  growing step and extra counter updates. The ordinary half multiplies on
+  both sides. This accounts for the extra 80,000,000 llc instructions plus
+  outer-loop setup, not a different FP computation.
+- Functionobjects' function-pointer quicksort specialization:
+  1,719,060,300 / 2,205,894,900 Ir. llc executes 192,130,500 pivot-register
+  copies, 94,854,300 distance-counter increments, 54,000,000 pushes and
+  54,000,000 pops; llpc reloads directly into comparator arguments, computes
+  the distance at exit, and has 15,300,000 pushes and pops each. Each of the
+  four inlined-comparator quicksort specializations is
+  434,196,300 / 490,013,400 Ir. Those both guard base returns before frames;
+  their difference includes the distance counter and less saved state.
+  LLVM's before/after `loop-reduce` dump creates `%lsr.iv` / `%lsr.iv.next`
+  on the backward scan, feeding an outer continuation check. This isolates
+  the origin of that counter, not the entire timing difference.
+- Richards `workfn`: 137,257,069 / 151,215,415 Ir; `schedule`:
+  2,307,917,030 / 2,327,222,582; `idlefn`: 215,000,067 / 195,000,071;
+  `handlerfn`: 776,939,816 / 773,249,418. Cheap frame-free return paths
+  and different dispatch layout save work, partly offset by other paths.
+- WC `main`: 1,859,360,096 / 1,837,720,095 Ir. Both scan stream buffers;
+  whitespace comparison order and increment/exit placement differ. No
+  instruction saving supports the VM cycle lead.
+- C++ random `main`: 5,200,000,051 / 4,800,000,054 Ir. The extra
+  recurrence copy executes 400,000,000 times; the magic-number signed
+  remainder sequence is otherwise the same, with no hot stack traffic.
+- BMM `matmult`: 7,669,881,465 / 7,669,595,360 Ir. Its explicit stack
+  accesses are 33,575,168 / 30,310: llpc saves a row pointer on entry to
+  the inner loop, llc keeps it in a register. The dominant load/FMA/index
+  loop has the same work with different instruction order.
+- RC4 `main`: 4,951,200,303 / 4,645,200,290 Ir. Key setup's index-reset
+  zero is rematerialized 307,200,000 times in llpc, kept in a register by
+  llc. The standalone `rc4_crypt` is not executed; comparing only that
+  listing would miss the dominant inlined setup.
+- McGill queens `find`: 4,339,337,343 / 4,181,766,753 Ir; explicit RSP
+  accesses 432,984,097 / 54,351,509. That reference gap excludes llc's
+  pushes/pops, but the extra llpc recursive-path copies and spills are real.
+- Primes `filter::out`: 694,228,262 Ir on each side. `main`:
+  182,299 / 182,304. Fewer saved registers and different residency make
+  wrappers smaller, not the hot recursive virtual-call/divide loop.
+  `sieve::out` is not entered: its source work is already inlined in main.
+- Huffbench `compdecomp`: 76,968,125,262 / 74,380,606,242 Ir. The llpc encoder
+  materializes a full-width zero/SETNE/add where llc ORs into the shifted
+  byte accumulator; decoder control flow also differs. More executed work
+  does not support the VM lead as a bit-packing improvement.
+
+The preserved LSR dump was produced by LLVM 23:
+
+```sh
+llc -O2 -relocation-model=pic -print-before=loop-reduce \
+  -print-after=loop-reduce \
+  -filter-print-funcs=_Z9quicksortIPd17less_than_functorEvT_S2_T0_ \
+  STATE/ll_files/ir/Adobe-C++_functionobjects.ll -o /tmp/functionobjects.s
+```
+
+Artifacts: `work/run-ppvsnuw3` under the state above holds executable checks,
+assembly, Callgrind profiles and annotated disassembly. `reports/next/` holds
+the JSON, logs, ranking/profile extraction scripts, static diff and LSR dump.
+
+**Exploratory cycles across code positions.** Same compiler and target,
+`--core p --offsets 4 --all-offsets -r 3 -j 2`, without Callgrind, on the
+same thirteen programs. The instruction profiles had finished before this
+sweep began. CPU 2, SMT sibling 3; the controller excludes both. Startup
+reported load average 2.3. No exclusive quiet window was reserved; sibling
+activity below limits the strength of timing conclusions.
+
+Artifacts: `work/run-nec268lw`, per-position `*.perf.json`, with aggregate
+JSON and log in `reports/next/`. Each average is the mean of four position
+medians, each median from three perf runs. Ranges are the minimum and maximum
+of those medians, in billions of cycles. Disturbance is the larger maximum
+sibling activity of the two configurations. Position ranges are not
+statistical confidence intervals.
+
+| Program | Cycle ratio | llpc range (G) | llc range (G) | Disturbance |
+|---|---:|---:|---:|---:|
+| Shootout-C++/wc@stdin20000000 | 0.9711 | 1.229–1.313 | 1.294–1.365 | 7.5% |
+| MultiSource/Benchmarks/Ptrdist/ks | 0.9495 | 1.194–1.306 | 1.292–1.318 | 7.9% |
+| Shootout-C++/random | 1.0272 | 5.781–5.795 | 5.624–5.664 | 2.6% |
+| Shootout/heapsort | 0.9927 | 6.048–6.331 | 5.974–6.373 | 3.2% |
+| MultiSource/Benchmarks/VersaBench/bmm | 1.0066 | 2.565–2.574 | 2.550–2.555 | 2.8% |
+| MultiSource/Benchmarks/Trimaran/enc-rc4 | 0.9804 | 2.587–2.753 | 2.638–2.781 | 1.3% |
+| Misc/richards_benchmark | 0.9990 | 1.519–1.541 | 1.524–1.545 | 2.2% |
+| BenchmarkGame/spectral-norm | 1.0018 | 0.642–0.644 | 0.642–0.642 | 4.5% |
+| CoyoteBench/huffbench | 0.9611 | 25.479–26.645 | 26.627–27.339 | 2.5% |
+| McGill/queens | 0.9716 | 4.993–5.579 | 5.230–5.503 | 2.0% |
+| Adobe-C++/functionobjects | 0.9857 | 8.295–8.443 | 8.444–8.520 | 1.3% |
+| Shootout-C++/heapsort | 0.9573 | 6.034–6.311 | 6.325–6.681 | 0.6% |
+| MultiSource/Benchmarks/Prolangs-C++/primes | 1.0031 | 0.525–0.528 | 0.524–0.526 | 5.0% |
+
+**Interference retry.** The first sweep flagged WC's llpc result (7.5%)
+and KS's llc result (7.9%); retain those rows as disturbed observations,
+not confirmations. Repeat only those two with `--cpu 6 --remeasure-perf`,
+otherwise the same four positions and three repetitions. `--allow-dirty`
+permits the pending documentation changes; compiler code is still exactly
+`38520c6e`. CPU 6, sibling 7, excluded from controller affinity. Startup
+load average 1.8. Neither retry triggers the harness's disturbance warning;
+residual activity is shown rather than calling the run exclusive.
+Artifacts: `work/run-wfv1klz3`, retry JSON/log in `reports/next/`.
+
+| Program | Cycle ratio | llpc range (G) | llc range (G) | Disturbance |
+|---|---:|---:|---:|---:|
+| Shootout-C++/wc@stdin20000000 | 0.9496 | 1.209–1.271 | 1.297–1.357 | 4.9% |
+| MultiSource/Benchmarks/Ptrdist/ks | 0.9558 | 1.191–1.304 | 1.269–1.314 | 2.6% |
+
+KS's repeat retains its lead and its instruction saving; WC retains a lead
+with separated position ranges but no identified throughput mechanism.
+Random and BMM reverse their VM leads locally. Richards, spectral-norm and
+primes are effectively tied. Heapsort and functionobjects have both verified
+work reductions and local average leads, with different position sensitivity.
+RC4, huffbench and queens retain local leads despite more instructions;
+their dependency/layout causes remain unresolved. These observations do not
+justify labelling every small VM lead noise or promising a portable speedup.
+No compiler bug was found during these output checks; no compiler code or
+regression fixtures were changed.
+
 ## 2026-10-19: llpc versus llc wins audit
 
 **Scope:** `doc/llvm_comparison.md`; compiler `b2e07d0b`, no compiler changes.
