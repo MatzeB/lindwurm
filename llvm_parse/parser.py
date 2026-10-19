@@ -4183,6 +4183,29 @@ class Parser:
         self._globals_address_space = defaults.globals
         self._alloca_address_space = defaults.alloca
 
+    def _parse_module_asm_options(self) -> tuple[tuple[str, bytes], ...]:
+        """`(target_features: "+avx", target_cpu: "znver4")` after `module
+        asm`, or nothing."""
+        if self._t is not lparen:
+            return ()
+        self._next()
+        options: list[tuple[str, bytes]] = []
+        while self._t is not rparen:
+            key = self._t
+            if key.__class__ is not Label:
+                self._error("Expected 'name:' in module asm options")
+                return tuple(options)
+            self._next()
+            value = self._expect_cls(StringLiteral)
+            if value is None:
+                return tuple(options)
+            options.append((key.value, value.value))
+            if self._t is not comma:
+                break
+            self._next()
+        self._expect(rparen)
+        return tuple(options)
+
     def _finish_module(self) -> None:
         """Report everything that was referenced but never defined."""
         for key, line in self._undefined_types.items():
@@ -4304,7 +4327,10 @@ class Parser:
             elif t is id_module:
                 self._next()
                 self._expect(id_asm)
+                options = self._parse_module_asm_options()
                 if (string := self._expect_cls(StringLiteral)) is not None:
+                    if options:
+                        module.module_asm_options[len(module.module_asm)] = options
                     module.module_asm.append(string.value)
             elif t is eos:
                 break

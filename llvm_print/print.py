@@ -367,6 +367,15 @@ def block_name_in(function: Function, basic_block: BasicBlock) -> str:
     return "<unnamed>"
 
 
+def module_asm_prefix(module: Module, index: int) -> str:
+    """`module asm `, with the entry's options where it has them."""
+    options = module.module_asm_options.get(index)
+    if not options:
+        return "module asm "
+    text = ", ".join(f"{key}: {format_string(value)}" for key, value in options)
+    return f"module asm({text}) "
+
+
 def block_address_label(constant: BlockAddress) -> str:
     """The block a `blockaddress` names, as it is written behind `%`."""
     function, basic_block = constant.operands
@@ -1524,8 +1533,8 @@ def print_module(out: _PrintContext, module: Module) -> None:
         out.write(f"target datalayout = {format_string(module.data_layout)}\n")
     if module.target_triple:
         out.write(f"target triple = {format_string(module.target_triple)}\n")
-    for asm in module.module_asm:
-        out.write(f"module asm {format_string(asm)}\n")
+    for index, asm in enumerate(module.module_asm):
+        out.write(f"{module_asm_prefix(module, index)}{format_string(asm)}\n")
     for struct_type in module.struct_types:
         print_struct_type_name(out, struct_type)
         out.write(" = type ")
@@ -1655,7 +1664,8 @@ class DataPrinter:
         self.started = True
         if first:
             out.writelines(
-                f"module asm {format_string(asm)}\n" for asm in module.module_asm
+                f"{module_asm_prefix(module, index)}{format_string(asm)}\n"
+                for index, asm in enumerate(module.module_asm)
             )
             for struct_type in module.struct_types:
                 print_struct_type_name(ctx, struct_type)

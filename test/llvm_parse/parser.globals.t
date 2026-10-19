@@ -11,6 +11,7 @@ to itself, which test/unit/test_print_roundtrip.py checks.
   target datalayout = "e-m:e-p270:32:32-i64:64-n8:16:32:64-S128"
   target triple = "x86_64-unknown-linux-gnu"
   module asm ".globl from_module_asm"
+  module asm(target_features: "+avx,+avx2", target_cpu: "znver4") ".globl _ZSt21ios_base_library_initv"
   %pair = type { i32, i32 }
   %packed = type <{ i8, i32 }>
   %node = type { i32, ptr, %pair }

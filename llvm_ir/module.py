@@ -36,6 +36,11 @@ class Module:
     target_triple: bytes = b""
     data_layout: bytes = b""
     module_asm: list[bytes] = field(init=False, default_factory=list)
+    # `module asm(target_features: "...", target_cpu: "...")`: the options
+    # of a module asm entry, by its index, as a newer LLVM writes them.
+    module_asm_options: dict[int, tuple[tuple[str, bytes], ...]] = field(
+        init=False, default_factory=dict
+    )
     # In declaration order, which also numbers the unnamed ones.
     struct_types: list[IdentifiedStructType] = field(init=False, default_factory=list)
     comdats: dict[str, Comdat] = field(init=False, default_factory=dict)
