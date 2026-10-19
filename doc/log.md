@@ -10917,3 +10917,44 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   unchanged with no failures. Artifacts/logs:
   /tmp/llparse-lsr-consumed-head-{bench,candidates,inline}-01,
   /tmp/llparse_lsr_consumed_head_{bench,verify,candidates,inline}.log.
+
+## Identify the remaining backprop search-budget difference
+
+- Compared Python on_plan output and native selected formulas on a consistently
+  named backprop input. The two remaining extra counters are in the unrolled
+  b25/b31 inner loops. Both default native searches hit the 100,000-state cap.
+- A diagnostic-only 1,000,000-state budget completes both searches after
+  308,279 states each, under the unchanged provisional cost model. The result
+  has 36 scalar integer/pointer PHIs, matching Python's count, and LLVM-verifies.
+  The default result remains 38. This is evidence of a bounded-search gap,
+  not proof that all final-output differences are target costs or equivalent.
+- No default budget, cost model, candidate order or pipeline behavior was
+  changed. Temporary diagnostic source edits were restored, and the protocol
+  example binary was rebuilt from the committed source. Artifacts:
+  /tmp/llparse_backprop_named_input.ll,
+  /tmp/llparse_lsr_backprop_{formula_diagnostic,python_plans_named}.log,
+  /tmp/llparse_lsr_backprop_million_states.{ll,log}.
+- Broadened the live comparison to 300 evenly spaced benchmark files up to
+  100,000 bytes, two functions each. A gnugo/suicide case eventually completes
+  after a long native analysis; a live process sample attributes the time to
+  describe_iterative/opaque_read during counter-user discovery. Current code
+  deliberately avoids caching results while PHIs are active, which is a likely
+  source of repeated work. Preserve cycle/query-order safety when investigating
+  provisional caching. Sample: /tmp/llparse_suicide_sample.txt. The expanded
+  corpus totals are recorded below.
+
+## Broader 300-file corpus comparison
+
+- Completed 486 per-function cases from 300 evenly spaced benchmark files up
+  to 100,000 bytes, selecting up to two functions per file. Native reader
+  normalization remains explicit and both original/normalized inputs are saved.
+- Results: 327 exact matches, 17 additional operand-order-only differences,
+  142 other differences, no unsupported cases and no Rust/Python failures.
+  Independently LLVM-verified all 486 raw Rust outputs and all 486 Python
+  outputs: 972 verifications, zero failures.
+- Artifacts: /tmp/llparse-lsr-broader-300-01/report.json,
+  /tmp/llparse_lsr_broader_300.log,
+  /tmp/llparse_lsr_broader_300_verify.log. Reference remains af583f584cd339ba.
+  The broader run proves wider successful coverage, not full behavioral or
+  optimization parity. Continue with recurrence-analysis repeated work,
+  bounded-search efficiency and classification of remaining output differences.

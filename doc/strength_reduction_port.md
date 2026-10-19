@@ -512,9 +512,13 @@ Keep cost heuristics minimal while doing that. The handoff point is when general
 recurrences are being rewritten correctly, remaining corpus failures are understood,
 and the largest limitations concern target instruction selection or target costs.
 At that point, completing the x86 backend should take priority over tuning LSR.
-We have not reached this point: the analysis/grouping APIs above are not yet
-connected to the general transformation, and final-pass parity remains as reported
-at the top of this document.
+The analysis/grouping APIs are now connected to the general transformation.
+Before declaring the handoff, classify the remaining final-pass differences in
+the broader 486-function sample. Some differences are already
+known to be stronger dead-code removal or equivalent phases; they are retained
+in the raw mismatch counts. Backprop still has two extra counters after chain
+and enclosing-counter sharing fixes. Do not tune detailed target costs merely
+to reproduce Python's choices: those costs remain deferred as agreed.
 
 
 ## Register decomposition and exact division
@@ -1535,3 +1539,26 @@ choose different formulas/initial phases. The reduced regression passes 32
 original/native/expected execution checks; 127 related tests pass. The full
 151-case comparison remains 98 exact/six operand-order-only/47 other differences,
 with every raw Rust output LLVM-verified. Full parity is still unproven.
+
+### Remaining backprop counters are sensitive to the search cap
+
+The default 100,000-state searches for the two affected unrolled inner loops
+report LimitReached. With an unchanged cost model and a diagnostic-only
+1,000,000-state budget, both complete after 308,279 states and emit 36 scalar
+counters, matching Python's count; LLVM verifies the result. Default behavior
+remains unchanged. Investigate search efficiency separately from the deferred
+detailed x86 cost model. Equal counter counts do not establish final-pass parity.
+
+## Broader benchmark replay (300 files)
+
+An evenly spaced sample of 300 files up to 100,000 bytes, selecting up to two
+functions per file, completes 486 cases: 327 exact matches, 17 further
+operand-order-only differences and 142 other differences. There are no failures
+or unsupported inputs. All 486 raw Rust outputs and all 486 Python outputs pass
+LLVM verification. Artifacts are in /tmp/llparse-lsr-broader-300-01.
+
+A long-running gnugo/suicide case eventually completes. A process sample locates
+repeated work in recurrence descriptions inside PHI traversal; current analysis
+avoids caching while PHIs are active. Investigate scoped provisional caching
+without reintroducing cycle/query-order bugs. The remaining mismatches still
+need classification; verifier success alone does not establish equivalence.
