@@ -1,0 +1,161 @@
+"""Conservative dead-pure and stable duplicate projections for private graphs.
+
+These diagnostic projections never remove memory operations, trapping integer
+operations, freezes or general calls. A caller must compare the entire resulting
+graphs; matching instruction inventories alone does not account for a case.
+"""
+import re
+from collections import Counter
+
+
+def pure(inst):
+    from llvm_ir.function import Function
+    from llvm_ir.instructions import (
+        Add, And, AShr, Call, GetElementPtr, ICmp, LShr, Mul, Or,
+        SExt, Shl, Sub, Trunc, Xor, ZExt,
+    )
+    from llvm_ir.types import IntegerType
+
+    if isinstance(inst, (Add, Sub, Mul, And, Or, Xor, Shl, LShr, AShr,
+                         Trunc, ZExt, SExt, ICmp, GetElementPtr)):
+        return True
+    is_minmax = (isinstance(inst, Call) and isinstance(inst.operands[0], Function)
+            and re.fullmatch(r"llvm\.[su](?:min|max)\.i[1-9][0-9]*", inst.operands[0].name or "") is not None
+            and isinstance(inst.type, IntegerType) and len(inst.arguments) == 2
+            and all(value.type == inst.type for value in inst.arguments)
+            and not inst.bundles and inst.calling_convention == 0)
+    if not is_minmax:
+        return False
+    callee = inst.operands[0]
+    if (any(inst.argument_attributes) or inst.return_attributes or callee.return_attributes
+            or any(argument.attributes for argument in callee.arguments)):
+        return False  # Do not erase operand/result contracts such as noundef.
+    for owner in (inst, inst.operands[0]):
+        attributes = [*owner.attributes, *(attribute for group in owner.attribute_groups for attribute in group.attributes)]
+        if any(attribute.name in {"convergent", "noduplicate", "noreturn", "returns_twice", "strictfp"} for attribute in attributes):
+            return False
+    return True
+
+
+def delete_unused_pure(module, selected):
+    from llvm_ir.transform import erase_instruction
+
+    function = next(f for f in module.functions if f.name == selected)
+    removed = Counter()
+    while True:
+        dead = [inst for block in function for inst in block if pure(inst) and not inst.uses]
+        if not dead:
+            return dict(sorted(removed.items()))
+        for inst in dead:
+            removed[type(inst).__name__] += 1
+            erase_instruction(inst)
+
+
+def stable(root):
+    """No undef choices: traverse strict pure dependencies and PHI cycles."""
+    from llvm_ir.basic_block import Instruction
+    from llvm_ir.constants import Constant, UndefValue
+    from llvm_ir.function import Argument
+    from llvm_ir.globals import GlobalValue
+    from llvm_ir.instructions import Freeze, Phi
+
+    pending, seen = [root], set()
+    leaves = 0
+    while pending:
+        value = pending.pop()
+        if value in seen:
+            continue
+        seen.add(value)
+        if isinstance(value, UndefValue):  # Includes poison: conservative here.
+            return False
+        if isinstance(value, Argument):
+            if not any(attribute.name == "noundef" and not attribute.is_string for attribute in value.attributes):
+                return False
+            leaves += 1
+        elif isinstance(value, (GlobalValue, Freeze)):
+            leaves += 1
+        elif isinstance(value, Constant):
+            leaves += 1
+            pending.extend(value.operands)
+        elif isinstance(value, Phi):
+            if not value.operands:
+                return False
+            pending.extend(value.operands[::2])
+        elif isinstance(value, Instruction) and pure(value):
+            pending.extend(value.operands)
+        else:
+            return False
+    return leaves > 0
+
+
+def share_stable_pure(module, selected):
+    """Share identical operations within a block, preserving flags/attachments."""
+    from llvm_ir.transform import erase_instruction, replace_all_uses_with
+    from llvm_print.print import setup_dunder_str
+    from llvm_ir.instructions import GetElementPtr
+    from lsr_pointer_formulas import plain_byte_gep
+
+    setup_dunder_str()
+    function = next(f for f in module.functions if f.name == selected)
+    for i, value in enumerate([*function.arguments, *function, *(inst for block in function for inst in block)]):
+        value.name = f"source{i}"
+    shared = Counter()
+    for block in function:
+        available = {}
+        for inst in list(block):
+            if not pure(inst) or inst.metadata or not stable(inst):
+                continue
+            if isinstance(inst, GetElementPtr) and not plain_byte_gep(module, inst):
+                continue
+            original_name = inst.name
+            inst.name = "result"
+            key = (type(inst), str(inst))
+            inst.name = original_name
+            if key in available:
+                replace_all_uses_with(inst, available[key])
+                shared[type(inst).__name__] += 1
+                erase_instruction(inst)
+            else:
+                available[key] = inst
+    return dict(sorted(shared.items()))
+
+
+def collapse_empty_forwarders(module, selected):
+    """Remove only unobservable, single-predecessor, metadata-free branches."""
+    from llvm_ir.instructions import Br, Phi, Switch
+    from llvm_ir.transform import erase_instruction, set_operand
+
+    function = next(f for f in module.functions if f.name == selected)
+    removed = 0
+    while True:
+        for block in list(function)[1:]:
+            if len(block.instructions) != 1:
+                continue
+            branch = block.instructions[0]
+            if not isinstance(branch, Br) or len(branch.operands) != 1 or branch.metadata or branch.flags:
+                continue
+            predecessors = block.predecessors()
+            if len(set(predecessors)) != 1:
+                continue
+            predecessor, successor = predecessors[0], branch.operands[0]
+            if successor is block:
+                continue
+            if any(isinstance(inst, Phi) for inst in successor) and (
+                len(predecessors) != 1 or successor in predecessor.successors()
+            ):
+                continue  # Parallel edges need no associations only without PHIs.
+            uses = list(block.uses)
+            if any(not (isinstance(use.user, (Br, Switch)) and use.user.parent is predecessor
+                        or isinstance(use.user, Phi) and use.index % 2 == 1 and use.user.parent is successor)
+                   for use in uses):
+                continue  # Includes blockaddress and metadata references.
+            for use in uses:
+                set_operand(use.user, use.index, predecessor if isinstance(use.user, Phi) else successor)
+            erase_instruction(branch)
+            assert not block.uses
+            function.basic_blocks.remove(block)
+            block._parent = None
+            removed += 1
+            break
+        else:
+            return removed

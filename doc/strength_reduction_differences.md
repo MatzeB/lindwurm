@@ -682,3 +682,86 @@ pairing checks. Ruff passes. Execution artifacts and source hashes:
 There are 118 open cases. Raw comparisons remain 326/15/145; no new Python bug
 was found. These are scoped graph/actual-function checks, not a general proof
 of pass equivalence on arbitrary LLVM programs.
+
+## 2026-10-18 — Group formula/cleanup cases and account for fifteen
+
+Review all 105 remaining formula/cleanup cases from the pinned saved corpus.
+The diagnostic reviewer validates each Python/Rust source hash before editing
+private graphs. It tries the following projections in sequence, then requires
+the **entire module graph** to match under the existing pure-placement and
+optional reachable-CFG/typed-PHI bijection. Matching inventories alone never
+accounts for a case.
+
+### Projection scope
+
+- **Dead pure operations:** fixed-point removal of unused scalar integer
+  arithmetic/casts/comparisons, GEPs and known scalar integer min/max intrinsics.
+  Preserve memory, division/remainder, freezes, general calls and PHI cycles.
+  Intrinsic calls must have matching integer signatures, no bundles or unusual
+  calling convention, no operand/result contracts and no convergence/control
+  attributes. Removing an unused poison-producing arithmetic result does not
+  consume poison. No live operation loses a promise.
+- **Stable reuse:** exact same-block instruction sharing, with identical
+  operands, types and flags and no attachments. Reject undef/poison leaves and
+  arguments without noundef; follow pure dependencies and PHI cycles with known
+  leaves. Repeated uses of one freeze result are stable; independent freezes
+  cannot be merged. GEP sharing additionally requires plain byte GEPs in the
+  integral 64-bit default address space. Do not move operations across blocks.
+- **Empty forwarding blocks:** a non-entry block contains only a plain,
+  attachment-free unconditional branch and has one predecessor identity.
+  Rewrite destinations and successor PHI incoming blocks together; reject
+  blockaddress/other users and ambiguous parallel-edge PHI associations.
+  Multiple switch edges from one predecessor are accepted only if the
+  successor has no PHIs.
+
+### Accounted cases
+
+| Rule | Cases |
+| --- | --- |
+| Dead pure cleanup | case-00017 main; case-00115 buildGraphFromPaths; case-00143 ptou; case-00145 ptod; case-00146 pimod; case-00205 main; case-00243 HORNERS; case-00370 Array2D_double_delete; case-00395 outputQuery; case-00407 driver |
+| Stable reuse after cleanup | case-00329 parse; case-00330 ssplit; case-00331 map; case-00354 bpnn_dump |
+| Empty forwarding after cleanup/reuse | case-00335 ReadDict |
+
+The ten dead-cleanup cases remove only Python leftovers: And/Add/Shl/casts
+and outputQuery's unused llvm.umax.i64 call. Reuse accounts for three/one
+repeated Python GEPs in parse/ssplit, three Python versus two Rust shifts in
+map (plus a dead Python extension), and two Python extensions in bpnn_dump.
+ReadDict collapses one Python and two Rust forwarding blocks; its repeated
+switch destinations have no successor PHI association to preserve.
+
+All fifteen full-module graph checks pass, and all thirty projected modules
+LLVM-verify. The focused checks cover live results, general calls, volatile
+loads, division, call contracts/control attributes, unstable choices, freeze
+identity, changed operands/flags, protected branch metadata, PHIs and parallel
+edges. Reciprocal operand/use links and instruction parents are checked after
+mutation. Existing placement/layout and triage/promise-scope checks also pass;
+Ruff and diff checks pass. These are diagnostic-only changes, so no native
+build or broad pass replay is needed.
+
+### Open groups and limits
+
+The other 90 cases remain open: address scale/width 32, pointer phase/sharing 22,
+integer phase/exit 17, scale/mask seven, counter negation five, casts three,
+intrinsic bounds two and CFG preparation two. Group names describe features
+for investigation, not established causes. The four extra-counter and nine
+fewer-counter cases from the separate initial groups remain open as well.
+
+No memory or external-call inventory difference was found in these 105 cases.
+Only three cases change the inventory of known pure min/max calls:
+Misc_flops main and Misc_whetstone main remain open after dead bound cleanup;
+outputQuery is fully accounted for. Equal effect inventories do not prove
+that their arguments, addresses, order or control dependencies agree. The
+full-graph requirement checks those properties in the fifteen accounted cases.
+
+The next bounded family is five countdown negations: case-00456, case-00457,
+case-00459, case-00463 and case-00477. Initial inspection suggests opposite-sign
+counters with compensated updates and zero tests; every affected use and exit
+still needs checking. P_file_parse and initEamPot also need CFG preparation
+review because empty-edge cleanup alone does not make their graphs agree.
+
+Reproduction is in the parity plan. Verified report:
+`/tmp/llparse_lsr_formula_families_verified_02.json`; projected modules and LLVM
+verification stderr: `/tmp/llparse-lsr-cleanup-review-02/`. Projection changes,
+source hashes and witness hashes are retained in the case ledger. Overall
+open count falls **118 -> 103**; raw counts stay 326/15/145. Production output
+is unchanged, and no new Python bug was established.

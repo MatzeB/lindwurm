@@ -64,8 +64,8 @@ scope. It is not a proof of arbitrary LLVM program equivalence.
 ## Current inventory
 
 The [case ledger](strength_reduction_cases.json) records all 160 raw differences
-with source/function identities, output hashes and graph inventories. The first
-pass assigns these investigation groups:
+with source/function identities, output hashes and graph inventories. Current
+reviewed groups are:
 
 | Triage group | Cases | Review status |
 | --- | ---: | --- |
@@ -78,9 +78,12 @@ pass assigns these investigation groups:
 | Reviewed alternative formula | 1 | gnugo: exact address/order execution and equal outside-loop graph |
 | Combined placement/retained promises | 1 | Accounted by graph pairing and native provenance |
 | Byte-GEP association / pointer phase | 2 | Accounted by scoped full-graph rules and actual-function execution |
-| Other formula/cleanup differences | 105 | Open: group recurring causes and inspect live effects |
+| Dead pure cleanup | 10 | Full graphs match after guarded dead cleanup |
+| Stable pure reuse | 4 | Full graphs match after exact same-block sharing with stable operands |
+| Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
+| Remaining formula/cleanup families | 90 | Open: grouped below |
 
-After reviewing placement, gnugo and retained promises, **118 cases remain open**. No automatic grouping claims that
+There are **103 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -91,14 +94,45 @@ python3 scripts/classify_lsr_differences.py \
 python3 scripts/check_lsr_difference_groups.py
 ```
 
+### Remaining formula/cleanup families
+
+These 90 cases are leads based on graph inventories after guarded cleanup,
+not confirmed causes or missing transformations. Memory and external-call
+inventories agree; this does not establish that their operands agree. The
+two intrinsic cases differ in unused min/max bound calculations and still
+have other formula differences after their removal.
+
+| Lead | Cases | Next question |
+| --- | ---: | --- |
+| Counter negation | 5 | Do all current/post reads, zero tests and exits obey the same sign relation? |
+| Integer phase or exit | 17 | Are offset/counter phases compensated at every use, including returns? |
+| Pointer phase or sharing | 22 | Are all effective addresses and escaping pointer values preserved? |
+| Address scale or width | 32 | Which scale/cast difference is selected, and is any reuse missing? |
+| Cast width or reuse | 3 | Are truncation/extension and signedness equivalent at every use? |
+| Scale or mask | 7 | Is this an alternative formula or a missing transform? |
+| Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
+| CFG preparation | 2 | Why do P_file_parse and initEamPot still differ after empty-edge cleanup? |
+
+Reproduce from saved outputs without rerunning the pass:
+
+```sh
+python3 scripts/review_lsr_cleanup.py \
+  --comparison-dir "$LSR_BASELINE" --output /tmp/lsr-formula-review.json \
+  --output-dir /tmp/lsr-cleanup-witnesses --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_cleanup_review.py
+```
+
 ## Current work
 
 - All promise-only and equal-inventory cases are accounted for under the
-  documented rules. There are 118 open cases: four counter excesses, nine
-  counter reductions and 105 other formula/cleanup differences.
-- Next: group the 105 formula/cleanup cases by concrete recurring causes and
-  changed observable operations, with correctness/support findings taking
-  priority. Treat counter counts as leads, not proof of a missing transform.
+  documented rules. The next 15 cleanup cases are also accounted for through
+  complete graph checks; all 30 projected modules LLVM-verify. There are 103
+  open cases: four counter excesses, nine counter reductions and 90 cases in
+  the formula families above.
+- Next bounded review: the five counter-negation cases. Establish the modular
+  sign relation, check every affected use/exit and preserve all source promises.
+  Add a reduced execution check and reject wrong-phase/use variants. Any
+  correctness/support finding takes priority over grouping or quality work.
 - Investigate the four remaining
   extra-counter functions (`dec_viterbi_F`, `dbisect`, `L__align11`,
   `genG__align11`). These are investigation leads, not established bugs.

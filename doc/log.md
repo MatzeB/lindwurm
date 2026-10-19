@@ -11421,3 +11421,19 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Remaining open cases fall 121->118: four counter excesses, nine reductions,
   105 other formula/cleanup differences. Raw counts stay 326/15/145. Production
   output is unchanged; no new Python bug. Next group the larger family by cause.
+
+## 2026-10-18 — Group formula differences; account for fifteen cleanup cases
+
+- Classify all 105 formula/cleanup cases from saved, hash-checked outputs.
+  Account for ten dead-pure cases, four exact stable-reuse cases and ReadDict's
+  empty forwarding blocks through guarded projections and complete graph
+  matching. Preserve effects, promises, freeze/undef choices and PHI edges.
+- Add focused projection guards and reciprocal use/parent checks. All thirty
+  projected modules LLVM-verify; existing placement/layout and triage/scope
+  checks pass, with Ruff and diff checks. No production code changes or broad
+  pass replay. Verified report: /tmp/llparse_lsr_formula_families_verified_02.json;
+  graph witnesses: /tmp/llparse-lsr-cleanup-review-02/.
+- Remaining 90 formula cases split into eight investigation families; preserve
+  four counter excesses and nine reductions separately. Overall open reviews
+  fall 118->103. Next review five counter negations and every affected use/exit.
+  Raw counts remain 326/15/145; no new Python bug was established.

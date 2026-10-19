@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Check dead-code, stable-reuse and CFG projection boundaries."""
+import argparse
+from pathlib import Path
+import sys
+
+sys.dont_write_bytecode = True
+from classify_lsr_differences import parse_module  # noqa: E402
+from lsr_cleanup_review import collapse_empty_forwarders, delete_unused_pure, share_stable_pure  # noqa: E402
+
+
+def links(module):
+    values = set()
+    for function in module.functions:
+        for block in function:
+            for inst in block:
+                assert inst.parent is block
+                values.add(inst)
+                for index, operand in enumerate(inst.operands):
+                    values.add(operand)
+                    assert sum(use.user is inst and use.index == index for use in operand.uses) == 1
+    for value in values:
+        for use in value.uses:
+            assert use.user.operands[use.index] is value
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    args = parser.parse_args()
+    sys.path.insert(0, str(args.python_root.resolve()))
+    source = """
+declare i32 @external(i32)
+declare i32 @llvm.smax.i32(i32, i32)
+define i32 @f(i32 noundef %a, ptr noundef %p) {
+entry:
+ %x = add i32 %a, 1
+ %y = shl i32 %x, 2
+ %m = call i32 @llvm.smax.i32(i32 %a, i32 1)
+ %opaque = call i32 @external(i32 %a)
+ %load = load volatile i32, ptr %p
+ %divide = udiv i32 %a, 0
+ ret i32 %a
+}
+"""
+    module = parse_module(source)
+    assert delete_unused_pure(module, "f") == {"Add": 1, "Call": 1, "Shl": 1}
+    links(module)
+    assert delete_unused_pure(module, "f") == {}
+    # A result used by a return, general calls, memory and potentially trapping
+    # operations cannot be erased by this diagnostic rule.
+    live = parse_module(source.replace("ret i32 %a", "ret i32 %m"))
+    assert delete_unused_pure(live, "f") == {"Add": 1, "Shl": 1}
+    barrier = parse_module(source.replace("@llvm.smax.i32(i32 %a, i32 1)", "@llvm.smax.i32(i32 %a, i32 1) convergent"))
+    assert delete_unused_pure(barrier, "f") == {"Add": 1, "Shl": 1}
+    contract = parse_module(source.replace("@llvm.smax.i32(i32 %a, i32 1)", "@llvm.smax.i32(i32 noundef %a, i32 1)"))
+    assert delete_unused_pure(contract, "f") == {"Add": 1, "Shl": 1}
+    duplicate = """
+define i32 @f(i32 noundef %a) {
+entry:
+ %x = add i32 %a, 1
+ %y = add i32 %a, 1
+ %r = add i32 %x, %y
+ ret i32 %r
+}
+"""
+    module = parse_module(duplicate)
+    assert share_stable_pure(module, "f") == {"Add": 1}
+    links(module)
+    assert share_stable_pure(module, "f") == {}
+    for text in [
+        duplicate.replace("i32 noundef %a", "i32 %a"),
+        duplicate.replace("%x = add", "%x = add nsw"),
+        duplicate.replace("%y = add i32 %a, 1", "%y = add i32 %a, 2"),
+        duplicate.replace("add i32 %a, 1", "add i32 undef, 1"),
+        duplicate.replace("add i32 %a, 1", "add i32 poison, 1"),
+    ]:
+        assert share_stable_pure(parse_module(text), "f") == {}
+    frozen = duplicate.replace(" %x = add", " %frozen = freeze i32 undef\n %x = add").replace("add i32 %a, 1", "add i32 %frozen, 1")
+    assert share_stable_pure(parse_module(frozen), "f") == {"Add": 1}
+    independent = frozen.replace(" %y = add", " %other = freeze i32 undef\n %y = add").replace("%y = add i32 %frozen", "%y = add i32 %other")
+    assert share_stable_pure(parse_module(independent), "f") == {}
+    forward = """
+define i32 @f(i1 %cond, i32 %a, i32 %b) {
+entry: br i1 %cond, label %edge, label %other
+edge: br label %merge
+other: br label %merge
+merge:
+ %v = phi i32 [%a, %edge], [%b, %other]
+ ret i32 %v
+}
+"""
+    module = parse_module(forward)
+    assert collapse_empty_forwarders(module, "f") == 1
+    links(module)
+    assert collapse_empty_forwarders(module, "f") == 0
+    # The other forwarding edge is retained to preserve parallel-edge PHIs.
+    for text in [
+        forward.replace("edge: br", "edge: %unused = add i32 %a, 1\n br"),
+        forward.replace("edge: br label %merge", "edge: br label %merge, !llvm.loop !0") + "\n!0 = distinct !{!0}\n",
+        forward.replace("label %other\nedge", "label %merge\nedge").replace("other: br label %merge\n", "").replace("[%b, %other]", "[%b, %entry]"),
+    ]:
+        protected = parse_module(text)
+        collapse_empty_forwarders(protected, "f")
+        assert any(block.name == "edge" for function in protected.functions for block in function)
+        links(protected)
+    switch = """
+define i32 @f(i32 %a) {
+entry: switch i32 %a, label %exit [i32 0, label %edge\n i32 1, label %edge]
+edge: br label %exit
+exit: ret i32 0
+}
+"""
+    module = parse_module(switch)
+    assert collapse_empty_forwarders(module, "f") == 1
+    links(module)
+    print("cleanup review: dead/live/barrier, stable/undef/freeze/flags, CFG/PHI/parallel-edge guards and reciprocal uses pass")
+
+
+if __name__ == "__main__":
+    main()

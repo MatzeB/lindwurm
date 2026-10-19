@@ -13,17 +13,27 @@
     "python_unsupported": 0
   },
   "groups": {
+    "address_scale_or_width_review": 32,
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
     "byte_gep_association_accounted": 1,
+    "cast_width_or_reuse_review": 3,
+    "cfg_preparation_review": 2,
     "counter_excess_review": 4,
+    "counter_negation_review": 5,
     "counter_reduction_review": 9,
-    "formula_or_cleanup_review": 105,
+    "dead_pure_accounted": 10,
+    "empty_forwarding_accounted": 1,
+    "integer_phase_or_exit_review": 17,
+    "intrinsic_bound_formula_review": 2,
     "operand_order_only": 15,
     "placement_and_retained_promises": 1,
     "pointer_phase_accounted": 1,
+    "pointer_phase_or_sharing_review": 22,
     "pure_placement_only": 5,
-    "retained_source_promises": 15
+    "retained_source_promises": 15,
+    "scale_or_mask_review": 7,
+    "stable_pure_reuse_accounted": 4
   },
   "cases": [
     {
@@ -522,8 +532,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/McGill_queens.ll",
@@ -580,8 +615,43 @@
         "Trunc": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "scale_or_mask_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "GetElementPtr": 1,
+              "Mul": 1
+            },
+            "shared": {
+              "GetElementPtr": 1,
+              "SExt": 1,
+              "Shl": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Add": 1,
+              "GetElementPtr": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Misc-C++_Large_sphereflake/0_sphereflake.ll",
@@ -661,8 +731,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 10
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 10
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Misc-C++_Large_sphereflake/0_sphereflake.ll",
@@ -891,8 +986,41 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "And": 1
+            },
+            "shared": {
+              "GetElementPtr": 7,
+              "Shl": 7
+            },
+            "dead_after_sharing": {},
+            "forwarders": 5
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 7,
+              "Shl": 7
+            },
+            "dead_after_sharing": {},
+            "forwarders": 5
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Misc_fbench.ll",
@@ -954,9 +1082,34 @@
       "opcode_delta": {
         "And": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "And": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "e868754dc6f979ad07149d60080f949f45b8b5d18598d334623f099cc3f949d3",
+          "rust": "c3786042eebc45b7ca42cd16b11e5946489f0ca38207ee2e893ff9269ea73e34"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Misc_flops-1.ll",
@@ -1145,8 +1298,39 @@
         "ZExt": 5
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "intrinsic_bound_formula_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "Add": 1,
+              "And": 5,
+              "Call": 1
+            },
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 16
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 11
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {
+          "llvm.smax.i64": -1
+        },
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Misc_mandel.ll",
@@ -1324,8 +1508,39 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "intrinsic_bound_formula_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "And": 3,
+              "Call": 2,
+              "ZExt": 1
+            },
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 13
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 13
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {
+          "llvm.smax.i64": -2
+        },
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_Burg_burg/18_table.ll",
@@ -1440,8 +1655,33 @@
         "Shl": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "scale_or_mask_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_Burg_burg/9_map.ll",
@@ -1503,8 +1743,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 4
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 5
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_sgefa/3_sgesl.ll",
@@ -1656,8 +1921,35 @@
         "SExt": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "cfg_preparation_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "SExt": 1
+            },
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 7
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 8
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_spiff/12_strings.ll",
@@ -1705,8 +1997,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_spiff/12_strings.ll",
@@ -1754,8 +2071,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_spiff/3_exact.ll",
@@ -1810,8 +2152,39 @@
         "Sub": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "ICmp": 1,
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 4
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "ICmp": 1,
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 4
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_spiff/7_miller.ll",
@@ -1875,8 +2248,33 @@
         "Add": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 5
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 5
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_spiff/9_output.ll",
@@ -1988,8 +2386,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_treecc/15_parse.ll",
@@ -2055,8 +2478,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 13
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 13
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_treecc/2_gen.ll",
@@ -2279,8 +2727,33 @@
         "SExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_ASC_Sequoia_CrystalMk/0_Crystal_Cholesky.ll",
@@ -2428,8 +2901,41 @@
         "Shl": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "And": 1
+            },
+            "shared": {
+              "GetElementPtr": 3,
+              "Shl": 14
+            },
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 3,
+              "Shl": 14
+            },
+            "dead_after_sharing": {},
+            "forwarders": 3
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_ASC_Sequoia_CrystalMk/4_init.ll",
@@ -2485,8 +2991,40 @@
         "Shl": -36
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 33,
+              "Shl": 39
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Add": 1,
+              "GetElementPtr": 33,
+              "Shl": 4
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_ASC_Sequoia_IRSmk/0_main.ll",
@@ -2610,8 +3148,33 @@
         "SExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_CoMD/12_timestep.ll",
@@ -2685,8 +3248,41 @@
         "ZExt": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "scale_or_mask_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "Add": 3
+            },
+            "shared": {
+              "Mul": 5,
+              "Shl": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 5
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Mul": 5,
+              "Shl": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 5
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_CoMD/12_timestep.ll",
@@ -2841,8 +3437,37 @@
         "GetElementPtr": 2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "cfg_preparation_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 11
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 9
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_CoMD/3_eam.ll",
@@ -2931,8 +3556,42 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "SExt": 1,
+              "Shl": 1
+            },
+            "shared": {
+              "Mul": 7,
+              "Shl": 8
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Mul": 7,
+              "Shl": 8
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_Pathfinder_PathFinder/12_utils.ll",
@@ -3017,8 +3676,33 @@
         "Add": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 5
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 4
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_Pathfinder_PathFinder/4_graphGen.ll",
@@ -3073,9 +3757,34 @@
       "opcode_delta": {
         "SExt": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "SExt": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "793932aa7895693022a809c21bd0cf5472cc7edfbe45436df0723f385bab2be1",
+          "rust": "4c53c2261b9190925a79b0afaa243017f5382e432c446253ca5410f23e83b539"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_Pathfinder_PathFinder/4_graphGen.ll",
@@ -3344,8 +4053,41 @@
         "GetElementPtr": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "And": 1
+            },
+            "shared": {
+              "Mul": 1,
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Mul": 1,
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_XSBench/2_Main.ll",
@@ -3489,8 +4231,33 @@
         "ZExt": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Fhourstones_fhourstones/3_trans.ll",
@@ -3783,8 +4550,39 @@
         "Shl": -9
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 23,
+              "Shl": 17
+            },
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 26,
+              "Shl": 9
+            },
+            "dead_after_sharing": {},
+            "forwarders": 4
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MallocBench_cfrac/11_pmul.ll",
@@ -3915,8 +4713,35 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MallocBench_cfrac/19_ptou.ll",
@@ -3971,9 +4796,36 @@
         "Shl": -1,
         "ZExt": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "Add": 1,
+              "Shl": 1,
+              "ZExt": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "cc4c770c5cf4877cc7897882b35508feb1035aa27119445365359720fd8195c0",
+          "rust": "cdb2827d73660fad1d6af58efc574e556111cae29d6fffffb8bcfff200907dfa"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MallocBench_cfrac/21_pfloat.ll",
@@ -4028,9 +4880,36 @@
         "Shl": -1,
         "ZExt": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "Add": 1,
+              "Shl": 1,
+              "ZExt": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "e8d18305a77015f9a64e7137976e3fa6c7eb0d079aba369936aca9036dc4fa95",
+          "rust": "52d5eab7ea7c32952c42fb46a57856bf40dde5c5456b33ba3100e8955718f9ea"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MallocBench_cfrac/23_pimod.ll",
@@ -4089,9 +4968,36 @@
         "Shl": -1,
         "ZExt": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "Add": 1,
+              "Shl": 1,
+              "ZExt": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "5e97d9ff21fcffc544517164246dc85861462b30139ca4b7b673ed11f4ed3a70",
+          "rust": "2a6f74e4edf7c7c1a4b00ae5635c625cec742833f29d8bee8097337c17db9c44"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MallocBench_cfrac/6_pcmp.ll",
@@ -4151,8 +5057,37 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "GetElementPtr": 2,
+              "Mul": 1,
+              "ZExt": 1
+            },
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_01-qbsort_qbsort/0_benchmark.ll",
@@ -4206,8 +5141,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_01-qbsort_qbsort/2_sort.ll",
@@ -4261,8 +5221,37 @@
         "GetElementPtr": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_04-bisect_bisect/2_dbisect.ll",
@@ -4323,8 +5312,35 @@
         "GetElementPtr": -3
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "And": 1
+            },
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_04-bisect_bisect/2_dbisect.ll",
@@ -4488,8 +5504,43 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "Add": 1
+            },
+            "shared": {
+              "GetElementPtr": 3,
+              "Mul": 6,
+              "Shl": 28
+            },
+            "dead_after_sharing": {},
+            "forwarders": 6
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 3,
+              "Mul": 6,
+              "Shl": 21
+            },
+            "dead_after_sharing": {},
+            "forwarders": 4
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_05-eks_eks/1_Jacobi.ll",
@@ -4725,8 +5776,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 3
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_automotive-basicmath/0_basicmath.ll",
@@ -4784,8 +5860,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 34
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 34
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_automotive-basicmath/2_isqrt.ll",
@@ -4884,8 +5985,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_network-patricia/0_patricia.ll",
@@ -4944,8 +6070,35 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "ZExt": 1
+            },
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_office-stringsearch/0_bmhasrch.ll",
@@ -5020,8 +6173,33 @@
         "ZExt": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 3
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_office-stringsearch/0_bmhasrch.ll",
@@ -5076,8 +6254,37 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "SExt": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_office-stringsearch/2_bmhsrch.ll",
@@ -5151,8 +6358,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_office-stringsearch/2_bmhsrch.ll",
@@ -5207,8 +6439,37 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "SExt": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_security-rijndael/1_aesxam.ll",
@@ -5263,8 +6524,35 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "And": 1
+            },
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_security-rijndael/1_aesxam.ll",
@@ -5377,9 +6665,34 @@
       "opcode_delta": {
         "Add": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "Add": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "e5cd2f846d799382c7310b82a5db113d72fdbd6058739028ac619bd59e51477d",
+          "rust": "fb0415e0446e125634372c670192c2c4113889278113f1471853697f25cef367"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MiBench_telecomm-FFT_telecomm-fft/0_fftmisc.ll",
@@ -5425,8 +6738,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Olden_bisort/0_args.ll",
@@ -5632,8 +6970,33 @@
         "GetElementPtr": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 4
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_allroots/1_horners.ll",
@@ -5684,9 +7047,34 @@
       "opcode_delta": {
         "ZExt": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "ZExt": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "e7247f886640df5f92d8ae050e97d97eb88cc70630b8e4b0e18929b1274ebc65",
+          "rust": "ec08c70e5e0ad46c98b9119518f44f6a9893c2ada2488bd58f326272fb2bdb97"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_assembler/0_assem.ll",
@@ -5740,8 +7128,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_assembler/5_pass1.ll",
@@ -5846,8 +7259,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 5
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 6
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_bison_mybison/14_print.ll",
@@ -5897,8 +7335,33 @@
         "GetElementPtr": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 5
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 5
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_bison_mybison/17_warshall.ll",
@@ -5968,8 +7431,37 @@
         "Shl": -8
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "Shl": 11
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_bison_mybison/17_warshall.ll",
@@ -6039,8 +7531,37 @@
         "Shl": -8
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "Shl": 11
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_bison_mybison/2_closure.ll",
@@ -6102,8 +7623,33 @@
         "GetElementPtr": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_bison_mybison/5_files.ll",
@@ -6164,8 +7710,33 @@
         "Sub": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_bison_mybison/5_files.ll",
@@ -6236,8 +7807,33 @@
         "Sub": 6
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 12
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 12
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_bison_mybison/7_getopt.ll",
@@ -6452,8 +8048,37 @@
         "GetElementPtr": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 18
+            },
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 18
+            },
+            "dead_after_sharing": {},
+            "forwarders": 3
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_gnugo/16_main.ll",
@@ -6566,8 +8191,38 @@
         "Trunc": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "cast_width_or_reuse_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 54,
+              "Trunc": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 54
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_gnugo/25_suicide.ll",
@@ -6623,8 +8278,33 @@
         "GetElementPtr": 2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_gnugo/4_exambord.ll",
@@ -6674,8 +8354,33 @@
         "GetElementPtr": -4
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_gnugo/8_findpatn.ll",
@@ -6894,8 +8599,35 @@
         "GetElementPtr": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_plot2fig/17_plot.ll",
@@ -7015,8 +8747,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_simulator/7_machine.ll",
@@ -7060,8 +8817,33 @@
         "GetElementPtr": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_unix-smail/10_str.ll",
@@ -7171,8 +8953,33 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_unix-smail/4_headers.ll",
@@ -7231,9 +9038,38 @@
       "opcode_delta": {
         "GetElementPtr": -3
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after dead-pure cleanup and exact same-block sharing with stable operands. All flags, operand identities and metadata guards are checked; undef choices are not shared.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "stable_pure_reuse_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 3
+            },
+            "dead_after_sharing": {}
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "ce6b0bac40d2aaa089e8f3399cf9a3c1d6b214ce3ffa82f9dcc6575e2eff9ffa",
+          "rust": "3913a1e6d786034fa0509a87eab63ed32a85253882f72ff065aa6b35474cb9a3"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_unix-smail/4_headers.ll",
@@ -7274,9 +9110,38 @@
       "opcode_delta": {
         "GetElementPtr": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after dead-pure cleanup and exact same-block sharing with stable operands. All flags, operand identities and metadata guards are checked; undef choices are not shared.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "stable_pure_reuse_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 1
+            },
+            "dead_after_sharing": {}
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "997ed1cae74f9b085a16fa5cebb197efa687d07f61aefb65c9a2c8f65858402f",
+          "rust": "d9dcb9baaf30979a1e7ad6a6516122fae9c09981847aad79aa4a192224c352aa"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_unix-smail/6_map.ll",
@@ -7326,9 +9191,42 @@
         "Shl": -1,
         "ZExt": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after dead-pure cleanup and exact same-block sharing with stable operands. All flags, operand identities and metadata guards are checked; undef choices are not shared.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "stable_pure_reuse_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "ZExt": 1
+            },
+            "shared": {
+              "Shl": 3
+            },
+            "dead_after_sharing": {}
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Shl": 2
+            },
+            "dead_after_sharing": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "b230b2c206cd6868d57eb486f49c779d49873e162c429fac547c0e4208b41238",
+          "rust": "5f8ce667fbb1e4ab6bc5a2d8743580b9a45ff8ae8ae61294d32e491ac863ee2c"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Ptrdist_anagram/0_anagram.ll",
@@ -7391,9 +9289,38 @@
       "opcode_delta": {
         "Br": 1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after guarded removal of empty single-predecessor forwarding blocks. Branch destinations and PHI incoming associations are preserved; parallel edges are accepted only without successor PHIs.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "empty_forwarding_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "944998a806ef7b8e518c1a37a19b6f4facc3f8e08c645aa0721883634032da17",
+          "rust": "cdb04e53f89a332e3b90526693b1c30e713f0c9e9499da381380719c2e2cce3f"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Ptrdist_bc/6_scan.ll",
@@ -7461,8 +9388,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 20
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 20
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Rodinia_backprop/0_main.ll",
@@ -7520,8 +9472,33 @@
         "Shl": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Rodinia_backprop/0_main.ll",
@@ -7574,9 +9551,38 @@
       "opcode_delta": {
         "ZExt": -2
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after dead-pure cleanup and exact same-block sharing with stable operands. All flags, operand identities and metadata guards are checked; undef choices are not shared.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "stable_pure_reuse_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "ZExt": 2
+            },
+            "dead_after_sharing": {}
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "5fc90ff32ff940347f135d3a1b695182ab8051f6d57558cf90008421311a3173",
+          "rust": "7ced717438a0040866d15e1bbee894be30b1e3a7b0f2cc27c40b30cbaeef4462"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Rodinia_backprop/2_glibc_compat_rand.ll",
@@ -7630,8 +9636,38 @@
         "Shl": -15
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 16,
+              "Shl": 14
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 12
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Rodinia_hotspot/1_main.ll",
@@ -7692,8 +9728,35 @@
         "Shl": -3
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "Shl": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Rodinia_pathfinder/0_main.ll",
@@ -7741,8 +9804,33 @@
         "Shl": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Rodinia_pathfinder/0_main.ll",
@@ -7800,8 +9888,39 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 18,
+              "Shl": 19,
+              "ZExt": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 18
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Rodinia_pathfinder/2_glibc_compat_rand.ll",
@@ -7855,8 +9974,38 @@
         "Shl": -15
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 16,
+              "Shl": 14
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 12
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_SciMark2-C_scimark2/1_LU.ll",
@@ -7919,8 +10068,40 @@
         "ZExt": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "Mul": 1,
+              "Shl": 17,
+              "ZExt": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Mul": 1,
+              "Shl": 17
+            },
+            "dead_after_sharing": {},
+            "forwarders": 4
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_SciMark2-C_scimark2/3_Random.ll",
@@ -7972,8 +10153,33 @@
         "Shl": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "scale_or_mask_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_SciMark2-C_scimark2/3_Random.ll",
@@ -8027,8 +10233,33 @@
         "Shl": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "scale_or_mask_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_SciMark2-C_scimark2/5_SparseCompRow.ll",
@@ -8086,8 +10317,33 @@
         "Sub": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 3
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_SciMark2-C_scimark2/7_array.ll",
@@ -8137,8 +10393,35 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "cast_width_or_reuse_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "ZExt": 1
+            },
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_SciMark2-C_scimark2/7_array.ll",
@@ -8183,9 +10466,34 @@
       "opcode_delta": {
         "ZExt": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "ZExt": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "c115e64bd059500c666ef7a7a3760c4fd92d7360e67bb0ffc936dfcc5d3231b1",
+          "rust": "c115e64bd059500c666ef7a7a3760c4fd92d7360e67bb0ffc936dfcc5d3231b1"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Trimaran_netbench-crc/0_crc32.ll",
@@ -8293,8 +10601,39 @@
         "Shl": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "scale_or_mask_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "And": 1
+            },
+            "shared": {
+              "GetElementPtr": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Trimaran_netbench-url/2_url.ll",
@@ -8354,8 +10693,36 @@
         "Shl": -3
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 3,
+              "Shl": 3
+            },
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 3
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Trimaran_netbench-url/2_url.ll",
@@ -8494,8 +10861,39 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "cast_width_or_reuse_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "ZExt": 1
+            },
+            "shared": {
+              "Shl": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Shl": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_VersaBench_dbms/17_getInsertCommand.ll",
@@ -8549,8 +10947,33 @@
         "Shl": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "scale_or_mask_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_VersaBench_dbms/26_insertEntry.ll",
@@ -8711,9 +11134,36 @@
       "opcode_delta": {
         "Call": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "Call": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {
+          "llvm.umax.i64": -1
+        },
+        "projection_sha256": {
+          "python": "88ab71f5cf25ff9b117c9c1d1cc066422d45e2f1d8c3818482611d27f65af7cf",
+          "rust": "88ab71f5cf25ff9b117c9c1d1cc066422d45e2f1d8c3818482611d27f65af7cf"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_VersaBench_ecbdes/1_driver.ll",
@@ -8764,9 +11214,34 @@
       "opcode_delta": {
         "ZExt": -1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "review": "accounted_with_graph_projection",
+      "evidence": [
+        "Full module graphs match after fixed-point removal of unused whitelisted pure operations; memory, trapping operations, freezes, general calls and call operand/result contracts are retained.",
+        "Established pure-placement and optional reachable-CFG/typed-PHI pairing checks the entire resulting module, including all effect operands and instruction properties. Both projected modules LLVM-verify.",
+        "This is a scoped diagnostic graph argument; no production rewriting or broad program-equivalence claim. Projection hashes and per-side changes are recorded below.",
+        "See scripts/lsr_cleanup_review.py, scripts/check_lsr_cleanup_review.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "dead_pure_accounted",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "ZExt": 1
+            }
+          },
+          "rust": {
+            "dead": {}
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {
+          "python": "f0a9ae52cfb8b937ccb5bb8b66c5be83fe7e8b72666279e0ff8636f88180fa3e",
+          "rust": "a53299af7f3a7ca020cd6fe89462eb8e33650874ed569f70e935a079f5c02ff3"
+        },
+        "llvm_verified": true
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_mafft_pairlocalalign/11_Lalign11.ll",
@@ -9021,8 +11496,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_mediabench_adpcm_rawcaudio/1_adpcm.ll",
@@ -9086,8 +11586,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_mediabench_adpcm_rawdaudio/1_adpcm.ll",
@@ -9153,8 +11678,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_mediabench_adpcm_rawdaudio/1_adpcm.ll",
@@ -9218,8 +11768,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout-C++_ackermann.ll",
@@ -9352,8 +11927,37 @@
         "GetElementPtr": 2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_or_sharing_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "Shl": 9
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Shl": 9
+            },
+            "dead_after_sharing": {},
+            "forwarders": 0
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout-C++_fibo.ll",
@@ -9447,8 +12051,33 @@
         "Sub": 2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "counter_negation_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 21
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 19
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout-C++_lists.ll",
@@ -9497,8 +12126,33 @@
         "Sub": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "counter_negation_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 1
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout-C++_lists1@3000000.ll",
@@ -9546,8 +12200,35 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "Add": 1
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout-C++_lists1@3000000.ll",
@@ -9610,8 +12291,33 @@
         "Sub": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "counter_negation_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 33
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 33
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout-C++_methcall.ll",
@@ -9726,8 +12432,33 @@
         "Sub": 2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "counter_negation_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout-C++_wc@stdin20000000.ll",
@@ -9781,8 +12512,33 @@
         "Add": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "integer_phase_or_exit_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout_ackermann.ll",
@@ -9922,8 +12678,39 @@
         "ZExt": -3
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "Shl": 11,
+              "Trunc": 3
+            },
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "Shl": 11,
+              "Trunc": 3
+            },
+            "dead_after_sharing": {},
+            "forwarders": 3
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout_hash.ll",
@@ -10038,8 +12825,35 @@
         "ZExt": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {
+              "ZExt": 2
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout_matrix.ll",
@@ -10092,8 +12906,41 @@
         "GetElementPtr": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "address_scale_or_width_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {
+              "And": 1
+            },
+            "shared": {
+              "GetElementPtr": 7,
+              "Shl": 7
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "dead": {},
+            "shared": {
+              "GetElementPtr": 7,
+              "Shl": 7
+            },
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout_random.ll",
@@ -10151,8 +12998,33 @@
         "Sub": 2
       },
       "review": "open",
-      "evidence": [],
-      "group": "formula_or_cleanup_review"
+      "evidence": [
+        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
+        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+      ],
+      "group": "counter_negation_review",
+      "triage_group": "formula_or_cleanup_review",
+      "formula_review": {
+        "projections": {
+          "python": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "dead": {},
+            "shared": {},
+            "dead_after_sharing": {},
+            "forwarders": 2
+          }
+        },
+        "observable_inventory_delta": {},
+        "pure_intrinsic_delta": {},
+        "projection_sha256": {},
+        "llvm_verified": false
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout_strcat.ll",
@@ -10213,8 +13085,9 @@
   "review_counts": {
     "accounted_combined_evidence": 1,
     "accounted_with_graph_and_execution": 2,
+    "accounted_with_graph_projection": 15,
     "accounted_with_scoped_execution": 1,
-    "open": 118,
+    "open": 103,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   }
