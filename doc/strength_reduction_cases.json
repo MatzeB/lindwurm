@@ -28,9 +28,10 @@
     "intrinsic_bound_formula_review": 2,
     "operand_order_only": 15,
     "placement_and_retained_promises": 1,
+    "pointer_increment_phase_accounted": 4,
     "pointer_origins_and_fixed_trips_accounted": 1,
     "pointer_phase_accounted": 2,
-    "pointer_phase_or_sharing_review": 22,
+    "pointer_phase_or_sharing_review": 18,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
     "retained_source_promises": 15,
@@ -560,6 +561,27 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00011",
+        "function": "main",
+        "source_sha256": {
+          "python": "821ab13307368d93ff52e0aba1022ef2e3ecb101bd6155c98a8dca7c7859d6ca",
+          "rust": "3dd4bbf412e708c8d6e05cfe1154ca11e01eb808e59acc879b2dc9c84c9b7e30"
+        },
+        "input_sha256": "69bd3d8413d107718fb5310b46ae0c797cc0246d1dbe5ed20937e99904fb500c",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "forwarders": 1
+          },
+          "rust": {
+            "forwarders": 2
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -1771,6 +1793,27 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00052",
+        "function": "encode",
+        "source_sha256": {
+          "python": "45192b867c4efcfb31af6b71e80fd9da4fa9d5be33b26e2e97e6b0f353c05273",
+          "rust": "6d4bdf8eea7d267c0a7b3bf6c07d5e066d7b7e89913fdae78d46775606bb6f93"
+        },
+        "input_sha256": "428776392834ecc2f99628c239042d2089b0024a6373ce3372da84152f101383",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "forwarders": 4
+          },
+          "rust": {
+            "forwarders": 5
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -1998,13 +2041,13 @@
       "opcode_delta": {
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "Private plain byte-pointer recurrence C=[base+1,C+1] is rebased to D=[base,D+1]; every current read in the latch uses the existing D+1 update. Stable dependencies and all flags/uses/layout boundaries are checked; no memory effect moves.",
+        "After this projection and the recorded established cleanup/CFG rules, complete module graphs match with every flag retained. Both projected modules LLVM-verify. Rust already shares the needed update; no native transformation is missing for this difference.",
+        "Actual original/Python/Rust and both projections pass 2685 calls over 537 scenarios against an independent string/memory oracle. Two LLVM-valid wrong reader-step controls are defined and fail. Controlled ctype tables cover signed-byte indices where applicable."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "pointer_increment_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -2025,6 +2068,46 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00059",
+        "function": "S_wordcpy",
+        "source_sha256": {
+          "python": "4ce677aa60c8b168f1ac82bb682d4de3074912bde819b84b26797bd04fbc1cb6",
+          "rust": "bb78e98e3a5e9a77dd2f6e2e79d8685e3a85817838ddd1c2c6ca5974096f5eaf"
+        },
+        "input_sha256": "0afa6466f9c5189f29fad62df520fe31ba2c02e5457dfc523383e51ad7d99ab0",
+        "projection_sha256": {
+          "python": "d57bfd944c78c0c47e00a2f16ac87995f61bf4b2db63bcb78eee3c8d61b5b0cf",
+          "rust": "a1660744517e6ea1f8491cfd00c012af068934fba7fd2123aaa7b180080609bd"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "projections": {
+          "python": {
+            "reuse_pointer_increment": 1,
+            "forwarders": 2
+          },
+          "rust": {
+            "forwarders": 2
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-pointer-increment-execution-02/report.json",
+        "execution": {
+          "directory": "case-00059",
+          "function": "S_wordcpy",
+          "scenarios": 537,
+          "calls": 2685,
+          "negative_controls": 2,
+          "source_sha256": {
+            "original": "0afa6466f9c5189f29fad62df520fe31ba2c02e5457dfc523383e51ad7d99ab0",
+            "python": "4ce677aa60c8b168f1ac82bb682d4de3074912bde819b84b26797bd04fbc1cb6",
+            "rust": "30a43ea83befe1406c6a7c62659d7429f84b50a98f41ffe5341d3662f57991d7",
+            "python_projected": "d57bfd944c78c0c47e00a2f16ac87995f61bf4b2db63bcb78eee3c8d61b5b0cf",
+            "rust_projected": "a1660744517e6ea1f8491cfd00c012af068934fba7fd2123aaa7b180080609bd"
+          }
+        }
       }
     },
     {
@@ -2099,6 +2182,23 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00060",
+        "function": "S_skipword",
+        "source_sha256": {
+          "python": "2566a2755863555d31331b5c3c452ae1a751bdcdc197710475c0189e37bb351a",
+          "rust": "a60b78e0531c149c98e65adb4fc3c4e342063805714676b29712c60bdc42165a"
+        },
+        "input_sha256": "0afa6466f9c5189f29fad62df520fe31ba2c02e5457dfc523383e51ad7d99ab0",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {},
+          "rust": {}
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -2387,13 +2487,13 @@
       "opcode_delta": {
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "Private plain byte-pointer recurrence C=[base+1,C+1] is rebased to D=[base,D+1]; every current read in the latch uses the existing D+1 update. Stable dependencies and all flags/uses/layout boundaries are checked; no memory effect moves.",
+        "After this projection and the recorded established cleanup/CFG rules, complete module graphs match with every flag retained. Both projected modules LLVM-verify. Rust already shares the needed update; no native transformation is missing for this difference.",
+        "Actual original/Python/Rust and both projections pass 2685 calls over 537 scenarios against an independent string/memory oracle. Two LLVM-valid wrong reader-step controls are defined and fail. Controlled ctype tables cover signed-byte indices where applicable."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "pointer_increment_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -2414,6 +2514,46 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00072",
+        "function": "TreeCCHashString",
+        "source_sha256": {
+          "python": "d2fd9fa0e664bfa6dc07af56a2828945b378bb709695f83f7c7fb31cb5af409b",
+          "rust": "26b509587b15d56ff1062ccce354e06bf54685bb416486bad81aca264f32c12b"
+        },
+        "input_sha256": "5393f6f612f9823e35d189324907e7781826236bb0537658c1281799642160e3",
+        "projection_sha256": {
+          "python": "967f404ab83d2ae565016f38ca6ed3799a5d14841bb42675f0f995f7b41ffafc",
+          "rust": "5a15b53018e03f9fb1fc747da9896b777043f3175bfa0ff4f836750ce8371900"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "projections": {
+          "python": {
+            "reuse_pointer_increment": 1,
+            "forwarders": 2
+          },
+          "rust": {
+            "forwarders": 2
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-pointer-increment-execution-02/report.json",
+        "execution": {
+          "directory": "case-00072",
+          "function": "TreeCCHashString",
+          "scenarios": 537,
+          "calls": 2685,
+          "negative_controls": 2,
+          "source_sha256": {
+            "original": "5393f6f612f9823e35d189324907e7781826236bb0537658c1281799642160e3",
+            "python": "d2fd9fa0e664bfa6dc07af56a2828945b378bb709695f83f7c7fb31cb5af409b",
+            "rust": "a7d056f4d7dbc4867fd4a03cb6f6058a8b713a14e1971f617b5b98e841bbb0ba",
+            "python_projected": "967f404ab83d2ae565016f38ca6ed3799a5d14841bb42675f0f995f7b41ffafc",
+            "rust_projected": "5a15b53018e03f9fb1fc747da9896b777043f3175bfa0ff4f836750ce8371900"
+          }
+        }
       }
     },
     {
@@ -5306,6 +5446,34 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00153",
+        "function": "BubbleSort",
+        "source_sha256": {
+          "python": "7a580bfe60d8ab23315065b2b5cdcc020e07d7c5fac2b1b31588a2f158824d80",
+          "rust": "4753d4c6395e9bc3f657754f71cae8304380c4f71e8db75854b8eae2de7af6f9"
+        },
+        "input_sha256": "bf71a70bc16939ca8af564ce384d9a8aaa1e27123b1269cc1944f2d37a08cde7",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "shared_before": {
+              "Shl": 2
+            },
+            "commute_offsets": 1,
+            "forwarders": 2
+          },
+          "rust": {
+            "shared_before": {
+              "Shl": 2
+            },
+            "forwarders": 2
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -5913,6 +6081,27 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00186",
+        "function": "ParseInputFile",
+        "source_sha256": {
+          "python": "a1eea17a6fc5976edd91ce4756716107781c2c6dd590bf423cdb5b6888673183",
+          "rust": "0bdb29b3b77c38f7c8703fea162265d4f4c96936a531391b7270cde3c0bd89c1"
+        },
+        "input_sha256": "566570862770960b8b47e6fcd0aa8588f8e2b97ecaeb06ccfe0d16b025d58031",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "forwarders": 3
+          },
+          "rust": {
+            "forwarders": 3
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -6095,13 +6284,13 @@
       "opcode_delta": {
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "Private plain byte-pointer recurrence C=[base+1,C+1] is rebased to D=[base,D+1]; every current read in the latch uses the existing D+1 update. Stable dependencies and all flags/uses/layout boundaries are checked; no memory effect moves.",
+        "After this projection and the recorded established cleanup/CFG rules, complete module graphs match with every flag retained. Both projected modules LLVM-verify. Rust already shares the needed update; no native transformation is missing for this difference.",
+        "Actual original/Python/Rust and both projections pass 2690 calls over 538 scenarios against an independent string/memory oracle. Two LLVM-valid wrong reader-step controls are defined and fail. Controlled ctype tables cover signed-byte indices where applicable."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "pointer_increment_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -6122,6 +6311,46 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00196",
+        "function": "bstr_i",
+        "source_sha256": {
+          "python": "206f30136d6f9347743a28bba9bf0bd24148f5cba053207d4d1b9a3d1dc39ff2",
+          "rust": "08b95b02c4a5a4ecc73d2b9d3c350c8439b588f5d7835521605282a3f9c31e93"
+        },
+        "input_sha256": "0782a8242f5484c0224adf4293f4ee5cb3ad0b0e68a72a313bcd25f8c6ed2549",
+        "projection_sha256": {
+          "python": "59542fc6bf5effdb5c84288cce2514a0a1c864df34065d65dd28a264aea81e9b",
+          "rust": "8a417f8d141f52aa405bdda0a599ca0e098f9f92a50b70d797de9dd098b31a5f"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "projections": {
+          "python": {
+            "reuse_pointer_increment": 1,
+            "forwarders": 1
+          },
+          "rust": {
+            "forwarders": 1
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-pointer-increment-execution-02/report.json",
+        "execution": {
+          "directory": "case-00196",
+          "function": "bstr_i",
+          "scenarios": 538,
+          "calls": 2690,
+          "negative_controls": 2,
+          "source_sha256": {
+            "original": "0782a8242f5484c0224adf4293f4ee5cb3ad0b0e68a72a313bcd25f8c6ed2549",
+            "python": "206f30136d6f9347743a28bba9bf0bd24148f5cba053207d4d1b9a3d1dc39ff2",
+            "rust": "e779e08ea824ee075fb8280345fa413835ba63ef27647a2701e2d0c4b80ee567",
+            "python_projected": "59542fc6bf5effdb5c84288cce2514a0a1c864df34065d65dd28a264aea81e9b",
+            "rust_projected": "8a417f8d141f52aa405bdda0a599ca0e098f9f92a50b70d797de9dd098b31a5f"
+          }
+        }
       }
     },
     {
@@ -6495,6 +6724,27 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00201",
+        "function": "bmh_init",
+        "source_sha256": {
+          "python": "7d3afdeccb2bdf0c64d2b2af5d101c2326989e0195aa94879dfd36f96798a406",
+          "rust": "09214340df696ea049df1189e60cdcf2bd084c19239a2fc21c46867913ca4e66"
+        },
+        "input_sha256": "85857a3b0776cc5f08fe3b1e5530ea8dc90e71756490c8c30956e1379008513b",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "forwarders": 2
+          },
+          "rust": {
+            "forwarders": 2
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -7107,6 +7357,28 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00232",
+        "function": "_ZN3fsmC2EP6triple",
+        "source_sha256": {
+          "python": "f84b16c08855e3bf5c0ef856b8725dd72ec54871126284ce3b761432c8a217c6",
+          "rust": "4b1e01d2b130ea8ed863025e19e7fedd257450d48d880eb47580595546bdcc79"
+        },
+        "input_sha256": "b05353dc9457f435a55bd283a6ef1c778435a552d8c4fa0a37db240f3ebfe9fc",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "reuse_pointer_increment": 2,
+            "forwarders": 4
+          },
+          "rust": {
+            "forwarders": 4
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -7396,6 +7668,27 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00265",
+        "function": "PSEUDO_BYTE",
+        "source_sha256": {
+          "python": "c0cb9666d34ca9255e636ac470c44ae535d7cc7e4f6f89c1b134a5260caa8d42",
+          "rust": "6407c203036d8e6f06afd4403c582377f3a7dde28a28bfd1d162a2239620098f"
+        },
+        "input_sha256": "0e627b160b7d3f973e02160111968e4d2ae4aef58ca5945915fcf4b68b868560",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "forwarders": 5
+          },
+          "rust": {
+            "forwarders": 6
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -7472,6 +7765,27 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00272",
+        "function": "verbose",
+        "source_sha256": {
+          "python": "5757524b5e9eed109b70b08bd4e341de197e0bc44aaaeb41434395746669e4f5",
+          "rust": "16f7a52341a2b36d6086fd5e38be68fadf7128bf3880f3ee8bf06314a890899b"
+        },
+        "input_sha256": "b21ec502dad15b89fca7721326a72dcd009b7d26210dac30a4ca9254f6d6ad68",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "forwarders": 5
+          },
+          "rust": {
+            "forwarders": 5
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -7760,6 +8074,25 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00276",
+        "function": "set_fderives",
+        "source_sha256": {
+          "python": "7b9eb6c4dbff2ec7fc16c69d2af310d2560fe8c3d41e903ed55f422cb1b2a8b3",
+          "rust": "485f495cb00f7d34b1fcf278cc2672b916bad287a2e9762b1681fd5d70a3e91f"
+        },
+        "input_sha256": "1f18b634b61007f5c153524e4a51e9f5c46646e9f81ec3ab44281637716ab764",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {},
+          "rust": {
+            "forwarders": 2
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -7847,6 +8180,27 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00277",
+        "function": "stringappend",
+        "source_sha256": {
+          "python": "3756ec1470ee8c5402a25dd3a1d474e22c7eae027e84c13d203d971f37f79471",
+          "rust": "5c46ccd368d6a50c0726e7736eb8a285fb23ae497f26e2391c5de352ad2469af"
+        },
+        "input_sha256": "1d9e04bd5134d491d56daa4e65e5afe6e838a587b5a33414f7553fe2ef4041c1",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "forwarders": 2
+          },
+          "rust": {
+            "forwarders": 2
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -7944,6 +8298,27 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00278",
+        "function": "openfiles",
+        "source_sha256": {
+          "python": "27d71c8766e790434db99e67eb06b7a369e78948ca21733d2114ebd95de75237",
+          "rust": "75006e6761b00901d42b3fe9b92fa400eadc345409cfe740e23ab7fffb6804fc"
+        },
+        "input_sha256": "1d9e04bd5134d491d56daa4e65e5afe6e838a587b5a33414f7553fe2ef4041c1",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "forwarders": 12
+          },
+          "rust": {
+            "forwarders": 12
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -8189,6 +8564,33 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00286",
+        "function": "getmove",
+        "source_sha256": {
+          "python": "8205ae865500e8d2ad9b0bd677fa40259b0e74f974eb162a93b71864861b5930",
+          "rust": "beaf518ad3d1c3871bf482c6e96e8077d66cc11e272d1709cb281cb0fa17109c"
+        },
+        "input_sha256": "4b3546f253f0de5ebe1613eff6ff9f0aada30edd11722a493d57b42676d47927",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "shared_before": {
+              "GetElementPtr": 18
+            },
+            "forwarders": 3
+          },
+          "rust": {
+            "shared_before": {
+              "GetElementPtr": 18
+            },
+            "forwarders": 3
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -8522,6 +8924,23 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00292",
+        "function": "suicide",
+        "source_sha256": {
+          "python": "eb4d18e31533238347817fb797198571b3c94ebbad9559f61dcb57c965b8b3b6",
+          "rust": "e3ffe54a80432decbae79aa9634ed9972c4c4757624b397a1314983db15dc7b3"
+        },
+        "input_sha256": "4bc999566411219c5e9fc9ad211845d6bb21a6e0e40f165323c68871f49fc44f",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {},
+          "rust": {}
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -8598,6 +9017,23 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00293",
+        "function": "examboard",
+        "source_sha256": {
+          "python": "e008010073836bf1999caf04e1a857d3ec285e57913bed510b82b69ab001edeb",
+          "rust": "1f89f4477aef5e18cb5b4718efd7c701fecf044ba262c95ac2f22a161dbcdadb"
+        },
+        "input_sha256": "7f5a4d9139ef0a8a0b2f5e1fe7253f5726d24aedcd45c8ce218b34180c7128f1",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {},
+          "rust": {}
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -8845,6 +9281,27 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00304",
+        "function": "alabel",
+        "source_sha256": {
+          "python": "0f00941beafc25363522eba927f02cc00f1bbb0f86c09c3ea4132b69b8da7ece",
+          "rust": "d6f84b3c8765f60e4fefc250abd76f33a3c98e6103541f5a0bc508cbd80c7479"
+        },
+        "input_sha256": "ca62174a49a07da5459ff44a2916edec96d78cb3d8621e734db6a0d78033f82c",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "shared_before": {
+              "GetElementPtr": 1
+            }
+          },
+          "rust": {}
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -9061,6 +9518,23 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00323",
+        "function": "RESET_DEVICES",
+        "source_sha256": {
+          "python": "a86af8dda8872117e3a8baa37c1e96b3f7263940570d684913ac6422ec0ca01e",
+          "rust": "d960a10a62ccee96c984553bd1f04a67cb728c19f45062b9fbcd0a8a87a4d816"
+        },
+        "input_sha256": "453e2bbea7decbe7c48ac439dbc319122c4ab43926a97211df76ed36f2069b08",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {},
+          "rust": {}
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -9170,13 +9644,13 @@
       "opcode_delta": {
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "Private plain byte-pointer recurrence C=[base+1,C+1] is rebased to D=[base,D+1]; every current read in the latch uses the existing D+1 update. Stable dependencies and all flags/uses/layout boundaries are checked; no memory effect moves.",
+        "After this projection and the recorded established cleanup/CFG rules, complete module graphs match with every flag retained. Both projected modules LLVM-verify. Rust already shares the needed update; no native transformation is missing for this difference.",
+        "Actual original/Python/Rust and both projections pass 4105 calls over 821 scenarios against an independent string/memory oracle. Two LLVM-valid wrong reader-step controls are defined and fail. Controlled ctype tables cover signed-byte indices where applicable."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "pointer_increment_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -9197,6 +9671,46 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00327",
+        "function": "strcmpic",
+        "source_sha256": {
+          "python": "eee8178e6bf24c142b1831f9d683e61df602bf3143f10300e93769882a9e4d40",
+          "rust": "48a966a7a843f159baeccf399bcde54a2bf65366ccfe2df576b71133db95a7e4"
+        },
+        "input_sha256": "ea87ba52e7e7c93f4cd68015e505e39fb76de628b0a07abd44cf9b93b66f254c",
+        "projection_sha256": {
+          "python": "cfcb458eb2f791ef8bbd7560da593a3ea1f3db2c0f2bcff03e4699b029d67e58",
+          "rust": "23908fb24228e8d8ba69c0db1f580cb41d010c04ff4924483a4257e05e363f57"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "projections": {
+          "python": {
+            "reuse_pointer_increment": 1,
+            "forwarders": 2
+          },
+          "rust": {
+            "forwarders": 2
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-pointer-increment-execution-02/report.json",
+        "execution": {
+          "directory": "case-00327",
+          "function": "strcmpic",
+          "scenarios": 821,
+          "calls": 4105,
+          "negative_controls": 2,
+          "source_sha256": {
+            "original": "ea87ba52e7e7c93f4cd68015e505e39fb76de628b0a07abd44cf9b93b66f254c",
+            "python": "eee8178e6bf24c142b1831f9d683e61df602bf3143f10300e93769882a9e4d40",
+            "rust": "0b2fe617f1a1d75dcc35a3852716a993780320f99e25fff34c3049ab4c9842bd",
+            "python_projected": "cfcb458eb2f791ef8bbd7560da593a3ea1f3db2c0f2bcff03e4699b029d67e58",
+            "rust_projected": "23908fb24228e8d8ba69c0db1f580cb41d010c04ff4924483a4257e05e363f57"
+          }
+        }
       }
     },
     {
@@ -12400,6 +12914,31 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "pointer_family_review": {
+        "directory": "case-00451",
+        "function": "main",
+        "source_sha256": {
+          "python": "0d099dfb630d233adcad46fe0efd6dbd643cc698b45045cf6c71401022b0c5f3",
+          "rust": "f62506317b20d75a333641b1f61e9da6b978318a0a74aa88ddf9d1c644c62135"
+        },
+        "input_sha256": "8fde3e94ac491d504b36d96d460d742d37bbde61d98bd9506155bfd1d028556d",
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "projections": {
+          "python": {
+            "shared_before": {
+              "Shl": 9
+            }
+          },
+          "rust": {
+            "shared_before": {
+              "Shl": 9
+            }
+          }
+        },
+        "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
       }
     },
     {
@@ -13814,10 +14353,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 1,
-    "accounted_with_graph_and_execution": 9,
+    "accounted_with_graph_and_execution": 13,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 95,
+    "open": 91,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },
@@ -13901,5 +14440,89 @@
       "allocation.ll": "121cc157712f108eb90d5af6665204369f38f69bef3d2b8ae5b5e6e9d38edb23"
     },
     "scope": "Actual original/Python/Rust and both projected functions, with host stdio or a tracked real allocator; reduced backward-load and bounded-counter relation checks. Undefined early-row allocation-failure paths in the original are not executed."
+  },
+  "pointer_family_review": {
+    "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json",
+    "report_sha256": "3ba4f3fd1eeb3f2c7e1df1577683188e6c50488da85abfa65698e5d8e4e2d7e5",
+    "considered": 22,
+    "graph_and_execution_accounted": 4,
+    "remaining_open": 18,
+    "scope": "Conservative graph triage only for unmatched cases; no instruction-count or failed-projection equivalence inference."
+  },
+  "pointer_increment_execution": {
+    "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "cases": [
+      {
+        "directory": "case-00059",
+        "function": "S_wordcpy",
+        "scenarios": 537,
+        "calls": 2685,
+        "negative_controls": 2,
+        "source_sha256": {
+          "original": "0afa6466f9c5189f29fad62df520fe31ba2c02e5457dfc523383e51ad7d99ab0",
+          "python": "4ce677aa60c8b168f1ac82bb682d4de3074912bde819b84b26797bd04fbc1cb6",
+          "rust": "30a43ea83befe1406c6a7c62659d7429f84b50a98f41ffe5341d3662f57991d7",
+          "python_projected": "d57bfd944c78c0c47e00a2f16ac87995f61bf4b2db63bcb78eee3c8d61b5b0cf",
+          "rust_projected": "a1660744517e6ea1f8491cfd00c012af068934fba7fd2123aaa7b180080609bd"
+        }
+      },
+      {
+        "directory": "case-00072",
+        "function": "TreeCCHashString",
+        "scenarios": 537,
+        "calls": 2685,
+        "negative_controls": 2,
+        "source_sha256": {
+          "original": "5393f6f612f9823e35d189324907e7781826236bb0537658c1281799642160e3",
+          "python": "d2fd9fa0e664bfa6dc07af56a2828945b378bb709695f83f7c7fb31cb5af409b",
+          "rust": "a7d056f4d7dbc4867fd4a03cb6f6058a8b713a14e1971f617b5b98e841bbb0ba",
+          "python_projected": "967f404ab83d2ae565016f38ca6ed3799a5d14841bb42675f0f995f7b41ffafc",
+          "rust_projected": "5a15b53018e03f9fb1fc747da9896b777043f3175bfa0ff4f836750ce8371900"
+        }
+      },
+      {
+        "directory": "case-00196",
+        "function": "bstr_i",
+        "scenarios": 538,
+        "calls": 2690,
+        "negative_controls": 2,
+        "source_sha256": {
+          "original": "0782a8242f5484c0224adf4293f4ee5cb3ad0b0e68a72a313bcd25f8c6ed2549",
+          "python": "206f30136d6f9347743a28bba9bf0bd24148f5cba053207d4d1b9a3d1dc39ff2",
+          "rust": "e779e08ea824ee075fb8280345fa413835ba63ef27647a2701e2d0c4b80ee567",
+          "python_projected": "59542fc6bf5effdb5c84288cce2514a0a1c864df34065d65dd28a264aea81e9b",
+          "rust_projected": "8a417f8d141f52aa405bdda0a599ca0e098f9f92a50b70d797de9dd098b31a5f"
+        }
+      },
+      {
+        "directory": "case-00327",
+        "function": "strcmpic",
+        "scenarios": 821,
+        "calls": 4105,
+        "negative_controls": 2,
+        "source_sha256": {
+          "original": "ea87ba52e7e7c93f4cd68015e505e39fb76de628b0a07abd44cf9b93b66f254c",
+          "python": "eee8178e6bf24c142b1831f9d683e61df602bf3143f10300e93769882a9e4d40",
+          "rust": "0b2fe617f1a1d75dcc35a3852716a993780320f99e25fff34c3049ab4c9842bd",
+          "python_projected": "cfcb458eb2f791ef8bbd7560da593a3ea1f3db2c0f2bcff03e4699b029d67e58",
+          "rust_projected": "23908fb24228e8d8ba69c0db1f580cb41d010c04ff4924483a4257e05e363f57"
+        }
+      }
+    ],
+    "artifacts": {
+      "case-00072-wrong-step-rust.ll": "457a26255aab83206225c0e9d85101814983aeefd08da5d96efd8537d636d828",
+      "case-00196.ll": "78c15e829ad3e4b32a36ad5e5eaae93c1b39cd424ea17a0a294202c2e11d7b05",
+      "case-00196-wrong-step-python_projected.ll": "13903f2e2af285d4e067d769142194da207c16df2bdfc6b4dcfaa94e4a8fab2d",
+      "case-00327.ll": "7d87bfc9fde495a4adbfea50e87904378dee2997464f74fcfbcd56d93aee2230",
+      "case-00072-wrong-step-python_projected.ll": "16a3e20844c631250cd989f41997ee2d1b456426a05e2456ee3388438d463d5c",
+      "case-00059-wrong-step-rust.ll": "7e31c7f44fdd69478e1bec2a83c3f0c18d7f18f0adb44440810f0a7ed4ede5f1",
+      "case-00327-wrong-step-rust.ll": "abe591e804d59a208e4cb8bfbc5414cf22e5bf2e16400418710d18fbdcf186c6",
+      "case-00196-wrong-step-rust.ll": "31a798c28851493bb3341b2a4ea6d15f2513680b0e20824fb3ef70e836149788",
+      "case-00059-wrong-step-python_projected.ll": "813dab843592c2491973d9fd270ef69fea85e0c1eea6b7bed27b46138c3885e7",
+      "case-00059.ll": "60d10f5a688eae5b83666c1f5e5583d398cf12e6f56b09d27f51cb4ef9347607",
+      "case-00072.ll": "1c154ea3e7be8922ffb0cc96aec6744445519b05dd5bfd8336b8d946d8ff3f65",
+      "case-00327-wrong-step-python_projected.ll": "4ece68101469c5bf3c66857f5d3750f85ec975c75c7dce05a8650d6a0ce4556a"
+    },
+    "scope": "Actual original/Python/Rust and both projected string functions with padded inputs and controlled ctype data; original flags/semantic attribute groups retained. Eight defined reader-step controls verify and fail."
   }
 }

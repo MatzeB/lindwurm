@@ -11513,3 +11513,22 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   bug. Reports: /tmp/llparse-lsr-pointer-phases-review-01/report.json and
   /tmp/llparse-lsr-pointer-phase-execution-03/report.json. Next: remaining 22
   pointer-phase/sharing cases.
+
+## 2026-10-19 — Review the remaining pointer family
+
+- Triage all 22 remaining pointer-phase/sharing leads with the established
+  guarded rules. Account for S_wordcpy, TreeCCHashString, bstr_i and strcmpic
+  using one additional stable private recurrence rule: shift the origin by a
+  step, preserve every latch read with the existing increment and remove the
+  private initializer. All full module graphs match; eight witnesses verify.
+- Actual original/Python/Rust and both projections pass 12,165 calls against
+  independent string/return/memory oracles. Eight defined wrong-reader-step
+  controls verify and fail. Scope/definedness/use/layout checks, existing
+  graph/cleanup/pointer checks, Ruff and diff checks pass.
+- Open reviews fall 95->91; 18 pointer leads remain open, including conservative
+  loaded-base declines and unmatched uses/structure. Rust already shares the
+  increments in the four accounted cases; production stays at 3a429368, raw
+  counts at 326/15/145. No new Python bug. Reports:
+  /tmp/llparse-lsr-pointer-family-review-01/report.json and
+  /tmp/llparse-lsr-pointer-increment-execution-02/report.json.
+  Next: loaded pointer origins in S_skipword/encode, then reads outside the latch.

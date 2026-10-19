@@ -1145,3 +1145,87 @@ and execution artifact hashes. Open reviews fall **97 -> 95**. Raw broad
 counts remain 326/15/145; no new Python bug. Next triage the remaining 22
 pointer-phase/sharing cases with the established rules and inspect unmatched
 uses or phases explicitly.
+
+## 2026-10-19 — Triage pointer leads and account for four string phases
+
+Apply the established pointer, fixed-trip, stable-sharing and forwarding-block
+rules to all **22** remaining pointer-phase/sharing leads. A failed graph match
+leaves a case open. Four additional matches share one checked recurrence rule:
+
+```
+Python: C = [base+S, C+S]; read C; carry C+S
+Rust:   D = [base,   D+S]; read D+S; carry D+S
+```
+
+On iteration n, both observed pointers are base+(n+1)*S. The diagnostic removes
+Python's private initial GEP, changes only the PHI origin, moves its existing
+plain update before the earliest latch read and redirects every such read to
+that update. Require equal literal initialization/update offsets, an integral
+64-bit plain byte-GEP layout, a unique preheader/latch, private initializer and
+update, stable dependencies and all current reads in the latch. Reject PHI/edge
+reads and any current read elsewhere. Each observed pointer, including a stored
+or passed pointer, retains its value; no memory operation or call moves.
+Preserve all flags and attachments. Stable-input checks reject undef choices
+and bare loaded pointer origins rather than assuming them stable.
+
+This accounts for S_wordcpy, TreeCCHashString, bstr_i and strcmpic. All use S=1
+and a noundef argument origin. After this rule and the recorded established
+cleanup/CFG projections, their **complete module graphs match**, checking all
+operands, effects, flags, predicates and live-outs. The eight projected modules
+LLVM-verify. Rust already uses the existing update for the read, so these four
+differences establish no missing native transformation or Python correctness
+bug. A whole-function graph check is required; the recurrence alone does not
+account for other differences in an unmatched function.
+
+Execute the actual input, Python and Rust bodies and both projected witnesses:
+
+| Function | Scenarios | Calls | Independent check |
+| --- | ---: | ---: | --- |
+| S_wordcpy | 537 | 2,685 | Exact copied prefix and terminator; every byte in the destination including guard bytes |
+| TreeCCHashString | 537 | 2,685 | Signed-byte polynomial hash modulo 32 bits |
+| bstr_i | 538 | 2,690 | Binary prefix accumulation modulo 32 bits; null and invalid-character exits |
+| strcmpic | 821 | 4,105 | Signed-byte case-fold comparison, mismatch/terminator position and return value |
+
+The **12,165 calls** cover empty strings, all 256 byte values, embedded zeroes,
+invalid binary/word characters, different prefix lengths, long wrapping hashes
+and binary values, case-fold matches and mismatches, and unequal string lengths.
+Use zero-padded buffers and a controlled ctype table with valid signed-byte
+indices, word/space flags and uppercase flags. This tests the supplied ctype
+interface, rather than host locale behavior. Keep original instruction promises
+and semantic function/call attributes; remove only reviewed target tuning and
+TBAA/loop hints for host execution. S_wordcpy uses separate input/output buffers;
+the graph proof preserves effect order and operands for other defined aliasing
+patterns, which are not separately executed here.
+
+Two wrong reader increments per function (raw Rust and projected Python) are
+LLVM-valid, remain defined in the padded inputs, and fail their oracle: **eight
+negative controls**. Select the update actually feeding the byte load, never
+a destination update. Unit checks cover positive/negative/nonunit steps,
+stored-pointer compensation, early-header exits, reciprocal links, idempotence
+and eleven stability/flag/use/layout rejections. Existing pointer, bounded-trip,
+cleanup, placement/layout and triage checks plus Ruff/diff checks pass.
+
+The other **18 pointer leads remain open**. The ledger retains each applied
+rule, source hashes and graph outcome, including partial rewrites that do not
+establish a match. S_skipword and encode have loaded pointer origins declined
+by the stability guard. The fsm constructor has further unmatched structure
+after two eligible recurrences; do not account for the function from those two
+rewrites. These are the next investigation leads, not confirmed bugs. Detailed
+x86 costs remain deferred; production is unchanged from 3a429368.
+
+```sh
+python3 scripts/check_lsr_pointer_increment.py
+python3 scripts/review_lsr_pointer_phases.py --pointer-family \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-pointer-family \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_pointer_increment_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-pointer-family \
+  --output-dir /tmp/lsr-pointer-increment-execution --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-pointer-family-review-01/report.json` and
+`/tmp/llparse-lsr-pointer-increment-execution-02/report.json`. The ledger stores
+all reviewed source/witness hashes and execution artifact hashes. Open reviews
+fall **95 -> 91**; the original-family remainder falls 82 -> 78. Raw broad
+comparison counts stay 326/15/145. No full pass rerun is needed for this
+diagnostic-only change; the previous 486-output replay remains applicable.

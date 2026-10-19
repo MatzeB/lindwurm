@@ -360,3 +360,43 @@ def rebase_constant_address_indices(module, selected):
                     _add_gep_offset(gep, start.value)
                 changed += 1
     return changed
+
+
+def reuse_pointer_increment_for_reads(module, selected):
+    """C=[base+S,C+S] -> D=[base,D+S], read the existing D+S update.
+
+    Require stable inputs, private initial/update GEPs and every current read
+    in the latch. The plain constant-step update can move before those reads;
+    all their pointer values, including stored/called pointers, stay unchanged.
+    No effect moves, and no unadjusted PHI or edge use may escape the latch.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Phi
+    from llvm_ir.transform import erase_instruction, set_operand
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for header in function:
+        for phi in list(header):
+            cycle = _plain_pointer_cycle(module, phi)
+            if cycle is None:
+                continue
+            index, start, _, update, latch = cycle
+            offset = start.operands[1]
+            if (not isinstance(offset, ConstantInt) or offset.value != update.operands[1].value
+                    or not stable(phi)):
+                continue
+            reads = [use for use in phi.uses if use.user is not update]
+            if (not reads or any(use.user.parent is not latch or isinstance(use.user, Phi)
+                                 for use in reads)):
+                continue
+            first = min((use.user for use in reads), key=latch.instructions.index)
+            set_operand(phi, index, start.operands[0])
+            latch.instructions.remove(update)
+            latch.instructions.insert(latch.instructions.index(first), update)
+            for use in reads:
+                set_operand(use.user, use.index, update)
+            erase_instruction(start)
+            changed += 1
+    return changed

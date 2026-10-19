@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Review showboard and new_Array2D_double through scoped graph projections."""
+"""Review saved pointer differences through scoped graph projections."""
 import argparse
 import hashlib
 import json
@@ -9,12 +9,16 @@ import sys
 
 sys.dont_write_bytecode = True
 from classify_lsr_differences import parse_module, printed  # noqa: E402
-from lsr_cleanup_review import delete_unused_pure, share_stable_pure  # noqa: E402
+from lsr_cleanup_review import (  # noqa: E402
+    collapse_empty_forwarders, delete_unused_pure,
+    share_dominating_integer_casts, share_stable_pure,
+)
 from lsr_fixed_trip_tests import normalize_fixed_trip_tests  # noqa: E402
 from lsr_graph_order import equal_under_pure_placement  # noqa: E402
 from lsr_pointer_formulas import (  # noqa: E402
-    fold_global_byte_bases, move_initial_byte_offset_to_load,
+    commute_constant_byte_offsets, fold_global_byte_bases, move_initial_byte_offset_to_load,
     rebase_constant_address_indices, rebase_global_pointer_origins,
+    rebase_load_pointer_counters, reuse_pointer_increment_for_reads,
 )
 from review_lsr_promises import unnamed  # noqa: E402
 
@@ -33,6 +37,18 @@ def project(module, selected):
             'shared_after': share_stable_pure(module, selected)}
 
 
+def project_pointer_family(module, selected):
+    stages = project(module, selected)
+    stages['commute_offsets'] = commute_constant_byte_offsets(module, selected)
+    stages['load_pointer_counter'] = rebase_load_pointer_counters(module, selected)
+    stages['reuse_pointer_increment'] = reuse_pointer_increment_for_reads(module, selected)
+    stages['dead_final'] = delete_unused_pure(module, selected)
+    stages['shared_final'] = share_stable_pure(module, selected)
+    stages['dominating_casts'] = share_dominating_integer_casts(module, selected)
+    stages['forwarders'] = collapse_empty_forwarders(module, selected)
+    return stages
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--comparison-dir', type=Path, required=True)
@@ -40,6 +56,7 @@ def main():
     parser.add_argument('--llvm-opt', type=Path, required=True)
     parser.add_argument('--python-root', type=Path, default=Path.home() / 'dev/llparse')
     parser.add_argument('--ledger', type=Path, default=Path(__file__).resolve().parent.parent / 'doc/strength_reduction_cases.json')
+    parser.add_argument('--pointer-family', action='store_true', help='Triage all remaining pointer leads; leave unmatched graphs open')
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     ledger = json.loads(args.ledger.read_text())
@@ -49,7 +66,10 @@ def main():
         parser.error('Python reference revision changed')
     args.output_dir.mkdir(parents=True, exist_ok=False)
     rows = []
-    for identity, selected in CASES.items():
+    selected_cases = ([(c['directory'], c['function']) for c in ledger['cases']
+                       if c['group'] == 'pointer_phase_or_sharing_review' or c.get('pointer_family_review')]
+                      if args.pointer_family else CASES.items())
+    for identity, selected in selected_cases:
         case = next(c for c in ledger['cases'] if c['directory'] == identity)
         if selected != case['function']:
             raise ValueError('case identity changed')
@@ -64,13 +84,14 @@ def main():
                 raise ValueError('saved output hash changed')
             sources[version] = digest
             module = parse_module(source)
-            projections[version] = project(module, selected)
+            projections[version] = (project_pointer_family if args.pointer_family else project)(module, selected)
             witnesses[version] = unnamed(printed(module))
             modules.append(module)
-        if not equal_under_pure_placement(*modules, allow_layout=True):
+        matched = equal_under_pure_placement(*modules, allow_layout=True)
+        if not matched and not args.pointer_family:
             raise ValueError(f'complete graph does not match: {identity}')
         hashes = {}
-        for version, source in witnesses.items():
+        for version, source in (witnesses.items() if matched else []):
             path = target / f'{version}-projected.ll'
             path.write_text(source)
             result = subprocess.run([str(args.llvm_opt), '-passes=verify', '-disable-output', str(path)],
@@ -79,10 +100,11 @@ def main():
             hashes[version] = hashlib.sha256(path.read_bytes()).hexdigest()
         row = {'directory': identity, 'function': selected, 'source_sha256': sources,
                'input_sha256': hashlib.sha256((saved / 'input.ll').read_bytes()).hexdigest(),
-               'projections': projections, 'projection_sha256': hashes, 'llvm_verified': True,
+               'projections': projections, 'projection_sha256': hashes, 'llvm_verified': matched,
+               'graph_matches': matched, 'review': 'graph_match_needs_execution' if matched else 'open',
                'scope': 'All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.'}
         rows.append(row)
-        print(identity, 'full module graph matches; both projections LLVM-verify', flush=True)
+        print(identity, selected, 'full graphs match; projections LLVM-verify' if matched else 'open', flush=True)
     (args.output_dir / 'report.json').write_text(json.dumps({'python_revision': revision, 'cases': rows}, indent=2) + '\n')
 
 
