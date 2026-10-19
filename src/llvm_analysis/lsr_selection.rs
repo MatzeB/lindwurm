@@ -8,6 +8,7 @@ use super::{
     recurrence::{LoopRecurrences, RecurrenceError},
 };
 use std::collections::{HashMap, HashSet};
+mod bounds;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SelectionOptions {
@@ -247,6 +248,7 @@ fn solve(
             examined: 0,
         });
     }
+    let bounds = bounds::LowerBounds::new(problem);
     let mut work = vec![Work::Search {
         index: 0,
         next: 0,
@@ -331,6 +333,18 @@ fn solve(
                     best = Some((indices, rated));
                     trim(&mut current, &mut present, mark);
                 } else {
+                    if let (Some(bounds), Some((_, best_cost))) = (&bounds, &best)
+                        && !less(
+                            plus(rated, bounds.remaining(problem, index + 1, &present)),
+                            *best_cost,
+                        )
+                    {
+                        trim(&mut current, &mut present, mark);
+                        if index == 0 && formula.registers.len() == 1 {
+                            visited[formula.registers[0]] = true;
+                        }
+                        continue;
+                    }
                     workspace.push(next);
                     work.push(Work::Leave {
                         mark,
@@ -426,6 +440,80 @@ mod tests {
             ],
         }
     }
+    #[test]
+    fn shared_register_bounds_find_the_backprop_solution_within_the_default_budget() {
+        // Captured at the solver boundary, independently of IR emission and
+        // target cost tuning. The prior search needs 175,174 attempts to find
+        // the two-counter solution, and 308,279 to finish.
+        let cost = |c: &str| {
+            let c: Vec<i64> = c.split(',').map(|c| c.parse().unwrap()).collect();
+            assert_eq!(c.len(), 8);
+            Cost {
+                insns: c[0],
+                num_regs: c[1],
+                addrec_cost: c[2],
+                num_iv_muls: c[3],
+                num_base_adds: c[4],
+                scale_cost: c[5],
+                imm_cost: c[6],
+                setup_cost: c[7],
+            }
+        };
+        let mut registers = Vec::new();
+        let mut uses = Vec::new();
+        for line in include_str!("../../tests/fixtures/lsr_backprop_search.tsv")
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+        {
+            let (kind, data) = line.split_once('\t').unwrap();
+            match kind {
+                "register" => registers.push(cost(data)),
+                "use" => {
+                    let formulas: Vec<_> = data
+                        .split('|')
+                        .map(|f| {
+                            let (registers, local) = f.split_once('~').unwrap();
+                            RatedFormula {
+                                registers: registers
+                                    .split(',')
+                                    .filter(|s| !s.is_empty())
+                                    .map(|r| r.parse().unwrap())
+                                    .collect(),
+                                local: cost(local),
+                            }
+                        })
+                        .collect();
+                    uses.push(Use {
+                        registers: formulas
+                            .iter()
+                            .flat_map(|f| f.registers.iter().copied())
+                            .collect(),
+                        formulas,
+                    });
+                }
+                _ => panic!("unknown search fixture row"),
+            }
+        }
+        let problem = Problem { registers, uses };
+        let limited = solve(&problem, SelectionOptions::default(), less).unwrap();
+        let complete = solve(
+            &problem,
+            SelectionOptions {
+                max_states: 1_000_000,
+            },
+            less,
+        )
+        .unwrap();
+        assert_eq!(complete.status, SelectionStatus::Complete);
+        assert!(complete.examined < 308_279);
+        assert_eq!(complete.indices, [0, 11, 11, 5, 11, 11, 11, 11, 4, 4, 5]);
+        assert_eq!(complete.cost.insns, 2);
+        assert_eq!(complete.cost.num_regs, 12);
+        assert_eq!(limited.cost, complete.cost);
+        assert_eq!(limited.indices, complete.indices);
+        assert!(limited.examined <= SelectionOptions::default().max_states);
+    }
+
     #[test]
     fn sharing_pruning_and_backtracking_keep_reference_order() {
         let answer = solve(&pair(), SelectionOptions::default(), less).unwrap();

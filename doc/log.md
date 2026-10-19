@@ -10981,3 +10981,42 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   remain applicable. Artifacts: /tmp/llparse_lsr_provisional_suicide_timing.log,
   /tmp/llparse_lsr_provisional_replay.log,
   /tmp/llparse-lsr-provisional-replay-01/report.json.
+
+## Find shared-counter solutions before the existing search cap
+
+- Add an admissible bound on the remaining selected-formula cost, retaining the
+  provisional target weights, formula order and default 100,000-state budget.
+  Split each register cost among all uses that can reference it; take each
+  remaining use's minimum discounted cost per component, sum, then round up
+  because actual costs are integers. Shares round down first. Repeated register
+  occurrences count once. Negative weights disable the bound; large values
+  saturate without overflowing. Prune only branches unable to improve the best
+  complete solution. Preserve the reference root-register visited boundary.
+- Exhaustively check the bound against every completion of generated small
+  shared/repeated-register problems, for every suffix and present-register set.
+  Check all eight components, large weights and negative-weight rejection.
+  Capture the actual backprop solver problem independently of IR emission.
+  Default-budget and completed searches now select the same two-counter
+  solution; the pre-fix isolated build fails this regression:
+  /tmp/llparse_lsr_search_bounds_before.log.
+- The real backprop result now has 36 scalar integer/pointer PHIs at the unchanged
+  default budget, matching Python's count. Its two affected searches still
+  honestly report LimitReached, but find the better solution before the cap.
+  Detailed x86 cost modeling remains deferred; no runtime-performance parity
+  is claimed from equal counter counts.
+- All 110 related library/pipeline tests pass (final 53 library tests plus the
+  57 integration checks), as does Clippy for the library and all tests with
+  denied warnings. Logs: /tmp/llparse_lsr_search_bounds_{gate,final_lib,clippy_tests}.log.
+- The 486-function replay remains 327 exact/17 operand-order-only/142 other
+  differences with no failures; all raw outputs LLVM-verify. Five outputs change:
+  dec_viterbi_F retains 41 scalar PHIs; init drops 3 to 2; compress 36 to 35;
+  Jacobi 50 to 49; and main in the Rodinia backprop benchmark 4 to 3. Final
+  instruction counts can increase even when this provisional objective improves.
+  The counter inventory is /tmp/llparse_lsr_search_bounds_counter_changes.log.
+- Original 151-case replay remains 98 exact/six operand-order-only/47 other
+  differences, zero failures; all raw outputs LLVM-verify. Pinned 46-case and
+  inline 23-case counts remain unchanged with no failures. Artifacts/logs:
+  /tmp/llparse-lsr-search-bounds-{bench,151,candidates,inline}-01,
+  /tmp/llparse_lsr_search_bounds_{bench,151,verify,151_verify,candidates,inline}.log.
+  Remaining final-output differences still need classification; parity is not
+  established by these counter improvements or verifier results alone.

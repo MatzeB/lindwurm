@@ -516,9 +516,9 @@ The analysis/grouping APIs are now connected to the general transformation.
 Before declaring the handoff, classify the remaining final-pass differences in
 the broader 486-function sample. Some differences are already
 known to be stronger dead-code removal or equivalent phases; they are retained
-in the raw mismatch counts. Backprop still has two extra counters after chain
-and enclosing-counter sharing fixes. Do not tune detailed target costs merely
-to reproduce Python's choices: those costs remain deferred as agreed.
+in the raw mismatch counts. Backprop now matches Python's 36-counter count under
+the default search budget after the admissible-bound fix below. Do not tune
+detailed target costs merely to reproduce Python's choices: those costs remain deferred as agreed.
 
 
 ## Register decomposition and exact division
@@ -1572,3 +1572,24 @@ regression verifies affine results and subsequent reads in both query orders.
 All 158 related tests pass. gnugo/suicide drops from over 85 seconds to 0.566
 seconds locally; all 486 broader corpus Rust outputs remain byte-identical.
 This improves analysis performance without changing comparison counts.
+
+## Admissible bounds improve capped formula selection
+
+Remaining-use cost bounds distribute a register's unchanged provisional cost
+among every use that might reference it. Componentwise minima cannot charge a
+register more than once across a completion. Conservative fixed-point rounding
+and integer final costs preserve a lower bound. Prune only branches that cannot
+improve the current complete solution; keep formula order, visited-register
+rules and the 100,000-state default. Negative costs disable this extra bound.
+
+Backprop now emits 36 scalar counters under the default budget, matching Python.
+The affected searches still report LimitReached. A captured solver regression
+finds the completed-search solution within the default cap; exhaustive small
+completion checks cover shared/repeated registers and all cost components.
+All 110 related tests pass. Four other broader-corpus functions lose one scalar
+counter each. Costs remain provisional, and instruction counts can increase.
+
+Both broad replays complete without failures and all emitted IR LLVM-verifies.
+Raw comparison counts remain 327/17/142 across 486 cases and 98/6/47 across 151
+(exact/operand-order-only/other differences). Counter improvements have not
+established full parity; classify the remaining output differences next.
