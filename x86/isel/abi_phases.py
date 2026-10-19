@@ -19,6 +19,7 @@ from isel.abi_extensions import ABIExtension, ExtensionKind
 from isel.calling_convention import CallingConvention
 from isel.generic_ops import GenericAttributes, LegalizedScalarType, LLVMValueType
 from isel.legalize import extend_before
+from isel.wide_integers import check_wide_integers_lowered
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
@@ -156,7 +157,10 @@ def _return_extension(
 
 def plan_x86_abi(function: MIFunction) -> None:
     """Classify boundaries before value types lose their source ABI identity,
-    from the signature of the function's declaration."""
+    from the signature of the function's declaration. Wide integers have to
+    be lowered by then: a boundary of a type the plan does not know is
+    silently left unplanned (doc/passes.md, "Order before selection")."""
+    check_wide_integers_lowered(function, "plan_x86_abi")
     source = g.function_declaration(function)
     function_type = source.value_type
     assert isinstance(function_type, FunctionType)

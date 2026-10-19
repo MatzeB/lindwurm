@@ -13,6 +13,7 @@ from isel.lower_memops import lower_memory_intrinsics
 from isel.masked_memory import expand_masked_memory
 from isel.partial_libcalls import partially_inline_libcalls
 from isel.tail_returns import duplicate_returns_for_tail_calls
+from isel.wide_integers import lower_wide_integers
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
@@ -58,6 +59,7 @@ def lower_to_x86(
         extend_loads=True,
         fold_pointer_offsets=True,
     )
+    lower_wide_integers(function, layout)
     lower_x86_selects(function, policy)
     split_x86_conditions(function)
     plan_x86_abi(function)

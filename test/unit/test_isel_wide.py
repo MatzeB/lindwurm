@@ -9,7 +9,9 @@ from io import StringIO
 import pytest
 
 from cg_test import CGContext, cg_function
+from isel.llvm2mir import llvm2mir
 from llvm_parse.parser import parse
+from x86.isel.abi_phases import plan_x86_abi
 
 MASK = (1 << 64) - 1
 CONSTANTS = (0, 1, -1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x100000000, -0x80000001)
@@ -176,3 +178,21 @@ def test_pointer_values_and_null(wide_library: ctypes.CDLL) -> None:
         assert phi(0, pointer) == pointer
         assert phi(1, pointer) is None
         assert preserve(pointer) == (address or 17)
+
+
+def test_abi_planning_requires_lowered_wide_integers() -> None:
+    """Planning skips boundaries of types it does not know, so it checks that
+    lower_wide_integers ran rather than leaving i128 calls unplanned."""
+    module = parse(
+        StringIO("""
+        target datalayout = "e-m:e-i64:64-i128:128-n8:16:32:64-S128"
+        define i128 @f(i128 %a, i128 %b) {
+          %sum = add i128 %a, %b
+          ret i128 %sum
+        }
+    """)
+    )
+    assert module is not None
+    function = llvm2mir(module.functions[0])
+    with pytest.raises(AssertionError, match="lower_wide_integers has to run first"):
+        plan_x86_abi(function)

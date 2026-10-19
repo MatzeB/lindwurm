@@ -16,6 +16,7 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import LLVMValueType
 from isel.rewrite import as_value, emit_before, input_state, replace_pure
 from llvm_ir.constants import (
     Constant,
@@ -368,7 +369,11 @@ def _rewrite(operation: Operation, layout: DataLayout) -> None:
     if name in (ops.I_Constant, ops.I_IConst):
         constant = g.int_constant(operation.results[0])
         if constant is None:
-            raise ValueError("Unsupported wide integer constant expression")
+            raise ValueError(
+                "Unsupported wide integer constant expression; a target expands "
+                "constant expressions before lower_wide_integers (x86: "
+                "lower_x86_mir)"
+            )
         result = _join(
             operation,
             _constant(operation, constant),
@@ -420,9 +425,47 @@ def _rewrite(operation: Operation, layout: DataLayout) -> None:
             result = _join(operation, low, high)
         else:
             result = low if typ == I64 else _emit(operation, name, low, typ=typ)
+    elif name is ops.I_GetElementPtr:
+        raise ValueError(
+            "A wide GEP index: rewrite_generic_mir lowers GEPs, truncating "
+            "their indices, before lower_wide_integers"
+        )
+    elif name is ops.I_BitCast:
+        raise ValueError(
+            "A wide integer bitcast: lower_wide_integer_bitcasts() bridges them "
+            "before vector legalization, which runs before lower_wide_integers"
+        )
     else:
-        raise ValueError(f"Unsupported wide integer operation: {name}")
+        raise ValueError(f"Unsupported wide integer operation: {name.name}")
     replace_pure(operation, result)
+
+
+# What may still read or make an i65..i128 value once lower_wide_integers()
+# has run: the boundaries a target selects as two words, and the pairs.
+_WIDE_BOUNDARIES = frozenset(
+    (ops.I_Call, ops.I_Invoke, ops.I_Return, ops.I_JoinIntegers, ops.I_ExtractInteger)
+)
+
+
+def check_wide_integers_lowered(function: MIFunction, before: str) -> None:
+    """Raise if an i65..i128 computation is left for `before`, a pass that
+    has to run after lower_wide_integers(): unlowered, such values would keep
+    their LLVM types through scalar legalization and leave their calls out
+    of the ABI plan."""
+    for block in function:
+        for operation in block:
+            if operation.name in _WIDE_BOUNDARIES:
+                continue
+            if any(
+                isinstance(value.type, LLVMValueType)
+                and isinstance(typ := value.type.llvm_type, IntegerType)
+                and 64 < typ.bits <= 128
+                for value in (*operation.results, *g.data_inputs(operation))
+            ):
+                raise AssertionError(
+                    f"@{function.name}: {operation.name.name} on a wide integer "
+                    f"reached {before}; lower_wide_integers has to run first"
+                )
 
 
 def lower_wide_integers(function: MIFunction, layout: DataLayout) -> None:

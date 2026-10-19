@@ -96,3 +96,44 @@ without maintaining a separate list of names.
 Printing uses `str(value)`, so the caller installs the relevant IR printers.
 The runner preserves a printer's trailing newline without adding a blank line.
 Printing goes to `print_out` (stderr by default); the caller owns the stream.
+
+## Order before selection
+
+`pipeline_stages()` in `cg_test.py` fixes the order of the MIR passes before
+instruction selection, and `x86/isel/lowering.py:lower_to_x86()` repeats it
+for unit tests. No pass records on the function that it has run (the
+`Property` values start with scheduling), so what follows is enforced by
+that order, by the passes rejecting what an earlier pass should have
+removed, and by the checks in the last column.
+
+| Pass | Needs | Leaves | Enforced |
+|---|---|---|---|
+| `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |
+| `llvm2mir` | an LLVM function | unscheduled generic MIR with state; GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | — |
+| `end_infinite_loops` | the transfer just ran | every block reaches an end (doc/infinite_loops.md) | order |
+| `partially_inline_libcalls` | generic MIR from the transfer | `llvm.sqrt` with a cold errno call | order |
+| `duplicate_returns_for_tail_calls` | the cold calls of the pass before | a `tail` call in its returning block, for `_match_tail_call()` | order |
+| `lower_memory_intrinsics` | before vector and scalar legalization | small `memcpy`/`memmove`/`memset` as loads and stores, possibly of integer vectors | order |
+| `expand_masked_memory` | masks still `<N x i1>`; before vector legalization | masked accesses the target does not keep as ordinary ones | order |
+| `legalize_x86_vectors` | the above; within it: `lower_wide_integer_bitcasts()` first (the generic legalizer cannot scalarize a cast that changes lane count), then the mask pass, then `lower_masked_memory_masks()`, then `legalize_vectors()` | i128-vector bitcasts as `<2 x i64>` with integer pairs; masks as integer lanes; every vector a legal piece, except at function and call boundaries | order within `legalize_x86_vectors()`; `lower_wide_integers` names a leftover wide bitcast |
+| `cse_constants` | — | shared constants and globals, which switch lowering compares by SSA identity | order (a missed sharing costs code, not correctness) |
+| `lower_x86_switches` | integer selectors of 1 to 64 bits | no `switch` left | raises on wider selectors |
+| `lower_x86_mir` | vectors legalized | constant expressions exposed (typed GEPs included); i128 division and conversions as runtime calls; odd-sized accesses split; dynamic allocas rounded | order |
+| `rewrite_generic_mir` | constant expressions exposed | scalar GEPs as `PtrAdd` chains with indices truncated to the index width; byte combining and store merging done | order |
+| `lower_wide_integers` | GEPs lowered, wide bitcasts bridged, constant expressions exposed (doc/wide_integers.md) | no i65..i128 computation; only `join_integers`/`extract_integer` pairs at calls, returns and edges | raises on a leftover GEP, wide bitcast or constant expression, naming the pass that removes it |
+| `lower_x86_selects` | before ABI materialization and scalar legalization | profitable FP selects as branch diamonds | order |
+| `split_x86_conditions` | before ABI materialization and legalization | branches and selects on `and`/`or` split | order |
+| `plan_x86_abi` | LLVM types, before legalization changes them; wide integers lowered | `function.abi_plan`; boundaries of unknown types are left out of the plan | `check_wide_integers_lowered()` at entry |
+| `legalize_scalar_types` | LLVM types | integers and pointers up to 64 bits on 32- or 64-bit carriers | order |
+| `materialize_x86_abi` | `abi_plan` | fixed-register constraints and extensions at the boundaries | raises without a plan; asserts a stale call plan |
+| `legalize_scalar_operations` | carrier types | target operation, constant and memory rules applied | order |
+
+Where a precondition fails without such a check, the failure is quiet: an
+unlowered i128 value would keep its LLVM type through scalar legalization,
+and its calls would stay out of the ABI plan, which is why `plan_x86_abi`
+checks for one. A check for legal vectors at the same point is not made:
+vectors wider than a register stay legitimately at function and call
+boundaries and in the values that feed them. `lower_to_x86()` lacked
+`lower_wide_integers` until that check found it; it still runs neither
+`end_infinite_loops` nor `cse_constants`. Building both pipelines from one
+list would end that drift.
