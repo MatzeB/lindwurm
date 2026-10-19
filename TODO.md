@@ -43,6 +43,13 @@ build and pass too (2026-10-18). The first error of each remaining program
 |---|---|
 | Inline assembly (item 8; frozen, see Excluded) | Applications/minisat |
 
+Byval scan on 2026-10-19 (vultr-1, znver2 IR, llvm-test-suite `95569a773`):
+the 16 programs whose IR passes `byval` memory (voronoi, McCat 08-main and
+09-vor, lencod, RSBench, ALAC encode and decode, Olden bh, SimpleMOC,
+Bullet, mason, city, oggenc, dbms, XSBench, obsequi) build with llpc and
+pass their checks. Their byval blocks are 12 to 152 bytes, and one of 8216
+in lencod; none passes a first-class aggregate.
+
 Flag repair now unfolds a `VUCOMISSrm`/`VUCOMISDrm` whose flags a clobber
 separates from their user, which used to stop Bullet, miniAMR and CLAMR.
 
