@@ -384,7 +384,7 @@ impl ExpressionExpander<'_, '_, '_> {
         options: usize,
     ) -> Result<ValueId, ExpansionError> {
         let node = self.sum_nodes(operands, ty)?;
-        self.schedule(node, before, options)
+        self.schedule(node, before, options, None)
     }
     fn formula_register(
         &mut self,

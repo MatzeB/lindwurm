@@ -5,8 +5,18 @@ use crate::llvm_analysis::recurrence::{
 };
 use num_traits::{One, Zero};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct NodeId(usize);
+/// Counter identity apart from the modular constant in its initial value.
+/// Exact start terms preserve poison dependencies; exact steps preserve phase.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct CounterFamily {
+    header: BlockId,
+    ty: Type,
+    base: Option<ValueId>,
+    start_terms: Vec<(TermId, crate::llvm_ir::IntegerValue)>,
+    step: Linear,
+}
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Kind {
     Constant(BigInt),
@@ -68,6 +78,16 @@ pub(super) struct Nodes {
 impl Nodes {
     pub fn counter_form(&self, id: NodeId) -> Option<&(BlockId, Expression)> {
         self.counter_forms.get(&id)
+    }
+    pub fn counter_family(&self, id: NodeId) -> Option<CounterFamily> {
+        let (header, expression) = self.counter_form(id)?;
+        Some(CounterFamily {
+            header: *header,
+            ty: expression.ty.clone(),
+            base: expression.base,
+            start_terms: expression.start.terms().to_vec(),
+            step: expression.step.clone(),
+        })
     }
     fn counter(
         &mut self,

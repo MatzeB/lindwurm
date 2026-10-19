@@ -10764,3 +10764,56 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   comparison remains six exact/eight further operand-order-only/nine remaining/
   zero failures. Logs: /tmp/llparse_lsr_conditional_entry_candidates.log and
   /tmp/llparse_lsr_conditional_entry_inline.log. Full parity remains unproven.
+
+## Share constant offsets of enclosing counter terms
+
+- Compared scalar integer/pointer PHI counts in the 151-function benchmark
+  replay. Spectral-norm eval_A_times_u had nine versus Python's five: expansion
+  independently emitted parent counters at offsets zero through four. This is
+  an expansion-sharing gap, separate from the deferred detailed target costs.
+- Added a native index for counter terms with equal header/type/pointer base,
+  exact initial-value terms and exact stride, differing only in initial modular
+  constant. When expanding an enclosing term, read a proven available source
+  or a newly emitted plain counter plus an integer/byte-GEP offset. Preserve
+  actual increment phase and all other phase/position options. Keep the start-
+  dependency cancellation guard; never reuse a source with extra poison terms.
+  Current-loop selected registers are left to the solver's existing choices.
+- Source ordering is deterministic; aliases do not masquerade as emitted PHIs.
+  Rollback clears the offset inventory along with discarded emitted handles.
+  Adjusted the rollback test to change stride as well as constant, ensuring its
+  failed root still emits a counter instead of taking the new sharing path.
+- Added 256 kernel execution checks over integer/pointer offsets, wrapping
+  values, both phases and captured/new sources. A separate poison regression
+  checks distinct initial dependencies. Fresh isolated pre-fix build fails the
+  positive test with four PHIs versus one:
+  /tmp/llparse_lsr_outer_offsets_before.log. New pipeline fixture combines
+  adjacent products of parent/child counter sums; its normal/zero-budget runs
+  keep one emitted enclosing counter and pass 64 original/native executions
+  plus mathematical expected sums, including loop skipping.
+- All 73 related tests pass, followed by the additional whole-pipeline test:
+  74 total, with LLVM_OPT explicitly set. Logs:
+  /tmp/llparse_lsr_outer_offsets_gate.log and
+  /tmp/llparse_lsr_outer_offsets_pipeline.log. Library/changed-test Clippy with
+  denied warnings, formatting and diff checks pass.
+- Scalar integer/pointer PHI counts (Python / Rust before / Rust after):
+  spectral 5/9/5, timestep 24/26/24, dbisect 23/25/24, backprop 36/56/54,
+  internet_checksum 13/14/14. Counts identify progress, not equal target costs
+  or proof that the remaining differences are harmless. Count report:
+  /tmp/llparse_lsr_outer_offsets_counts.log.
+- Independently executed original, Python and Rust spectral eval_A_times_u over
+  sixteen sizes (-3, 0, 1, 2, 3, 4, 5, 7, 8, 15, 16, 17, 31, 32, 63, 64),
+  resetting output buffers each time. All 2,048 bitwise output comparisons
+  match (1,024 Python and 1,024 Rust), including untouched output tails.
+  Host-neutral extraction retains executable instructions and arithmetic flags
+  while omitting module target settings, target-tuning string attributes and
+  metadata. Artifacts/log:
+  /tmp/llparse_lsr_outer_offsets_spectral_execution.{ll,log}.
+- Final benchmark comparison remains 98 exact/six further operand-order-only/
+  47 other differences/zero failures. All 151 raw Rust outputs LLVM-verify:
+  /tmp/llparse-lsr-outer-offsets-bench-01,
+  /tmp/llparse_lsr_outer_offsets_bench.log,
+  /tmp/llparse_lsr_outer_offsets_verify.log. Pinned 46-function and inline
+  23-case raw counts remain unchanged with no failures:
+  /tmp/llparse_lsr_outer_offsets_{candidates,inline}.log.
+  Remaining extra counters (especially backprop), formula/phase choices and
+  other final-output differences still prevent claiming full parity.

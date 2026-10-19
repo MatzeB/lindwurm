@@ -1,11 +1,12 @@
 //! Iterative expression scheduling with a transaction around each root.
-use super::expressions::{Kind, NodeId, Nodes};
+use super::expressions::{CounterFamily, Kind, NodeId, Nodes};
 use super::reuse::ExistingCounter;
 use super::*;
 use crate::llvm_analysis::recurrence::{Expression, ExpressionData, RecurrenceExpressions};
 use std::borrow::Cow;
 mod application;
 mod chains;
+mod offsets;
 pub use application::{ApplicationError, ApplicationPlan, ApplicationReport};
 pub use chains::{ChainExpansionError, ChainExpansionPlan, ChainExpansionReport};
 
@@ -57,6 +58,7 @@ pub struct ExpressionExpander<'m, 'd, 'l> {
     options: Vec<ExpansionOptions>,
     expanded: HashMap<Key, ValueId>,
     emitted_counters: HashMap<(NodeId, usize), EmittedCounter>,
+    offset_sources: HashMap<CounterFamily, Vec<NodeId>>,
     existing: HashMap<NodeId, ExistingCounter>,
     tested: HashMap<NodeId, Vec<(ValueId, BlockId)>>,
     post_shifted: HashMap<NodeId, (NodeId, bool)>,
@@ -72,7 +74,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         let mut nodes = Nodes::default();
         let existing = inputs.index(&mut nodes, &emitter)?;
         let tested = super::tested::index(inputs, &mut nodes, &emitter)?;
-        Ok(Self {
+        let mut result = Self {
             emitter,
             data: Cow::Borrowed(&inputs.data),
             source_data: &inputs.data,
@@ -80,10 +82,13 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             options: Vec::new(),
             expanded: HashMap::new(),
             emitted_counters: HashMap::new(),
+            offset_sources: HashMap::new(),
             existing,
             tested,
             post_shifted: HashMap::new(),
-        })
+        };
+        result.index_existing_offsets();
+        Ok(result)
     }
     pub fn module(&self) -> &Module {
         self.emitter.module()
@@ -183,6 +188,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         root: NodeId,
         before: InstructionId,
         options: usize,
+        scope: Option<BlockId>,
     ) -> Result<ValueId, ExpansionError> {
         let root = self.key(root, before, options)?;
         let mut work = vec![Work::Visit(root)];
@@ -269,6 +275,18 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                                 key.before,
                                 self.options[key.options].post_increment.contains(&header),
                             )?;
+                            self.expanded.insert(key, value);
+                            continue;
+                        }
+                        if shifted.is_none_or(|(_, preserves_start)| preserves_start)
+                            && let Some(scope) = scope
+                            && scope != header
+                            && self.emitter.placement.loops[&header]
+                                .members
+                                .contains(&scope)
+                            && let Some(value) =
+                                self.enclosing_offset_counter(key, header, options)?
+                        {
                             self.expanded.insert(key, value);
                             continue;
                         }
@@ -392,6 +410,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                             )?;
                             let options = self.counter_options(key.options, header);
                             self.emitted_counters.insert((key.node, options), counter);
+                            self.index_offset_counter(key.node);
                             value
                         }
                         Action::Emit(kind, children) => {
@@ -492,7 +511,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 self.options.push(options.clone());
                 id
             };
-            let value = self.schedule(root, before, option)?;
+            let value = self.schedule(root, before, option, Some(header))?;
             self.emitter.convert(value, expression.ty.clone(), before)
         })();
         match result {
@@ -501,6 +520,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 self.emitter.rollback(mark)?;
                 self.expanded.clear();
                 self.emitted_counters.clear();
+                self.index_existing_offsets();
                 Err(error)
             }
         }

@@ -1438,3 +1438,46 @@ expected sums and unchanged block identities. The 86 related tests include
 emission, expansion, formula/chain application, poison recovery, invariant
 hoisting and unwind preparation. Both previously failing benchmark functions
 and the complete 151-case replay now transform and LLVM-verify.
+
+## Share constant offsets of enclosing counters
+
+Expansion now indexes enclosing counter terms by header, type, pointer base,
+exact initial-value terms and exact stride. Terms that differ only in their
+initial modular constant can read an available counter plus an integer/byte-GEP
+offset. Sources are either independently proven reusable original counters or
+plain counters emitted in the same expansion session. Increment phase, enclosing
+phase options and requested increment positions remain part of availability.
+Start/step cancellation still takes the existing definedness-safe path.
+
+This shares incidental enclosing terms without changing the solver's selected
+current-loop registers or target costs. Indexing uses native term/value identity
+and deterministic source order; rollback discards newly created handles. The
+rollback regression now changes the stride as well as the initial constant so
+it continues to require a new counter rather than taking the new offset reuse.
+
+The 151-function benchmark replay shows these scalar integer/pointer PHI counts:
+
+| Function | Python | Rust before | Rust after |
+| --- | ---: | ---: | ---: |
+| spectral-norm eval_A_times_u | 5 | 9 | 5 |
+| CoMD timestep | 24 | 26 | 24 |
+| bisect dbisect | 23 | 25 | 24 |
+| backprop bpnn_train_kernel | 36 | 56 | 54 |
+| netbench internet_checksum | 13 | 14 | 14 |
+
+Equal totals do not imply identical register choices or measured runtime parity.
+The raw comparison remains 98 exact, 6 further operand-order-only and 47 other
+differences, with no failures; all 151 Rust outputs LLVM-verify.
+
+Kernel regressions cover 256 execution checks of integer/pointer offsets,
+wrapping values, both phases, and captured/new counters. A poison-dependent
+initial value remains separate from a defined one. The kernel test fails on the
+previous commit in a fresh isolated build (four PHIs instead of one). A reduced
+adjacent-product pipeline test checks one emitted parent counter and 64 original/
+native executions under normal/zero search budgets. All 74 related tests pass.
+
+The real spectral function also passes 2,048 bitwise output comparisons with
+the original (1,024 Python and 1,024 Rust) over 16 trip counts, including the
+nonpositive bypass and unrolled/remainder paths. The host-neutral execution
+extraction removes target-tuning string attributes and metadata; executable
+instructions, ordinary attributes and arithmetic flags are retained.

@@ -383,6 +383,186 @@ exit:
 }
 
 #[test]
+fn enclosing_constant_offsets_share_a_counter_and_execute_in_both_phases() {
+    use llparse::llvm_passes::lsr_expand::InstructionEmitter;
+    for pointer in [false, true] {
+        for capture in [false, true] {
+            for post in [false, true] {
+                let mut m =
+                    llvm_parse::parse_module(include_str!("fixtures/lsr_expand_dag.ll")).unwrap();
+                let name = if pointer { "pointer_nested" } else { "nested" };
+                let f = function(&m, name);
+                let outer = block(&m, f, "outer");
+                let inner = block(&m, f, "inner");
+                let ret = terminator(&m, block(&m, f, "exit"));
+                let layout = llvm_passes::x86_default_data_layout();
+                let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+                let base = analysis
+                    .describe(inner, value(&m, f, if pointer { "p" } else { "i" }))
+                    .unwrap()
+                    .unwrap();
+                let offsets = [4i64, -7, 0, i64::MAX];
+                let mut expressions = Vec::new();
+                for offset in offsets {
+                    let constant = analysis.expressions_mut().constant(64, offset).unwrap();
+                    expressions.push(Expression {
+                        start: analysis
+                            .expressions_mut()
+                            .add(&base.start, &constant, 1)
+                            .unwrap(),
+                        ..base.clone()
+                    });
+                }
+                let inputs = if capture {
+                    ExpansionInputs::capture(analysis).unwrap()
+                } else {
+                    ExpansionInputs::from_data(analysis.into_data())
+                };
+                let mut expander = ExpressionExpander::new(&mut m, f, layout, &inputs).unwrap();
+                let options = ExpansionOptions {
+                    post_increment: if post {
+                        HashSet::from([outer])
+                    } else {
+                        HashSet::new()
+                    },
+                    ..Default::default()
+                };
+                let mut values = Vec::new();
+                for expression in &expressions {
+                    values.push(expander.expand(expression, inner, ret, &options).unwrap());
+                }
+                let phis = expander
+                    .inserted()
+                    .iter()
+                    .filter(|&&i| expander.module().instruction(i).unwrap().opcode == Opcode::Phi)
+                    .count();
+                assert_eq!(
+                    phis,
+                    usize::from(!capture),
+                    "pointer={pointer} capture={capture} post={post}\n{}",
+                    stable(expander.module())
+                );
+                drop(expander);
+                let ty = m.value(values[0]).unwrap().ty.clone();
+                let mut emitter = InstructionEmitter::new(&mut m, f, layout).unwrap();
+                let mut sum = emitter.integer_constant(64, 0).unwrap();
+                for value in values {
+                    let value = emitter.convert(value, Type::Integer(64), ret).unwrap();
+                    sum = emitter.binary(Opcode::Add, sum, value, ret).unwrap();
+                }
+                let sum = emitter.convert(sum, ty, ret).unwrap();
+                drop(emitter);
+                m.set_operand(m.instruction(ret).unwrap().operands()[0], sum)
+                    .unwrap();
+                let mut text = stable(&m);
+                text.push_str("\ndefine i32 @main() {\nentry:\n");
+                for seed in 0..32u64 {
+                    let trips = seed % 7 + 1;
+                    let inner_trips = seed % 5 + 1;
+                    let (start, step, arguments, result_type) = if pointer {
+                        (
+                            4096u64,
+                            16u64,
+                            format!(
+                                "ptr inttoptr (i64 4096 to ptr), i64 3, i8 {trips}, i8 {inner_trips}"
+                            ),
+                            "ptr",
+                        )
+                    } else {
+                        let start = seed.wrapping_mul(0x9e3779b97f4a7c15);
+                        let step = seed.wrapping_mul(997).wrapping_sub(1199);
+                        (
+                            start,
+                            step,
+                            format!("i64 {start}, i64 {step}, i8 {trips}, i8 {inner_trips}, i64 1"),
+                            "i64",
+                        )
+                    };
+                    let counter =
+                        start.wrapping_add(step.wrapping_mul(trips - 1 + u64::from(post)));
+                    let expected = offsets.iter().fold(0u64, |sum, &offset| {
+                        sum.wrapping_add(counter.wrapping_add(offset as u64))
+                    });
+                    let expected = if pointer {
+                        format!("inttoptr (i64 {expected} to ptr)")
+                    } else {
+                        expected.to_string()
+                    };
+                    text.push_str(&format!(" %r{seed} = call {result_type} @{name}({arguments})\n %ok{seed} = icmp eq {result_type} %r{seed}, {expected}\n %all{seed} = and i1 {}, %ok{seed}\n", if seed == 0 { "true".into() } else { format!("%all{}",seed-1) }));
+                }
+                text.push_str(" %status = select i1 %all31, i32 0, i32 1\n ret i32 %status\n}\n");
+                llvm_check(&text, true);
+            }
+        }
+    }
+}
+
+#[test]
+fn enclosing_offset_sharing_preserves_distinct_initial_poison_dependencies() {
+    let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_dag.ll")).unwrap();
+    let f = function(&m, "nested");
+    let outer = block(&m, f, "outer");
+    let inner = block(&m, f, "inner");
+    let ret = terminator(&m, block(&m, f, "exit"));
+    let layout = llvm_passes::x86_default_data_layout();
+    let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+    let counter = analysis
+        .describe(outer, value(&m, f, "i"))
+        .unwrap()
+        .unwrap();
+    let extra = analysis
+        .expressions_mut()
+        .unknown(value(&m, f, "scale"))
+        .unwrap()
+        .unwrap();
+    let dependent_start = analysis
+        .expressions_mut()
+        .add(&counter.start, &extra, 1)
+        .unwrap();
+    let dependent = analysis
+        .expressions_mut()
+        .recurrence(outer, &dependent_start, &counter.step)
+        .unwrap();
+    let independent = analysis
+        .expressions_mut()
+        .recurrence(outer, &counter.start, &counter.step)
+        .unwrap();
+    let expression = Expression {
+        ty: Type::Integer(64),
+        start: dependent,
+        step: analysis.expressions_mut().constant(64, 0).unwrap(),
+        base: None,
+    };
+    let independent = Expression {
+        start: independent,
+        ..expression.clone()
+    };
+    let inputs = ExpansionInputs::from_data(analysis.into_data());
+    let mut expander = ExpressionExpander::new(&mut m, f, layout, &inputs).unwrap();
+    let poisoned = expander
+        .expand(&expression, inner, ret, &ExpansionOptions::default())
+        .unwrap();
+    let defined = expander
+        .expand(&independent, inner, ret, &ExpansionOptions::default())
+        .unwrap();
+    assert_ne!(poisoned, defined);
+    assert_eq!(
+        expander
+            .inserted()
+            .iter()
+            .filter(|&&i| expander.module().instruction(i).unwrap().opcode == Opcode::Phi)
+            .count(),
+        2
+    );
+    drop(expander);
+    m.set_operand(m.instruction(ret).unwrap().operands()[0], defined)
+        .unwrap();
+    let mut text = stable(&m);
+    text.push_str("\ndefine i32 @main() {\n %r = call i64 @nested(i64 17, i64 -3, i8 5, i8 2, i64 poison)\n %ok = icmp eq i64 %r, 5\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}
+
+#[test]
 fn a_failed_root_removes_completed_children_and_preserves_previous_expansions() {
     let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_dag.ll")).unwrap();
     let f = function(&m, "nested");
@@ -411,9 +591,15 @@ fn a_failed_root_removes_completed_children_and_preserves_previous_expansions() 
         .expressions_mut()
         .add(&original_outer.start, &seven, 1)
         .unwrap();
+    // A constant offset alone can now share the source. Change its stride
+    // too, so the failed root still has a newly emitted counter to roll back.
+    let shifted_step = analysis
+        .expressions_mut()
+        .scale(&original_outer.step, 2)
+        .unwrap();
     let shifted = analysis
         .expressions_mut()
-        .recurrence(outer_header, &shifted_start, &original_outer.step)
+        .recurrence(outer_header, &shifted_start, &shifted_step)
         .unwrap();
     let outer = Expression {
         ty: Type::Integer(64),
