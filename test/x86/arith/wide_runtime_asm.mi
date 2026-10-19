@@ -1,0 +1,296 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i128 @wide_udiv(i128, i128)
+declare i128 @wide_urem(i128, i128)
+declare i128 @wide_sdiv(i128, i128)
+declare i128 @wide_srem(i128, i128)
+declare float @wide_sitofp32(i128)
+declare double @wide_sitofp64(i128)
+declare float @wide_uitofp32(i128)
+declare double @wide_uitofp64(i128)
+declare i128 @wide_fptosi32(float)
+declare i128 @wide_fptosi64(double)
+declare i128 @wide_fptoui32(float)
+declare i128 @wide_fptoui64(double)
+declare i128 @wide_div_effects(i128, ptr)
+declare void @wide_unused_div(i128, i128, ptr)
+}
+g = import generic
+func @wide_udiv {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128>, %1:state = g.udiv %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// wide_udiv:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__udivti3@PLT
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_urem {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128>, %1:state = g.urem %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// wide_urem:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__umodti3@PLT
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_sdiv {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128>, %1:state = g.sdiv %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// wide_sdiv:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__divti3@PLT
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_srem {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>):
+    %r:llvm<i128>, %1:state = g.srem %a, %b, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<i128>):
+}
+// ```output
+// wide_srem:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__modti3@PLT
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_sitofp32 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %r:llvm<float> = g.sitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// wide_sitofp32:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__floattisf@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_sitofp64 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %r:llvm<double> = g.sitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// wide_sitofp64:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__floattidf@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_uitofp32 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %r:llvm<float> = g.uitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// wide_uitofp32:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__floatuntisf@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_uitofp64 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %r:llvm<double> = g.uitofp %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// wide_uitofp64:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	__floatuntidf@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_fptosi32 {
+  ^entry(%0:state, %a:llvm<float>):
+    %r:llvm<i128> = g.fptosi %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// wide_fptosi32:
+// 	.cfi_startproc
+// 	jmp	__fixsfti@PLT
+// 	.cfi_endproc
+// ```
+func @wide_fptosi64 {
+  ^entry(%0:state, %a:llvm<double>):
+    %r:llvm<i128> = g.fptosi %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// wide_fptosi64:
+// 	.cfi_startproc
+// 	jmp	__fixdfti@PLT
+// 	.cfi_endproc
+// ```
+func @wide_fptoui32 {
+  ^entry(%0:state, %a:llvm<float>):
+    %r:llvm<i128> = g.fptoui %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// wide_fptoui32:
+// 	.cfi_startproc
+// 	jmp	__fixunssfti@PLT
+// 	.cfi_endproc
+// ```
+func @wide_fptoui64 {
+  ^entry(%0:state, %a:llvm<double>):
+    %r:llvm<i128> = g.fptoui %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// wide_fptoui64:
+// 	.cfi_startproc
+// 	jmp	__fixunsdfti@PLT
+// 	.cfi_endproc
+// ```
+func @wide_div_effects {
+  ^entry(%0:state, %a:llvm<i128>, %p:llvm<ptr>):
+    %b:llvm<i128>, %1:state = g.load [align=16] %p, %0
+    %q:llvm<i128>, %2:state = g.sdiv %a, %b, %1
+    %3:state = g.store [align=16] %q, %p, %2
+    %r:llvm<i128>, %4:state = g.srem %a, %b, %3
+    %v:llvm<i128> = g.add %q, %r
+    g.return
+    > ^exit %4, %v
+  ^exit(%5:state, %6:llvm<i128>):
+}
+// ```output
+// wide_div_effects:
+// 	.cfi_startproc
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r14, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	(%rdx), %rbx
+// 	movq	8(%rdx), %r14
+// 	movq	%rdx, (%rsp)
+// 	movq	%rbx, %rdx
+// 	movq	%r14, %rcx
+// 	movq	%rsi, 8(%rsp)
+// 	movq	%rdi, 16(%rsp)
+// 	callq	__divti3@PLT
+// 	movq	(%rsp), %rcx
+// 	movq	%rax, (%rcx)
+// 	movq	%rdx, 8(%rcx)
+// 	movq	16(%rsp), %rdi
+// 	movq	8(%rsp), %rsi
+// 	movq	%rdx, (%rsp)
+// 	movq	%rbx, %rdx
+// 	movq	%r14, %rcx
+// 	movq	%rax, %rbx
+// 	callq	__modti3@PLT
+// 	movq	(%rsp), %rcx
+// 	addq	%rcx, %rdx
+// 	addq	%rbx, %rax
+// 	cmpq	%rbx, %rax
+// 	adcq	$0, %rdx
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_unused_div {
+  ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %p:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 2"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:state = g.store %2, %p, %0
+    %ignored:llvm<i128>, %4:state = g.udiv %a, %b, %3
+    %5:state = g.store %1, %p, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// wide_unused_div:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	$1, (%r8)
+// 	movq	%r8, (%rsp)
+// 	callq	__udivti3@PLT
+// 	movq	(%rsp), %rax
+// 	movq	$2, (%rax)
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

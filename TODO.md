@@ -62,8 +62,10 @@ Next improvements, with priorities to be checked against real inputs:
    alloca address needed as a value takes a LEA.
 3. Integers wider than 64 bits: i128 add/sub/mul, shifts, comparisons,
    bitwise operations, selects, loop values, non-atomic loads/stores and SysV
-   arguments/returns now lower to i64 words (doc/wide_integers.md). Left:
-   other widths, division/remainder, FP conversions, integer/vector bitcasts,
+   arguments/returns now lower to i64 words (doc/wide_integers.md). I128
+   division/remainder and float/double conversions use compiler runtime
+   helpers. Left: other widths, conversions for other FP formats,
+   integer/vector bitcasts, sharing i128 quotient/remainder helper calls,
    wide switches/intrinsics and nested aggregate members. Native scalar
    quotient/remainder pairs now share one `div`/`idiv` when the same-block
    state edges permit it (doc/x86_isel.md, "Division"). Cross-block sharing,

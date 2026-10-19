@@ -50,9 +50,9 @@ def test_real_pipelines_continue_after_unsupported_project_function(
     source = tmp_path / "mixed.ll"
     source.write_text(
         "define i32 @unsupported(i32 %x) {\n"
-        "  %wide = zext i32 %x to i128\n"
-        "  %v = udiv i128 %wide, 3\n"
-        "  %narrow = trunc i128 %v to i32\n  ret i32 %narrow\n}\n"
+        "  %wide = zext i32 %x to i256\n"
+        "  %v = udiv i256 %wide, 3\n"
+        "  %narrow = trunc i256 %v to i32\n  ret i32 %narrow\n}\n"
         "define i32 @good(i32 %x) {\n  ret i32 %x\n}\n",
         encoding="utf-8",
     )

@@ -1862,6 +1862,25 @@ mapping as struct results handles i128 block arguments, calls and returns.
 are ordinary fixed-register constraints; its low result and EFLAGS are also
 modeled.
 
+`lower_x86_mir` expands i128 signed and unsigned division/remainder to
+`__divti3`, `__udivti3`, `__modti3` and `__umodti3`. The call inherits the
+original state input and replaces its state output, including when the data
+result is unused. Quotient and remainder currently use separate helper calls.
+The native scalar division-sharing rule does not apply to these calls.
+
+Conversions between i128 and float/double also use compiler runtime helpers:
+`__floattisf`/`__floattidf` for signed inputs, `__floatuntisf`/`__floatuntidf`
+for unsigned inputs, and `__fixsfti`/`__fixdfti` or
+`__fixunssfti`/`__fixunsdfti` in the other direction. Direct conversion to the
+requested floating-point format avoids double rounding through an intermediate
+double. These pure conversions use an arbitrary input state, like `frem`;
+the returned data orders consumers. The runtime must supply these symbols,
+as libgcc or compiler-rt does. Their implementations are documented in
+compiler-rt's [division helper](https://github.com/llvm/llvm-project/blob/main/compiler-rt/lib/builtins/divti3.c),
+[integer-to-float helper](https://github.com/llvm/llvm-project/blob/main/compiler-rt/lib/builtins/floattisf.c),
+and [float-to-integer helper](https://github.com/llvm/llvm-project/blob/main/compiler-rt/lib/builtins/fixunsdfti.c).
+Other floating-point formats still require ABI and conversion support.
+
 The SysV convention passes i128 in two consecutive available general
 registers, low first, or in one 16-byte-aligned stack area. If only one
 register remains, neither word uses it and a later scalar argument may use

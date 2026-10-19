@@ -297,6 +297,63 @@ def _lower_constant(operation: Operation, layout: DataLayout) -> bool:
     return False
 
 
+_I128_DIVISION = {
+    ops.I_SDiv: "__divti3",
+    ops.I_UDiv: "__udivti3",
+    ops.I_SRem: "__modti3",
+    ops.I_URem: "__umodti3",
+}
+
+
+def _lower_i128_runtime(operation: Operation, function: MIFunction) -> bool:
+    """Use compiler runtime helpers for i128 division and float conversions.
+
+    Divisions keep their input/output state, including unused results. Pure
+    conversions use an arbitrary state like frem: the helper introduces no
+    source-visible memory effect and its data result orders its consumers.
+    """
+    name = operation.name
+    if name not in (
+        *_I128_DIVISION,
+        ops.I_SIToFP,
+        ops.I_UIToFP,
+        ops.I_FPToSI,
+        ops.I_FPToUI,
+    ):
+        return False
+    typ = g.value_type(operation.results[0])
+    arguments = tuple(g.data_inputs(operation))
+    wide = IntegerType(128)
+    if name in _I128_DIVISION:
+        if typ != wide:
+            return False
+        helper = _I128_DIVISION[name]
+    else:
+        to_float = name in (ops.I_SIToFP, ops.I_UIToFP)
+        source_type = g.value_type(arguments[0])
+        float_type = typ if to_float else source_type
+        if (source_type if to_float else typ) != wide or float_type not in (
+            typ_float,
+            typ_double,
+        ):
+            return False
+        suffix = "sf" if float_type is typ_float else "df"
+        if to_float:
+            prefix = "float" if name is ops.I_SIToFP else "floatun"
+            helper = f"__{prefix}ti{suffix}"
+        else:
+            prefix = "fix" if name is ops.I_FPToSI else "fixuns"
+            helper = f"__{prefix}{suffix}ti"
+    call = _emit_runtime_call(operation, helper, typ, arguments)
+    if name in _I128_DIVISION:
+        replace_call(operation, call)
+    else:
+        call.add_operand(arbitrary_state(function))
+        call.add_result(type_state)
+        replace_pure(operation, call)
+    return True
+
+
 def _lower_float_helpers(operation: Operation) -> bool:
     if operation.name not in (ops.I_Call, ops.I_FNeg, ops.I_FPToUI):
         return False
@@ -759,6 +816,7 @@ def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -
                     _lower_constant(operation, layout)
                     or expand_round(operation, policy)
                     or _lower_call(operation, policy)
+                    or _lower_i128_runtime(operation, function)
                     or _lower_float_helpers(operation)
                     or _lower_resume(operation)
                     or _lower_type_id(operation, function)

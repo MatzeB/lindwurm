@@ -55,7 +55,12 @@ independently atomic accesses.
 
 ## Remaining work
 
-Other widths, wide division and remainder, floating-point conversions,
+The x86 expression expansion pass now lowers i128 division/remainder and
+conversions to and from float/double to compiler runtime calls before this
+pass. Their logical i128 arguments and results use the ordinary pair ABI;
+see [x86 runtime lowering](x86_isel.md#wide-integers).
+
+Other widths, conversions involving other floating-point formats,
 wide integer/vector bitcasts, wide switches, and wide intrinsics without an
 earlier expansion still need rules. Aggregate members containing wide
 integers need recursive boundary flattening. Arithmetic can be improved with
