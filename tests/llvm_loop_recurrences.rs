@@ -1085,3 +1085,53 @@ fn long_shifted_phi_chains_remain_iterative_when_the_last_lag_is_queried_first()
     assert!(narrow.start.is_zero());
     assert_eq!(narrow.step.constant().to_bigint(), BigInt::from(1));
 }
+
+#[test]
+fn shared_backedge_dags_stay_linear_and_discard_provisional_descriptions() {
+    // Expanding both operands repeatedly without a scoped cache visits 2^48
+    // paths. The final cancellation still describes a simple +1 recurrence.
+    let mut source = String::from(
+        "define i64 @f() {\nentry:\n br label %loop\nloop:\n %iv = phi i64 [0, %entry], [%next, %loop]\n %v0 = add i64 %iv, 1\n",
+    );
+    for level in 1..=48 {
+        source.push_str(&format!(
+            " %v{level} = add i64 %v{}, %v{}\n",
+            level - 1,
+            level - 1
+        ));
+    }
+    source.push_str(" %zero = sub i64 %v48, %v48\n %one = add i64 %iv, 1\n %next = add i64 %one, %zero\n %again = icmp ult i64 %next, 4\n br i1 %again, label %loop, label %exit\nexit:\n ret i64 %v48\n}\n");
+    let m = llvm_parse::parse_module(&source).unwrap();
+    m.verify().unwrap();
+    let f = function(&m, "f");
+    let h = block(&m, f, "loop");
+    for reverse in [false, true] {
+        let mut analysis = LoopRecurrences::new(&m, f, x86_default_data_layout()).unwrap();
+        let mut queries = vec![
+            ("iv", 0i64, 1i64),
+            ("v0", 1, 1),
+            ("v48", 1 << 48, 1 << 48),
+            ("next", 1, 1),
+        ];
+        if reverse {
+            queries.reverse();
+        }
+        for (name, start, step) in queries {
+            let expression = analysis.describe(h, value(&m, f, name)).unwrap().unwrap();
+            assert_eq!(
+                expression.start.constant().to_bigint(),
+                BigInt::from(start),
+                "{name} reverse={reverse}"
+            );
+            assert_eq!(
+                expression.step.constant().to_bigint(),
+                BigInt::from(step),
+                "{name} reverse={reverse}"
+            );
+            assert!(
+                expression.start.is_constant() && expression.step.is_constant(),
+                "{name} reverse={reverse}"
+            );
+        }
+    }
+}

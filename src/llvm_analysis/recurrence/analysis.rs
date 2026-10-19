@@ -681,6 +681,9 @@ impl<'m> LoopRecurrences<'m> {
         let mut visiting = HashSet::new();
         let mut pending_phis = HashSet::new();
         let mut active_phis = 0_usize;
+        // PHI-dependent descriptions can be shared within their evaluation
+        // scope, but must not survive resolution of a provisional PHI.
+        let mut provisional = ProvisionalDescriptions::default();
         while let Some(event) = events.pop() {
             match event {
                 Event::Enter(read) => {
@@ -689,7 +692,11 @@ impl<'m> LoopRecurrences<'m> {
                         value,
                         extension,
                     } = read;
-                    if let Some(result) = self.cache.get(&(with_ranges, read)) {
+                    if let Some(result) = self
+                        .cache
+                        .get(&(with_ranges, read))
+                        .or_else(|| provisional.entries.get(&read))
+                    {
                         results.push(result.clone());
                         continue;
                     }
@@ -758,7 +765,12 @@ impl<'m> LoopRecurrences<'m> {
                     let instruction = self.expressions.module.instruction(id)?;
                     visiting.insert((read, active_phis));
                     let is_phi = instruction.opcode == Opcode::Phi;
-                    events.push(Event::Leave(read, active_phis, is_phi));
+                    events.push(Event::Leave(
+                        read,
+                        active_phis,
+                        is_phi,
+                        provisional.journal.len(),
+                    ));
                     if is_phi {
                         pending_phis.insert(read);
                     }
@@ -977,10 +989,19 @@ impl<'m> LoopRecurrences<'m> {
                     };
                     events.push(Event::Finish(read, result));
                 }
-                Event::Leave(read, depth, is_phi) => {
+                Event::Leave(read, depth, is_phi, mark) => {
                     visiting.remove(&(read, depth));
                     if is_phi {
                         pending_phis.remove(&read);
+                        // The completed PHI belongs to the enclosing scope;
+                        // its children's provisional descriptions do not.
+                        let result = provisional.entries.get(&read).cloned();
+                        provisional.rollback(mark);
+                        if active_phis != 0
+                            && let Some(result) = result
+                        {
+                            provisional.insert(read, result);
+                        }
                     }
                 }
                 Event::Finish(read, result) => {
@@ -1010,6 +1031,8 @@ impl<'m> LoopRecurrences<'m> {
                 Event::Store(read, result) => {
                     if active_phis == 0 {
                         self.cache.insert((with_ranges, read), result.clone());
+                    } else {
+                        provisional.insert(read, result.clone());
                     }
                     results.push(result);
                 }
@@ -1171,9 +1194,27 @@ impl Read {
         Self { value, ..self }
     }
 }
+#[derive(Default)]
+struct ProvisionalDescriptions {
+    entries: HashMap<Read, Option<Expression>>,
+    journal: Vec<Read>,
+}
+impl ProvisionalDescriptions {
+    fn insert(&mut self, read: Read, result: Option<Expression>) {
+        if self.entries.insert(read, result).is_none() {
+            self.journal.push(read);
+        }
+    }
+    fn rollback(&mut self, mark: usize) {
+        for read in self.journal.drain(mark..) {
+            self.entries.remove(&read);
+        }
+    }
+}
+
 enum Event {
     Enter(Read),
-    Leave(Read, usize, bool),
+    Leave(Read, usize, bool, usize),
     Structural(Read, InstructionId, usize),
     StartPhi(Read, Vec<ValueId>),
     HeaderPhi(Read, Expression, usize),

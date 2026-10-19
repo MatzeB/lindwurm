@@ -10958,3 +10958,26 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   The broader run proves wider successful coverage, not full behavioral or
   optimization parity. Continue with recurrence-analysis repeated work,
   bounded-search efficiency and classification of remaining output differences.
+
+## Cache recurrence descriptions within provisional PHI scopes
+
+- The gnugo/suicide process sample showed repeated traversal of shared DAGs
+  while PHIs were active. Keep an evaluation-local provisional cache, journal
+  additions at each PHI entry, and discard its child descriptions when that PHI
+  resolves. Only the completed PHI description survives in its enclosing scope.
+  Persistent caching and opaque cycle boundaries remain separate.
+- A 48-level shared backedge DAG would otherwise expand 2^48 paths. Its test
+  checks the +1 recurrence and the full doubled expression in both query orders;
+  it also catches stale provisional descriptions escaping to subsequent queries.
+- All 158 related library/recurrence/pipeline tests pass, including Python
+  algebra expectations, extended query orders, range proofs, poison lags and
+  chain rollback. Clippy with denied warnings, formatting and diff checks pass.
+  Logs: /tmp/llparse_lsr_provisional_{gate,clippy,fmt}.log.
+- gnugo/suicide completes in 0.566 seconds in the debug build, compared with the
+  previously sampled run still executing after 85 seconds. Its output is
+  byte-identical. Replaying every Rust case in the broader 486-case corpus
+  produces byte-identical output for all 486, with no failures, in 140 seconds.
+  Thus the earlier Python comparison counts and independent verifier evidence
+  remain applicable. Artifacts: /tmp/llparse_lsr_provisional_suicide_timing.log,
+  /tmp/llparse_lsr_provisional_replay.log,
+  /tmp/llparse-lsr-provisional-replay-01/report.json.

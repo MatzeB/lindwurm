@@ -1562,3 +1562,13 @@ repeated work in recurrence descriptions inside PHI traversal; current analysis
 avoids caching while PHIs are active. Investigate scoped provisional caching
 without reintroducing cycle/query-order bugs. The remaining mismatches still
 need classification; verifier success alone does not establish equivalence.
+
+## Scoped caching of provisional recurrence descriptions
+
+Descriptions made while PHIs are active now share a temporary cache. Each PHI
+invalidates descriptions computed inside its scope on resolution, retaining
+only its completed description in the enclosing scope. A shared 48-level DAG
+regression verifies affine results and subsequent reads in both query orders.
+All 158 related tests pass. gnugo/suicide drops from over 85 seconds to 0.566
+seconds locally; all 486 broader corpus Rust outputs remain byte-identical.
+This improves analysis performance without changing comparison counts.
