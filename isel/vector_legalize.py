@@ -690,7 +690,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         result = _constant(anchor, _zero(part_type))
     elif isinstance(source, (ConstantVector, ConstantExpr)):
         if lanes:
-            result = _constant(anchor, _constant_lane(source, number))
+            result = _constant(anchor, constant_lane(source, number))
         else:
             assert isinstance(part_type, VectorType)
             result = _constant(
@@ -698,7 +698,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
                 ConstantVector(
                     part_type,
                     [
-                        _constant_lane(source, start + n)
+                        constant_lane(source, start + n)
                         for n in range(part_type.num_elements)
                     ],
                 ),
@@ -829,7 +829,7 @@ def _zero(typ: Type) -> Constant:
     return ConstantInt(typ, 0)
 
 
-def _constant_lane(constant: Constant, number: int) -> Constant:
+def constant_lane(constant: Constant, number: int) -> Constant:
     """Lane `number` of vector constant `constant`. A constant expression's
     lane is the expression of its operands' lanes, a scalar operand standing
     for all lanes: the lane of a GEP of a vector of indices is the GEP of
@@ -858,7 +858,7 @@ def _constant_lane(constant: Constant, number: int) -> Constant:
             if isinstance(operand_type, VectorType):
                 if operand_type.num_elements != typ.num_elements:
                     raise ValueError("Cannot take apart a cast that changes lanes")
-                operand = _constant_lane(operand, number)
+                operand = constant_lane(operand, number)
             operands.append(operand)
         if isinstance(constant, GetElementPtrConstantExpr):
             return GetElementPtrConstantExpr(
@@ -1144,7 +1144,7 @@ def _subvector(
         return _constant(
             anchor,
             ConstantVector(
-                part, [_constant_lane(source, start + n) for n in range(lanes)]
+                part, [constant_lane(source, start + n) for n in range(lanes)]
             ),
         )
     if _lanes(ctx, value):

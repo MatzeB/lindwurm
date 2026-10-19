@@ -132,8 +132,27 @@ function, as llc writes "Address of block that was removed by CodeGen";
 data and code still refer to it. Differences of two labels are resolved by
 the assembler (`doc/x86_isel.md`).
 
-Not supported: vectors of addresses from a vector `getelementptr`; pointer
-authentication, which x86 does not have; ifuncs.
+A thread-local alias is an alias like any other: the assembler gives it
+the aliasee's TLS type, and code reaches it through the same sequences.
+
+An ifunc is a function whose address the dynamic loader asks its resolver
+for: `.type name,@gnu_indirect_function` and `name = resolver`, with the
+linkage directives of a definition, as llc writes it for ELF. Calls go
+through the PLT, which the loader fills with the resolved address. Mach-O
+has no such symbol type (llc makes lazy-pointer stubs there); we refuse it.
+
+A vector of addresses, as a vector `getelementptr` makes, is written lane
+by lane, each lane the address of its base and indices.
+
+A function in a comdat goes into its section group, `.text.<name>` with the
+`axG` flags, beside the data of the comdat, so that the linker keeps one
+copy of an inline function that several objects define. Its jump tables
+(`.rodata.<name>`) and exception table (`.gcc_except_table.<name>`) go into
+the group too: they refer to labels in its code, and a table outside the
+group of a discarded copy would refer to a discarded section. Mach-O keeps
+`.weak_definition` alone.
+
+Not supported: pointer authentication, which x86 does not have.
 
 
 ## Jump tables

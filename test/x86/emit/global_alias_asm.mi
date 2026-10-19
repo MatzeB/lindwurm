@@ -54,6 +54,7 @@ func @_ZN1SC2Ei {
   ^exit(%2:state):
 }
 // ```output
+// .section	.text._ZN1SC2Ei,"axG",@progbits,_ZN1SC2Ei,comdat
 // .weak	_ZN1SC2Ei
 // _ZN1SC2Ei:
 // 	.cfi_startproc

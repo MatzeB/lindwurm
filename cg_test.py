@@ -93,6 +93,7 @@ from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import (
+    function_comdat_group,
     name_unnamed_globals,
     x86_emit_exception_data,
     x86_emit_function,
@@ -923,6 +924,7 @@ def _emit_function(state: StageContext) -> None:
         rtlib_use_got=policy.rtlib_use_got,
         unwind_table=policy.unwind_table,
         module_exceptions=ctx.module_exceptions,
+        comdat=function_comdat_group(declaration),
         footer=state.footer,
     )
     if constant_pool:

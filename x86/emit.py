@@ -17,7 +17,8 @@ from ir.ir import (
     Value,
 )
 from ir.print import format_operation_name
-from llvm_ir.globals import GlobalValue, is_local_linkage
+from llvm_ir.function import Function
+from llvm_ir.globals import ComdatSelectionKind, GlobalValue, is_local_linkage
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
 from llvm_ir.visibility import Visibility
@@ -337,6 +338,15 @@ _WEAK_LINKAGES = frozenset(
 )
 
 
+def function_comdat_group(function: Function) -> str | None:
+    """The section group a function's code goes into: its comdat's, unless
+    that one asks for no deduplication, which only names it."""
+    comdat = function.comdat
+    if comdat is None or comdat.selection_kind is ComdatSelectionKind.NO_DEDUPLICATE:
+        return None
+    return comdat.name
+
+
 def symbol_directives(
     format: _AssemblyFormat,
     name: str,
@@ -370,6 +380,7 @@ def _begin_function(
     alignment: int,
     format: _AssemblyFormat,
     visibility: Visibility = Visibility.DEFAULT,
+    section: str = ".text",
 ) -> None:
     global_directive = symbol_directives(format, name, linkage, visibility)
     # Nothing executes the padding in front of a function, so its fill byte
@@ -380,7 +391,7 @@ def _begin_function(
     type_directive = format.function_type.format(name=name)
     out.write(
         f"""\
-.text
+{section}
 {global_directive}\
 {align_directive}\
 {type_directive}\
@@ -1032,9 +1043,13 @@ def x86_emit_function(
     rtlib_use_got: bool = False,
     unwind_table: bool = False,
     module_exceptions: ModuleExceptions | None = None,
+    comdat: str | None = None,
     footer: bool = True,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
+    A function in the section group `comdat` (`function_comdat_group()`)
+    takes its jump tables and exception table into the group, as their
+    labels are in its code, which the linker may discard.
     `avx` says whether the function may use VEX encodings (`V_SET0`),
     `rtlib_use_got` whether it calls runtime functions through the GOT,
     `unwind_table` whether it has a frame description, whose rows
@@ -1058,7 +1073,20 @@ def x86_emit_function(
     if symbol_names is None:
         symbol_names = {}
     emitted_name = symbol_names.get(name, format.symbol_name(name, linkage))
-    _begin_function(out, emitted_name, linkage, alignment, format, visibility)
+    text_section = ".text"
+    table_section = format.constant_section
+    lsda_section = format.lsda_section
+    if comdat is not None and format.comdat_groups:
+        stem = name.removeprefix("\x01")
+        group = f"{_quoted(comdat)},comdat"
+        text_section = f'.section\t{_quoted(".text." + stem)},"axG",@progbits,{group}'
+        table_section = f'.section\t{_quoted(".rodata." + stem)},"aG",@progbits,{group}'
+        lsda_section = (
+            f'.section\t{_quoted(".gcc_except_table." + stem)},"aG",@progbits,{group}'
+        )
+    _begin_function(
+        out, emitted_name, linkage, alignment, format, visibility, text_section
+    )
     lsda = lsda_plan(function) if unwind_table else None
     function_begin = format.private_label(f"func_begin{function_number}")
     if lsda is not None:
@@ -1129,7 +1157,7 @@ def x86_emit_function(
             function_begin=function_begin,
             symbol=partial(_symbol_name, ctx),
             private_label=format.private_label,
-            section=format.lsda_section,
+            section=lsda_section,
             module=module,
             stubs=format.eh_stubs,
         )
@@ -1141,7 +1169,7 @@ def x86_emit_function(
                 private_label=format.private_label,
             )
     if tables:
-        out.write(f"{format.constant_section}\n")
+        out.write(f"{table_section}\n")
         for index, (dispatch, table) in enumerate(tables):
             label = _jump_table_label(ctx, index)
             out.write(f".p2align\t2\n{label}:\n")

@@ -883,15 +883,15 @@ lifetime-region colors, after state-SSA validation and a final CFG check. Left:
 ## Global data: what is left
 
 `x86/emit_data.py` writes every global variable the SingleSource benchmarks have
-(`doc/x86_emit.md`); of the forms `test/llvm_parse/globals.ll` has, these remain:
+(`doc/x86_emit.md`), along with aliases, thread-local aliases, ifuncs (ELF)
+and vectors of addresses; functions in comdats go into their section group
+with their jump and exception tables. Of the forms `test/llvm_parse/globals.ll`
+has, these remain:
 
-- A vector `getelementptr` in an initializer, element by element.
-- Aliases and ifuncs (`.set`, `.type ..., @gnu_indirect_function`).
-- Functions in comdats: data goes into its section group, functions still
-  only become `.weak`.
+- Ifuncs on Mach-O, which need lazy-pointer stubs as llc makes them.
 - Thread-local variables (doc/x86_isel.md): the sequences of the large
-  code model and of x32, once the backend supports those at all, and
-  thread-local aliases, once aliases are supported.
+  code model and of x32, once the backend supports those at all.
+- Address spaces other than 0 and target extension types in data.
 
 The parser also carries GC names, prefix/prologue data, personality
 functions and metadata attachments; parsing and round-tripping them does not

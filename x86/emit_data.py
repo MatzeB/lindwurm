@@ -40,6 +40,9 @@ ones.
 A `blockaddress` is the private label of the block an indirect branch
 lands in (mir/block_address.py).
 
+A vector of addresses, as a vector `getelementptr` makes, is written lane
+by lane.
+
 Not supported: constant expressions other than address offsets and
 differences.
 """
@@ -50,6 +53,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TextIO
 
+from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     CAST_OPCODES,
     BlockAddress,
@@ -76,6 +80,7 @@ from llvm_ir.gep import decompose_gep, signed_index
 from llvm_ir.globals import (
     ComdatSelectionKind,
     GlobalAlias,
+    GlobalIFunc,
     GlobalValue,
     GlobalVariable,
 )
@@ -337,6 +342,12 @@ class _DataWriter:
                 operand_type = constant.operands[0].type
                 if isinstance(operand_type, VectorType):
                     return self._elements(constant.operands[0], operand_type)
+            if isinstance(constant, GetElementPtrConstantExpr):
+                # Lane by lane: the GEP of each lane's base and indices.
+                return [
+                    self._evaluate(constant_lane(constant, number))
+                    for number in range(type.num_elements)
+                ]
         raise ValueError(f"Cannot emit vector {constant.__class__.__name__}")
 
     def _symbol(self, global_value: GlobalValue) -> str:
@@ -689,6 +700,28 @@ def _emit_alias(
     out.write(f"{symbol} = {target}\n")
 
 
+def _emit_ifunc(
+    out: TextIO,
+    ifunc: GlobalIFunc,
+    symbol_names: Mapping[str, str],
+    format: _AssemblyFormat,
+) -> None:
+    """A symbol of type `@gnu_indirect_function` set to its resolver, which
+    the dynamic loader calls for the address, as llc writes it for ELF."""
+    if not format.function_type:
+        raise ValueError(f"ifunc {ifunc.name} needs ELF")
+    symbol = symbol_names.get(ifunc.name, format.symbol_name(ifunc.name, ifunc.linkage))
+    resolver = ifunc.operands[GlobalIFunc.OP_resolver]
+    if not isinstance(resolver, Function):
+        raise ValueError(f"ifunc {ifunc.name} needs a function as its resolver")
+    target = symbol_names.get(
+        resolver.name, format.symbol_name(resolver.name, resolver.linkage)
+    )
+    out.write(symbol_directives(format, symbol, ifunc.linkage, ifunc.visibility))
+    out.write(f".type\t{symbol},@gnu_indirect_function\n")
+    out.write(f"{symbol} = {target}\n")
+
+
 def x86_emit_globals(
     out: TextIO,
     globals_: Iterable[GlobalValue],
@@ -712,6 +745,8 @@ def x86_emit_globals(
     for global_value in global_values:
         if isinstance(global_value, GlobalAlias):
             _emit_alias(out, global_value, symbol_names, format, layout)
+        elif isinstance(global_value, GlobalIFunc):
+            _emit_ifunc(out, global_value, symbol_names, format)
 
     if footer:
         out.write(format.module_footer)
