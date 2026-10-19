@@ -31,6 +31,7 @@ from x86.gen.instructions import (
     I_CALL64r_INVOKE,
     I_MOV64mr,
     I_MOV64rm,
+    I_MOV64rr,
 )
 from x86.isel.lowering import lower_to_x86
 from x86.passes import x86_split_critical_edges
@@ -443,15 +444,24 @@ def test_dynamic_alloca_preserves_load_policy_and_store_dependencies(
     loads = [op for op in operations if op.name is I_MOV64rm]
     (store,) = [op for op in operations if op.name is I_MOV64mr]
     assert len(loads) == 2
-    entry_state = function.entry().arguments[0]
+    # The alloca's write of RSP and its copy out as the pointer thread the
+    # state; the loads follow it.
+    write, pointer = [
+        op for op in operations if op.name is I_MOV64rr and len(op.results) == 2
+    ]
+    if _states(write) != [function.entry().arguments[0]]:
+        write, pointer = pointer, write
+    assert _states(write) == [function.entry().arguments[0]]
+    assert _states(pointer) == [write.results[1]]
+    alloca_state = pointer.results[1]
     if parallel:
-        assert all(_states(load) == [entry_state] for load in loads)
+        assert all(_states(load) == [alloca_state] for load in loads)
         (join,) = [op for op in operations if op.name is STATE_JOIN]
         assert set(_states(join)) == {load.results[0] for load in loads}
         assert _states(store) == [join.results[0]]
     else:
         assert not any(op.name is STATE_JOIN for op in operations)
-        first = next(load for load in loads if _states(load) == [entry_state])
+        first = next(load for load in loads if _states(load) == [alloca_state])
         second = next(load for load in loads if load is not first)
         assert _states(second) == [first.results[0]]
         assert _states(store) == [second.results[0]]

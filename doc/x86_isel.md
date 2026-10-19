@@ -1501,8 +1501,41 @@ value where its definition put it.
 Such a function has the `DYNAMIC_STACK` property: it always gets a frame
 pointer, which addresses its stack objects, and the epilogue restores RSP
 from RBP before releasing the frame. As the new memory starts at RSP, where
-outgoing stack arguments go, frame layout refuses those in such a function,
-and `llvm.stacksave`/`stackrestore` are not selected yet.
+outgoing stack arguments go, frame layout refuses those in such a function.
+
+`llvm.stacksave` and `llvm.stackrestore` read and write the same RSP value
+and are selected up front with the allocas, in program order: a save is a
+copy of RSP, or the pointer of the block's previous alloca, which equals
+RSP; a restore is a copy of the saved value into RSP, and a function with
+one is `DYNAMIC_STACK` too. An alloca after a save subtracts from the saved
+value; one after a restore copies RSP again. SSA construction threads them
+with the allocas.
+
+That threading orders the reads and writes of RSP among themselves, but not
+a restore against what still uses the memory it releases: the loads, stores
+and calls on an array, and any call, whose return address and frame would
+land in that memory. Two designs would order it: give the restore a state
+operand, or give calls an RSP operand. The restore takes state, as LLVM's
+SelectionDAG chains its STACKRESTORE:
+
+- The state chain already orders every load, store and call. A restore
+  that takes and produces state follows all of them and precedes what comes
+  after, with nothing new in the scheduler or in placement.
+- An RSP operand would order only calls, not the loads and stores of the
+  array. A call reading the old RSP value would not even keep the restore,
+  which defines a new one, behind it: that takes an anti-dependence, which
+  the scheduler does not have, and as RSP can be neither spilled nor
+  copied, two of its values live at once could not be repaired either.
+  Every call of every function would carry the operand besides.
+
+The other reads of RSP that a later write has to follow take the state as
+well: an alloca's copy into RSP and its copy out as the pointer, and a
+save's copy of RSP. Every RSP value then has its readers before the next
+write, as they either precede it in the state chain or feed it, as the copy
+of RSP an alloca subtracts from does. The state also keeps them in their
+block, so that placement cannot carry a read past a write. Allocas, saves
+and restores then keep their order with the memory accesses around them,
+which LLVM's chain does as well.
 
 Frame layout records the size and each stack object's concrete offset, then
 sets `FRAME_LAYOUTED`. Symbolic addresses still refer to those objects, so the

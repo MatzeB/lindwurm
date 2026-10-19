@@ -1,0 +1,238 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// A stacksave copies RSP, or takes the pointer of the block's previous
+// alloca, which equals it; a stackrestore copies the saved value into RSP.
+// The copies, and each alloca's write of RSP and copy out as the pointer,
+// thread the state, so a restore follows the calls and loads before it
+// (doc/x86_isel.md, "Stack").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @use(ptr)
+declare void @other()
+declare ptr @llvm.stacksave.p0()
+declare void @llvm.stackrestore.p0(ptr)
+declare ptr @llvm.stacksave()
+declare void @llvm.stackrestore(ptr)
+declare void @loop(i64)
+declare void @no_alloca()
+declare i32 @nested(i64)
+declare i32 @elsewhere(i64, i1)
+}
+g = import generic
+x = import x86
+func @loop {
+  ^entry(%0:state, %n:i64[x.rdi]):
+    %1:i64 = g.iconst [0]
+    %llvm.stackrestore.p0:i64<ptr> = g.global [@llvm.stackrestore.p0]
+    %use:i64<ptr> = g.global [@use]
+    %2:i64 = g.iconst [1]
+    %llvm.stacksave.p0:i64<ptr> = g.global [@llvm.stacksave.p0]
+    g.br
+    > ^body %0, %1
+  ^body(%3:state, %i:i64):
+    %sp:i64<ptr>, %4:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave.p0, %3
+    %5:i64 = g.iconst [4]
+    %6:i64 = g.mul %i, %5
+    %7:i64 = g.iconst [4]
+    %8:i64 = g.iconst [19]
+    %9:i64 = g.add %6, %8
+    %10:i64 = g.and [name="alloca.size.2"] %9, %16
+    %a:i64<ptr>, %11:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %10, %4
+    %12:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %11
+    %13:state = g.call [function_type=llvm<"void (ptr)">] %llvm.stackrestore.p0, %sp, %12
+    %next:i64 = g.add %i, %2
+    %c:i32<i1> = g.icmp [pred=$g.ult] %next, %n
+    %14:i64 = g.iconst [4]
+    %15:i64 = g.iconst [15]
+    %16:i64 = g.iconst [-16]
+    g.br [probabilities=(0x7c000000, 0x04000000)] %c
+    > ^body %13, %next
+    > ^done %13
+  ^done(%17:state):
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+// ```output
+// func @loop dynamic_stack {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^body %0, %10, %2
+//   ^body(%11:state, %12:x.gr64, %13:x.rsp):
+//     %14:x.gr64, %15:state = x.MOV64rr %13:x.gr64, %11:state
+//     %16:x.gr64, %17:x.eflags = x.SUB64rr %14:x.gr64, %24:x.gr64
+//     %18:x.rsp, %19:state = x.MOV64rr %16:x.gr64, %15:state
+//     %20:x.gr64, %21:state = x.MOV64rr %18:x.gr64, %19:state
+//     %22:x.rsp, %23:state = x.MOV64rr %14:x.gr64, %29:state
+//     %24:x.gr64, %25:x.eflags = x.AND64ri32 [-16] %26:x.gr64
+//     %26:x.gr64 = x.LEA64r [19(,#0,4)] %12:x.gr64
+//     %27:x.eflags = x.CMP64rr %28:x.gr64, %1:x.gr64
+//     %28:x.gr64 = x.LEA64r [1(#0)] %12:x.gr64
+//     %29:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %21:state, %20:x.rdi, %9:state
+//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %27:x.eflags
+//     > ^body %23, %28, %22
+//     > ^done %23
+//   ^done(%30:state):
+//     x.RET64
+//     > ^exit %30, %22, %3, %4, %5, %6, %7, %8
+//   ^exit(%31:state, %32:x.rsp, %33:x.rbx, %34:x.rbp, %35:x.r12, %36:x.r13, %37:x.r14, %38:x.r15):
+// }
+// ```
+func @no_alloca {
+  ^entry(%0:state):
+    %llvm.stackrestore.p0:i64<ptr> = g.global [@llvm.stackrestore.p0]
+    %other:i64<ptr> = g.global [@other]
+    %llvm.stacksave.p0:i64<ptr> = g.global [@llvm.stacksave.p0]
+    %sp:i64<ptr>, %1:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave.p0, %0
+    %2:state = g.call [function_type=llvm<"void ()">] %other, %1
+    %3:state = g.call [function_type=llvm<"void (ptr)">] %llvm.stackrestore.p0, %sp, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// func @no_alloca dynamic_stack {
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.frame_setup %0:state
+//     %9:x.gr64, %10:state = x.MOV64rr %1:x.gr64, %0:state
+//     %11:x.rsp, %12:state = x.MOV64rr %9:x.gr64, %13:state
+//     %13:state = x.CALL64pcrel32 [@other@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %8:state
+//     x.RET64
+//     > ^exit %12, %11, %2, %3, %4, %5, %6, %7
+//   ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @nested {
+  ^entry(%0:state, %n:i64[x.rdi]):
+    %other:i64<ptr> = g.global [@other]
+    %llvm.stackrestore.p0:i64<ptr> = g.global [@llvm.stackrestore.p0]
+    %use:i64<ptr> = g.global [@use]
+    %llvm.stacksave.p0:i64<ptr> = g.global [@llvm.stacksave.p0]
+    %outer:i64<ptr>, %1:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave.p0, %0
+    %2:i64 = g.mul [name="alloca.size.0"] %n, %22
+    %3:i64 = g.add [name="alloca.size.1"] %2, %23
+    %4:i64 = g.and [name="alloca.size.2"] %3, %24
+    %a:i64<ptr>, %5:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %4, %1
+    %inner:i64<ptr>, %6:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave.p0, %5
+    %7:i64 = g.mul [name="alloca.size.3"] %n, %25
+    %8:i64 = g.add [name="alloca.size.4"] %7, %26
+    %9:i64 = g.and [name="alloca.size.5"] %8, %27
+    %b:i64<ptr>, %10:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %9, %6
+    %11:state = g.call [function_type=llvm<"void (ptr)">] %use, %b:x.rdi, %10
+    %12:state = g.call [function_type=llvm<"void (ptr)">] %llvm.stackrestore.p0, %inner, %11
+    %13:i64 = g.mul [name="alloca.size.6"] %n, %28
+    %14:i64 = g.add [name="alloca.size.7"] %13, %29
+    %15:i64 = g.and [name="alloca.size.8"] %14, %30
+    %c:i64<ptr>, %16:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %15, %12
+    %17:state = g.call [function_type=llvm<"void (ptr)">] %use, %c:x.rdi, %16
+    %18:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %17
+    %x:i32, %19:state = g.load %a, %18
+    %20:state = g.call [function_type=llvm<"void (ptr)">] %llvm.stackrestore.p0, %outer, %19
+    %21:state = g.call [function_type=llvm<"void ()">] %other, %20
+    %22:i64 = g.iconst [4]
+    %23:i64 = g.iconst [15]
+    %24:i64 = g.iconst [-16]
+    %25:i64 = g.iconst [4]
+    %26:i64 = g.iconst [15]
+    %27:i64 = g.iconst [-16]
+    %28:i64 = g.iconst [4]
+    %29:i64 = g.iconst [15]
+    %30:i64 = g.iconst [-16]
+    g.return
+    > ^exit %21, %x
+  ^exit(%31:state, %32:i32[x.rax]):
+}
+// ```output
+// func @nested dynamic_stack {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:x.gr64, %11:state = x.MOV64rr %2:x.gr64, %0:state
+//     %12:x.gr64, %13:x.eflags = x.SUB64rr %10:x.gr64, %35:x.gr64
+//     %14:x.rsp, %15:state = x.MOV64rr %12:x.gr64, %11:state
+//     %16:x.gr64, %17:state = x.MOV64rr %14:x.gr64, %15:state
+//     %18:x.gr64, %19:x.eflags = x.SUB64rr %16:x.gr64, %37:x.gr64
+//     %20:x.rsp, %21:state = x.MOV64rr %18:x.gr64, %17:state
+//     %22:x.gr64, %23:state = x.MOV64rr %20:x.gr64, %21:state
+//     %24:x.rsp, %25:state = x.MOV64rr %16:x.gr64, %49:state
+//     %26:x.gr64 = x.MOV64rr %24:x.gr64
+//     %27:x.gr64, %28:x.eflags = x.SUB64rr %26:x.gr64, %39:x.gr64
+//     %29:x.rsp, %30:state = x.MOV64rr %27:x.gr64, %25:state
+//     %31:x.gr64, %32:state = x.MOV64rr %29:x.gr64, %30:state
+//     %33:x.rsp, %34:state = x.MOV64rr %10:x.gr64, %44:state
+//     %35:x.gr64, %36:x.eflags = x.AND64ri32 [-16] %41:x.gr64
+//     %37:x.gr64, %38:x.eflags = x.AND64ri32 [-16] %42:x.gr64
+//     %39:x.gr64, %40:x.eflags = x.AND64ri32 [-16] %43:x.gr64
+//     %41:x.gr64 = x.LEA64r [15(,#0,4)] %1:x.gr64
+//     %42:x.gr64 = x.LEA64r [15(,#0,4)] %1:x.gr64
+//     %43:x.gr64 = x.LEA64r [15(,#0,4)] %1:x.gr64
+//     %44:state, %45:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %47:state, %16:x.gr64
+//     %46:state = x.CALL64pcrel32 [@other@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %34:state, %9:state
+//     %47:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %48:state, %16:x.rdi, %9:state
+//     %48:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %32:state, %31:x.rdi, %9:state
+//     %49:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %22:x.rdi, %9:state
+//     x.RET64
+//     > ^exit %46, %45, %33, %3, %4, %5, %6, %7, %8
+//   ^exit(%50:state, %51:x.rax, %52:x.rsp, %53:x.rbx, %54:x.rbp, %55:x.r12, %56:x.r13, %57:x.r14, %58:x.r15):
+// }
+// ```
+func @elsewhere {
+  ^entry(%0:state, %n:i64[x.rdi], %c:i32<i1>[x.rsi]):
+    %1:i32 = g.iconst [0]
+    %other:i64<ptr> = g.global [@other]
+    %llvm.stackrestore:i64<ptr> = g.global [@llvm.stackrestore]
+    %use:i64<ptr> = g.global [@use]
+    %llvm.stacksave:i64<ptr> = g.global [@llvm.stacksave]
+    %sp:i64<ptr>, %2:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^array %2
+    > ^done %2, %1
+  ^array(%3:state):
+    %4:i64 = g.mul [name="alloca.size.0"] %n, %10
+    %5:i64 = g.add [name="alloca.size.1"] %4, %11
+    %6:i64 = g.and [name="alloca.size.2"] %5, %12
+    %a:i64<ptr>, %7:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %3
+    %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %7
+    %x:i32, %9:state = g.load %a, %8
+    %10:i64 = g.iconst [4]
+    %11:i64 = g.iconst [15]
+    %12:i64 = g.iconst [-16]
+    g.br
+    > ^done %9, %x
+  ^done(%13:state, %r:i32):
+    %14:state = g.call [function_type=llvm<"void (ptr)">] %llvm.stackrestore, %sp, %13
+    %15:state = g.call [function_type=llvm<"void ()">] %other, %14
+    g.return
+    > ^exit %15, %r
+  ^exit(%16:state, %17:i32[x.rax]):
+}
+// ```output
+// func @elsewhere dynamic_stack {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64, %12:state = x.MOV64rr %3:x.gr64, %0:state
+//     %13:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %13:x.eflags
+//     > ^array %12
+//     > ^done %12, %14
+//   ^array(%15:state):
+//     %16:x.gr64 = x.MOV64rr %3:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.SUB64rr %16:x.gr64, %23:x.gr64
+//     %19:x.rsp, %20:state = x.MOV64rr %17:x.gr64, %15:state
+//     %21:x.gr64, %22:state = x.MOV64rr %19:x.gr64, %20:state
+//     %23:x.gr64, %24:x.eflags = x.AND64ri32 [-16] %25:x.gr64
+//     %25:x.gr64 = x.LEA64r [15(,#0,4)] %1:x.gr64
+//     %26:state, %27:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %28:state, %21:x.gr64
+//     %28:state = x.CALL64pcrel32 [@use@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %22:state, %21:x.rdi, %10:state
+//     x.JMP_1
+//     > ^done %26, %27
+//   ^done(%29:state, %30:x.gr64):
+//     %31:x.rsp, %32:state = x.MOV64rr %11:x.gr64, %29:state
+//     %33:state = x.CALL64pcrel32 [@other@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %32:state, %10:state
+//     x.RET64
+//     > ^exit %33, %30, %31, %4, %5, %6, %7, %8, %9
+//   ^exit(%34:state, %35:x.rax, %36:x.rsp, %37:x.rbx, %38:x.rbp, %39:x.r12, %40:x.r13, %41:x.r14, %42:x.r15):
+// }
+// ```

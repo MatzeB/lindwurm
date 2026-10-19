@@ -41,3 +41,9 @@ class X86ISel(ISelContext):
     fp80_scratch: StackObject | None = None
     # The frame slot of each static alloca selected so far.
     alloca_slots: dict[Operation, StackObject] = field(default_factory=dict)
+    # The selected operations of each dynamic alloca, stacksave and
+    # stackrestore that its state threads through, in order
+    # (x86/isel/_isel_dynamic_stack.py).
+    stack_state_chains: dict[Operation, list[Operation]] = field(
+        default_factory=dict, repr=False
+    )

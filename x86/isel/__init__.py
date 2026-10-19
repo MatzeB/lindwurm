@@ -1497,6 +1497,17 @@ def _isel_builtin(
         # remain in the incoming state chain.
         return _isel_builtin_state(ctx, llvm_call), None
 
+    if (intrinsic := _isel_dynamic_stack.stack_intrinsic(llvm_call)) is not None:
+        # Selected up front with the dynamic allocas (_select_function()).
+        state = _isel_dynamic_stack.thread_stack_state(ctx, llvm_call)
+        assert state is not None
+        isel_map_state(ctx, llvm_call, state)
+        if intrinsic == "stackrestore":
+            return state, None
+        saved = ctx.value_map[g.result_value(llvm_call)]
+        assert isinstance(saved, Value)
+        return state, saved
+
     if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
         # LLVM-to-MIR transfer validates the signature before state planning.
         # Slots live for the entire frame until we implement lifetime-based
@@ -5156,6 +5167,8 @@ def _state_vaarg(ctx: X86ISel, value: Operation) -> Value:
 
 
 def _state_alloca(ctx: X86ISel, value: Operation) -> Value | Forward:
+    if (state := _isel_dynamic_stack.thread_stack_state(ctx, value)) is not None:
+        return state
     if g.result_value(value) not in ctx.value_map:
         isel_map_value(ctx, value, _isel_alloca(ctx, value))
     return _isel_builtin_state(ctx, value)

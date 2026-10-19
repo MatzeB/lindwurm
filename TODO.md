@@ -53,12 +53,9 @@ Next improvements, with priorities to be checked against real inputs:
    Vector and aggregate variadic arguments. The varargs prologue saves the
    whole register area; it could skip unused argument registers and guard
    the XMM saves with the incoming AL.
-5. Dynamic allocas thread RSP as an SSA value and use the frame pointer
-   (doc/x86_isel.md, "Stack"). Left: `stacksave`/`stackrestore`, which read
-   and write that value (SimpleMOC, 7zip). Selecting them as copies of RSP up
-   front with the allocas threads them, but a restore must also stay behind
-   every call that may still use the space below RSP, and calls read no RSP
-   in MIR: the restore needs a state operand, or calls an RSP operand; outgoing stack arguments in such functions, which
+5. Dynamic allocas, `stacksave` and `stackrestore` thread RSP as an SSA
+   value and the state, and use the frame pointer (doc/x86_isel.md,
+   "Stack"). Left: outgoing stack arguments in such functions, which
    need the pointer offset past the outgoing area or the area allocated per
    call (oggenc's last blocker); stack realignment above 16 bytes
    (UnitTests/C++11/frame_layout). `inalloca`, `swifterror`, nonzero

@@ -8,6 +8,12 @@ the stack pointer aligned for calls. `select_dynamic_alloca()` subtracts it
 from a copy of RSP, or from the previous alloca's pointer in the block, which
 equals RSP then, copies the difference into RSP and the new RSP out as the
 pointer, so that whatever uses the pointer, a call too, follows the write.
+`llvm.stacksave` is a copy of RSP, or the block's previous alloca pointer,
+and `llvm.stackrestore` a copy into RSP, selected in the same walk
+(`select_dynamic_allocas()`). The write of RSP and the copies out of it take
+the state of their alloca or call (`thread_stack_state()`), so that a
+restore follows the loads, stores and calls that may still use the memory
+it releases, and every read of an RSP value precedes the next write.
 
 RSP is one register holding a new value after every such copy, so
 `thread_stack_pointer()` gives it SSA form once selection has built the whole
@@ -15,13 +21,15 @@ CFG: a block's copy of RSP reads the value current at its position, each
 copy into it makes the next, the exit edges read the one current at the
 returns, with block arguments where paths meet (`ir/ssa_construction.py`).
 The allocas are selected in program order up front, which orders those of
-one block. Within a block, an RSP value has one reader, the copy out as the
-pointer, so the scheduler never has two RSP values live at once, which it
-could not repair, RSP being unspillable. With the next subtraction reading
-RSP as well, oggenc's two variable-length arrays failed.
+one block. Within a block, every reader of an RSP value precedes the next
+write, in the state chain or as its input, so the scheduler never has two
+RSP values live at once, which it could not repair, RSP being unspillable.
+A second subtraction reading RSP too broke oggenc's two variable-length
+arrays; it subtracts from the first pointer instead.
 
-The function gets the DYNAMIC_STACK property: stack objects are then
-addressed through the frame pointer, and the epilogue restores RSP from it.
+The function gets the DYNAMIC_STACK property, as does one with a restore:
+stack objects are then addressed through the frame pointer, and the
+epilogue restores RSP from it.
 The pointer is the new RSP itself, so arguments passed on the stack, which
 live at the bottom of the frame, are refused in such functions.
 """
@@ -40,16 +48,19 @@ from ir.ssa_construction import (
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes
-from isel.isel import isel_map_value, isel_parent
+from isel.isel import Forward, isel_map_value, isel_parent
 from isel.rewrite import as_value, emit, insert_before, set_attribute, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.types import IntegerType
 from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
+    add_mi_operand,
     new_mi_operation,
 )
+from mir.mistate import type_state
 
 from .. import isel
 from ..gen import instructions as insn
@@ -193,17 +204,17 @@ def select_dynamic_alloca(
 ) -> tuple[Value, list[StackAccess]]:
     """Subtract the alloca's bytes from `base` and copy the difference into
     RSP; the pointer is a copy of the new RSP, so that what uses it follows
-    the write, calls included, which read no RSP. `base` is the previous
-    alloca's pointer in the block, which is RSP's value then, or None for a
-    copy of RSP, which reads the entry's RSP until `thread_stack_pointer()`.
-    The pointer and the operations of RSP, with whether they read it."""
+    the write, calls included, which read no RSP. `base` is a value equal to
+    RSP, the previous pointer or saved stack pointer in the block, or None
+    for a copy of RSP, which reads the entry's RSP until
+    `thread_stack_pointer()`. The write and the pointer take the alloca's
+    state. The pointer and the operations of RSP, with whether they read
+    it."""
     ctx.function.add_property(DYNAMIC_STACK)
     block = isel_parent(ctx, alloca)
     accesses: list[StackAccess] = []
     if base is None:
-        base = isel._register_move(
-            ctx, block, insn.I_MOV64rr, _entry_stack_pointer(ctx)
-        )
+        base = _copy_stack_pointer(ctx, block)
         assert isinstance(base.owner, Operation)
         accesses.append((base.owner, True))
     size = alloca.operands[0].value
@@ -225,16 +236,67 @@ def select_dynamic_alloca(
     stack_pointer = add_reg_res_direct(move, FixedRegisterResult(R_RSP))
     accesses.append((move, False))
     pointer = isel._register_move(ctx, block, insn.I_MOV64rr, stack_pointer)
+    assert isinstance(pointer.owner, Operation)
+    ctx.stack_state_chains[alloca] = [move, pointer.owner]
     isel_map_value(ctx, alloca, pointer)
     return pointer, accesses
 
 
+def _copy_stack_pointer(ctx: X86ISel, block: Block) -> Value:
+    return isel._register_move(ctx, block, insn.I_MOV64rr, _entry_stack_pointer(ctx))
+
+
+def stack_intrinsic(instruction: Operation) -> str | None:
+    """ "stacksave" or "stackrestore" for a call of that intrinsic."""
+    if instruction.name is not generic_ops.I_Call:
+        return None
+    target = instruction.operands[0].value
+    if not isinstance(g.payload(target), LLVMGlobalValue):
+        return None
+    name = g.attr(target, "name")
+    for intrinsic in ("stacksave", "stackrestore"):
+        if name in (f"llvm.{intrinsic}", f"llvm.{intrinsic}.p0"):
+            return intrinsic
+    return None
+
+
+def select_stack_save(
+    ctx: X86ISel, call: Operation, base: Value | None
+) -> tuple[Value, list[StackAccess]]:
+    """`llvm.stacksave`: `base` if a value equal to RSP is at hand, else a
+    copy of RSP, which takes the call's state so that the next write of RSP
+    comes after it. The saved value and the operations reading RSP."""
+    if base is not None:
+        ctx.stack_state_chains[call] = []
+        isel_map_value(ctx, call, base)
+        return base, []
+    saved = _copy_stack_pointer(ctx, isel_parent(ctx, call))
+    assert isinstance(saved.owner, Operation)
+    ctx.stack_state_chains[call] = [saved.owner]
+    isel_map_value(ctx, call, saved)
+    return saved, [(saved.owner, True)]
+
+
+def select_stack_restore(ctx: X86ISel, call: Operation) -> list[StackAccess]:
+    """`llvm.stackrestore`: copy the saved value into RSP. The copy takes the
+    call's state, so that it follows whatever may still use the memory it
+    releases: the loads, stores and calls before it."""
+    ctx.function.add_property(DYNAMIC_STACK)
+    block = isel_parent(ctx, call)
+    move = new_mi_operation(insn.I_MOV64rr, block)
+    isel._isel_reg_op(ctx, move, insn.I_MOV64rr.OP_src, g.call_arguments(call)[0])
+    add_reg_res_direct(move, FixedRegisterResult(R_RSP))
+    ctx.stack_state_chains[call] = [move]
+    return [(move, False)]
+
+
 def select_dynamic_allocas(ctx: X86ISel) -> list[StackAccess]:
-    """Select every dynamic alloca in program order; the operations that
-    read and write RSP."""
+    """Select every dynamic alloca, stacksave and stackrestore in program
+    order; the operations that read and write RSP."""
     function = ctx.source
     accesses: list[StackAccess] = []
     for block in function:
+        # A selected value equal to RSP at this point of the block.
         base: Value | None = None
         for instruction in block:
             if instruction.name is generic_ops.I_Alloca and is_dynamic_alloca(
@@ -242,7 +304,34 @@ def select_dynamic_allocas(ctx: X86ISel) -> list[StackAccess]:
             ):
                 base, selected = select_dynamic_alloca(ctx, instruction, base)
                 accesses += selected
+            elif (intrinsic := stack_intrinsic(instruction)) == "stacksave":
+                base, selected = select_stack_save(ctx, instruction, base)
+                accesses += selected
+            elif intrinsic == "stackrestore":
+                accesses += select_stack_restore(ctx, instruction)
+                # The next reader copies RSP again, which orders it after
+                # the restore.
+                base = None
     return accesses
+
+
+def thread_stack_state(ctx: X86ISel, instruction: Operation) -> Value | Forward | None:
+    """Thread the state of a dynamic alloca, stacksave or stackrestore
+    through the operations selected for it; None if it has none."""
+    chain = ctx.stack_state_chains.get(instruction)
+    if chain is None:
+        return None
+    if not chain:
+        return isel._isel_builtin_state(ctx, instruction)
+    first, *rest = chain
+    isel._set_or_enqueue_state(
+        ctx, add_mi_operand(first, type_state), isel._state_input(ctx, instruction)
+    )
+    state = first.add_result(type_state)
+    for operation in rest:
+        add_mi_operand(operation, type_state, state)
+        state = operation.add_result(type_state)
+    return state
 
 
 def _entry_stack_pointer(ctx: X86ISel) -> Value:
