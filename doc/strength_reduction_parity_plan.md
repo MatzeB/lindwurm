@@ -103,9 +103,10 @@ reviewed groups are:
 | Stored counter phase | 1 | yylex: identical stored stream, strict promise audit and reduced aliasing execution |
 | Local defined arithmetic / exit-PHI transport | 1 | G_do_miller: complete graphs, explicit noundef instances and exact original edge/value transport |
 | Scalar affine phases/equalities | 4 | Q_do_exact/count/suicide/update_crc: complete graphs, exact-width observations, strict promise audit where needed and reduced execution |
-| Remaining formula/cleanup families | 36 | Open: grouped below |
+| Single-use byte-address association | 4 | BubbleSort and three benchmark mains: complete graphs and exact pointer geometry without globally stabilizing opaque bases |
+| Remaining formula/cleanup families | 32 | Open: grouped below |
 
-There are **46 cases still open**. No automatic grouping claims that
+There are **42 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -118,7 +119,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 36 cases are leads based on graph inventories after guarded cleanup,
+These 32 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -126,8 +127,8 @@ have other formula differences after their removal.
 
 | Lead | Cases | Next question |
 | --- | ---: | --- |
-| Pointer phase or sharing | 6 | Shared pointer origins and remaining observed pointer phases still need review |
-| Address scale or width | 22 | Which scale/cast difference is selected, and is any reuse missing? |
+| Pointer phase or sharing | 5 | Shared pointer origins and remaining observed pointer phases still need review |
+| Address scale or width | 19 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 4 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
 | CFG preparation | 2 | Why do P_file_parse and initEamPot still differ after empty-edge cleanup? |
@@ -160,9 +161,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 46 open
+  Dominating-cast sharing also accounts for runTestbench. There are 42 open
   cases: three counter excesses, six counter reductions, dbisect's
-  remaining formulas and 36 cases in the families above.
+  remaining formulas and 32 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the

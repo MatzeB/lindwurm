@@ -2874,3 +2874,45 @@ Reports: `/tmp/llparse-lsr-scalar-affine-open-triage-02/report.json`,
 `/tmp/llparse-lsr-scalar-affine-default-regression-01/report.json`,
 `/tmp/llparse-lsr-scalar-affine-integer-regression-02/report.json` and
 `/tmp/llparse-lsr-scalar-affine-ablation-01.json`.
+
+## 2026-10-19 — Single-use byte addresses with opaque bases
+
+Account for **BubbleSort (00153)** and benchmark **main functions 00353, 00358
+and 00359**. Their complete graphs match after associating plain byte-GEP
+chains in one block. For `(base+X)+Y`, require the inner pointer's only use to
+be the outer base and require stable offsets. Combine offsets in i64 modulo
+2^64, keep the outer instruction and every observer, and erase the now-unused
+inner. Both GEPs must have no promises/metadata, with integral AS0 pointers
+and 64-bit pointer/index sizes. Keep the same allocation root; do not introduce
+pointer/integer casts or a global stable-value assumption about the base.
+
+This addresses an opaque pointer loaded or returned before a loop without
+duplicating its choices: the original and replacement chain each read it once
+at the same block execution. Shared intermediate pointers, different blocks,
+freeze barriers, unstable offsets, alternate layouts and nonintegral address
+spaces decline. No memory operation or ordering changes. The scalar-affine
+profile then canonicalizes only the stable offset arithmetic. Association
+counts are Python/Rust **3/1, 33/34, 0/3 and 0/2** respectively.
+
+Twenty-three fixtures LLVM-verify, including retained promised offset producers
+and structural undef/poison bases. **2,304 original/projected reduced calls**
+check returned and stored pointer bits over full-width address/offset boundaries,
+both output guards and the unchanged volatile-loaded base slot. The formed
+addresses are never dereferenced. Two defined offset/base mutations fail.
+The allocation-root argument is structural; numeric execution alone does not
+establish pointer provenance or whole-application equivalence.
+
+All eight executable case witnesses retain their flags/effects and LLVM-verify.
+The previous four scalar-affine witness pairs keep their hashes. All 46 open
+cases were checked; **42 remain open**. Production remains `573c8ac2`, with
+existing all-486 verifier evidence and raw 326/15/145 counts; costs are unchanged.
+No new Python bug or whole-application execution claim.
+
+Remaining leads include mkmatrix's shared cross-block pointer bases and pcmp's
+observed pointer phase/retained arithmetic. Several allocation declarations
+already guarantee noundef returns, which the diagnostic stability helper
+currently treats as opaque; investigate that contract boundary next.
+
+Reports: `/tmp/llparse-lsr-single-use-gep-open-triage-01/report.json`,
+`/tmp/llparse-lsr-single-use-gep-check-01/report.json` and
+`/tmp/llparse-lsr-single-use-gep-scalar-regression-01/report.json`.

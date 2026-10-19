@@ -53,6 +53,47 @@ def commute_constant_byte_offsets(module, selected):
     return changed
 
 
+def associate_single_use_byte_geps(module, selected):
+    """(opaque_base+X)+Y -> opaque_base+(X+Y), without cloning choices.
+
+    Both byte GEPs are plain integral 64-bit operations in one block; the
+    inner result has exactly the outer base as its sole use. Stable offsets
+    retain their exact input reads, including any strict poison dependencies.
+    The opaque pointer has one read through the old chain and one after it;
+    never make it a globally stable value or share the resulting pointers.
+    Keep the outer instruction/observers and erase only the now-unused inner.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Add
+    from llvm_ir.transform import erase_instruction, insert_before, set_operand
+    from llvm_ir.types import IntegerType
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for block in function:
+        for outer in list(block):
+            if outer.parent is not block or not plain_byte_gep(module, outer):
+                continue
+            while True:
+                inner = outer.operands[0]
+                if (not plain_byte_gep(module, inner) or inner.parent is not block
+                        or len(inner.uses) != 1 or inner.uses[0].user is not outer or inner.uses[0].index != 0
+                        or not all(stable(value) for value in (inner.operands[1], outer.operands[1]))):
+                    break
+                left, right = inner.operands[1], outer.operands[1]
+                if isinstance(left, ConstantInt) and isinstance(right, ConstantInt):
+                    offset = ConstantInt(type=IntegerType(64), value=(left.value + right.value + (1 << 63)) % (1 << 64) - (1 << 63))
+                else:
+                    offset = Add(None, IntegerType(64), left, right)
+                    insert_before(outer, offset)
+                set_operand(outer, 0, inner.operands[0])
+                set_operand(outer, 1, offset)
+                erase_instruction(inner)
+                changed += 1
+    return changed
+
+
 def rebase_load_pointer_counters(module, selected):
     """Rebase C=[base+K,C+K] to D=[base,D+K] and read memory at D+K.
 

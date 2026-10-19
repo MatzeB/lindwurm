@@ -12085,3 +12085,24 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-scalar-affine-default-regression-01/report.json,
   /tmp/llparse-lsr-scalar-affine-integer-regression-02/report.json and
   /tmp/llparse-lsr-scalar-affine-ablation-01.json.
+
+## 2026-10-19 — Associate single-use byte addresses without stabilizing bases
+
+- Add an exact local address view for same-block single-use plain byte-GEP
+  chains. Stable offsets combine modulo 2^64; the opaque pointer keeps its
+  single read, allocation root and all outer observers. No flags, memory
+  operations, effects or global stability assumptions change.
+- Account for BubbleSort and benchmark main cases 00353/00358/00359. Eight
+  executable witnesses LLVM-verify and all four previous scalar-affine pairs
+  keep their hashes. Check all 46 open cases; four close, leaving 42.
+- Twenty-three LLVM fixtures and 2,304 reduced pointer-bit calls pass, with
+  two defined controls. Check returned/stored addresses, guard cells and the
+  original volatile-loaded pointer slot. Formed addresses are never
+  dereferenced; poison/undef checks are structural. Existing pointer/cleanup
+  guard checks and Ruff pass. No whole-application execution or Python bug.
+- Native production/costs stay at 573c8ac2, with existing all-486 verification
+  and raw 326/15/145 counts. Next inspect direct-callee noundef returns in
+  remaining allocation-derived address views before assuming a cast-width gap.
+- Reports: /tmp/llparse-lsr-single-use-gep-open-triage-01/report.json,
+  /tmp/llparse-lsr-single-use-gep-check-01/report.json and
+  /tmp/llparse-lsr-single-use-gep-scalar-regression-01/report.json.

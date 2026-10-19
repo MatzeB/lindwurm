@@ -21,9 +21,9 @@ another mandatory optimization before classifying it.
 Parity work follows the [grouped parity plan](strength_reduction_parity_plan.md).
 The saved broad comparison has 486 cases: 326 exact, 15 operand-order-only,
 and 145 other differences. All raw Rust outputs verify. The
-[case ledger](strength_reduction_cases.json) has **46 open reviews**: three
+[case ledger](strength_reduction_cases.json) has **42 open reviews**: three
 counter excesses, six counter reductions, dbisect's remaining formulas and
-36 formula/cleanup leads. The latest production change is dominating plain
+32 formula/cleanup leads. The latest production change is dominating plain
 integer arithmetic reuse at `573c8ac2`. Later commits account for alternative
 outputs without changing production or target costs.
 
@@ -57,7 +57,13 @@ represented as a full modular difference. Zero coefficients retain strict
 opaque dependencies; even factors are never divided. The older profiles stay
 separate because plain/promised recurrence boundaries need different views.
 The integer-phase leads are accounted for; address-scale/width, counter choices
-and remaining pointer phases are next. Exact spellings and PHI counts remain
+and remaining pointer phases are next. Single-use plain byte-GEP association
+also combines stable offsets while preserving the one opaque base read and
+all outer observers. It never makes the pointer globally stable. Some remaining
+malloc-derived pointers have an explicit direct-callee noundef return contract
+that the comparison's stability helper currently ignores; inspect that before
+treating their nesting as an unsupported width transform.
+Exact spellings and PHI counts remain
 diagnostics. Detailed target costs stay deferred. Historical counts, execution
 scopes and Python findings are recorded in the log, differences and bug notes.
 

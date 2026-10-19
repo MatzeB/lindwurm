@@ -13,7 +13,7 @@
     "python_unsupported": 0
   },
   "groups": {
-    "address_scale_or_width_review": 22,
+    "address_scale_or_width_review": 19,
     "affine_counter_views_accounted": 5,
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
@@ -39,7 +39,7 @@
     "pointer_increment_phase_accounted": 4,
     "pointer_origins_and_fixed_trips_accounted": 1,
     "pointer_phase_accounted": 2,
-    "pointer_phase_or_sharing_review": 6,
+    "pointer_phase_or_sharing_review": 5,
     "pointer_update_placement_accounted": 1,
     "private_counter_test_phase_accounted": 6,
     "projected_graph_and_retained_promises": 3,
@@ -49,6 +49,7 @@
     "scalar_affine_views_accounted": 4,
     "scale_or_mask_review": 4,
     "shared_global_index_origins_accounted": 1,
+    "single_use_byte_gep_association_accounted": 4,
     "stable_constant_pointer_offsets_accounted": 1,
     "stable_pointer_view_and_indexed_base_accounted": 5,
     "stable_pure_reuse_accounted": 4,
@@ -8212,13 +8213,15 @@
       "opcode_delta": {
         "GetElementPtr": -2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after reassociating same-block single-use plain byte-GEP chains over integral 64-bit addresses. Stable offsets combine modulo 2^64; the opaque base has exactly one read through each original/replacement chain. Keep the outer instruction and all observers, erase only the unused inner GEP, and never mark the pointer globally stable or share it. Every affected address retains its allocation root and offset; memory operations, flags and effects remain unchanged.",
+        "Twenty-three LLVM fixtures check single-use/block/index-width/address-space, promise/metadata/freeze and stable-offset boundaries. 2304 original/projected pointer-bit calls check full-width wrap, returned/stored addresses, output guard cells and the original volatile-loaded pointer slot; two defined controls fail. Computed addresses are never dereferenced in the reduced harness. This is a local association/full-graph disposition, not whole-application execution or a production/cost change."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "single_use_byte_gep_association_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -8271,6 +8274,36 @@
           }
         },
         "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
+      },
+      "previous_group": "pointer_phase_or_sharing_review",
+      "byte_association_review": {
+        "directory": "case-00153",
+        "function": "BubbleSort",
+        "input_sha256": "bf71a70bc16939ca8af564ce384d9a8aaa1e27123b1269cc1944f2d37a08cde7",
+        "source_sha256": {
+          "python": "7a580bfe60d8ab23315065b2b5cdcc020e07d7c5fac2b1b31588a2f158824d80",
+          "rust": "4753d4c6395e9bc3f657754f71cae8304380c4f71e8db75854b8eae2de7af6f9"
+        },
+        "projection_sha256": {
+          "python": "70084260ab8319472855c9eac3066b74158f589c2508fa7fc7719c79230a75ac",
+          "rust": "70084260ab8319472855c9eac3066b74158f589c2508fa7fc7719c79230a75ac"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "retained_promises": [],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "d29f7f5977f59fabb052d4e7cf0a99faf2661e845d6ba29ac07963e2ac9dc3f1"
+        },
+        "report": "/tmp/llparse-lsr-single-use-gep-open-triage-01/report.json",
+        "report_sha256": "60cc69e92d2d2b6528d88775baf4a72083f9e17c6341b0f3785669c6132adac2",
+        "profile": "--affine-counters --integer-counters --scalar-affine-views",
+        "associations": {
+          "python": 3,
+          "rust": 1
+        }
       }
     },
     {
@@ -15755,13 +15788,15 @@
         "GetElementPtr": 1,
         "Shl": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after reassociating same-block single-use plain byte-GEP chains over integral 64-bit addresses. Stable offsets combine modulo 2^64; the opaque base has exactly one read through each original/replacement chain. Keep the outer instruction and all observers, erase only the unused inner GEP, and never mark the pointer globally stable or share it. Every affected address retains its allocation root and offset; memory operations, flags and effects remain unchanged.",
+        "Twenty-three LLVM fixtures check single-use/block/index-width/address-space, promise/metadata/freeze and stable-offset boundaries. 2304 original/projected pointer-bit calls check full-width wrap, returned/stored addresses, output guard cells and the original volatile-loaded pointer slot; two defined controls fail. Computed addresses are never dereferenced in the reduced harness. This is a local association/full-graph disposition, not whole-application execution or a production/cost change."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "single_use_byte_gep_association_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -15782,6 +15817,36 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "address_scale_or_width_review",
+      "byte_association_review": {
+        "directory": "case-00353",
+        "function": "main",
+        "input_sha256": "d0ac2fceba1016dab51f99b9b67863dfa7cfa7621fc33d6acbf23d57502b156d",
+        "source_sha256": {
+          "python": "231675b440d00fea3425f218e4c053b5812777bef2e9e3fb5c81699a12fc0a01",
+          "rust": "cd64d7d0f281735e20e50472f45b67c8118f3d17e171f3527d32ddb2547028fe"
+        },
+        "projection_sha256": {
+          "python": "084f0a8c6239dc36cea9a9e047e440547621a0b64a23a18f0571cd3bdac15e09",
+          "rust": "084f0a8c6239dc36cea9a9e047e440547621a0b64a23a18f0571cd3bdac15e09"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "retained_promises": [],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "30cb51ec292baf5b4c5bee66c95f6c7cf0f8bc2570f727f184f73b33d5f7a4b9"
+        },
+        "report": "/tmp/llparse-lsr-single-use-gep-open-triage-01/report.json",
+        "report_sha256": "60cc69e92d2d2b6528d88775baf4a72083f9e17c6341b0f3785669c6132adac2",
+        "profile": "--affine-counters --integer-counters --scalar-affine-views",
+        "associations": {
+          "python": 33,
+          "rust": 34
+        }
       }
     },
     {
@@ -16056,13 +16121,15 @@
         "GetElementPtr": 3,
         "Shl": -3
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after reassociating same-block single-use plain byte-GEP chains over integral 64-bit addresses. Stable offsets combine modulo 2^64; the opaque base has exactly one read through each original/replacement chain. Keep the outer instruction and all observers, erase only the unused inner GEP, and never mark the pointer globally stable or share it. Every affected address retains its allocation root and offset; memory operations, flags and effects remain unchanged.",
+        "Twenty-three LLVM fixtures check single-use/block/index-width/address-space, promise/metadata/freeze and stable-offset boundaries. 2304 original/projected pointer-bit calls check full-width wrap, returned/stored addresses, output guard cells and the original volatile-loaded pointer slot; two defined controls fail. Computed addresses are never dereferenced in the reduced harness. This is a local association/full-graph disposition, not whole-application execution or a production/cost change."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "single_use_byte_gep_association_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -16085,6 +16152,36 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "address_scale_or_width_review",
+      "byte_association_review": {
+        "directory": "case-00358",
+        "function": "main",
+        "input_sha256": "6faa973403a28d225c0124b30a6233404cfc93b71a3cf7f67c95653271d5c3a3",
+        "source_sha256": {
+          "python": "ed41b338ed159432ad96b6f73018f173e3c287ffb44d7997966c21040758082a",
+          "rust": "d9d21316613f5fa5e356d7a16405baf98d922d462da30ec62b79263b20d5df3c"
+        },
+        "projection_sha256": {
+          "python": "acefb28b8d3553aca1a813d168ec4c5ff70c614bd9e6fb0c0d07fdd6954b4331",
+          "rust": "37b198f9c8154ba34fe8645a3d9e79e62114da0c0688c9977e26e31b677f22e2"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "retained_promises": [],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "7994e8634737d5f8e360eddeaff5887218b1aff989274b919b8f94828fffd581"
+        },
+        "report": "/tmp/llparse-lsr-single-use-gep-open-triage-01/report.json",
+        "report_sha256": "60cc69e92d2d2b6528d88775baf4a72083f9e17c6341b0f3785669c6132adac2",
+        "profile": "--affine-counters --integer-counters --scalar-affine-views",
+        "associations": {
+          "python": 0,
+          "rust": 3
+        }
       }
     },
     {
@@ -16132,13 +16229,15 @@
         "GetElementPtr": 2,
         "Shl": -2
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Complete graphs match after reassociating same-block single-use plain byte-GEP chains over integral 64-bit addresses. Stable offsets combine modulo 2^64; the opaque base has exactly one read through each original/replacement chain. Keep the outer instruction and all observers, erase only the unused inner GEP, and never mark the pointer globally stable or share it. Every affected address retains its allocation root and offset; memory operations, flags and effects remain unchanged.",
+        "Twenty-three LLVM fixtures check single-use/block/index-width/address-space, promise/metadata/freeze and stable-offset boundaries. 2304 original/projected pointer-bit calls check full-width wrap, returned/stored addresses, output guard cells and the original volatile-loaded pointer slot; two defined controls fail. Computed addresses are never dereferenced in the reduced harness. This is a local association/full-graph disposition, not whole-application execution or a production/cost change."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "single_use_byte_gep_association_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -16159,6 +16258,36 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "address_scale_or_width_review",
+      "byte_association_review": {
+        "directory": "case-00359",
+        "function": "main",
+        "input_sha256": "83a0ef9494c468cdb656ef422776f2b67309029edfa6d5b9ff75b270e5432fde",
+        "source_sha256": {
+          "python": "7965a3235d399e2fb4f27845dd5bdbc00f4cfe73e9481a8568db93b64698bf04",
+          "rust": "32c2220c8d7eafd3eadfaaebc06a009fc3e1d8aa31145300feea8cf37891a91d"
+        },
+        "projection_sha256": {
+          "python": "da318abd06872b7a5472bc733ad1ba6d7ffbad56aea4b2d68abcff8d7d3599b0",
+          "rust": "d891ae56bddf5a04f604f26dcd6c33a21bac2f3c0be27f886f920742a3b71256"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "retained_promises": [],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "790dbb864cc670eaf19f9170204c12963969cfc4c8b7f1942974448bdf32d553"
+        },
+        "report": "/tmp/llparse-lsr-single-use-gep-open-triage-01/report.json",
+        "report_sha256": "60cc69e92d2d2b6528d88775baf4a72083f9e17c6341b0f3785669c6132adac2",
+        "profile": "--affine-counters --integer-counters --scalar-affine-views",
+        "associations": {
+          "python": 0,
+          "rust": 2
+        }
       }
     },
     {
@@ -23706,5 +23835,38 @@
       "scripts/check_lsr_scalar_affine.py": "5f1b506ced2bff78b215a24683905201d41edb37da8adc6038d8f6f4adaa1280"
     },
     "scope": "Opt-in exact-width unit phases plus stable affine observation/EQ/NE views; earlier comparison profiles remain separate. No division/cancellation of even coefficients or dropped strict dependencies. Eight new executable witnesses retain all flags/effects and LLVM-verify. One differing original Add nsw passes strict native provenance. All previous default/integer witnesses retain hashes under their original profiles. Existing 64-bit proof checks pass unchanged. Production remains 573c8ac2; no target cost or whole-application execution claim."
+  },
+  "single_use_byte_association_milestone": {
+    "accounted_cases": [
+      "case-00153",
+      "case-00353",
+      "case-00358",
+      "case-00359"
+    ],
+    "open_cases_checked": 46,
+    "remaining_open": 42,
+    "graph_report": "/tmp/llparse-lsr-single-use-gep-open-triage-01/report.json",
+    "graph_report_sha256": "60cc69e92d2d2b6528d88775baf4a72083f9e17c6341b0f3785669c6132adac2",
+    "rule_report": "/tmp/llparse-lsr-single-use-gep-check-01/report.json",
+    "rule_report_sha256": "3ea04c021393304f04a7f3293d36d785804a4edd32c9e4345103c7536e088005",
+    "rule_summary": {
+      "fixtures": 23,
+      "execution_calls": 2304,
+      "defined_controls": 2,
+      "sources_sha256": {
+        "check_lsr_byte_association.py": "790a5d4de472442b68d511701cdd3ea03fc610ee65c1622af4393bcadfaa0a99",
+        "lsr_pointer_formulas.py": "105be8349c9fab7a27b7c1b31f074dc15dbbc955598d9f1959457d16e0b2cb19"
+      },
+      "scope": "Single-use plain integral 64-bit byte-GEP chains, stable offsets and an opaque volatile-loaded pointer read once. Exact returned/stored pointer bits, guard cells and original slot checked at modular boundaries. Formed addresses are never dereferenced. Poison/undef cases are structural only. No corpus application executed."
+    },
+    "regression_report": "/tmp/llparse-lsr-single-use-gep-scalar-regression-01/report.json",
+    "regression_report_sha256": "79d1d3fcf483095227675c53d0cabf75030cc3028022b76208f13ad72458641a",
+    "previous_scalar_witness_pairs_unchanged": 4,
+    "source_sha256": {
+      "scripts/lsr_pointer_formulas.py": "105be8349c9fab7a27b7c1b31f074dc15dbbc955598d9f1959457d16e0b2cb19",
+      "scripts/review_lsr_pointer_phases.py": "298e6c3ccbf429a45ac0348c89ca9ff4331769811f5b29bac92fa7590a37fe0a",
+      "scripts/check_lsr_byte_association.py": "790a5d4de472442b68d511701cdd3ea03fc610ee65c1622af4393bcadfaa0a99"
+    },
+    "scope": "Four complete graph matches after exact local byte-address association. Stable offsets, single-use inner GEP and same-block execution retain opaque base reads without global stability assumptions. Preserve the allocation root and all outer observers, promises and effects. Eight executable witnesses LLVM-verify; four prior scalar-profile pairs keep their hashes. Primitive pointer-bit execution never dereferences formed addresses and is not corpus application execution. Production remains 573c8ac2 and costs stay deferred."
   }
 }

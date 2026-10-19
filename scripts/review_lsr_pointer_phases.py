@@ -106,6 +106,8 @@ def project_affine_family(module, selected, *, integer_counters=False, scalar_af
     stages['fixed_iteration_tests'] = normalize_fixed_iteration_tests(module, selected)
     if scalar_affine:
         from lsr_affine_counters import normalize_scalar_affine_views
+        from lsr_pointer_formulas import associate_single_use_byte_geps
+        stages['single_use_byte_association'] = associate_single_use_byte_geps(module, selected)
         stages['scalar_affine_views'] = normalize_scalar_affine_views(module, selected)
         stages['scalar_update_placement'] = hoist_integer_counter_updates(module, selected)
     stages['phase_dead'] = delete_unused_pure(module, selected)
