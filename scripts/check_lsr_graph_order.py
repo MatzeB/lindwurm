@@ -61,6 +61,46 @@ entry:
     duplicate = source.replace(" %z = add", " %xx = add nsw i32 %a, 1\n %z = add")
     assert not matches(duplicate)
     print(f"graph placement: {len(positives)} equivalent graphs, {len(negatives) + 2} distinct/unsafe changes rejected")
+    layout = """
+declare void @observe(i32)
+define i32 @f(i1 %c, ptr %p, ptr %q, i32 %a, i32 %b) {
+entry:
+ br i1 %c, label %left, label %right
+left:
+ call void @observe(i32 %a)
+ br label %merge
+right:
+ call void @observe(i32 %b)
+ br label %merge
+merge:
+ %i = phi i32 [%a, %left], [%b, %right]
+ %v = phi ptr [%p, %left], [%q, %right]
+ %l = load i32, ptr %v
+ %r = add i32 %i, %l
+ ret i32 %r
+}
+"""
+    def layout_matches(other):
+        return equal_under_pure_placement(parse_module(layout), parse_module(other), allow_layout=True)
+
+    left = "left:\n call void @observe(i32 %a)\n br label %merge\n"
+    right = "right:\n call void @observe(i32 %b)\n br label %merge\n"
+    reordered = layout.replace(left + right, right + left)
+    reordered_phis = reordered.replace(
+        " %i = phi i32 [%a, %left], [%b, %right]\n %v = phi ptr [%p, %left], [%q, %right]",
+        " %v = phi ptr [%p, %left], [%q, %right]\n %i = phi i32 [%a, %left], [%b, %right]",
+    )
+    for other in (layout, reordered, reordered_phis):
+        assert layout_matches(other)
+    for other in (
+        reordered_phis.replace("[%p, %left], [%q, %right]", "[%q, %left], [%p, %right]"),
+        reordered_phis.replace("[%a, %left], [%b, %right]", "[%b, %left], [%a, %right]"),
+        reordered.replace("br i1 %c, label %left, label %right", "br i1 %c, label %right, label %left"),
+        reordered.replace("call void @observe(i32 %a)", "call void @observe(i32 %b)"),
+        reordered.replace("load i32", "load volatile i32"),
+    ):
+        assert not layout_matches(other)
+    print("graph layout: 3 equivalent graphs; 5 changed PHI/branch/effect/property associations rejected")
 
 
 if __name__ == "__main__":

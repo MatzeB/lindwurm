@@ -74,11 +74,12 @@ pass assigns these investigation groups:
 | More scalar PHIs in Rust | 4 | Open: distinguish missing sharing from stronger transformation |
 | Fewer scalar PHIs in Rust | 9 | Open: account for affected phases/uses |
 | Pure block-local placement | 5 | Structurally accounted; effects/flags/CFG preserved |
+| Block/PHI layout | 3 | Structurally accounted by CFG/value bijection |
 | Reviewed alternative formula | 1 | gnugo: exact address/order execution and equal outside-loop graph |
-| Equal instruction inventories | 6 | Open: inspect placement, PHI ordering and formulas |
+| Equal instruction inventories | 3 | Open: combined promises/placement and address formulas |
 | Other formula/cleanup differences | 105 | Open: group recurring causes and inspect live effects |
 
-After reviewing placement, gnugo and retained promises, **124 cases remain open**. No automatic grouping claims that
+After reviewing placement, gnugo and retained promises, **121 cases remain open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -91,9 +92,13 @@ python3 scripts/check_lsr_difference_groups.py
 
 ## Current work
 
-- Inventory generated. Placement, gnugo and the 15 promise-only cases are
-  accounted for; 124 cases remain open. Next: review the six remaining
-  equal-inventory cases, then group the larger formula/cleanup family.
+- Inventory generated. Placement/layout, gnugo and retained promises are
+  accounted for; 121 cases remain open.
+- Three equal-inventory cases now have concrete leads: `_Z9summarizev` combines
+  placement and overflow-promise retention; `emptyTT` changes plain byte-GEP
+  association; `find_byte_order` changes pointer-counter phase. They remain open
+  pending the corresponding provenance/formula evidence.
+- Then group the larger formula/cleanup family by recurring cause.
 - Investigate the four remaining
   extra-counter functions (`dec_viterbi_F`, `dbisect`, `L__align11`,
   `genG__align11`). These are investigation leads, not established bugs.

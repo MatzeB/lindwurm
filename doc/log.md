@@ -11382,3 +11382,20 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Next: six equal-inventory cases, then recurring formula/cleanup causes.
   Artifacts: /tmp/llparse-lsr-promise-review-03/report.json and
   /tmp/llparse_promise_provenance_{build,tests,clippy}.log.
+
+
+## 2026-10-18 — Account for three block/PHI layout differences
+
+- Add optional CFG-directed layout matching to the existing graph checker.
+  Pair reachable blocks by entry and ordered successors, and PHIs by result
+  type, then require the complete mapped graph to match. Keep ambiguous
+  equal-type ordering conservative and reject unreachable-region matching.
+- Account for pmul's block layout and getopt/gen_crc_table's PHI/pure placement.
+  Three layout positives and five association/property/effect mutations pass,
+  along with the existing four placement positives, 11 negatives and 17 triage/
+  promise-scope checks. Ruff and diff checks pass; no production code changes.
+- Remaining equal-inventory leads: summarize combines placement and promises,
+  emptyTT reassociates byte GEPs, find_byte_order changes pointer phase. Keep
+  those open. Ledger now has 121 open cases; raw counts remain 326/15/145.
+  Selected six-case review: /tmp/llparse_lsr_layout_review.json. No broad replay
+  is needed for this diagnostic-only change.

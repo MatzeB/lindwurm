@@ -4,14 +4,16 @@ This constructs a bijection and compares the full printed graphs. Blocks,
 arguments, PHIs and all non-whitelisted instructions keep their sequence.
 Whitelisted instructions can move only within their original block; their
 properties and mapped operands must match exactly. Divisions, memory operations,
-calls, freeze and terminators are never movable. Failure means 'not accounted
+calls, freeze and terminators are never movable. Optional layout matching pairs
+reachable blocks by entry and ordered CFG edges and pairs PHIs by type; it
+still checks every incoming edge and effect in the full graph. Failure means 'not accounted
 for', not that the programs differ semantically.
 """
 
 from collections import defaultdict
 
 
-def equal_under_pure_placement(expected, actual) -> bool:
+def equal_under_pure_placement(expected, actual, *, allow_layout=False) -> bool:
     """Consume two private parsed graphs; do not use them for another query."""
     from llvm_ir.basic_block import Instruction
     from llvm_ir.instructions import (
@@ -23,6 +25,34 @@ def equal_under_pure_placement(expected, actual) -> bool:
     from compare_x86_strength_reduce import normalize_operand_order
 
     setup_dunder_str()
+    if allow_layout:
+        for module in (expected, actual):
+            for function in module.functions:
+                if not function.basic_blocks:
+                    continue
+                # Entry and ordered CFG edges determine correspondence. Never
+                # infer a block mapping from instruction counts or names.
+                ordered, seen = [], set()
+                pending = [function.basic_blocks[0]]
+                while pending:
+                    block = pending.pop()
+                    if block in seen:
+                        continue
+                    seen.add(block)
+                    ordered.append(block)
+                    pending.extend(reversed(block.successors()))
+                if len(ordered) != len(function.basic_blocks):
+                    return False  # Unreachable-region matching needs a separate rule.
+                function.basic_blocks[:] = ordered
+                for block in function:
+                    phis = [inst for inst in block if isinstance(inst, Phi)]
+                    rest = [inst for inst in block if not isinstance(inst, Phi)]
+                    if list(block) != [*phis, *rest]:
+                        return False
+                    # Distinct result types give a deterministic PHI pairing.
+                    # Equal-type ambiguities retain source order; the final
+                    # full-graph check rejects any mismatched incoming edges.
+                    block.instructions[:] = [*sorted(phis, key=lambda inst: repr(inst.type)), *rest]
     movable = (Add, Sub, Mul, And, Or, Xor, Shl, LShr, AShr,
                Trunc, ZExt, SExt, ICmp, GetElementPtr)
     if len(expected.functions) != len(actual.functions):

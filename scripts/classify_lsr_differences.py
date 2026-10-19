@@ -103,6 +103,9 @@ def classify_pair(python: str, rust: str, selected: str | None) -> dict:
         if equal_under_pure_placement(parse_module(python), parse_module(rust)):
             result.update(group="pure_placement_only", review="structurally_accounted",
                           evidence=["Full graph bijection after only block-local total pure instruction placement; PHI/anchor order and all properties retained."])
+        elif equal_under_pure_placement(parse_module(python), parse_module(rust), allow_layout=True):
+            result.update(group="block_or_phi_layout_only", review="structurally_accounted",
+                          evidence=["Full graph bijection using entry/ordered CFG edges and typed PHI pairing; data/effect/edge associations and all properties retained."])
         else:
             result["group"] = "same_inventory_review"
     else:

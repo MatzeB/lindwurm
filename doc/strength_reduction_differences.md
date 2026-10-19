@@ -586,3 +586,27 @@ cargo test --example lsr_promise_provenance
 The case ledger retains all 21 per-instruction audit results and source hashes.
 Artifact: `/tmp/llparse-lsr-promise-review-03/report.json`.
 The remaining open count is 124; raw comparisons are still 326/15/145.
+
+
+## Block and PHI layout review (2026-10-18)
+
+Three more equal-inventory cases are structurally accounted for: pmul,
+getopt and gen_crc_table. Optional layout matching in scripts/lsr_graph_order.py
+pairs reachable blocks by a deterministic traversal of the entry and ordered
+CFG edges. It never derives block identity from names or counts. Typed PHIs can
+be paired within their simultaneous prefix; equal-type ambiguity retains source
+order, and a full-module graph comparison checks every incoming predecessor and
+value association. All flags, attributes, metadata, call/memory/trapping-operation
+order and mapped operand edges remain exact. Unreachable-region matching is
+not attempted by this optional rule.
+
+The pmul difference is block layout. Getopt and gen_crc_table change PHI order
+and independent pure placement. Three equivalent layout tests pass; five
+mutations of PHI inputs, branch edges, effects or properties are rejected.
+Existing four placement positives, 11 negative controls and all 17 triage/
+promise-scope checks pass. Raw counts and production output remain unchanged.
+
+The remaining three equal-inventory cases are open with specific causes:
+_Z9summarizev matches only after both placement and diagnostic promise removal;
+emptyTT reassociates byte GEPs; find_byte_order shifts pointer phase. None is
+closed by equal instruction inventories. The overall open count is now 121.

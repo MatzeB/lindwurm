@@ -14,13 +14,14 @@
   },
   "groups": {
     "alternative_formula_accounted": 1,
+    "block_or_phi_layout_only": 3,
     "counter_excess_review": 4,
     "counter_reduction_review": 9,
     "formula_or_cleanup_review": 105,
     "operand_order_only": 15,
     "pure_placement_only": 5,
     "retained_source_promises": 15,
-    "same_inventory_review": 6
+    "same_inventory_review": 3
   },
   "cases": [
     {
@@ -3787,9 +3788,14 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "structurally_accounted",
+      "evidence": [
+        "Full graph bijection after deterministic entry/ordered-CFG traversal and typed PHI pairing, plus established pure block-local placement.",
+        "All data and predecessor associations, branch targets, flags, metadata and opaque instruction/effect sequences remain equal.",
+        "pmul only changes block layout; getopt and gen_crc_table reorder typed PHIs and independent pure instructions. See scripts/lsr_graph_order.py layout mode and its boundary checks."
+      ],
+      "group": "block_or_phi_layout_only",
+      "triage_group": "same_inventory_review"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_MallocBench_cfrac/15_atop.ll",
@@ -6231,9 +6237,14 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "structurally_accounted",
+      "evidence": [
+        "Full graph bijection after deterministic entry/ordered-CFG traversal and typed PHI pairing, plus established pure block-local placement.",
+        "All data and predecessor associations, branch targets, flags, metadata and opaque instruction/effect sequences remain equal.",
+        "pmul only changes block layout; getopt and gen_crc_table reorder typed PHIs and independent pure instructions. See scripts/lsr_graph_order.py layout mode and its boundary checks."
+      ],
+      "group": "block_or_phi_layout_only",
+      "triage_group": "same_inventory_review"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_compiler/2_init.ll",
@@ -8141,9 +8152,14 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "structurally_accounted",
+      "evidence": [
+        "Full graph bijection after deterministic entry/ordered-CFG traversal and typed PHI pairing, plus established pure block-local placement.",
+        "All data and predecessor associations, branch targets, flags, metadata and opaque instruction/effect sequences remain equal.",
+        "pmul only changes block layout; getopt and gen_crc_table reorder typed PHIs and independent pure instructions. See scripts/lsr_graph_order.py layout mode and its boundary checks."
+      ],
+      "group": "block_or_phi_layout_only",
+      "triage_group": "same_inventory_review"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Trimaran_netbench-crc/0_crc32.ll",
@@ -10118,8 +10134,8 @@
   ],
   "review_counts": {
     "accounted_with_scoped_execution": 1,
-    "open": 124,
+    "open": 121,
     "retained_input_promises": 15,
-    "structurally_accounted": 20
+    "structurally_accounted": 23
   }
 }
