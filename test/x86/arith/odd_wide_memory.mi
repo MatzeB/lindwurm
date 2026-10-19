@@ -1,3 +1,4 @@
+// RUN: --run-pass=isel.wide_integers.lower_wide_integers
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-i128:128-n8:16:32:64-S128"
 g = import generic
@@ -8,3 +9,19 @@ func @load96 {
     > ^exit %next, %value
   ^exit(%exit_state:state, %exit_value:llvm<i96>):
 }
+// ```output
+// func @load96 {
+//   ^entry(%state:state, %p:llvm<ptr>):
+//     %0:llvm<i64>, %1:state = g.load [align=1] %p, %state
+//     %2:llvm<ptr> = g.ptr_add %p, %8
+//     %3:llvm<i32>, %4:state = g.load [align=1] %2, %1
+//     %5:llvm<i64> = g.zext %3
+//     %6:llvm<i64> = g.and %5, %9
+//     %7:llvm<i96> = g.join_integers %0, %6
+//     %8:llvm<i64> = g.constant [constant="i64 8"]
+//     %9:llvm<i64> = g.constant [constant="i64 4294967295"]
+//     g.return
+//     > ^exit %4, %7
+//   ^exit(%exit_state:state, %exit_value:llvm<i96>):
+// }
+// ```

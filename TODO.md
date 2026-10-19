@@ -75,7 +75,9 @@ Next improvements, with priorities to be checked against real inputs:
    I65..i127 register arithmetic, comparisons, shifts, casts, loop values
    and arguments/returns now use two words as well, with masked high bits
    and independent register/stack assignment for each argument word.
-   Left: widths above 128 bits; i65..i127 memory, runtime helpers and vector
+   Non-atomic memory accesses cover their exact stored bytes, including
+   partial high words and volatile accesses, without touching allocation padding.
+   Left: widths above 128 bits; i65..i127 runtime helpers and vector
    bitcasts; conversions for other FP formats,
    sharing i128 quotient/remainder helper calls,
    wide switches/intrinsics and nested aggregate members. Native scalar

@@ -5,8 +5,8 @@ expansion and generic rewriting, before select lowering and ABI planning.
 In particular, GEP preparation must first truncate wide indices to the pointer
 index width, while constant wide indices still retain their constant payloads.
 It supports register computations on i65 through i128, represented by two
-i64 words, low first. Memory and runtime-helper lowering currently support
-only i128; narrower wide accesses are explicitly rejected.
+i64 words, low first. Non-atomic memory supports the same widths;
+runtime-helper lowering currently supports only i128.
 The pass leaves scalar type and operation legalization to choose each word's
 carrier and instruction width. Target selection must support the explicit
 pairs that remain at control-flow and call boundaries.
@@ -72,12 +72,19 @@ by the same preparation. Big-endian layout is rejected explicitly.
 
 ## Memory
 
-For i128 on little-endian targets, loads and stores access two eight-byte words at
-byte offsets zero and eight. Each access keeps the original volatile flag
-and the alignment justified at its offset. State passes serially through both
-parts before reaching the original users, including unused loads. No extra
-bytes are touched. Atomic accesses are rejected rather than becoming two
-independently atomic accesses.
+On little-endian targets, loads and stores access exactly the type's store
+size, rounded up to whole bytes. They access the low eight-byte word first,
+then split the remaining bytes into the largest power-of-two pieces that
+fit. For example, i81 uses eight, two and one bytes; i96 uses eight and four;
+i128 still uses two eight-byte words. Allocation padding is never accessed.
+
+Loads zero-extend and assemble the high-word pieces, then mask unused bits
+in the final byte. Stores shift and truncate the high word for each piece.
+Each access keeps the original volatile flag and the alignment justified at
+its byte offset; absent explicit alignment, the original integer type's ABI
+alignment applies. State passes serially through every piece before reaching
+the original users, including unused volatile loads. Atomic accesses remain
+explicitly rejected rather than becoming independently atomic pieces.
 
 ## Remaining work
 
@@ -86,7 +93,7 @@ conversions to and from float/double to compiler runtime calls before this
 pass. Their logical i128 arguments and results use the ordinary pair ABI;
 see [x86 runtime lowering](x86_isel.md#wide-integers).
 
-Widths above i128, memory and runtime helpers for i65..i127, bitcasts for
+Widths above i128, runtime helpers for i65..i127, bitcasts for
 those widths, conversions involving other floating-point formats,
 wide switches, and wide intrinsics without an
 earlier expansion still need rules. Aggregate members containing wide

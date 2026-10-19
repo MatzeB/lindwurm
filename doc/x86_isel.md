@@ -1998,6 +1998,9 @@ slot. They can straddle the last register and the stack and do not use i128's
 sixteen-byte stack alignment or register rollback. Returns use RAX and RDX.
 Upper bits of the final word are unspecified at a call boundary; generic
 wide legalization masks them before computations that can observe them.
+Non-atomic i65..i128 memory accesses use their exact byte size. The generic
+wide pass splits a partial high word into power-of-two accesses, so selection
+only sees native byte, word, dword and qword loads/stores.
 
 ABI planning leaves these multiple-word boundaries for selection, which
 expands incoming and outgoing arguments using the original logical signature.

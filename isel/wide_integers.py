@@ -272,26 +272,37 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
 
 
 def _memory(operation: Operation, layout: DataLayout) -> None:
-    if g.attr(operation, "ordering") is not None:
-        raise ValueError("Atomic i128 accesses require atomic wide-integer lowering")
-    if not layout.little_endian:
-        raise ValueError("Wide integer memory legalization requires little endian")
     inputs = g.data_inputs(operation)
     load = operation.name is ops.I_Load
+    typ = g.value_type(operation.results[0] if load else inputs[0])
+    assert isinstance(typ, IntegerType)
+    if g.attr(operation, "ordering") is not None:
+        raise ValueError(
+            f"Atomic i{typ.bits} accesses require atomic wide-integer lowering"
+        )
+    if not layout.little_endian:
+        raise ValueError("Wide integer memory legalization requires little endian")
     pointer = inputs[0] if load else inputs[1]
     words = None if load else _parts(operation, inputs[0])
     state = input_state(operation)
-    results: list[Value] = []
-    alignment = g.attr(operation, "align", 0) or layout.abi_alignment(I128)
-    for index in range(2):
+    results: list[Value | None] = [None, None]
+    alignment = g.attr(operation, "align", 0) or layout.abi_alignment(typ)
+    size = layout.store_size(typ)
+    offset = 0
+    while offset < size:
+        # One full low word, then power-of-two pieces of the partial high
+        # word. Never read or write the padding of the type's allocation.
+        piece_size = min(8, 1 << ((size - offset).bit_length() - 1))
+        piece_type = IntegerType(piece_size * 8)
+        index, shift = offset // 8, (offset % 8) * 8
         address = (
             pointer
-            if index == 0
+            if offset == 0
             else _emit(
                 operation,
                 ops.I_PtrAdd,
                 pointer,
-                _constant(operation, 8),
+                _constant(operation, offset),
                 typ=g.value_type(pointer),
             )
         )
@@ -299,13 +310,18 @@ def _memory(operation: Operation, layout: DataLayout) -> None:
             operands = [address, state]
         else:
             assert words is not None
-            operands = [words[index], address, state]
+            word = words[index]
+            if shift:
+                word = _emit(operation, ops.I_LShr, word, _constant(operation, shift))
+            if piece_type != I64:
+                word = _emit(operation, ops.I_Trunc, word, typ=piece_type)
+            operands = [word, address, state]
         part = emit_before(
             operation,
             operation.name,
-            I64 if load else typ_void,
+            piece_type if load else typ_void,
             operands,
-            align=gcd(alignment, index * 8),
+            align=gcd(alignment, offset),
             volatile=g.attr(operation, "volatile", False),
         )
         assert isinstance(part.properties, ops.GenericAttributes)
@@ -313,14 +329,25 @@ def _memory(operation: Operation, layout: DataLayout) -> None:
         part.properties.kind = part.name
         state = part.add_result(type_state)
         if load:
-            results.append(part.results[0])
+            word = part.results[0]
+            if piece_type != I64:
+                word = _emit(operation, ops.I_ZExt, word)
+            if shift:
+                word = _emit(operation, ops.I_Shl, word, _constant(operation, shift))
+            previous = results[index]
+            results[index] = (
+                word if previous is None else _emit(operation, ops.I_Or, previous, word)
+            )
+        offset += piece_size
+    replacement = None
+    if load:
+        low, high = results
+        assert low is not None and high is not None
+        replacement = _join(operation, low, high)
     for result in operation.results:
-        replace_uses_with(
-            result,
-            state
-            if result.type is type_state
-            else _join(operation, results[0], results[1]),
-        )
+        value = state if result.type is type_state else replacement
+        assert value is not None
+        replace_uses_with(result, value)
     invalidate_operation(operation)
 
 
@@ -328,10 +355,6 @@ def _rewrite(operation: Operation, layout: DataLayout) -> None:
     name = operation.name
     inputs = g.data_inputs(operation)
     if name in (ops.I_Load, ops.I_Store):
-        typ = g.value_type(operation.results[0] if name is ops.I_Load else inputs[0])
-        if typ != I128:
-            assert isinstance(typ, IntegerType)
-            raise ValueError(f"Memory legalization for i{typ.bits} is not implemented")
         _memory(operation, layout)
         return
     if name in (

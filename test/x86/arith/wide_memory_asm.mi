@@ -1,0 +1,386 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i65 @load65(ptr)
+declare void @store65(ptr, i65)
+declare i73 @load73(ptr)
+declare void @store73(ptr, i73)
+declare i81 @load81(ptr)
+declare void @store81(ptr, i81)
+declare i81 @load81_volatile(ptr)
+declare void @store81_volatile(ptr, i81)
+declare i89 @load89(ptr)
+declare void @store89(ptr, i89)
+declare i97 @load97(ptr)
+declare void @store97(ptr, i97)
+declare i105 @load105(ptr)
+declare void @store105(ptr, i105)
+declare i113 @load113(ptr)
+declare void @store113(ptr, i113)
+declare i121 @load121(ptr)
+declare void @store121(ptr, i121)
+declare i96 @default_alignment(ptr)
+declare void @unused_volatile(ptr)
+}
+g = import generic
+func @load65 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i65>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i65>):
+}
+// ```output
+// load65:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movzbl	8(%rdi), %edx
+// 	andq	$1, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store65 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i65>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store65:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	andq	$1, %rdx
+// 	movb	%dl, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load73 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i73>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i73>):
+}
+// ```output
+// load73:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movzwl	8(%rdi), %edx
+// 	andq	$511, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store73 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i73>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store73:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	andq	$511, %rdx
+// 	movw	%dx, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load81 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i81>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i81>):
+}
+// ```output
+// load81:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movzwl	8(%rdi), %edx
+// 	movzbl	10(%rdi), %edi
+// 	shlq	$16, %rdi
+// 	orq	%rdi, %rdx
+// 	andq	$131071, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store81 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i81>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store81:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	andq	$131071, %rdx
+// 	movw	%dx, 8(%rdi)
+// 	shrq	$16, %rdx
+// 	movb	%dl, 10(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load81_volatile {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i81>, %1:state = g.load [align=1, volatile=true] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i81>):
+}
+// ```output
+// load81_volatile:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movzwl	8(%rdi), %edx
+// 	movzbl	10(%rdi), %edi
+// 	shlq	$16, %rdi
+// 	orq	%rdi, %rdx
+// 	andq	$131071, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store81_volatile {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i81>):
+    %1:state = g.store [align=1, volatile=true] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store81_volatile:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	andq	$131071, %rdx
+// 	movw	%dx, 8(%rdi)
+// 	shrq	$16, %rdx
+// 	movb	%dl, 10(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load89 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i89>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i89>):
+}
+// ```output
+// load89:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movl	8(%rdi), %edx
+// 	andq	$33554431, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store89 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i89>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store89:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	andq	$33554431, %rdx
+// 	movl	%edx, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load97 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i97>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i97>):
+}
+// ```output
+// load97:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movl	8(%rdi), %edx
+// 	movzbl	12(%rdi), %edi
+// 	shlq	$32, %rdi
+// 	orq	%rdi, %rdx
+// 	movabsq	$8589934591, %rcx
+// 	andq	%rcx, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store97 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i97>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store97:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	movabsq	$8589934591, %rax
+// 	andq	%rax, %rdx
+// 	movl	%edx, 8(%rdi)
+// 	shrq	$32, %rdx
+// 	movb	%dl, 12(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load105 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i105>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i105>):
+}
+// ```output
+// load105:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movl	8(%rdi), %edx
+// 	movzwl	12(%rdi), %edi
+// 	shlq	$32, %rdi
+// 	orq	%rdi, %rdx
+// 	movabsq	$2199023255551, %rcx
+// 	andq	%rcx, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store105 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i105>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store105:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	movabsq	$2199023255551, %rax
+// 	andq	%rax, %rdx
+// 	movl	%edx, 8(%rdi)
+// 	shrq	$32, %rdx
+// 	movw	%dx, 12(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load113 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i113>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i113>):
+}
+// ```output
+// load113:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movl	8(%rdi), %edx
+// 	movzwl	12(%rdi), %ecx
+// 	shlq	$32, %rcx
+// 	orq	%rcx, %rdx
+// 	movzbl	14(%rdi), %edi
+// 	shlq	$48, %rdi
+// 	orq	%rdi, %rdx
+// 	movabsq	$562949953421311, %rcx
+// 	andq	%rcx, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store113 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i113>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store113:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	movabsq	$562949953421311, %rax
+// 	andq	%rax, %rdx
+// 	movl	%edx, 8(%rdi)
+// 	movq	%rdx, %rax
+// 	shrq	$32, %rax
+// 	movw	%ax, 12(%rdi)
+// 	shrq	$48, %rdx
+// 	movb	%dl, 14(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load121 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i121>, %1:state = g.load [align=1] %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i121>):
+}
+// ```output
+// load121:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movabsq	$144115188075855871, %rdx
+// 	andq	8(%rdi), %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store121 {
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i121>):
+    %1:state = g.store [align=1] %v, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store121:
+// 	.cfi_startproc
+// 	movq	%rsi, (%rdi)
+// 	movabsq	$144115188075855871, %rax
+// 	andq	%rax, %rdx
+// 	movq	%rdx, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @default_alignment {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i96>, %1:state = g.load %p, %0
+    g.return
+    > ^exit %1, %v
+  ^exit(%2:state, %3:llvm<i96>):
+}
+// ```output
+// default_alignment:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movl	8(%rdi), %edx
+// 	movl	$4294967295, %ecx
+// 	andq	%rcx, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unused_volatile {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i113>, %1:state = g.load [align=16, volatile=true] %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// unused_volatile:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movl	8(%rdi), %eax
+// 	movzwl	12(%rdi), %eax
+// 	movzbl	14(%rdi), %edi
+// 	retq
+// 	.cfi_endproc
+// ```
