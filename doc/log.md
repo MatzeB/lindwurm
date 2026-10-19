@@ -11042,3 +11042,24 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_lsr_inline_execution_03.log.
 - This explains the small inline cases without claiming full corpus parity.
   The broader 142 non-order differences remain to be classified.
+
+## Isolate the largest remaining extra-counter case
+
+- Inventoried all 159 broader raw mismatches: 18 have more scalar integer/
+  pointer PHIs in Rust, five fewer and 136 equal. The 17 order-only cases
+  are included in the equal count; among the other 142, 119 have equal counts.
+  This is triage, not a semantic classification of all 142.
+- All eight extra compress PHIs are in one unrolled header (ten versus Python
+  two). Native selection completes, without declined chains. The first plan
+  shares one step-nine recurrence, but edge preparation triggers replanning;
+  newly split outside-loop edge blocks make formerly Basic PHI uses eligible
+  for Special formulas. The second plan then selects ten recurrences.
+- Diagnostic-only suppression of Basic-to-Special promotion yields 26 scalar
+  PHIs overall versus the normal 35 and Python's 27, with one in that header.
+  LLVM verifies it. This isolates the source of the excess without proving the
+  altered whole compressor equivalent or removing Special from production.
+- Restored all temporary source edits and rebuilt the protocol example binary.
+  The normal binary remains unchanged. Next investigate preservation of the
+  original PHI-edge planning context across automatic splitting, with reduced
+  multiple-exit execution tests. Details/artifacts are recorded in
+  doc/strength_reduction_differences.md.

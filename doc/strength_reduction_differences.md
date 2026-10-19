@@ -76,3 +76,42 @@ arbitrary inputs or classify the broader corpus. In the 486-function sample,
 142 differences remain beyond the narrow operand-order category. Continue
 checking those for extra counters, incomplete transformations, conservative
 poison handling, and choices attributable to the deferred target cost model.
+
+### Broader counter inventory and `compress` investigation
+
+Among the 159 raw mismatches, 136 have equal scalar integer/pointer PHI counts,
+18 have more in Rust, and five have fewer. The 17 operand-order-only cases are
+in the equal-count group, leaving 119 equal-count cases among the other 142.
+These counts include all scalar PHIs, not just induction variables; equal counts
+do not classify the remaining instructions or prove equivalence.
+
+The largest excess is FreeBench pcompress2 `compress`: Python 27 versus Rust 35.
+All eight extra scalar PHIs occur in one unrolled inner-loop header: Python has
+two there, Rust ten. This case is **not** a search-limit or declined-chain gap:
+the relevant native searches complete and there are no declined chains.
+
+The first native plan uses one shared step-nine recurrence. Applying it requests
+critical PHI-edge preparation, after which the driver rebuilds analyses and
+reselects. The new forwarding edge blocks are outside the natural loop. Uses
+that were `Basic` before splitting now satisfy `all_fixups_outside_loop` and
+are promoted to `Special` by scale generation. The second plan selects ten
+recurrences rather than the first plan's one. Python plans before splitting
+its edges and retains Basic uses with shared offsets.
+
+A diagnostic-only run disabling Basic-to-Special promotion emits 26 total scalar
+PHIs, with one in the affected header; LLVM verifies it. This isolates the
+classification change but is not a proposed global removal of Special uses or
+an execution proof of the altered full compressor. No production code was
+changed by this experiment, and the diagnostic binary was rebuilt normally.
+
+Next, preserve original PHI-edge planning context across automatic edge
+preparation, while keeping independently supplied outside-loop uses eligible
+for Special formulas. Add a reduced multiple-exit regression and execute it
+before deciding how to change the driver. Detailed target cost tuning remains
+deferred. Relevant artifacts:
+
+- `/tmp/llparse_lsr_remaining_counter_inventory.log`
+- `/tmp/llparse_lsr_compress_loop_inventory.log`
+- `/tmp/llparse_lsr_compress_formula_diagnostic.log`
+- `/tmp/llparse_lsr_compress_python_plans.log`
+- `/tmp/llparse_lsr_compress_no_special.{ll,log}`
