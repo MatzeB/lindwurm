@@ -1,5 +1,8 @@
 # General strength-reduction port
 
+For the current completion criteria, source-reuse boundaries and fast iteration
+procedure, see [strength-reduction development](strength_reduction_development.md).
+
 Reference: Python llparse at `af583f584cd339bab94fe36ddfd19d3b73b85670`,
 especially llvm_analysis/recurrence.py, isel/lsr_formula.py,
 isel/strength_reduction.py, isel/lsr_expand.py and x86/strength_reduction.py.

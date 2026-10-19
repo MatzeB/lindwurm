@@ -4,6 +4,14 @@ use super::*;
 use crate::llvm_analysis::recurrence::{Expression, LoopRecurrences};
 use crate::llvm_ir::BranchOperands;
 
+/// A capture-time non-poison witness; valid only after `guard`. The scheduler
+/// must still check read phase, dominance, and source availability.
+#[derive(Clone, Copy)]
+pub(super) struct GuardedSource {
+    pub value: ValueId,
+    pub guard: BlockId,
+}
+
 pub(super) struct TestedInvariant {
     header: BlockId,
     expression: Expression,
@@ -93,8 +101,8 @@ pub(super) fn index(
     inputs: &ExpansionInputs,
     nodes: &mut Nodes,
     emitter: &InstructionEmitter<'_, '_>,
-) -> Result<HashMap<NodeId, Vec<(ValueId, BlockId)>>, ExpansionError> {
-    let mut result: HashMap<NodeId, Vec<(ValueId, BlockId)>> = HashMap::new();
+) -> Result<HashMap<NodeId, Vec<GuardedSource>>, ExpansionError> {
+    let mut result: HashMap<NodeId, Vec<GuardedSource>> = HashMap::new();
     for candidate in &inputs.tested {
         let root = match nodes.project(
             &candidate.expression,
@@ -118,10 +126,10 @@ pub(super) fn index(
         {
             continue;
         }
-        result
-            .entry(root)
-            .or_default()
-            .push((candidate.value, candidate.guard));
+        result.entry(root).or_default().push(GuardedSource {
+            value: candidate.value,
+            guard: candidate.guard,
+        });
     }
     Ok(result)
 }

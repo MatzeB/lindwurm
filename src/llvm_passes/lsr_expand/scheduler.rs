@@ -7,8 +7,10 @@ use std::borrow::Cow;
 mod application;
 mod chains;
 mod offsets;
+mod sources;
 pub use application::{ApplicationError, ApplicationPlan, ApplicationReport};
 pub use chains::{ChainExpansionError, ChainExpansionPlan, ChainExpansionReport};
+use sources::{SourceRead, SourceReuse};
 
 /// Per-expansion recurrence reads and update positions. These are part of the
 /// cache key: reading a recurrence before/after its increment is not equivalent.
@@ -66,7 +68,7 @@ pub struct ExpressionExpander<'m, 'd, 'l> {
     offset_sources: HashMap<CounterFamily, Vec<NodeId>>,
     offset_deltas: HashMap<(NodeId, NodeId), Option<NodeId>>,
     existing: HashMap<NodeId, ExistingCounter>,
-    tested: HashMap<NodeId, Vec<(ValueId, BlockId)>>,
+    tested: HashMap<NodeId, Vec<super::tested::GuardedSource>>,
     post_shifted: HashMap<NodeId, (NodeId, bool)>,
 }
 impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
@@ -195,58 +197,6 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             options,
         })
     }
-    fn tested_counter_available(
-        &self,
-        node: NodeId,
-        before: InstructionId,
-        options: usize,
-    ) -> Result<bool, ExpansionError> {
-        if self
-            .tested_value(Key {
-                node,
-                before,
-                options,
-            })?
-            .is_some()
-        {
-            return Ok(true);
-        }
-        if let Some(family) = self.nodes.counter_family(node) {
-            for &source in self.offset_sources.get(&family).into_iter().flatten() {
-                if self
-                    .tested_value(Key {
-                        node: source,
-                        before,
-                        options,
-                    })?
-                    .is_some()
-                {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
-    fn tested_value(&self, key: Key) -> Result<Option<ValueId>, ExpansionError> {
-        let post = &self.options[key.options].post_increment;
-        if matches!(self.nodes.node(key.node).kind, Kind::Counter { header, .. } if post.contains(&header))
-            || self.nodes.children_read_post_increment(key.node, post)
-        {
-            return Ok(None);
-        }
-        let block = self.emitter.module.instruction(key.before)?.parent;
-        for &(value, guard) in self.tested.get(&key.node).into_iter().flatten() {
-            if self.emitter.placement.strictly_dominates(guard, block)
-                && self
-                    .emitter
-                    .placement
-                    .available(self.emitter.module, value, key.before)?
-            {
-                return Ok(Some(value));
-            }
-        }
-        Ok(None)
-    }
     fn schedule(
         &mut self,
         root: NodeId,
@@ -281,33 +231,28 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                     } else {
                         None
                     };
-                    if let Some(&counter) = self.existing.get(&key.node)
-                        && shifted.is_none_or(|(_, preserves_start)| preserves_start)
-                        && !self.nodes.children_read_post_increment(
-                            key.node,
-                            &self.options[key.options].post_increment,
-                        )
-                    {
-                        let Kind::Counter { header, step, .. } = node.kind else {
-                            unreachable!()
-                        };
-                        if !self.options[key.options].post_increment.contains(&header) {
-                            self.emitter.available(counter.phi, key.before)?;
-                            self.expanded.insert(key, counter.phi);
-                        } else if self.emitter.placement.available(
-                            self.emitter.module,
-                            counter.increment,
-                            key.before,
-                        )? {
-                            self.expanded.insert(key, counter.increment);
-                        } else {
-                            let first = self
-                                .emitter
-                                .placement
-                                .first_insertion(self.emitter.module, header)?;
-                            let step = self.key(step, first, key.options)?;
-                            work.push(Work::Finish(key, Action::ReusedPost { counter, step }));
-                            work.push(Work::Visit(step));
+                    if let Some(source) = self.existing_source(
+                        key,
+                        shifted.is_none_or(|(_, preserves_start)| preserves_start),
+                        SourceRead::Exact,
+                    )? {
+                        match source {
+                            SourceReuse::Available(value) => {
+                                self.expanded.insert(key, value);
+                            }
+                            SourceReuse::ReconstructPost {
+                                counter,
+                                header,
+                                step,
+                            } => {
+                                let first = self
+                                    .emitter
+                                    .placement
+                                    .first_insertion(self.emitter.module, header)?;
+                                let step = self.key(step, first, key.options)?;
+                                work.push(Work::Finish(key, Action::ReusedPost { counter, step }));
+                                work.push(Work::Visit(step));
+                            }
                         }
                         continue;
                     }

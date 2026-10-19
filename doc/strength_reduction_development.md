@@ -1,0 +1,111 @@
+# Strength-reduction development
+
+Use this page for the current work queue and iteration procedure. Historical
+results belong in [log.md](log.md); individual comparison findings belong in
+[strength_reduction_differences.md](strength_reduction_differences.md).
+
+## Completion criteria
+
+| Area | State | Remaining work |
+| --- | --- | --- |
+| Native LLVM value graph | Textual API removal complete | Improve it when a concrete pass requires it |
+| General strength-reduction pipeline | Implemented, with focused execution coverage | Identify unsupported preparation cases and document their intended scope |
+| Correctness relative to Python | Tested cases pass; general equivalence unproven | Classify remaining differences and reduce any suspected semantic defects |
+| Optimization choices | Different formulas, counter counts and instruction order remain | Separate harmless choices from missing transformations |
+| Detailed x86 costs | Provisional by agreement | Defer until more of the backend is modeled |
+
+Exact printed output and PHI counts help locate differences. They are not
+correctness or performance criteria. Do not turn each count difference into
+another mandatory optimization before classifying it.
+
+Parity work is paused while structure and iteration are improved. The latest
+saved broad comparison has 486 cases: 326 exact, 15 operand-order-only, and
+145 other differences. Those 145 cases still need classification; the current
+checks do not establish parity.
+
+## Source reuse boundaries
+
+| Layer | Responsibility |
+| --- | --- |
+| `lsr_expand/reuse.rs` | Capture plain source counters from the unmodified graph |
+| `lsr_expand/tested.rs` | Capture consuming-branch witnesses and stable guarded sources |
+| `lsr_expand/chain_definedness.rs` | Dependency analysis for definedness and stable choices |
+| `lsr_expand/scheduler/sources.rs` | Decide whether a captured source satisfies this read's phase, placement and availability |
+| `lsr_expand/scheduler/offsets.rs` | Prove a defined delta between compatible counter expressions, then query eligible sources |
+| `lsr_expand/scheduler.rs` | Schedule dependencies, emit instructions, and roll back failed roots |
+
+Capture-time eligibility does not authorize reuse at every insertion point.
+Guarded values require a strictly dominating consuming branch at the actual
+read position. Current-value witnesses cannot supply post-increment reads.
+Plain exact reads can reconstruct an unavailable update; offset candidates
+must already be available. These decisions are centralized in `sources.rs`.
+
+The alias cache includes insertion point and expansion options. Keep those
+dimensions when changing placement or reuse. Counter identity has its own
+cache because it is independent of the read phase. Existing tests cover
+query order, phase, guard bypasses, poison and rollback.
+
+Do not collapse every safety proof into one universal predicate. Original
+source reuse, newly emitted offset evaluation, and congruence cleanup have
+different obligations. Share dependency primitives and explicit request
+checks where their semantics actually agree.
+
+## Iteration procedure
+
+Enter `nix develop path:.` once. Use a consistent `CARGO_TARGET_DIR` for a
+workstream; switching target directories rebuilds the same dependencies.
+Set `LLVM_OPT` to the LLVM `opt` executable, with matching `lli` beside it.
+Some integration helpers skip LLVM verification/execution when it is unset.
+
+1. Start with one reduced case and a specific expected property. For a
+   structural refactor, the expected property is unchanged behavior/output.
+2. Run the affected test target, with a test-name filter during editing:
+
+   ```sh
+   cargo test --test llvm_lsr_tested_invariants guarded_enclosing_reads
+   ```
+
+3. Run the relevant neighboring tests when that case passes. Guard, phase or
+   placement changes need expansion, application, chain and PHI-edge coverage.
+   Avoid rerunning the full corpus after each small edit.
+4. For a refactor, build the example once and replay saved Rust inputs/outputs:
+
+   ```sh
+   cargo build --example x86_strength_reduce
+   python3 scripts/check_lsr_replay.py "$LSR_BASELINE" \
+     --rust-binary "${CARGO_TARGET_DIR:-target}/debug/examples/x86_strength_reduce" \
+     --output-dir "$LSR_REPLAY_OUTPUT" --llvm-opt "$LLVM_OPT" --jobs 4
+   ```
+
+   `LSR_BASELINE` is an existing `compare_x86_strength_reduce.py` output
+   directory. `LSR_REPLAY_OUTPUT` must be empty. Add `--case case-00111` or
+   `--function nodeListPrettyPrint` for selected cases. The replay preserves
+   saved Rust arguments and uses saved inputs even if the corpus has moved.
+   Exit zero means every selected output is byte-identical and, when requested,
+   LLVM-verifies. Changed output, a crash or verifier failure returns nonzero.
+   Outputs and diagnostics are retained; this check does not recompute Python
+   results or prove semantics.
+5. Run a fresh Python comparison at a behavior-changing milestone, a reference
+   revision change, or when investigating an oracle discrepancy. Execute
+   reduced original/Python/Rust cases for suspected semantic differences.
+6. Format, lint, record the result, and commit the completed chunk.
+
+The replay tool's failure/selection checks run without Rust or LLVM:
+
+```sh
+python3 scripts/test_check_lsr_replay.py
+```
+
+## Next bounded improvements
+
+- [x] Centralize request-dependent source reuse checks.
+- [x] Add saved-output replay for refactors without rerunning Python.
+- [ ] Record an explicit category for each remaining comparison difference:
+  ordering/naming, equivalent formula choice, missing transformation, suspected
+  semantic defect, unsupported input, or unclassified. Preserve the evidence
+  and Python revision; never infer equivalence from counts alone.
+- [ ] Measure slow cases and separate Rust pass time, Python work and LLVM
+  verification before optimizing algorithms. No compiler hotspot is established
+  by the current measurements.
+- [ ] Extract further scheduler decisions only when a concrete change requires
+  them. Avoid a broad rewrite while behavior and proof boundaries are stable.

@@ -117,21 +117,18 @@ impl ExpressionExpander<'_, '_, '_> {
             let Some(delta) = self.offset_delta(key.node, source, header)? else {
                 continue;
             };
-            let mut value = None;
-            if !self
-                .nodes
-                .children_read_post_increment(source, &self.options[key.options].post_increment)
-                && let Some(counter) = self.existing.get(&source)
-            {
-                let candidate = if post { counter.increment } else { counter.phi };
-                if self
-                    .emitter
-                    .placement
-                    .available(self.emitter.module, candidate, key.before)?
-                {
-                    value = Some(candidate);
-                }
-            }
+            let mut value = match self.existing_source(
+                Key {
+                    node: source,
+                    ..key
+                },
+                true,
+                SourceRead::Offset,
+            )? {
+                Some(SourceReuse::Available(value)) => Some(value),
+                None => None,
+                Some(SourceReuse::ReconstructPost { .. }) => unreachable!(),
+            };
             if value.is_none() {
                 value = self.tested_value(Key {
                     node: source,

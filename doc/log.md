@@ -11298,3 +11298,27 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   passes 2,070 calls/two controls. No new Python bug. Full parity remains
   unproven. At the user's request, finish this patch and pause parity work
   before discussing structure and iteration speed.
+
+
+## 2026-10-18 — Bound source reuse decisions and shorten refactor iteration
+
+- Move request-dependent source reuse into scheduler/sources.rs. Exact reads
+  and offset candidates share plain-counter phase/availability checks; exact
+  reads retain their unavailable-update reconstruction behavior. Guarded-source
+  placement checks live beside them. Name captured guarded witnesses instead
+  of storing value/guard tuples. Keep source preference and emitted output.
+- Add scripts/check_lsr_replay.py: replay saved inputs and Rust arguments,
+  compare raw output bytes, optionally LLVM-verify, select cases/functions,
+  run bounded parallel jobs, and retain diagnostics in a fresh directory.
+  No Python llparse pass or canonicalization runs. Five tool tests cover saved
+  inputs, selection, changed output, process/verifier failure and preflight.
+- All 142 relevant Rust tests, Clippy, formatting, Ruff and diff checks pass.
+  Fresh saved-output replay completes 486 cases in 49.094 seconds (four jobs):
+  every output is byte-identical and LLVM-verifies. Artifacts:
+  /tmp/llparse-lsr-structure-replay-01/report.json and
+  /tmp/llparse_structure_{tests,build,clippy,replay}.log.
+- Add doc/strength_reduction_development.md with a concise completion matrix,
+  source-reuse responsibilities, staged validation commands and a bounded next
+  queue. Further difference classification and runtime profiling remain open;
+  this refactor does not advance or claim Python parity. Parity work stays
+  paused while addressing structure/iteration at the user's request.
