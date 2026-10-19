@@ -21,9 +21,9 @@ another mandatory optimization before classifying it.
 Parity work follows the [grouped parity plan](strength_reduction_parity_plan.md).
 The saved broad comparison has 486 cases: 326 exact, 15 operand-order-only,
 and 145 other differences. All raw Rust outputs verify. The
-[case ledger](strength_reduction_cases.json) has **41 open reviews**: three
+[case ledger](strength_reduction_cases.json) has **40 open reviews**: three
 counter excesses, six counter reductions, dbisect's remaining formulas and
-31 formula/cleanup leads. The latest production change is dominating plain
+30 formula/cleanup leads. The latest production change is dominating plain
 integer arithmetic reuse at `573c8ac2`. Later commits account for alternative
 outputs without changing production or target costs.
 
@@ -64,8 +64,15 @@ Explicit call-site/direct-callee noundef return contracts now make each returned
 instance stable, enabling mkmatrix's existing affine address views. Calls stay
 effectful and separate, with their arguments and contracts intact. Nonnull,
 noalias, argument-only noundef and string attributes do not prove defined returns.
-pcmp's observed pointer phases and promised shift/multiply forms are a remaining
-lead; inspect the exact flag domains and first differing stage.
+pcmp is accounted for by a private load phase and bounded setup arithmetic.
+The opt-in `--range-views` profile saves separate executable and model files:
+executables retain promises; the model discharges only independently proved
+Add/Mul/Shl overflow bits. Bounds never assume the bits being proved. Literal
+shift/multiply views keep the exact promise domain, excluding nsw sign-bit
+factors. A private initializer may keep its one opaque read through an exact
+pointer-load phase translation, without granting general stable-value reuse.
+Next inspect counter selection/expansion stages directly for the remaining
+counter-excess/reduction families and prioritize a concrete transformation gap.
 Exact spellings and PHI counts remain
 diagnostics. Detailed target costs stay deferred. Historical counts, execution
 scopes and Python findings are recorded in the log, differences and bug notes.

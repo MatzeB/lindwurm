@@ -2953,3 +2953,47 @@ remain unchanged. No new Python bug.
 Reports: `/tmp/llparse-lsr-noundef-return-open-triage-01/report.json`,
 `/tmp/llparse-lsr-noundef-return-check-02/report.json` and
 `/tmp/llparse-lsr-noundef-return-regression-{default,integer,scalar}-01/report.json`.
+
+## 2026-10-19 — Bounded setup promises and a private pointer-load phase
+
+Account for **pcmp (00149)** with an explicit `--range-views` comparison model.
+Its zext i16 setup operands lie in 0..65,535. Multiplication/shift by two lies
+in 0..131,070; adding eight lies in 8..131,078. All fit both signed and unsigned
+i64. Prove these facts without assuming overflow flags or branch/range metadata.
+Three Python and one Rust setup operations qualify; poison inputs still
+propagate through the strict operations. The executable files retain the
+promises. Only separate `python-model.ll`/`rust-model.ll` files discharge the
+proved bits, with source positions, flags and input/result intervals recorded.
+
+Literal shift/multiply forms preserve their exact flag domain and one input
+read, even for unstable choices. The nsw sign-bit factor is excluded: signed
+multiplication then sees a negative coefficient and has a different domain.
+The pointer difference is `[start,C+s], load(C+s)` versus
+`[start+s,D+s], load(D)`. Require one update use of the current pointer, exactly
+the backedge and one load as update users, and a private plain constant-offset
+initializer on the original entry. Adjust that initializer in place, keeping
+its single opaque seed read, allocation root and every load property/observer.
+No general stability or new source reuse follows from this phase translation.
+
+The **complete model graphs match**. Their executable witnesses still have
+different promise spellings; they are not claimed strictly equal. Both model
+and executable pairs LLVM-verify. Earlier native provenance remains mandatory
+for any residual promise difference not covered by these range proofs.
+
+Checks pass **13,324** reduced-width bit/poison-domain laws and **6,896** actual
+defined arithmetic calls; **32 shift, 13 range and 13 pointer fixtures** verify.
+**1,440** reduced pointer-stream calls check every input byte and trace cell,
+rolling return hashes, both directions and empty loops. Four defined bypass
+calls with undef/poison initial pointers perform no invalid accesses; other
+undef/poison checks are structural. One defined wrong-origin mutation fails.
+This is shared-rule proof/execution, without new corpus pcmp execution.
+
+All 41 open cases were checked; only pcmp gains a disposition, leaving **40**.
+Five selected earlier default/integer/scalar witness pairs retain hashes.
+Native production remains `573c8ac2`, with existing all-486 verification and
+raw 326/15/145 counts unchanged. Costs remain deferred; no new Python bug.
+
+Reports: `/tmp/llparse-lsr-pcmp-range-focused-02/report.json`,
+`/tmp/llparse-lsr-range-views-open-triage-01/report.json`,
+`/tmp/llparse-lsr-range-view-check-03/report.json` and
+`/tmp/llparse-lsr-range-views-regression-{default,integer,scalar}-01/report.json`.

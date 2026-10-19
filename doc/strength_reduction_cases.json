@@ -13,10 +13,11 @@
     "python_unsupported": 0
   },
   "groups": {
-    "address_scale_or_width_review": 18,
+    "address_scale_or_width_review": 17,
     "affine_counter_views_accounted": 5,
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
+    "bounded_address_model_accounted": 1,
     "bounded_counter_units_accounted": 1,
     "byte_gep_association_accounted": 1,
     "cfg_preparation_review": 2,
@@ -7974,13 +7975,16 @@
         "Shl": -1,
         "ZExt": -1
       },
-      "review": "open",
+      "review": "accounted_with_range_model_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "pcmp has bounded zero-extended i16 setup values. Independently prove three Python and one Rust Add/Mul/Shl overflow-flag operations always safe: scale result 0..131070 and shifted setup 8..131078 fit both signed and unsigned i64. Retain these promises in separate executable witnesses; only the explicit comparison model discharges them. Canonicalize literal shifts to multiplication with the exact flag domain, declining the nsw sign-bit multiplier case.",
+        "The native private pointer phase loads only C+s and feeds the same update back. Retiming to a private start+s and loading D preserves each observed address and the single opaque initializer read. Require exact current/update/load uses, plain integral byte GEPs, correct original entry/backedge, one entered preheader and an unchanged load. Model graphs match completely with all remaining promises/effects intact; both executable and model witnesses LLVM-verify.",
+        "Checks pass 13324 reduced-width shift/multiply bit-and-poison-domain laws, 6896 actual defined arithmetic calls, 32 shift/13 range/13 pointer LLVM fixtures, 1440 pointer-stream calls with all input storage/trace/bypass observations, four defined undef/poison zero-trip calls and one failing defined origin control. Never execute invalid pointer dereferences or overflowing arithmetic; no corpus pcmp/application execution is claimed. All 41 open cases checked; only pcmp gains a disposition."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "bounded_address_model_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -8005,6 +8009,144 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "address_scale_or_width_review",
+      "bounded_address_review": {
+        "directory": "case-00149",
+        "function": "pcmp",
+        "input_sha256": "53edfc72cc65d27b48c44ce3126ec0bfb5ce3a6efa6adc5d04abf13996ebb864",
+        "source_sha256": {
+          "python": "9ea10a3da6b29c13ec455c922bd9dc15f96b3b733157d70c5b572db298d04623",
+          "rust": "5997c0cb34a50dac1f542663113f05c316e6bea53aedda6fd19d4ff186b29e7a"
+        },
+        "projection_sha256": {
+          "python": "9f54a66f86f42ccbaeb1e9f872e54cab071c23a58c8f80095106b19618ed1653",
+          "rust": "1dc2a83bdefb19fdb5cb5e1892749d4355a1b806e8efbe6d294a7662612b9f61"
+        },
+        "model_sha256": {
+          "python": "f79e7ac133c624a62084cb2a6d96f04bdb7eed01fb47f0b8511861892df8c10a",
+          "rust": "2c0973d851adb89e3d20c0795ca7abcdf6b4faad2be683d306248c035f321afe"
+        },
+        "uses_range_model": true,
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "retained_promises": [],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "8b99413a8862f8cba4957c69a43011eb6a552cc02ab03b6066493c183dc081fa"
+        },
+        "report": "/tmp/llparse-lsr-pcmp-range-focused-02/report.json",
+        "report_sha256": "e07545dcaa54298c13fc14f10c3a7c505868ef14a8235fbddd25a467c788bc57",
+        "profile": "--affine-counters --integer-counters --scalar-affine-views --range-views",
+        "proofs": {
+          "python": [
+            {
+              "block": 7,
+              "position": 2,
+              "opcode": "Mul",
+              "bits": 64,
+              "flags": 3,
+              "left_unsigned": [
+                0,
+                65535
+              ],
+              "right_unsigned": [
+                2,
+                2
+              ],
+              "unsigned_result": [
+                0,
+                131070
+              ],
+              "signed_result": [
+                0,
+                131070
+              ]
+            },
+            {
+              "block": 7,
+              "position": 5,
+              "opcode": "Shl",
+              "bits": 64,
+              "flags": 3,
+              "left_unsigned": [
+                0,
+                65535
+              ],
+              "right_unsigned": [
+                1,
+                1
+              ],
+              "unsigned_result": [
+                0,
+                131070
+              ],
+              "signed_result": [
+                0,
+                131070
+              ]
+            },
+            {
+              "block": 7,
+              "position": 6,
+              "opcode": "Add",
+              "bits": 64,
+              "flags": 3,
+              "left_unsigned": [
+                0,
+                131070
+              ],
+              "right_unsigned": [
+                8,
+                8
+              ],
+              "unsigned_result": [
+                8,
+                131078
+              ],
+              "signed_result": [
+                8,
+                131078
+              ]
+            }
+          ],
+          "rust": [
+            {
+              "block": 7,
+              "position": 2,
+              "opcode": "Mul",
+              "bits": 64,
+              "flags": 3,
+              "left_unsigned": [
+                0,
+                65535
+              ],
+              "right_unsigned": [
+                2,
+                2
+              ],
+              "unsigned_result": [
+                0,
+                131070
+              ],
+              "signed_result": [
+                0,
+                131070
+              ]
+            }
+          ]
+        },
+        "phase_changes": {
+          "python": [],
+          "rust": [
+            {
+              "header": 8,
+              "step": -2
+            }
+          ]
+        }
       }
     },
     {
@@ -23948,5 +24090,56 @@
       "scripts/check_lsr_byte_association.py": "8f6aaba9b8649719e5542a91a79014ba45857503dd53a18f8272f39904320ef8"
     },
     "scope": "An explicit call-site/direct-callee noundef return contract proves only each returned instance defined. Calls remain effectful, separate and at their original locations; all attributes/arguments stay. mkmatrix graphs match with all effects/flags retained; executable witnesses verify. Representative NN-pointer execution checks exact call counts and arithmetic geometry, not corpus applications. All 34 previous selected pairs remain accounted; five witness pairs gain additional already-justified sharing/views rather than retaining their old hashes. Production stays 573c8ac2; target costs remain deferred."
+  },
+  "bounded_address_views_milestone": {
+    "accounted_cases": [
+      "case-00149"
+    ],
+    "open_cases_checked": 41,
+    "remaining_open": 40,
+    "graph_report": "/tmp/llparse-lsr-pcmp-range-focused-02/report.json",
+    "graph_report_sha256": "e07545dcaa54298c13fc14f10c3a7c505868ef14a8235fbddd25a467c788bc57",
+    "open_triage_report": "/tmp/llparse-lsr-range-views-open-triage-01/report.json",
+    "open_triage_report_sha256": "af923bdf9ac8c178f570f2c57ffe700085aed7239614975796c0d38d1e305021",
+    "rule_report": "/tmp/llparse-lsr-range-view-check-03/report.json",
+    "rule_report_sha256": "74396c94aeeb77584fe5287909f1697c829a4b1b535f53d4e03358725c323781",
+    "rule_summary": {
+      "shift_poison_domain_laws": 13324,
+      "defined_shift_calls": 6896,
+      "shift_fixtures": 32,
+      "range_fixtures": 13,
+      "pointer_fixtures": 13,
+      "pointer_stream_calls": 1440,
+      "defined_controls": 1,
+      "defined_undef_poison_bypass_calls": 4,
+      "sources_sha256": {
+        "check_lsr_range_views.py": "f3874372a836ce6db2da49417df724c541987ff5e24162883db8cddf539cc9ba",
+        "lsr_integer_forms.py": "fa7011cb66ca2ab2f37c183463e83688873c0b535bda467ad1e6c92b3db3bdee",
+        "lsr_pointer_formulas.py": "fff589beb1686cefd875f50977a75b2d8b0d498d48f28e1d1d3e31f6b4b53259"
+      },
+      "scope": "Exact shift/multiply bit and poison domains at reduced widths; admitted defined i8 calls; unconditional range audit separate from executable promises; private pointer load phases retain a single opaque seed read. Actual reduced pointer reads/traces, all input storage and untouched trace cells checked. Undef/poison fixtures are structural except four defined zero-trip bypass calls, which never access the invalid pointers. No corpus application execution."
+    },
+    "regressions": {
+      "default": {
+        "report": "/tmp/llparse-lsr-range-views-regression-default-01/report.json",
+        "report_sha256": "9460701a3e0ad903c019e7ed33b57e222367e9f10bb2698b588cb07436d4cb1e"
+      },
+      "integer": {
+        "report": "/tmp/llparse-lsr-range-views-regression-integer-01/report.json",
+        "report_sha256": "c50e99278001d3baff5723b15aaa4057adb8eeda83649a839fc45fd256f166f7"
+      },
+      "scalar": {
+        "report": "/tmp/llparse-lsr-range-views-regression-scalar-01/report.json",
+        "report_sha256": "ddfe823d1b328b485adb0aba7e1846d5c42faa8726f4720b0c0199d6a0577f37"
+      }
+    },
+    "previous_witness_pairs_unchanged": 5,
+    "source_sha256": {
+      "scripts/lsr_integer_forms.py": "fa7011cb66ca2ab2f37c183463e83688873c0b535bda467ad1e6c92b3db3bdee",
+      "scripts/lsr_pointer_formulas.py": "fff589beb1686cefd875f50977a75b2d8b0d498d48f28e1d1d3e31f6b4b53259",
+      "scripts/review_lsr_pointer_phases.py": "01f55c18a2b1930040d9fd236e63e902b794e62f46eebe77f7828174a3da22a3",
+      "scripts/check_lsr_range_views.py": "f3874372a836ce6db2da49417df724c541987ff5e24162883db8cddf539cc9ba"
+    },
+    "scope": "Separate unconditional range-proved comparison model and promise-preserving executable witnesses. Never infer bounds from overflow flags, branch/range metadata or a loop count. Shift/multiply canonicalization retains its exact domain; private pointer phase retains the sole opaque initialization read and every load observation. Complete model graphs pair; both models and executables verify. Reduced arithmetic/pointer execution and structural guards cover the shared rules, not whole pcmp application execution. Five selected older-profile witness pairs remain unchanged. Production stays 573c8ac2; raw counts and target costs stay unchanged."
   }
 }

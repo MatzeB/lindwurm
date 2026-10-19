@@ -12127,3 +12127,26 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Reports: /tmp/llparse-lsr-noundef-return-open-triage-01/report.json,
   /tmp/llparse-lsr-noundef-return-check-02/report.json and
   /tmp/llparse-lsr-noundef-return-regression-{default,integer,scalar}-01/report.json.
+
+## 2026-10-19 — Keep executable promises while comparing bounded address models
+
+- Account for pcmp's bounded setup arithmetic and private pointer-load phase.
+  Independently prove its i16-derived scales/setup fit signed and unsigned i64.
+  Save explicit model flag discharges separately from executable witnesses,
+  which retain promises. Every proof records source positions and intervals.
+- Canonicalize literal shifts with exact bit/poison domains, excluding nsw
+  sign-bit factors. Retiming a private update-only pointer load preserves its
+  observed address and single opaque initializer read, without general CSE.
+- Pass 13,324 reduced-domain laws, 6,896 defined arithmetic calls, 32 shift,
+  13 range and 13 pointer LLVM fixtures, 1,440 pointer-stream calls, four
+  defined undef/poison zero-trip bypass calls and one defined origin control.
+  No invalid access/overflow path or corpus pcmp application is executed.
+- Complete model graphs match; both model and executable pairs verify. Check
+  all 41 open cases; 40 remain. Five selected earlier witness pairs keep hashes.
+  Native production/costs stay at 573c8ac2 with existing 486-case verification
+  and raw 326/15/145 counts. No new Python bug. Next inspect counter selection
+  and expansion stages directly for a concrete remaining transformation gap.
+- Reports: /tmp/llparse-lsr-pcmp-range-focused-02/report.json,
+  /tmp/llparse-lsr-range-views-open-triage-01/report.json,
+  /tmp/llparse-lsr-range-view-check-03/report.json and
+  /tmp/llparse-lsr-range-views-regression-{default,integer,scalar}-01/report.json.

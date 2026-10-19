@@ -94,6 +94,61 @@ def associate_single_use_byte_geps(module, selected):
     return changed
 
 
+def retime_private_update_loads(module, selected):
+    """[start,C+s], load(C+s) -> [start+s,D+s], load(D).
+
+    The current pointer has only the update use; the update has exactly its
+    backedge and one load. Adjust a private plain constant-offset initializer
+    in place, retaining its single opaque seed read. Every observed pointer is
+    identical; this does not establish global stability for C or its seed.
+    """
+    from isel.strength_reduction import dominator_tree
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Br, Load, Phi
+    from llvm_ir.transform import set_operand
+
+    function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
+    changes = []
+    for header in dominance.preorder:
+        for phi in list(header):
+            if (not isinstance(phi, Phi) or phi.flags or phi.metadata
+                    or len(phi.operands) != 4 or len(phi.uses) != 1):
+                continue
+            use = phi.uses[0]
+            update = use.user
+            if (use.index != 0 or not plain_byte_gep(module, update)
+                    or not isinstance(update.operands[1], ConstantInt) or len(update.uses) != 2):
+                continue
+            backs = [i for i in (0, 2) if phi.operands[i] is update]
+            if len(backs) != 1:
+                continue
+            back = backs[0]
+            start, entry, latch = phi.operands[2 - back], phi.operands[3 - back], phi.operands[back + 1]
+            if (entry is latch or len(header.predecessors()) != 2 or set(header.predecessors()) != {entry, latch}
+                    or not dominance.is_reachable(entry) or not dominance.is_reachable(latch)
+                    or not dominance.dominates(header, latch) or dominance.dominates(header, entry)
+                    or entry.successors() != [header] or not plain_byte_gep(module, start)
+                    or start.parent is not entry or not isinstance(start.operands[1], ConstantInt)
+                    or len(start.uses) != 1 or start.uses[0].user is not phi or start.uses[0].index != 2 - back):
+                continue
+            readers = [u for u in update.uses if u.user is not phi]
+            branch = latch.terminator()
+            if (len(readers) != 1 or not isinstance(readers[0].user, Load) or readers[0].index != 0
+                    or readers[0].user.parent is not latch or update.parent is not latch
+                    or not isinstance(branch, Br) or latch.successors().count(header) != 1
+                    or not any(u.user is phi and u.index == back for u in update.uses)):
+                continue
+            step = update.operands[1].value
+            if step % (1 << 64) == 0:
+                continue
+            offset = start.operands[1]
+            set_operand(start, 1, ConstantInt(type=offset.type, value=(offset.value + step + (1 << 63)) % (1 << 64) - (1 << 63)))
+            set_operand(readers[0].user, 0, phi)
+            changes.append({'header': list(function).index(header), 'step': step})
+    return changes
+
+
 def rebase_load_pointer_counters(module, selected):
     """Rebase C=[base+K,C+K] to D=[base,D+K] and read memory at D+K.
 

@@ -86,8 +86,14 @@ def project_pointer_family(module, selected):
     return stages
 
 
-def project_affine_family(module, selected, *, integer_counters=False, scalar_affine=False):
-    stages = project_pointer_family(module, selected)
+def project_affine_family(module, selected, *, integer_counters=False, scalar_affine=False,
+                          range_views=False, comparison_model=False):
+    stages = {}
+    if range_views:
+        from lsr_integer_forms import canonicalize_literal_shifts, prove_bounded_integer_promises
+        stages['bounded_integer_promises'] = prove_bounded_integer_promises(module, selected, discharge=comparison_model)
+        stages['literal_shift_forms'] = canonicalize_literal_shifts(module, selected)
+    stages.update(project_pointer_family(module, selected))
     stages['affine_cycles'] = normalize_affine_cycles(module, selected)
     stages['affine_observations'] = normalize_affine_observations(module, selected)
     stages['bounded_scaled_tests'] = normalize_bounded_scaled_tests(module, selected)
@@ -112,6 +118,11 @@ def project_affine_family(module, selected, *, integer_counters=False, scalar_af
         stages['scalar_update_placement'] = hoist_integer_counter_updates(module, selected)
     stages['phase_dead'] = delete_unused_pure(module, selected)
     stages['phase_forwarders'] = collapse_empty_forwarders(module, selected)
+    if range_views:
+        from lsr_pointer_formulas import retime_private_update_loads
+        stages['private_load_offsets'] = commute_constant_byte_offsets(module, selected)
+        stages['private_update_loads'] = retime_private_update_loads(module, selected)
+        stages['private_load_dead'] = delete_unused_pure(module, selected)
     return stages
 
 
@@ -133,6 +144,7 @@ def main():
     parser.add_argument('--affine-counters', action='store_true', help='Additionally expose checked i64/byte-pointer cycles through local iteration views')
     parser.add_argument('--integer-counters', action='store_true', help='With --affine-counters, compare private unit-counter tests and literal-step update placement')
     parser.add_argument('--scalar-affine-views', action='store_true', help='With --integer-counters, compare exact-width observed unit phases and plain affine EQ/NE tests')
+    parser.add_argument('--range-views', action='store_true', help='With --scalar-affine-views, use proved bounded promises in a separate model; executable witnesses retain promises')
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     ledger = json.loads(args.ledger.read_text())
@@ -169,10 +181,15 @@ def main():
         parser.error('--integer-counters requires --affine-counters')
     if args.scalar_affine_views and not args.integer_counters:
         parser.error('--scalar-affine-views requires --integer-counters')
+    if args.range_views and not args.scalar_affine_views:
+        parser.error('--range-views requires --scalar-affine-views')
     projector = project_affine_family if args.affine_counters else project_pointer_family if family_rules else project
     if args.integer_counters:
         from functools import partial
-        projector = partial(project_affine_family, integer_counters=True, scalar_affine=args.scalar_affine_views)
+        projector = partial(project_affine_family, integer_counters=True, scalar_affine=args.scalar_affine_views,
+                            range_views=args.range_views, comparison_model=args.range_views)
+    witness_projector = (partial(project_affine_family, integer_counters=True, scalar_affine=True, range_views=True)
+                         if args.range_views else projector)
     superseded = (set(ledger.get('current_increment_milestone', {}).get('changed_cases', []))
                   | set(ledger.get('current_output_changes', [])))
     for identity, selected in selected_cases:
@@ -182,7 +199,7 @@ def main():
         saved = args.comparison_dir / identity
         target = args.output_dir / identity
         target.mkdir()
-        modules, projections, witnesses, sources, original_sources = [], {}, {}, {}, {}
+        modules, projections, witnesses, model_witnesses, witness_projections, sources, original_sources = [], {}, {}, {}, {}, {}, {}
         current = None
         if replay is not None:
             current = next((r for r in replay['cases'] if r['directory'] == identity), None)
@@ -203,7 +220,15 @@ def main():
             links(module)
             projections[version] = projector(module, selected)
             links(module)
-            witnesses[version] = unnamed(printed(module))
+            model_witnesses[version] = unnamed(printed(module))
+            if args.range_views:
+                executable = parse_module(source)
+                witness_projections[version] = witness_projector(executable, selected)
+                links(executable)
+                assert witness_projections[version]['bounded_integer_promises'] == projections[version]['bounded_integer_promises']
+                witnesses[version] = unnamed(printed(executable))
+            else:
+                witnesses[version] = model_witnesses[version]
             modules.append(module)
         matched = equal_under_pure_placement(*modules, allow_layout=True)
         accounted, changes, pairing_error = matched, [], None
@@ -214,7 +239,7 @@ def main():
             except ValueError as error:
                 pairing_error = str(error)
             else:
-                assert paired == projections and preserved == witnesses
+                assert paired == projections and preserved == model_witnesses
                 native = target / 'rust-output.ll'
                 result = subprocess.run([str(args.provenance_binary.resolve()), str(saved / 'input.ll'),
                                          selected, str(native)], capture_output=True, text=True, timeout=120, check=True)
@@ -230,7 +255,7 @@ def main():
                 accounted = all(c['accounted'] for c in changes)
         if not accounted and not family_rules and not args.keep_open_witnesses:
             raise ValueError(f'complete graph does not match: {identity}')
-        hashes = {}
+        hashes, model_hashes = {}, {}
         save_witnesses = accounted or args.keep_open_witnesses
         if current is not None and save_witnesses:
             for name in ('input.ll', 'python.ll'):
@@ -244,27 +269,37 @@ def main():
                                     capture_output=True, timeout=30, check=True)
             (target / f'{version}-verify.stderr').write_bytes(result.stderr)
             hashes[version] = hashlib.sha256(path.read_bytes()).hexdigest()
+            if args.range_views:
+                path = target / f'{version}-model.ll'
+                path.write_text(model_witnesses[version])
+                subprocess.run([str(args.llvm_opt), '-passes=verify', '-disable-output', str(path)],
+                               capture_output=True, timeout=30, check=True)
+                model_hashes[version] = hashlib.sha256(path.read_bytes()).hexdigest()
         row = {'directory': identity, 'function': selected, 'source_sha256': sources,
                'input_sha256': hashlib.sha256((saved / 'input.ll').read_bytes()).hexdigest(),
                'projections': projections, 'projection_sha256': hashes, 'llvm_verified': save_witnesses,
+               'uses_range_model': args.range_views, 'model_sha256': model_hashes,
+               'executable_projections': witness_projections,
                'open_witnesses_saved': args.keep_open_witnesses and not accounted,
                'graph_matches': matched, 'graph_accounted': accounted, 'retained_promises': changes,
                'promise_pairing_declined': pairing_error,
                'review': ('graph_match_needs_execution' if matched else
                           'graph_with_retained_promises_accounted' if accounted else 'open'),
                'baseline_output_superseded': current is None and identity in superseded,
-               'scope': 'Executable witnesses retain flags/effects. Any promise differences require separate native identity/operand/use/dependency provenance; strict graph matches are reported independently.'}
+               'scope': ('Executable witnesses retain flags/effects. Comparison-model flag discharges require explicit unconditional operand/result interval proofs; both model and executable files verify. Remaining promise differences require native provenance.'
+                         if args.range_views else 'Executable witnesses retain flags/effects. Any promise differences require separate native identity/operand/use/dependency provenance; strict graph matches are reported independently.')}
         if current is not None:
             row['current_outputs_saved'] = save_witnesses
             row['rust_replay'] = {'report': str(args.rust_replay / 'report.json'),
                                   'report_sha256': hashlib.sha256((args.rust_replay / 'report.json').read_bytes()).hexdigest(),
                                   'rust_output_sha256': hashlib.sha256((args.rust_replay / identity / 'rust-output.ll').read_bytes()).hexdigest()}
         rows.append(row)
-        status = ('full graphs match; projections LLVM-verify' if matched else
+        status = ('comparison model graphs match; executable/model witnesses LLVM-verify' if matched and args.range_views else
+                  'full graphs match; projections LLVM-verify' if matched else
                   'graph accounted with audited retained promises; witnesses LLVM-verify' if accounted else
                   'open; witnesses LLVM-verify' if save_witnesses else 'open')
         print(identity, selected, status, flush=True)
-    (args.output_dir / 'report.json').write_text(json.dumps({'python_revision': revision, 'integer_counter_views': args.integer_counters, 'scalar_affine_views': args.scalar_affine_views, 'cases': rows}, indent=2) + '\n')
+    (args.output_dir / 'report.json').write_text(json.dumps({'python_revision': revision, 'integer_counter_views': args.integer_counters, 'scalar_affine_views': args.scalar_affine_views, 'range_model_views': args.range_views, 'cases': rows}, indent=2) + '\n')
 
 
 if __name__ == '__main__':
