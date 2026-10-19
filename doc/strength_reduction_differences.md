@@ -539,3 +539,50 @@ new Python bug is needed for this case. Artifacts:
 After these reviews, 20 differences are structurally accounted for (15 operand
 ordering and five placement), one has scoped execution and an outside-graph
 check, and 139 remain open. Raw comparison counts remain 326/15/145.
+
+
+## Retained overflow-promise review (2026-10-18)
+
+All 15 promise-only cases are now accounted for. The 21 differing instructions
+are integer adds: Rust retains their original `nsw`/`nuw` flags while Python's
+replacement arithmetic has no overflow promises. Removing those promises only
+as a diagnostic projection, plus the narrow PHI/equality operand normalization,
+makes the full Python/Rust graphs equal. Production flags are preserved.
+
+The native diagnostic examples/lsr_promise_provenance.rs snapshots source
+instruction identities, properties, operands, dependencies and use sites before
+running the pass. Every differing add is the original instruction with identical
+properties and direct inputs. Its recursively traversed instruction dependencies
+also retain operations, types, metadata links and inputs, including cyclic PHIs.
+PHI origins can cross only new, single-predecessor empty forwarding blocks.
+Existing source use sites are preserved; netbench-url main only swaps operands
+of the same symmetric equality comparison. The two moved updates are ack and
+_Z3Ackii (header to latch); their dependency graphs and use sites remain intact.
+Every diagnostic pass output canonicalizes exactly to the saved Rust baseline.
+
+Disposition: retained original promises, not newly strengthened arithmetic.
+For executions satisfying the original overflow promises, the flagged and
+unflagged adds compute the same bits. Where an original promise is violated,
+Rust retains the input's poison behavior and Python may weaken it. This review
+is scoped to that difference; it does not prove the entire pass or equate
+arbitrary poisoned-input behavior. No flag weakening or production fix is
+needed to force textual agreement. This is not a Python bug.
+
+Seven native audit tests reject changed promises, direct/transitive inputs,
+new users, unsafe operand swaps and nonempty forwarding blocks. The graph-triage
+checker passes its original 14 checks plus three promise-review scope checks,
+including changes outside the selected function. Clippy, Ruff and formatting
+pass. Reproduce with:
+
+```sh
+cargo build --example lsr_promise_provenance
+python3 scripts/review_lsr_promises.py \
+  --comparison-dir "$LSR_BASELINE" \
+  --provenance-binary "${CARGO_TARGET_DIR:-target}/debug/examples/lsr_promise_provenance" \
+  --output-dir /tmp/lsr-promise-review
+cargo test --example lsr_promise_provenance
+```
+
+The case ledger retains all 21 per-instruction audit results and source hashes.
+Artifact: `/tmp/llparse-lsr-promise-review-03/report.json`.
+The remaining open count is 124; raw comparisons are still 326/15/145.

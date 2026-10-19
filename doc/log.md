@@ -11362,3 +11362,23 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Ruff and diff checks pass. No new Python bug; detailed costs remain deferred.
   Artifacts: /tmp/llparse-lsr-gnugo-parity-execution-05/report.json and
   /tmp/llparse_lsr_parity_inventory_placement.log.
+
+
+## 2026-10-18 — Account for all 15 promise-only cases
+
+- Add a native source-identity audit and saved-output reviewer. All 21 differing
+  adds retain their original properties, operands, recursive dependency graph
+  and use sites. Permit only empty forwarding blocks in PHI origins and
+  eq/ne operand swaps on the same user. One netbench-url comparison swaps its
+  inputs; two ack variants move updates from a header to a latch.
+- Every audited pass output canonicalizes exactly to the saved baseline; full
+  Python/Rust graphs differ only in retained input overflow promises and the
+  previously established operand ordering. Keep production flags. This is
+  scoped evidence for preservation of original promises, not arbitrary-input
+  equivalence of the entire pass. No Python bug or production fix is needed.
+- Seven native audit tests, 14 triage checks and three new review-scope controls
+  pass; Clippy, Ruff and formatting pass. Record all per-instruction evidence in
+  the ledger. Remaining open cases fall 139->124; raw counts stay 326/15/145.
+  Next: six equal-inventory cases, then recurring formula/cleanup causes.
+  Artifacts: /tmp/llparse-lsr-promise-review-03/report.json and
+  /tmp/llparse_promise_provenance_{build,tests,clippy}.log.

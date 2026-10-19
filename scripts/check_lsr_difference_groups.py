@@ -55,6 +55,22 @@ merge:
     assert classify(phi)["group"] == "counter_excess_review"
     assert classify_pair(phi, source, "f")["group"] == "counter_reduction_review"
     print("14 triage checks pass; changed associations, flags, constants and live uses remain open")
+    from review_lsr_promises import changed_promises
+
+    flagged = source.replace("add i32", "add nsw i32")
+    assert len(changed_promises(source, flagged, "f")) == 1
+    extra = "define i32 @g(i32 %a) {\nentry:\n %v = add i32 %a, 1\n ret i32 %v\n}\n"
+    for a, b in [
+        (source, flagged.replace("add nsw i32 %p, 1", "add nsw i32 %p, 2")),
+        (source + extra, flagged + extra.replace("add i32", "add nsw i32")),
+    ]:
+        try:
+            changed_promises(a, b, "f")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("promise review must reject changed computation or outside-function promises")
+    print("3 promise-review scope checks pass")
 
 
 if __name__ == "__main__":

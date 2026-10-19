@@ -18,8 +18,8 @@
     "counter_reduction_review": 9,
     "formula_or_cleanup_review": 105,
     "operand_order_only": 15,
-    "promise_only_review": 15,
     "pure_placement_only": 5,
+    "retained_source_promises": 15,
     "same_inventory_review": 6
   },
   "cases": [
@@ -144,11 +144,174 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 7,
+          "position": 0,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 7,
+            "position": 0,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        },
+        {
+          "block": 15,
+          "position": 0,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 15,
+            "position": 0,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        },
+        {
+          "block": 24,
+          "position": 0,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 24,
+            "position": 0,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        },
+        {
+          "block": 32,
+          "position": 0,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 32,
+            "position": 0,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        },
+        {
+          "block": 41,
+          "position": 0,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 41,
+            "position": 0,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        },
+        {
+          "block": 49,
+          "position": 0,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 49,
+            "position": 0,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "3ec38b0968d49eb4cd670ca4728e33239d1dafff98ec119995a639145926288c"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/BenchmarkGame_recursive.ll",
@@ -183,11 +346,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 6,
+          "position": 1,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            1,
+            null
+          ],
+          "provenance": {
+            "block": 6,
+            "position": 1,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": false,
+            "same_position": false
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "39bf396322bb332d5e21759ef8eb664d5974932da6cdee96e74955e2556d99e1"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/BenchmarkGame_recursive.ll",
@@ -970,11 +1166,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 6,
+          "position": 6,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 6,
+            "position": 6,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "666cdf38637384e225ead8b3f2f545507c6417bf4029a2e2b3e0cae5af373207"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Misc_whetstone.ll",
@@ -1841,11 +2070,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 11,
+          "position": 4,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 11,
+            "position": 4,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "ee84ba4207ca4f55deaf789b8b8e64baa38a494aa6e872c0fd8981ffb1385320"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_viterbi/0_dec_viterbi_F.ll",
@@ -2426,11 +2688,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 4,
+          "position": 4,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 4,
+            "position": 4,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "cb58f0cc2de5216e45a779e325cc39dc68b032e504147a88f783b43271e9b7a9"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_CoMD/3_eam.ll",
@@ -2786,11 +3081,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 4,
+          "position": 2,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 4,
+            "position": 2,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "4f36473781526073aa34abf2faecd33ee6b1f0bd06687a2116da43738aed2486"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_Pathfinder_PathFinder/8_searchAlgorithms.ll",
@@ -3025,11 +3353,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 2,
+          "position": 18,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 2,
+            "position": 18,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "d8f213069893a27f58a8416fbcf6534e94e171b406fa6dbf6bc279d5ca4bf499"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_XSBench/4_XSutils.ll",
@@ -3182,11 +3543,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 3,
+          "position": 4,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 3,
+            "position": 4,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "faff52d7187fe8545b37782019ba364fa7302d3d1d46c4b39abf19a73e6ab4b4"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_FreeBench_pcompress2/1_compress.ll",
@@ -5004,11 +5398,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 2,
+          "position": 3,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 2,
+            "position": 3,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "91034882b627fd07900bc456e72595a2e9e9997004a186a347767b7602318a62"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Olden_bisort/0_args.ll",
@@ -5053,11 +5480,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 7,
+          "position": 3,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 7,
+            "position": 3,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "91034882b627fd07900bc456e72595a2e9e9997004a186a347767b7602318a62"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C++_fsm/0_fsm.ll",
@@ -6261,11 +6721,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 39,
+          "position": 0,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 39,
+            "position": 0,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "040381aadbcb8e637ad9c3b530764d41bae25c0c0203f343863d8ee7d274dc0d"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_plot2fig/0_alabel.ll",
@@ -7813,11 +8306,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 4,
+          "position": 9,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            2,
+            null
+          ],
+          "provenance": {
+            "block": 4,
+            "position": 9,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": false,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "e1fdcd7ce43fdd61e2cc58c87744a799f9872164e6ea806c22b5857b04af56c1"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_VersaBench_8b10b/2_testbench.ll",
@@ -7975,11 +8501,70 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 7,
+          "position": 2,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 7,
+            "position": 2,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        },
+        {
+          "block": 18,
+          "position": 2,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 18,
+            "position": 2,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "97d06712298ab5fdec641b53b4aca1cf072656792d9aea4ae68ec0490b54c428"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_VersaBench_dbms/31_outputQuery.ll",
@@ -8575,11 +9160,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 4,
+          "position": 1,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            1,
+            null
+          ],
+          "provenance": {
+            "block": 4,
+            "position": 1,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": false,
+            "same_position": false
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "514e6420d033dcfbb166b5b02675f2720f6388ca600f2dfc6042183277cfc0cc"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout-C++_ary2.ll",
@@ -9105,11 +9723,44 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
+      "review": "retained_input_promises",
       "evidence": [
-        "Equal only after diagnostic removal of integer/GEP promises; preservation/introduction still needs review."
+        "Whole Python/Rust graphs match after only the diagnostic removal of promises and established PHI/equality operand ordering.",
+        "Every differing promise belongs to an original native Add instruction with identical properties, direct inputs and recursively unchanged operand dependencies.",
+        "Original use sites are preserved, allowing only an operand swap on the same eq/ne comparison; PHI origins permit only new single-predecessor empty forwarding blocks.",
+        "The diagnostic pass output canonicalizes exactly to the saved Rust baseline; see examples/lsr_promise_provenance.rs, scripts/review_lsr_promises.py and the dated promise-review evidence."
       ],
-      "group": "promise_only_review"
+      "group": "retained_source_promises",
+      "triage_group": "promise_only_review",
+      "promise_provenance": [
+        {
+          "block": 5,
+          "position": 1,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            1,
+            null
+          ],
+          "provenance": {
+            "block": 5,
+            "position": 1,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "5c4809efb40301607dd9f76139394c2ff6ebd91984149dd89ae22dc4d7576cee"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Shootout_ary3.ll",
@@ -9467,7 +10118,8 @@
   ],
   "review_counts": {
     "accounted_with_scoped_execution": 1,
-    "open": 139,
+    "open": 124,
+    "retained_input_promises": 15,
     "structurally_accounted": 20
   }
 }
