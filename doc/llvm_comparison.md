@@ -47,6 +47,14 @@ machine was not reserved exclusively, and the log retains sibling activity and
 position ranges. A local reversal establishes that the VM lead is not
 portable; it does not by itself prove that the original measurement was noise.
 
+The pseudo-assembly below abstracts the saved local assembly, not a proposed
+rewrite. Operands are destination-first; named registers describe their roles,
+`[address]` denotes memory, and `cmp a, b` sets flags for `a - b`. Each column
+has its own labels and runs downward unless a branch transfers control.
+Ellipses omit unrelated work; frame operations abbreviate several instructions.
+Padding and most ABI moves are omitted, so these are explanations of paths and
+dependencies, not instruction-count listings.
+
 ## Frame and stack placement
 
 **Benchmarks:** recursive, Fibonacci, richards_benchmark and primes;
@@ -76,6 +84,23 @@ directly on the base path. Only the recursive path pushes preserved registers
 and allocates stack space. llc pushes its preserved registers before the test,
 moves the result through a preserved register, then restores those registers
 even when returning immediately.
+
+The base case is `y >= x`. The important difference is where it meets the
+frame operations:
+
+```text
+llc                                         llpc
+  push preserved registers                    cmp y, x
+  mov saved_z, z                              jl recursive
+  cmp y, x                                    mov result, z
+  jge done                                    ret
+  ... recursive work ...                    recursive:
+done:                                         push preserved registers
+  mov result, saved_z                         allocate locals
+  pop preserved registers                     ... recursive work ...
+  ret                                         release locals; pop registers
+                                              ret
+```
 
 The local trace shows that the base path is frequent. Avoiding its frame work
 outweighs llpc's spill of a recursive intermediate on the slower path. It
@@ -172,6 +197,25 @@ R13D: `cmp %eax, %r13d; lea 1(%r13), %r13d; jl body`. LEA preserves the
 comparison flags, so the branch still tests the old count and the updated
 value is ready on either successor.
 
+The layouts differ too: llc checks the bound at the body entry, while llpc
+uses a bottom test. These excerpts isolate the counter dependencies; omitted
+floating-point work includes another exit test.
+
+```text
+llc                                         llpc
+body:                                       body:
+  mov old_count, count                        ... floating-point work ...
+  cmp count, bound                            cmp count, bound
+  jge exit                                    lea count, [count + 1]
+  ... floating-point work ...                 jl body
+  lea count, [old_count + 1]                exit:
+  ... magnitude test; branch to body ...      ... use updated count ...
+```
+
+On llpc's bound-test path, replacing LEA with ADD would destroy the flags
+that `jl` needs. The sketch does not equate counters at different points in
+the two loop layouts.
+
 The annotated trace attributes essentially the instruction reduction to the
 removed recurring copy. The floating arithmetic and exceptional complex
 multiply fallback remain; this is not fast-math reassociation or removal of
@@ -239,6 +283,38 @@ through after decrementing the loop variable. This removes taken branches on
 the common path. llpc also uses `lea -1(%rax), %esi` for the next argument
 where llc decrements EAX and then copies it to ESI.
 
+Here is the physical block order after the initial `m == 0` return and frame
+setup. `n` also names the recursive call's result register; `m` survives the
+call. Argument moves other than the decrement are omitted.
+
+```text
+llc                                         llpc
+  jmp test_n                                test_n:
+recurse:                                      test n, n
+  dec n                                       jne recurse
+  mov arg_n, n                                mov n, 1
+  call Ack(m, arg_n) -> n                     jmp decrement_m
+  dec m                                     recurse:
+  je done                                     lea arg_n, [n - 1]
+test_n:                                       call Ack(m, arg_n) -> n
+  test n, n                                 decrement_m:
+  jne recurse                                 dec m
+  mov n, 1                                    jne test_n
+  dec m                                     done:
+  jne test_n                                  inc n
+done:                                         restore frame
+  restore frame                               ret n
+  inc n
+  ret n
+```
+
+For an entry with `m == 1` and `n != 0`, llc takes the entry jump, the
+branch to `recurse`, and the branch to `done` after the call. llpc takes the
+branch to `recurse`, then falls through its bottom test to `done`. This
+describes the caller's path; the recursive call still performs its own work.
+For larger `m`, llpc instead takes the bottom backedge. The layout favors
+frequent entry-and-exit over repeated iterations; it does not remove recursion.
+
 This is a real control-flow and instruction-selection advantage, not just a
 shorter listing. However, the cycle advantage is not proportional to the
 instruction saving: llpc executes alignment padding on entry, and branch
@@ -264,6 +340,24 @@ link accesses are valid independently, but moving work before the test can be
 worse for empty lists. The local profile attributes most of the net saving to
 this frequently executed jump; fewer outer-loop pointer copies contribute too.
 Both retain the same inner search and floating computation.
+
+The entry fragments below target an inner `scan` block elsewhere in the
+function. llpc's empty-list path still needs a jump:
+
+```text
+llc                                         llpc
+net:                                        net:
+  load index, [net + index_offset]            load index, [net + index_offset]
+  load list, [nets + index*8]                 load cost, [costs + index*4]
+  test list, list                             load list, [nets + index*8]
+  je next_net                                 test list, list
+  load cost, [costs + index*4]                jne scan
+  jmp scan                                    jmp next_net
+```
+
+Thus a nonempty list reaches `scan` with a single conditional transfer in
+llpc; llc executes its null check and then an unconditional transfer. The
+extra cost load for an empty list is the opposing tradeoff.
 
 This is a real instruction saving from placement/layout and allocation, not a
 new scan primitive or fewer spills. The emitted functions differ in other
@@ -308,6 +402,33 @@ distance. Both backends guard the inlined-comparator specializations' trivial
 return before the frame; their scan-counter saving is distinct from the
 Fibonacci base-case optimization.
 
+In this sketch, `p` points just beyond the next element to inspect, `end` is
+the fixed end pointer, and each element occupies eight bytes. Only the
+backward scan and the eventual continuation test are expanded:
+
+```text
+llc                                         llpc
+  distance = end - (p + 8)                  scan:
+scan:                                         load value, [p - 8]
+  load value, [p - 8]                         sub p, 8
+  sub p, 8                                    ... compare value with pivot ...
+  add distance, 8                             jcontinue scan
+  ... compare value with pivot ...            ... remaining partition work ...
+  jcontinue scan                            partition_done:
+  ... remaining partition work ...            lea next, [p + 8]
+partition_done:                               call quicksort(begin, next)
+  lea next, [p + 8]                           mov distance, end
+  call quicksort(begin, next)                 sub distance, next
+  cmp distance, 8                             cmp distance, 8
+  jg outer_loop                               jg outer_loop
+```
+
+`jcontinue` abbreviates the comparator-dependent branch. If partitioning
+starts another backward scan, llc initializes its distance again. The
+invariant is `distance == end - (p + 8)` after each scan step, so the final
+test agrees with llpc's subtraction. The difference is paying an update on
+each step versus computing the value where it is consumed.
+
 The largest function-level saving is actually the function-pointer
 specialization, `_Z9quicksortIPdPFbddEEvT_S3_T0_`. In addition to avoiding the
 distance counter, it reloads the pivot directly into the comparator's XMM
@@ -322,6 +443,24 @@ greater frontend inlining or a different sorting algorithm is not the
 explanation. The local position sweep retains a modest lead, with separated
 position ranges. This supports the combined reduction in work, while neither
 the profile nor the sweep separates the cycle contribution of each mechanism.
+
+The argument-reload difference is independent of that counter. On a repeated
+backward-scan call, the pivot takes these paths (unrelated loads and pointer
+updates omitted):
+
+```text
+llc                                         llpc
+  call comparator                             call comparator
+  load xmm2, [pivot_slot]                     ... test result; take backedge ...
+  ... test result; take backedge ...          load xmm0, [pivot_slot]
+  mov xmm0, xmm2                              ... load other argument ...
+  ... load other argument ...                 call comparator
+  call comparator
+```
+
+XMM0 is the first floating-point argument register. The forward scan has
+the analogous difference for XMM1. These are repeated-call paths; the first
+call can use the pivot already in a register.
 
 ## Code layout, alignment and branch paths
 
@@ -517,6 +656,32 @@ materializes the target before the indirect jump. This makes llpc's assembly
 substantially smaller while executing much more work on the tested interpreter
 trace. Different dispatch sites may also help indirect-branch prediction,
 which instruction counts do not measure.
+
+The following abstracts two handlers and their dispatch tails. `pc` points
+to the next opcode, and `table` contains handler addresses:
+
+```text
+llc                                         llpc
+handler_A:                                  handler_A:
+  ... prepare argument A ...                  ... prepare argument A ...
+  call execute                                ... reconcile registers ...
+  load opcode, [pc]                           jmp shared
+  add pc, 4                                 handler_B:
+  jmp [table + opcode*8]                      ... prepare argument B ...
+handler_B:                                    ... reconcile registers ...
+  ... prepare argument B ...                  jmp shared
+  call execute                              shared:
+  load opcode, [pc]                           call execute
+  add pc, 4                                   load opcode, [pc]
+  jmp [table + opcode*8]                      load target, [table + opcode*8]
+                                              add pc, 4
+                                              jmp target
+```
+
+The repeated tail occupies space at each llc handler. Sharing it saves space
+but adds transfers to the dispatch path, and llpc's separate target load is
+another executed instruction. This illustrates why the static win is not a
+runtime-work win.
 
 This is an implementation limitation with a size benefit, not an established
 speed optimization. See [computed gotos](x86_isel.md) and [tail
