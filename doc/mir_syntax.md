@@ -303,6 +303,13 @@ The `.mi` spelling is intentionally distinct from LLVM's `.mir` extension.
 See [Single-pass MIR tests](mir_tests.md) for capture commands, pass selection,
 and the literal-output update workflow.
 
+Frame slots can carry `does_not_escape=true`, `lifetime_scoped=true`, and
+`model=direct` or `model=ssa` guarantees after their size and alignment.
+`lifetime_scoped` promises that all indirect memory uses are ordered inside
+complete whole-object lifetime regions; it is independent of contents SSA.
+See [stack coloring](stack_coloring.md) for the required proof and preservation
+rules. These flags describe compiler guarantees, not optimization requests.
+
 Integer pairs use `%pair:llvm<i128> = g.join_integers %low, %high`, with i64
 operands in low-to-high order. `g.extract_integer [indices=(0)] %pair` returns the low i64 word;
 index 1 returns the high word. `g.umul_high %a, %b` returns the upper half

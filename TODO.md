@@ -92,8 +92,9 @@ Next improvements, with priorities to be checked against real inputs:
    alloca address spaces and oversized frames fail explicitly. Lifetime-based
    slot reuse works for completely modeled direct accesses, including partial
    stores within whole-object lifetime regions. Private spill slots also share
-   offsets using contents-SSA interference. Address-taken alloca reuse still
-   needs indirect access coverage and escape analysis (doc/stack_coloring.md).
+   offsets using contents-SSA interference. Address-taken allocas with complete
+   lifetime regions and proven noncapturing uses also share storage. Broader
+   pointer propagation and escape analysis remain (doc/stack_coloring.md).
    Consider moving late combining after frame lowering separately, so combines
    can inspect resolved addresses and prologue/epilogue instructions.
 6. Floating point: further libcalls, the external fp80 ABI and
@@ -844,19 +845,22 @@ comparison here predates spill coloring; dated measurements belong in
 
 Directly accessed allocas can now use the same contents analysis when every
 reference is a supported constant-offset memory access. Address-taken allocas
-and objects with unsupported accesses remain opaque. Whole-object lifetime
-markers now survive selection and scheduling and cut contents dependencies,
+and objects with unsupported accesses remain opaque to contents SSA.
+Whole-object lifetime markers survive selection and scheduling and cut contents dependencies,
 including across CFG joins and repeated loop regions. Partial extents and
-unresolved pointers remain conservative. Left:
+unresolved pointers remain conservative. Opaque objects whose derived pointers
+have only memory uses and explicitly noncapturing calls can use separate
+lifetime-region colors, after state-SSA validation and a final CFG check. Left:
 
 - Extend complete access coverage beyond recognized direct memory operations.
   A materialized address currently prevents promotion even if its uses do not
   escape; indirect loads/stores need to participate in the contents model.
-- Extend lifetime reuse to address-taken objects. Account for accesses and
-  address materialization moved outside a marked
-  region: a freely placed or rematerialized LEA must not silently authorize
-  unsafe overlap. Missing or inconsistent lifetime information needs a
-  conservative fallback.
+- Extend lifetime reuse beyond pointer casts, byte offsets, direct memory
+  uses and explicitly noncapturing calls. Pointer phis, invokes, unknown calls
+  and address observations currently fall back. Preserve the complete scoped
+  use proof when broadening coverage; freely moved LEAs are safe only because
+  every indirect memory user stays ordered inside a region. Missing or
+  inconsistent lifetime information must retain the conservative fallback.
 - Improve packing only where measurements justify it: contents merge operands
   can conservatively extend interference, and whole-object colors do not pack
   simultaneously live smaller objects into different subranges of a larger

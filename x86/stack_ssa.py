@@ -203,5 +203,5 @@ def x86_reconstruct_stack_contents(function: MIFunction) -> None:
     if function.has_property(FRAME_LOWERED):
         raise ValueError("Stack SSA reconstruction requires symbolic frame addresses")
     remove_stack_contents(function)
-    discard_unused_lifetimes(function)
+    discard_unused_lifetimes(stack_addresses(function))
     reconstruct_stack_contents(function, stack_accesses(function))

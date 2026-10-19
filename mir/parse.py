@@ -691,16 +691,14 @@ class Parser:
                     self.advance()
                     kind = self.expect_name(
                         "'incoming', 'outgoing', 'offset', 'pushed', "
-                        "'model' or 'does_not_escape'"
+                        "'model', 'does_not_escape' or 'lifetime_scoped'"
                     )
                     self.expect(EQUAL)
-                    if kind == "does_not_escape":
+                    if kind in ("does_not_escape", "lifetime_scoped"):
                         escape = self.expect_name("'true' or 'false'")
                         if escape not in ("true", "false"):
-                            raise self.fail(
-                                "expected 'true' or 'false' for does_not_escape"
-                            )
-                        stack_object.does_not_escape = escape == "true"
+                            raise self.fail(f"expected 'true' or 'false' for {kind}")
+                        setattr(stack_object, kind, escape == "true")
                         continue
                     if kind == "model":
                         model = self.expect_name("a stack model")

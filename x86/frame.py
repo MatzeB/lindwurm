@@ -38,12 +38,15 @@ from mir.mioperation import (
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import StateType
 from mir.registers import assigned_register
+from mir.stack_model import StackModel
 from regalloc.liveness import compute_liveness
 from regalloc.stack_coloring import StackColor, color_stack_objects
+from regalloc.stack_lifetimes import LifetimeEvent, color_lifetime_regions
 
 from .callee_saves import CalleeSave, SpillSlot, callee_saves, overlaps, saved_value
 from .gen.instructions import I_MOV64mr, I_MOV64rm
 from .gen.registers import R_EFLAGS
+from .lifetime import LIFETIME_END, LIFETIME_START
 from .operands import AddressProperties, RelocationType
 from .policy import X86Policy, function_policy, has_calls
 
@@ -288,6 +291,54 @@ def _align_up(value: int, alignment: int) -> int:
     return (value + alignment - 1) & ~(alignment - 1)
 
 
+def _lifetime_events(
+    function: MIFunction, objects: list[StackObject], pushed: set[StackObject]
+) -> dict[StackObject, dict[Operation, LifetimeEvent]]:
+    events: dict[StackObject, dict[Operation, LifetimeEvent]] = {
+        slot: {}
+        for slot in objects
+        if slot.lifetime_scoped
+        and slot.does_not_escape
+        and slot.model is StackModel.OPAQUE
+        and slot not in pushed
+        and slot.pushed is None
+        and slot.incoming_offset is None
+        and slot.outgoing_offset is None
+        and slot.size_bytes > 0
+    }
+    if len(events) < 2:
+        return {}
+    for operation, _, properties in stack_addresses(function):
+        address = properties.address
+        assert address is not None
+        slot = address.symbol_or_stackaddress
+        assert isinstance(slot, StackObject)
+        if slot not in events:
+            continue
+        event = LifetimeEvent.ACCESS
+        if operation.name in (LIFETIME_START, LIFETIME_END):
+            if (
+                address.offset != 0
+                or properties.base != -1
+                or properties.index != -1
+                or properties.segment is not None
+            ):
+                del events[slot]
+                continue
+            event = (
+                LifetimeEvent.START
+                if operation.name is LIFETIME_START
+                else LifetimeEvent.END
+            )
+        elif operation.name.name in ("LEA64r", "LEA32r", "LEA64_32r"):
+            # The source proof follows every derived pointer use and rejects
+            # address observations/captures. Computing that pointer early is
+            # harmless: all its memory uses remain ordered inside the region.
+            continue
+        events[slot][operation] = event
+    return events
+
+
 def x86_layout_frame(
     function: MIFunction,
     policy: X86Policy | None = None,
@@ -300,7 +351,9 @@ def x86_layout_frame(
     FRAME_LAYOUTED. The slots of pushed callee-saved registers go at the top,
     in push order, just below the return address. Prologue/epilogue lowering
     resolves the symbolic addresses. By default, private contents-SSA objects
-    with disjoint lifetimes share offsets; stack_coloring=False disables this.
+    with disjoint lifetimes share offsets. Opaque objects with proven scoped,
+    nonescaping uses can share separate region colors. stack_coloring=False
+    disables both.
     """
     assert not function.has_property(FRAME_LAYOUTED), "Frame is already laid out"
     if policy is None:
@@ -335,6 +388,14 @@ def x86_layout_frame(
         if stack_coloring
         else {}
     )
+    if stack_coloring:
+        colors.update(
+            color_lifetime_regions(
+                function,
+                stack_objects,
+                _lifetime_events(function, stack_objects, pushed),
+            )
+        )
     color_offsets: dict[StackColor, int] = {}
     # Reserve the maximum outgoing argument area at rsp+0. Locals and spills
     # must never overlap it, even when their first reference precedes a call.

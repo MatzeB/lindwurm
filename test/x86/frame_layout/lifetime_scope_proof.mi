@@ -1,0 +1,431 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)
+declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)
+declare i64 @touch(ptr nocapture, i64)
+declare i64 @touch_site(ptr, i64)
+declare i64 @observe(ptr, i64)
+declare i64 @helper_regions(i64, i64)
+declare i64 @captured_regions(i64, i64)
+declare i64 @unclosed_region(i64, i64)
+declare i1 @observed_addresses(i64, i64)
+declare i64 @overlapping_helpers(i64, i64)
+declare i64 @helper_loop(i1, i32)
+declare i64 @derived_regions(i64, i64)
+declare i64 @incomplete_path(i1)
+}
+g = import generic
+x = import x86
+// Calls deliberately appear in reverse order; state SSA orders their effects.
+func @helper_regions {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %touch_site:i64<ptr> = g.global [@touch_site]
+    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
+    %touch:i64<ptr> = g.global [@touch]
+    %1:i64 = g.iconst [64]
+    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
+    %2:i32 = g.iconst [1]
+    %a:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %b:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %8:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %b, %7
+    %bv:i64[x.rax], %7:state = g.call [argument_attributes=((Attribute(name="captures", argument="none", is_string=false)), ()), function_type=llvm<"i64 (ptr, i64)">] %touch_site, %b:x.rdi, %y:x.rsi, %6
+    %6:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %b, %5
+    %5:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %a, %4
+    %av:i64[x.rax], %4:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %a:x.rdi, %x:x.rsi, %3
+    %3:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %a, %0
+    %sum:i64 = g.add %av, %bv
+    g.return
+    > ^exit %8, %sum
+  ^exit(%9:state, %10:i64[x.rax]):
+}
+// ```output
+// func @helper_regions {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %15:x.gr64
+//     %12:state, %13:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %16:x.rdi, %1:x.rsi, %10:state
+//     %14:state, %15:x.rax = x.CALL64pcrel32 [@touch_site@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %17:x.rdi, %2:x.rsi, %10:state
+//     %16:x.gr64 = x.LEA64r [a] %10:state
+//     %17:x.gr64 = x.LEA64r [b] %10:state
+//     %18:state = x.LIFETIME_END [b] %14:state, %10:state
+//     %19:state = x.LIFETIME_START [a] %0:state, %10:state
+//     %20:state = x.LIFETIME_START [b] %21:state, %10:state
+//     %21:state = x.LIFETIME_END [a] %12:state, %10:state
+//     x.RET64
+//     > ^exit %18, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//   frame {
+//     a: size=64, align=16, does_not_escape=true, lifetime_scoped=true
+//     b: size=64, align=16, does_not_escape=true, lifetime_scoped=true
+//   }
+// }
+// ```
+func @captured_regions {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
+    %observe:i64<ptr> = g.global [@observe]
+    %1:i64 = g.iconst [64]
+    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
+    %2:i32 = g.iconst [1]
+    %a:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %b:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %3:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %a, %0
+    %av:i64[x.rax], %4:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %observe, %a:x.rdi, %x:x.rsi, %3
+    %5:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %a, %4
+    %6:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %b, %5
+    %bv:i64[x.rax], %7:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %observe, %b:x.rdi, %y:x.rsi, %6
+    %8:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %b, %7
+    %sum:i64 = g.add %av, %bv
+    g.return
+    > ^exit %8, %sum
+  ^exit(%9:state, %10:i64[x.rax]):
+}
+// ```output
+// func @captured_regions {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %15:x.gr64
+//     %12:state, %13:x.rax = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %16:x.rdi, %1:x.rsi, %10:state
+//     %14:state, %15:x.rax = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %17:x.rdi, %2:x.rsi, %10:state
+//     %16:x.gr64 = x.LEA64r [a] %10:state
+//     %17:x.gr64 = x.LEA64r [b] %10:state
+//     %18:state = x.LIFETIME_END [b] %14:state, %10:state
+//     %19:state = x.LIFETIME_START [a] %0:state, %10:state
+//     %20:state = x.LIFETIME_START [b] %21:state, %10:state
+//     %21:state = x.LIFETIME_END [a] %12:state, %10:state
+//     x.RET64
+//     > ^exit %18, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//   frame {
+//     a: size=64, align=16
+//     b: size=64, align=16
+//   }
+// }
+// ```
+func @unclosed_region {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
+    %touch:i64<ptr> = g.global [@touch]
+    %1:i64 = g.iconst [64]
+    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
+    %2:i32 = g.iconst [1]
+    %a:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %b:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %3:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %a, %0
+    %av:i64[x.rax], %4:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %a:x.rdi, %x:x.rsi, %3
+    %5:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %b, %4
+    %bv:i64[x.rax], %6:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %b:x.rdi, %y:x.rsi, %5
+    %7:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %b, %6
+    %sum:i64 = g.add %av, %bv
+    g.return
+    > ^exit %7, %sum
+  ^exit(%8:state, %9:i64[x.rax]):
+}
+// ```output
+// func @unclosed_region {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %15:x.gr64
+//     %12:state, %13:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %16:x.rdi, %1:x.rsi, %10:state
+//     %14:state, %15:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %17:x.rdi, %2:x.rsi, %10:state
+//     %16:x.gr64 = x.LEA64r [a] %10:state
+//     %17:x.gr64 = x.LEA64r [b] %10:state
+//     %18:state = x.LIFETIME_END [b] %14:state, %10:state
+//     %19:state = x.LIFETIME_START [a] %0:state, %10:state
+//     %20:state = x.LIFETIME_START [b] %12:state, %10:state
+//     x.RET64
+//     > ^exit %18, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+//   frame {
+//     a: size=64, align=16
+//     b: size=64, align=16, does_not_escape=true, lifetime_scoped=true
+//   }
+// }
+// ```
+func @observed_addresses {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
+    %touch:i64<ptr> = g.global [@touch]
+    %1:i64 = g.iconst [64]
+    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
+    %2:i32 = g.iconst [1]
+    %a:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %b:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %3:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %a, %0
+    %4:i64[x.rax], %5:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %a:x.rdi, %x:x.rsi, %3
+    %6:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %a, %5
+    %7:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %b, %6
+    %8:i64[x.rax], %9:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %b:x.rdi, %y:x.rsi, %7
+    %10:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %b, %9
+    %equal:i32<i1> = g.icmp [pred=$g.eq] %a, %b
+    g.return
+    > ^exit %10, %equal
+  ^exit(%11:state, %12:i32<i1>[x.rax]):
+}
+// ```output
+// func @observed_addresses {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.eflags = x.CMP64rr %14:x.gr64, %15:x.gr64
+//     %12:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %11:x.eflags
+//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
+//     %14:x.gr64 = x.LEA64r [a] %10:state
+//     %15:x.gr64 = x.LEA64r [b] %10:state
+//     %16:state = x.LIFETIME_END [b] %17:state, %10:state
+//     %17:state, %18:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %15:x.rdi, %2:x.rsi, %10:state
+//     %19:state = x.LIFETIME_START [b] %20:state, %10:state
+//     %20:state = x.LIFETIME_END [a] %21:state, %10:state
+//     %21:state, %22:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %14:x.rdi, %1:x.rsi, %10:state
+//     %23:state = x.LIFETIME_START [a] %0:state, %10:state
+//     x.RET64
+//     > ^exit %16, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//   frame {
+//     a: size=64, align=16
+//     b: size=64, align=16
+//   }
+// }
+// ```
+func @overlapping_helpers {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
+    %touch:i64<ptr> = g.global [@touch]
+    %1:i64 = g.iconst [64]
+    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
+    %2:i32 = g.iconst [1]
+    %a:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %b:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %2
+    %3:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %a, %0
+    %av:i64[x.rax], %4:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %a:x.rdi, %x:x.rsi, %3
+    %5:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %b, %4
+    %bv:i64[x.rax], %6:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %b:x.rdi, %y:x.rsi, %5
+    %a0:i64, %7:state = g.load [align=16, volatile=true] %a, %6
+    %8:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %a, %7
+    %9:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %b, %8
+    %sum:i64 = g.add %a0, %bv
+    g.return
+    > ^exit %9, %sum
+  ^exit(%10:state, %11:i64[x.rax]):
+}
+// ```output
+// func @overlapping_helpers {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %15:x.gr64
+//     %12:state, %13:x.gr64 = x.MOV64rm [a] %14:state, %10:state
+//     %14:state, %15:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %16:x.rdi, %2:x.rsi, %10:state
+//     %16:x.gr64 = x.LEA64r [b] %10:state
+//     %17:state = x.LIFETIME_END [b] %19:state, %10:state
+//     %18:state = x.LIFETIME_START [b] %20:state, %10:state
+//     %19:state = x.LIFETIME_END [a] %12:state, %10:state
+//     %20:state, %21:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %22:x.rdi, %1:x.rsi, %10:state
+//     %22:x.gr64 = x.LEA64r [a] %10:state
+//     %23:state = x.LIFETIME_START [a] %0:state, %10:state
+//     x.RET64
+//     > ^exit %17, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//   frame {
+//     a: size=64, align=16, does_not_escape=true, lifetime_scoped=true
+//     b: size=64, align=16, does_not_escape=true, lifetime_scoped=true
+//   }
+// }
+// ```
+func @helper_loop {
+  ^entry(%0:state, %choose:i32<i1>[x.rdi], %count:i32[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i32 = g.iconst [0]
+    %3:i64 = g.iconst [13]
+    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
+    %4:i64 = g.iconst [11]
+    %touch:i64<ptr> = g.global [@touch]
+    %5:i64 = g.iconst [64]
+    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
+    %6:i32 = g.iconst [1]
+    %a:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %6
+    %b:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %6
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%7:state, %n:i32, %total:i64):
+    g.br [probabilities=(0x40000000, 0x40000000)] %choose
+    > ^left %7
+    > ^right %7
+  ^left(%8:state):
+    %9:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %5, %a, %8
+    %av:i64[x.rax], %10:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %a:x.rdi, %4:x.rsi, %9
+    %11:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %5, %a, %10
+    g.br
+    > ^join %11, %av
+  ^right(%12:state):
+    %13:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %5, %b, %12
+    %bv:i64[x.rax], %14:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %b:x.rdi, %3:x.rsi, %13
+    %15:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %5, %b, %14
+    g.br
+    > ^join %15, %bv
+  ^join(%16:state, %v:i64):
+    %sum:i64 = g.add %total, %v
+    %next:i32 = g.add %n, %6
+    %again:i32<i1> = g.icmp [pred=$g.ult] %next, %count
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %16, %next, %sum
+    > ^exit %16
+  ^exit(%17:state):
+    g.return
+    > ^abi_exit %17, %sum
+  ^abi_exit(%18:state, %19:i64[x.rax]):
+}
+// ```output
+// func @helper_loop {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64 = x.LEA64r [a] %10:state
+//     %12:x.gr64<sub_32bit> = x.MOV32ri [11]
+//     %13:x.gr64 = x.LEA64r [b] %10:state
+//     %14:x.gr64<sub_32bit> = x.MOV32ri [13]
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %16:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %0, %15, %16
+//   ^exit.0(%17:state):
+//     x.RET64
+//     > ^exit %17, %20, %3, %4, %5, %6, %7, %8, %9
+//   ^join(%18:state, %19:x.gr64):
+//     %20:x.gr64 = x.LEA64r [(#0,#1)] %25:x.gr64, %19:x.gr64
+//     %21:x.eflags = x.CMP32rr %22:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %22:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %24:x.gr64
+//     x.JCC_1 [$x.below, probabilities=(0x7c000000, 0x04000000)] %21:x.eflags
+//     > ^loop %18, %22, %20
+//     > ^exit.0 %18
+//   ^loop(%23:state, %24:x.gr64, %25:x.gr64):
+//     %26:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %26:x.eflags
+//     > ^left %23
+//     > ^right %23
+//   ^left(%27:state):
+//     %28:state, %29:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %31:state, %11:x.rdi, %12:x.rsi, %10:state
+//     %30:state = x.LIFETIME_END [a] %28:state, %10:state
+//     %31:state = x.LIFETIME_START [a] %27:state, %10:state
+//     x.JMP_1
+//     > ^join %30, %29
+//   ^right(%32:state):
+//     %33:state, %34:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %36:state, %13:x.rdi, %14:x.rsi, %10:state
+//     %35:state = x.LIFETIME_END [b] %33:state, %10:state
+//     %36:state = x.LIFETIME_START [b] %32:state, %10:state
+//     x.JMP_1
+//     > ^join %35, %34
+//   ^exit(%37:state, %38:x.rax, %39:x.rsp, %40:x.rbx, %41:x.rbp, %42:x.r12, %43:x.r13, %44:x.r14, %45:x.r15):
+//   frame {
+//     a: size=64, align=16, does_not_escape=true, lifetime_scoped=true
+//     b: size=64, align=16, does_not_escape=true, lifetime_scoped=true
+//   }
+// }
+// ```
+func @derived_regions {
+  ^entry(%0:state, %x:i64[x.rdi], %y:i64[x.rsi]):
+    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
+    %touch:i64<ptr> = g.global [@touch]
+    %1:i64 = g.iconst [72]
+    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
+    %2:i64 = g.iconst [1]
+    %3:i32 = g.iconst [1]
+    %a:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[9 x i64]>] %3
+    %b:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[9 x i64]>] %3
+    %4:i64 = g.iconst [8]
+    %ap:i64<ptr> = g.ptr_add %a, %4
+    %5:i64 = g.iconst [8]
+    %bp:i64<ptr> = g.ptr_add %b, %5
+    %6:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %a, %0
+    %av:i64[x.rax], %7:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %ap:x.rdi, %x:x.rsi, %6
+    %8:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %a, %7
+    %9:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %b, %8
+    %bv:i64[x.rax], %10:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %bp:x.rdi, %y:x.rsi, %9
+    %11:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %b, %10
+    %sum:i64 = g.add %av, %bv
+    g.return
+    > ^exit %11, %sum
+  ^exit(%12:state, %13:i64[x.rax]):
+}
+// ```output
+// func @derived_regions {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.frame_setup %0:state
+//     %11:x.gr64 = x.LEA64r [(#0,#1)] %13:x.gr64, %15:x.gr64
+//     %12:state, %13:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %16:x.rdi, %1:x.rsi, %10:state
+//     %14:state, %15:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %20:state, %17:x.rdi, %2:x.rsi, %10:state
+//     %16:x.gr64 = x.LEA64r [a +8] %10:state
+//     %17:x.gr64 = x.LEA64r [b +8] %10:state
+//     %18:state = x.LIFETIME_END [b] %14:state, %10:state
+//     %19:state = x.LIFETIME_START [a] %0:state, %10:state
+//     %20:state = x.LIFETIME_START [b] %21:state, %10:state
+//     %21:state = x.LIFETIME_END [a] %12:state, %10:state
+//     x.RET64
+//     > ^exit %18, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//   frame {
+//     a: size=72, align=16, does_not_escape=true, lifetime_scoped=true
+//     b: size=72, align=16, does_not_escape=true, lifetime_scoped=true
+//   }
+// }
+// ```
+func @incomplete_path {
+  ^entry(%0:state, %close:i32<i1>[x.rdi]):
+    %1:i64 = g.iconst [13]
+    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
+    %2:i64 = g.iconst [11]
+    %touch:i64<ptr> = g.global [@touch]
+    %3:i64 = g.iconst [64]
+    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
+    %4:i32 = g.iconst [1]
+    %a:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %4
+    %b:i64<ptr> = g.alloca [align=16, allocated_type=llvm<[8 x i64]>] %4
+    %5:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %3, %a, %0
+    %av:i64[x.rax], %6:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %a:x.rdi, %2:x.rsi, %5
+    g.br [probabilities=(0x40000000, 0x40000000)] %close
+    > ^end %6
+    > ^join %6
+  ^end(%7:state):
+    %8:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %3, %a, %7
+    g.br
+    > ^join %8
+  ^join(%9:state):
+    %10:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %3, %b, %9
+    %bv:i64[x.rax], %11:state = g.call [function_type=llvm<"i64 (ptr, i64)">] %touch, %b:x.rdi, %1:x.rsi, %10
+    %12:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %3, %b, %11
+    %sum:i64 = g.add %av, %bv
+    g.return
+    > ^exit %12, %sum
+  ^exit(%13:state, %14:i64[x.rax]):
+}
+// ```output
+// func @incomplete_path {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %16:state, %12:x.rdi, %13:x.rsi, %9:state
+//     %12:x.gr64 = x.LEA64r [a] %9:state
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [11]
+//     %14:x.gr64 = x.LEA64r [b] %9:state
+//     %15:x.gr64<sub_32bit> = x.MOV32ri [13]
+//     %16:state = x.LIFETIME_START [a] %0:state, %9:state
+//     %17:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %17:x.eflags
+//     > ^end %10
+//     > ^join %10
+//   ^join(%18:state):
+//     %19:x.gr64 = x.LEA64r [(#0,#1)] %11:x.gr64, %21:x.gr64
+//     %20:state, %21:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %14:x.rdi, %15:x.rsi, %9:state
+//     %22:state = x.LIFETIME_END [b] %20:state, %9:state
+//     %23:state = x.LIFETIME_START [b] %18:state, %9:state
+//     x.RET64
+//     > ^exit %22, %19, %2, %3, %4, %5, %6, %7, %8
+//   ^end(%24:state):
+//     %25:state = x.LIFETIME_END [a] %24:state, %9:state
+//     x.JMP_1
+//     > ^join %25
+//   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+//   frame {
+//     a: size=64, align=16
+//     b: size=64, align=16, does_not_escape=true, lifetime_scoped=true
+//   }
+// }
+// ```

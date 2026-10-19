@@ -3,15 +3,17 @@
 These state-threaded pseudos emit no code. Their symbolic frame addresses do
 not materialize pointers. Stack contents reconstruction treats a boundary as
 a fresh, undefined contents version, but only after proving complete direct
-access coverage for the object. Address-taken objects remain conservative.
+access coverage for the object. Proven scoped indirect uses can instead use
+the separate region coloring described in doc/x86_stack_coloring.md.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from ir.ir import Operation
 from ir.mutate import invalidate_operation, replace_uses_with
-from mir.mifunction import MIFunction
 from mir.mioperation import (
     MIOperationProperties,
     ReadState,
@@ -20,7 +22,6 @@ from mir.mioperation import (
 )
 from mir.traits import NO_CODE
 
-from .frame import stack_addresses
 from .operands import AddressOperand, AddressProperties
 
 
@@ -53,9 +54,10 @@ LIFETIME_END = mioperation_name(
 LIFETIME_MARKERS = (LIFETIME_START, LIFETIME_END)
 
 
-def discard_unused_lifetimes(function: MIFunction) -> None:
+def discard_unused_lifetimes(
+    references: Sequence[tuple[Operation, str, AddressProperties]],
+) -> None:
     """Do not allocate storage for objects referenced only by markers."""
-    references = stack_addresses(function)
     used = {
         properties.address.symbol_or_stackaddress
         for operation, _, properties in references

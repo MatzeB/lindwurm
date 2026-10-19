@@ -78,11 +78,31 @@ dependencies intact. Marker-only objects are discarded before layout.
 contents, partial extents, unused allocations and branch/loop regions; the
 LLVM runtime checker runs with coloring enabled and disabled.
 
+For address-taken objects, `isel/alloca_lifetime.py` follows pointer casts and
+byte offsets. Loads/stores through the pointer and call arguments explicitly
+marked `nocapture` or `captures(none)` are accepted. Pointer comparisons,
+integer conversions, stored/returned pointers, phi propagation, invokes and
+other unsupported uses reject the proof. Call-site and declaration attributes
+both count; absence of a capture promise stays conservative. These attributes
+exclude both address and provenance capture, as specified by
+[LLVM's pointer capture rules](https://llvm.org/docs/LangRef.html#pointer-capture).
+
+The analysis solves dead/live states over generic MIR's state SSA, independent
+of unscheduled operation order. Every memory use must receive only live state,
+each start only dead state, each end only live state, and returning paths must
+close the region. Successful objects carry `does_not_escape=true` and
+`lifetime_scoped=true`, while remaining opaque to contents reconstruction.
+Frame layout colors their final regions separately from contents-SSA objects.
+Early LEAs are safe under this proof because none of their uses can observe
+the address outside the region; actual memory operations stay state ordered.
+`lifetime_calls.ll` covers helper calls, derived pointers, branch/loop regions,
+captures, address observations, overlapping regions and incomplete paths.
+`lifetime_region_fallback.mi` checks removed boundaries and moved direct
+accesses after the proof was recorded. `lifetime_scope_proof.mi` deliberately
+reverses the physical order of calls while preserving their state dependencies.
+Runtime checks use both frame policies.
+
 Unknown pointers, dynamic allocas and partial extents are ignored. Old MIR
-captures with stateless markers also stay conservative. A LEA or unsupported
-memory access still rejects the entire object, even with lifetime markers;
-moving or rematerializing an address cannot silently enable reuse.
-Supporting address-taken alloca reuse needs
-complete access/escape information and lifetime analysis that remains safe
-when address materialization moves across markers. Spill contents SSA and
-offset sharing already exist independently of that work.
+captures with stateless markers also stay conservative. Extending reuse beyond
+the recognized pointer uses requires another complete access/escape proof;
+`does_not_escape` alone never authorizes region sharing.

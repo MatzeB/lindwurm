@@ -18,7 +18,7 @@ Objects with noninterfering contents can share frame offsets.
 
 These are contracts for transformations, not optimization preferences.
 `does_not_escape` remains independent: it proves a property of the address,
-not that every indirect access has been described. The first implementation
+not that every indirect access has been described. Contents reconstruction
 accepts only nonescaping ordinary objects with complete direct accesses.
 Targets establish these guarantees for ordinary spill slots. x86 also proves
 coverage for locals used exclusively by supported direct memory instructions;
@@ -112,11 +112,31 @@ ordinary contents dependencies. The target must preserve boundary ordering
 against memory accesses until coloring, and must not interpret a partial
 extent as a whole-object kill.
 
+An independent `lifetime_scoped=true` frame guarantee permits region coloring
+of opaque objects. Together with `does_not_escape=true`, it promises that all
+derived pointer uses were checked, that the address cannot be observed or
+captured, and that every memory access is ordered inside a complete
+whole-object lifetime region. It does not claim direct-access coverage and
+does not add contents SSA to indirect accesses.
+
+`regalloc/stack_lifetimes.py` rechecks balanced boundaries over the final CFG,
+then computes may-live regions to a fixed point, including loop backedges.
+Actual direct memory references extend the region if moved outside a marker.
+Colors must be disjoint at every scheduled operation, against every member
+already in the color. These colors stay separate from contents-SSA colors.
+Missing, inconsistent or unclosed final boundaries disable region sharing.
+
+An early or rematerialized address calculation does not access the bytes.
+Ignoring it is safe only under the complete scoped-use proof: all its indirect
+memory users remain ordered inside the region, and other address observations
+are forbidden. Without that proof, materialized addresses remain conservative.
+
 ## Next steps
 
 Indirect alloca access coverage and escape analysis remain follow-ups. For
 potentially escaped addresses, begin the conservative lifetime at the first
 access or address materialization and retain it along reachable paths through
 function end. Proving that an address does not escape is insufficient if
-accesses through copies of that address are missing from the model. Lifetime
-reuse for such objects and byte-range modeling are deferred.
+accesses through copies of that address are missing from the model. Broader
+pointer propagation, less restrictive capture analysis and byte-range modeling
+remain follow-ups.

@@ -254,6 +254,8 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
         )
         if stack_object.does_not_escape:
             out.write(", does_not_escape=true")
+        if stack_object.lifetime_scoped:
+            out.write(", lifetime_scoped=true")
         if stack_object.model is not StackModel.OPAQUE:
             out.write(f", model={stack_object.model.value}")
         if stack_object.incoming_offset is not None:

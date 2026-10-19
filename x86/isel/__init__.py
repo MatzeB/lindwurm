@@ -27,6 +27,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from ir.print import format_operation_name
 from isel import generic_ops
 from isel import matchers as g
+from isel.alloca_lifetime import has_scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.extension import ExtensionKind, KnownExtensions
@@ -132,7 +133,7 @@ from ..calling_convention import (
     decide_calling_conv,
 )
 from ..extension import x86_extension_rule
-from ..frame import STACK_ALIGNMENT
+from ..frame import STACK_ALIGNMENT, stack_addresses
 from ..gen import instructions as x86_instructions
 from ..gen.features import X86Feature
 from ..gen.instructions import (
@@ -4161,6 +4162,9 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
         else None
     )
     slot = StackObject(max(1, size), alignment, name=name)
+    if has_scoped_lifetime(ctx.source, value, size):
+        slot.does_not_escape = True
+        slot.lifetime_scoped = True
     ctx.alloca_slots[llvm_alloca] = slot
     return slot
 
@@ -5729,5 +5733,5 @@ def _select_function(ctx: X86ISel) -> MIFunction:
             break
 
     _isel_dynamic_stack.thread_stack_pointer(ctx)
-    discard_unused_lifetimes(ctx.function)
+    discard_unused_lifetimes(stack_addresses(ctx.function))
     return ctx.function
