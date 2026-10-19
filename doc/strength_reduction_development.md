@@ -20,8 +20,9 @@ another mandatory optimization before classifying it.
 
 Parity work has resumed under the [grouped parity plan](strength_reduction_parity_plan.md). The latest
 saved broad comparison has 486 cases: 326 exact, 15 operand-order-only, and
-145 other differences. Those 145 cases still need classification; the current
-checks do not establish parity.
+145 other differences. The [case ledger](strength_reduction_cases.json) now has 139 open reviews after
+accounting for five placement cases and gnugo. The current checks do not
+establish parity.
 
 ## Source reuse boundaries
 

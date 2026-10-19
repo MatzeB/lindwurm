@@ -61,7 +61,7 @@ equivalence or a missing transformation from those features alone.
 Passing this gate establishes parity for the documented support and testing
 scope. It is not a proof of arbitrary LLVM program equivalence.
 
-## Initial inventory
+## Current inventory
 
 The [case ledger](strength_reduction_cases.json) records all 160 raw differences
 with source/function identities, output hashes and graph inventories. The first
@@ -71,12 +71,14 @@ pass assigns these investigation groups:
 | --- | ---: | --- |
 | PHI/equality operand ordering only | 15 | Structurally accounted by the tested narrow normalizer |
 | Promise differences only | 15 | Open: check direction and original source provenance |
-| More scalar PHIs in Rust | 5 | Open: distinguish missing sharing from stronger transformation |
+| More scalar PHIs in Rust | 4 | Open: distinguish missing sharing from stronger transformation |
 | Fewer scalar PHIs in Rust | 9 | Open: account for affected phases/uses |
-| Equal instruction inventories | 11 | Open: inspect placement, PHI ordering and formulas |
+| Pure block-local placement | 5 | Structurally accounted; effects/flags/CFG preserved |
+| Reviewed alternative formula | 1 | gnugo: exact address/order execution and equal outside-loop graph |
+| Equal instruction inventories | 6 | Open: inspect placement, PHI ordering and formulas |
 | Other formula/cleanup differences | 105 | Open: group recurring causes and inspect live effects |
 
-The 145 non-order-only cases remain open. No automatic grouping claims that
+After reviewing five placement cases and gnugo, **139 cases remain open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -89,9 +91,10 @@ python3 scripts/check_lsr_difference_groups.py
 
 ## Current work
 
-- Inventory generated; active: review the promise-only and equal-inventory families.
-- Next: review promise-only graphs and investigate the five remaining
-  extra-counter functions (`dec_viterbi_F`, `dbisect`, gnugo `main`,
-  `L__align11`, `genG__align11`). These are investigation leads, not five
-  established bugs.
+- Inventory generated. Five pure-placement cases and gnugo are accounted for;
+  139 cases remain open. Next: review the 15 promise-only cases and remaining
+  equal-inventory cases, then group the larger formula/cleanup family.
+- Next: review promise-only graphs and investigate the four remaining
+  extra-counter functions (`dec_viterbi_F`, `dbisect`, `L__align11`,
+  `genG__align11`). These are investigation leads, not established bugs.
 - Full corpus reruns are reserved for milestones and concrete regression risks.

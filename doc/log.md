@@ -11338,3 +11338,27 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Promise removal is diagnostic only; changed flags/associations/constants/live
   uses remain open. Raw counts remain 326/15/145; no parity claim or production
   behavior change. Begin reviewing recurring families before new transforms.
+
+
+## 2026-10-18 — Account for placement and the gnugo counter difference
+
+- Add a conservative graph-bijection check for block-local movement of total
+  pure integer/cast/GEP instructions. Preserve block/PHI/opaque-instruction
+  sequences and verify all properties and operand edges in a final full-module
+  comparison. Memory, calls, division, freeze and terminators stay anchored.
+  Account for five broad cases; four equivalent graph tests and 11 unsafe/
+  distinct mutation guards pass, alongside 14 triage boundary checks.
+- Review gnugo main's excess PHI: it accompanies a countdown and shared pointer
+  recurrence, with 17 fewer GEPs. Prove the p+19*t+k address identity and both
+  19-row termination conditions. Extract the actual original/Python/Rust loops
+  using their graphs; all 1,083 callback address/order events and board contents
+  agree. Omitted-read and shifted-address negative controls are LLVM-valid and
+  fail the oracle. Outside-loop graphs agree after the reviewed abstraction;
+  a separate outside-store mutation is detected. This is not whole-program
+  gnugo execution and introduces no production behavior change.
+- Record evidence and dispositions in the case ledger and parity plan. Twenty
+  raw differences are structurally accounted for, one has scoped execution and
+  a remainder check, and 139 remain open. Raw comparisons remain 326/15/145.
+  Ruff and diff checks pass. No new Python bug; detailed costs remain deferred.
+  Artifacts: /tmp/llparse-lsr-gnugo-parity-execution-05/report.json and
+  /tmp/llparse_lsr_parity_inventory_placement.log.

@@ -1,7 +1,7 @@
 {
   "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
   "comparison_artifacts": "/private/tmp/llparse-lsr-guarded-counter-bench-01",
-  "baseline_rust_revision": "549b8446 (byte-identical to 9f13b149, verified by saved replay)",
+  "baseline_rust_revision": "549b8446",
   "checked": 486,
   "raw_counts": {
     "matched": 326,
@@ -13,12 +13,14 @@
     "python_unsupported": 0
   },
   "groups": {
-    "counter_excess_review": 5,
+    "alternative_formula_accounted": 1,
+    "counter_excess_review": 4,
     "counter_reduction_review": 9,
     "formula_or_cleanup_review": 105,
     "operand_order_only": 15,
     "promise_only_review": 15,
-    "same_inventory_review": 11
+    "pure_placement_only": 5,
+    "same_inventory_review": 6
   },
   "cases": [
     {
@@ -2843,9 +2845,11 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "structurally_accounted",
+      "evidence": [
+        "Full graph bijection after only block-local total pure instruction placement; PHI/anchor order and all properties retained."
+      ],
+      "group": "pure_placement_only"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_Pathfinder_PathFinder/8_searchAlgorithms.ll",
@@ -2894,9 +2898,11 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "structurally_accounted",
+      "evidence": [
+        "Full graph bijection after only block-local total pure instruction placement; PHI/anchor order and all properties retained."
+      ],
+      "group": "pure_placement_only"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_DOE-ProxyApps-C_XSBench/0_CalculateXS.ll",
@@ -4155,9 +4161,11 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "structurally_accounted",
+      "evidence": [
+        "Full graph bijection after only block-local total pure instruction placement; PHI/anchor order and all properties retained."
+      ],
+      "group": "pure_placement_only"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_17-bintr_bintr/1_bnchmrk.ll",
@@ -4204,9 +4212,11 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "structurally_accounted",
+      "evidence": [
+        "Full graph bijection after only block-local total pure instruction placement; PHI/anchor order and all properties retained."
+      ],
+      "group": "pure_placement_only"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_18-imp_imp/1_main.ll",
@@ -5802,9 +5812,11 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "structurally_accounted",
+      "evidence": [
+        "Full graph bijection after only block-local total pure instruction placement; PHI/anchor order and all properties retained."
+      ],
+      "group": "pure_placement_only"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_gnugo/0_count.ll",
@@ -5969,9 +5981,16 @@
         "GetElementPtr": -17,
         "Phi": 1
       },
-      "review": "open",
-      "evidence": [],
-      "group": "counter_excess_review"
+      "review": "accounted_with_scoped_execution",
+      "evidence": [
+        "Board loop: Python offset 19*t+k equals Rust (18+19*t)+(k-18), for 0<=t,k<19; both execute 19 rows.",
+        "No loop-defined value has outside users; the only observable loop operations are the same 19 ordered fscanf calls per row.",
+        "Actual original/Python/Rust loop extraction passes 1083 exact address/order/board-content events; omitted-read and shifted-address controls fail as expected.",
+        "Full Python/Rust modules match after abstracting only the reviewed loop and unused pointer setup; an outside-store mutation is detected.",
+        "See scripts/check_lsr_gnugo_difference.py and doc/strength_reduction_differences.md#gnugo-board-loop-review-2026-10-18; this is not a whole-program gnugo execution."
+      ],
+      "group": "alternative_formula_accounted",
+      "triage_group": "counter_excess_review"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_gnugo/23_showbord.ll",
@@ -9445,5 +9464,10 @@
       ],
       "group": "operand_order_only"
     }
-  ]
+  ],
+  "review_counts": {
+    "accounted_with_scoped_execution": 1,
+    "open": 139,
+    "structurally_accounted": 20
+  }
 }

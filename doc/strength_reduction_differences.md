@@ -1,5 +1,9 @@
 # Strength-reduction output differences
 
+Current groups and review status are in the [parity plan](strength_reduction_parity_plan.md)
+and [case ledger](strength_reduction_cases.json). The dated sections below retain
+their historical comparison counts.
+
 Reference: Python `af583f584cd339bab94fe36ddfd19d3b73b85670`.
 Native comparison: Rust `11787269`. Raw comparison counts remain unchanged.
 This document records explanations and additional evidence; it does not redefine
@@ -483,3 +487,55 @@ Artifacts:
 - `/tmp/llparse_lsr_guarded_counter_{gate,clippy,verify,inventory,changes}.log`
 - `/tmp/llparse-lsr-guarded-counter-inline-execution-01`
 - `/tmp/llparse-lsr-guarded-counter-checksum-execution-01`
+
+
+## Block-local placement review (2026-10-18)
+
+The graph matcher in scripts/lsr_graph_order.py accounts for five cases:
+`doMultiSearches`, `findLabelPath`, 05-eks `main`, `fillSearchedValues`, and
+Prolangs-C compiler `init`. It establishes a value bijection with identical block,
+argument, PHI and opaque-instruction sequences. Only whitelisted total pure
+integer/cast/GEP instructions can move within their original block. A final
+full-module print comparison preserves operands, types, flags, attributes,
+metadata, effects and CFG. Division, memory operations, calls, freeze and
+terminators remain anchors. A failed match leaves the case open.
+
+The matcher passes four equivalent-graph tests and rejects 11 distinct/unsafe
+mutations, including changed flags, constants, return/call operands, volatile
+loads, memory ordering, potentially trapping division placement and duplicate
+computations. The triage boundary checker also passes all 14 checks. This does
+not change the raw exact-match count or production output.
+
+## Gnugo board-loop review (2026-10-18)
+
+Case `case-00287`, gnugo `main`, has three scalar PHIs in Rust versus Python's
+two. In the board-reading loop, Python uses one integer byte offset; Rust uses
+a countdown and a shared pointer recurrence with 17 fewer GEP instructions.
+For row t and column k, both in 0..18, Python's address is p+19*t+k. Rust's
+pointer starts at p+18 and advances by 19, with call offsets -18..0, so its
+address is p+(18+19*t)+(k-18), the same byte. Python stops at next byte offset
+361; Rust stops when the countdown from 19 reaches zero. Both issue the same
+361 calls in the same order. No loop-produced value is read outside the loop.
+The source loop's inbounds addresses also stay within the 361-byte board.
+
+scripts/check_lsr_gnugo_difference.py extracts the actual original/Python/Rust
+loops using the oracle's value graph and retains their address computations,
+flags and loop control. A test-only fscanf replacement checks every destination
+and its order and writes a per-index byte pattern. All 1,083 events and final
+board contents agree. LLVM-valid omitted-read and shifted-address controls fail
+as expected. The callback checks bounds before writing, keeping these negative
+controls defined. The full Python/Rust modules compare equal after abstracting
+only this reviewed loop and unused pointer setup; an outside-loop store mutation
+is detected. Call results are unused, and their stream/format arguments agree.
+This is a scoped loop execution and graph review, not a whole-program gnugo run.
+
+Disposition: accounted alternative formula; counter count alone does not justify
+forcing the Python choice while target costs are deferred. No production fix or
+new Python bug is needed for this case. Artifacts:
+
+- `/tmp/llparse-lsr-gnugo-parity-execution-05/report.json`
+- `/tmp/llparse_lsr_gnugo_parity_execution.log`
+
+After these reviews, 20 differences are structurally accounted for (15 operand
+ordering and five placement), one has scoped execution and an outside-graph
+check, and 139 remain open. Raw comparison counts remain 326/15/145.

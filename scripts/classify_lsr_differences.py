@@ -98,7 +98,13 @@ def classify_pair(python: str, rust: str, selected: str | None) -> dict:
     elif rust_inventory["scalar_phis"] < py_inventory["scalar_phis"]:
         result["group"] = "counter_reduction_review"
     elif py_inventory == rust_inventory:
-        result["group"] = "same_inventory_review"
+        from lsr_graph_order import equal_under_pure_placement
+
+        if equal_under_pure_placement(parse_module(python), parse_module(rust)):
+            result.update(group="pure_placement_only", review="structurally_accounted",
+                          evidence=["Full graph bijection after only block-local total pure instruction placement; PHI/anchor order and all properties retained."])
+        else:
+            result["group"] = "same_inventory_review"
     else:
         result["group"] = "formula_or_cleanup_review"
     return result

@@ -1,0 +1,94 @@
+"""Account for block-local placement of total, side-effect-free instructions.
+
+This constructs a bijection and compares the full printed graphs. Blocks,
+arguments, PHIs and all non-whitelisted instructions keep their sequence.
+Whitelisted instructions can move only within their original block; their
+properties and mapped operands must match exactly. Divisions, memory operations,
+calls, freeze and terminators are never movable. Failure means 'not accounted
+for', not that the programs differ semantically.
+"""
+
+from collections import defaultdict
+
+
+def equal_under_pure_placement(expected, actual) -> bool:
+    """Consume two private parsed graphs; do not use them for another query."""
+    from llvm_ir.basic_block import Instruction
+    from llvm_ir.instructions import (
+        Add, And, AShr, GetElementPtr, ICmp, LShr, Mul, Or, Phi,
+        SExt, Shl, Sub, Trunc, Xor, ZExt,
+    )
+    from llvm_print.print import setup_dunder_str
+    from classify_lsr_differences import printed
+    from compare_x86_strength_reduce import normalize_operand_order
+
+    setup_dunder_str()
+    movable = (Add, Sub, Mul, And, Or, Xor, Shl, LShr, AShr,
+               Trunc, ZExt, SExt, ICmp, GetElementPtr)
+    if len(expected.functions) != len(actual.functions):
+        return False
+    for left, right in zip(expected.functions, actual.functions, strict=True):
+        if len(left.arguments) != len(right.arguments) or len(left.basic_blocks) != len(right.basic_blocks):
+            return False
+        for index, (a, b) in enumerate(zip(left.arguments, right.arguments, strict=True)):
+            a.name = b.name = f"argument{index}"
+        pending = [[], []]
+        assigned = [set(), set()]
+        for index, (a, b) in enumerate(zip(left, right, strict=True)):
+            a.name = b.name = f"block{index}"
+            for side, block in enumerate((a, b)):
+                anchors = []
+                for inst in block:
+                    if isinstance(inst, movable):
+                        inst.name = "pending"
+                        pending[side].append((index, inst))
+                    else:
+                        inst.name = f"anchor{index}_{len(anchors)}"
+                        anchors.append(inst)
+                        assigned[side].add(inst)
+                if side == 0:
+                    left_anchors = anchors
+                elif len(left_anchors) != len(anchors) or any(
+                    type(x) is not type(y) for x, y in zip(left_anchors, anchors, strict=True)
+                ):
+                    return False
+                # Do not reorder PHIs past another instruction, even in this
+                # diagnostic projection. Their identities are sequence-based.
+                seen_non_phi = False
+                for inst in block:
+                    if isinstance(inst, Phi) and seen_non_phi:
+                        return False
+                    seen_non_phi |= not isinstance(inst, Phi)
+        number = 0
+        while pending[0] or pending[1]:
+            ready = [defaultdict(list), defaultdict(list)]
+            for side in (0, 1):
+                for block, inst in pending[side]:
+                    if all(not isinstance(value, Instruction) or value in assigned[side]
+                           for value in inst.operands):
+                        # Every local operand now has its paired name. The
+                        # printer includes flags, types, attributes and metadata.
+                        ready[side][(block, str(inst))].append(inst)
+            if not ready[0] or ready[0].keys() != ready[1].keys():
+                return False
+            for key in sorted(ready[0]):
+                if len(ready[0][key]) != len(ready[1][key]):
+                    return False
+                for a, b in zip(ready[0][key], ready[1][key], strict=True):
+                    a.name = b.name = f"pure{number:08}"
+                    number += 1
+                    assigned[0].add(a)
+                    assigned[1].add(b)
+            for side in (0, 1):
+                pending[side] = [(block, inst) for block, inst in pending[side] if inst not in assigned[side]]
+        # Equal names establish the candidate bijection. Sort only for a final
+        # full-graph comparison, which checks anchor operands and all properties
+        # too. The projection is never executed or used as production IR.
+        for function in (left, right):
+            for block in function:
+                phis = [inst for inst in block if isinstance(inst, Phi)]
+                rest = [inst for inst in block if not isinstance(inst, Phi)]
+                block.instructions[:] = [*phis, *sorted(rest, key=lambda inst: inst.name)]
+    normalize_operand_order(expected)
+    normalize_operand_order(actual)
+    return printed(expected) == printed(actual)
