@@ -47,7 +47,7 @@ fn inferred_stackmap_and_patchpoint_prototypes_preserve_fixed_parameters_and_var
     );
     assert_eq!(module.functions().count(), 4);
     let text = llvm_print::print_module(&module).unwrap();
-    assert!(text.contains("declare void @llvm.experimental.stackmap(i64, i32, ...)"));
+    assert!(text.contains("declare void @llvm.experimental.stackmap(i64 immarg, i32 immarg, ...)"));
     assert!(!text.contains("@llvm.experimental.stackmap.i64"));
 }
 

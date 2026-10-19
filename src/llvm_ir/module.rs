@@ -43,6 +43,7 @@ mod inalloca;
 mod indirect_queries;
 mod instruction_comparison;
 mod integer_folding;
+mod intrinsic_attributes;
 mod intrinsic_upgrade;
 mod intrinsic_uses;
 mod landingpad_splitting;
@@ -3834,6 +3835,13 @@ impl Module {
         if !self.defer_instruction_metadata_contracts {
             self.check_special_function_signature(Some(&name), &return_type, &[])?;
         }
+        let schema = name.as_str().and_then(super::IntrinsicAttributes::lookup);
+        let attributes = schema.map(|s| s.function_attributes()).unwrap_or_default();
+        let return_attributes = schema
+            .map(|s| s.return_attributes(&return_type))
+            .transpose()?
+            .unwrap_or_default();
+        self.check_value_attributes(&return_attributes, AttributePosition::Return, &return_type)?;
         let id = FunctionId {
             module: self.id,
             slot: self.functions.len(),
@@ -3853,8 +3861,8 @@ impl Module {
             properties: FunctionProperties::default(),
             data: Vec::new(),
             metadata: Vec::new(),
-            attributes: Vec::new(),
-            return_attributes: Vec::new(),
+            attributes,
+            return_attributes,
             argument_attributes: Vec::new(),
             attribute_groups: Vec::new(),
             arguments: Vec::new(),
@@ -5064,14 +5072,12 @@ impl Module {
             return Err(IrError::InvalidType);
         }
         let index = self.function(function)?.arguments.len();
-        let initial_attributes = if self
-            .intrinsic_immediate_parameters(function)?
-            .is_some_and(|facts| facts.requires_immediate(index))
-        {
-            vec![Attribute::Flag(AttributeKind::ImmArg)]
-        } else {
-            Vec::new()
-        };
+        let initial_attributes = self
+            .intrinsic_attributes(function)?
+            .map(|s| s.parameter_attributes(index, &ty))
+            .transpose()?
+            .unwrap_or_default();
+        self.check_value_attributes(&initial_attributes, AttributePosition::Parameter, &ty)?;
         if !self.defer_type_binding {
             let data = self.function(function)?;
             let mut parameters = self.function_parameter_types(function)?;

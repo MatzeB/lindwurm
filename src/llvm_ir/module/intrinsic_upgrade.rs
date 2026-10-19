@@ -51,43 +51,6 @@ impl MemoryIntrinsic {
 }
 
 impl Module {
-    fn memory_intrinsic_attributes(&mut self, function: FunctionId, kind: MemoryIntrinsic) {
-        let data = self.functions[function.slot].as_mut().unwrap();
-        data.attributes = vec![
-            Attribute::Flag(AttributeKind::NoCallback),
-            Attribute::Flag(AttributeKind::NoFree),
-            Attribute::Flag(AttributeKind::NoUnwind),
-            Attribute::Flag(AttributeKind::WillReturn),
-            Attribute::Memory(super::super::MemoryEffects {
-                default: super::super::MemoryAccess::None,
-                locations: vec![(
-                    super::super::MemoryLocation::Argument,
-                    if kind == MemoryIntrinsic::Set {
-                        super::super::MemoryAccess::Write
-                    } else {
-                        super::super::MemoryAccess::ReadWrite
-                    },
-                )],
-            }),
-        ];
-        data.attribute_groups.clear();
-        data.return_attributes.clear();
-        data.argument_attributes = vec![vec![]; 4];
-        for index in 0..if kind == MemoryIntrinsic::Set { 1 } else { 2 } {
-            let attrs = &mut data.argument_attributes[index];
-            if kind == MemoryIntrinsic::Copy {
-                attrs.push(Attribute::Flag(AttributeKind::NoAlias));
-            }
-            attrs.push(Attribute::Flag(AttributeKind::NoCapture));
-            attrs.push(Attribute::Flag(if index == 0 {
-                AttributeKind::WriteOnly
-            } else {
-                AttributeKind::ReadOnly
-            }));
-        }
-        data.argument_attributes[3].push(Attribute::Flag(AttributeKind::ImmArg));
-    }
-
     /// Used only while the reader owns the fresh module. Failure discards that
     /// module, so intermediate edits are never exposed to a caller.
     pub(crate) fn upgrade_legacy_memory_intrinsics(&mut self) -> Result<usize, IrError> {
@@ -127,12 +90,12 @@ impl Module {
                 {
                     return Err(IrError::InvalidCall);
                 }
-                modern.push((id, kind));
+                modern.push(id);
             }
         }
         // LLVM also refreshes default attributes on existing modern intrinsics.
-        for (id, kind) in modern {
-            self.memory_intrinsic_attributes(id, kind);
+        for id in modern {
+            self.reset_intrinsic_attributes(id)?;
         }
         if legacy.is_empty() {
             return Ok(0);
@@ -174,7 +137,7 @@ impl Module {
                 }
                 id
             };
-            self.memory_intrinsic_attributes(new, kind);
+            self.reset_intrinsic_attributes(new)?;
             let old_value = self.function(old)?.value;
             let new_value = self.function(new)?.value;
             let mut calls = Vec::new();

@@ -2018,7 +2018,13 @@ fn symbolic_address_spaces_resolve_from_the_module_layout() {
     assert!(printed.contains("call void @callee()"));
     assert!(printed.contains("call addrspace(0) void @zero()"));
     assert!(printed.contains("declare void @typed(ptr byval(ptr addrspace(2)))"));
-    assert!(printed.ends_with("declare i32 @llvm.umax.i32(i32, i32)\n"));
+    assert!(
+        printed
+            .lines()
+            .last()
+            .unwrap()
+            .starts_with("declare i32 @llvm.umax.i32(i32, i32) ")
+    );
     let functions: Vec<_> = module.functions().map(|(id, _)| id).collect();
     assert_eq!(
         module

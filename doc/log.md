@@ -10468,3 +10468,93 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - This fixes reader boundaries while preserving the existing typed model and
   native transformation APIs. Full IR support and intrinsic schemas remain
   broader goals; green sampling is not proof that those goals are complete.
+
+
+## 2026-10-18 — Generate complete intrinsic declaration attribute defaults
+
+- Reproduced a native analysis gap with a declaration-only llvm.bswap.i32:
+  omitted source attributes left memory/unwind/return queries conservative, so
+  native DCE retained an unused pure call. LLVM21 supplies these promises as
+  declaration attributes. Reproducer: /tmp/llparse_intrinsic_effects_before.ll.
+- Version audit found that the existing source checkout/pin 096d061c1c2f is
+  LLVM 19-era, despite using LLVM21 tools. Kept that checkout unchanged as the
+  historical corpus and fetched only the small TableGen/source inputs for
+  llvmorg-21.1.8, commit 2078da43e25a4623cab2d0d60decddf709aaea28. A full Nix
+  source fetch failed for lack of disk space; removed only the two regenerable
+  Rust incremental caches used by this work. Subsequent builds disable
+  incremental output. No source files or repository history were removed.
+- Added generate_intrinsic_attributes.py, a checked-in table and an input/
+  revision/output-hash manifest. It describes all 15,150 intrinsic families
+  through 437 shared schemas: function flags, memory effects, return/parameter
+  flags, integer payloads, captures(none), and width-dependent ranges. Property
+  ordering, default opt-outs, IntrHasSideEffects adjustment and LLVM21's errno
+  memory location follow its CodeGenIntrinsics/IntrinsicEmitter/ModRef sources.
+  Generation fails on an unmodeled property rather than silently omitting it.
+- Regenerated immediate contracts from that same LLVM21 pin: 3,811 immediate
+  families and eight descendant blockers. Generators now require an explicit
+  source path; archive inputs accept --llvm-revision. This avoids accidentally
+  regenerating from the older default checkout. Modern inline-copy length is
+  no longer an immarg in LLVM21; a dynamic-length regression is independently
+  accepted by LLVM21's verifier, while volatility retains its immediate rule.
+- IntrinsicAttributes exposes family/overload facts, ordinary function
+  attributes, typed return/parameter instantiation and parameter indices.
+  Integer range bounds use the native scalar integer width, including fixed/
+  scalable vectors and widths above 64; invalid range types/bounds error.
+  It does not parse assembly types or validate complete intrinsic mangling/
+  prototypes. Full intrinsic signature support remains open.
+- Native function/argument construction installs these ordinary graph
+  attributes. Added reset_intrinsic_attributes to restore a known family's
+  complete attribute lists with checks before mutation. It detaches only that
+  function's group references; groups/other users, all graph handles/links,
+  metadata, names and use-list hints survive. Unknown families and exact no-ops
+  do nothing. Failed resets preserve the previous state. Renaming does not
+  silently change defaults; normal setters can weaken editable promises, and
+  analyses use the installed facts rather than secretly recovering defaults.
+- Both reader modes normalize complete known intrinsic attributes after
+  compatibility upgrades, as LLVM's assembler does. Unknown families retain
+  source attributes. Replaced the memory/trailing upgrade helpers' handwritten
+  attribute lists with this shared generated path, including captures(none).
+  The printer still reports actual installed attributes; deliberately weakened
+  native declarations may regain defaults on source re-import, just as in LLVM.
+- Added llvm_intrinsic_attributes example and compare_intrinsic_attributes.py.
+  The oracle calls compiled LLVM21 Intrinsic::getAttributes with typed
+  placeholders via its exported Itanium C++ ABI. AttributeList/Set/Attribute
+  are verified trivial pointer handles; context-interned attribute identity
+  compares full capture/range payloads. Every family and overload bit matches
+  through attribute index 20 at i8/i32/i64/i129: 60,600 family-width comparisons,
+  zero mismatches. This tests schema equality, not valid executable signatures.
+  Logs: /tmp/llparse_intrinsic_attributes_oracle{,_i8,_i32,_i129}.log.
+- Native tests prove pure-call DCE, conservative answers after weakening,
+  restored guarantees after reset, and retention of side effects, barriers and
+  nonreturning calls. Other regressions cover unknown names, shared groups,
+  incomplete-signature rollback, implicit declarations, return alignment/
+  noundef/nonnull, both reader modes and scalar/vector ranges. The bswap source
+  now prints without its unused call under DCE and LLVM-verifies:
+  /tmp/llparse_intrinsic_attributes_dce.ll. LLVM_OPT/LLVM_LLI were explicitly set.
+- All 258 affected tests pass (the 257-test gate plus the final six-test target
+  replacing its earlier five-test run). This covers all library units, native
+  pipeline/entrypoints, value graph, memory/control queries, constructor
+  normalization, intrinsic uses/immargs, call edits, implicit declarations and
+  memory/trailing upgrades. Logs: /tmp/llparse_intrinsic_attributes_gate.log and
+  /tmp/llparse_intrinsic_attributes_final_target.log. Existing expectations now
+  reflect explicit intrinsic defaults, including assume's inaccessible-memory
+  write effects, stackmap immediate parameters and umax declaration attributes.
+- Exact historical assembler replay remains 407/442; the 35 raw failures were
+  already LLVM21-invalid. The CodeGen/Transforms replay is 692/700 versus the
+  prior 693: the newly rejected vlsegff-rv32-dead.ll has signatures LLVM21 also
+  rejects as incorrect return types. Other failures remain five iXLen templates,
+  one version template and obsolete icmp constexpr syntax. Fresh benchmark
+  sample (250 files, seed 20261020) passes 250/250. Reports:
+  /tmp/llparse_intrinsic_attributes_assembler.{json,log},
+  /tmp/llparse_intrinsic_attributes21_corpus_final.{json,log} and
+  /tmp/llparse_intrinsic_attributes_bench.{json,log}. These are native verified
+  roundtrips, not independent LLVM verification of every successful corpus file.
+- Python accepts the minimal original and Rust output but retains the omitted
+  attributes on the original; the comparison differs only in the new explicit
+  declaration attributes. No new Python bug is claimed:
+  /tmp/llparse_intrinsic_attributes_python.log. Both generated-data --check
+  commands, formatting/diff checks and library/example/changed-test Clippy with
+  denied warnings pass. Clippy: /tmp/llparse_intrinsic_attributes_clippy.log.
+- Full LLVM IR coverage, complete intrinsic signatures and general historical
+  upgrades remain open; neither schema agreement nor these corpus samples
+  establish completion of the overall IR objective.

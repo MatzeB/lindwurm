@@ -14,8 +14,9 @@ MANIFEST = ROOT / "tests/fixtures/intrinsic_immargs.json"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--llvm-root", type=Path, default=Path.home()/"dev/llvm-project/llvm")
+    parser.add_argument("--llvm-root", type=Path, required=True, help="LLVM source directory")
     parser.add_argument("--tblgen", default="llvm-tblgen")
+    parser.add_argument("--llvm-revision", help="Source commit for an archive without .git")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     llvm = args.llvm_root.resolve()
@@ -30,7 +31,8 @@ def main():
         name = record["LLVMName"] or "llvm."+key[4:].replace("_", ".")
         positions = {data[prop["def"]]["ArgNo"]-1 for prop in record["IntrProperties"] if "ImmArg" in data[prop["def"]]["!superclasses"]}
         assert all(0 <= p < 32 for p in positions), (name, positions)
-        facts = (bool(record["isOverloaded"]), sum(1 << p for p in positions))
+        overloaded = data[record["TypeInfo"]["def"]]["isOverloaded"] if "TypeInfo" in record else record["isOverloaded"]
+        facts = (bool(overloaded), sum(1 << p for p in positions))
         assert name not in families or families[name] == facts, name
         families[name] = facts
     immediate = {n for n, (_, mask) in families.items() if mask}
@@ -44,9 +46,9 @@ def main():
         overload, mask = families[name]
         generated += f'    ({json.dumps(name)}, {str(overload).lower()}, 0x{mask:x}),\n'
     generated += "];\n"
-    sources = list((llvm/"include/llvm/IR").glob("Intrinsics*.td")) + [llvm/"include/llvm/CodeGen/ValueTypes.td", llvm/"include/llvm/CodeGen/SDNodeProperties.td", llvm/"utils/TableGen/CodeGenIntrinsics.cpp"]
+    sources = list((llvm/"include/llvm/IR").glob("Intrinsics*.td")) + [llvm/"include/llvm/CodeGen/ValueTypes.td", llvm/"include/llvm/CodeGen/SDNodeProperties.td", llvm/"utils/TableGen/Basic/CodeGenIntrinsics.cpp"]
     manifest = {
-        "llvm_revision": subprocess.check_output(["git", "-C", str(llvm), "rev-parse", "HEAD"], text=True).strip(),
+        "llvm_revision": args.llvm_revision or subprocess.check_output(["git", "-C", str(llvm), "rev-parse", "HEAD"], text=True).strip(),
         "intrinsic_records": len(data["!instanceof"]["Intrinsic"]),
         "immediate_families": len(immediate), "shadow_families": len(shadow),
         "generated_sha256": hashlib.sha256(generated.encode()).hexdigest(),

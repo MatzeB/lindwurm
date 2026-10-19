@@ -89,8 +89,8 @@ be created or an existing compatible declaration reused. Obsolete declaration
 and parameter handles are retired through checked erasure. Canonical modern
 memory declarations also receive the known generated parameter/function
 attributes, including volatility immarg, pointer access/capture/noalias flags
-and memory effects. General intrinsic attribute/schema inference remains
-unfinished. New declarations use the module program address space; upgraded
+and memory effects. Generated attributes for other known families use the same
+native reset path described below. New declarations use the module program address space; upgraded
 calls use the replacement callee's actual address space and fixed prototype.
 The conversion follows LLVM's new-call defaults for C convention and no tail
 marker, while retaining native instruction identity, metadata, bundles and CFG
@@ -2182,7 +2182,7 @@ inheritance permits prototype mismatches, unlike intrinsic identification and
 parameter-attribute inheritance. Aliases/indirect callees contribute only
 explicit call-site promises. The three convergence-control intrinsics carry
 their implicit convergent property even when it is omitted from declarations;
-other intrinsic default attributes are not yet inferred. Non-calls return false.
+other known intrinsic defaults are installed as ordinary attributes. Non-calls return false.
 The shared control-attribute lookup also checks attached-call `noreturn` promises
 through a mismatching prototype or one constant bitcast.
 
@@ -2202,7 +2202,7 @@ cache analysis across edits. Staged token/attribute changes update queries
 immediately, and verification plus verified printing reject invalid regions
 with `InvalidConvergence`. This proves the static IR rules, not that arbitrary
 movement or duplication preserves a convergent operation's semantics. Broader
-intrinsic schemas/default attributes remain unfinished.
+intrinsic signature schemas remain unfinished.
 
 `scripts/probe_llvm_convergence.py` checks LLVM's assembler, bitcode and AMDGPU
 success fixtures plus each function of its negative verifier fixture separately.
@@ -4529,10 +4529,10 @@ PHI-edge alignment, metadata policy and definedness rules.
 
 ### Generated intrinsic immediate-parameter contracts
 
-`IntrinsicImmediateParameters` provides the known immediate positions for 2,959
+`IntrinsicImmediateParameters` provides the known immediate positions for 3,811
 intrinsic families from the pinned LLVM TableGen records. Lookup selects the
 longest matching family, observes whether overload suffixes are permitted, and
-retains nine non-immediate descendants which block shorter overloaded prefixes.
+retains eight non-immediate descendants which block shorter overloaded prefixes.
 It exposes native parameter indices and does not parse opcode syntax. A missing
 entry means no generated immediate contract, rather than an unknown intrinsic.
 Type mangling, full intrinsic signatures and other intrinsic attributes remain
@@ -4562,9 +4562,70 @@ Rust builds independent of TableGen. Regeneration/checking takes explicit tool
 and checkout paths:
 
 ```sh
-python3 scripts/generate_intrinsic_immargs.py --llvm-root ~/dev/llvm-project/llvm --tblgen /path/to/llvm-tblgen --check
+python3 scripts/generate_intrinsic_immargs.py --llvm-root /path/to/llvm-project/llvm --tblgen /path/to/llvm-tblgen --check
 ```
 
 This fixes valid AMDGPU export calls whose declaration lacks explicit immediate
 attributes. The same facts cover generic, x86, AArch64, RISC-V and other target
 families; this is not a complete intrinsic definition or target backend model.
+
+### Generated intrinsic declaration attributes
+
+`IntrinsicAttributes` describes all 15,150 families in LLVM 21.1.8, sharing 437
+schemas. Both generated catalogues are pinned to `llvmorg-21.1.8`, commit
+`2078da43e25a4623cab2d0d60decddf709aaea28`. The original LLVM test checkout at
+`096d061c1c2f91edef7186bd8b61067020f49898` is LLVM 19-era; it remains useful
+as a corpus, but is no longer the source for intrinsic construction contracts.
+
+Schemas include function flags and memory effects, return/parameter flags,
+alignment/dereferenceable payloads, `captures(none)` and type-dependent integer
+ranges. They implement default opt-outs, property order and LLVM's adjustment
+of memory(none) when IntrHasSideEffects is present. Memory decoding includes
+LLVM 21's errno location. Lookup selects the longest known family and observes
+overload boundaries. It does not validate complete mangling or intrinsic types.
+
+`function_attributes()` returns ordinary native attributes. `return_attributes`
+and `parameter_attributes` take the native value type and instantiate range
+bounds at its scalar integer width, including fixed/scalable vectors. Invalid
+range types/widths error; named types must first be resolved. The parameter-index
+iterator exposes generated positions separately from any function's prototype.
+The catalogue is immutable; installed attributes remain explicit editable facts.
+
+Function construction installs function/return defaults, and `add_argument`
+installs that parameter's defaults. Analyses continue querying installed graph
+attributes: removing editable promises makes their answers conservative rather
+than secretly inferring promises from symbol names. Required immarg constraints
+retain their separate checked-edit/verifier rules. Renaming preserves installed
+attributes; it does not add or remove other construction defaults automatically.
+
+`Module::reset_intrinsic_attributes(function)` restores the entire generated
+function/return/parameter list after checking it against current types and
+mandatory immediate positions. It detaches that function from attribute groups;
+the groups and other users survive. Unknown families and exact no-ops return
+false. Failure preserves state; success changes no values, operand slots, uses,
+metadata, names or use-list hints. It does not repair the prototype or callers.
+
+Both reader modes restore known intrinsic lists after compatibility conversions,
+matching LLVM's assembler. Source groups/extra attributes on that declaration
+are replaced, while unknown intrinsic names retain their supplied attributes.
+Legacy memory and trailing-input upgrades use the same generated reset path.
+The printer faithfully prints installed native attributes. Deliberately weakened
+native intrinsic declarations can therefore gain defaults when read back, just
+as LLVM's assembler refreshes them; normalization stability is not a promise to
+preserve such weakened declaration attributes across source import.
+
+`scripts/generate_intrinsic_attributes.py` uses TableGen JSON with an explicit
+LLVM source path; its manifest records source revision/input/output hashes.
+`--llvm-revision` supplies the source commit for archives without .git. Ordinary
+Rust builds use checked-in data and need no LLVM tool. Both generators support
+`--check`; use the matching revision rather than the historical corpus checkout.
+
+The compiled-library oracle (`scripts/compare_intrinsic_attributes.py` and
+`examples/llvm_intrinsic_attributes.rs`) directly compares LLVM attribute sets,
+including interned capture/range payloads and overload bits. It uses Itanium C++
+symbols and trivial one-pointer handles from the LLVM shared library; it does
+not construct executable functions or validate intrinsic signatures. All 15,150
+families match at integer widths 8, 32, 64 and 129. Native DCE tests demonstrate
+pure-call removal while keeping barriers, side effects and nonreturning calls.
+Full intrinsic signature validation and general auto-upgrades remain separate
+work; catalogue agreement is not evidence that the entire IR goal is complete.

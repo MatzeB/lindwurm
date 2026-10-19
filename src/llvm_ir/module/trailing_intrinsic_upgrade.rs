@@ -88,39 +88,11 @@ fn suffix(ty: &Type, pointer: bool) -> Option<String> {
 }
 struct Plan {
     old: FunctionId,
-    family: Family,
     name: String,
     result: Type,
     parameters: Vec<Type>,
 }
 impl Module {
-    fn trailing_intrinsic_attributes(&mut self, function: FunctionId, family: Family) {
-        let data = self.functions[function.slot].as_mut().unwrap();
-        data.attributes = if family == Family::CoroutineEnd {
-            vec![Attribute::Flag(AttributeKind::NoUnwind)]
-        } else {
-            vec![
-                Attribute::Flag(AttributeKind::NoCallback),
-                Attribute::Flag(AttributeKind::NoFree),
-                Attribute::Flag(AttributeKind::NoSync),
-                Attribute::Flag(AttributeKind::NoUnwind),
-                Attribute::Flag(AttributeKind::Speculatable),
-                Attribute::Flag(AttributeKind::WillReturn),
-                Attribute::Memory(crate::llvm_ir::MemoryEffects {
-                    default: crate::llvm_ir::MemoryAccess::None,
-                    locations: Vec::new(),
-                }),
-            ]
-        };
-        data.attribute_groups.clear();
-        data.return_attributes.clear();
-        data.argument_attributes = vec![Vec::new(); data.arguments.len()];
-        if family != Family::CoroutineEnd {
-            for attributes in data.argument_attributes.iter_mut().skip(1) {
-                attributes.push(Attribute::Flag(AttributeKind::ImmArg));
-            }
-        }
-    }
     /// Operates only on an unpublished reader module. Failure discards that
     /// module; earlier compatibility edits need not be rolled back here.
     pub(crate) fn upgrade_legacy_trailing_intrinsics(&mut self) -> Result<usize, IrError> {
@@ -160,7 +132,6 @@ impl Module {
             }
             plans.push(Plan {
                 old: id,
-                family,
                 name: canonical,
                 result: function.return_type.clone(),
                 parameters,
@@ -209,7 +180,7 @@ impl Module {
                 }
                 id
             };
-            self.trailing_intrinsic_attributes(new, plan.family);
+            self.reset_intrinsic_attributes(new)?;
             let old = self.function(plan.old)?.value;
             let target = self.function(new)?.value;
             let mut calls = Vec::new();

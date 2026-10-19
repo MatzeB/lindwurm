@@ -218,9 +218,9 @@ fn unrelated_memory_intrinsics_and_symbols_are_not_reclassified() {
     let source = "declare void @llvm.memcpy.inline.p0.p0.i64(ptr, ptr, i64, i1)\ndeclare void @llvm.memcpy.element.unordered.atomic.p0.p0.i64(ptr, ptr, i64, i32)\n@llvm.memset.p0.i64 = global i32 0\n";
     let (module, _) = stable(source);
     for (_, f) in module.functions() {
-        assert!(f.attributes().is_empty());
-        // These remain distinct modern intrinsics. Their own generated
-        // immediate contracts apply independently of the legacy upgrade.
+        assert!(!f.attributes().is_empty());
+        // These remain distinct modern intrinsics. Their generated attributes
+        // apply independently of the legacy upgrade.
         assert_eq!(f.arguments().len(), 4);
         assert_eq!(
             f.argument_attributes(3).unwrap(),

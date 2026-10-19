@@ -110,7 +110,7 @@ fn calls_combine_direct_callee_groups_callsite_and_bundle_effects() {
         Access::ReadWrite,
         Access::None,
         Access::None,
-        Access::None,
+        Access::Write, // llvm.assume writes inaccessible memory, not bundle pointer memory.
         Access::None,
         Access::Write,
     ]) {
@@ -120,6 +120,9 @@ fn calls_combine_direct_callee_groups_callsite_and_bundle_effects() {
         );
         assert_eq!(module.instruction_memory_access(call).unwrap(), expected);
     }
+    let assume = module.call_memory_effects(calls[11]).unwrap();
+    assert_eq!(assume.access(Location::Argument), Access::None);
+    assert_eq!(assume.access(Location::Inaccessible), Access::Write);
     assert_eq!(
         module.call_memory_effects(*calls.last().unwrap()),
         Err(IrError::InvalidCall)
