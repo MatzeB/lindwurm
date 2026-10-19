@@ -670,6 +670,8 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         typ = g.value_type(operation.results[0])
         if not isinstance(typ, VectorType):
             return False
+        if operation.name is ops.I_FRem:
+            return True  # Lane by lane `fmod` calls (x86/isel/lower_generic.py).
         if not mask and operation.name in (
             ops.I_ICmp,
             ops.I_FCmp,

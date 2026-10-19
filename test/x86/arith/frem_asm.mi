@@ -1,0 +1,141 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Keep: frem calls libm's fmod, or fmodf for a float
+// (x86/isel/lower_generic.py), on the ARBITRARY state like LLVM's libcall
+// from the entry chain; returned directly, the call is a tail jump. A vector
+// frem calls it lane by lane (x86/isel/vector_legalize.py). frem.ll is the
+// input, cg.frem.t runs it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @frem_f64(double, double)
+declare float @frem_f32(float, float)
+declare double @frem_f64_scaled(double, double)
+declare void @frem_v2f64(ptr, <2 x double>, <2 x double>)
+declare void @frem_v4f32(ptr, <4 x float>, <4 x float>)
+}
+g = import generic
+func @frem_f64 {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %r:llvm<double> = g.frem %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// frem_f64:
+// 	.cfi_startproc
+// 	jmp	fmod@PLT
+// 	.cfi_endproc
+// ```
+func @frem_f32 {
+  ^entry(%0:state, %x:llvm<float>, %y:llvm<float>):
+    %r:llvm<float> = g.frem %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<float>):
+}
+// ```output
+// frem_f32:
+// 	.cfi_startproc
+// 	jmp	fmodf@PLT
+// 	.cfi_endproc
+// ```
+func @frem_f64_scaled {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+    %r:llvm<double> = g.frem %x, %y
+    %s:llvm<double> = g.fmul %r, %1
+    g.return
+    > ^exit %0, %s
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// frem_f64_scaled:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	fmod@PLT
+// 	movaps	%xmm0, %xmm1
+// 	addsd	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @frem_v2f64 {
+  ^entry(%0:state, %out:llvm<ptr>, %x:llvm<<2 x double>>, %y:llvm<<2 x double>>):
+    %r:llvm<<2 x double>> = g.frem %x, %y
+    %1:state = g.store [align=16] %r, %out, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// frem_v2f64:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm1, (%rsp)
+// 	movq	%rdi, 16(%rsp)
+// 	movups	%xmm0, 32(%rsp)
+// 	callq	fmod@PLT
+// 	movq	16(%rsp), %rax
+// 	movsd	%xmm0, (%rax)
+// 	movups	32(%rsp), %xmm0
+// 	psrldq	$8, %xmm0
+// 	movups	(%rsp), %xmm1
+// 	psrldq	$8, %xmm1
+// 	callq	fmod@PLT
+// 	movq	16(%rsp), %rax
+// 	movsd	%xmm0, 8(%rax)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @frem_v4f32 {
+  ^entry(%0:state, %out:llvm<ptr>, %x:llvm<<4 x float>>, %y:llvm<<4 x float>>):
+    %r:llvm<<4 x float>> = g.frem %x, %y
+    %1:state = g.store [align=16] %r, %out, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// frem_v4f32:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm1, (%rsp)
+// 	movq	%rdi, 16(%rsp)
+// 	movups	%xmm0, 32(%rsp)
+// 	callq	fmodf@PLT
+// 	movq	16(%rsp), %rax
+// 	movss	%xmm0, (%rax)
+// 	movups	32(%rsp), %xmm0
+// 	psrldq	$4, %xmm0
+// 	movups	(%rsp), %xmm1
+// 	psrldq	$4, %xmm1
+// 	callq	fmodf@PLT
+// 	movq	16(%rsp), %rax
+// 	movss	%xmm0, 4(%rax)
+// 	movups	32(%rsp), %xmm0
+// 	psrldq	$8, %xmm0
+// 	movups	(%rsp), %xmm1
+// 	psrldq	$8, %xmm1
+// 	callq	fmodf@PLT
+// 	movq	16(%rsp), %rax
+// 	movss	%xmm0, 8(%rax)
+// 	movups	32(%rsp), %xmm0
+// 	psrldq	$12, %xmm0
+// 	movups	(%rsp), %xmm1
+// 	psrldq	$12, %xmm1
+// 	callq	fmodf@PLT
+// 	movq	16(%rsp), %rax
+// 	movss	%xmm0, 12(%rax)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

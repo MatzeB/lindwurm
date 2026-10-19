@@ -152,8 +152,11 @@ def test_selection_uses_current_edge_arguments() -> None:
 def test_unsupported_operation_has_an_opcode_diagnostic() -> None:
     source, function = _prepare("""
         define double @f(double %a, double %b) {
-          %r = frem double %a, %b
-          ret double %r
+          %x = fpext double %a to x86_fp80
+          %y = fpext double %b to x86_fp80
+          %r = frem x86_fp80 %x, %y
+          %t = fptrunc x86_fp80 %r to double
+          ret double %t
         }
     """)
     with pytest.raises(NotImplementedError, match=r"g.frem"):

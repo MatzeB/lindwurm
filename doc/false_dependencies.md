@@ -75,9 +75,16 @@ its value. Defined passthrough operands are never renamed. This applies only
 to scalar conversions and unary operations whose upper lanes are unobserved;
 vector lane semantics are unchanged.
 
-## What LLVM does beyond this
+## Whole writes with a false dependency
 
-- **Integer instructions** that some processors execute with a false
-  dependency on their destination (`popcnt`, `lzcnt`, `tzcnt` on older Intel
-  cores) break the same way with `xor` of the register; a target hook can
-  name them once they are selected.
+Some processors execute `popcnt`, or `lzcnt` and `tzcnt`, with a dependency
+on the previous value of their destination although they write all of it
+(Intel cores before Cannon Lake and Ice Lake; LLVM's TuningPOPCNTFalseDeps
+and TuningLZCNTFalseDeps). LLVM's `hasPartialRegUpdate()` lists their 32-
+and 64-bit forms for those tunings, from registers and from memory, and
+`x86/false_dependencies.py` does the same with the function's policy. They
+take the same clearance as the conversions, and their break is
+`xorl %e, %e` (`MOV32r0`), which writes the whole 64-bit register. It
+writes EFLAGS too, which are dead in front of these instructions since they
+write them. A count of a loop's loads thus starts each iteration with its
+own zero, as in LLVM's output.

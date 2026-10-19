@@ -66,6 +66,7 @@ from llvm_ir.types import (
     typ_void,
     typ_x86_fp80,
 )
+from mir.arbitrary import arbitrary_state
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
@@ -190,6 +191,15 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
             return False
         if isinstance(typ, IntegerType) and not 1 <= typ.bits <= 64:
             raise ValueError(f"Unsupported integer min/max width: {typ.bits}")
+    if (
+        X86Feature.FeaturePOPCNT in policy.features
+        and name
+        in ("llvm.ctpop.i8", "llvm.ctpop.i16", "llvm.ctpop.i32", "llvm.ctpop.i64")
+        and g.attr(operation, "function_type").return_type
+        == IntegerType(int(parts[2][1:]))
+    ):
+        # `popcnt` (`_ctpop()` in x86/isel/_isel_intrinsics.py).
+        return False
     for expand in (
         expand_integer_intrinsic,
         expand_minmax,
@@ -496,6 +506,30 @@ def _lower_modf(operation: Operation, function: MIFunction) -> bool:
     return True
 
 
+def _lower_frem(operation: Operation, function: MIFunction) -> bool:
+    """A scalar `frem` calls libm's `fmod` (`fmodf` for float), which
+    computes the same remainder, truncated toward zero with the sign of the
+    dividend. Like LLVM's libcall from the entry chain, the call takes the
+    ARBITRARY state: `frem` is pure, and `fmod` at most sets `errno`, which
+    LLVM does not order either. Vector legalization has unrolled vector
+    `frem` into these; fp80 waits for the external fp80 ABI (`fmodl`)."""
+    if operation.name is not ops.I_FRem:
+        return False
+    typ = g.value_type(operation.results[0])
+    if typ is not typ_float and typ is not typ_double:
+        return False
+    call = _emit_runtime_call(
+        operation,
+        "fmod" if typ is typ_double else "fmodf",
+        typ,
+        (operation.operands[0].value, operation.operands[1].value),
+    )
+    call.add_operand(arbitrary_state(function))
+    call.add_result(type_state)
+    replace_pure(operation, call)
+    return True
+
+
 def _byte_pieces(size: int) -> list[tuple[int, int]]:
     """`(offset, bytes)` of the power-of-two pieces of `size` bytes, largest
     first, as LLVM splits a load or store of a size no register access has."""
@@ -717,6 +751,7 @@ def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -
                     or _lower_resume(operation)
                     or _lower_type_id(operation, function)
                     or _lower_modf(operation, function)
+                    or _lower_frem(operation, function)
                     or _split_odd_memory(operation)
                     or _split_struct_select(operation)
                 ):

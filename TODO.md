@@ -66,14 +66,17 @@ Next improvements, with priorities to be checked against real inputs:
    and escape analysis remain (doc/stack_coloring.md).
    Consider moving late combining after frame lowering separately, so combines
    can inspect resolved addresses and prologue/epilogue instructions.
-6. Floating point: `frem` and other libcalls, the external fp80 ABI and
-   explicit fp80 memory accesses, other FP formats, constrained FP with an
+6. Floating point: further libcalls, the external fp80 ABI and
+   explicit fp80 memory accesses (with them `frem` of `x86_fp80` as `fmodl`;
+   `float`/`double` `frem` calls `fmod`/`fmodf`, vectors lane by lane), other
+   FP formats, constrained FP with an
    explicit rounding/exception-state design (`strictfp` functions are
    refused: UnitTests/Float/rounding), and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
-   `X86Policy.features` gates vectors, internal fp80 operations and FMA.
-   Extend feature selection so `ctlz`/`cttz` can use LZCNT/TZCNT, `ctpop`
-   can use POPCNT (a baseline expansion now exists), and rounding intrinsics
-   can use ROUNDSD instead of libm calls. Vector saturating arithmetic goes
+   `X86Policy.features` gates vectors, internal fp80 operations, FMA,
+   ROUNDSS/ROUNDSD for the rounding intrinsics, and LZCNT, TZCNT and POPCNT
+   for `ctlz`, `cttz` and `ctpop`. Vector `ctpop`/`ctlz`/`cttz` still go
+   lane by lane; LLVM uses PSHUFB nibble lookups with SSSE3 and VPOPCNT with
+   AVX512-VPOPCNTDQ. Vector saturating arithmetic goes
    lane by lane; SSE2's `paddsw`/`psubsw`/`paddusb` and friends would do
    gsm's `<8 x i16>` ones in one instruction. Extend FP select
    diamonds beyond the initial scalar recurrence/expensive-arm heuristic:

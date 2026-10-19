@@ -14,6 +14,14 @@ The preferred distance is LLVM's default `-partial-reg-update-clearance`,
 64 instructions. The break is `V_SET0`, written `xorps %x, %x`, which the
 processor recognizes as independent of %x and executes without a unit.
 
+Some processors also wait for the last value of the destination of
+`popcnt` (TuningPOPCNTFalseDeps) or of `lzcnt` and `tzcnt`
+(TuningLZCNTFalseDeps), 32 and 64 bits, although they write all of it;
+LLVM's `hasPartialRegUpdate()` adds them for those tunings, and so does
+`_partial_update()` with the function's policy. Their break is `MOV32r0`,
+written `xorl %e, %e`. It clobbers EFLAGS, which are dead in front of these
+instructions since they write them.
+
 Scalar VEX conversions, from registers or memory, may instead have an
 ARBITRARY upper-lane source.
 After allocation and layout, pick a physical source with a true dependency
@@ -22,6 +30,8 @@ gets a zero only if it is dead: live values must survive an undefined read.
 """
 
 from __future__ import annotations
+
+from functools import partial
 
 from ir.ir import INVALID_BLOCK, Operation
 from mir.arbitrary import is_arbitrary
@@ -44,7 +54,8 @@ from scheduler.false_dependencies import (
 )
 
 from .gen import instructions as ins
-from .gen.registers import CLS_VR128
+from .gen.features import X86Feature
+from .gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS
 from .instruction_lists import (
     PARTIAL_REGISTER_UPDATES,
     VEX_FP_UNARY,
@@ -53,6 +64,7 @@ from .instruction_lists import (
 )
 from .mutate import insert_before
 from .operands import add_reg_res
+from .policy import function_policy
 
 PARTIAL_REGISTER_UPDATE_CLEARANCE = 64
 UNDEF_REGISTER_CLEARANCE = 128
@@ -65,9 +77,38 @@ _UNDEF_SOURCE_INSTRUCTIONS = frozenset(
 )
 
 
-def _partial_update(operation: Operation) -> tuple[Register, int] | None:
+_POPCNT = frozenset(
+    (ins.I_POPCNT32rr, ins.I_POPCNT32rm, ins.I_POPCNT64rr, ins.I_POPCNT64rm)
+)
+_LZCNT_TZCNT = frozenset(
+    (
+        ins.I_LZCNT32rr,
+        ins.I_LZCNT32rm,
+        ins.I_LZCNT64rr,
+        ins.I_LZCNT64rm,
+        ins.I_TZCNT32rr,
+        ins.I_TZCNT32rm,
+        ins.I_TZCNT64rr,
+        ins.I_TZCNT64rm,
+    )
+)
+
+
+def false_dependency_instructions(features: X86Feature) -> frozenset[MIOperationName]:
+    """The instructions with a false dependency on their destination."""
+    names = PARTIAL_REGISTER_UPDATES
+    if X86Feature.TuningPOPCNTFalseDeps in features:
+        names |= _POPCNT
+    if X86Feature.TuningLZCNTFalseDeps in features:
+        names |= _LZCNT_TZCNT
+    return names
+
+
+def _partial_update(
+    names: frozenset[MIOperationName], operation: Operation
+) -> tuple[Register, int] | None:
     name = operation.name
-    if name not in PARTIAL_REGISTER_UPDATES:
+    if name not in names:
         return None
     assert isinstance(name, MIOperationName)
     spec = name.RES_dst
@@ -83,11 +124,24 @@ def _partial_update(operation: Operation) -> tuple[Register, int] | None:
 
 
 def _zero(operation: Operation, register: Register) -> None:
+    if register in CLS_GR64:
+        _zero_integer(operation, register)
+        return
     zero = Operation(ins.I_V_SET0, INVALID_BLOCK, ins.I_V_SET0.properties_type())
     result = add_reg_res(zero, ins.I_V_SET0.RES_dst)
     assert isinstance(result.type, RegisterClassResult)
     assert register in CLS_VR128
     result.type._register = register
+    insert_before(operation, zero)
+
+
+def _zero_integer(operation: Operation, register: Register) -> None:
+    zero = Operation(ins.I_MOV32r0, INVALID_BLOCK, ins.I_MOV32r0.properties_type())
+    result = add_reg_res(zero, ins.I_MOV32r0.RES_dst)
+    assert isinstance(result.type, RegisterClassResult)
+    result.type._register = register
+    flags = add_reg_res(zero, ins.I_MOV32r0.RES_EFLAGS)
+    assert assigned_register(flags) is R_EFLAGS
     insert_before(operation, zero)
 
 
@@ -168,4 +222,5 @@ def x86_break_false_dependencies(function: MIFunction) -> None:
                     & register.register_units
                 ):
                     _zero(operation, register)
-    break_false_dependencies(function, _partial_update, _zero)
+    names = false_dependency_instructions(function_policy(function).features)
+    break_false_dependencies(function, partial(_partial_update, names), _zero)

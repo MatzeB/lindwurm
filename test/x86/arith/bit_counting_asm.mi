@@ -1,0 +1,407 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Keep: bit counting on baseline x86-64 (x86/isel/_isel_intrinsics.py).
+// ctlz is BSR, its destination tied to 2*width-1 for a zero source, and an
+// XOR with width-1; an i8 is zero-extended first. cttz is BSF with the width
+// as fallback, for i8 and i16 a bit set just above the width instead. ctpop
+// is isel/expand.py's sum of bit fields. bit_counting.ll is the input,
+// cg.bit_counting.t runs it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i8 @ctlz8(i8) #0
+declare i8 @ctlz8_poison(i8) #0
+declare i16 @ctlz16(i16) #0
+declare i16 @ctlz16_poison(i16) #0
+declare i32 @ctlz32(i32) #0
+declare i64 @ctlz64(i64) #0
+declare i8 @cttz8(i8) #0
+declare i8 @cttz8_poison(i8) #0
+declare i16 @cttz16(i16) #0
+declare i16 @cttz16_poison(i16) #0
+declare i32 @cttz32(i32) #0
+declare i64 @cttz64(i64) #0
+declare i8 @ctpop8(i8) #0
+declare i16 @ctpop16(i16) #0
+declare i32 @ctpop32(i32) #0
+declare i64 @ctpop64(i64) #0
+declare i8 @llvm.ctlz.i8(i8, i1) #2
+declare i16 @llvm.ctlz.i16(i16, i1) #2
+declare i32 @llvm.ctlz.i32(i32, i1) #2
+declare i64 @llvm.ctlz.i64(i64, i1) #2
+declare i8 @llvm.cttz.i8(i8, i1) #2
+declare i16 @llvm.cttz.i16(i16, i1) #2
+declare i32 @llvm.cttz.i32(i32, i1) #2
+declare i64 @llvm.cttz.i64(i64, i1) #2
+declare i8 @llvm.ctpop.i8(i8) #2
+declare i16 @llvm.ctpop.i16(i16) #2
+declare i32 @llvm.ctpop.i32(i32) #2
+declare i64 @llvm.ctpop.i64(i64) #2
+attributes #0 = { nounwind }
+attributes #2 = { nocallback nofree nosync nounwind speculatable willreturn memory(none) }
+}
+g = import generic
+func @ctlz8 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.i8:llvm<ptr> = g.global [@llvm.ctlz.i8]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i8>, %3:state = g.call [function_type=llvm<"i8 (i8, i1)">] %llvm.ctlz.i8, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// ctlz8:
+// 	movzbl	%dil, %edi
+// 	movl	$15, %eax
+// 	bsrl	%edi, %eax
+// 	xorl	$7, %eax
+// 	retq
+// ```
+func @ctlz8_poison {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %llvm.ctlz.i8:llvm<ptr> = g.global [@llvm.ctlz.i8]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i8>, %3:state = g.call [function_type=llvm<"i8 (i8, i1)">] %llvm.ctlz.i8, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// ctlz8_poison:
+// 	movzbl	%dil, %edi
+// 	bsrl	%edi, %eax
+// 	xorl	$7, %eax
+// 	retq
+// ```
+func @ctlz16 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.i16:llvm<ptr> = g.global [@llvm.ctlz.i16]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i16>, %3:state = g.call [function_type=llvm<"i16 (i16, i1)">] %llvm.ctlz.i16, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// ctlz16:
+// 	movl	$31, %eax
+// 	bsrw	%di, %ax
+// 	xorl	$15, %eax
+// 	retq
+// ```
+func @ctlz16_poison {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %llvm.ctlz.i16:llvm<ptr> = g.global [@llvm.ctlz.i16]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i16>, %3:state = g.call [function_type=llvm<"i16 (i16, i1)">] %llvm.ctlz.i16, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// ctlz16_poison:
+// 	bsrw	%di, %ax
+// 	xorl	$15, %eax
+// 	retq
+// ```
+func @ctlz32 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// ctlz32:
+// 	movl	$63, %eax
+// 	bsrl	%edi, %eax
+// 	xorl	$31, %eax
+// 	retq
+// ```
+func @ctlz64 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// ctlz64:
+// 	movl	$127, %eax
+// 	bsrq	%rdi, %rax
+// 	xorq	$63, %rax
+// 	retq
+// ```
+func @cttz8 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.i8:llvm<ptr> = g.global [@llvm.cttz.i8]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i8>, %3:state = g.call [function_type=llvm<"i8 (i8, i1)">] %llvm.cttz.i8, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// cttz8:
+// 	orl	$256, %edi
+// 	bsfl	%edi, %eax
+// 	retq
+// ```
+func @cttz8_poison {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %llvm.cttz.i8:llvm<ptr> = g.global [@llvm.cttz.i8]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i8>, %3:state = g.call [function_type=llvm<"i8 (i8, i1)">] %llvm.cttz.i8, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i8>):
+}
+// ```output
+// cttz8_poison:
+// 	bsfl	%edi, %eax
+// 	retq
+// ```
+func @cttz16 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.i16:llvm<ptr> = g.global [@llvm.cttz.i16]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i16>, %3:state = g.call [function_type=llvm<"i16 (i16, i1)">] %llvm.cttz.i16, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// cttz16:
+// 	orl	$65536, %edi
+// 	bsfl	%edi, %eax
+// 	retq
+// ```
+func @cttz16_poison {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %llvm.cttz.i16:llvm<ptr> = g.global [@llvm.cttz.i16]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i16>, %3:state = g.call [function_type=llvm<"i16 (i16, i1)">] %llvm.cttz.i16, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i16>):
+}
+// ```output
+// cttz16_poison:
+// 	bsfl	%edi, %eax
+// 	retq
+// ```
+func @cttz32 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.i32:llvm<ptr> = g.global [@llvm.cttz.i32]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.cttz.i32, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// cttz32:
+// 	movl	$32, %eax
+// 	bsfl	%edi, %eax
+// 	retq
+// ```
+func @cttz64 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %llvm.cttz.i64:llvm<ptr> = g.global [@llvm.cttz.i64]
+    %2:state = g.arbitrary [state]
+    %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.cttz.i64, %x, %1, %2
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// cttz64:
+// 	movl	$64, %eax
+// 	bsfq	%rdi, %rax
+// 	retq
+// ```
+func @ctpop8 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i8>):
+    %llvm.ctpop.i8:llvm<ptr> = g.global [@llvm.ctpop.i8]
+    %1:state = g.arbitrary [state]
+    %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (i8)">] %llvm.ctpop.i8, %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// ctpop8:
+// 	movq	%rdi, %rax
+// 	andl	$85, %eax
+// 	movzbl	%dil, %edi
+// 	shrl	$1, %edi
+// 	andl	$85, %edi
+// 	addl	%edi, %eax
+// 	movq	%rax, %rcx
+// 	andl	$51, %ecx
+// 	movzbl	%al, %eax
+// 	shrl	$2, %eax
+// 	andl	$51, %eax
+// 	addl	%ecx, %eax
+// 	movq	%rax, %rcx
+// 	andl	$15, %ecx
+// 	movzbl	%al, %eax
+// 	shrl	$4, %eax
+// 	andl	$15, %eax
+// 	addl	%ecx, %eax
+// 	retq
+// ```
+func @ctpop16 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i16>):
+    %llvm.ctpop.i16:llvm<ptr> = g.global [@llvm.ctpop.i16]
+    %1:state = g.arbitrary [state]
+    %r:llvm<i16>, %2:state = g.call [function_type=llvm<"i16 (i16)">] %llvm.ctpop.i16, %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i16>):
+}
+// ```output
+// ctpop16:
+// 	movq	%rdi, %rax
+// 	andl	$21845, %eax
+// 	movzwl	%di, %edi
+// 	shrl	$1, %edi
+// 	andl	$21845, %edi
+// 	addl	%edi, %eax
+// 	movq	%rax, %rcx
+// 	andl	$13107, %ecx
+// 	movzwl	%ax, %eax
+// 	shrl	$2, %eax
+// 	andl	$13107, %eax
+// 	addl	%eax, %ecx
+// 	movq	%rcx, %rax
+// 	andl	$3855, %eax
+// 	movzwl	%cx, %ecx
+// 	shrl	$4, %ecx
+// 	andl	$3855, %ecx
+// 	addl	%ecx, %eax
+// 	movzwl	%ax, %ecx
+// 	shrl	$8, %ecx
+// 	movzbl	%cl, %ecx
+// 	movzbl	%al, %eax
+// 	addl	%ecx, %eax
+// 	retq
+// ```
+func @ctpop32 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i32>):
+    %llvm.ctpop.i32:llvm<ptr> = g.global [@llvm.ctpop.i32]
+    %1:state = g.arbitrary [state]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %llvm.ctpop.i32, %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// ctpop32:
+// 	movq	%rdi, %rax
+// 	andl	$1431655765, %eax
+// 	shrl	$1, %edi
+// 	andl	$1431655765, %edi
+// 	addl	%edi, %eax
+// 	movq	%rax, %rcx
+// 	andl	$858993459, %ecx
+// 	shrl	$2, %eax
+// 	andl	$858993459, %eax
+// 	addl	%eax, %ecx
+// 	movq	%rcx, %rax
+// 	andl	$252645135, %eax
+// 	shrl	$4, %ecx
+// 	andl	$252645135, %ecx
+// 	addl	%ecx, %eax
+// 	movq	%rax, %rcx
+// 	andl	$16711935, %ecx
+// 	shrl	$8, %eax
+// 	andl	$16711935, %eax
+// 	addl	%eax, %ecx
+// 	movq	%rcx, %rax
+// 	shrl	$16, %eax
+// 	movzwl	%cx, %ecx
+// 	addl	%ecx, %eax
+// 	retq
+// ```
+func @ctpop64 {
+  attributes nounwind
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.ctpop.i64:llvm<ptr> = g.global [@llvm.ctpop.i64]
+    %1:state = g.arbitrary [state]
+    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %llvm.ctpop.i64, %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// ctpop64:
+// 	movabsq	$6148914691236517205, %rax
+// 	movq	%rdi, %rcx
+// 	andq	%rax, %rcx
+// 	shrq	$1, %rdi
+// 	andq	%rax, %rdi
+// 	addq	%rdi, %rcx
+// 	movabsq	$3689348814741910323, %rax
+// 	movq	%rcx, %rdx
+// 	andq	%rax, %rdx
+// 	shrq	$2, %rcx
+// 	andq	%rax, %rcx
+// 	addq	%rcx, %rdx
+// 	movabsq	$1085102592571150095, %rax
+// 	movq	%rdx, %rcx
+// 	andq	%rax, %rcx
+// 	shrq	$4, %rdx
+// 	andq	%rax, %rdx
+// 	addq	%rdx, %rcx
+// 	movabsq	$71777214294589695, %rax
+// 	movq	%rcx, %rdx
+// 	andq	%rax, %rdx
+// 	shrq	$8, %rcx
+// 	andq	%rax, %rcx
+// 	addq	%rcx, %rdx
+// 	movabsq	$281470681808895, %rax
+// 	movq	%rdx, %rcx
+// 	andq	%rax, %rcx
+// 	shrq	$16, %rdx
+// 	andq	%rax, %rdx
+// 	addq	%rdx, %rcx
+// 	movl	$4294967295, %eax
+// 	movq	%rcx, %rdx
+// 	andq	%rax, %rdx
+// 	shrq	$32, %rcx
+// 	andq	%rax, %rcx
+// 	leaq	(%rdx,%rcx), %rax
+// 	retq
+// ```

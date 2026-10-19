@@ -748,8 +748,18 @@ for one variable, which it does, where llc calls again.
   duplicated; x86 forwards these freezes to the already fixed MIR values.
   The new subtractions wrap so `INT_MIN` remains valid when abs's poison flag
   is false. Other forms use the generic abs expansion.
-- **Bit counts and byte swaps** (`x86/isel/_isel_intrinsics.py`) use the baseline
-  ISA for bit counting. `llvm.ctlz` is `bsr`
+- **Bit counts and byte swaps** (`x86/isel/_isel_intrinsics.py`) use LZCNT,
+  TZCNT (BMI) and POPCNT where the policy's features have them, in LLVM's
+  forms: `llvm.ctlz` is `lzcnt`, which counts the width for zero, of an `i8`
+  zero-extended to 32 bits less 24; `llvm.cttz` is `tzcnt`, for `i8` and
+  `i16` in 32 bits with the bit above the width set unless zero is poison;
+  `llvm.ctpop` is `popcnt`, of `i8` and `i16` zero-extended to 32 bits. A
+  load of the instruction's width that only the count reads folds into it,
+  where the call is off the state chain as LLVM declares these intrinsics
+  (`_count_value()`). On processors with TuningPOPCNTFalseDeps or
+  TuningLZCNTFalseDeps the destination gets a zeroing `xor` where it was
+  written recently (doc/false_dependencies.md). Without those features,
+  `llvm.ctlz` is `bsr`
   and an `xor` with width-1 that turns the index of the highest set bit into
   the count. `bsr` leaves its destination alone for a zero source, which the
   tables model as a tied `fallback` operand: a fallback of 2*width-1 comes out
@@ -776,9 +786,9 @@ for one variable, which it does, where llc calls again.
   `llvm.bitreverse` uses GFNI or SSSE3 when available (doc/x86_vectors.md).
   Its baseline expansion is
   `bswap`, then nibbles, pairs of bits and single bits swapped with masks,
-  shifts and `or`, as LLVM expands it without GFNI. Scalar `llvm.ctpop` at
-  8/16/32/64 bits expands into masked pairwise sums in `isel/expand.py`, without
-  requiring POPCNT; an odd width counts at the next one. The saturating
+  shifts and `or`, as LLVM expands it without GFNI. Without POPCNT, scalar
+  `llvm.ctpop` expands into masked pairwise sums in `isel/expand.py`; with
+  it, so do only the odd widths, which count at the next byte width. The saturating
   `llvm.{u,s}{add,sub}.sat` wrap and then select their bound where they
   overflowed, which the unsigned forms see by comparing the result with an
   operand and the signed ones from the signs. `llvm.is.fpclass` tests the
@@ -1267,6 +1277,12 @@ this hook.
   stay packed. `llvm.modf` calls `modf`
   or `modff` with a frame slot for the integral part, read back after the
   call, and rebuilds its pair with `insertvalue` (`_lower_modf()`).
+  A `float` or `double` `frem` calls `fmodf` or `fmod` (`_lower_frem()`),
+  which computes the same remainder, and a vector `frem` unrolls into them
+  lane by lane. Like LLVM's libcall, which hangs off the entry chain, the
+  call takes the ARBITRARY state: `frem` orders nothing, and `fmod` at most
+  sets `errno`, which LLVM does not order either. `frem` of `x86_fp80` waits
+  for the external fp80 ABI (`fmodl`).
 - **Invokes** (`x86/isel/_isel_eh.py`): the call becomes the terminator of its
   block (`CALL64pcrel32_INVOKE` and friends, which `adjust()` in
   `x86/llvmtables/make_instruction_defs.py` copies from the calls), with the

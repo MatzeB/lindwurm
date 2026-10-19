@@ -1,15 +1,20 @@
 """Select the intrinsics that are one or two instructions on x86-64, or a
 libm call, for x86/isel/__init__.py.
 
-Bit counting uses the baseline ISA: no LZCNT, TZCNT, POPCNT or ROUNDSD.
-Byte swaps delegate to the feature-aware selector. The forms follow LLVM's:
+Bit counting uses LZCNT, TZCNT (BMI) and POPCNT where the policy's features
+have them, and the baseline ISA otherwise. The forms follow LLVM's:
 
-- `ctlz` is BSR, which leaves its destination alone for a zero source (the
-  tied `fallback` operand), then XOR with width-1 turns the bit index into the
-  count. A fallback of 2*width-1 makes that 64 for a zero i64. An i8 is
-  zero-extended and counted in 32 bits.
-- `cttz` is BSF with the width as fallback. For i8 and i16, a bit set just
-  above the width ends the search there instead.
+- `ctlz` is LZCNT, which counts the width for zero. An i8 is zero-extended
+  and counted in 32 bits, less 24.
+- Without LZCNT, `ctlz` is BSR, which leaves its destination alone for a
+  zero source (the tied `fallback` operand), then XOR with width-1 turns the
+  bit index into the count. A fallback of 2*width-1 makes that 64 for a zero
+  i64. An i8 is zero-extended and counted in 32 bits.
+- `cttz` is TZCNT, or BSF with the width as fallback. For i8 and i16, a bit
+  set just above the width ends the search there instead, in 32 bits.
+- `ctpop` is POPCNT, of i8 and i16 zero-extended to 32 bits. Without POPCNT
+  x86/isel/lower_generic.py has expanded it (isel/expand.py), and so it has
+  every width but 8, 16, 32 and 64.
 - `bswap` is BSWAP, or for i16 a rotation by eight.
 - `bitreverse` uses a GFNI byte matrix or SSSE3 nibble lookups, with BSWAP
   for wider scalars. Without those features it swaps nibbles, pairs and
@@ -31,18 +36,20 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.isel import (
     Forward,
+    isel_map_state,
     isel_map_value,
     isel_parent,
 )
 from llvm_ir.types import IntegerType, StructType
 from llvm_ir.types import Type as LLVMType
+from mir.arbitrary import is_arbitrary
 from mir.mioperation import MIOperationName, new_mi_operation
 
 from .. import isel
 from ..gen import instructions as insn
 from ..gen.features import X86Feature
 from ..gen.registers import CLS_GR64
-from ..operands import CCODE, add_reg_op, add_reg_res
+from ..operands import CCODE, add_reg_op, add_reg_res, add_state_res
 from . import _isel_vectors
 from ._isel_bswap import byte_swap
 from .isel_context import X86ISel
@@ -51,6 +58,19 @@ from .isel_context import X86ISel
 # calls `floor`, `llvm.floor.f32` calls `floorf`.
 _BSR = {16: insn.I_BSR16rr, 32: insn.I_BSR32rr, 64: insn.I_BSR64rr}
 _BSF = {32: insn.I_BSF32rr, 64: insn.I_BSF64rr}
+_LZCNT = {16: insn.I_LZCNT16rr, 32: insn.I_LZCNT32rr, 64: insn.I_LZCNT64rr}
+_TZCNT = {32: insn.I_TZCNT32rr, 64: insn.I_TZCNT64rr}
+_POPCNT = {32: insn.I_POPCNT32rr, 64: insn.I_POPCNT64rr}
+# The forms reading their source from memory.
+_COUNT_MEMORY_FORMS = {
+    insn.I_LZCNT16rr: insn.I_LZCNT16rm,
+    insn.I_LZCNT32rr: insn.I_LZCNT32rm,
+    insn.I_LZCNT64rr: insn.I_LZCNT64rm,
+    insn.I_TZCNT32rr: insn.I_TZCNT32rm,
+    insn.I_TZCNT64rr: insn.I_TZCNT64rm,
+    insn.I_POPCNT32rr: insn.I_POPCNT32rm,
+    insn.I_POPCNT64rr: insn.I_POPCNT64rm,
+}
 
 # The instruction and the condition of its overflow, by intrinsic and width.
 _OVERFLOW: dict[str, tuple[dict[int, MIOperationName], CCODE]] = {
@@ -132,13 +152,65 @@ def _bit_scan(
     return result
 
 
+def _count(op: MIOperationName, block: Block, source: Value) -> Value:
+    """LZCNT, TZCNT or POPCNT of `source`."""
+    operation = new_mi_operation(op, block)
+    add_reg_op(operation, op.OP_src1, source)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
+def _count_value(
+    ctx: X86ISel, llvm_call: Operation, op: MIOperationName, source_value: Value
+) -> Value:
+    """LZCNT, TZCNT or POPCNT of the call's argument `source_value`, which
+    has the instruction's width, reading a load it alone uses from memory.
+    A call in the state chain is left to its register form: the fold would
+    have to move it to the load's state."""
+    block = isel_parent(ctx, llvm_call)
+    memory = _COUNT_MEMORY_FORMS[op]
+    match = None
+    if is_arbitrary(isel._state_input(ctx, llvm_call)):
+        match = isel._match_load_address_operand(
+            ctx, source_value, hoist_consumer=llvm_call
+        )
+    if match is not None:
+        load, address = match
+        bits = g.integer_bits(source_value)
+        if (g.attr(load, "memory_bits") or bits) == bits:
+            operation = new_mi_operation(memory, block)
+            isel._isel_state_op(
+                ctx, operation, memory.OP_state, isel._state_input(ctx, load)
+            )
+            isel._isel_address_op(ctx, operation, memory.OP_src1, address)
+            isel_map_state(ctx, load, add_state_res(operation, memory.RES_state))
+            result = add_reg_res(operation, memory.RES_dst)
+            add_reg_res(operation, memory.RES_EFLAGS)
+            return result
+    return _count(op, block, _selected(ctx, source_value))
+
+
+def _selected(ctx: X86ISel, source: Value) -> Value:
+    if g.is_selected(source, ctx.function):
+        return source
+    value = isel._isel_value_now(ctx, source)
+    assert value is not None
+    return value
+
+
 def _ctlz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
-    fallback = None if _zero_is_poison(llvm_call, name) else 2 * bits - 1
     block = isel_parent(ctx, llvm_call)
     source: Value = g.call_arguments(llvm_call)[0]
     if bits == 8:
         source = isel._isel_extended(ctx, block, source, 8, 32, signed=False)
+    if X86Feature.FeatureLZCNT in ctx.policy.features:
+        if bits != 8:
+            return _count_value(ctx, llvm_call, _LZCNT[bits], source)
+        count = _count(insn.I_LZCNT32rr, block, source)
+        return _binary_immediate(insn.I_SUB32ri, block, count, 24)
+    fallback = None if _zero_is_poison(llvm_call, name) else 2 * bits - 1
     index = _bit_scan(ctx, _BSR[32 if bits == 8 else bits], block, source, fallback)
     xor = insn.I_XOR64ri32 if bits == 64 else insn.I_XOR32ri
     return _binary_immediate(xor, block, index, bits - 1)
@@ -147,19 +219,34 @@ def _ctlz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
 def _cttz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
     zero_is_poison = _zero_is_poison(llvm_call, name)
+    tzcnt = X86Feature.FeatureBMI in ctx.policy.features
     block = isel_parent(ctx, llvm_call)
     source_value = g.call_arguments(llvm_call)[0]
     if bits >= 32:
+        if tzcnt:
+            return _count_value(ctx, llvm_call, _TZCNT[bits], source_value)
         fallback = None if zero_is_poison else bits
         return _bit_scan(ctx, _BSF[bits], block, source_value, fallback)
     # Whatever the register holds above the width lies above the lowest set
     # bit of a value that is not zero.
-    if zero_is_poison:
-        return _bit_scan(ctx, _BSF[32], block, source_value, None)
-    source = isel._isel_value_now(ctx, source_value)
-    assert source is not None
-    marked = _binary_immediate(insn.I_OR32ri, block, source, 1 << bits)
-    return _bit_scan(ctx, _BSF[32], block, marked, None)
+    source = _selected(ctx, source_value)
+    if not zero_is_poison:
+        source = _binary_immediate(insn.I_OR32ri, block, source, 1 << bits)
+    if tzcnt:
+        return _count(insn.I_TZCNT32rr, block, source)
+    return _bit_scan(ctx, _BSF[32], block, source, None)
+
+
+def _ctpop(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
+    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
+    if X86Feature.FeaturePOPCNT not in ctx.policy.features:
+        raise ValueError(f"{name} without POPCNT has not been expanded")
+    source: Value = g.call_arguments(llvm_call)[0]
+    if bits >= 32:
+        return _count_value(ctx, llvm_call, _POPCNT[bits], source)
+    block = isel_parent(ctx, llvm_call)
+    source = isel._isel_extended(ctx, block, source, bits, 32, signed=False)
+    return _count(insn.I_POPCNT32rr, block, source)
 
 
 def _bswap(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
@@ -262,10 +349,11 @@ def select_intrinsic(
     one of this module's."""
     parts = name.split(".")
     base = parts[1] if len(parts) > 1 else ""
-    if base in ("ctlz", "cttz", "bswap", "bitreverse"):
+    if base in ("ctlz", "cttz", "ctpop", "bswap", "bitreverse"):
         select = {
             "ctlz": _ctlz,
             "cttz": _cttz,
+            "ctpop": _ctpop,
             "bswap": _bswap,
             "bitreverse": _bitreverse,
         }[base]

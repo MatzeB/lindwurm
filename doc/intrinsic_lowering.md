@@ -10,7 +10,7 @@ state dependencies. See `isel.md` for the phase contract.
 | Helper | x86 use |
 |---|---|
 | `expand_minmax()` | Scalar signed/unsigned min/max, `i1` through `i64`; scalar legalization handles widths before comparison/select selection. |
-| `expand_integer_intrinsic()` | Scalar `llvm.ctpop`, at an odd width at the next byte width, and the four saturating additions and subtractions at any width up to 64 bits: wrap, then select the bound on overflow, as LLVM's `expandAddSubSat()`. |
+| `expand_integer_intrinsic()` | Scalar `llvm.ctpop` without POPCNT, and with it at the odd widths, which count at the next byte width; and the four saturating additions and subtractions at any width up to 64 bits: wrap, then select the bound on overflow, as LLVM's `expandAddSubSat()`. |
 | `expand_is_fpclass()` | Scalar `llvm.is.fpclass` of `float`/`double`: integer tests of the bit pattern, as LLVM's `expandIS_FPCLASS()`. |
 | `expand_byte_funnel_shift()` | `llvm.fshl.i8`/`fshr.i8` of two values, which have no instruction. |
 | `expand_three_way_compare()` | Scalar `llvm.scmp`/`llvm.ucmp`: `zext(a > b) - zext(a < b)` in the result type, as LLVM's `expandCMP()`. The unsigned form selects to `seta; sbb $0`. |
