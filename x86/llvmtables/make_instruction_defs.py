@@ -136,7 +136,61 @@ def _split_form(name: str) -> tuple[str, str]:
     return stem, name[len(stem) :]
 
 
-def adjust(data: dict[str, Instance]) -> None:
+# Instructions to which LLVM gives memory or side effects but which take no
+# state here, and why. LLVM guesses all three effects for an instruction
+# without selection patterns; these the backend orders by other means.
+# Every entry has to name an instruction LLVM gives effects, or generation
+# fails: a stale entry is as suspect as a missing one.
+NO_STATE: dict[str, str] = {
+    "RET16": "returns end the function; their exit edge carries the state",
+    "RET32": "returns end the function; their exit edge carries the state",
+    "RET64": "returns end the function; their exit edge carries the state",
+    "LOOP": "a branch on RCX, ordered by the control flow",
+    "LOOPE": "a branch on RCX and ZF, ordered by the control flow",
+    "LOOPNE": "a branch on RCX and ZF, ordered by the control flow",
+    "XBEGIN_2": "a branch to the abort handler, ordered by the control flow",
+    "XBEGIN_4": "a branch to the abort handler, ordered by the control flow",
+    "MULX64Hrr": "the high half of MULX, register arithmetic only",
+    "VZEROUPPER": (
+        "inserted after allocation (x86/vzeroupper.py), where positions no longer move"
+    ),
+}
+
+# LLVM's names of the flags and the fields they set.
+_EFFECT_FIELDS = {
+    "MayLoad": "mayLoad",
+    "MayStore": "mayStore",
+    "UnmodeledSideEffects": "hasSideEffects",
+}
+
+
+def apply_llvm_effects(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
+    """Give every instruction at least the memory and side effects LLVM
+    infers for it (`flags`, x86/llvmtables/instruction_flags.py), so that
+    no instruction that reads or writes memory, or has effects LLVM cannot
+    model, is left without a state to order it, except those of
+    `NO_STATE`. The JSON dump leaves these fields unset where LLVM infers
+    them from patterns, which used to leave `rep movsq`, `lock cmpxchg`,
+    `xchg` with memory and the fences without state."""
+    for name, reason in NO_STATE.items():
+        if not flags.get(name):
+            raise ValueError(
+                f"NO_STATE lists {name} ({reason}), to which LLVM gives no effects"
+            )
+    for name, instance in data.items():
+        if not is_a(instance, "X86Inst"):
+            continue
+        effects = flags.get(name)
+        if effects is None:
+            raise ValueError(f"No LLVM instruction description of {name}")
+        if name in NO_STATE:
+            continue
+        for effect in effects:
+            instance[_EFFECT_FIELDS[effect]] = 1
+
+
+def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
+    apply_llvm_effects(data, flags)
     # We don't attach function return registers to return instructions
     # (but use block-outs instead)
     for i in "RET64", "RET32", "RET16":
@@ -192,24 +246,6 @@ def adjust(data: dict[str, Instance]) -> None:
     ):
         instance = data[i]
         instance["mayStore"] = 1
-
-    # Atomic read-modify-writes and fences, whose effects LLVM infers from
-    # their patterns: they take and make a state, which orders them.
-    for i in (
-        "LCMPXCHG8",
-        "LCMPXCHG16",
-        "LCMPXCHG32",
-        "LCMPXCHG64",
-        "XCHG8rm",
-        "XCHG16rm",
-        "XCHG32rm",
-        "XCHG64rm",
-    ):
-        instance = data[i]
-        instance["mayLoad"] = 1
-        instance["mayStore"] = 1
-    for i in "MFENCE", "LFENCE", "SFENCE":
-        data[i]["hasSideEffects"] = 1
 
     # Ordinary LLVM floating-point instructions assume the default FP
     # environment. Constrained intrinsics / dynamic rounding are not selected.
@@ -367,12 +403,6 @@ def adjust(data: dict[str, Instance]) -> None:
             for arg, _ in args
         ):
             instance["mayLoad"] = 1
-
-    # `rep movsq` copies long byval arguments (x86/isel `_copy_byval()`);
-    # its operands are registers, so LLVM's patterns do not say it reads and
-    # writes memory.
-    data["REP_MOVSQ_64"]["mayLoad"] = 1
-    data["REP_MOVSQ_64"]["mayStore"] = 1
 
     for i in ("CALL64pcrel32", "CALL64r", "CALL64m"):
         instance = data[i]
@@ -740,9 +770,11 @@ def _main() -> None:
 
     stderr.write("loading...\n")
     data = json.load(sys.stdin)
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        flags = json.load(stream)
 
     stderr.write("writing...\n")
-    adjust(data)
+    adjust(data, flags)
 
     out.write(
         """\

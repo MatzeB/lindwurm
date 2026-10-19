@@ -35,6 +35,10 @@
                 cd ${tblgen.src}/llvm
                 llvm-tblgen --dump-json -I include -I lib/Target/X86 \
                   lib/Target/X86/X86.td > "$out/x86.json"
+                # The instruction descriptions, with the memory and side
+                # effects LLVM infers from patterns, which the dump lacks.
+                llvm-tblgen -gen-instr-info -I include -I lib/Target/X86 \
+                  lib/Target/X86/X86.td > "$out/X86GenInstrInfo.inc"
                 echo ${tblgen.version} > "$out/llvm-version"
               '';
         in

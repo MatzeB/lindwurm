@@ -449,7 +449,10 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   is produced by `make generated` from LLVM tablegen JSON dumps and is
   gitignored; intermediate files go to `build/`. Don't edit them. `make` builds the dump itself with the Nix
   flake (`flake.nix`, pinned by `flake.lock`, currently LLVM 23); see
-  `x86/llvmtables/README`.
+  `x86/llvmtables/README`. An instruction gets at least the memory and
+  side effects LLVM infers for it (from `-gen-instr-info`), and with them
+  state; one that should not take state goes into `NO_STATE` in
+  `x86/llvmtables/make_instruction_defs.py` with the reason.
 
 ## Git history
 

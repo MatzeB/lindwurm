@@ -16,8 +16,10 @@ Nix flake in the repository root:
 
 build/gen links to the immutable build output:
 
-    x86.json      llvm-tblgen --dump-json output for X86.td
-    llvm-version  the LLVM release it comes from
+    x86.json              llvm-tblgen --dump-json output for X86.td
+    X86GenInstrInfo.inc   llvm-tblgen -gen-instr-info output, the final
+                          instruction descriptions
+    llvm-version          the LLVM release it comes from
 
 flake.nix selects the LLVM package (currently LLVM 23, from nixos-unstable)
 and flake.lock pins the exact nixpkgs revision, and with it LLVM's sources and
@@ -29,15 +31,29 @@ LLVM source directory and with LC_ALL=C:
         lib/Target/X86/X86.td > x86.json
 
 Make then filters the records each generator needs into build/registers.json,
-build/instructions.json and build/features.json (filter.py). A
+build/instructions.json and build/features.json (filter.py), and reads the
+memory and side effects of every instruction from X86GenInstrInfo.inc into
+build/instruction_flags.json (instruction_flags.py). The dump leaves
+mayLoad, mayStore and hasSideEffects unset where LLVM infers them from an
+instruction's patterns, or guesses all three for one without patterns;
+only the instruction descriptions hold the result. make_instruction_defs.py
+gives every instruction at least those effects, and with them state
+(`apply_llvm_effects()`), except the few in its NO_STATE table, each with
+the reason the backend orders it otherwise; generation fails for a NO_STATE
+entry LLVM gives no effects and for an instruction it does not describe. A
 change to flake.nix or flake.lock rebuilds everything; build/x86-tables.stamp
 records when the flake was last built, since files in the Nix store all carry
 the same 1970 timestamp.
 
 Without Nix, set LLPARSE_X86_JSON to a dump made some other way, for example
-one shared with another worktree:
+one shared with another worktree; X86GenInstrInfo.inc is expected beside it,
+or where LLPARSE_X86_INSTR_INFO says:
 
     make generated LLPARSE_X86_JSON=/path/to/x86.json
+
+A flake output built before the flake wrote the descriptions has none,
+which make reports; point LLPARSE_X86_JSON at a fresh `nix build
+.#x86-tables` output.
 
 To check that the dump is reproducible, force an independent rebuild and let
 Nix compare the result with the existing output:

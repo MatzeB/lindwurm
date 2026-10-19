@@ -2,7 +2,8 @@
 
 Run by ``make generated``, as::
 
-    python -m asm2mir.generate < build/instructions.json > asm2mir/gen/table.json
+    python -m asm2mir.generate build/instruction_flags.json \
+        < build/instructions.json > asm2mir/gen/table.json
 
 The existing x86 generator owns operand semantics; this table only adds syntax,
 named ties, and the encoding information needed to disambiguate that syntax.
@@ -31,8 +32,8 @@ def att_template(template: str) -> str:
     return VARIANT.sub(lambda m: m[1].split("|")[0], template)
 
 
-def generate(data: dict[str, Any]) -> list[dict[str, Any]]:
-    adjust(data)
+def generate(data: dict[str, Any], flags: dict[str, list[str]]) -> list[dict[str, Any]]:
+    adjust(data, flags)
     records = []
     for name, instance in sorted(data.items()):
         if not is_a(instance, "X86Inst") or instance.get("isPseudo"):
@@ -87,7 +88,9 @@ def generate(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def main() -> None:
-    json.dump(generate(json.load(sys.stdin)), sys.stdout, indent=2)
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        flags = json.load(stream)
+    json.dump(generate(json.load(sys.stdin), flags), sys.stdout, indent=2)
     sys.stdout.write("\n")
 
 
