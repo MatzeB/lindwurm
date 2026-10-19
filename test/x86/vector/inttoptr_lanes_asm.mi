@@ -1,0 +1,81 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Vectors of qwords converted to pointers (Bullet's btSoftBody, whose
+// pointersToIndices scatters such pointers): vector legalization keeps the
+// cast of qword lanes, a bitcast, and selection forwards it as it does a
+// ptrtoint. Here the scatter is expanded into stores of the lanes, and a
+// lane of a converted vector is stored directly.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @store_as_pointers(ptr, ptr) #0
+declare void @store_pointer_lane(ptr, ptr) #0
+declare void @llvm.masked.scatter.v8p0.v8p0(<8 x ptr>, <8 x ptr>, <8 x i1>)
+attributes #0 = { "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @store_as_pointers {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %src:llvm<ptr>, %slots_ptr:llvm<ptr>):
+    %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
+    %llvm.masked.scatter.v8p0.v8p0:llvm<ptr> = g.global [@llvm.masked.scatter.v8p0.v8p0]
+    %v:llvm<<8 x i64>>, %2:state = g.load %src, %0
+    %slots:llvm<<8 x ptr>>, %3:state = g.load %slots_ptr, %0
+    %p:llvm<<8 x ptr>> = g.inttoptr %v
+    %4:state = g.call [argument_attributes=((), (Attribute(name="align", argument=8, is_string=false)), ()), function_type=llvm<"void (<8 x ptr>, <8 x ptr>, <8 x i1>)">] %llvm.masked.scatter.v8p0.v8p0, %p, %slots, %1, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// store_as_pointers:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	32(%rdi), %ymm1
+// 	movq	(%rsi), %rax
+// 	movq	56(%rsi), %rcx
+// 	movq	48(%rsi), %rdx
+// 	movq	40(%rsi), %rdi
+// 	movq	32(%rsi), %r8
+// 	movq	24(%rsi), %r9
+// 	movq	16(%rsi), %r10
+// 	movq	8(%rsi), %rsi
+// 	vmovq	%xmm0, %r11
+// 	movq	%r11, (%rax)
+// 	vmovhps	%xmm0, (%rsi)
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vmovq	%xmm0, %rax
+// 	movq	%rax, (%r10)
+// 	vmovhps	%xmm0, (%r9)
+// 	vmovq	%xmm1, %rax
+// 	movq	%rax, (%r8)
+// 	vmovhps	%xmm1, (%rdi)
+// 	vextracti128	$1, %ymm1, %xmm0
+// 	vmovq	%xmm0, %rax
+// 	movq	%rax, (%rdx)
+// 	vmovhps	%xmm0, (%rcx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_pointer_lane {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %src:llvm<ptr>, %dst:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %v:llvm<<4 x i64>>, %2:state = g.load %src, %0
+    %p:llvm<<4 x ptr>> = g.inttoptr %v
+    %e:llvm<ptr> = g.extract_element %p, %1
+    %3:state = g.store %e, %dst, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// store_pointer_lane:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovhps	%xmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```

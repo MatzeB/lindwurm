@@ -4462,6 +4462,10 @@ def _isel_global_value(ctx: X86ISel, llvm_global_value: LLVMGlobalValue) -> Valu
 
 def _isel_inttoptr(ctx: X86ISel, llvm_inttoptr: Operation) -> Value | Forward:
     llvm_op = llvm_inttoptr.operands[0].value
+    if isinstance(g.value_type(llvm_op), LLVMVectorType):
+        # Vector legalization keeps only casts between qword lanes, which
+        # are bitcasts (pointers are qwords).
+        return Forward(llvm_op)
     bits = _gpr_bits(llvm_op)
     if bits == 64:
         return Forward(llvm_op)

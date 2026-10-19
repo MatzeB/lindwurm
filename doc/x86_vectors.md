@@ -438,7 +438,8 @@ multiply's unpacks and `packuswb`, the division sequences' `pshufd`, the
 compares and blends of masks. `_ymm_operation()` lists the operations whose
 selection is of that kind: lane-wise arithmetic, logic and shifts, constant
 division, loads and stores, mask compares and their extensions, bitcasts
-between vectors, conversions between `i32` and `float` lanes (`vcvtdq2ps`,
+between vectors and the casts between qword and pointer lanes (selection
+forwards both `ptrtoint` and `inttoptr` of vectors), conversions between `i32` and `float` lanes (`vcvtdq2ps`,
 `vcvttps2dq`), the native lane-wise intrinsics, and splats of a scalar
 (an insert into lane 0 of an undefined vector, shuffled into all lanes;
 lane 0 after an insert into another lane is an ordinary 256-bit shuffle),
