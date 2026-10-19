@@ -71,20 +71,27 @@ fn non_poison_leaf(module: &Module, value: ValueId) -> Result<bool, ExpansionErr
         _ => false,
     })
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DependencyMode {
+    Original,
+    Plain,
+    Stable,
+}
+
 fn inputs(
     module: &Module,
     value: ValueId,
-    original: bool,
+    mode: DependencyMode,
 ) -> Result<Option<Vec<ValueId>>, ExpansionError> {
     let ValueKind::Instruction(id) = module.value(value)?.kind else {
         return Ok(None);
     };
     let instruction = module.instruction(id)?;
-    if !original && !super::reuse::plain_properties(instruction) {
+    if mode == DependencyMode::Plain && !super::reuse::plain_properties(instruction) {
         return Ok(None);
     }
     if instruction.opcode == Opcode::Phi {
-        if original {
+        if mode == DependencyMode::Original {
             return Ok(None);
         }
         return Ok(Some(
@@ -116,7 +123,7 @@ fn inputs(
         );
     // Select is not strict in both alternatives: it is an atomic boundary in
     // the original, while a new select is safe if every input passes the guard.
-    if !(strict || instruction.opcode == Opcode::Select && !original) {
+    if !(strict || instruction.opcode == Opcode::Select && mode != DependencyMode::Original) {
         return Ok(None);
     }
     Ok(Some(
@@ -127,23 +134,79 @@ fn inputs(
             .collect::<Result<_, _>>()?,
     ))
 }
+/// A poison pointer used by an earlier load/store already makes that path UB.
+/// Restrict the proof to a direct address use that strictly precedes the new
+/// expression. Stored values, freezes and accesses on sibling paths do not
+/// prove the source pointer defined here.
+fn consumed_before(
+    module: &Module,
+    value: ValueId,
+    before: InstructionId,
+    placement: &super::placement::Placement,
+) -> Result<bool, ExpansionError> {
+    let target = module.instruction(before)?.parent;
+    for &slot in module.value(value)?.uses() {
+        let crate::llvm_ir::OperandOwner::Instruction(user) = module.operand(slot)?.owner else {
+            continue;
+        };
+        let instruction = module.instruction(user)?;
+        let pointer = match instruction.opcode {
+            Opcode::Load => instruction.operands().first(),
+            Opcode::Store => instruction.operands().get(1),
+            _ => None,
+        };
+        if pointer != Some(&slot) {
+            continue;
+        }
+        if instruction.parent == target {
+            let list = module.block(target)?.instructions();
+            let source_index = list
+                .iter()
+                .position(|&i| i == user)
+                .ok_or(IrError::BrokenLink)?;
+            let target_index = list
+                .iter()
+                .position(|&i| i == before)
+                .ok_or(IrError::BrokenLink)?;
+            if source_index < target_index {
+                return Ok(true);
+            }
+        } else if placement.strictly_dominates(instruction.parent, target) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Original PHIs/selects and unmodeled producers are atomic. Original strict
 /// computations contribute their actual SSA dependencies, including any that
 /// canonical algebra cancelled. Replacements can use those values, guaranteed
 /// non-poison leaves, and plain strict operations, but cannot add new poison
-/// promises or unknown dependencies. Conservative failures do not prove a bug.
+/// promises or unknown dependencies. A stable chain head already consumed as
+/// an address by a strictly earlier dominating memory access contributes its
+/// dependencies too: those poison conditions already made that path undefined.
+/// This does not assume a possibly undef pointer keeps the same choice across
+/// uses. Conservative failures do not prove a bug.
 pub(super) fn preserves(
     module: &Module,
     original: ValueId,
     replacement: ValueId,
+    head: ValueId,
+    before: InstructionId,
+    placement: &super::placement::Placement,
 ) -> Result<bool, ExpansionError> {
     let mut allowed = HashSet::new();
     let mut pending = vec![original];
+    if known_dependencies(module, head, DependencyMode::Stable)?
+        && consumed_before(module, head, before, placement)?
+    {
+        pending.push(head);
+    }
     while let Some(value) = pending.pop() {
         if !allowed.insert(value) || non_poison_leaf(module, value)? {
             continue;
         }
-        if let Some(children) = inputs(module, value, true)? {
+        if let Some(children) = inputs(module, value, DependencyMode::Original)? {
             pending.extend(children);
         }
     }
@@ -169,7 +232,7 @@ pub(super) fn preserves(
         if allowed.contains(&value) {
             continue;
         }
-        let Some(children) = inputs(module, value, false)? else {
+        let Some(children) = inputs(module, value, DependencyMode::Plain)? else {
             return Ok(false);
         };
         pending.extend(children);
@@ -180,13 +243,23 @@ pub(super) fn preserves(
 /// A symbolic increment reused across links needs a fixed, defined value;
 /// otherwise splitting a multiplication into multiple uses can widen undef.
 pub(super) fn guaranteed(module: &Module, root: ValueId) -> Result<bool, ExpansionError> {
+    known_dependencies(module, root, DependencyMode::Plain)
+}
+
+// Stable values have no undef choices even when an existing promise can make
+// them poison. They require separate evidence of non-poison before reuse.
+fn known_dependencies(
+    module: &Module,
+    root: ValueId,
+    mode: DependencyMode,
+) -> Result<bool, ExpansionError> {
     let mut seen = HashSet::new();
     let mut pending = vec![root];
     while let Some(value) = pending.pop() {
         if !seen.insert(value) || non_poison_leaf(module, value)? {
             continue;
         }
-        let Some(children) = inputs(module, value, false)? else {
+        let Some(children) = inputs(module, value, mode)? else {
             return Ok(false);
         };
         pending.extend(children);
@@ -197,6 +270,91 @@ pub(super) fn guaranteed(module: &Module, root: ValueId) -> Result<bool, Expansi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn consumed_head_proofs_require_stability_and_an_earlier_dominating_address_use() {
+        let cases = [
+            ("load", " %read = load i8, ptr %head", "", "", true),
+            ("store", " store i8 0, ptr %head", "", "", true),
+            ("late", "", "", " %read = load i8, ptr %head", false),
+            ("stored_value", " store ptr %head, ptr @sink", "", "", false),
+            (
+                "frozen",
+                " %f = freeze ptr %head\n %read = load i8, ptr %f",
+                "",
+                "",
+                false,
+            ),
+            (
+                "dominating",
+                " %read = load i8, ptr %head",
+                " br label %target\ntarget:",
+                "",
+                true,
+            ),
+            (
+                "sibling",
+                "",
+                " br i1 %c, label %left, label %right\nleft:\n %read = load i8, ptr %head\n br label %target\nright:\n br label %target\ntarget:",
+                "",
+                false,
+            ),
+        ];
+        for (name, early, path, late, expected) in cases {
+            for defined_base in [true, false] {
+                let attr = if defined_base { "noundef" } else { "" };
+                let source = format!(
+                    "@sink = global ptr null
+ define ptr @f(ptr {attr} %base, i64 noundef %x, i1 %c) {{
+entry:
+ %flagged = mul nsw i64 %x, 2
+ %head = getelementptr i8, ptr %base, i64 %flagged
+ %plain = mul i64 %x, 2
+ %original = getelementptr i8, ptr %base, i64 %plain
+ {early}
+ {path}
+ %replacement = getelementptr i8, ptr %head, i64 0
+ %anchor = ptrtoint ptr %original to i64
+ {late}
+ ret ptr %original
+}}"
+                );
+                let m = crate::llvm_parse::parse_module(&source).unwrap();
+                m.verify().unwrap();
+                let (f, function) = m.functions().next().unwrap();
+                let named = |name: &str| {
+                    function
+                        .blocks()
+                        .iter()
+                        .flat_map(|&b| m.block(b).unwrap().instructions().iter())
+                        .find_map(|&i| {
+                            m.instruction(i)
+                                .unwrap()
+                                .result
+                                .filter(|&v| m.name(v).unwrap() == Some(name))
+                        })
+                        .unwrap()
+                };
+                let ValueKind::Instruction(before) = m.value(named("anchor")).unwrap().kind else {
+                    panic!()
+                };
+                let placement = super::super::placement::Placement::new(&m, f).unwrap();
+                assert_eq!(
+                    preserves(
+                        &m,
+                        named("original"),
+                        named("replacement"),
+                        named("head"),
+                        before,
+                        &placement
+                    )
+                    .unwrap(),
+                    expected && defined_base,
+                    "{name} defined_base={defined_base}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn scalar_shift_and_division_proofs_require_safe_counts_and_plain_promises() {

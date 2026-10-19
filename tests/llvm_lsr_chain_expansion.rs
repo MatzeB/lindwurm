@@ -705,3 +705,52 @@ fn retained_chain_registers_have_zero_marginal_cost_and_reject_foreign_arenas() 
     {}
     assert!(candidates.set_chain_registers(&mut analysis, &[]).is_err());
 }
+
+#[test]
+fn a_previously_dereferenced_flagged_head_keeps_chains_and_executes_like_original() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    let source = include_str!("fixtures/lsr_chain_consumed_head.ll");
+    for max_states in [0, 100_000] {
+        let mut m = llvm_parse::parse_module(source).unwrap();
+        let f = function(&m, "memory");
+        let report = llvm_passes::run_lsr_pipeline(
+            &mut m,
+            f,
+            llvm_passes::x86_default_data_layout(),
+            &X86StrengthReductionPolicy::default(),
+            SelectionOptions { max_states },
+        )
+        .unwrap();
+        let solution = report
+            .loops
+            .iter()
+            .find_map(|l| l.formula_solution.as_ref())
+            .unwrap();
+        assert_eq!(solution.chains, 1, "{report:?}");
+        assert_eq!(solution.declined_chains, 0, "{report:?}");
+        let mut text = stable(&m);
+        text.push_str(&source.replace("@memory(", "@original_memory("));
+        let data = (0..4096)
+            .map(|i| format!("i8 {}", (i * 13 + 7) % 251))
+            .collect::<Vec<_>>()
+            .join(",");
+        text.push_str(&format!(
+            "\n@data=global [4096 x i8] [{data}]\ndefine i32 @main(){{\nentry:\n"
+        ));
+        let mut index = 0;
+        for stride in [0usize, 1, 3, 8] {
+            for n in [1usize, 8, 9, 24] {
+                let expected: usize = (0..n.next_multiple_of(8))
+                    .map(|i| ((i * stride * 4 * 13 + 7) % 251) + ((i * 4 * 13 + 7) % 251))
+                    .sum();
+                text.push_str(&format!(" %a{index}=call i64 @memory(ptr @data,ptr @data,i64 {stride},i64 {n})\n %b{index}=call i64 @original_memory(ptr @data,ptr @data,i64 {stride},i64 {n})\n %eq{index}=icmp eq i64 %a{index},%b{index}\n %value{index}=icmp eq i64 %a{index},{expected}\n %ok{index}=and i1 %eq{index},%value{index}\n %all{index}=and i1 {},%ok{index}\n",if index==0 {"true".into()}else{format!("%all{}",index-1)}));
+                index += 1;
+            }
+        }
+        text.push_str(&format!(
+            " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+            index - 1
+        ));
+        llvm_check(&text, true);
+    }
+}

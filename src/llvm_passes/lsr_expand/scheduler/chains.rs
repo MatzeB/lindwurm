@@ -376,6 +376,9 @@ impl ExpressionExpander<'_, '_, '_> {
                     self.emitter.module,
                     step.original,
                     converted,
+                    chain.source,
+                    step.before,
+                    &self.emitter.placement,
                 )? {
                     return Err(ChainExpansionError::UnprovenDefinedness(step.original));
                 }

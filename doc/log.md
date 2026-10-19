@@ -10883,3 +10883,37 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   not present in later original operands. A speculative stable-versus-defined
   split did not resolve this and was removed. Investigate the earlier head
   dereference as evidence of definedness before later chain links instead.
+
+## Retain chains after an earlier dereference proves their head defined
+
+- Reduced the two backprop declines to reuse of a flagged pointer head. Its
+  nuw/nsw multiplication was absent from later original operands, but a load
+  had already consumed that head earlier in the same block. The old dependency
+  guard did not use this evidence.
+- Allow head dependencies only when a direct load/store address use strictly
+  precedes the replacement, either in the same block or in a dominating block.
+  The head must also be stable: all dependencies trace to noundef arguments,
+  frozen values or other stable leaves. Existing flags may make it poison;
+  the prior dereference provides the separate non-poison proof on defined
+  executions. Do not relax the delta guard or change any source flags.
+- Added 14 static cases covering early load/store addresses, late accesses,
+  stored pointer values, frozen addresses, dominating/sibling blocks, each
+  with a noundef versus potentially undef base. Existing poisoned-head and
+  unfrozen-stride rejection/rollback tests still pass.
+- Added an eight-lane two-pointer-family regression reduced from backprop.
+  It retains one chain and executes 32 comparisons under full/zero budgets,
+  checking original/native results against independently computed checksums.
+  The isolated fresh pre-fix build fails with zero chains versus one:
+  /tmp/llparse_lsr_consumed_head_before.log. All 127 related library/integration
+  tests pass: /tmp/llparse_lsr_consumed_head_gate.log. Clippy with denied warnings,
+  formatting and diff checks pass.
+- Backprop now retains both previously declined chains, with zero declines;
+  scalar integer/pointer PHIs fall from 40 to 38 (Python 36). The remaining two
+  are in the later unrolled inner loops, where selected formula/initial-phase
+  choices still differ. Full strength-reduction parity remains unfinished.
+- The 151-case replay remains 98 exact/six operand-order-only/47 other
+  differences, with no failures or unsupported inputs. All raw outputs
+  LLVM-verify. Pinned 46-case and inline 23-case comparison counts remain
+  unchanged with no failures. Artifacts/logs:
+  /tmp/llparse-lsr-consumed-head-{bench,candidates,inline}-01,
+  /tmp/llparse_lsr_consumed_head_{bench,verify,candidates,inline}.log.

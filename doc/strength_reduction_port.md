@@ -1518,3 +1518,20 @@ The 151-case comparison remains 98 exact/six operand-order-only/47 other
 differences, with all outputs LLVM-verified. Backprop remains at 40 counters
 versus Python's 36; two chains still decline because their flagged head adds a
 poison dependency absent from later original operands. This is unfinished.
+
+## Chain heads already consumed by memory accesses
+
+The guard now recognizes stable chain heads dereferenced before the replacement
+in the same or a dominating block. Poison there already makes the original
+execution undefined; reusing the head's strict dependencies cannot introduce
+that poison on a previously defined execution. Potentially undef heads remain
+ineligible, and storing a pointer as data, freezing it before dereference,
+late accesses and sibling-path accesses provide no such proof. Delta
+requirements and source arithmetic flags are unchanged.
+
+Backprop's two declined chains are now retained, reducing its scalar counter
+count from 40 to 38 versus Python's 36. The later unrolled inner loops still
+choose different formulas/initial phases. The reduced regression passes 32
+original/native/expected execution checks; 127 related tests pass. The full
+151-case comparison remains 98 exact/six operand-order-only/47 other differences,
+with every raw Rust output LLVM-verified. Full parity is still unproven.
