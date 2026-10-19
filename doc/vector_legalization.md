@@ -174,7 +174,11 @@ decides for an operation on legal types:
   takes several instructions; to legalization it is all the same);
 - **expand**: a generic expansion into other vector operations, which are
   then legalized themselves: a reduction into a shuffle tree of halves, an
-  `abs` into compare and select, a byte shift into word shifts and masks;
+  `abs` into compare and select, a byte shift into word shifts and masks.
+  Before any of this, a chain of shuffles whose lanes come from constants
+  and one scalar is composed into one blend of a splat with a constant
+  (isel/shuffle_chains.py), as LLVM's DAG combine composes shuffles, so
+  that legalization splits a single shuffle rather than each step;
 - **unroll**: this operation alone, lane by lane (LLVM's `UnrollVectorOp()`):
   each lane of each vector operand extracted, the scalar operation or
   intrinsic per lane, the result built with `insertelement`;

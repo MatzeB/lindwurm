@@ -9,6 +9,7 @@ from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.rewrite import declare_function, emit_before, replace_pure
+from isel.shuffle_chains import compose_shuffle_chains
 from isel.vector_intrinsics import expand_vector_intrinsics
 from isel.vector_legalize import (
     OperationAction,
@@ -1140,15 +1141,17 @@ def legalize_x86_vectors(
     parallel_loads: bool = True,
 ) -> bool:
     """Check vector features, then legalize the function's vectors with the
-    x86 policy (doc/vector_legalization.md): vector intrinsics expand into
-    other vector operations first, as LLVM expands them before type
-    legalization, and `llvm.round` of vectors with SSE4.1 into a packed
-    truncation (`expand_round()`), as do the reductions and min/max that
-    the policy expands (`expand_vector_operations()`), then masks become
-    integer lanes; the masked loads and
-    stores the target keeps read them so (`lower_masked_memory_masks()`)."""
+    x86 policy (doc/vector_legalization.md): shuffle chains of constants and
+    one scalar become one blend (isel/shuffle_chains.py), vector intrinsics
+    expand into other vector operations first, as LLVM expands them before
+    type legalization, and `llvm.round` of vectors with SSE4.1 into a
+    packed truncation (`expand_round()`), as do the reductions and min/max
+    that the policy expands (`expand_vector_operations()`), then masks
+    become integer lanes; the masked loads and stores the target keeps read
+    them so (`lower_masked_memory_masks()`)."""
     require_vector_features(function, policy)
     expanded = lower_wide_integer_bitcasts(function, layout)
+    expanded = compose_shuffle_chains(function) or expanded
     expanded = combine_word_products(function, policy.features) or expanded
     expanded = expand_vector_intrinsics(function) or expanded
     for block in function:

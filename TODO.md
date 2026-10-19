@@ -696,18 +696,15 @@ before keeping it.
    `vpshufb` with separate `vmovss` loads where llc has neither; that
    was measured at `07b56296`, before the half/YMM plan choice
    (`9a2ccaca`, `ae85c5af`).
-   - **Shuffle chains of constants and splats**: ldecod's `ercReset`
-     interleaves a zero vector, a splat and a vector of ones through two
-     shuffles (`<16 x i32>`, then `<24 x i32>`) and stores the result. Its
-     pieces cost 26 instructions in YMM registers and 22 in XMM halves of
-     `vpermd`/`vpshufb` and blends, where each lane is a constant or the
-     splat: one broadcast and one blend with a constant per piece would
-     do. LLVM's DAG combine merges such chains into one shuffle with a
-     constant input. Composing a shuffle whose lanes trace through other
-     shuffles to constants and at most two vectors, a splat read in place,
-     would do the same. The YMM estimate (`_cost()`) is not at fault here:
-     YMM halves the stores of the main loop, and only the epilogue,
-     building the vectors once more for XMM, makes the function longer.
+   - **Shuffle chains of constants and splats** (done): a shuffle whose
+     lanes trace to constants and one scalar is a broadcast and one blend
+     per piece (isel/shuffle_chains.py); ldecod's `ercReset` builds its
+     interleave of zeros, a splat and ones so. Left: the constant of such a
+     blend is loaded separately where `vpblendd` could take it as its
+     memory operand once the operands are swapped, and on SSE2 a blend
+     with a constant could be `andps` and `orps` of the constant's part
+     instead of three instructions. Chains of two vectors other than
+     splats are not composed.
 9. **Scalar items** (~1.9e10): shared `fcmp` conditions now keep FP selects
    in XMM registers (doc/x86_isel.md). Signed `cvtsi2ss`/`cvtsi2sd` loads
    now fold, and VEX memory forms share the untouched-register policy for

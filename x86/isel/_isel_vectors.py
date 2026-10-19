@@ -8,6 +8,8 @@ shift/mask fallback, with single-instruction paths for common 32/64-bit cases.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from ir.ir import Block, Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
@@ -770,8 +772,16 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         shuffled = _word_shuffle(ctx, block, mask, choices)
         if shuffled is not None:
             return shuffled
-    # Interleaving the low or high halves of two sources: an unpack.
     lanes = len(mask)
+    if (
+        result_bits == 128
+        and lanes == typ.num_elements
+        and all(lane is None or lane % lanes == i for i, lane in enumerate(mask))
+    ):
+        blended = _inplace_blend(ctx, block, typ, mask, a, b)
+        if blended is not None:
+            return blended
+    # Interleaving the low or high halves of two sources: an unpack.
     if result_bits == 128 and lanes == typ.num_elements and 2 * vector_bits(typ) == 256:
         for high, unpacks in (
             (
@@ -813,6 +823,68 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         placed = _shift(ctx, block, low, i * width // 8, left=True)
         result = _binary(ctx, block, ins.I_ORPSrr, result, placed)
     return result
+
+
+def _inplace_blend(
+    ctx: X86ISel,
+    block: Block,
+    typ: VectorType,
+    mask: Sequence[int | None],
+    a: Value,
+    b: Value,
+) -> Value | None:
+    """A shuffle of 128 bits that keeps every lane in place, as LLVM's
+    `lowerShuffleAsBlend()`, at the widest lanes its mask moves together,
+    undefined lanes going either way: `vpblendd` of dwords and qwords with
+    AVX2, `blendps`/`blendpd` of floating lanes and `pblendw` of others
+    with SSE4.1, and on SSE2 the lanes of `b` under a mask and those of `a`
+    outside it, or-ed together. None for bytes with SSSE3, which `pshufb`
+    of each source does as well, its mask taken from memory."""
+    width = element_bits(typ)
+    lanes = len(mask)
+    taken = [None if lane is None else lane >= lanes for lane in mask]
+    coarse = width
+    while coarse < 64 and _uniform_groups(taken, 2 * coarse // width):
+        coarse *= 2
+    per_group = coarse // width
+    groups = [
+        any(t for t in taken[i : i + per_group] if t is not None)
+        for i in range(0, lanes, per_group)
+    ]
+    floating = typ.element_type in (typ_float, typ_double)
+    features = ctx.policy.features
+    if coarse >= 32 and X86Feature.FeatureAVX2 in features and not floating:
+        per = coarse // 32
+        immediate = sum(
+            ((1 << per) - 1) << (i * per) for i, t in enumerate(groups) if t
+        )
+        return _binary(ctx, block, ins.I_VPBLENDDrri, a, b, immediate)
+    if coarse >= 16 and X86Feature.FeatureSSE41 in features:
+        if floating:
+            op = ins.I_BLENDPSrri if width == 32 else ins.I_BLENDPDrri
+            immediate = sum(1 << i for i, t in enumerate(taken) if t)
+        else:
+            op = ins.I_PBLENDWrri
+            per = coarse // 16
+            immediate = sum(
+                ((1 << per) - 1) << (i * per) for i, t in enumerate(groups) if t
+            )
+        return _binary(ctx, block, op, a, b, immediate)
+    if coarse == 8 and X86Feature.FeatureSSSE3 in features:
+        return None
+    select = sum(((1 << width) - 1) << (i * width) for i, t in enumerate(taken) if t)
+    kept = _binary(ctx, block, ins.I_ANDNPSrr, _bits(ctx, select), a)
+    moved = _binary(ctx, block, ins.I_ANDPSrr, b, _bits(ctx, select))
+    return _binary(ctx, block, ins.I_ORPSrr, kept, moved)
+
+
+def _uniform_groups(taken: Sequence[bool | None], size: int) -> bool:
+    """Whether each group of `size` lanes takes all its defined lanes from
+    the same source."""
+    return all(
+        len({t for t in taken[i : i + size] if t is not None}) <= 1
+        for i in range(0, len(taken), size)
+    )
 
 
 def _word_shuffle(

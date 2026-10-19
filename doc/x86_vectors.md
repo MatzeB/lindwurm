@@ -321,7 +321,13 @@ Implemented operations:
   use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible;
   contiguous lanes of one source shift down with PSRLDQ, two halves join with
   PUNPCKLQDQ/PUNPCKLDQ, and interleaving the low or high halves of two
-  sources is one unpack. With SSSE3 any other shuffle is a PSHUFB of each
+  sources is one unpack. A shuffle that keeps every lane in place is one
+  blend, as LLVM's `lowerShuffleAsBlend()`: VPBLENDD of integer dwords and
+  qwords with AVX2, BLENDPS/BLENDPD or PBLENDW with SSE4.1, else ANDPS,
+  ANDNPS and ORPS under a constant mask (`_inplace_blend()`). Before
+  legalization, a chain of shuffles whose lanes all come from constants or
+  one scalar becomes such a blend of a splat with a constant
+  (isel/shuffle_chains.py). With SSSE3 any other shuffle is a PSHUFB of each
   source with a constant that picks its bytes and zeroes the rest, or-ed
   together. Without it the fallback uses byte shifts, masks and ORs per lane,
   complete for the supported widths but expensive for byte/word
