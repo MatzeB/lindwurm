@@ -67,6 +67,32 @@ qwords with `vpackssdw` (TODO.md). Statically, analyzer falls from
 3210 to 2850 instructions (`specul_time_r` 1329 to 1071, `specul_time_o`
 585 to 483), but those functions run rarely. No cycles were measured.
 
+## 2026-10-18: 7zip's static gap is cold code
+
+Backend: `22be3eb8`. Same machine and compilers as the dynamic stack entry
+below; 7zip-benchmark built by `scripts/bench.py --no-run -c llpc -c llc`.
+
+The whole program has 272,695 instructions with llpc against 231,031 with
+llc (+18%), and 42,559 `(%rsp)` accesses against 18,825. The 53k extra
+instructions of `GetCompressRating` at `3dc8709e`, its `<32 x i1>` search
+masks scalarized lane by lane, were gone by then (between `b12aac63` and
+`8ba145ba`); it is 7,642 instructions against llc's 3,686, the rest being
+256-bit mask bitcasts as two `vmovmskps` of the XMM halves (TODO item 14).
+The remaining gap spreads over 2,090 functions:
+
+- Stack traffic around calls, about 8k stores and 10k loads more than llc
+  counting pushes and pops: a value live across a call is spilled where llc
+  keeps it in a callee-saved register (TODO item 15).
+- `ud2` after every `unreachable`, 2,727 against 23, and duplicated return
+  blocks, 6,931 `retq` against 2,854: code size only.
+
+Executed, it hardly shows: `7z b 1 -md18 -mmt1`, a fixed amount of work,
+retires 6.899e9 user instructions with llpc against 6.850e9 with llc
+(+0.7%, `perf stat`), with the same profile in both
+(`LzmaDec_DecodeReal2` 90%, `LzmaEnc_CodeOneBlock` 3%, `CrcUpdateT4` 3%,
+`Bt4_MatchFinder_GetMatches` 1.3% against 1.4%). Valgrind cannot run llc's
+build (an instruction it does not know), so there is no callgrind count.
+
 ## 2026-10-18: dynamic stack programs
 
 Backends: `3dc8709e` (`llvm.stacksave`/`stackrestore`) for 7zip and

@@ -752,7 +752,11 @@ before keeping it.
     (IRSmk `rmatmult3` reloads a base pointer for each of three FMAs).
     Small functions with calls reload their values after every call where
     llc keeps them in callee-saved registers (life `living::sums`, Perm,
-    CrystalMk, anagram, dijkstra, g721).
+    CrystalMk, anagram, dijkstra, g721). This is the open M3 item of the
+    regalloc research (preservation across calls only into free callee-saved
+    registers, `_try_preserve()`); it is most of 7zip's +18% static size,
+    which costs it +0.7% executed instructions (doc/benchmark_log.md,
+    "7zip's static gap is cold code"). Shelved for now.
 16. **Per-row loop setup** (~3e9): guards built with `setb`/`and`,
     sign extensions, copies and `jp` tests before each inner loop (AMGmk
     `hypre_BoomerAMGSeqRelax` and `hypre_CSRMatrixMatvec`, IRSmk, miniGMG
