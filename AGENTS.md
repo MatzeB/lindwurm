@@ -249,7 +249,7 @@ See `doc/mir_tests.md`.
 | `test/x86/conditions/` | Single-pass `.mi` for flags, conditions, selects, cmov conversion and switches; `*_asm.mi` for emitted assembly; `.t` for CLI integration |
 | `test/x86/loops/` | Single-pass `.mi` placement/hoisting; `*_asm.mi` for LLVM strength reduction and scheduler/allocation interactions in the assembly |
 | `test/x86/calls/` | Single-pass `.mi` call lowering, ABI, selection and invoke allocation; `*_asm.mi` for emitted calls, tail jumps and exception tables; `.t` for running unwinding |
-| `test/x86/regalloc/` | Single-pass allocation, spilling and rematerialization; assembly integration and stub reconciliation |
+| `test/x86/regalloc/` | Single-pass allocation, spilling and rematerialization; assembly integration |
 | `test/x86/regalloc_loops/` | Single-pass loop allocation; assembly guards for cold frames and saved-register restoration |
 | `test/x86/frame_layout/` | Single-pass frame/edge/epilogue/dependency tests; assembly integration and CLI guards |
 | `test/x86/vector/` | Single-pass `.mi` SSE/AVX legalization, selection, spills and `vzeroupper`; `.t` feature diagnostics and approved guarded division oracle |
@@ -266,7 +266,9 @@ with the majority, referenced as `${TESTDIR}/../isel/foo.ll`. Tests that
 cover every LLVM module (`test/unit/test_print_roundtrip.py`, `llvm_uses.t`,
 `test_mir_roundtrip.py`, `test/unit/test_llvm2mir.py`) search all of `test/`
 except `test/unit/`, so a new input anywhere is picked up. Python unit tests stay in `test/unit/` and
-`ir/tests/`, and name inputs relative to `test/`.
+`ir/tests/`, and name inputs relative to `test/`. The target-neutral allocator
+reconciliation cases and their shared stub helpers live in
+`test/unit/test_reconcile.py`.
 
 Every test has 300 seconds (`timeout` in `pyproject.toml`, from
 pytest-timeout), so a hang fails rather than holding up its worker and the

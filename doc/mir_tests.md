@@ -501,9 +501,10 @@ names some allocas lazily. Comparing that table without declaration ordering
 preserves every name, size and property; instructions and edge operands match
 literally. No instruction or value-flow differences are normalized.
 
-The reconciliation trace uses target-neutral fake registers and stub hooks,
-not a machine function. It has no standalone MIR driver entry point and stays
-a shell test instead of being replaced with an unrelated x86 allocation test.
+The reconciliation cases use target-neutral fake registers and stub hooks in
+`test/unit/test_reconcile.py`. They assert the emitted copies, spills, reloads
+and rematerializations, and the registers of rewritten edge operands. Their
+shared helpers also support the other allocator unit tests.
 
 In `test/x86/emit/`:
 
