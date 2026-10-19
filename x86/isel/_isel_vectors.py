@@ -448,7 +448,7 @@ def _insert_ymm(
         indices = [i for i in scalars if (i >= lanes) == upper]
         if not indices:
             continue
-        if indices == [0] and result is None and _blends_lane_zero(typ):
+        if indices == [0] and result is None and _blends_lane_zero(typ, source):
             result = _blend_lane_zero(ctx, block, source, scalars[0], typ)
             continue
         outer = ctx.ymm
@@ -510,11 +510,15 @@ def _read_around(operation: Operation) -> None:
     constraint.outer_class = CLS_VR256
 
 
-def _blends_lane_zero(typ: VectorType) -> bool:
-    """Whether `_blend_lane_zero()` inserts lane 0 of `typ`."""
+def _blends_lane_zero(typ: VectorType, source: Value) -> bool:
+    """Whether `_blend_lane_zero()` inserts lane 0 of `typ` into `source`.
+    An integer goes into a constant as `vpinsrd`/`vpinsrq` of its low half,
+    which a constant with a zero upper half takes as it is, the
+    `vinserti128` gone again (`_combine_low_half()` in x86/combine.py)."""
     return typ.element_type in _BLENDS or (
         isinstance(typ.element_type, (IntegerType, PointerType))
         and element_bits(typ) in (32, 64)
+        and not g.matches(source, generic_ops.I_Constant)
     )
 
 
