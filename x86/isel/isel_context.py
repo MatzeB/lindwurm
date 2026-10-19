@@ -12,6 +12,7 @@ from isel.isel import ISelContext
 from mir.mistack import StackObject
 
 from ..policy import DEFAULT_POLICY, X86Policy
+from .divrem import DivisionPair
 
 
 @dataclass(slots=True)
@@ -30,6 +31,9 @@ class X86ISel(ISelContext):
     protected_addresses: frozenset[Value] = field(default_factory=frozenset, repr=False)
     # List-order barriers for local patterns; state wiring follows MIR operands.
     previous_effect: dict[Operation, Operation | None] = field(
+        default_factory=dict, repr=False
+    )
+    divrem_pairs: dict[Operation, DivisionPair] = field(
         default_factory=dict, repr=False
     )
     policy: X86Policy = DEFAULT_POLICY

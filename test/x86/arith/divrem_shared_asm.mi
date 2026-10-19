@@ -1,0 +1,274 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @unsigned_pair(i64, i64)
+declare i64 @signed_pair(i64, i64)
+declare i32 @unsigned_pair32(i32, i32)
+declare i5 @signed_pair5(i5, i5)
+declare i24 @unsigned_pair24(i24, i24)
+declare i64 @safe_pair(i64, i64)
+declare i64 @load_pair(i64, ptr)
+declare i64 @store_barrier(i64, i64, ptr)
+declare i64 @mixed_signs(i64, i64)
+declare i64 @different_operands(i64, i64, i64)
+declare i64 @different_blocks(i64, i64, i1)
+}
+g = import generic
+func @unsigned_pair {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %q:llvm<i64>, %1:state = g.udiv %a, %b, %0
+    %r:llvm<i64>, %2:state = g.urem %a, %b, %1
+    %v:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// unsigned_pair:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divq	%rsi
+// 	xorq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @signed_pair {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %r:llvm<i64>, %1:state = g.srem %a, %b, %0
+    %q:llvm<i64>, %2:state = g.sdiv %a, %b, %1
+    %v:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// signed_pair:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	cqto
+// 	idivq	%rsi
+// 	xorq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unsigned_pair32 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %q:llvm<i32>, %1:state = g.udiv %a, %b, %0
+    %r:llvm<i32>, %2:state = g.urem %a, %b, %1
+    %v:llvm<i32> = g.xor %q, %r
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// unsigned_pair32:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divl	%esi
+// 	xorl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @signed_pair5 {
+  ^entry(%0:state, %a:llvm<i5>, %b:llvm<i5>):
+    %q:llvm<i5>, %1:state = g.sdiv %a, %b, %0
+    %r:llvm<i5>, %2:state = g.srem %a, %b, %1
+    %v:llvm<i5> = g.xor %q, %r
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i5>):
+}
+// ```output
+// signed_pair5:
+// 	.cfi_startproc
+// 	shll	$27, %esi
+// 	sarl	$27, %esi
+// 	movq	%rdi, %rax
+// 	shll	$27, %eax
+// 	sarl	$27, %eax
+// 	cltd
+// 	idivl	%esi
+// 	xorl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unsigned_pair24 {
+  ^entry(%0:state, %a:llvm<i24>, %b:llvm<i24>):
+    %r:llvm<i24>, %1:state = g.urem %a, %b, %0
+    %q:llvm<i24>, %2:state = g.udiv %a, %b, %1
+    %v:llvm<i24> = g.xor %q, %r
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i24>):
+}
+// ```output
+// unsigned_pair24:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	andl	$16777215, %eax
+// 	andl	$16777215, %esi
+// 	xorl	%edx, %edx
+// 	divl	%esi
+// 	xorl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @safe_pair {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %2:state = g.arbitrary [state]
+    %divisor:llvm<i64> = g.or %b, %1
+    %q:llvm<i64> = g.udiv %a, %divisor, %2
+    %r:llvm<i64> = g.urem %a, %divisor, %2
+    %v:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^exit %0, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// safe_pair:
+// 	.cfi_startproc
+// 	orq	$1, %rsi
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divq	%rsi
+// 	xorq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load_pair {
+  ^entry(%0:state, %a:llvm<i64>, %p:llvm<ptr>):
+    %b:llvm<i64>, %1:state = g.load %p, %0
+    %q:llvm<i64>, %2:state = g.udiv %a, %b, %1
+    %r:llvm<i64>, %3:state = g.urem %a, %b, %2
+    %v:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// load_pair:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rsi
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divq	%rsi
+// 	xorq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_barrier {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %p:llvm<ptr>):
+    %q:llvm<i64>, %1:state = g.udiv %a, %b, %0
+    %2:state = g.store [volatile=true] %q, %p, %1
+    %r:llvm<i64>, %3:state = g.urem %a, %b, %2
+    %v:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// store_barrier:
+// 	.cfi_startproc
+// 	movq	%rdx, %rcx
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divq	%rsi
+// 	movq	%rax, (%rcx)
+// 	movq	%rax, %rcx
+// 	movq	%rdi, %rax
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 	movq	%rcx, %rax
+// 	xorq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mixed_signs {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %q:llvm<i64>, %1:state = g.udiv %a, %b, %0
+    %r:llvm<i64>, %2:state = g.srem %a, %b, %1
+    %v:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// mixed_signs:
+// 	.cfi_startproc
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divq	%rsi
+// 	movq	%rax, %rcx
+// 	movq	%rdi, %rax
+// 	cqto
+// 	idivq	%rsi
+// 	movq	%rcx, %rax
+// 	xorq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @different_operands {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %q:llvm<i64>, %1:state = g.udiv %a, %b, %0
+    %r:llvm<i64>, %2:state = g.urem %a, %c, %1
+    %v:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// different_operands:
+// 	.cfi_startproc
+// 	movq	%rdx, %rcx
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divq	%rsi
+// 	movq	%rax, %rsi
+// 	movq	%rdi, %rax
+// 	xorl	%edx, %edx
+// 	divq	%rcx
+// 	movq	%rsi, %rax
+// 	xorq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @different_blocks {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %condition:llvm<i1>):
+    %q:llvm<i64>, %1:state = g.udiv %a, %b, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^remainder %1
+    > ^exit %1
+  ^remainder(%2:state):
+    %r:llvm<i64>, %3:state = g.urem %a, %b, %2
+    %v:llvm<i64> = g.xor %q, %r
+    g.return
+    > ^abi_exit %3, %v
+  ^exit(%4:state):
+    g.return
+    > ^abi_exit %4, %q
+  ^abi_exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// different_blocks:
+// 	.cfi_startproc
+// 	movq	%rdx, %rcx
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	divq	%rsi
+// 	testb	$1, %cl
+// 	jne	.LBB10_2
+// 	retq
+// .LBB10_2:
+// 	movq	%rax, %rcx
+// 	movq	%rdi, %rax
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 	movq	%rcx, %rax
+// 	xorq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

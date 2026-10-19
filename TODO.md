@@ -49,9 +49,10 @@ Next improvements, with priorities to be checked against real inputs:
    bitwise operations, selects, loop values, non-atomic loads/stores and SysV
    arguments/returns now lower to i64 words (doc/wide_integers.md). Left:
    other widths, division/remainder, FP conversions, integer/vector bitcasts,
-   wide switches/intrinsics and nested aggregate members. Share the `div`
-   of a quotient and remainder of the same operands, preserving state
-   ordering and fixed-register constraints.
+   wide switches/intrinsics and nested aggregate members. Native scalar
+   quotient/remainder pairs now share one `div`/`idiv` when the same-block
+   state edges permit it (doc/x86_isel.md, "Division"). Cross-block sharing,
+   reuse across intervening effects and folding a shared divisor load remain.
 4. Aggregate arguments, structs returned through memory and the associated
    `byval`/`sret` handling. Other calling conventions are parsed but not
    implemented. Switch lowering with memory result tables;

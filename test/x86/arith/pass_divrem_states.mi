@@ -1,0 +1,55 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// Equal state inputs can share; reversed state order must not be inferred
+// from the unscheduled operation list.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-n8:16:32:64-S128"
+data {
+declare i64 @shared_state(i64, i64)
+declare i64 @reverse_state_order(i64, i64)
+}
+g = import generic
+x = import x86
+func @shared_state {
+^entry(%s:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+  %q:i64, %qs:state = g.udiv %a, %b, %s
+  %r:i64, %rs:state = g.urem %a, %b, %s
+  %done:state = g.state_join %qs:state, %rs:state
+  %v:i64 = g.xor %q, %r
+  g.return
+  > ^exit %done, %v
+^exit(%s1:state, %ret:i64[x.rax]):
+}
+// ```output
+// func @shared_state {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state = g.state_join %14:state, %14:state
+//     %11:x.gr64, %12:x.eflags = x.XOR64rr %15:x.gr64, %16:x.gr64
+//     %13:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %14:state, %15:x.rax, %16:x.rdx, %17:x.eflags = x.DIV64r %0:state, %1:x.rax, %13:x.rdx, %2:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
+// }
+// ```
+func @reverse_state_order {
+^entry(%s:state, %a:i64[x.rdi], %b:i64[x.rsi]):
+  %q:i64, %qs:state = g.udiv %a, %b, %rs
+  %r:i64, %rs:state = g.urem %a, %b, %s
+  %v:i64 = g.xor %q, %r
+  g.return
+  > ^exit %qs, %v
+^exit(%s1:state, %ret:i64[x.rax]):
+}
+// ```output
+// func @reverse_state_order {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64, %11:x.eflags = x.XOR64rr %14:x.gr64, %20:x.gr64
+//     %12:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %13:state, %14:x.rax, %15:x.rdx, %16:x.eflags = x.DIV64r %18:state, %1:x.rax, %12:x.rdx, %2:x.gr64
+//     %17:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     %18:state, %19:x.rax, %20:x.rdx, %21:x.eflags = x.DIV64r %0:state, %1:x.rax, %17:x.rdx, %2:x.gr64
+//     x.RET64
+//     > ^exit %13, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+// }
+// ```

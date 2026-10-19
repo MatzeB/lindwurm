@@ -421,6 +421,7 @@ from . import (
     _isel_vectors,
 )
 from ._isel_address import AddressMatch, match_address, protected_addresses
+from .divrem import division_pairs
 from .isel_context import VarArgs, X86ISel
 from .vector import (
     require_vector_features,
@@ -4479,6 +4480,13 @@ def _isel_divrem(
     ctx: X86ISel,
     instruction: Operation,
 ) -> tuple[Value | Forward, Value]:
+    pair = ctx.divrem_pairs.get(instruction)
+    if pair is not None and instruction is pair.second:
+        _isel_divrem(ctx, pair.first)
+        state = ctx.state_map[instruction]
+        value = ctx.value_map[instruction.results[0]]
+        assert isinstance(state, Value) and isinstance(value, Value)
+        return state, value
     typ = g.value_type(instruction.results[0])
     if isinstance(typ, LLVMVectorType):
         value = _isel_vectors.select_constant_divrem(ctx, instruction)
@@ -4651,6 +4659,16 @@ def _isel_divrem(
     add_reg_res(operation, op.RES_EFLAGS)
     isel_map_state(ctx, instruction, state)
     isel_map_value(ctx, instruction, result)
+    if pair is not None:
+        assert instruction is pair.first
+        other = pair.second
+        other_result = (
+            remainder_value
+            if other.name in (generic_ops.I_SRem, generic_ops.I_URem)
+            else quotient_value
+        )
+        isel_map_state(ctx, other, state)
+        isel_map_value(ctx, other, other_result)
     return state, result
 
 
@@ -5536,6 +5554,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     ctx.function.attributes = ir_function.attributes
     ctx.function.personality = ir_function.personality
     ctx.previous_effect = previous_effects(graph)
+    ctx.divrem_pairs = division_pairs(graph)
     function = _select_function(ctx)
     function.exceptions = _isel_eh.function_exceptions(ir_function)
     remove_unused_block_arguments(function)
