@@ -1,0 +1,161 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Keep: where a chunk of an extension's source would take fewer than 32
+// bits, the piece goes lane by lane (`_chunk_by_lanes()` in
+// isel/vector_legalize.py): the last lane of zext_5xi16 is a movzwl of its
+// own 2 bytes, the rest one pmovzxwd or punpcklwd. narrow_chunks.ll is the
+// input, cg.narrow_chunks.t runs it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @zext_5xi16(ptr, ptr)
+declare void @zext_5xi16_avx2(ptr, ptr) #0
+declare void @sext_5xi8(ptr, ptr)
+declare void @zext_9xi8(ptr, ptr)
+attributes #0 = { "target-cpu"="znver2" }
+}
+g = import generic
+func @zext_5xi16 {
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 1, i32 2, i32 2, i32 3, i32 3, i32 4>"]
+    %2:llvm<<5 x i32>> = g.poison
+    %v:llvm<<5 x i16>>, %3:state = g.load [align=2] %in, %0
+    %z:llvm<<5 x i32>> = g.zext %v
+    %s:llvm<<8 x i32>> = g.shuffle_vector %z, %2, %1
+    %4:state = g.store [align=4] %s, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// zext_5xi16:
+// 	.cfi_startproc
+// 	xorps	%xmm0, %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	punpcklwd	%xmm0, %xmm1
+// 	movzwl	8(%rsi), %esi
+// 	movd	%esi, %xmm0
+// 	movd	%xmm0, %eax
+// 	movd	%eax, %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	psrldq	$12, %xmm2
+// 	movd	%xmm2, %eax
+// 	movd	%eax, %xmm2
+// 	movaps	%xmm1, %xmm3
+// 	psrldq	$8, %xmm3
+// 	movd	%xmm3, %eax
+// 	movd	%eax, %xmm3
+// 	movups	.Lconst.zext_5xi16.v128.000000000000000000000000ffffffff(%rip), %xmm4
+// 	andps	%xmm4, %xmm2
+// 	andps	%xmm4, %xmm0
+// 	andps	.Lconst.zext_5xi16.v128.ffffffffffffffff00000000ffffffff(%rip), %xmm3
+// 	movaps	%xmm2, %xmm4
+// 	pslldq	$4, %xmm4
+// 	orps	%xmm4, %xmm3
+// 	andps	.Lconst.zext_5xi16.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm3
+// 	pslldq	$8, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	pshufd	$148, %xmm1, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	andps	.Lconst.zext_5xi16.v128.00000000ffffffffffffffffffffffff(%rip), %xmm3
+// 	pslldq	$12, %xmm0
+// 	orps	%xmm0, %xmm3
+// 	movups	%xmm3, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.zext_5xi16.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// .section	.rodata
+// .Lconst.zext_5xi16.v128.00000000ffffffffffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	4294967295
+// .section	.rodata
+// .Lconst.zext_5xi16.v128.ffffffff00000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	18446744069414584320
+// .section	.rodata
+// .Lconst.zext_5xi16.v128.ffffffffffffffff00000000ffffffff:
+// 	.quad	4294967295
+// 	.quad	18446744073709551615
+// ```
+func @zext_5xi16_avx2 {
+  attributes "target-cpu"="znver2"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 1, i32 2, i32 2, i32 3, i32 3, i32 4>"]
+    %2:llvm<<5 x i32>> = g.poison
+    %v:llvm<<5 x i16>>, %3:state = g.load [align=2] %in, %0
+    %z:llvm<<5 x i32>> = g.zext %v
+    %s:llvm<<8 x i32>> = g.shuffle_vector %z, %2, %1
+    %4:state = g.store [align=4] %s, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// zext_5xi16_avx2:
+// 	.cfi_startproc
+// 	vpmovzxwd	(%rsi), %xmm0
+// 	movzwl	8(%rsi), %esi
+// 	vpextrd	$2, %xmm0, %eax
+// 	vmovd	%eax, %xmm1
+// 	vpextrd	$3, %xmm0, %eax
+// 	vpinsrd	$1, %eax, %xmm1, %xmm1
+// 	vpinsrd	$2, %eax, %xmm1, %xmm1
+// 	vpshufd	$148, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	vmovd	%esi, %xmm0
+// 	vmovd	%xmm0, %eax
+// 	vpinsrd	$3, %eax, %xmm1, %xmm1
+// 	vmovups	%xmm1, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sext_5xi8 {
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %v:llvm<<5 x i8>>, %1:state = g.load [align=1] %in, %0
+    %z:llvm<<5 x i64>> = g.sext %v
+    %2:state = g.store [align=8] %z, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// sext_5xi8:
+// 	.cfi_startproc
+// 	movsbq	(%rsi), %rax
+// 	movsbq	4(%rsi), %rcx
+// 	movsbq	3(%rsi), %rdx
+// 	movsbq	2(%rsi), %r8
+// 	movsbq	1(%rsi), %rsi
+// 	movq	%rax, (%rdi)
+// 	movq	%rsi, 8(%rdi)
+// 	movq	%r8, 16(%rdi)
+// 	movq	%rdx, 24(%rdi)
+// 	movq	%rcx, 32(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zext_9xi8 {
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %v:llvm<<9 x i8>>, %1:state = g.load [align=1] %in, %0
+    %z:llvm<<9 x i16>> = g.zext %v
+    %2:state = g.store [align=2] %z, %out, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// zext_9xi8:
+// 	.cfi_startproc
+// 	xorps	%xmm0, %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	punpcklbw	%xmm0, %xmm1
+// 	movzbl	8(%rsi), %esi
+// 	movups	%xmm1, (%rdi)
+// 	movd	%esi, %xmm0
+// 	movd	%xmm0, %eax
+// 	movw	%ax, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

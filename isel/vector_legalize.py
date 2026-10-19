@@ -1271,6 +1271,12 @@ def _chunked(
     assert part_type.num_elements % lanes == 0
     is_call = anchor.name is ops.I_Call
     inputs = g.call_arguments(anchor) if is_call else g.data_inputs(anchor)
+    if (
+        not is_call
+        and anchor.name is not ops.I_Gather
+        and _narrow_chunk(ctx, vectors, lanes)
+    ):
+        return _chunk_by_lanes(ctx, anchor, start, part_type, inputs)
     chunks = []
     for first in range(start, start + part_type.num_elements, lanes):
         operands = [
@@ -1300,6 +1306,92 @@ def _chunked(
             ]
         )
     return _concat(ctx, anchor, chunks)
+
+
+def _narrow_chunk(ctx: Context, vectors: list[Value], lanes: int) -> bool:
+    """Whether a chunk of `lanes` lanes would leave a vector operand fewer
+    than 32 bits, less than any vector register selection takes: the
+    single-lane last piece of a `<5 x i32>` extended from `<5 x i16>`.
+    Masks of `i1` lanes do not count."""
+    return any(
+        isinstance(t := g.value_type(v), VectorType)
+        # A compare's mask is made for its users (`_subvector()`).
+        and t.element_type != IntegerType(1)
+        and ctx.layout.size_in_bits(t.element_type) * lanes < 32
+        for v in vectors
+    )
+
+
+def _chunk_by_lanes(
+    ctx: Context,
+    anchor: Operation,
+    start: int,
+    part_type: VectorType,
+    inputs: list[Value],
+) -> Value:
+    """The piece of lane-wise `anchor` from lane `start`, computed lane by
+    lane where its chunks would be too narrow (`_narrow_chunk()`): each
+    lane of the vector operands taken out, the operation on the scalars,
+    the results put into the piece."""
+    result_type = g.value_type(anchor.results[0])
+    assert isinstance(result_type, VectorType)
+    result = _constant(anchor, PoisonValue(part_type))
+    for number in range(part_type.num_elements):
+        lane = start + number
+        if lane >= result_type.num_elements:
+            break  # Padding of a widened piece.
+        operands = [
+            _operand_lane(ctx, anchor, v, lane)
+            if isinstance(g.value_type(v), VectorType)
+            else v
+            for v in inputs
+        ]
+        state = _state_input(anchor)
+        if state is not None and ctx.states.get(anchor):
+            state = ctx.states[anchor][-1]
+        scalar = _emit(
+            ctx, anchor, anchor.name, result_type.element_type, operands, state=state
+        ).results[0]
+        result = _emit(
+            ctx,
+            anchor,
+            ops.I_InsertElement,
+            part_type,
+            [result, scalar, _integer(anchor, number)],
+        ).results[0]
+    return result
+
+
+def _operand_lane(ctx: Context, anchor: Operation, value: Value, number: int) -> Value:
+    """Lane `number` of an operand of a lane-wise operation: of a load that
+    only extensions read, loaded on its own, as `_subvector()` loads its
+    chunks, and otherwise taken out of its piece (`_extract()`)."""
+    owner = value.owner
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    if (
+        isinstance(owner, Operation)
+        and owner.name is ops.I_Load
+        and not g.attr(owner, "volatile")
+        and g.attr(owner, "ordering") is None
+        and _only_extended(value)
+    ):
+        if owner not in ctx.narrowed:
+            ctx.narrowed.append(owner)
+        key = (value, number, 1, owner)
+        if key not in ctx.chunks:
+            offset = number * ctx.layout.store_size(typ.element_type)
+            ctx.chunks[key] = _emit(
+                ctx,
+                owner,
+                ops.I_Load,
+                typ.element_type,
+                [_address(ctx, owner, g.data_inputs(owner)[0], offset)],
+                state=_load_state(ctx, owner),
+                align=_alignment(ctx, owner, offset),
+            ).results[0]
+        return ctx.chunks[key]
+    return _extract(ctx, anchor, value, number)
 
 
 def _bits(ctx: Context, typ: Type) -> int:

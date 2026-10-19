@@ -186,6 +186,14 @@ Splitting composes with these: a lane-wise operation on split values is
 judged at its chunks, as now (`chunk_lanes()`), so a split `add <8 x i32>`
 is two legal `add <4 x i32>`; an operation unrolled on split operands takes
 its lanes from the pieces, and builds result pieces.
+A chunk can be legal for the result but too narrow for an operand: the
+last piece of a `<5 x i32>` is one lane, legal at 32 bits, but its lane of
+a `<5 x i16>` source has 16, below any vector register. Such a piece goes
+lane by lane (`_chunk_by_lanes()`), each operand lane taken out of its
+piece, or for a load that only extensions read loaded on its own, the
+scalar results put into the piece; LLVM instead widens the source in a
+register and extends its low lanes (`*_EXTEND_VECTOR_INREG`), which
+selection here has no form for.
 
 Unrolling keeps each lane's scalar in a cache, as the piece cache does: an
 `extractelement` of an unrolled operation's lane, or another unrolled
