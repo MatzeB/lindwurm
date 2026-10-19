@@ -176,6 +176,7 @@ below lists their canonical spellings. It includes generic helpers defined in
 | `g.sdiv` |
 | `g.select` |
 | `g.sext` |
+| `g.sext_in_reg` |
 | `g.shl` |
 | `g.shuffle_vector` |
 | `g.sitofp` |
@@ -195,6 +196,7 @@ below lists their canonical spellings. It includes generic helpers defined in
 | `g.va_arg` |
 | `g.xor` |
 | `g.zext` |
+| `g.zext_in_reg` |
 
 Register constraints in type positions omit the sigil. Their grammar is a
 qualified register class or register, followed by an optional subregister type

@@ -93,6 +93,13 @@ I_UMulHigh = _name("umul_high")
 I_Trunc = _name("trunc")
 I_SExt = _name("sext")
 I_ZExt = _name("zext")
+# The low lanes of an integer vector extended to as many lanes of the
+# result's wider type, where the source has more lanes than the result:
+# LLVM's ZERO_EXTEND_VECTOR_INREG and SIGN_EXTEND_VECTOR_INREG, which vector
+# legalization makes of an extension whose source chunk would be narrower
+# than a register (isel/vector_legalize.py).
+I_ZExtInReg = _name("zext_in_reg")
+I_SExtInReg = _name("sext_in_reg")
 I_FPTrunc = _name("fptrunc")
 I_FPExt = _name("fpext")
 I_UIToFP = _name("uitofp")

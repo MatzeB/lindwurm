@@ -369,12 +369,13 @@ class Context:
     # first lane, lanes).
     built: dict[tuple[Value, int, int], Value] = field(default_factory=dict, repr=False)
     # Chunks of lanes taken out of a piece for a reader, by (value, first
-    # lane, lanes, reader).
-    chunks: dict[tuple[Value, int, int, Operation], Value] = field(
+    # lane, lanes, reader), and the chunks and lanes of a narrowed load, by
+    # (value, first lane, type, load) (`_narrowed_load()`).
+    chunks: dict[tuple[Value, int, int | Type, Operation], Value] = field(
         default_factory=dict, repr=False
     )
     states: dict[Operation, list[Value]] = field(default_factory=dict, repr=False)
-    # Loads whose chunks extensions load on their own (`_subvector()`).
+    # Loads whose chunks extensions load on their own (`_narrowed_load()`).
     narrowed: list[Operation] = field(default_factory=list, repr=False)
 
 
@@ -1150,32 +1151,12 @@ def _subvector(
     if _lanes(ctx, value):
         return _reassemble(ctx, value, start, lanes)
     owner = value.owner
-    if (
-        isinstance(owner, Operation)
-        and owner.name is ops.I_Load
-        and not g.attr(owner, "volatile")
-        and g.attr(owner, "ordering") is None
-        and _only_extended(value)
-    ):
+    if _narrowable_load(value):
         # A load that only extensions widen loads each chunk they take on
         # its own, as LLVM narrows a load feeding an extension: one
         # `pmovsx`/`pmovzx` from memory each instead of a vector load and
         # a shift per chunk.
-        key = (value, start, lanes, owner)
-        if owner not in ctx.narrowed:
-            ctx.narrowed.append(owner)
-        if key not in ctx.chunks:
-            offset = start * ctx.layout.store_size(typ.element_type)
-            ctx.chunks[key] = _emit(
-                ctx,
-                owner,
-                ops.I_Load,
-                part,
-                [_address(ctx, owner, g.data_inputs(owner)[0], offset)],
-                state=_load_state(ctx, owner),
-                align=_alignment(ctx, owner, offset),
-            ).results[0]
-        return ctx.chunks[key]
+        return _narrowed_load(ctx, value, start, part)
     if isinstance(owner, Operation) and _mask_compare(owner):
         # A compare's mask, made chunk by chunk where its extension reads it.
         key = (value, -1 - start * 1024 - lanes, False)
@@ -1276,6 +1257,9 @@ def _chunked(
         and anchor.name is not ops.I_Gather
         and _narrow_chunk(ctx, vectors, lanes)
     ):
+        extended = _extend_in_register(ctx, anchor, start, part_type, lanes)
+        if extended is not None:
+            return extended
         return _chunk_by_lanes(ctx, anchor, start, part_type, inputs)
     chunks = []
     for first in range(start, start + part_type.num_elements, lanes):
@@ -1322,6 +1306,52 @@ def _narrow_chunk(ctx: Context, vectors: list[Value], lanes: int) -> bool:
     )
 
 
+def _extend_in_register(
+    ctx: Context, anchor: Operation, start: int, part_type: VectorType, lanes: int
+) -> Value | None:
+    """The piece of extension `anchor` from lane `start` where a chunk of
+    `lanes` lanes of its source would be narrower than a register: each
+    chunk extended from the low lanes of a source chunk of 32 bits or more
+    (`zext_in_reg`, `sext_in_reg`), as LLVM's type legalization makes
+    `*_EXTEND_VECTOR_INREG` of it, the source chunk's lanes past the
+    vector's end the padding of its piece. None where the source is a load
+    that only extensions read, whose lanes load on their own extended
+    (`_chunk_by_lanes()`), or where such a chunk would cross a source
+    piece."""
+    if anchor.name not in (ops.I_ZExt, ops.I_SExt):
+        return None
+    (source,) = g.data_inputs(anchor)
+    source_type = g.value_type(source)
+    result_type = g.value_type(anchor.results[0])
+    assert isinstance(source_type, VectorType) and isinstance(result_type, VectorType)
+    if _narrowable_load(source) or _lanes(ctx, source):
+        return None
+    bits = ctx.layout.size_in_bits(source_type.element_type)
+    source_lanes = lanes
+    while source_lanes * bits < 32:
+        source_lanes *= 2
+    name = ops.I_ZExtInReg if anchor.name is ops.I_ZExt else ops.I_SExtInReg
+    chunk_type = VectorType(result_type.element_type, lanes)
+    firsts = range(start, start + part_type.num_elements, lanes)
+    for first in firsts:
+        piece, index = _lane(ctx, anchor, source, first)
+        piece_type = g.value_type(piece)
+        assert isinstance(piece_type, VectorType)
+        if index + source_lanes > piece_type.num_elements:
+            return None
+    chunks = [
+        _emit(
+            ctx,
+            anchor,
+            name,
+            chunk_type,
+            [_subvector(ctx, anchor, source, first, source_lanes)],
+        ).results[0]
+        for first in firsts
+    ]
+    return _concat(ctx, anchor, chunks)
+
+
 def _chunk_by_lanes(
     ctx: Context,
     anchor: Operation,
@@ -1366,32 +1396,52 @@ def _operand_lane(ctx: Context, anchor: Operation, value: Value, number: int) ->
     """Lane `number` of an operand of a lane-wise operation: of a load that
     only extensions read, loaded on its own, as `_subvector()` loads its
     chunks, and otherwise taken out of its piece (`_extract()`)."""
-    owner = value.owner
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
-    if (
+    if _narrowable_load(value):
+        return _narrowed_load(ctx, value, number, typ.element_type)
+    return _extract(ctx, anchor, value, number)
+
+
+def _narrowable_load(value: Value) -> bool:
+    """Whether `value` is a plain load that only extensions read, which
+    their chunks and lanes load on their own (`_narrowed_load()`)."""
+    owner = value.owner
+    return (
         isinstance(owner, Operation)
         and owner.name is ops.I_Load
         and not g.attr(owner, "volatile")
         and g.attr(owner, "ordering") is None
         and _only_extended(value)
-    ):
-        if owner not in ctx.narrowed:
-            ctx.narrowed.append(owner)
-        key = (value, number, 1, owner)
-        if key not in ctx.chunks:
-            offset = number * ctx.layout.store_size(typ.element_type)
-            ctx.chunks[key] = _emit(
-                ctx,
-                owner,
-                ops.I_Load,
-                typ.element_type,
-                [_address(ctx, owner, g.data_inputs(owner)[0], offset)],
-                state=_load_state(ctx, owner),
-                align=_alignment(ctx, owner, offset),
-            ).results[0]
-        return ctx.chunks[key]
-    return _extract(ctx, anchor, value, number)
+    )
+
+
+def _narrowed_load(ctx: Context, value: Value, start: int, typ: Type) -> Value:
+    """The lanes of load `value` from lane `start` on as `typ`, a vector of
+    those lanes or one lane's element, loaded on their own at their offset,
+    once per function; `_finish_narrowed()` removes the original load once
+    nothing reads it. Never past the vector's last lane."""
+    owner = value.owner
+    assert isinstance(owner, Operation)
+    vector = g.value_type(value)
+    assert isinstance(vector, VectorType)
+    lanes = typ.num_elements if isinstance(typ, VectorType) else 1
+    assert start + lanes <= vector.num_elements, "narrowed load past its end"
+    if owner not in ctx.narrowed:
+        ctx.narrowed.append(owner)
+    key = (value, start, typ, owner)
+    if key not in ctx.chunks:
+        offset = start * ctx.layout.store_size(vector.element_type)
+        ctx.chunks[key] = _emit(
+            ctx,
+            owner,
+            ops.I_Load,
+            typ,
+            [_address(ctx, owner, g.data_inputs(owner)[0], offset)],
+            state=_load_state(ctx, owner),
+            align=_alignment(ctx, owner, offset),
+        ).results[0]
+    return ctx.chunks[key]
 
 
 def _bits(ctx: Context, typ: Type) -> int:

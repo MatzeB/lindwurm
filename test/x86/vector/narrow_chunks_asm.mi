@@ -1,8 +1,12 @@
 // RUN: --start-before=isel.infinite_loops.end_infinite_loops
 // Keep: where a chunk of an extension's source would take fewer than 32
-// bits, the piece goes lane by lane (`_chunk_by_lanes()` in
-// isel/vector_legalize.py): the last lane of zext_5xi16 is a movzwl of its
-// own 2 bytes, the rest one pmovzxwd or punpcklwd. narrow_chunks.ll is the
+// bits, a loaded source's lanes load on their own extended
+// (`_chunk_by_lanes()` in isel/vector_legalize.py): the last lane of
+// zext_5xi16 is a movzwl of its own 2 bytes, the rest one pmovzxwd or
+// punpcklwd; a short last piece among whole ones joins them in one shuffle
+// (two shufps). A computed source extends the low lanes of a chunk of 32
+// bits in the register (`_extend_in_register()`): pmovsxbq per chunk with
+// SSE4.1, on SSE2 a step through each lane width. narrow_chunks.ll is the
 // input, cg.narrow_chunks.t runs it.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -11,7 +15,13 @@ declare void @zext_5xi16(ptr, ptr)
 declare void @zext_5xi16_avx2(ptr, ptr) #0
 declare void @sext_5xi8(ptr, ptr)
 declare void @zext_9xi8(ptr, ptr)
+declare void @sext_xor_5xi8(ptr, ptr)
+declare void @sext_xor_5xi8_sse41(ptr, ptr) #1
+declare void @zext_xor_5xi16(ptr, ptr)
+declare void @zext_xor_9xi8(ptr, ptr)
+declare void @sext_xor_3xi8(ptr, ptr) #1
 attributes #0 = { "target-cpu"="znver2" }
+attributes #1 = { "target-features"="+sse4.1" }
 }
 g = import generic
 func @zext_5xi16 {
@@ -118,4 +128,210 @@ func @zext_9xi8 {
 // 	movw	%ax, 16(%rdi)
 // 	retq
 // 	.cfi_endproc
+// ```
+func @sext_xor_5xi8 {
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<<5 x i8>> = g.constant [constant="<5 x i8> <i8 21, i8 21, i8 21, i8 21, i8 21>"]
+    %v:llvm<<5 x i8>>, %2:state = g.load [align=1] %in, %0
+    %x:llvm<<5 x i8>> = g.xor %v, %1
+    %z:llvm<<5 x i64>> = g.sext %x
+    %3:state = g.store [align=1] %z, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// sext_xor_5xi8:
+// 	.cfi_startproc
+// 	movss	(%rsi), %xmm0
+// 	movzbl	4(%rsi), %esi
+// 	movd	%esi, %xmm1
+// 	andps	.Lconst.sext_xor_5xi8.v128.000000000000000000000000000000ff(%rip), %xmm1
+// 	pslldq	$4, %xmm1
+// 	andps	.Lconst.sext_xor_5xi8.v128.ffffffffffffffffffffff00ffffffff(%rip), %xmm0
+// 	orps	%xmm1, %xmm0
+// 	xorps	.Lconst.sext_xor_5xi8.v128.00000000000000001515151515151515(%rip), %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtb	%xmm0, %xmm2
+// 	punpcklbw	%xmm2, %xmm0
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtw	%xmm0, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	punpcklwd	%xmm2, %xmm3
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtd	%xmm3, %xmm2
+// 	punpckldq	%xmm2, %xmm3
+// 	movups	%xmm3, (%rdi)
+// 	movaps	%xmm0, %xmm2
+// 	psrldq	$4, %xmm2
+// 	xorps	%xmm3, %xmm3
+// 	pcmpgtw	%xmm2, %xmm3
+// 	punpcklwd	%xmm3, %xmm2
+// 	xorps	%xmm3, %xmm3
+// 	pcmpgtd	%xmm2, %xmm3
+// 	punpckldq	%xmm3, %xmm2
+// 	movups	%xmm2, 16(%rdi)
+// 	psrldq	$8, %xmm0
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtw	%xmm0, %xmm2
+// 	punpcklwd	%xmm2, %xmm0
+// 	pcmpgtd	%xmm0, %xmm1
+// 	punpckldq	%xmm1, %xmm0
+// 	movsd	%xmm0, 32(%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sext_xor_5xi8.v128.000000000000000000000000000000ff:
+// 	.quad	255
+// 	.zero	8
+// .section	.rodata
+// .Lconst.sext_xor_5xi8.v128.ffffffffffffffffffffff00ffffffff:
+// 	.quad	18446742978492891135
+// 	.quad	18446744073709551615
+// .section	.rodata
+// .Lconst.sext_xor_5xi8.v128.00000000000000001515151515151515:
+// 	.quad	1519143629599610133
+// 	.zero	8
+// ```
+func @sext_xor_5xi8_sse41 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<<5 x i8>> = g.constant [constant="<5 x i8> <i8 21, i8 21, i8 21, i8 21, i8 21>"]
+    %v:llvm<<5 x i8>>, %2:state = g.load [align=1] %in, %0
+    %x:llvm<<5 x i8>> = g.xor %v, %1
+    %z:llvm<<5 x i64>> = g.sext %x
+    %3:state = g.store [align=1] %z, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// sext_xor_5xi8_sse41:
+// 	.cfi_startproc
+// 	movss	(%rsi), %xmm0
+// 	pinsrb	$4, 4(%rsi), %xmm0
+// 	xorps	.Lconst.sext_xor_5xi8_sse41.v128.00000000000000001515151515151515(%rip), %xmm0
+// 	pmovsxbq	%xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	movaps	%xmm0, %xmm1
+// 	psrldq	$2, %xmm1
+// 	pmovsxbq	%xmm1, %xmm1
+// 	movups	%xmm1, 16(%rdi)
+// 	psrldq	$4, %xmm0
+// 	pmovsxbq	%xmm0, %xmm0
+// 	movsd	%xmm0, 32(%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sext_xor_5xi8_sse41.v128.00000000000000001515151515151515:
+// 	.quad	1519143629599610133
+// 	.zero	8
+// ```
+func @zext_xor_5xi16 {
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<<5 x i16>> = g.constant [constant="<5 x i16> <i16 4660, i16 4660, i16 4660, i16 4660, i16 4660>"]
+    %v:llvm<<5 x i16>>, %2:state = g.load [align=1] %in, %0
+    %x:llvm<<5 x i16>> = g.xor %v, %1
+    %z:llvm<<5 x i32>> = g.zext %x
+    %3:state = g.store [align=1] %z, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// zext_xor_5xi16:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	pinsrw	$4, 8(%rsi), %xmm0
+// 	xorps	.Lconst.zext_xor_5xi16.v128.12341234123412341234123412341234(%rip), %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	punpcklwd	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	psrldq	$8, %xmm0
+// 	punpcklwd	%xmm1, %xmm0
+// 	movss	%xmm0, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.zext_xor_5xi16.v128.12341234123412341234123412341234:
+// 	.quad	1311693406324658740
+// 	.quad	1311693406324658740
+// ```
+func @zext_xor_9xi8 {
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<<9 x i8>> = g.constant [constant="<9 x i8> <i8 21, i8 21, i8 21, i8 21, i8 21, i8 21, i8 21, i8 21, i8 21>"]
+    %v:llvm<<9 x i8>>, %2:state = g.load [align=1] %in, %0
+    %x:llvm<<9 x i8>> = g.xor %v, %1
+    %z:llvm<<9 x i16>> = g.zext %x
+    %3:state = g.store [align=1] %z, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// zext_xor_9xi8:
+// 	.cfi_startproc
+// 	movsd	(%rsi), %xmm0
+// 	movzbl	8(%rsi), %esi
+// 	movd	%esi, %xmm1
+// 	andps	.Lconst.zext_xor_9xi8.v128.000000000000000000000000000000ff(%rip), %xmm1
+// 	pslldq	$8, %xmm1
+// 	andps	.Lconst.zext_xor_9xi8.v128.ffffffffffffff00ffffffffffffffff(%rip), %xmm0
+// 	orps	%xmm1, %xmm0
+// 	xorps	.Lconst.zext_xor_9xi8.v128.15151515151515151515151515151515(%rip), %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	punpcklbw	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	psrldq	$8, %xmm0
+// 	punpcklbw	%xmm1, %xmm0
+// 	movd	%xmm0, %eax
+// 	movw	%ax, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.zext_xor_9xi8.v128.000000000000000000000000000000ff:
+// 	.quad	255
+// 	.zero	8
+// .section	.rodata
+// .Lconst.zext_xor_9xi8.v128.ffffffffffffff00ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	18446744073709551360
+// .section	.rodata
+// .Lconst.zext_xor_9xi8.v128.15151515151515151515151515151515:
+// 	.quad	1519143629599610133
+// 	.quad	1519143629599610133
+// ```
+func @sext_xor_3xi8 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<<3 x i8>> = g.constant [constant="<3 x i8> <i8 21, i8 21, i8 21>"]
+    %v:llvm<<3 x i8>>, %2:state = g.load [align=1] %in, %0
+    %x:llvm<<3 x i8>> = g.xor %v, %1
+    %z:llvm<<3 x i32>> = g.sext %x
+    %3:state = g.store [align=1] %z, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// sext_xor_3xi8:
+// 	.cfi_startproc
+// 	movzbl	(%rsi), %eax
+// 	movd	%eax, %xmm0
+// 	pinsrb	$1, 1(%rsi), %xmm0
+// 	pinsrb	$2, 2(%rsi), %xmm0
+// 	xorps	.Lconst.sext_xor_3xi8.v128.00000000000000000000000015151515(%rip), %xmm0
+// 	pmovsxbd	%xmm0, %xmm0
+// 	movsd	%xmm0, (%rdi)
+// 	pextrd	$2, %xmm0, %eax
+// 	movl	%eax, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sext_xor_3xi8.v128.00000000000000000000000015151515:
+// 	.quad	353703189
+// 	.zero	8
 // ```

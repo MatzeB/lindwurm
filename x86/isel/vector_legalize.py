@@ -872,8 +872,18 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             or mask
         ):
             lanes = chunk_lanes(self, layout, vectors)
-            for shape in vectors:
+            # A loaded source's lanes are better loaded extended one by one.
+            extension = operation.name in (ops.I_ZExt, ops.I_SExt) and not g.matches(
+                inputs[0], ops.I_Load
+            )
+            for number, shape in enumerate(vectors):
                 chunk = element_bits(shape) * lanes
+                # An extension's source chunk narrower than a register is
+                # the low lanes of a wider one, extended in the register
+                # (`_extend_in_register()` in isel/vector_legalize.py); the
+                # result comes first.
+                if extension and number and chunk < 32:
+                    continue
                 if not _legal_bits(chunk, self.ymm):
                     return True
         if operation.name in (ops.I_SIToFP, ops.I_UIToFP):
@@ -1219,11 +1229,22 @@ def _step_casts(
             and typ.element_type.bits in (8, 16, 32, 64)
         ):
             continue
-        if any(
-            vectors.type_action(t, layout) in (TypeAction.WIDEN, TypeAction.SCALARIZE)
-            for t in (source, typ)
+        actions = {vectors.type_action(t, layout) for t in (source, typ)}
+        if TypeAction.SCALARIZE in actions or (
+            TypeAction.WIDEN in actions
+            and (
+                operation.name is ops.I_Trunc
+                or g.matches(operation.operands[0].value, ops.I_Load)
+                or X86Feature.FeatureSSE41 in vectors.features
+            )
         ):
-            continue  # Padded pieces: such a cast goes lane by lane.
+            # Padded pieces: such a truncation goes lane by lane, as does an
+            # extension of a load, each lane loaded extended. Another
+            # extension takes their chunks in the register
+            # (`_extend_in_register()` in isel/vector_legalize.py): at once
+            # by `pmovsx`/`pmovzx` with SSE4.1, and on SSE2 in steps, whose
+            # unpacks the chunks share.
+            continue
         narrow = min(source.element_type.bits, typ.element_type.bits)
         wide = max(source.element_type.bits, typ.element_type.bits)
         lanes = chunk_lanes(vectors, layout, [source, typ])

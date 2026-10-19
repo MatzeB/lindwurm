@@ -331,7 +331,9 @@ Implemented operations:
   use SHUFPD, four-dword shuffles use PSHUFD or SHUFPS when possible;
   contiguous lanes of one source shift down with PSRLDQ, two halves join with
   PUNPCKLQDQ/PUNPCKLDQ, and interleaving the low or high halves of two
-  sources is one unpack. A shuffle that keeps every lane in place is one
+  sources is one unpack. Four dwords of two sources, one half of the
+  result mixing both, are two SHUFPS (`_two_shufps()`, LLVM's
+  `lowerShuffleWithSHUFPS()`). A shuffle that keeps every lane in place is one
   blend, as LLVM's `lowerShuffleAsBlend()`: VPBLENDD of integer dwords and
   qwords with AVX2, BLENDPS/BLENDPD or PBLENDW with SSE4.1, else ANDPS,
   ANDNPS and ORPS under a constant mask (`_inplace_blend()`). Before
@@ -417,7 +419,12 @@ a splat, is one move. Lanes come out with `pextrw`, and with SSE4.1
 `pextrb/d/q`. An integer extension or truncation by a factor of four or
 more whose chunks would be narrower than 32 bits becomes a chain of casts
 by two (`_step_casts()`): `trunc <8 x i64>` to `<8 x i8>` goes through
-`i32` and `i16`.
+`i32` and `i16`. An extension of a padded vector does so too on SSE2,
+whose chunks then share each unpack; with SSE4.1 one `pmovsx`/`pmovzx`
+per chunk extends the low lanes of its source chunk at once, also where
+that chunk would be narrower than a register (`zext_in_reg`,
+`sext_in_reg`, selected as the extensions they are). A load's lanes still
+load one by one extended there.
 
 Load pieces are created on demand and shared among users. No retained piece
 reads outside the original access; an unused piece can be discarded. Wide

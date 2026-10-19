@@ -1682,10 +1682,18 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         if element_bits(operand) != element_bits(typ):
             raise ValueError("A vector mask extends to its compare's lane width")
         return select_mask(ctx, compare)
+    # An extension in the register takes the low lanes of a source with more
+    # lanes; the instructions below extend the low lanes anyway.
+    in_register = instruction.name in (generic_ops.I_ZExtInReg, generic_ops.I_SExtInReg)
+    signed = instruction.name in (generic_ops.I_SExt, generic_ops.I_SExtInReg)
     if (
         not isinstance(typ.element_type, IntegerType)
         or not isinstance(source_type.element_type, IntegerType)
-        or typ.num_elements != source_type.num_elements
+        or (
+            typ.num_elements > source_type.num_elements
+            if in_register
+            else typ.num_elements != source_type.num_elements
+        )
     ):
         raise ValueError("Unsupported X86 vector integer cast")
     width, target_width = element_bits(source_type), element_bits(typ)
@@ -1710,11 +1718,15 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         return _truncate(ctx, block, result, width, target_width)
     if width < target_width and X86Feature.FeatureSSE41 in ctx.policy.features:
         # pmovsx/pmovzx extend the low lanes to any wider size at once.
-        stem = "PMOVSX" if instruction.name is generic_ops.I_SExt else "PMOVZX"
+        stem = "PMOVSX" if signed else "PMOVZX"
         letter = {8: "B", 16: "W", 32: "D", 64: "Q"}
         pair = f"{letter[width]}{letter[target_width]}"
-        folded = _extend_load(
-            ctx, instruction, block, getattr(ins, f"I_{stem}{pair}rm")
+        folded = (
+            None
+            if in_register
+            else _extend_load(
+                ctx, instruction, block, getattr(ins, f"I_{stem}{pair}rm")
+            )
         )
         if folded is not None:
             return folded
@@ -1723,7 +1735,7 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     while width < target_width:
         zero = _bits(ctx, 0)
         high = zero
-        if instruction.name is generic_ops.I_SExt:
+        if signed:
             compare = {8: ins.I_PCMPGTBrr, 16: ins.I_PCMPGTWrr, 32: ins.I_PCMPGTDrr}
             high = _binary(ctx, block, compare[width], zero, result)
         unpack = {8: ins.I_PUNPCKLBWrr, 16: ins.I_PUNPCKLWDrr, 32: ins.I_PUNPCKLDQrr}
@@ -3189,7 +3201,13 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
         generic_ops.I_FPTrunc,
     ):
         return _fp_conversion(ctx, value)
-    if value.name in (generic_ops.I_Trunc, generic_ops.I_ZExt, generic_ops.I_SExt):
+    if value.name in (
+        generic_ops.I_Trunc,
+        generic_ops.I_ZExt,
+        generic_ops.I_SExt,
+        generic_ops.I_ZExtInReg,
+        generic_ops.I_SExtInReg,
+    ):
         return _integer_cast(ctx, value)
     if value.name in (generic_ops.I_Shl, generic_ops.I_LShr, generic_ops.I_AShr):
         return _packed_shift(ctx, value)

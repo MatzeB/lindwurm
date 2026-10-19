@@ -5760,6 +5760,9 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_AShr: _isel_ashr,
     generic_ops.I_SExt: _isel_sext,
     generic_ops.I_ZExt: _isel_zext,
+    # Vector legalization's extensions in the register are vector values only.
+    generic_ops.I_ZExtInReg: _isel_vectors.select_value,
+    generic_ops.I_SExtInReg: _isel_vectors.select_value,
     generic_ops.I_IntToPtr: _isel_inttoptr,
     generic_ops.I_PtrToInt: _isel_ptrtoint,
     generic_ops.I_PtrToAddr: _isel_ptrtoint,

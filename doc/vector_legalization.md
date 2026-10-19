@@ -192,12 +192,23 @@ is two legal `add <4 x i32>`; an operation unrolled on split operands takes
 its lanes from the pieces, and builds result pieces.
 A chunk can be legal for the result but too narrow for an operand: the
 last piece of a `<5 x i32>` is one lane, legal at 32 bits, but its lane of
-a `<5 x i16>` source has 16, below any vector register. Such a piece goes
-lane by lane (`_chunk_by_lanes()`), each operand lane taken out of its
-piece, or for a load that only extensions read loaded on its own, the
-scalar results put into the piece; LLVM instead widens the source in a
-register and extends its low lanes (`*_EXTEND_VECTOR_INREG`), which
-selection here has no form for.
+a `<5 x i16>` source has 16, below any vector register. An extension
+judges the source on its own, as LLVM's type legalization does with
+`*_EXTEND_VECTOR_INREG`: each chunk extends the low lanes of a source chunk
+of at least 32 bits in the register (`zext_in_reg`, `sext_in_reg`;
+`_extend_in_register()`), the lanes past the vector's end the padding of
+its piece. A load that only extensions read loads such lanes on its own,
+one by one and extended (`_chunk_by_lanes()`), as it must not read past
+its end; other operations whose chunk is too narrow for an operand go lane
+by lane the same way, each operand lane taken out of its piece
+(`_operand_lane()`). The chunks and lanes a narrowed load takes come from
+one helper (`_narrowed_load()`).
+
+The short last piece of a widened vector, the `<1 x i32>` after the
+`<4 x i32>` of a `<5 x i32>`, has fewer lanes than its neighbors. A
+shuffle that reads it together with a whole piece widens it to the whole
+piece's lanes first (`_widen_sources()`), within its register, so that one
+two-source shuffle takes both, as LLVM's padded pieces of one width do.
 
 Unrolling keeps each lane's scalar in a cache, as the piece cache does: an
 `extractelement` of an unrolled operation's lane, or another unrolled

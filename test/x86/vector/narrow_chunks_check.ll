@@ -12,12 +12,22 @@ target triple = "x86_64-unknown-linux-gnu"
 @name.zext_5xi16_avx2 = private constant [16 x i8] c"zext_5xi16_avx2\00"
 @name.sext_5xi8 = private constant [10 x i8] c"sext_5xi8\00"
 @name.zext_9xi8 = private constant [10 x i8] c"zext_9xi8\00"
+@name.sext_xor_5xi8 = private constant [14 x i8] c"sext_xor_5xi8\00"
+@name.sext_xor_5xi8_sse41 = private constant [20 x i8] c"sext_xor_5xi8_sse41\00"
+@name.zext_xor_5xi16 = private constant [15 x i8] c"zext_xor_5xi16\00"
+@name.zext_xor_9xi8 = private constant [14 x i8] c"zext_xor_9xi8\00"
+@name.sext_xor_3xi8 = private constant [14 x i8] c"sext_xor_3xi8\00"
 
 declare i32 @puts(ptr)
 declare void @zext_5xi16(ptr, ptr)
 declare void @zext_5xi16_avx2(ptr, ptr)
 declare void @sext_5xi8(ptr, ptr)
 declare void @zext_9xi8(ptr, ptr)
+declare void @sext_xor_5xi8(ptr, ptr)
+declare void @sext_xor_5xi8_sse41(ptr, ptr)
+declare void @zext_xor_5xi16(ptr, ptr)
+declare void @zext_xor_9xi8(ptr, ptr)
+declare void @sext_xor_3xi8(ptr, ptr)
 
 define i32 @check(ptr %name, i1 %ok, i32 %failures) {
   br i1 %ok, label %pass, label %fail
@@ -93,6 +103,111 @@ exit:
   ret i1 %ok.next
 }
 
+define i1 @sext_xor_5xi8_ok() {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %ok = phi i1 [ true, %entry ], [ %ok.next, %loop ]
+  %in.address = getelementptr inbounds i8, ptr @input, i64 %i
+  %in = load i8, ptr %in.address
+  %flipped = xor i8 %in, 21
+  %expected = sext i8 %flipped to i64
+  %out.address = getelementptr inbounds i64, ptr @output, i64 %i
+  %actual = load i64, ptr %out.address
+  %same = icmp eq i64 %expected, %actual
+  %ok.next = and i1 %ok, %same
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 5
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i1 %ok.next
+}
+
+define i1 @sext_xor_5xi8_sse41_ok() {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %ok = phi i1 [ true, %entry ], [ %ok.next, %loop ]
+  %in.address = getelementptr inbounds i8, ptr @input, i64 %i
+  %in = load i8, ptr %in.address
+  %flipped = xor i8 %in, 21
+  %expected = sext i8 %flipped to i64
+  %out.address = getelementptr inbounds i64, ptr @output, i64 %i
+  %actual = load i64, ptr %out.address
+  %same = icmp eq i64 %expected, %actual
+  %ok.next = and i1 %ok, %same
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 5
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i1 %ok.next
+}
+
+define i1 @zext_xor_5xi16_ok() {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %ok = phi i1 [ true, %entry ], [ %ok.next, %loop ]
+  %in.address = getelementptr inbounds i16, ptr @input, i64 %i
+  %in = load i16, ptr %in.address
+  %flipped = xor i16 %in, 4660
+  %expected = zext i16 %flipped to i32
+  %out.address = getelementptr inbounds i32, ptr @output, i64 %i
+  %actual = load i32, ptr %out.address
+  %same = icmp eq i32 %expected, %actual
+  %ok.next = and i1 %ok, %same
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 5
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i1 %ok.next
+}
+
+define i1 @zext_xor_9xi8_ok() {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %ok = phi i1 [ true, %entry ], [ %ok.next, %loop ]
+  %in.address = getelementptr inbounds i8, ptr @input, i64 %i
+  %in = load i8, ptr %in.address
+  %flipped = xor i8 %in, 21
+  %expected = zext i8 %flipped to i16
+  %out.address = getelementptr inbounds i16, ptr @output, i64 %i
+  %actual = load i16, ptr %out.address
+  %same = icmp eq i16 %expected, %actual
+  %ok.next = and i1 %ok, %same
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 9
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i1 %ok.next
+}
+
+define i1 @sext_xor_3xi8_ok() {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %ok = phi i1 [ true, %entry ], [ %ok.next, %loop ]
+  %in.address = getelementptr inbounds i8, ptr @input, i64 %i
+  %in = load i8, ptr %in.address
+  %flipped = xor i8 %in, 21
+  %expected = sext i8 %flipped to i32
+  %out.address = getelementptr inbounds i32, ptr @output, i64 %i
+  %actual = load i32, ptr %out.address
+  %same = icmp eq i32 %expected, %actual
+  %ok.next = and i1 %ok, %same
+  %next = add i64 %i, 1
+  %done = icmp eq i64 %next, 3
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i1 %ok.next
+}
+
 define i32 @main() {
 entry:
   br label %fill
@@ -118,5 +233,20 @@ run:
   call void @zext_9xi8(ptr @output, ptr @input)
   %ok4 = call i1 @zext_9xi8_ok()
   %f4 = call i32 @check(ptr @name.zext_9xi8, i1 %ok4, i32 %f3)
-  ret i32 %f4
+  call void @sext_xor_5xi8(ptr @output, ptr @input)
+  %ok5 = call i1 @sext_xor_5xi8_ok()
+  %f5 = call i32 @check(ptr @name.sext_xor_5xi8, i1 %ok5, i32 %f4)
+  call void @sext_xor_5xi8_sse41(ptr @output, ptr @input)
+  %ok6 = call i1 @sext_xor_5xi8_sse41_ok()
+  %f6 = call i32 @check(ptr @name.sext_xor_5xi8_sse41, i1 %ok6, i32 %f5)
+  call void @zext_xor_5xi16(ptr @output, ptr @input)
+  %ok7 = call i1 @zext_xor_5xi16_ok()
+  %f7 = call i32 @check(ptr @name.zext_xor_5xi16, i1 %ok7, i32 %f6)
+  call void @zext_xor_9xi8(ptr @output, ptr @input)
+  %ok8 = call i1 @zext_xor_9xi8_ok()
+  %f8 = call i32 @check(ptr @name.zext_xor_9xi8, i1 %ok8, i32 %f7)
+  call void @sext_xor_3xi8(ptr @output, ptr @input)
+  %ok9 = call i1 @sext_xor_3xi8_ok()
+  %f9 = call i32 @check(ptr @name.sext_xor_3xi8, i1 %ok9, i32 %f8)
+  ret i32 %f9
 }
