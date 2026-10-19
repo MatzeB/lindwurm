@@ -565,3 +565,113 @@ exit:
     );
     stable(e.module());
 }
+
+#[test]
+fn offset_inverses_preserve_source_promises_and_wrap_at_the_scalar_width() {
+    for bits in [8u32, 64, 129] {
+        for inner_op in [Opcode::Add, Opcode::Sub] {
+            let spelling = if inner_op == Opcode::Add {
+                "add"
+            } else {
+                "sub"
+            };
+            let minimum = -(num_bigint::BigInt::from(1) << (bits - 1));
+            let source = format!(
+                "define i{bits} @f(i{bits} %x) {{\nentry:\n %plain={spelling} i{bits} %x,7\n %flagged={spelling} nsw i{bits} %x,7\n %wrapped=add i{bits} %x,{minimum}\n ret i{bits} %x\n}}\n"
+            );
+            let mut m = llvm_parse::parse_module(&source).unwrap();
+            let f = function(&m, "f");
+            let x = value(&m, f, "x");
+            let plain = value(&m, f, "plain");
+            let flagged = value(&m, f, "flagged");
+            let wrapped = value(&m, f, "wrapped");
+            let before = end(&m, f);
+            let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
+            let seven = e.integer_constant(bits, 7).unwrap();
+            let inverse = if inner_op == Opcode::Add {
+                Opcode::Sub
+            } else {
+                Opcode::Add
+            };
+            assert_eq!(e.binary(inverse, plain, seven, before).unwrap(), x);
+            assert_ne!(e.binary(inverse, flagged, seven, before).unwrap(), x);
+            let minimum = e.integer_constant(bits, minimum).unwrap();
+            assert_eq!(e.binary(Opcode::Add, wrapped, minimum, before).unwrap(), x);
+            let offset = e
+                .integer_constant(bits, (num_bigint::BigInt::from(1) << bits) - 7)
+                .unwrap();
+            let original = if inner_op == Opcode::Add {
+                plain
+            } else {
+                flagged
+            };
+            if inner_op == Opcode::Add {
+                assert_eq!(e.binary(Opcode::Add, original, offset, before).unwrap(), x);
+            }
+            e.module().verify().unwrap();
+        }
+    }
+}
+
+#[test]
+fn casts_share_across_reverse_requests_but_not_poison_promises_or_sibling_paths() {
+    let source = "@g = global i8 0
+ define i64 @other() { %cast=ptrtoint ptr @g to i64\n ret i64 %cast }
+ define i64 @f(i64 %x, i32 %y, i1 %c) {
+entry:
+ %marker=add i64 %x,0
+ %flagged=trunc nuw i64 %x to i32
+ %negative=zext nneg i32 %y to i64
+ br i1 %c,label %left,label %right
+left:
+ %left_cast=trunc i64 %x to i16
+ ret i64 %x
+right:
+ ret i64 %x
+}";
+    let mut m = llvm_parse::parse_module(source).unwrap();
+    let f = function(&m, "f");
+    let x = value(&m, f, "x");
+    let y = value(&m, f, "y");
+    let marker = instruction(&m, value(&m, f, "marker"));
+    let flagged = value(&m, f, "flagged");
+    let negative = value(&m, f, "negative");
+    let sibling = value(&m, f, "left_cast");
+    let before = end(&m, f);
+    let entry_end = *m
+        .block(m.instruction(marker).unwrap().parent)
+        .unwrap()
+        .instructions()
+        .last()
+        .unwrap();
+    let global = m
+        .globals()
+        .find(|(_, g)| m.name(g.value).unwrap() == Some("g"))
+        .unwrap()
+        .1
+        .value;
+    let mut e = InstructionEmitter::new(&mut m, f, x86_default_data_layout()).unwrap();
+    let late = e
+        .cast(Opcode::Trunc, x, Type::Integer(32), entry_end)
+        .unwrap();
+    let early = e.cast(Opcode::Trunc, x, Type::Integer(32), marker).unwrap();
+    assert_eq!(late, early);
+    assert_ne!(early, flagged);
+    assert_ne!(
+        e.cast(Opcode::ZExt, y, Type::Integer(64), before).unwrap(),
+        negative
+    );
+    assert_ne!(
+        e.cast(Opcode::Trunc, x, Type::Integer(16), before).unwrap(),
+        sibling
+    );
+    e.cast(Opcode::PtrToInt, global, Type::Integer(64), before)
+        .unwrap();
+    let snapshot = llvm_print::print_module(e.module()).unwrap();
+    assert!(
+        e.cast(Opcode::Trunc, x, Type::Integer(128), before)
+            .is_err()
+    );
+    assert_eq!(llvm_print::print_module(e.module()).unwrap(), snapshot);
+    e.module().verify().unwrap();
+}

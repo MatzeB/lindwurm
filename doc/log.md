@@ -11146,3 +11146,28 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Rust, eight fewer and 136 equal. Largest remaining excesses are two each
   in G_do_miller, bmha_init and genG__align11. Full parity remains unfinished;
   these counts do not prove general equivalence or runtime performance.
+
+
+## 2026-10-18 — Share casts and cancel inverse offsets during LSR expansion
+
+- Cancel only plain inverse Add/Sub constant offsets modulo scalar width.
+  Share exact dominating plain casts through native use lists, choosing by
+  function layout. Insert new casts at the first legal selected-block point
+  when their source is available, supporting reversed request order without
+  moving existing instructions. Preserve poison, nonintegral pointer, EH,
+  cross-function ownership and rollback guards.
+- bmha_init drops nine to seven scalar PHIs, matching Python; these were two
+  redundant exit merges rather than loop counters. Added a reduced fixture
+  with 40 original/native/expected executions checking callback traces under
+  normal/zero budgets. The isolated previous commit fails (three casts vs one).
+  Unit tests cover wide modular cancellation and cast safety. All 84 related
+  tests, Clippy and formatting pass.
+- Fresh broad486 and original151 replays have no pass failures and all raw
+  outputs LLVM-verify. Counts become 326/16/144 and 98/5/48. Pinned46 becomes
+  13/4/29; inline23 stays 6/8/9. Inspected losses of raw textual matches are
+  independent cast placement or plain inverse-offset cancellation; details
+  and artifact paths are in doc/strength_reduction_differences.md. All 1,107
+  inline calls and three negative controls pass. No new Python bug found.
+- Fourteen broader mismatches still have more scalar PHIs, eight fewer and
+  138 equal. Full parity and whole-program bmha_init execution remain unproven;
+  target cost modeling stays deferred.

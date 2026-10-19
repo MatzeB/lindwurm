@@ -199,3 +199,46 @@ not a classification of all remaining output differences. Artifacts:
 - `/tmp/llparse-lsr-parent-cleanup-bench-01/report.json`
 - `/tmp/llparse_lsr_parent_cleanup_verify.log`
 - `/tmp/llparse_lsr_parent_cleanup_before.log`
+
+
+## Cancel inverse offsets and share dominating casts
+
+The two extra scalar PHIs in bmha_init were exit merges, rather than extra
+loop counters. Expansion separately computed `trunc(iv)` and
+`trunc((iv-1)+1)`. The emitter now cancels inverse plain constant offsets modulo
+the scalar width and reuses identical dominating plain casts through native
+operand use lists. Candidate choice follows function layout, independently of
+use-list order. New casts start at the first legal point of the selected block
+when their operand is already available, allowing reverse expansion requests
+to share them. Existing instructions are not moved. Mandatory EH placement,
+nonintegral pointer checks and rollback remain enforced. Flagged operations
+are excluded from both offset cancellation and cast reuse.
+
+bmha_init drops from nine to seven scalar PHIs, matching Python. A reduced
+exit-merge regression passes 40 original/native executions with independent
+expected returns and callback traces under normal/zero budgets; the previous
+commit fails its one-cast assertion with three casts. Unit tests cover 8-, 64-
+and 129-bit arithmetic, modular wrap, poison promises, sibling dominance,
+foreign-function uses and failed-emission rollback. All 84 related tests and
+Clippy pass. This is not a whole-function execution proof for bmha_init.
+
+All 486 broader and 151 original-sample raw outputs LLVM-verify, with no pass
+failures. Raw comparison counts change to 326 exact/16 order-only/144 other
+and 98/5/48 respectively. The pinned sample becomes 13/4/29; inline remains
+6/8/9, with all 1,107 execution calls and three negative controls passing.
+The newly nonmatching cases have individually inspected explanations:
+
+- McCat 05-eks `5_main.ll`, main: a plain truncation precedes two independent
+  loads; memory operations retain their relative order.
+- Prolangs-C assembler `0_assem.ll`, main: `(iv-1)+1` folds to `iv` modulo i32.
+- `lsr_uses.ll`, mixed_phi: `(iv+1)-1` folds to `iv` modulo i64. Its original
+  join PHI remains with equal inputs.
+- gnugo `9_findsavr.ll`, findsaver: three plain truncations precede calls to
+  initmark; their operands were already available and no memory access moves.
+
+Among the 160 raw broader mismatches, 14 now have more scalar PHIs in Rust,
+eight fewer and 138 equal. G_do_miller and genG__align11 still have two extra
+PHIs each. Counts are triage evidence; full parity remains unproven.
+Artifacts: `/tmp/llparse-lsr-cast-reuse-{bench,151,candidates,inline}-01`,
+`/tmp/llparse-lsr-cast-reuse-inline-execution-01`, and
+`/tmp/llparse_lsr_cast_reuse_{gate,clippy,verify,151_verify,inventory,before}.log`.

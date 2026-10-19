@@ -435,3 +435,74 @@ fn independently_prepared_outside_edges_remain_eligible_for_special_formulas() {
     assert!(plan.uses().iter().any(|u| u.group.kind == UseKind::Special));
     llvm_check(&stable(&m), false);
 }
+
+#[test]
+fn exit_merges_share_the_preincrement_cast_and_preserve_callback_values() {
+    const SOURCE: &str = include_str!("fixtures/lsr_shared_exit_cast.ll");
+    for max_states in [0, 100_000] {
+        let mut m = llvm_parse::parse_module(SOURCE).unwrap();
+        let f = m.functions().find(|(_, f)| !f.declaration).unwrap().0;
+        llparse::llvm_passes::run_lsr_pipeline(
+            &mut m,
+            f,
+            x86_default_data_layout(),
+            &X86StrengthReductionPolicy::default(),
+            SelectionOptions { max_states },
+        )
+        .unwrap();
+        if max_states != 0 {
+            let casts = m
+                .function(f)
+                .unwrap()
+                .blocks()
+                .iter()
+                .flat_map(|&b| m.block(b).unwrap().instructions())
+                .filter(|&&i| m.instruction(i).unwrap().opcode == Opcode::Trunc)
+                .count();
+            assert_eq!(casts, 1);
+            for &i in m.block(block(&m, "join")).unwrap().instructions() {
+                if let Some(incomings) = m.instruction(i).unwrap().phi_incomings() {
+                    let values: std::collections::HashSet<_> = incomings
+                        .map(|p| m.operand(p.value).unwrap().value)
+                        .collect();
+                    assert_eq!(values.len(), 1);
+                }
+            }
+        }
+        let native = stable(&m);
+        let original = SOURCE.replace("@search(", "@original_search(");
+        let mut text = [native.as_str(), original.as_str()]
+            .iter()
+            .map(|s| {
+                s.lines()
+                    .filter(|l| !l.starts_with("declare "))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        text.push_str("\n@trace=global i64 0\ndefine void @consume(i64 %x){\n %old=load i64,ptr @trace\n %scaled=mul i64 %old,131\n %next=add i64 %scaled,%x\n store i64 %next,ptr @trace\n ret void\n}\ndefine i32 @main(){\nentry:\n");
+        let mut index = 0;
+        for n in [0u32, 1, 2, 3, 7, 16, 31, 64, u32::MAX, 0x80000000] {
+            for found in [false, true] {
+                let positive = (n as i32) > 0;
+                let result = if !positive || found { n } else { 0 };
+                let mut trace = 0u64;
+                if positive {
+                    let count = if found { 1 } else { n };
+                    for i in 0..count {
+                        trace = trace.wrapping_mul(131).wrapping_add(u64::from(n - i - 1));
+                    }
+                }
+                text.push_str(&format!(" store i64 0,ptr @trace\n %a{index}=call i32 @search(i32 {n},i1 {found})\n %ta{index}=load i64,ptr @trace\n store i64 0,ptr @trace\n %b{index}=call i32 @original_search(i32 {n},i1 {found})\n %tb{index}=load i64,ptr @trace\n %same{index}=icmp eq i32 %a{index},%b{index}\n %value{index}=icmp eq i32 %a{index},{result}\n %ca{index}=icmp eq i64 %ta{index},{trace}\n %cb{index}=icmp eq i64 %tb{index},{trace}\n %results{index}=and i1 %same{index},%value{index}\n %callbacks{index}=and i1 %ca{index},%cb{index}\n %ok{index}=and i1 %results{index},%callbacks{index}\n %all{index}=and i1 {},%ok{index}\n",if index==0 {"true".into()}else{format!("%all{}",index-1)}));
+                index += 1;
+            }
+        }
+        assert_eq!(index, 20);
+        text.push_str(&format!(
+            " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+            index - 1
+        ));
+        llvm_check(&text, true);
+    }
+}

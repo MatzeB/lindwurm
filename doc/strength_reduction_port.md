@@ -1639,3 +1639,22 @@ zero budgets; all 144 related tests pass. Jacobi drops 49 to 40 scalar PHIs
 output. Raw match counts remain unchanged. The remaining extra-PHI cases and
 coverage limits are tracked in
 [strength_reduction_differences.md](strength_reduction_differences.md).
+
+
+## Share equivalent cast results across exit expansions
+
+Plain inverse constant offsets now cancel modulo the integer width. Identical
+plain casts share dominating native values, with deterministic candidate
+selection and operand-available early placement for newly emitted casts.
+Poison promises, EH placement and nonintegral pointer restrictions remain
+conservative. Existing instructions are not moved or rewritten by the emitter.
+
+bmha_init's two excess exit PHIs disappear (nine to seven, matching Python).
+All 84 related tests pass, including 40 reduced original/native executions;
+the previous commit fails the reduced cast-count regression. All 486 broader
+and 151 original outputs LLVM-verify. Broader raw counts are now 326/16/144
+(exact/order-only/other); original counts 98/5/48. The newly nonmatching outputs
+are explained by pure cast placement or inverse-offset simplification in
+[strength_reduction_differences.md](strength_reduction_differences.md).
+All 1,107 inline execution calls and three negative controls still pass.
+Fourteen broader cases retain extra scalar PHIs; full parity is unfinished.

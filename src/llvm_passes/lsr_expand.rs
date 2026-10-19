@@ -103,8 +103,9 @@ impl EmittedCounter {
         self.increment
     }
 }
-/// Emits plain wrapping scalar instructions, with constant folding, six-
-/// instruction local reuse and hoisting bounded by operand availability.
+/// Emits plain wrapping scalar instructions, with constant folding and inverse
+/// constant-offset cancellation. Binary operations scan six earlier instructions;
+/// casts share dominating plain casts and hoist when operands are available.
 /// Errors roll back newly inserted instructions/uses; interned constants may
 /// remain. No CFG edges or existing instruction operands are changed.
 pub struct InstructionEmitter<'m, 'l> {
@@ -298,6 +299,9 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 self.module.add_constant_value(ty, Constant::Poison)?
             });
         }
+        if let Some(value) = self.cancel_offsets(opcode, lhs, rhs)? {
+            return Ok(value);
+        }
         if let Some(value) = self.scan(before, opcode, lhs, rhs)? {
             return Ok(value);
         }
@@ -309,6 +313,101 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             at,
             "lsr.op",
         )
+    }
+    // Cancel only plain scalar constant offsets; a source promise must not
+    // disappear merely because the requested new operation is unflagged.
+    fn cancel_offsets(
+        &self,
+        opcode: Opcode,
+        lhs: ValueId,
+        rhs: ValueId,
+    ) -> Result<Option<ValueId>, ExpansionError> {
+        if !matches!(opcode, Opcode::Add | Opcode::Sub) {
+            return Ok(None);
+        }
+        let Some(outer) = self.integer(rhs)? else {
+            return Ok(None);
+        };
+        let ValueKind::Instruction(id) = self.module.value(lhs)?.kind else {
+            return Ok(None);
+        };
+        let instruction = self.module.instruction(id)?;
+        if !matches!(instruction.opcode, Opcode::Add | Opcode::Sub)
+            || !reuse::plain_properties(instruction)
+            || instruction.operands().len() != 2
+        {
+            return Ok(None);
+        }
+        let base = self
+            .module
+            .operand(instruction.operands()[0])?
+            .value
+            .ok_or(IrError::BrokenLink)?;
+        let offset = self
+            .module
+            .operand(instruction.operands()[1])?
+            .value
+            .ok_or(IrError::BrokenLink)?;
+        let Some(inner) = self.integer(offset)? else {
+            return Ok(None);
+        };
+        let delta = (if instruction.opcode == Opcode::Sub {
+            -inner
+        } else {
+            inner
+        }) + (if opcode == Opcode::Sub { -outer } else { outer });
+        let bits = self.bits(&self.module.value(lhs)?.ty)?;
+        let mask = (BigInt::from(1) << bits) - 1;
+        Ok(((delta & mask) == BigInt::from(0)).then_some(base))
+    }
+    fn reusable_cast(
+        &self,
+        opcode: Opcode,
+        value: ValueId,
+        ty: &Type,
+        before: InstructionId,
+    ) -> Result<Option<ValueId>, ExpansionError> {
+        // Operand use-list hints do not determine which equivalent cast wins.
+        let mut candidates = Vec::new();
+        for &slot in self.module.value(value)?.uses() {
+            let crate::llvm_ir::OperandOwner::Instruction(id) = self.module.operand(slot)?.owner
+            else {
+                continue;
+            };
+            let instruction = self.module.instruction(id)?;
+            if instruction.opcode != opcode
+                || instruction.operands().len() != 1
+                || !reuse::plain_properties(instruction)
+                || self.module.block(instruction.parent)?.parent != self.function()
+            {
+                continue;
+            }
+            let Some(result) = instruction.result else {
+                continue;
+            };
+            if &self.module.value(result)?.ty != ty
+                || !self.placement.available(self.module, result, before)?
+            {
+                continue;
+            }
+            let block = self
+                .module
+                .function(self.function())?
+                .blocks()
+                .iter()
+                .position(|&b| b == instruction.parent)
+                .ok_or(IrError::BrokenLink)?;
+            let position = self
+                .module
+                .block(instruction.parent)?
+                .instructions()
+                .iter()
+                .position(|&i| i == id)
+                .ok_or(IrError::BrokenLink)?;
+            candidates.push((block, position, result));
+        }
+        candidates.sort_unstable_by_key(|&(block, position, _)| (block, position));
+        Ok(candidates.first().map(|&(_, _, result)| result))
     }
     fn scan(
         &self,
@@ -375,7 +474,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         ) {
             return Err(IrError::UnsupportedOpcode.into());
         }
-        let at = self.operands(before, &[value])?;
+        let mut at = self.operands(before, &[value])?;
         let from = self.module.value(value)?.ty.clone();
         if opcode == Opcode::PtrToInt
             && self
@@ -419,6 +518,25 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
                 unsigned
             };
             return Ok(self.module.add_integer_constant(ty, number)?);
+        }
+        // Expansion requests arrive in use order, not instruction order.
+        // Place new casts at the block's first legal point when their source
+        // is already available, so a later request for an earlier user shares
+        // them without moving or rewriting an existing instruction.
+        let first = self
+            .placement
+            .first_insertion(self.module, self.module.instruction(at)?.parent)?;
+        match self.placement.anchor(self.module, first, false) {
+            Ok(()) => {
+                if self.placement.available(self.module, value, first)? {
+                    at = first;
+                }
+            }
+            Err(ExpansionError::InvalidAnchor(_)) => {}
+            Err(error) => return Err(error),
+        }
+        if let Some(result) = self.reusable_cast(opcode, value, &ty, before)? {
+            return Ok(result);
         }
         self.emit(
             opcode,
