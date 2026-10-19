@@ -35,6 +35,45 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: ordinary comparisons before parity in AMGmk row guards
+
+Compared main `e945ed09` with `1e7ac97e` on the Intel Core i5-1340P,
+Linux, clang/llc 21.1.8 and Valgrind 3.26.0. Both configurations compile the
+same cached LLVM IR and pass the suite's output check. Separate invocations
+of `scripts/bench.py --callgrind -e '' --core any -j 2 AMGmk` used
+`-c before=llpc:/home/matze/dev/llparse_codex_3_perf_base` and
+`-c after=llpc:/home/matze/dev/llparse_codex_3`, with state under
+`/home/matze/llparse_bench_state/codex_3_perf`. Artifacts are
+`run-eubpamht` and `run-c5en9vx3`.
+The host was busy, so this measures executed instructions, not cycles.
+
+| Scope | Before Ir | After Ir | Change |
+|---|---:|---:|---:|
+| Whole program, including shared libraries | 43,435,354,396 | 43,185,350,382 | -250,004,014 |
+| `hypre_BoomerAMGSeqRelax` | 23,342,034,000 | 23,092,034,000 | -250,000,000 |
+| `hypre_CSRMatrixMatvec` | 15,820,218,004 | 15,820,214,004 | -4,000 |
+
+Whole-program Ir falls by 0.58%. Function rows are exclusive
+instruction counts from the annotated executable disassembly. Static code
+is unchanged at 6,682 instructions; the assembly differs
+only at compound floating-point branches in `1_csr_matvec.s` and
+`6_relax.s`.
+
+In `hypre_BoomerAMGSeqRelax`, the diagonal guard used `jp 1f; je skip; 1:`.
+It now uses `jne 1f; jnp skip; 1:`, letting an ordinary nonzero diagonal
+bypass the second jump. OR conditions likewise test the ordinary flags
+before parity. NaN results and branch layout remain unchanged.
+
+The initial `--no-run -c main=llpc:... -c llc` inventory at `1c961dc6`
+covered AMGmk, IRSmk, miniGMG and scimark2 (`run-ggf9t71n`). llc's AMGmk
+assembly already checks inequality before parity. Its optional full
+Callgrind run was stopped; no llc dynamic count is used here. The final
+before/after comparison uses the same parent revision to exclude the vector
+changes merged while that inventory was running.
+
+This addresses the parity-test component of TODO's per-row setup item.
+Materialized guards, sign extensions and register copies remain open.
+
 ## 2026-10-18: min/max without an instruction as a compare and a select
 
 **Change:** `307bdd75` (`2e8c5f26` before integration): integer min/max of

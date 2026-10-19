@@ -782,6 +782,8 @@ before keeping it.
     parity, so AMGmk's nonzero diagonal skips the second test while retaining
     NaN semantics (doc/x86_flags.md). Guard materialization, sign extensions
     and copies remain to be investigated separately.
+    See doc/benchmark_log.md, "ordinary comparisons before parity in AMGmk
+    row guards", for the measured scope.
 17. **Bit-packing loops** (~2.6e9; huffbench `compdecomp`): `setne` into a
     zeroed register and `add` where llc ORs the `setne` byte into the
     byte being built; the decoder takes one compare more per bit.
