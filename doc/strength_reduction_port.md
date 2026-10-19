@@ -20,13 +20,16 @@ selection, verified formula application, temporary-PHI cleanup and DCE.
 `run_lsr_pipeline` exposes policy and selection-budget arguments; the x86
 wrappers use default policy/options. `run_lsr_stages` retains the independently
 callable pattern subpipeline. Textual API removal is complete; both paths use
-the module-owned LLVM value graph. Remaining exit/chain/invariant and critical/
-EH edge preparation still prevent full Python pass parity.
+the module-owned LLVM value graph. Automatic chain expansion, invariant fixups
+and exit-value rewriting also run. Unsupported control-flow preparation and
+remaining final-output differences still prevent full Python pass parity.
 
-The curated Python comparison last retained 18/19 exact matches after ignoring
-local names, with only equivalent data-layout spelling remaining. The historical
-broader 24-case sample had 3 matches, 20 mismatches and one Python-unsupported
-case. Those numbers do not establish general strength-reduction parity.
+The current Python inline comparison has 7 exact matches and 16 output
+differences across 23 cases after ignoring local names, with no unsupported
+cases or failures. Several differences are only PHI input/equality operand
+order; others involve counter phases, extra counters, formula choices or more
+aggressive dead-code removal. The pinned 46-function corpus transforms and
+LLVM-verifies. These checks do not establish general strength-reduction parity.
 
 ## Implementation order and checks
 
@@ -1316,3 +1319,24 @@ normal/zero budgets across 48 original/native comparisons. The pinned 46-functio
 corpus still LLVM-verifies. Exact comparison remains seven matches and sixteen
 differences; the Python unreachable-use example now differs only in equivalent
 counter phase and PHI input order, with both outputs using poison in dead inputs.
+
+## Share newly emitted pre/post counters
+
+Ordinary post-increment expansion now reads the update of the same base
+recurrence used by pre-increment readers. Previously it unconditionally emitted
+a shifted recurrence, which could leave two PHIs for one selected register.
+The Python narrow-compare example now has one wide counter, matching Python;
+its remaining differences are PHI input and equality operand order. The shadow
+counter example now differs only in PHI input order.
+
+Two cases retain shifted expansion: cancellation must not carry a poison stride
+into a defined first read, and an already available shifted source counter can
+avoid allocating another PHI. The latter keeps the scaled-sum example at one
+counter; its phase still differs equivalently from Python's result.
+
+Tests check both pre/post query orders without source candidates, wrapping
+symbolic strides, existing shifted-counter reuse, and cancelled poison strides.
+Execution checks cover 64 modular pre/post reads, the shifted source loop, and
+64 original/native narrow-compare array sums. The 46-function corpus still
+LLVM-verifies. Raw final-output comparison remains 7 exact/16 differences/0
+failures; phase sharing with other existing counters still needs investigation.

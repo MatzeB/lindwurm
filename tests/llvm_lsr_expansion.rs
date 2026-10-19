@@ -269,6 +269,120 @@ fn post_increment_reads_have_separate_cache_entries_and_positions() {
 }
 
 #[test]
+fn newly_emitted_pre_and_post_reads_share_one_counter_and_execute_wrapping_steps() {
+    for post_first in [false, true] {
+        let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_dag.ll")).unwrap();
+        let f = function(&m, "affine");
+        let header = block(&m, f, "loop");
+        let ret = terminator(&m, block(&m, f, "exit"));
+        let layout = llvm_passes::x86_default_data_layout();
+        let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+        let expression = analysis
+            .describe(header, value(&m, f, "iv"))
+            .unwrap()
+            .unwrap();
+        // Do not offer source counters: exercise sharing of newly emitted ones.
+        let inputs = ExpansionInputs::from_data(analysis.into_data());
+        let mut expander = ExpressionExpander::new(&mut m, f, layout, &inputs).unwrap();
+        let plain = ExpansionOptions::default();
+        let post = ExpansionOptions {
+            post_increment: HashSet::from([header]),
+            ..Default::default()
+        };
+        let (pre, after) = if post_first {
+            let after = expander.expand(&expression, header, ret, &post).unwrap();
+            (
+                expander.expand(&expression, header, ret, &plain).unwrap(),
+                after,
+            )
+        } else {
+            let pre = expander.expand(&expression, header, ret, &plain).unwrap();
+            (
+                pre,
+                expander.expand(&expression, header, ret, &post).unwrap(),
+            )
+        };
+        let phis = expander
+            .inserted()
+            .iter()
+            .filter(|&&i| expander.module().instruction(i).unwrap().opcode == Opcode::Phi)
+            .count();
+        assert_eq!(phis, 1, "post_first={post_first}");
+        let llparse::llvm_ir::ValueKind::Instruction(update) =
+            expander.module().value(after).unwrap().kind
+        else {
+            panic!("expected update");
+        };
+        let operands = expander.module().instruction(update).unwrap().operands();
+        assert_eq!(
+            expander.module().operand(operands[0]).unwrap().value,
+            Some(pre)
+        );
+        assert_eq!(
+            expander.expand(&expression, header, ret, &post).unwrap(),
+            after
+        );
+        drop(expander);
+        m.set_operand(m.instruction(ret).unwrap().operands()[0], after)
+            .unwrap();
+        let mut text = stable(&m);
+        text.push_str("\ndefine i32 @main() {\nentry:\n");
+        for seed in 0..32u64 {
+            let start = seed.wrapping_mul(0x9e3779b97f4a7c15);
+            let step = seed.wrapping_mul(997).wrapping_sub(1199);
+            let trips = seed % 7 + 1;
+            let expected = start.wrapping_add(step.wrapping_mul(trips));
+            text.push_str(&format!(" %r{seed} = call i64 @affine(i64 {start},i64 {step},i8 {trips},i64 1)\n %ok{seed} = icmp eq i64 %r{seed}, {expected}\n %all{seed} = and i1 {}, %ok{seed}\n", if seed == 0 { "true".into() } else { format!("%all{}",seed-1) }));
+        }
+        text.push_str(" %status = select i1 %all31, i32 0, i32 1\n ret i32 %status\n}\n");
+        llvm_check(&text, true);
+    }
+}
+
+#[test]
+fn post_reads_reuse_an_existing_shifted_counter_without_allocating_a_base() {
+    let mut m = llvm_parse::parse_module(
+        "define i8 @f() {
+entry:
+  br label %loop
+loop:
+  %iv = phi i8 [-32, %entry], [%next, %loop]
+  %next = add i8 %iv, 1
+  %again = icmp slt i8 %next, 0
+  br i1 %again, label %loop, label %exit
+exit:
+  ret i8 %iv
+}",
+    )
+    .unwrap();
+    let f = function(&m, "f");
+    let header = block(&m, f, "loop");
+    let ret = terminator(&m, block(&m, f, "exit"));
+    let iv = value(&m, f, "iv");
+    let layout = llvm_passes::x86_default_data_layout();
+    let mut analysis = LoopRecurrences::new(&m, f, layout).unwrap();
+    let mut expression = analysis.describe(header, iv).unwrap().unwrap();
+    expression.start = analysis
+        .expressions_mut()
+        .add(&expression.start, &expression.step, -1)
+        .unwrap();
+    let inputs = ExpansionInputs::capture(analysis).unwrap();
+    let mut expander = ExpressionExpander::new(&mut m, f, layout, &inputs).unwrap();
+    let options = ExpansionOptions {
+        post_increment: HashSet::from([header]),
+        ..Default::default()
+    };
+    assert_eq!(
+        expander.expand(&expression, header, ret, &options).unwrap(),
+        iv
+    );
+    assert!(expander.inserted().is_empty());
+    let mut text = stable(expander.module());
+    text.push_str("\ndefine i32 @main() {\n %r = call i8 @f()\n %ok = icmp eq i8 %r, -1\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}
+
+#[test]
 fn a_failed_root_removes_completed_children_and_preserves_previous_expansions() {
     let mut m = llvm_parse::parse_module(include_str!("fixtures/lsr_expand_dag.ll")).unwrap();
     let f = function(&m, "nested");

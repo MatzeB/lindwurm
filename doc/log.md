@@ -10558,3 +10558,36 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Full LLVM IR coverage, complete intrinsic signatures and general historical
   upgrades remain open; neither schema agreement nor these corpus samples
   establish completion of the overall IR objective.
+
+## Share newly emitted pre/post strength-reduction counters
+
+- Continued final-pass comparison against Python af583f584cd339bab94fe36ddfd19d3b73b85670.
+  The 23 inline source programs run without unsupported cases or failures;
+  raw comparison remains seven exact matches and sixteen differences. This
+  count includes PHI input/equality operand ordering and deliberate stronger
+  DCE, as well as substantive remaining counter/formula differences.
+- Post-increment reads now use the base recurrence's update instead of always
+  creating a separate shifted PHI. Newly emitted pre/post reads share one PHI
+  in either query order. Keep canonical shifted expansion when start/step
+  cancellation would retain poison dependencies, and when an existing shifted
+  source counter avoids allocating another PHI. An intermediate unconditional
+  base-reuse change created an extra PHI in the scaled-sum example; the latter
+  guard prevents that regression and has a direct execution regression.
+- Python's narrow-compare example now uses one wide counter instead of two;
+  shadow-counter phase also matches. Those examples now differ only in PHI
+  input/equality operand order. The scaled-sum case keeps its original single
+  counter with an equivalent phase and fewer updates than Python.
+- Added source-free expansion tests with both query orders and 64 modular
+  execution checks, shifted-source execution, and the pinned narrow-compare
+  source with 64 original/native array-sum comparisons. Existing cancelled-
+  poison, nested post-increment, source-chain reuse and rollback tests pass.
+- All 57 related expansion/application/selection/chain/congruence/unreachable/
+  native-pipeline tests pass, plus the new full-pipeline narrow-compare test.
+  LLVM_OPT was explicitly set, so LLVM verification and execution ran. Logs:
+  /tmp/llparse_lsr_post_phase_final_gate.log and
+  /tmp/llparse_lsr_post_phase_pipeline.log. The 46 pinned candidate functions
+  transform and LLVM-verify: /tmp/llparse_lsr_post_phase_corpus.log.
+  Comparison: /tmp/llparse_lsr_post_phase_final_comparison.log.
+  Library/changed-test Clippy with denied warnings, formatting and diff checks
+  pass. Full strength-reduction parity remains incomplete; phase sharing with
+  other source counters and remaining final-output choices are next.

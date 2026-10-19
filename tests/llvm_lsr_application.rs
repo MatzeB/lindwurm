@@ -675,6 +675,40 @@ fn exact_source_reuse_keeps_flagged_integer_and_pointer_values_at_their_own_uses
 }
 
 #[test]
+fn narrow_exit_compare_shares_the_address_counter_update() {
+    let source = include_str!("fixtures/lsr_shared_post_counter.ll");
+    let mut m = llvm_parse::parse_module(source).unwrap();
+    let f = function(&m, "f");
+    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    let wide_phis = m
+        .function(f)
+        .unwrap()
+        .blocks()
+        .iter()
+        .flat_map(|&b| m.block(b).unwrap().instructions())
+        .filter(|&&i| {
+            let inst = m.instruction(i).unwrap();
+            inst.opcode == Opcode::Phi
+                && m.value(inst.result.unwrap()).unwrap().ty == Type::Integer(64)
+        })
+        .count();
+    assert_eq!(wide_phis, 1, "{}", stable(&m));
+    let mut text = stable(&m);
+    text.push_str(&source.replace("@f(", "@original("));
+    text.push_str("\n@p = global [64 x i32] zeroinitializer\n@q = global [64 x i64] zeroinitializer\ndefine i32 @main() {\nentry:\n");
+    for i in 0..64u64 {
+        let x = i.wrapping_mul(0x9e3779b9) as u32;
+        let y = i.wrapping_mul(0xd1b54a32d192ed03);
+        text.push_str(&format!(" %p{i} = getelementptr [64 x i32], ptr @p, i64 0, i64 {i}\n store i32 {x}, ptr %p{i}\n %q{i} = getelementptr [64 x i64], ptr @q, i64 0, i64 {i}\n store i64 {y}, ptr %q{i}\n"));
+    }
+    for n in 1..=64 {
+        text.push_str(&format!(" %a{n} = call i32 @f(ptr @p, ptr @q, i32 {n})\n %b{n} = call i32 @original(ptr @p, ptr @q, i32 {n})\n %ok{n} = icmp eq i32 %a{n}, %b{n}\n %all{n} = and i1 {}, %ok{n}\n", if n == 1 { "true".into() } else { format!("%all{}",n-1) }));
+    }
+    text.push_str(" %status = select i1 %all64, i32 0, i32 1\n ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}
+
+#[test]
 fn scaled_stores_keep_one_counter_and_execute_through_the_default_pipeline() {
     use llparse::llvm_analysis::lsr_selection::SelectionOptions;
     let source = include_str!("fixtures/lsr_source_reuse.ll");

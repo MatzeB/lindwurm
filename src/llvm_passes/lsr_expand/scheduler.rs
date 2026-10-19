@@ -241,7 +241,15 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                         }
                         continue;
                     }
-                    if let Some((shifted, _)) = shifted {
+                    // Keep the base recurrence for ordinary post reads, so
+                    // pre/post users share its PHI and read the update as in
+                    // Python's phi_for/_add_rec. Rebase only when computing
+                    // that update would retain a cancelled poison dependency
+                    // in the first value, or when the shifted recurrence is
+                    // already available and avoids allocating another PHI.
+                    if let Some((shifted, preserves_start)) = shifted
+                        && (!preserves_start || self.existing.contains_key(&shifted))
+                    {
                         let Kind::Counter { header, .. } = node.kind else {
                             unreachable!()
                         };
