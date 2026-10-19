@@ -73,6 +73,12 @@ factors. A private initializer may keep its one opaque read through an exact
 pointer-load phase translation, without granting general stable-value reuse.
 Next inspect counter selection/expansion stages directly for the remaining
 counter-excess/reduction families and prioritize a concrete transformation gap.
+The Viterbi extra destination PHI is traced: Python generates the native
+alternatives, then winner-register complexity pruning removes the destination
+choices before solving. Its own scorer rates the native set at 6 instructions
+versus the chosen 8, with 9 symbolic registers in each. This count difference
+is not evidence of a missing rewrite; the full case remains open for its other
+formulas/observations. Keep costs unchanged and avoid forcing this PHI count.
 Exact spellings and PHI counts remain
 diagnostics. Detailed target costs stay deferred. Historical counts, execution
 scopes and Python findings are recorded in the log, differences and bug notes.

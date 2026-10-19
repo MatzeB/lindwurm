@@ -12150,3 +12150,25 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-range-views-open-triage-01/report.json,
   /tmp/llparse-lsr-range-view-check-03/report.json and
   /tmp/llparse-lsr-range-views-regression-{default,integer,scalar}-01/report.json.
+
+## 2026-10-19 — Locate the Viterbi counter-choice divergence
+
+- Trace the actual dec_viterbi_F Python/native candidates, selections and
+  pre-expansion IR under common names. Both exact saved canonical outputs
+  remain unchanged. Remove the temporary native logging and rebuild the
+  ordinary binary; production and Python source remain untouched.
+- In original header bb39, Python generates the native destination-counter
+  alternatives, keeps them through earlier filters, then removes them during
+  winner-register complexity pruning. Its actual scorer rates the full native
+  recipe set at 6 estimated instructions/9 registers versus the selected 8/9.
+  The native set trades an extra recurrence for fewer additions. Earlier
+  dedicated filtering also removes two other address spellings in that set.
+- Do not force an equal PHI count or alter costs on this evidence. This is
+  selection-cause evidence, not measured target quality or a complete function
+  equivalence proof. The case and all 40 remaining reviews stay open. Record
+  the trace in the ledger so this counter-count investigation is not repeated.
+- Evidence: /tmp/llparse-lsr-viterbi-trace-01/summary.json and its hashed
+  candidate, counterfactual and pre-expansion artifacts. No new Python bug.
+- Refresh stale aggregate review counts from the existing case records;
+  this trace does not change any case's review status.
+- Pause requested by the user after this completed trace/documentation step.

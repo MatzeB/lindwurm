@@ -2997,3 +2997,56 @@ Reports: `/tmp/llparse-lsr-pcmp-range-focused-02/report.json`,
 `/tmp/llparse-lsr-range-views-open-triage-01/report.json`,
 `/tmp/llparse-lsr-range-view-check-03/report.json` and
 `/tmp/llparse-lsr-range-views-regression-{default,integer,scalar}-01/report.json`.
+
+## 2026-10-19 — Trace the Viterbi destination-counter choice
+
+The extra PHI in **dec_viterbi_F (00082)** belongs to original header bb39
+(reviewed output block 42). Both pipelines reproduce their saved canonical
+outputs exactly under common trace names. A temporary read-only native probe
+records the actual candidates and selection before expansion; it also leaves
+output unchanged. The probe was removed and the ordinary binary rebuilt.
+
+The relevant address formulas are generated on both sides. For destination
+uses 1/3 and memcpy argument uses 9/10, Python keeps the native alternatives
+through dedicated-register and same-scale filtering, then removes them in
+`_narrow_by_picking_winner_regs`. That stage restricts a large candidate space
+to a prevalent shared register before solving. Native search currently keeps
+the larger inventory; it has not missed these candidates or failed to expand
+the selected recipes.
+
+With n denoting the invariant half-length, P the destination base and k the
+iteration, the symbolic destination roles are:
+
+| | Python | Native |
+| --- | --- | --- |
+| Counter state | C=P+144k | A=P+1+144k; B=P+1+144n+144k |
+| Stores | C; C+144n | A-1; B-1 |
+| memcpy destinations | C+1; C+144n+1 | A; B |
+
+This explains address roles at the recurrence level. It is not a new
+whole-function equivalence/definedness proof; the case remains open.
+
+| Rating | Estimated instructions | Symbolic registers | Recurrences | Base additions |
+| --- | ---: | ---: | ---: | ---: |
+| Python's selected solution | 8 | 9 | 4 | 4 |
+| Native recipe set, rated by Python | 6 | 9 | 5 | 1 |
+| Native provisional rating | 6 | 9 | 5 | 1 |
+
+The counterfactual calls Python's actual `_rate_formula` on copies of its
+generated recipes. Its scorer prefers the native estimate; this is not proof
+that disabling one pruning stage alone would select that solution. Two other
+address spellings in the complete native set are removed by earlier Python
+dedicated filtering. No measured machine-performance claim follows.
+
+Therefore an extra PHI alone does not identify a missing optimization, and
+forcing this count to match would discard an alternative with a lower
+instruction estimate under the reference's own scorer. Leave cost weights
+unchanged. Future candidate-pruning work should be justified by search/runtime
+or target-quality evidence rather than exact PHI counts. The function's other
+formulas/observations remain unreviewed; **40 cases remain open**.
+
+Evidence: `/tmp/llparse-lsr-viterbi-trace-01/summary.json`,
+`python-plans.json`, `native-plans.txt` and `pruning-counterfactual.json` in the
+same directory. Named inputs, pre-expansion snapshots and both exact outputs
+are retained with hashes, along with the temporary instrumented/restored source.
+No production transformation, cost or Python source changed.
