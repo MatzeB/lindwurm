@@ -709,6 +709,36 @@ fn narrow_exit_compare_shares_the_address_counter_update() {
 }
 
 #[test]
+fn a_prepared_loop_shares_the_selected_counter_between_argument_and_exit_test() {
+    let source = include_str!("fixtures/lsr_shared_shifted_counter.ll");
+    let mut m = llvm_parse::parse_module(source).unwrap();
+    let f = function(&m, "f");
+    llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    let header = block(&m, f, "loop");
+    let phis = m
+        .block(header)
+        .unwrap()
+        .instructions()
+        .iter()
+        .filter(|&&i| m.instruction(i).unwrap().opcode == Opcode::Phi)
+        .count();
+    // The selected argument/exit counter and the unrelated running sum.
+    assert_eq!(phis, 2, "{}", stable(&m));
+    let mut text = stable(&m).replace("declare i64 @g(i64)\n", "");
+    text.push_str(
+        &source
+            .replace("declare i64 @g(i64)", "")
+            .replace("@f(", "@original("),
+    );
+    text.push_str("\ndefine i64 @g(i64 %x) {\n %square = mul i64 %x, %x\n %r = add i64 %square, 3\n ret i64 %r\n}\ndefine i32 @main() {\nentry:\n");
+    for n in 0..40 {
+        text.push_str(&format!(" %a{n} = call i64 @f(i64 {n})\n %b{n} = call i64 @original(i64 {n})\n %ok{n} = icmp eq i64 %a{n}, %b{n}\n %all{n} = and i1 {}, %ok{n}\n", if n == 0 { "true".into() } else { format!("%all{}",n-1) }));
+    }
+    text.push_str(" %status = select i1 %all39, i32 0, i32 1\n ret i32 %status\n}\n");
+    llvm_check(&text, true);
+}
+
+#[test]
 fn scaled_stores_keep_one_counter_and_execute_through_the_default_pipeline() {
     use llparse::llvm_analysis::lsr_selection::SelectionOptions;
     let source = include_str!("fixtures/lsr_source_reuse.ll");

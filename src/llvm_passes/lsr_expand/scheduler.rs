@@ -56,6 +56,7 @@ pub struct ExpressionExpander<'m, 'd, 'l> {
     nodes: Nodes,
     options: Vec<ExpansionOptions>,
     expanded: HashMap<Key, ValueId>,
+    emitted_counters: HashMap<(NodeId, usize), EmittedCounter>,
     existing: HashMap<NodeId, ExistingCounter>,
     tested: HashMap<NodeId, Vec<(ValueId, BlockId)>>,
     post_shifted: HashMap<NodeId, (NodeId, bool)>,
@@ -78,6 +79,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             nodes,
             options: Vec::new(),
             expanded: HashMap::new(),
+            emitted_counters: HashMap::new(),
             existing,
             tested,
             post_shifted: HashMap::new(),
@@ -128,6 +130,18 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
     }
     pub fn into_inserted(self) -> Vec<InstructionId> {
         self.emitter.into_inserted()
+    }
+    fn counter_options(&mut self, options: usize, header: BlockId) -> usize {
+        let mut plain = self.options[options].clone();
+        plain.post_increment.remove(&header);
+        self.options
+            .iter()
+            .position(|known| known == &plain)
+            .unwrap_or_else(|| {
+                let id = self.options.len();
+                self.options.push(plain);
+                id
+            })
     }
     fn key(
         &self,
@@ -241,6 +255,24 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                         }
                         continue;
                     }
+                    if let Kind::Counter { header, .. } = node.kind {
+                        // Counter identity is independent of its read phase
+                        // and of the moving first-insertion anchor. Prefer a
+                        // counter already emitted for this selected register
+                        // over retaining another source PHI at its next phase.
+                        let options = self.counter_options(key.options, header);
+                        if shifted.is_none_or(|(_, preserves_start)| preserves_start)
+                            && let Some(counter) = self.emitted_counters.get(&(key.node, options))
+                        {
+                            let value = self.emitter.counter_value(
+                                counter,
+                                key.before,
+                                self.options[key.options].post_increment.contains(&header),
+                            )?;
+                            self.expanded.insert(key, value);
+                            continue;
+                        }
+                    }
                     // Keep the base recurrence for ordinary post reads, so
                     // pre/post users share its PHI and read the update as in
                     // Python's phi_for/_add_rec. Rebase only when computing
@@ -353,11 +385,14 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                                     .copied(),
                             };
                             let counter = self.emitter.recurrence(request)?;
-                            self.emitter.counter_value(
+                            let value = self.emitter.counter_value(
                                 &counter,
                                 key.before,
                                 self.options[key.options].post_increment.contains(&header),
-                            )?
+                            )?;
+                            let options = self.counter_options(key.options, header);
+                            self.emitted_counters.insert((key.node, options), counter);
+                            value
                         }
                         Action::Emit(kind, children) => {
                             let values: Vec<_> =
@@ -462,6 +497,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             Err(error) => {
                 self.emitter.rollback(mark)?;
                 self.expanded.clear();
+                self.emitted_counters.clear();
                 Err(error)
             }
         }

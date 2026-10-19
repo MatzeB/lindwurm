@@ -10591,3 +10591,34 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Library/changed-test Clippy with denied warnings, formatting and diff checks
   pass. Full strength-reduction parity remains incomplete; phase sharing with
   other source counters and remaining final-output choices are next.
+
+## Prefer emitted selected counters over old source phases
+
+- The Python loop-without-preheader case retained an unnecessary source PHI:
+  its exit compare was processed before an ordinary call-argument fixup emitted
+  the selected shifted counter. Added a recurrence/options cache for emitted
+  counters and establish ordinary reads before post reads during application.
+  Cache identity ignores only the counter's own phase, preserving outer phases
+  and increment positions without relying on changing first-insertion anchors.
+  Own-slot source reuse yields when that selected counter is already emitted.
+  Root rollback clears emitted handles alongside expression results.
+- The example now has two header PHIs (one selected counter plus running sum),
+  matching Python modulo incoming-pair order. A pinned fixture and regression
+  check that count and 40 original/native executions, including the skip path.
+  Existing poison cancellation, flagged own-slot reuse, nested post phases,
+  rollback and zero-budget tests remain green.
+- All 59 related tests pass with LLVM verification/execution enabled:
+  /tmp/llparse_lsr_emitted_counter_gate_retry.log. The first gate stopped at a
+  disk-full fixture write, not an optimizer failure. Removed only stale .rcgu.o
+  compiler objects older than an hour in our two regenerable target directories
+  (983,658 files, about 86 GiB logical size); source, commits, compiled libraries
+  and executable outputs were preserved. The retry completed all test targets.
+- All 46 pinned functions transform and LLVM-verify:
+  /tmp/llparse_lsr_emitted_counter_corpus.log. Raw inline comparison is now
+  six exact/seventeen differences/zero failures:
+  /tmp/llparse_lsr_emitted_counter_ordered_comparison.log. The extra mismatch
+  is independent instruction ordering in exit-test-without-maximum after
+  ordinary/post scheduling; formulas and arithmetic are unchanged there.
+  Library/changed-test Clippy with denied warnings, formatting and diff checks
+  pass. Remaining exact-output differences still need separate classification;
+  these results do not establish complete strength-reduction parity.

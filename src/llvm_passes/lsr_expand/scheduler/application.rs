@@ -370,7 +370,29 @@ impl ExpressionExpander<'_, '_, '_> {
                 before,
             )?
         {
-            return Ok(fixup.source.operand);
+            let root = self
+                .nodes
+                .project(&register, header, &self.data, &self.emitter)?;
+            let emitted = if let Kind::Counter { header, .. } = self.nodes.node(root).kind {
+                let option = self
+                    .options
+                    .iter()
+                    .position(|known| known == options)
+                    .unwrap_or_else(|| {
+                        let id = self.options.len();
+                        self.options.push(options.clone());
+                        id
+                    });
+                let option = self.counter_options(option, header);
+                self.emitted_counters.contains_key(&(root, option))
+            } else {
+                false
+            };
+            // Own-slot reuse must not keep another phase's source counter
+            // alive after this selected register already has a shared PHI.
+            if !emitted {
+                return Ok(fixup.source.operand);
+            }
         }
         self.expand(&register, header, before, options)
     }
@@ -558,13 +580,23 @@ impl ExpressionExpander<'_, '_, '_> {
                 }
             }
             let mut assignments = Vec::new();
-            for group in &plan.selected {
-                for fixup in &group.fixups {
-                    let (value, other) =
-                        self.materialize(group, fixup, plan.header, plan.increment_position)?;
-                    assignments.push((fixup.source.slot, value));
-                    if let Some(slot) = fixup.other {
-                        assignments.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
+            // Establish counters needed by ordinary reads before choosing
+            // post-read source reuse. Otherwise an early compare can retain
+            // an old shifted PHI that becomes redundant when a later use
+            // emits the selected register's base counter.
+            for post in [false, true] {
+                for group in &plan.selected {
+                    for fixup in group
+                        .fixups
+                        .iter()
+                        .filter(|fixup| fixup.source.post_increment == post)
+                    {
+                        let (value, other) =
+                            self.materialize(group, fixup, plan.header, plan.increment_position)?;
+                        assignments.push((fixup.source.slot, value));
+                        if let Some(slot) = fixup.other {
+                            assignments.push((slot, other.ok_or(ApplicationError::InvalidFixup)?));
+                        }
                     }
                 }
             }

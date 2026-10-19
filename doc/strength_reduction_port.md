@@ -24,12 +24,14 @@ the module-owned LLVM value graph. Automatic chain expansion, invariant fixups
 and exit-value rewriting also run. Unsupported control-flow preparation and
 remaining final-output differences still prevent full Python pass parity.
 
-The current Python inline comparison has 7 exact matches and 16 output
+The current Python inline comparison has 6 exact matches and 17 output
 differences across 23 cases after ignoring local names, with no unsupported
 cases or failures. Several differences are only PHI input/equality operand
 order; others involve counter phases, extra counters, formula choices or more
 aggressive dead-code removal. The pinned 46-function corpus transforms and
-LLVM-verifies. These checks do not establish general strength-reduction parity.
+LLVM-verifies. Establishing ordinary reads before post reads added one difference
+consisting only of independent instruction order; the raw count is intentionally
+not normalized for that. These checks do not establish general parity.
 
 ## Implementation order and checks
 
@@ -1340,3 +1342,21 @@ Execution checks cover 64 modular pre/post reads, the shifted source loop, and
 64 original/native narrow-compare array sums. The 46-function corpus still
 LLVM-verifies. Raw final-output comparison remains 7 exact/16 differences/0
 failures; phase sharing with other existing counters still needs investigation.
+
+## Prefer selected shared counters over redundant source phases
+
+Formula application establishes ordinary reads before post-increment reads.
+An emitted-counter cache keys by recurrence and expansion options, excluding
+only that counter's own read phase. It retains outer-loop phase and requested
+increment-placement distinctions, and does not depend on the moving first
+insertion anchor. Own-slot source reuse yields to an already emitted selected
+counter; cancellation still takes the definedness-safe shifted path.
+
+The loop-without-preheader example now shares one counter between call argument
+and exit test, removing the old counter cycle. Its output differs from Python
+only in PHI input order. A regression checks the two remaining header PHIs
+(selected counter and running sum) and 40 original/native executions, including
+the loop-skipping branch. All 59 related tests and the 46-function LLVM verifier
+replay pass. Raw comparison is now 6 exact/17 differences/0 failures: the former
+exit-test-without-maximum match differs only in independent instruction order
+after the application-order change. No formula or arithmetic was added there.
