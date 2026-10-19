@@ -54,6 +54,7 @@ from x86.isel.integer_minmax import (
     packed_minmax,
 )
 from x86.isel.integer_multiply import PMADD_INTRINSICS, combine_word_products
+from x86.isel.integer_saturation import saturation_opcode
 from x86.isel.lower_generic import expand_round
 from x86.isel.vector import element_bits, require_vector_features
 from x86.isel.vector_shifts import (
@@ -130,8 +131,8 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
     `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, with SSE4.1
     the floating roundings of `ROUNDING_IMMEDIATES`, integer bitreverse
     with GFNI or SSSE3, integer ctpop, ctlz and cttz, and integer min/max
-    where the CPU has the lane width and signedness. Selection checks the
-    rest.
+    where the CPU has the lane width and signedness, and byte/word
+    saturating addition and subtraction. Selection checks the rest.
     """
     typ = g.attr(operation, "function_type").return_type
     if (
@@ -149,6 +150,13 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
     ):
         return True  # `bit_count()` in x86/isel/_isel_vectors.py.
     if isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType):
+        if (
+            saturation_opcode(
+                name.removeprefix("llvm.").rsplit(".", 1)[0], typ.element_type.bits
+            )
+            is not None
+        ):
+            return True
         return folded_saturation_only(operation) or (
             minmax_opcode(
                 name.removeprefix("llvm.").split(".")[0],

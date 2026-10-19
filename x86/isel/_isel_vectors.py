@@ -64,6 +64,7 @@ from ..operands import (
 from ._isel_address import AddressMatch, match_address
 from .integer_minmax import clamp_bounds, minmax_opcode
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
+from .integer_saturation import saturation_opcode
 from .legalize import vector_pool_entry
 from .vector_shifts import scalar_splat, uniform_shift_opcode, variable_shift_opcode
 from .ymm_shuffle import (
@@ -2566,8 +2567,11 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             raise ValueError(f"Invalid vector bit count {name}")
         return bit_count(ctx, isel_parent(ctx, call), kind, arguments[0], width)
     if isinstance(typ.element_type, IntegerType):
-        kind = name.removeprefix("llvm.").split(".")[0]
+        kind = name.removeprefix("llvm.").rsplit(".", 1)[0]
         opcode = minmax_opcode(kind, width, ctx.policy.features)
+        saturating = saturation_opcode(kind, width)
+        if saturating is not None:
+            opcode = saturating
         if opcode is None:
             return None
         arguments = g.call_arguments(call)
@@ -2578,6 +2582,17 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             or g.attr(call, "function_type").variable_arguments
         ):
             raise ValueError(f"Invalid vector intrinsic: {name}")
+        if saturating is not None:
+            folded = _fold_binary_load(
+                ctx,
+                call,
+                getattr(ins, f"I_{opcode}rr"),
+                arguments[0],
+                arguments[1],
+                commutative=kind[1:4] == "add",
+            )
+            if folded is not None:
+                return folded
         return _binary(
             ctx,
             isel_parent(ctx, call),

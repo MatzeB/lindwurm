@@ -82,7 +82,14 @@ SSE4.1 the floating roundings `floor`, `ceil`, `trunc`, `rint`,
 `nearbyint` and `roundeven` (`roundps`/`roundpd`; `round` expands into a
 truncation first, doc/x86_isel.md), integer `bitreverse` with GFNI or
 SSSE3, integer `ctpop`, `ctlz` and `cttz` ("Bit counts"), and supported
-integer min/max packed.
+integer min/max packed. Byte and word `sadd.sat`, `ssub.sat`, `uadd.sat`
+and `usub.sat` also stay packed: SSE2's `padds*`, `psubs*`, `paddus*` and
+`psubus*`, or their VEX/AVX2 forms. The shared opcode lookup in
+`x86/isel/integer_saturation.py` keeps legality and selection in step.
+Whole-register loads fold under the normal alignment and state-chain rules;
+only addition may commute its operands to expose a load. Wider lanes still
+use the generic scalar saturation expansion. Odd lane counts widen and
+oversized vectors split before selecting these operations.
 SSE2 has signed word and unsigned byte min/max; SSE4.1 adds signed bytes,
 unsigned words, and signed/unsigned dwords. AVX2 uses the corresponding
 YMM forms; without it, wide integer operations split into XMM pieces.
@@ -921,7 +928,7 @@ Operations on legal types are legal where selection has a packed form
 | Operation | Now | Next |
 | --- | --- | --- |
 | target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | |
-| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, supported integer min/max | unroll | saturating `padds`/`paddus` legal |
+| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, supported integer min/max and byte/word saturating arithmetic | unroll | wider-lane packed saturation expansions |
 | reductions | add/and/or/xor packed; power-of-two products and integer min/max with a packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
 | division by a variable or by differing constants | unroll | per-lane magic numbers |

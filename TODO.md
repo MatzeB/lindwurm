@@ -669,7 +669,9 @@ not the qword-to-i16 clamp/pack opportunity reported for gsm's
 `Gsm_RPE_Encoding`; narrowed YMM results can also retain a register-view copy.
 Coverage: `test/x86/vector/packed_minmax_legalize.mi`,
 `packed_minmax_asm.mi` and `saturating_truncate.mi`; the qword clamp needs a
-minimized fixture. Truncated vector squares now compute at the result lane
+minimized fixture. Byte/word vector saturating add/subtract use SSE2/AVX2
+packed instructions (including GSM's `<8 x i16>` operations); wider lanes still
+expand lane by lane (doc/x86_vectors.md). Truncated vector squares now compute at the result lane
 width; general products with distinct nonconstant operands still need a
 narrowing cost policy. See doc/x86_vectors.md.
 
