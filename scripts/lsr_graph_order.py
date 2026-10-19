@@ -38,8 +38,9 @@ def _equal_under_pure_placement(expected, actual, *, allow_layout=False) -> bool
     from llvm_ir.basic_block import Instruction
     from llvm_ir.instructions import (
         Add, And, AShr, GetElementPtr, ICmp, LShr, Mul, Or, Phi,
-        SExt, Shl, Sub, Trunc, Xor, ZExt,
+        Predicate, SExt, Shl, Sub, Trunc, Xor, ZExt,
     )
+    from llvm_ir.transform import set_operand
     from llvm_print.print import setup_dunder_str
     from classify_lsr_differences import printed
     from compare_x86_strength_reduce import normalize_operand_order
@@ -118,6 +119,17 @@ def _equal_under_pure_placement(expected, actual, *, allow_layout=False) -> bool
                            for value in inst.operands):
                         # Every local operand now has its paired name. The
                         # printer includes flags, types, attributes and metadata.
+                        if isinstance(inst, ICmp) and inst.pred in (Predicate.EQ, Predicate.NE):
+                            # Pair symmetric operands before choosing the ready
+                            # key. A final-only normalization cannot match an
+                            # equality whose operands arrived in reverse order.
+                            original = str(inst)
+                            a, b = inst.operands
+                            set_operand(inst, 0, b)
+                            set_operand(inst, 1, a)
+                            if str(inst) > original:
+                                set_operand(inst, 0, a)
+                                set_operand(inst, 1, b)
                         ready[side][(block, str(inst))].append(inst)
             if not ready[0] or ready[0].keys() != ready[1].keys():
                 return False

@@ -12001,3 +12001,33 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-single-seed-check-02/report.json,
   /tmp/llparse-lsr-single-seed-regression-01/report.json and
   /tmp/llparse-lsr-single-seed-cholesky-execution-01/report.json.
+
+## 2026-10-19 — Private unit counters and stable integer update placement
+
+- Add opt-in --integer-counters comparison views. A private +/-1 counter
+  equality becomes a zero-based increasing counter with an exact modular
+  distance bound. Require invariant stable seeds/bounds, one comparison
+  observation and no stores/calls/exits observing either counter phase.
+  Keep strict dependencies and decline promises on changed instructions.
+- Canonically place existing literal-step Add/Sub updates after header PHIs.
+  Require natural loops and stable choices; retain every flag and consumer.
+  These operations can speculate unused poison but cannot speculate a trap.
+  Reject other opcodes, metadata, independent choices and EH-pad conflicts.
+- Account for TreeCCParse's one later-block update and nodeListPrettyPrint's
+  private count-up/count-down test. Both complete graphs pair apart from one
+  retained original overflow instruction each; strict native audits pass.
+  All four executable witnesses LLVM-verify. Check all 54 open cases; only
+  these two gain a disposition, leaving 52 open.
+- Fix an EQ/NE matcher limitation: choose the ready key after symmetric
+  operand normalization, rather than only normalizing the final graph. New
+  tests retain flags and reject ordered swaps or changed samesign promises.
+- Twenty-eight fixtures, 65,536 private-unit calls, 288 defined promised-update
+  bypass calls and two defined controls pass. Existing phase/fixed-exit,
+  graph/scope and Ruff checks pass. All 22 default regression pairs retain
+  their executable witness hashes. Production/costs remain unchanged at
+  573c8ac2, with existing 486-case verification and raw counts 326/15/145.
+  No new whole-application execution claim or Python correctness bug.
+- Reports: /tmp/llparse-lsr-unit-counter-open-triage-02/report.json,
+  /tmp/llparse-lsr-unit-counter-check-04/report.json,
+  /tmp/llparse-lsr-unit-counter-previous-check-01/report.json and
+  /tmp/llparse-lsr-unit-counter-default-regression-01/report.json.

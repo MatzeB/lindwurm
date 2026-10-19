@@ -145,6 +145,18 @@ exit: ret i32 %sum
     collapsed = frozen.replace('%b = phi i32 [%y,', '%b = phi i32 [%x,')
     assert not equal_under_pure_placement(parse_module(frozen), parse_module(collapsed), allow_layout=True)
     print('PHI roles: 12 reordered cyclic graphs; 9 changed values/edges/properties/effects/choices rejected')
+    for predicate in ('eq', 'ne'):
+        symmetric = cyclic.replace('icmp eq', 'icmp ' + predicate)
+        swapped = symmetric.replace(f'icmp {predicate} i32 %in, %n', f'icmp {predicate} i32 %n, %in')
+        assert equal_under_pure_placement(parse_module(symmetric), parse_module(swapped), allow_layout=True)
+        promised = symmetric.replace('icmp ' + predicate, 'icmp samesign ' + predicate)
+        promised_swapped = swapped.replace('icmp ' + predicate, 'icmp samesign ' + predicate)
+        assert equal_under_pure_placement(parse_module(promised), parse_module(promised_swapped), allow_layout=True)
+        assert not equal_under_pure_placement(parse_module(symmetric), parse_module(promised_swapped), allow_layout=True)
+    ordered = cyclic.replace('icmp eq', 'icmp ult')
+    assert not equal_under_pure_placement(parse_module(ordered), parse_module(
+        ordered.replace('icmp ult i32 %in, %n', 'icmp ult i32 %n, %in')), allow_layout=True)
+    print('ready comparisons: EQ/NE swaps pair with unchanged flags; ordered swaps and changed samesign promises are rejected')
 
 
 if __name__ == "__main__":

@@ -29,7 +29,8 @@
     "dominating_cast_reuse_accounted": 1,
     "empty_forwarding_accounted": 1,
     "fixed_iteration_tests_accounted": 7,
-    "integer_phase_or_exit_review": 5,
+    "integer_counter_views_accounted": 2,
+    "integer_phase_or_exit_review": 3,
     "intrinsic_bound_formula_review": 2,
     "inverse_integer_offsets_accounted": 4,
     "inverse_pointer_phase_accounted": 1,
@@ -3147,13 +3148,15 @@
       "opcode_delta": {
         "Add": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "TreeCCParse differs by one Python literal-step update placed in a later block. Canonical motion places it after the header PHIs with available Phi/literal operands and stable choices. It preserves flags, values and users; speculative poison is unused on bypasses. The complete graphs pair apart from one original Add nuw nsw whose strict native instruction/property/input/dependency/use audit passes.",
+        "Shared checks pass 28 LLVM fixtures, 65,536 reduced private-unit calls, 288 defined promised-update bypass calls and two failing controls. Extra counter observations, unstable choices, promises on rewritten recurrences, metadata, nonunit/ordered tests, division/shift motion and EH-pad conflicts are rejected. This is local-proof/graph evidence with representative reduced execution, not new whole-application execution or a production/cost change."
       ],
-      "group": "integer_phase_or_exit_review",
+      "group": "integer_counter_views_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -3174,6 +3177,76 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "integer_phase_or_exit_review",
+      "integer_counter_review": {
+        "directory": "case-00074",
+        "function": "TreeCCParse",
+        "input_sha256": "a08321fedec35b32d5abd9c60c74b007278554370d2b8663d58a6c47e2a1c53a",
+        "source_sha256": {
+          "python": "88d5bdd2dad719cbead75fbcbee208b8927fbd9a39943acd434d64a135228f63",
+          "rust": "c2f1e222237b8fedc6eeb68ae417ddfb8b1caee7192f853300235fd19bb83c2c"
+        },
+        "projection_sha256": {
+          "python": "66eaabc2232873c4f7d6b71310a56847e5c5d3f910ef824c72cddfb79e3892df",
+          "rust": "836bdf5b524c29c570d42f023d7aada61cc4c095cdfb499ef1b1a0ba148f537c"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": true,
+        "retained_promises": [
+          {
+            "block": 8,
+            "position": 4,
+            "opcode": "Add",
+            "python_flags": [
+              0,
+              null
+            ],
+            "rust_flags": [
+              3,
+              null
+            ],
+            "provenance": {
+              "block": 8,
+              "position": 4,
+              "original_instruction": true,
+              "properties_unchanged": true,
+              "inputs_unchanged": true,
+              "uses_unchanged": true,
+              "uses_equivalent": true,
+              "dependencies_unchanged": true,
+              "dependencies_after_gep_lowering_unchanged": true,
+              "same_block": true,
+              "same_position": true,
+              "uses_subset": true,
+              "constant_inputs_equivalent": true
+            },
+            "accounted": true
+          }
+        ],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "94c99b67e225351ef6ccb3d857ea6360a7db0a7c6bfc091b5f55a868a7b706e3"
+        },
+        "report": "/tmp/llparse-lsr-unit-counter-open-triage-02/report.json",
+        "report_sha256": "fbc4de6419e2d7e6644d65f441c5b5b92506e25a7cd986354baaf50fb1ab82a5",
+        "profile": "--affine-counters --integer-counters",
+        "counter_changes": {
+          "python": {
+            "private_unit_tests": [],
+            "integer_update_placement": 1,
+            "inverse_integer_offsets": 0,
+            "phase_forwarders": 0
+          },
+          "rust": {
+            "private_unit_tests": [],
+            "integer_update_placement": 0,
+            "inverse_integer_offsets": 0,
+            "phase_forwarders": 0
+          }
+        }
       }
     },
     {
@@ -6093,13 +6166,15 @@
       "opcode_delta": {
         "Add": 1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "nodeListPrettyPrint has a private inner countdown versus count-up equality. Exact unit-stride modular arithmetic converts the comparison to a zero-based increasing counter with a stable invariant bound; no current or updated counter value escapes to stores, calls or exits. All other values/effects remain in the complete graph. One outer original Add nsw passes the strict native audit. EQ/NE operand order is normalized before graph-ready keys, with full property/edge checks retained.",
+        "Shared checks pass 28 LLVM fixtures, 65,536 reduced private-unit calls, 288 defined promised-update bypass calls and two failing controls. Extra counter observations, unstable choices, promises on rewritten recurrences, metadata, nonunit/ordered tests, division/shift motion and EH-pad conflicts are rejected. This is local-proof/graph evidence with representative reduced execution, not new whole-application execution or a production/cost change."
       ],
-      "group": "integer_phase_or_exit_review",
+      "group": "integer_counter_views_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -6120,6 +6195,83 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "integer_phase_or_exit_review",
+      "integer_counter_review": {
+        "directory": "case-00111",
+        "function": "nodeListPrettyPrint",
+        "input_sha256": "1f2e4dd0add65d40a6fd9a711f5269948bae01f6981226f12f04d2c6b14dd76f",
+        "source_sha256": {
+          "python": "e8984378497e99ea5e6c87c2cf5b268bc9e0781e90c3f10c8b7b8cfe8039cf45",
+          "rust": "261e2fec1137b4f732150e6370d79275039b3f9deaabecea4688a456841d216b"
+        },
+        "projection_sha256": {
+          "python": "ee023dcf3d758367247b5bc97f892de74f301680e0687bec6aeb13f577d079c7",
+          "rust": "6b55937fc9ca0db7d0833c6ab532c125cf93ec442646ecfb898c29182e52570a"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": true,
+        "retained_promises": [
+          {
+            "block": 9,
+            "position": 2,
+            "opcode": "Add",
+            "python_flags": [
+              0,
+              null
+            ],
+            "rust_flags": [
+              1,
+              null
+            ],
+            "provenance": {
+              "block": 9,
+              "position": 2,
+              "original_instruction": true,
+              "properties_unchanged": true,
+              "inputs_unchanged": true,
+              "uses_unchanged": true,
+              "uses_equivalent": true,
+              "dependencies_unchanged": true,
+              "dependencies_after_gep_lowering_unchanged": true,
+              "same_block": true,
+              "same_position": true,
+              "uses_subset": true,
+              "constant_inputs_equivalent": true
+            },
+            "accounted": true
+          }
+        ],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "66d9b43a0f4ae7173238fb9225cd6782d24a5371644d29479fecab130ac4d1b5"
+        },
+        "report": "/tmp/llparse-lsr-unit-counter-open-triage-02/report.json",
+        "report_sha256": "fbc4de6419e2d7e6644d65f441c5b5b92506e25a7cd986354baaf50fb1ab82a5",
+        "profile": "--affine-counters --integer-counters",
+        "counter_changes": {
+          "python": {
+            "private_unit_tests": [],
+            "integer_update_placement": 2,
+            "inverse_integer_offsets": 0,
+            "phase_forwarders": 0
+          },
+          "rust": {
+            "private_unit_tests": [
+              {
+                "header": 7,
+                "bits": 32,
+                "direction": -1,
+                "observed": "current"
+              }
+            ],
+            "integer_update_placement": 2,
+            "inverse_integer_offsets": 1,
+            "phase_forwarders": 1
+          }
+        }
       }
     },
     {
@@ -21150,10 +21302,10 @@
   "review_counts": {
     "accounted_combined_evidence": 5,
     "accounted_with_graph_and_execution": 30,
-    "accounted_with_graph_and_reduced_execution": 17,
+    "accounted_with_graph_and_reduced_execution": 19,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 54,
+    "open": 52,
     "retained_input_promises": 14,
     "structurally_accounted": 23
   },
@@ -22802,5 +22954,43 @@
     "native_provenance_source_sha256": "16a01360d28e28954a884c3021292ca1d175eef7be92f868c191aeb491bc9818",
     "promise_review_source_sha256": "892c9e5b8d6f8cc8855282c981c281c1685baa9ce501c8e7dfd1447c2922e168",
     "scope": "Three whole graphs pair under single-read phase/inverse identities, unchanged samesign operands and checked forwarding-block removal, apart from retained original Add nsw. Original strict dependency fields remain false. A separate native snapshot after the driver's initial scalar-GEP lowering proves dependencies unchanged from that explicit preparation point, while original identity/properties/direct inputs/uses remain mandatory. Thirty-nine fixtures, 172544 reduced phase/inverse calls and two controls pass, plus the existing 24 fixed-exit fixtures/86870 congruences/672 calls/two controls. Ten native audit tests and Clippy pass. Rechecked 19 earlier affine cases; only Cholesky witness CFGs change, with the existing 1680-call/four-control execution passing afresh. Native production stays 573c8ac2; costs remain deferred."
+  },
+  "integer_counter_views_milestone": {
+    "accounted_cases": [
+      "case-00074",
+      "case-00111"
+    ],
+    "open_cases_checked": 54,
+    "remaining_open": 52,
+    "profile": "--affine-counters --integer-counters",
+    "graph_report": "/tmp/llparse-lsr-unit-counter-open-triage-02/report.json",
+    "graph_report_sha256": "fbc4de6419e2d7e6644d65f441c5b5b92506e25a7cd986354baaf50fb1ab82a5",
+    "rule_check": "/tmp/llparse-lsr-unit-counter-check-04/report.json",
+    "rule_check_sha256": "1c3bb3effd96d5ad7dfbbad2e6ca70da9a34279b8eff5d293ceeb34f6d1e5501",
+    "rule_check_summary": {
+      "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+      "fixtures": 28,
+      "private_unit_calls": 65536,
+      "poison_bypass_motion_calls": 288,
+      "defined_controls": 2,
+      "sources_sha256": {
+        "lsr_counter_phases.py": "3c3a2cdb1ab3f907f631bd5b5ccb04e83384bd18b0085c56d4966ef63830e862",
+        "check_lsr_private_unit_counters.py": "1625fbb66a813037188e6ff5f9408080b7bde4ef8418db79e8c40b820314cdb7"
+      },
+      "scope": "Reduced private scalar equality counters, all defined i8 seeds and eight bounds, both unit strides/read phases, early exit and full-period wrap. Promised updates execute only on defined paths; newly computed bypass poison is unused. No corpus applications executed."
+    },
+    "previous_rule_check": "/tmp/llparse-lsr-unit-counter-previous-check-01/report.json",
+    "previous_rule_check_sha256": "b4be54c616374e52c0aab9fd234034375c968fffe0b96a85a307a300ce5e08f5",
+    "default_regression_report": "/tmp/llparse-lsr-unit-counter-default-regression-01/report.json",
+    "default_regression_report_sha256": "d498b87e9204a15a4493a9c4e20d6b2399c63f7214d03269cc836b45d0d5fe50",
+    "previous_default_witness_pairs_unchanged": 22,
+    "source_sha256": {
+      "lsr_counter_phases.py": "3c3a2cdb1ab3f907f631bd5b5ccb04e83384bd18b0085c56d4966ef63830e862",
+      "lsr_graph_order.py": "c702902203ad0c465fb709b04357af2679ca575075309726e1eaadc8b2ffa0ab",
+      "check_lsr_graph_order.py": "cf85f81db61e1a6153fa2a1523e00711f0a8a40ce990c1b387481cf9e08b25d7",
+      "check_lsr_private_unit_counters.py": "1625fbb66a813037188e6ff5f9408080b7bde4ef8418db79e8c40b820314cdb7",
+      "review_lsr_pointer_phases.py": "fb319b6854725475e465e6b355c4dd978e46f4173e9ef6a9fe364a4b82fdc0a3"
+    },
+    "scope": "Opt-in private unit-counter equality views and stable literal-step Add/Sub update motion. Unit tests require a stable invariant seed/bound and no escaping counter observations; comparison truth is preserved modulo the exact width. Motion retains all flags/uses, admits only stable Phi/literal operands and cannot speculate immediate UB. The graph matcher normalizes EQ/NE operands before ready keys while retaining complete property/edge/effect checks. Both differing original integer overflow promises pass strict native provenance. All four new witnesses LLVM-verify; all 22 default regression witnesses retain their hashes. Native production stays 573c8ac2; target costs remain deferred."
   }
 }

@@ -2692,3 +2692,85 @@ Reports: `/tmp/llparse-lsr-private-seed-open-triage-02/report.json`,
 `/tmp/llparse-lsr-single-seed-check-02/report.json`,
 `/tmp/llparse-lsr-single-seed-regression-01/report.json` and
 `/tmp/llparse-lsr-single-seed-cholesky-execution-01/report.json`.
+
+## 2026-10-19 — Private unit-counter tests and update placement
+
+Two integer-phase cases are now accounted for with the opt-in
+`--affine-counters --integer-counters` comparison profile:
+
+| Case | Function | Difference accounted for |
+| --- | --- | --- |
+| 00074 | TreeCCParse | Move one plain Python literal-step update to its loop header; native keeps the original Add nuw nsw there |
+| 00111 | nodeListPrettyPrint | Normalize a private inner count-down/count-up equality; pair outer updates with their retained original Add nsw |
+
+### Private comparison rule
+
+For unit stride `s=+1` or `-1`, seed `S`, bound `B`, and header visit `k`
+starting at one, the current counter is `S+(k-1)*s` and its update is
+`S+k*s`, modulo the exact width. Equality with `B` therefore agrees with
+`k == s*(B-S)+phase`, where phase is one for a current read and zero for an
+updated read. A zero-based increasing PHI supplies `k` through its update.
+The identity includes wraparound and the full-period zero distance.
+
+Require stable invariant `S`/`B`, plain updates, an EQ/NE exit comparison with
+one branch user and no other counter observation. Keep every strict seed/bound
+dependency in the distance. Additional stored, returned or passed values make
+the rule decline: Q_do_exact and yylex still require observed-phase review.
+Ordered tests, comparison promises/attachments and nonunit steps also decline.
+The comparison's block must dominate the unique latch, so its new plain update
+supplies all backedges. Early exits before this comparison remain unchanged.
+
+For nodeListPrettyPrint, the original inner Rust counter starts at `N-1`, steps
+by -1 and tests its current value against zero. Its normalized bound is
+`(N-1)+1=N`, matching Python's zero-based increasing counter/update test.
+The existing empty-forwarder rule removes the now-unused setup block.
+Other values, printf arguments, pointer traversal and exits remain in the full
+graph comparison.
+
+### Existing update placement
+
+Literal-step scalar Add/Sub updates can move after their header's PHIs when
+the loop is natural and the PHI has stable choices. Operands remain available,
+all flags and consumers stay unchanged, and every old use remains dominated.
+No new consumer can read a result on a bypass. Overflow promises can produce
+unused poison when computed earlier, which introduces no immediate UB. Guard
+tests reject division/shift motion, unstable choices, metadata and EH pads.
+The update prefix follows PHI order and is idempotent.
+
+This accounts for TreeCCParse's later-block Python update versus its native
+header update. It also aligns the private printer's updates. No production
+instruction or target cost changes. Both differing original overflow
+instructions retain their identities, properties, direct inputs, dependencies
+and use sites under strict native audits; flags remain in all four witnesses.
+
+### Matcher and validation
+
+The matcher previously constructed ready-instruction keys before normalizing
+EQ/NE operand order. Final-only normalization could therefore reject a reversed
+equality before reaching the complete-graph check. Normalize symmetric operands
+once their local values have paired names, preserving flags and all other
+properties. New tests accept EQ/NE swaps, including unchanged samesign flags,
+and reject ordered swaps and changed promises. Full incoming-edge/effect/value
+checks remain mandatory.
+
+All 28 fixtures LLVM-verify. Reduced execution passes 65,536 private-unit calls
+covering every i8 seed, eight bounds, both unit strides, current/update reads,
+early exits and full-period wrap. Another 288 calls exercise nsw/nuw update
+motion with a defined exit immediately before overflow: newly computed poison
+must remain unused. Two defined wrong-result/wrong-seed controls return failure.
+Fixtures check observed counters, unstable choices, metadata, unsupported flags,
+opcodes, EH pads and idempotence. Existing phase/fixed-exit, graph/scope and
+Ruff checks pass. All four new witnesses verify, and all 22 default regression
+pairs retain their executable witness hashes and complete dispositions.
+
+All 54 formerly open cases were checked; only these two gain a disposition.
+**52 remain open**, including Q_do_exact, G_do_miller and yylex. These are shared
+local-proof/graph dispositions with representative reduced execution; no new
+whole-parser/printer application execution is claimed. Native production stays
+at `573c8ac2`; its existing all-486 verifier evidence and raw 326/15/145 counts
+remain unchanged. No new Python correctness defect was found.
+
+Reports: `/tmp/llparse-lsr-unit-counter-open-triage-02/report.json`,
+`/tmp/llparse-lsr-unit-counter-check-04/report.json`,
+`/tmp/llparse-lsr-unit-counter-previous-check-01/report.json` and
+`/tmp/llparse-lsr-unit-counter-default-regression-01/report.json`.

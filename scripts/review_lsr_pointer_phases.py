@@ -19,7 +19,10 @@ from lsr_fixed_trip_tests import normalize_fixed_trip_tests  # noqa: E402
 from lsr_counter_units import scale_private_counters  # noqa: E402
 from lsr_counter_negation import hoist_private_counter_negations, rebase_countdowns  # noqa: E402
 from lsr_counter_bits import normalize_low_bit_views, share_constant_integer_counters  # noqa: E402
-from lsr_counter_phases import fold_inverse_integer_offsets, normalize_fixed_iteration_tests, retime_private_update_tests  # noqa: E402
+from lsr_counter_phases import (  # noqa: E402
+    fold_inverse_integer_offsets, hoist_integer_counter_updates, normalize_fixed_iteration_tests,
+    normalize_private_unit_tests, retime_private_update_tests,
+)
 from lsr_affine_counters import (  # noqa: E402
     iteration_updates, normalize_affine_cycles, normalize_affine_observations, normalize_bounded_scaled_tests,
 )
@@ -83,7 +86,7 @@ def project_pointer_family(module, selected):
     return stages
 
 
-def project_affine_family(module, selected):
+def project_affine_family(module, selected, *, integer_counters=False):
     stages = project_pointer_family(module, selected)
     stages['affine_cycles'] = normalize_affine_cycles(module, selected)
     stages['affine_observations'] = normalize_affine_observations(module, selected)
@@ -94,6 +97,9 @@ def project_affine_family(module, selected):
     stages['affine_dominating'] = share_dominating_integer_arithmetic(module, selected, excluded=updates)
     stages['affine_dead_after'] = delete_unused_pure(module, selected)
     stages['private_update_test_phases'] = retime_private_update_tests(module, selected)
+    if integer_counters:
+        stages['private_unit_tests'] = normalize_private_unit_tests(module, selected)
+        stages['integer_update_placement'] = hoist_integer_counter_updates(module, selected)
     stages['inverse_integer_offsets'] = fold_inverse_integer_offsets(module, selected)
     stages['fixed_iteration_tests'] = normalize_fixed_iteration_tests(module, selected)
     stages['phase_dead'] = delete_unused_pure(module, selected)
@@ -117,6 +123,7 @@ def main():
     parser.add_argument('--rust-replay', type=Path, help='Use verified current Rust outputs from check_lsr_replay.py; retain the frozen Python reference')
     parser.add_argument('--keep-open-witnesses', action='store_true', help='Verify and save unmatched projections for execution; keep their graph reviews open')
     parser.add_argument('--affine-counters', action='store_true', help='Additionally expose checked i64/byte-pointer cycles through local iteration views')
+    parser.add_argument('--integer-counters', action='store_true', help='With --affine-counters, compare private unit-counter tests and literal-step update placement')
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     ledger = json.loads(args.ledger.read_text())
@@ -149,7 +156,12 @@ def main():
     family_rules = args.pointer_family or args.all_open or bool(args.case)
     if args.affine_counters and not family_rules:
         parser.error('--affine-counters requires --case, --all-open or --pointer-family')
+    if args.integer_counters and not args.affine_counters:
+        parser.error('--integer-counters requires --affine-counters')
     projector = project_affine_family if args.affine_counters else project_pointer_family if family_rules else project
+    if args.integer_counters:
+        from functools import partial
+        projector = partial(project_affine_family, integer_counters=True)
     superseded = (set(ledger.get('current_increment_milestone', {}).get('changed_cases', []))
                   | set(ledger.get('current_output_changes', [])))
     for identity, selected in selected_cases:
@@ -241,7 +253,7 @@ def main():
                   'graph accounted with audited retained promises; witnesses LLVM-verify' if accounted else
                   'open; witnesses LLVM-verify' if save_witnesses else 'open')
         print(identity, selected, status, flush=True)
-    (args.output_dir / 'report.json').write_text(json.dumps({'python_revision': revision, 'cases': rows}, indent=2) + '\n')
+    (args.output_dir / 'report.json').write_text(json.dumps({'python_revision': revision, 'integer_counter_views': args.integer_counters, 'cases': rows}, indent=2) + '\n')
 
 
 if __name__ == '__main__':

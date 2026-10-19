@@ -21,9 +21,9 @@ another mandatory optimization before classifying it.
 Parity work follows the [grouped parity plan](strength_reduction_parity_plan.md).
 The saved broad comparison has 486 cases: 326 exact, 15 operand-order-only,
 and 145 other differences. All raw Rust outputs verify. The
-[case ledger](strength_reduction_cases.json) has **54 open reviews**: three
+[case ledger](strength_reduction_cases.json) has **52 open reviews**: three
 counter excesses, seven counter reductions, dbisect's remaining formulas and
-43 formula/cleanup leads. The latest production change is dominating plain
+41 formula/cleanup leads. The latest production change is dominating plain
 integer arithmetic reuse at `573c8ac2`. Later commits account for alternative
 outputs without changing production or target costs.
 
@@ -43,7 +43,10 @@ bounded execution alone as equivalence.
 
 Current rule coverage includes affine current/update views, compensated pointer
 origins and widths, bounded units/tests, stable sharing, private test-counter
-phases, fixed first-exit congruences and inverse integer offsets. Exact spellings and PHI counts remain
+phases, fixed first-exit congruences and inverse integer offsets. The opt-in
+`--integer-counters` profile additionally checks private unit-stride equality
+tests and stable literal-step update placement; stored/escaping counters remain
+outside its private-test rule. Exact spellings and PHI counts remain
 diagnostics. Detailed target costs stay deferred. Historical counts, execution
 scopes and Python findings are recorded in the log, differences and bug notes.
 

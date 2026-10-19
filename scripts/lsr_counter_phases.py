@@ -221,3 +221,166 @@ def normalize_fixed_iteration_tests(module, selected):
                             'coefficient': coefficient, 'delta': delta, 'first_exit': first})
             break
     return changes
+
+
+def normalize_private_unit_tests(module, selected):
+    """Private +/-1 counter equalities use a zero-based increasing counter.
+
+    At header visit k (starting at one), a current read is S+(k-1)*s
+    and an updated read is S+k*s. For s=+/-1, comparison with B equals
+    k == s*(B-S)+(1 for a current read), modulo the exact scalar width.
+    S and B must be stable invariant values. No counter value may escape
+    its update/comparison cycle; keep every strict seed/bound dependency.
+    """
+    from isel.strength_reduction import dominator_tree
+    from llvm_analysis.loops import function_loops
+    from llvm_ir.basic_block import Instruction
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Add, Br, CatchPad, CatchSwitch, CleanupPad, ICmp, LandingPad, Phi, Predicate, Sub
+    from llvm_ir.transform import erase_instruction, insert_before, replace_all_uses_with, set_operand
+    from llvm_ir.types import IntegerType
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
+    changes = []
+    for loop in function_loops(function):
+        header = loop.header
+        if any(not dominance.dominates(header, b) for b in loop.blocks if dominance.is_reachable(b)):
+            continue
+        first = next((i for i in header if not isinstance(i, Phi)), None)
+        if isinstance(first, (CatchPad, CatchSwitch, CleanupPad, LandingPad)):
+            continue
+        for phi in list(header):
+            if (not isinstance(phi, Phi) or not isinstance(phi.type, IntegerType)
+                    or phi.flags or phi.metadata or len(phi.operands) != 4):
+                continue
+            modulus = 1 << phi.type.bits
+            pairs = list(zip(phi.operands[::2], phi.operands[1::2], strict=True))
+            backs = [i for i, (_, pred) in enumerate(pairs) if pred in loop.blocks]
+            if len(backs) != 1:
+                continue
+            back = backs[0]
+            update, latch = pairs[back]
+            seed, entry = pairs[1 - back]
+            if (entry in loop.blocks or set(header.predecessors()) != {entry, latch}
+                    or not isinstance(update, (Add, Sub)) or update.flags or update.metadata
+                    or update.parent not in loop.blocks or update.operands[0] is not phi
+                    or not isinstance(update.operands[1], ConstantInt)):
+                continue
+            if isinstance(entry.terminator(), (CatchPad, CatchSwitch, CleanupPad, LandingPad)):
+                continue
+            stride = update.operands[1].value * (-1 if isinstance(update, Sub) else 1) % modulus
+            if stride not in (1, modulus - 1):
+                continue
+            # Both interpretations coincide in i1; choose +1 there.
+            direction = 1 if stride == 1 else -1
+            ordinary = [u for value in (phi, update) for u in value.uses
+                        if not (u.user is update and u.index == 0)
+                        and not (u.user is phi and u.index == 2 * back)]
+            if len(ordinary) != 1 or not isinstance(ordinary[0].user, ICmp):
+                continue
+            use = ordinary[0]
+            test, observed = use.user, use.user.operands[use.index]
+            if test.flags or test.metadata or test.pred not in (Predicate.EQ, Predicate.NE) or len(test.uses) != 1:
+                continue
+            branch = test.parent.terminator()
+            if (not isinstance(branch, Br) or len(branch.operands) != 3 or branch.operands[0] is not test
+                    or not dominance.dominates(test.parent, latch)
+                    or (branch.operands[2] if test.pred == Predicate.EQ else branch.operands[1]) not in loop.blocks
+                    or (branch.operands[1] if test.pred == Predicate.EQ else branch.operands[2]) in loop.blocks):
+                continue
+            bound = test.operands[1 - use.index]
+            if any(value.type != phi.type or not stable(value)
+                   or isinstance(value, Instruction) and (value.parent in loop.blocks
+                       or not dominance.dominates(value.parent, entry)) for value in (seed, bound)):
+                continue
+            if (direction == 1 and isinstance(seed, ConstantInt) and seed.value % modulus == 0
+                    and observed is update and isinstance(update, Add)):
+                continue
+
+            def literal(n):
+                return ConstantInt(type=phi.type, value=(n + modulus // 2) % modulus - modulus // 2)
+
+            anchor = entry.terminator()
+            left, right = (bound, seed) if direction == 1 else (seed, bound)
+            if isinstance(left, ConstantInt) and isinstance(right, ConstantInt):
+                distance = literal(left.value - right.value)
+            elif isinstance(right, ConstantInt) and right.value % modulus == 0:
+                distance = left
+            else:
+                distance = Sub(None, phi.type, left, right)
+                insert_before(anchor, distance)
+            if observed is phi:
+                if isinstance(distance, ConstantInt):
+                    distance = literal(distance.value + 1)
+                else:
+                    distance = Add(None, phi.type, distance, literal(1))
+                    insert_before(anchor, distance)
+            # This fresh plain update supplies both the comparison and every
+            # backedge. The comparison's block dominates the unique latch.
+            next_value = Add(None, phi.type, phi, literal(1))
+            insert_before(test, next_value)
+            set_operand(phi, 2 * (1 - back), literal(0))
+            replace_all_uses_with(update, next_value)
+            set_operand(test, 0, next_value)
+            set_operand(test, 1, distance)
+            erase_instruction(update)
+            changes.append({'header': list(function).index(header), 'bits': phi.type.bits,
+                            'direction': direction, 'observed': 'current' if observed is phi else 'updated'})
+    return changes
+
+
+def hoist_integer_counter_updates(module, selected):
+    """Place existing literal-step Add/Sub updates after their header PHIs.
+
+    These operations are total or produce poison, so earlier computation
+    without new consumers cannot introduce immediate UB. Preserve all flags,
+    values and users. Require natural loops, stable Phi choices, available
+    Phi/literal operands and no attachments/EH-pad conflict. Never move a
+    trapping operation or collapse independent undef choices.
+    """
+    from isel.strength_reduction import dominator_tree
+    from llvm_analysis.loops import function_loops
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Add, CatchPad, CatchSwitch, CleanupPad, LandingPad, Phi, Sub, FLAG_NSW, FLAG_NUW
+    from llvm_ir.transform import insert_before
+    from llvm_ir.types import IntegerType
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
+    changed = 0
+    for loop in function_loops(function):
+        header = loop.header
+        if any(not dominance.dominates(header, b) for b in loop.blocks if dominance.is_reachable(b)):
+            continue
+        first = next((i for i in header if not isinstance(i, Phi)), None)
+        if first is None or isinstance(first, (CatchPad, CatchSwitch, CleanupPad, LandingPad)):
+            continue
+        updates = []
+        for phi in header:
+            if (not isinstance(phi, Phi) or not isinstance(phi.type, IntegerType)
+                    or phi.flags or phi.metadata or len(phi.operands) != 4 or not stable(phi)):
+                continue
+            for update, latch in zip(phi.operands[::2], phi.operands[1::2], strict=True):
+                if (latch not in loop.blocks or not isinstance(update, (Add, Sub))
+                        or update.flags & ~(FLAG_NSW | FLAG_NUW) or update.metadata
+                        or update.parent not in loop.blocks or update.operands[0] is not phi
+                        or not isinstance(update.operands[1], ConstantInt)):
+                    continue
+                updates.append(update)
+        if not updates:
+            continue
+        anchor = next(i for i in header if not isinstance(i, Phi) and i not in updates)
+        # Reverse insertion produces Phi order and an idempotent prefix.
+        for update in reversed(updates):
+            if update.parent is header and list(header).index(update) + 1 == list(header).index(anchor):
+                anchor = update
+                continue
+            update.parent.instructions.remove(update)
+            update._parent = None
+            insert_before(anchor, update)
+            anchor = update
+            changed += 1
+    return changed
