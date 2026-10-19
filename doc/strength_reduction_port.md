@@ -1622,3 +1622,20 @@ Python's 27. Only that function changes in the 486-case replay, and every raw
 output verifies. Raw comparison counts remain unchanged. See
 [strength_reduction_differences.md](strength_reduction_differences.md) for the
 mechanism, instruction-count tradeoff and remaining corpus work.
+
+## Final congruence cleanup of affected enclosing headers
+
+Inner expansion can create counters in ancestor loops. The general pipeline
+now runs its existing safe congruence cleanup on strict ancestors of applied
+inner solutions, outermost first, and then DCE. Fresh analyses and the existing
+poison/phase guards remain mandatory. No-use inner loops do not trigger this
+cleanup. Reports expose enclosing_congruent_ivs and enclosing_removed_instructions
+separately from the innermost stage entries.
+
+Nested regressions pass 178 original/native/expected comparisons under full and
+zero budgets; all 144 related tests pass. Jacobi drops 49 to 40 scalar PHIs
+(Python 44); three other broader-sample functions also lose duplicates. Both
+486- and 151-case replays complete without failures and LLVM-verify every raw
+output. Raw match counts remain unchanged. The remaining extra-PHI cases and
+coverage limits are tracked in
+[strength_reduction_differences.md](strength_reduction_differences.md).

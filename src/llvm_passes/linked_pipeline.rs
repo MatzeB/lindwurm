@@ -79,11 +79,21 @@ impl LoopStageReport {
 pub struct LsrPipelineReport {
     pub gep_lowered: bool,
     pub loops: Vec<LoopStageReport>,
+    /// Final cleanup of enclosing headers affected by inner-loop expansion.
+    pub enclosing_congruent_ivs: Vec<(BlockId, CongruentIvReport)>,
+    /// DCE after enclosing cleanup, separate from each inner solution's DCE.
+    pub enclosing_removed_instructions: usize,
 }
 impl LsrPipelineReport {
     /// Reports stage edits, including temporary PHI construction/removal.
     pub fn changed(&self) -> bool {
-        self.gep_lowered || self.loops.iter().any(LoopStageReport::changed)
+        self.gep_lowered
+            || self.loops.iter().any(LoopStageReport::changed)
+            || self
+                .enclosing_congruent_ivs
+                .iter()
+                .any(|(_, r)| r.changed())
+            || self.enclosing_removed_instructions != 0
     }
 }
 
@@ -124,7 +134,9 @@ pub fn run_lsr_stages(
 /// selection/application, temporary LCSSA cleanup and DCE. Selection costs are
 /// provisional; budget stops and no-solution outcomes remain in the report.
 /// Earlier verified stage edits survive a later error. Formula application is
-/// transactional, and all analyses are rebuilt after graph mutation.
+/// transactional, and all analyses are rebuilt after graph mutation. Finally,
+/// proven congruent counters in affected enclosing headers are shared; those
+/// cleanup counts are reported separately from the innermost stage reports.
 pub fn run_lsr_pipeline(
     module: &mut Module,
     function: FunctionId,
@@ -132,7 +144,7 @@ pub fn run_lsr_pipeline(
     policy: &impl StrengthReductionPolicy,
     options: SelectionOptions,
 ) -> Result<LsrPipelineReport, StrengthReduceError> {
-    run_stages(
+    let mut report = run_stages::<StrengthReduceError>(
         module,
         function,
         layout,
@@ -175,8 +187,45 @@ pub fn run_lsr_pipeline(
             }
             Ok(())
         },
-    )
+    )?;
+    let affected: HashSet<_> = report
+        .loops
+        .iter()
+        .filter(|entry| {
+            entry
+                .formula_solution
+                .as_ref()
+                .is_some_and(|s| s.outcome == SolutionOutcome::Applied)
+        })
+        .map(|entry| entry.header)
+        .collect();
+    let mut enclosing: Vec<_> = module
+        .loop_info(function)?
+        .loops()
+        .iter()
+        .filter(|loop_| {
+            affected
+                .iter()
+                .any(|&h| h != loop_.header() && loop_.contains(h))
+        })
+        .map(|loop_| (loop_.depth(), loop_.header()))
+        .collect();
+    // Canonicalize ancestors before their children, so inner initial values
+    // see the surviving outer PHIs. The header list owns no analysis borrow.
+    enclosing.sort_by_key(|&(depth, _)| depth);
+    for (_, header) in enclosing {
+        let cleanup = replace_congruent_ivs(module, header, layout)?;
+        if cleanup.changed() {
+            report.enclosing_congruent_ivs.push((header, cleanup));
+        }
+    }
+    if !report.enclosing_congruent_ivs.is_empty() {
+        report.enclosing_removed_instructions = eliminate_dead_code(module, function)?;
+    }
+    module.verify()?;
+    Ok(report)
 }
+
 struct Reduction {
     countdown: bool,
     scaled_address: bool,
@@ -202,6 +251,7 @@ fn run_stages<E: From<GepPreparationError> + From<IrError>>(
     let mut report = LsrPipelineReport {
         gep_lowered: lower_scalar_geps(module, function, layout)?,
         loops: Vec::new(),
+        ..LsrPipelineReport::default()
     };
     for header in headers {
         let mut entry = LoopStageReport {

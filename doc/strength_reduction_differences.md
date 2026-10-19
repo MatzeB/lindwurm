@@ -148,3 +148,54 @@ The broader inventory therefore has 17 functions with extra Rust scalar PHIs,
 six with fewer, and 136 equal among the 159 raw mismatches. The largest remaining
 excess is Jacobi (49 versus 44); its extra PHIs occur in two enclosing headers
 and one inner loop. Further classification and targeted fixes remain open.
+
+### Clean up counters in affected enclosing headers
+
+Jacobi's remaining excess exposed a pipeline gap: expansion in an innermost
+loop can create counters in enclosing loops, but congruence cleanup previously
+visited only the innermost header. The existing phase/poison-safe cleanup finds
+nine redundant ancestor PHIs in Jacobi when run separately.
+
+The pipeline now cleans strict ancestors of loops with applied formula
+solutions, in order from outermost to innermost, then runs ordinary DCE. No
+new congruence rule or target cost is introduced. Fresh analyses describe each
+header. `LsrPipelineReport.enclosing_congruent_ivs` records header/count pairs;
+`enclosing_removed_instructions` reports final DCE separately from per-loop
+solution DCE. Innermost report entries retain their original scope. An inner
+loop with no counter uses does not trigger unrelated parent cleanup.
+
+Two- and three-level regressions execute 178 original/native comparisons under
+normal and zero search budgets, with independent expected sums. They cover
+one and two affected ancestor headers, original flagged updates versus plain
+representatives, zero-input do-while paths, and parent-before-child cleanup.
+The pre-fix build leaves four PHIs in the two-level parent where at most three
+are needed; the fixed regression also checks cleanup reporting. Existing nested
+poison-recovery executions and nonintegral-pointer rejection tests still pass.
+All 144 related tests and Clippy pass.
+
+The broader replay removes 14 scalar PHIs across four functions:
+
+| Function | Rust before | Rust after | Python |
+| --- | ---: | ---: | ---: |
+| fasta main | 30 | 28 | 30 |
+| sgesl | 60 | 58 | 58 |
+| Crystal_Cholesky | 60 | 59 | 65 |
+| Jacobi | 49 | 40 | 44 |
+
+All 486 raw outputs LLVM-verify. Raw comparison counts remain 327 exact,
+17 operand-order-only and 142 other differences. In the separate 151-case
+sample, fasta and deliver change; deliver drops from 22 to 21 PHIs (Python 24).
+All 151 outputs verify and raw counts remain 98/6/47. The pinned and inline
+comparisons are unchanged; all 1,107 inline execution calls and three negative
+controls still pass. These checks do not establish whole-program execution
+parity for all corpus functions or runtime performance parity.
+
+Among the 159 broader raw mismatches, 15 now have more scalar PHIs in Rust,
+eight fewer and 136 equal. The largest remaining excesses are two PHIs each in
+G_do_miller, bmha_init and genG__align11. Scalar counts remain triage evidence,
+not a classification of all remaining output differences. Artifacts:
+
+- `/tmp/llparse_lsr_parent_cleanup_inventory.log`
+- `/tmp/llparse-lsr-parent-cleanup-bench-01/report.json`
+- `/tmp/llparse_lsr_parent_cleanup_verify.log`
+- `/tmp/llparse_lsr_parent_cleanup_before.log`

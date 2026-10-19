@@ -358,3 +358,130 @@ fn a_canceled_initial_dependency_never_poisoned_a_previously_defined_counter() {
     text.push_str("\ndefine i32 @main(){\n %v = call i64 @poison_lag(i64 poison)\n %ok = icmp eq i64 %v, 0\n %status = select i1 %ok, i32 0, i32 1\n ret i32 %status\n}\n");
     llvm_check(&text, true);
 }
+
+#[test]
+fn the_pipeline_cleans_affected_ancestors_without_changing_nested_results() {
+    use llparse::llvm_analysis::{
+        lsr_policy::X86StrengthReductionPolicy, lsr_selection::SelectionOptions,
+    };
+    const SOURCE: &str = include_str!("fixtures/lsr_enclosing_cleanup.ll");
+    for max_states in [0, 100_000] {
+        let mut m = llvm_parse::parse_module(SOURCE).unwrap();
+        for (name, expected_headers) in [
+            ("nested", vec!["outer"]),
+            ("nested_three", vec!["parent", "outer"]),
+        ] {
+            let f = function(&m, name);
+            let report = llvm_passes::run_lsr_pipeline(
+                &mut m,
+                f,
+                llvm_passes::x86_default_data_layout(),
+                &X86StrengthReductionPolicy::default(),
+                SelectionOptions { max_states },
+            )
+            .unwrap();
+            assert_eq!(report.loops.len(), 1);
+            assert!(report.changed());
+            if max_states != 0 {
+                let headers: Vec<_> = report
+                    .enclosing_congruent_ivs
+                    .iter()
+                    .map(|(h, cleanup)| {
+                        assert!(cleanup.merged_phis > 0);
+                        m.name(m.block(*h).unwrap().value).unwrap().unwrap()
+                    })
+                    .collect();
+                assert_eq!(headers, expected_headers, "{report:?}");
+                assert!(report.enclosing_removed_instructions > 0);
+                if name == "nested" {
+                    let outer = block(&m, f, "outer");
+                    let phis = m
+                        .block(outer)
+                        .unwrap()
+                        .instructions()
+                        .iter()
+                        .filter(|&&i| {
+                            m.instruction(i).unwrap().opcode == llparse::llvm_ir::Opcode::Phi
+                        })
+                        .count();
+                    assert!(phis <= 3, "redundant parent counter: {phis}");
+                }
+            }
+        }
+        m.verify().unwrap();
+        let mut text = llparse::llvm_print::print_module(&m).unwrap();
+        text.push_str(
+            &SOURCE
+                .replace("@nested(", "@original_nested(")
+                .replace("@nested_three(", "@original_nested_three("),
+        );
+        text.push_str("\ndefine i32 @main() {\nentry:\n");
+        let mut index = 0;
+        let mut append = |name: &str, arguments: &str, expected: u64| {
+            text.push_str(&format!(" %a{index}=call i64 @{name}({arguments})\n %b{index}=call i64 @original_{name}({arguments})\n %same{index}=icmp eq i64 %a{index},%b{index}\n %expected{index}=icmp eq i64 %a{index},{expected}\n %ok{index}=and i1 %same{index},%expected{index}\n %all{index}=and i1 {},%ok{index}\n",if index==0 {"true".into()}else{format!("%all{}",index-1)}));
+            index += 1;
+        };
+        for n in [0u64, 1, 2, 3, 7] {
+            for k in [0u64, 1, 2, 4, 9] {
+                let expected = (0..n.max(1))
+                    .map(|i| i * i + (0..k.max(1)).map(|j| i + j).sum::<u64>())
+                    .sum();
+                append("nested", &format!("i64 {n},i64 {k}"), expected);
+            }
+        }
+        for n in [0u64, 1, 2, 3] {
+            for rows in [0u64, 1, 2, 4] {
+                for k in [0u64, 1, 2, 5] {
+                    let expected = (0..n.max(1))
+                        .map(|p| {
+                            p * p
+                                + (0..rows.max(1))
+                                    .map(|i| i * i + (0..k.max(1)).map(|j| p + i + j).sum::<u64>())
+                                    .sum::<u64>()
+                        })
+                        .sum();
+                    append(
+                        "nested_three",
+                        &format!("i64 {n},i64 {rows},i64 {k}"),
+                        expected,
+                    );
+                }
+            }
+        }
+        assert_eq!(index, 89);
+        text.push_str(&format!(
+            " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+            index - 1
+        ));
+        llvm_check(&text, true);
+    }
+}
+
+#[test]
+fn a_no_use_inner_loop_does_not_trigger_unrelated_parent_cleanup() {
+    let source = "define i64 @f(i64 %n, i1 %leave) {
+entry:
+ br label %outer
+outer:
+ %i = phi i64 [0, %entry], [%next, %latch]
+ %copy = phi i64 [0, %entry], [%copy_next, %latch]
+ br label %inner
+inner:
+ br i1 %leave, label %latch, label %inner
+latch:
+ %next = add i64 %i, 1
+ %copy_next = add i64 %copy, 1
+ %again = icmp ult i64 %next, %n
+ br i1 %again, label %outer, label %exit
+exit:
+ %sum = add i64 %i, %copy
+ ret i64 %sum
+}";
+    let mut m = llvm_parse::parse_module(source).unwrap();
+    let f = function(&m, "f");
+    let before = llparse::llvm_print::print_module(&m).unwrap();
+    let report = llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    assert!(report.enclosing_congruent_ivs.is_empty());
+    assert_eq!(report.enclosing_removed_instructions, 0);
+    assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
+}

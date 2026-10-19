@@ -11104,3 +11104,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Largest remaining extra-PHI case is Jacobi, 49 versus 44. Its extras occur
   in two enclosing headers and one inner header; inventory:
   /tmp/llparse_lsr_jacobi_loop_inventory.log. Full parity remains unfinished.
+
+## Clean up congruent counters in affected enclosing loops
+
+- Jacobi's extra counters included exact duplicates created in parent headers
+  while expanding inner-loop expressions. Per-loop cleanup visited only the
+  selected innermost header. A read-only probe with the existing cleanup found
+  five mergeable outermost PHIs and four in the next enclosing header.
+- After general formula application, run that same phase/poison-safe cleanup on
+  strict ancestors of applied inner solutions, ordered outermost first. Rebuild
+  analyses for each header and run DCE after the sweep. Leave the pattern-only
+  subpipeline unchanged and skip unrelated parents of no-use inner loops.
+- Extend LsrPipelineReport with enclosing_congruent_ivs (header/count pairs)
+  and enclosing_removed_instructions. Include them in changed(), retaining the
+  meaning and count of innermost stage entries. No target costs, solver budget,
+  recurrence algebra, or congruence/definedness proof was weakened or extended.
+- Two-/three-level regressions execute 178 original/native comparisons with
+  independent expected sums under normal/zero budgets. Check ancestor order,
+  cleanup reports, original flagged updates, actual DCE and no-use no-ops.
+  The isolated 4bc72c01 build fails the old-compatible counter regression with
+  four parent PHIs versus a maximum of three:
+  /tmp/llparse_lsr_parent_cleanup_before.log.
+- All 144 related tests pass, including nested poison-recovery execution,
+  nonintegral-pointer conservatism, phi/unwind preparation and native pipeline
+  reports. Clippy with denied warnings for library/all tests and formatting/
+  diff checks pass: /tmp/llparse_lsr_parent_cleanup_{gate,clippy,fmt}.log.
+- Jacobi drops from 49 to 40 scalar PHIs (Python 44), with nine parent merges,
+  five plus four, and 29 final DCE removals. The broader 486-case replay also
+  reduces fasta main 30->28 (Python 30), sgesl 60->58 (Python 58), and
+  Crystal_Cholesky 60->59 (Python 65). All 486 raw outputs LLVM-verify. Raw
+  comparison counts remain 327 exact/17 order-only/142 other differences.
+- Original 151-case replay verifies every output and retains 98/six/47 raw
+  counts; fasta and deliver change (deliver 22->21 PHIs, Python 24). Pinned
+  46-function and inline 23-case counts are unchanged, with no failures.
+  The inline checker still passes 1,107 calls and rejects three negative
+  controls. Restored and rebuilt the diagnostic example after its temporary
+  DCE probe. Artifacts: /tmp/llparse-lsr-parent-cleanup-{bench,151,candidates,inline}-01,
+  /tmp/llparse-lsr-parent-cleanup-inline-execution-01,
+  /tmp/llparse_lsr_parent_cleanup_{bench,verify,151,151_verify,inventory,inline}.log.
+- The broader mismatch inventory now has 15 cases with more scalar PHIs in
+  Rust, eight fewer and 136 equal. Largest remaining excesses are two each
+  in G_do_miller, bmha_init and genG__align11. Full parity remains unfinished;
+  these counts do not prove general equivalence or runtime performance.
