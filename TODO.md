@@ -882,6 +882,21 @@ Separate missing target forms from allocator quality when comparing against
 llc on AVX-512 hosts. See doc/x86_vectors.md and the benchmark log for the
 measured expansion and compile-time costs.
 
+**26. Portable comparison folds, cold tail calls and packed idioms.**
+Puzzle's `Place` still loads vectors separately before `vpcmpeqd`;
+`select_mask()` in `x86/isel/_isel_vectors.py` does not try the packed load
+folder. Folding must use the operand width, not the narrow result mask, and
+preserve the alignment/state checks. TSVC Expansion/Searching's shared
+`check` keeps `printf` calls followed by pops/returns where llc tail calls it.
+Portable uuencode `encode_line` uses separate byte-shuffle/mask/OR sequences
+where llc uses wider unpack/interleave operations. HACC's reassociable
+floating reductions use ordered scalar steps in `isel/vector_intrinsics.py`;
+keep ordered behavior by default, but use a packed tree when flags allow it.
+Movemask-only joins are implemented; the znver2 `s332` shape still splits
+because the compare also feeds the first-matching-lane value. These are
+distinct from AVX-512 legalization; see the portable static-gap investigation
+in doc/benchmark_log.md.
+
 ## Smaller items
 
 - Rotating loop-carried copies now preserve the old value into its free

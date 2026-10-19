@@ -442,6 +442,162 @@ found during the successful local output checks. No code or regression
 fixtures were changed; the design note proposes tests for the confirmed
 mechanisms and explicitly leaves unresolved timing causes open.
 
+||||||| parent of 6174339d (Explain portable benchmark size gaps after the vultr fixes)
+## 2026-10-19: portable static gaps and packed saturation in GSM
+
+**Scope and setup:** follow-up to the vultr investigation below, excluding
+AVX-512, the previously repaired wide comparisons and masked accesses, and
+the timed cases already investigated there. Baseline for this follow-up is
+`cb2d8e2d`: main `750399e1` plus truncated-square narrowing. The latter was
+retained while rebasing; the superseded comparison fix and its overlapping
+report were dropped.
+
+Clang and llc 23.1.0, `scripts/bench.py --march znver2 --code-size all
+--no-run`, local llvm-test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`,
+i5-1340P. Both configurations compile the same IR. All programs below pass
+their reference-output checks, including HACC (its old local failure is no
+longer present). These are instruction counts, not byte sizes. `%rsp`
+references include locals and saved registers as well as spills. No local
+cycles are extrapolated to the vultr machines.
+
+Artifacts under `/home/matze/llparse_bench_state/codex_2_bench/`:
+`work/run-b7unb552` is the baseline and llc comparison;
+`reports/codex2-portable-main.json` records IR hashes and checks.
+`scripts/static_diff.py run ... --a llpc --b llc` ranks the functions;
+the explanations below also compare their assembly.
+
+| Program | Baseline instructions | llc instructions | Baseline / llc `%rsp` references |
+|---|---:|---:|---:|
+| mediabench/gsm/toast | 17,908 | 8,371 | 1,558 / 449 |
+| MiBench/telecomm-gsm | 17,908 | 8,371 | 1,558 / 449 |
+| ASC_Sequoia/IRSmk | 2,424 | 1,648 | 1,007 / 679 |
+| BitBench/uuencode | 963 | 667 | 57 / 10 |
+| Misc/mandel | 107 | 81 | 15 / 10 |
+| Shootout-C++/lists1 | 671 | 516 | 122 / 54 |
+| Shootout-C++/ary2 | 135 | 126 | 21 / 0 |
+| Stanford/Puzzle | 1,053 | 947 | 30 / 6 |
+| HACCKernels | 1,318 | 1,037 | 229 / 123 |
+| TSVC Expansion-dbl | 10,168 | 10,159 | 198 / 7 |
+| TSVC Searching-dbl | 9,442 | 9,364 | 170 / 28 |
+
+### Fixed: GSM's scalarized packed saturation
+
+`llvm.{s,u}{add,sub}.sat` on byte and word vectors was unrolled, despite
+SSE2 and AVX2 having exact packed forms. GSM's saturated word subtraction
+turned into extracts, scalar overflow tests, conditional moves and inserts.
+The shared opcode lookup now keeps these calls packed through legalization
+and selects `padds*`, `psubs*`, `paddus*` or `psubus*`. VEX conversion and
+memory folding cover XMM and YMM; subtraction never commutes its arguments.
+Other lane widths keep their scalar fallback.
+
+**Change:** `69359227`. Both GSM copies now have 10,629 instructions and
+857 stack references: 40.65% fewer instructions than the rebased baseline.
+Artifacts are `work/run-xpib_cc9` and
+`reports/codex2-saturation-gsm-final.json`; both pass their suite checks.
+
+| Function | Before / after / llc instructions | Before / after / llc stack references |
+|---|---:|---:|
+| `Gsm_Long_Term_Predictor` | 3,641 / 1,174 / 737 | 410 / 158 / 9 |
+| `Gsm_LPC_Analysis` | 3,939 / 1,939 / 1,527 | 146 / 70 / 76 |
+| `Gsm_Coder` | 2,469 / 295 / 295 | 370 / 49 / 33 |
+| `Gsm_Long_Term_Synthesis_Filtering` | 762 / 239 / 208 | 52 / 0 / 0 |
+
+Callgrind 3.26, MiBench's `-fps -c large.au`, whole process including
+libraries: baseline 671,236,022 Ir, candidate 602,930,192, llc 486,143,703.
+The candidate saves 10.18% of executed instructions; this is an observed
+dynamic benefit, not just shorter cold code. Profiles come from the retained
+executables through `scripts/bench.py:cached_callgrind()` with the original
+runtime directories. The executable-adjacent `.callgrind` and
+`.callgrind.asm` links retain the profiles; counts and paths are in
+`reports/codex2-saturation-profiles.json` (baseline/llc) and
+`reports/codex2-saturation-final-profile.json` (final candidate).
+
+The remaining GSM gap includes qword widening/renarrowing and clamp
+sequences, reduction/shuffle choices and allocation around `gsm_norm`.
+For example, `Gsm_Long_Term_Predictor` still widens shifted dwords to qwords
+and reconstructs signed low words with shifts, XOR and subtraction. These
+are separate from the now-packed saturation; existing TODO items on casts,
+clamps, shuffles and reload retention cover them.
+
+### Remaining portable causes
+
+- **IRSmk:** `rmatmult3` is 1,809 versus 1,083 instructions, with 905 versus
+  637 stack references. There are 716 extra `movq` instructions: spilled
+  base pointers reload at nearby memory users, and address preparation and
+  edge copies add instructions around the FMA loops. This confirms the
+  existing reload-retention and per-row setup items (15 and 16); it is not
+  a missing vector ISA operation.
+- **uuencode:** `encode_line` is 360 versus 205 instructions with no stack
+  references in either version. The excess is chiefly byte-shuffle plans:
+  llpc has 72 `vpshufb`, 40 `vorps` and 92 `vmovups`, mostly mask loads,
+  where llc uses wider unpack/interleave sequences. Its inlined copy in
+  `main` has the same pattern. Improving composition of shuffles of two
+  nonconstant inputs is more promising than allocator tuning here (item 8).
+- **mandel:** the core function is 89 versus 66 instructions. Both call
+  `hypot` and `__muldc3`; llpc saves full XMM values and moves/reloads call
+  arguments that llc keeps or assigns directly. The false-dependency fix
+  is already present. Remaining stack traffic and argument placement fit
+  items 15 and 20; no separate numerical or vectorization issue was found.
+- **lists1:** `main` is 603 versus 453 instructions, with 114 versus 54
+  stack references and 56 versus 19 direct jumps. Inspecting the assembly
+  shows repeated list-sentinel address preparation, copies around library
+  calls and cleanup/control-flow edges. Some stack references address the
+  actual list objects, so treating them all as spills would be wrong. The
+  earlier next-node carry fix is present; this is a residual allocation and
+  edge-layout case, not evidence that that fix was absent.
+- **ary2:** without scatters the gap is small. llpc's 21 stack references
+  versus none in llc are mostly values preserved around allocation/output
+  calls and exception paths; the counted loops are already vectorized.
+  No additional vector lowering was justified by this portable case.
+- **Puzzle:** `Place` is 149 versus 117 instructions, `Trial` 268 versus
+  216. The native masked stores are already present. `select_mask()` in
+  `x86/isel/_isel_vectors.py` builds register-only integer comparisons:
+  each of `Place`'s four unrolled YMM loads remains a separate instruction
+  before `vpcmpeqd`, where llc folds it. Loop/remainder boundaries also
+  spill pointers and bounds; llc has no stack accesses in `Place`. Compare
+  load folding is a concrete separate follow-up; `Trial` also duplicates
+  return/epilogue sequences.
+- **HACC:** the driver is 643 versus 528 instructions and has 162 versus
+  84 stack references around calls. Kernels 4/5/6 are 207/217/220 versus
+  156/159/162. Besides the already tracked contraction/reciprocal-square-
+  root opportunities (item 10), each kernel's three `fast` floating
+  reductions become ordered scalar adds with lane extracts. llc combines
+  vector halves and uses a packed reduction tree. `isel/vector_intrinsics.py`
+  deliberately uses ordered lowering regardless of reassociation flags;
+  a tree when allowed would remove these dependent scalar chains. The
+  loops also spill accumulators while keeping constants in registers,
+  related to the loop-entry pressure issue in item 24.
+- **Expansion/Searching:** the large Genoa size ratios largely disappear
+  without AVX-512 and with square narrowing. Shared `init` is 8,398 versus
+  8,361 instructions. Its 136 versus 4 stack references are still an
+  allocation opportunity, even though instruction totals are similar.
+  Shared `check` is 189 versus 122: llpc retains `printf` calls, stack pops
+  and returns on its result paths while llc tail-calls `printf`. Searching's
+  `s332` is 95 versus 92 overall; its hot search still has two XMM compares
+  and movemask calls rather than one YMM pair. The earlier movemask fixes
+  are present, but this compare also feeds the first-matching-lane value,
+  so the narrow mask still escapes beyond the joinable movemask users.
+  Item 14 remains relevant for this shape. Static near-parity is not a
+  claim that the hot loops execute the same number of instructions.
+
+### Retained fix: truncated vector squares
+
+`cb2d8e2d` extends `_narrow_truncated_arithmetic()` to `mul x, x` when every
+user truncates to the same lane width. It shares one input truncation and
+drops the original overflow flags; a full-width escaping use prevents the
+rewrite. This is useful without AVX-512 too. Earlier isolated measurements
+against `0283f861` (before the other main fixes), LLVM 23.1.0, znver2:
+TSVC Expansion-dbl fell from 10,374 to 10,186 static instructions, while
+Callgrind Ir went from 7,617,922,973 to 7,617,893,530 (llc 6,843,604,585).
+Both passed the output check. Most of this saving is cold initialization,
+so it does not explain the remaining dynamic gap.
+
+Those artifacts remain in `work/run-kcwbg9_z` and `work/run-it5ert82`, with
+`reports/codex2-square-baseline-profile.json` and
+`reports/codex2-square-znver2.json`. The portable table above includes the
+subsequent main changes and must not be compared to that older baseline as
+if square narrowing were the only difference.
+
 ## 2026-10-19: the llc gaps of the vultr half runs
 
 **Data:** the half runs of `0283f861` on vultr-2 (AMD EPYC Genoa, AVX-512,
