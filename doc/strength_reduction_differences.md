@@ -1961,3 +1961,95 @@ Reports: `/tmp/llparse-lsr-counter-units-review-02/report.json`,
 The ledger preserves source/projection/report/artifact hashes and scope.
 Open reviews fall **78 -> 77**, address-scale/width leads **28 -> 27**.
 Production remains at 3a429368, raw counts 326/15/145. No new Python bug.
+
+## 2026-10-19 — Share equivalent pointer recurrences; execute open Cholesky
+
+Crystal_Cholesky's raw outputs have 65 counter PHIs in Python versus 57 in
+Rust. Stable origin compensation exposes eight exact duplicate pointer
+recurrences. Extend the existing current-value view rule to shared initializer
+GEPs and initializers defined in a block dominating the preheader. Preserve
+every original initializer and its other observers; create a fresh header
+`D+K` view when the initializer cannot be privately relocated. The current
+recurrence still shifts by a constant modulo the integral 64-bit index width,
+and its private update stays unobserved outside the backedge. All flags,
+attachments and unrelated effects stay intact. Other phase rules retain their
+private-initializer guards.
+
+Coalesce pointer PHIs in the same header only when each has `[base, GEP(self,S)]`
+with the exact same stable base, incoming edges, pointer type and literal byte
+step. Equality follows inductively on every iteration, including wrap. Require
+plain AS0 byte GEPs and metadata-free PHIs; reject unstable/independent undef or
+freeze roots and different steps/properties/layouts. Update values can have
+observers: aliasing the current PHI preserves their existing computation and
+placement. Guarded dead/duplicate cleanup can expose inner initializer equality
+after an outer recurrence is shared; repeat until no further PHIs coalesce.
+Keep memory operations and independent freeze choices separate.
+
+For Cholesky this accounts for **all eight pointer-counter count differences**:
+Python projects 17 origins (ten previously private, seven shared/dominating),
+then shares eight PHIs and retires eight unused GEP updates. Both projected
+outputs have 82 total PHIs, 57 counter PHIs and 15 pointer PHIs. **The complete
+graphs still differ.** Python has two i3 representations where Rust has two
+additional i64 PHIs, a conditional-entry countdown and other scalar phase/
+promise differences. Move the case out of the unexplained counter-count group
+into remaining formulas after pointer sharing, keeping its review open.
+sgesl shares one duplicate pointer recurrence but retains four counter gaps
+(projected counter counts 57 versus 53); its review also stays open.
+
+The corpus reviewer now offers `--keep-open-witnesses`: verify and save full
+unmatched projections for execution while retaining `graph_matches=false`,
+`graph_accounted=false` and `review=open`. LLVM validity and execution evidence
+are independent of a complete graph proof. Both open pairs (four witnesses)
+verify, enabling actual-function validation before every scalar difference has
+been normalized.
+
+The Cholesky runner executes **all five actual bodies** against an independent
+scalar memory oracle with IEEE division and FMA accumulation: **1,680 calls over
+336 scenarios**. Check every matrix/vector cell, exact bits outside a separately
+computed write footprint, and written numeric results with
+`1e-10*(1+abs(expected))` tolerance plus NaN/Inf classification. No executed
+body carries fast-math promises. NaN payloads and FP exception state are outside
+the observations.
+
+- n=1..12 uses positive-definite input matrices and the ordinary 12-column layout.
+- n=13/15/16/17/23/24/31/32/33 uses explicitly larger LLVM allocations with the
+  same fixed stride. These exercise vector-copy/dot-loop boundaries and
+  overlapping logical rows within the allocated object, without claiming the
+  original C's subarray indexing beyond 12 is defined.
+- RHS/output buffers are disjoint, identical or offset by one double in either
+  direction. The scalar oracle preserves forward-copy order and checks changes
+  to the shared storage; readonly input attributes do not imply noalias.
+- Four defined controls omit an initialized RHS copy store or shift a bulk
+  read from double 12 to 11. Every address stays allocated and aligned; no
+  uninitialized values are introduced. The unchanged integer control flow
+  remains finite, and all four controls verify and fail the memory oracle.
+
+Five pointer-sharing positives cover incoming order, a shared freeze, updates
+computed in the header, observed updates and nested cleanup requiring two
+rounds. Twelve root/step/property/layout guards stay unchanged. All **22 fixtures
+verify**; **150 reduced executions/two controls** check rolling data results and
+the escaped updated pointer. The initializer-view checks now verify **33
+fixtures**, including preserved shared initializers and dominating definitions.
+All twelve previous family witness pairs keep their hashes. Existing scope/
+graph/phase/cleanup checks, Ruff and diff checks pass.
+
+```sh
+python3 scripts/check_lsr_pointer_congruence.py --llvm-opt "$LLVM_OPT" \
+  --output-dir /tmp/lsr-congruence-execution
+python3 scripts/review_lsr_pointer_phases.py --case case-00084 \
+  --keep-open-witnesses --comparison-dir "$LSR_BASELINE" \
+  --output-dir /tmp/lsr-cholesky-review --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_cholesky_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-cholesky-review \
+  --output-dir /tmp/lsr-cholesky-execution --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-pointer-congruence-review-04/report.json`,
+`/tmp/llparse-lsr-pointer-congruence-execution-01/report.json` and
+`/tmp/llparse-lsr-cholesky-pointer-execution-03/report.json`.
+All 77 open cases were triaged; there are no new complete graph matches under
+these rules. Open reviews remain **77**; unexplained counter-reduction cases
+fall **9 -> 8**, with Cholesky's remaining formulas tracked separately.
+Production remains at 3a429368 and raw counts at 326/15/145. No new Python
+correctness defect is established. Next: conditional countdown entry, narrow
+counter representations and remaining scalar phase/promises in Cholesky.

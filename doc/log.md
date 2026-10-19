@@ -11721,3 +11721,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-counter-units-execution-03/report.json and
   /tmp/llparse-lsr-counter-units-actual-execution-02/report.json.
   Next: Crystal_Cholesky's remaining formulas after its three unit projections.
+
+## 2026-10-19 — Review shared initializer views and pointer recurrence equality
+
+- Preserve shared/dominating initializer GEPs and add fresh compensated header
+  views. Share pointer PHIs only for exact stable seeds, incoming edges, types
+  and byte steps, retaining observed update values and all properties. Nested
+  cleanup reaches a fixed point. Existing phase scopes keep their defaults.
+- Account for Cholesky's eight redundant pointer PHIs: projected counter counts
+  57/57, total PHIs 82/82. Remaining scalar/control graphs still differ. Move it
+  to remaining formulas after pointer sharing; sgesl loses one duplicate with
+  four counter gaps remaining. All 77 open cases triaged; no new full matches.
+- Add --keep-open-witnesses to verify/execute partial graphs while keeping them
+  open. Actual five Cholesky bodies pass 1,680 calls/four defined controls against
+  independent complete matrix/vector effects, including overlapping RHS/output
+  buffers. n<=12 uses SPD matrices; larger explicitly allocated LLVM contexts
+  exercise fixed-stride row overlap without a C subarray-definedness claim.
+  Exact untouched bits, numeric tolerance and NaN/Inf classification bound scope.
+- All 22 new sharing fixtures, 150 reduced calls/two controls and 33 initializer
+  fixtures pass. Twelve earlier family witness pairs keep hashes. Existing
+  scope/graph/phase/cleanup checks, Ruff and diff checks pass. Open reviews stay
+  77; unexplained reduction cases 9->8, with Cholesky formulas tracked separately.
+  Production stays 3a429368, raw counts 326/15/145. No new Python correctness bug.
+  Reports: /tmp/llparse-lsr-pointer-congruence-review-04/report.json,
+  /tmp/llparse-lsr-pointer-congruence-execution-01/report.json and
+  /tmp/llparse-lsr-cholesky-pointer-execution-03/report.json.
+  Next: Cholesky conditional countdown/narrow counters/scalar phase and promises.

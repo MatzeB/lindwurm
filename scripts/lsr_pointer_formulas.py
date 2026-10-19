@@ -114,8 +114,12 @@ def rebase_load_pointer_counters(module, selected):
     return changed
 
 
-def _plain_pointer_cycle(module, phi):
-    """Two incoming edges, a private plain initializer and a private update."""
+def _plain_pointer_cycle(module, phi, *, initializer_dominance=None):
+    """Two incoming edges and a private update; optionally invariant starts.
+
+    The default requires a private initializer in the preheader. An explicit
+    dominance tree permits a shared initializer from a dominating block.
+    """
     from llvm_ir.constants import ConstantInt
     from llvm_ir.instructions import Phi
 
@@ -129,10 +133,15 @@ def _plain_pointer_cycle(module, phi):
     backedge = backedges[0]
     start, preheader = pairs[1 - backedge]
     update, latch = pairs[backedge]
-    if (not plain_byte_gep(module, start) or start.parent is not preheader
+    if (not plain_byte_gep(module, start)
             or update.parent is not latch or not isinstance(update.operands[1], ConstantInt)
-            or len(start.uses) != 1 or start.uses[0].user is not phi
             or len(update.uses) != 1 or update.uses[0].user is not phi):
+        return None
+    if initializer_dominance is None:
+        if start.parent is not preheader or len(start.uses) != 1 or start.uses[0].user is not phi:
+            return None
+    elif (not initializer_dominance.is_reachable(start.parent) or not initializer_dominance.is_reachable(preheader)
+          or not initializer_dominance.dominates(start.parent, preheader)):
         return None
     header = phi.parent
     if (preheader is latch or set(header.predecessors()) != {preheader, latch}
@@ -628,20 +637,23 @@ def split_shared_global_byte_bases(module, selected, *, allow_stable_roots=False
 def rebase_stable_pointer_origins(module, selected):
     """C=[base+K,C+S] -> D=[base,D+S], retain C as a D+K view.
 
-    The private initializer becomes a header view for every old current use.
+    A private preheader initializer becomes a view for every old current use.
+    A shared/dominating initializer stays intact and gets a fresh header view.
     The private update alone consumes D directly. This preserves arbitrary
     indexed, escaping and incoming-edge reads without guessing their phase.
     """
+    from isel.strength_reduction import dominator_tree
     from llvm_ir.constants import ConstantInt
-    from llvm_ir.instructions import CatchPad, CatchSwitch, CleanupPad, LandingPad, Phi
+    from llvm_ir.instructions import CatchPad, CatchSwitch, CleanupPad, GetElementPtr, LandingPad, Phi
     from llvm_ir.transform import set_operand
     from lsr_cleanup_review import stable
 
     function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
     changed = 0
     for header in function:
         for phi in list(header):
-            cycle = _plain_pointer_cycle(module, phi)
+            cycle = _plain_pointer_cycle(module, phi, initializer_dominance=dominance)
             if cycle is None:
                 continue
             index, start, preheader, update, _ = cycle
@@ -652,15 +664,79 @@ def rebase_stable_pointer_origins(module, selected):
             if position < len(header.instructions) and isinstance(header.instructions[position], (CatchPad, CatchSwitch, CleanupPad, LandingPad)):
                 continue
             readers = [use for use in phi.uses if not (use.user is update and use.index == 0)]
+            reuse_start = start.parent is preheader and len(start.uses) == 1
             set_operand(phi, index, base)
-            set_operand(start, 0, phi)
-            preheader.instructions.remove(start)
-            header.instructions.insert(position, start)
-            start._parent = header
+            if reuse_start:
+                view = start
+                set_operand(view, 0, phi)
+                preheader.instructions.remove(view)
+            else:
+                view = GetElementPtr(type=phi.type, _parent=None, operands=[phi, offset],
+                                     source_element_type=start.source_element_type, inbounds=False)
+            header.instructions.insert(position, view)
+            view._parent = header
             for use in readers:
-                set_operand(use.user, use.index, start)
+                set_operand(use.user, use.index, view)
             changed += 1
     return changed
+
+
+def share_stable_pointer_counters(module, selected):
+    """Coalesce [base, GEP(self,S)] pointer recurrences in the same header.
+
+    Equal initial values, incoming edges and literal byte steps prove equal
+    values inductively. Update users remain valid; no update is moved. Stable
+    roots exclude independent undef choices. Cleanup may expose further equal
+    initializer identities after an outer recurrence is shared.
+    """
+    from collections import Counter
+    from isel.strength_reduction import dominator_tree
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.instructions import Phi
+    from llvm_ir.transform import erase_instruction, replace_all_uses_with
+    from llvm_ir.types import PointerType
+    from lsr_cleanup_review import delete_unused_pure, share_stable_pure, stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    dominance = dominator_tree(function)
+    shared, rounds, dead, common = 0, 0, Counter(), Counter()
+    while True:
+        current = 0
+        for header in function:
+            if not dominance.is_reachable(header):
+                continue
+            available = {}
+            for phi in list(header):
+                if (not isinstance(phi, Phi) or not isinstance(phi.type, PointerType)
+                        or len(phi.operands) != 4 or phi.flags or phi.metadata):
+                    continue
+                pairs = list(zip(phi.operands[::2], phi.operands[1::2], strict=True))
+                backs = [i for i, (v, _) in enumerate(pairs) if plain_byte_gep(module, v) and v.operands[0] is phi
+                         and isinstance(v.operands[1], ConstantInt)]
+                if len(backs) != 1 or not stable(phi):
+                    continue
+                index = backs[0]
+                update, latch = pairs[index]
+                base, preheader = pairs[1 - index]
+                if (preheader is latch or set(header.predecessors()) != {preheader, latch}
+                        or preheader.successors() != [header] or header not in latch.successors()
+                        or not dominance.is_reachable(latch) or not dominance.is_reachable(update.parent)
+                        or not dominance.dominates(header, latch) or not dominance.dominates(update.parent, latch)):
+                    continue
+                key = (phi.type, base, preheader, latch, update.operands[1].value % (1 << 64))
+                if key in available:
+                    replace_all_uses_with(phi, available[key])
+                    erase_instruction(phi)
+                    current += 1
+                else:
+                    available[key] = phi
+        if not current:
+            break
+        rounds += 1
+        shared += current
+        dead.update(delete_unused_pure(module, selected))
+        common.update(share_stable_pure(module, selected))
+    return {'phis': shared, 'rounds': rounds, 'dead': dict(dead), 'shared': dict(common)}
 
 
 def remove_stable_zero_byte_offsets(module, selected):

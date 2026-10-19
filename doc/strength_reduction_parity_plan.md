@@ -73,7 +73,8 @@ reviewed groups are:
 | Retained input promises | 15 | Accounted by native identity/dependency/use audit |
 | More scalar PHIs in Rust | 3 | Open: address/exit counter choices still need review |
 | Remaining formulas after reuse fix | 1 | dbisect's extra counter is fixed; other formulas remain open |
-| Fewer scalar PHIs in Rust | 9 | Open: account for affected phases/uses |
+| Fewer scalar PHIs in Rust | 8 | Open: account for affected phases/uses |
+| Remaining formulas after pointer sharing | 1 | Crystal_Cholesky's eight duplicate pointer PHIs are accounted for; scalar/control formulas stay open |
 | Pure block-local placement | 5 | Structurally accounted; effects/flags/CFG preserved |
 | Block/PHI layout | 3 | Structurally accounted by CFG/value bijection |
 | Reviewed alternative formula | 1 | gnugo: exact address/order execution and equal outside-loop graph |
@@ -153,8 +154,8 @@ remains deferred; the checks do not establish equal machine costs.
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
   Dominating-cast sharing also accounts for runTestbench. There are 77 open
-  cases: three counter excesses, nine counter reductions, dbisect's remaining
-  formulas and 64 cases in the families above.
+  cases: three counter excesses, eight counter reductions, dbisect/Cholesky's
+  remaining formulas and 64 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -223,8 +224,16 @@ remains deferred; the checks do not establish equal machine costs.
   fixed-array range tested). The 12 earlier family pairs keep their
   hashes; changed sturm/zeromatrix tail witnesses pass their execution suites.
   All 78 formerly open cases checked; other partial unit matches stay open.
-- Next bounded review: Crystal_Cholesky's remaining formulas after its three
-  unit projections, then related address cases among the remaining 27 leads. Retain
+- Crystal_Cholesky's eight duplicate pointer recurrences now share exact
+  initial values, edges and steps after compensation. Shared/dominating
+  initializers get fresh views while existing observers stay intact. Both
+  projected functions verify and have 82 total PHIs/57 counter PHIs, but their
+  full graphs still differ. All five bodies pass 1,680 calls/four defined
+  controls against an independent matrix/vector oracle, including overlapping
+  RHS/output buffers and explicitly larger LLVM allocations. Cases remain open.
+  sgesl also loses one duplicate pointer PHI with four counter gaps remaining.
+- Next bounded review: Cholesky's conditional countdown entry and two i3 versus
+  i64 counter representations, then its scalar phase/retained flags. Retain
   getmove/suicide's partial index rewrites as open until their
   complete pointer phases are accounted for.
   Prove source choices and affected reads before broadening the guard.

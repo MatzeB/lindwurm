@@ -24,7 +24,7 @@ from lsr_pointer_formulas import (  # noqa: E402
     move_initial_byte_offset_to_load,
     rebase_constant_address_indices, rebase_global_pointer_origins, rebase_stable_pointer_origins,
     rebase_load_pointer_counters, remove_stable_zero_byte_offsets, reuse_pointer_increment_for_reads,
-    split_shared_global_byte_bases,
+    share_stable_pointer_counters, split_shared_global_byte_bases,
 )
 from review_lsr_promises import pair_projected_graphs, retained_original_overflow, unnamed  # noqa: E402
 
@@ -63,6 +63,7 @@ def project_pointer_family(module, selected):
     stages['shared_final'] = share_stable_pure(module, selected)
     stages['dominating_casts'] = share_dominating_integer_casts(module, selected)
     stages['forwarders'] = collapse_empty_forwarders(module, selected)
+    stages['pointer_counter_sharing'] = share_stable_pointer_counters(module, selected)
     return stages
 
 
@@ -79,6 +80,7 @@ def main():
     scope.add_argument('--case', action='append', default=[], help='Review selected saved case IDs under the pointer-family rules')
     parser.add_argument('--allow-retained-promises', action='store_true', help='Audit residual original overflow promises through native identities')
     parser.add_argument('--provenance-binary', type=Path, help='Required with --allow-retained-promises')
+    parser.add_argument('--keep-open-witnesses', action='store_true', help='Verify and save unmatched projections for execution; keep their graph reviews open')
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     ledger = json.loads(args.ledger.read_text())
@@ -148,10 +150,11 @@ def main():
                     change['provenance'] = source
                     change['accounted'] = retained_original_overflow(change, source)
                 accounted = all(c['accounted'] for c in changes)
-        if not accounted and not family_rules:
+        if not accounted and not family_rules and not args.keep_open_witnesses:
             raise ValueError(f'complete graph does not match: {identity}')
         hashes = {}
-        for version, source in (witnesses.items() if accounted else []):
+        save_witnesses = accounted or args.keep_open_witnesses
+        for version, source in (witnesses.items() if save_witnesses else []):
             path = target / f'{version}-projected.ll'
             path.write_text(source)
             result = subprocess.run([str(args.llvm_opt), '-passes=verify', '-disable-output', str(path)],
@@ -160,7 +163,8 @@ def main():
             hashes[version] = hashlib.sha256(path.read_bytes()).hexdigest()
         row = {'directory': identity, 'function': selected, 'source_sha256': sources,
                'input_sha256': hashlib.sha256((saved / 'input.ll').read_bytes()).hexdigest(),
-               'projections': projections, 'projection_sha256': hashes, 'llvm_verified': accounted,
+               'projections': projections, 'projection_sha256': hashes, 'llvm_verified': save_witnesses,
+               'open_witnesses_saved': args.keep_open_witnesses and not accounted,
                'graph_matches': matched, 'graph_accounted': accounted, 'retained_promises': changes,
                'promise_pairing_declined': pairing_error,
                'review': ('graph_match_needs_execution' if matched else
@@ -169,7 +173,8 @@ def main():
                'scope': 'Executable witnesses retain flags/effects. Any promise differences require separate native identity/operand/use/dependency provenance; strict graph matches are reported independently.'}
         rows.append(row)
         status = ('full graphs match; projections LLVM-verify' if matched else
-                  'graph accounted with audited retained promises; witnesses LLVM-verify' if accounted else 'open')
+                  'graph accounted with audited retained promises; witnesses LLVM-verify' if accounted else
+                  'open; witnesses LLVM-verify' if save_witnesses else 'open')
         print(identity, selected, status, flush=True)
     (args.output_dir / 'report.json').write_text(json.dumps({'python_revision': revision, 'cases': rows}, indent=2) + '\n')
 

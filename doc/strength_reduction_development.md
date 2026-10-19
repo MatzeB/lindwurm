@@ -26,10 +26,12 @@ equal-inventory formulas, 15 dead-pure/reuse/empty-forwarder cases and five
 negated-countdown cases, runTestbench's dominating extension reuse and the
 showboard/new_Array2D_double pointer follow-ups and four string pointer phases.
 The remaining 64 formula/cleanup cases have finite investigation groups in the
-plan; three counter excesses and nine reductions
+plan; three counter excesses and eight reductions
 also remain open. The fourth extra-counter case, dbisect, now shares a safe
 available increment and has the same counter count as Python; its other
-formulas still need review. The cast group and its pointer follow-ups are
+formulas still need review. Crystal_Cholesky's eight redundant pointer PHIs
+are also accounted for by exact recurrence sharing; its scalar/control formulas
+remain open. The cast group and its pointer follow-ups are
 accounted for. All 22 pointer leads were triaged; 10 remain open. S_skipword and
 encode's loaded bases are accounted for using an exact dominating nonempty
 access before initialization. Ordinary stable CSE still declines loaded pointer
@@ -56,7 +58,10 @@ after a guarded byte/element counter-unit projection and static allocation
 identity sharing. Positivity, divisibility and a no-wrap bound are proved from
 dominating branch arms. Reduced and actual-function checks pass within their
 recorded scopes. Next inspect the remaining 27 address-scale/width leads,
-starting with Crystal_Cholesky's partial unit normalization.
+starting with Crystal_Cholesky's conditional countdown and two narrow-counter
+representations. Its full matrix/vector execution checks now pass for ordinary
+and larger allocated LLVM contexts, including overlapping RHS/output buffers;
+the complete graph review remains open.
 getmove/suicide retain other differences after their partial index rewrites.
 Countdown sign/setup cost choices remain deferred with the detailed x86 cost
 model. The current checks do not establish parity.

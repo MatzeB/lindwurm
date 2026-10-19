@@ -54,7 +54,9 @@ def main():
     from llvm_ir.instructions import Phi, Return, Store
 
     argument_base = SOURCE.replace('ptr %out)', 'ptr %out, ptr noundef %base)').replace('ptr @data, i64 8', 'ptr %base, i64 8')
-    positives = [SOURCE, SOURCE.replace('i64 8', 'i64 -8').replace('i64 16', 'i64 -16'), argument_base]
+    shared = SOURCE.replace(' br label %head', ' store ptr %start, ptr %out\n br label %head')
+    dominating = SOURCE.replace(' br label %head', ' br label %pre\npre: br label %head').replace(', %entry]', ', %pre]')
+    positives = [SOURCE, SOURCE.replace('i64 8', 'i64 -8').replace('i64 16', 'i64 -16'), argument_base, shared, dominating]
     witnesses = []
     for source in positives:
         module = parse_module(source)
@@ -63,13 +65,22 @@ def main():
         function = next(f for f in module.functions if f.name == 'f')
         header = next(b for b in function if b.name == 'head')
         values = {i.name: i for b in function for i in b}
-        p, view, update, lag = (values[n] for n in ('p', 'start', 'update', 'lag'))
+        p, original_start, update, lag = (values[n] for n in ('p', 'start', 'update', 'lag'))
+        view = header.instructions[3]
         root = function.arguments[-1] if source == argument_base else next(g for g in module.globals if g.name == 'data')
         assert p.operands[0] is root
         assert view.parent is header and header.instructions[3] is view  # after every PHI
+        if source in (shared, dominating):
+            assert view is not original_start and original_start.parent.name == 'entry'
+            assert original_start.operands[0] is root
+        else:
+            assert view is original_start
         assert view.operands[0] is p and update.operands[0] is p
         assert lag.operands[2] is view  # incoming use is on body's edge, not at the PHI position
-        assert all(i.operands[0] is view for b in function for i in b if isinstance(i, (Store, Return)))
+        assert all(i.operands[0] is view for b in function for i in b if isinstance(i, Return)
+                   or isinstance(i, Store) and b.name == 'body')
+        if source == shared:
+            assert next(i for b in function for i in b if isinstance(i, Store) and b.name == 'entry').operands[0] is original_start
         assert values['q'].operands[0] is view
         output = printed(module)
         assert rebase_stable_pointer_origins(module, 'f') == 0
@@ -89,7 +100,6 @@ def main():
         SOURCE.replace('%start = getelementptr i8', '%start = getelementptr inbounds i8'),
         SOURCE.replace('%start = getelementptr i8', '%start = getelementptr nuw i8'),
         SOURCE.replace('%update = getelementptr i8', '%update = getelementptr nusw i8'),
-        SOURCE.replace(' br label %head', ' store ptr %start, ptr %out\n br label %head'),
         SOURCE.replace(' %next =', ' store ptr %update, ptr %out\n %next ='),
         argument_base.replace('ptr noundef %base', 'ptr %base'),
         SOURCE.replace('ptr %out)', 'ptr %out, i64 noundef %step)').replace('ptr %p, i64 16', 'ptr %p, i64 %step'),
@@ -126,7 +136,7 @@ def main():
                 path.write_text(source)
                 subprocess.run([str(args.llvm_opt), '-passes=verify', '-disable-output', str(path)], check=True, capture_output=True, timeout=30)
         print(len(sources), 'source/guard/witness fixtures LLVM-verify')
-    print('indexed pointer origins: 3 step/root/PHI-edge/live-out positives, 13 origin guards, 3 association guards; links/idempotence pass')
+    print('indexed pointer origins: 5 private/shared/dominating/PHI-edge/live-out positives, 12 origin guards, 3 association guards; links/idempotence pass')
 
 
 if __name__ == '__main__':
