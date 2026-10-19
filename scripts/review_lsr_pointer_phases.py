@@ -68,7 +68,7 @@ def project_pointer_family(module, selected):
     stages['counter_initializer_placement'] = hoist_private_counter_negations(module, selected)
     stages['forwarders'] = collapse_empty_forwarders(module, selected)
     stages['pointer_counter_sharing'] = share_stable_pointer_counters(module, selected)
-    stages['integer_counter_sharing'] = share_constant_integer_counters(module, selected)
+    stages['integer_counter_sharing'] = share_constant_integer_counters(module, selected, updated_views=True)
     stages['low_bit_views'] = normalize_low_bit_views(module, selected)
     stages['counter_dead'] = delete_unused_pure(module, selected)
     stages['counter_shared'] = share_stable_pure(module, selected)
@@ -88,6 +88,7 @@ def main():
     scope.add_argument('--case', action='append', default=[], help='Review selected saved case IDs under the pointer-family rules')
     parser.add_argument('--allow-retained-promises', action='store_true', help='Audit residual original overflow promises through native identities')
     parser.add_argument('--provenance-binary', type=Path, help='Required with --allow-retained-promises')
+    parser.add_argument('--rust-replay', type=Path, help='Use verified current Rust outputs from check_lsr_replay.py; retain the frozen Python reference')
     parser.add_argument('--keep-open-witnesses', action='store_true', help='Verify and save unmatched projections for execution; keep their graph reviews open')
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
@@ -97,6 +98,13 @@ def main():
     if set(args.case) - {c['directory'] for c in ledger['cases']}:
         parser.error('unknown selected case ID')
     reference = json.loads((args.comparison_dir / 'report.json').read_text())
+    replay = None
+    if args.rust_replay:
+        replay = json.loads((args.rust_replay / 'report.json').read_text())
+        if (Path(replay['baseline']).resolve() != args.comparison_dir.resolve()
+                or replay['python_revision'] != reference['python_revision']
+                or replay['rust_args'] != reference.get('rust_args', [])):
+            parser.error('Rust replay context differs from the saved comparison')
     revision = subprocess.check_output(['git', '-C', str(args.python_root), 'rev-parse', 'HEAD'], text=True).strip()
     if revision != ledger['python_revision'] or revision != reference['python_revision']:
         parser.error('Python reference revision changed')
@@ -113,7 +121,8 @@ def main():
         selected_cases = CASES.items()
     family_rules = args.pointer_family or args.all_open or bool(args.case)
     projector = project_pointer_family if family_rules else project
-    superseded = ledger.get('current_increment_milestone', {}).get('changed_cases', [])
+    superseded = (set(ledger.get('current_increment_milestone', {}).get('changed_cases', []))
+                  | set(ledger.get('current_output_changes', [])))
     for identity, selected in selected_cases:
         case = next(c for c in ledger['cases'] if c['directory'] == identity)
         if selected != case['function']:
@@ -122,11 +131,20 @@ def main():
         target = args.output_dir / identity
         target.mkdir()
         modules, projections, witnesses, sources, original_sources = [], {}, {}, {}, {}
+        current = None
+        if replay is not None:
+            current = next((r for r in replay['cases'] if r['directory'] == identity), None)
+            if (current is None or current['function'] != selected or not current['verified']
+                    or current['status'] not in ('unchanged', 'changed')):
+                raise ValueError('missing or unverified current Rust case')
         for version in ('python', 'rust'):
             source = (saved / f'{version}.ll').read_text()
             digest = hashlib.sha256(source.encode()).hexdigest()
             if digest != case[f'{version}_sha256']:
                 raise ValueError('saved output hash changed')
+            if current is not None and version == 'rust':
+                source = unnamed((args.rust_replay / identity / 'rust-output.ll').read_text())
+                digest = hashlib.sha256(source.encode()).hexdigest()
             sources[version] = digest
             original_sources[version] = source
             module = parse_module(source)
@@ -162,6 +180,11 @@ def main():
             raise ValueError(f'complete graph does not match: {identity}')
         hashes = {}
         save_witnesses = accounted or args.keep_open_witnesses
+        if current is not None and save_witnesses:
+            for name in ('input.ll', 'python.ll'):
+                (target / name).write_bytes((saved / name).read_bytes())
+            (target / 'rust.ll').write_text(original_sources['rust'])
+            (target / 'rust-output.ll').write_bytes((args.rust_replay / identity / 'rust-output.ll').read_bytes())
         for version, source in (witnesses.items() if save_witnesses else []):
             path = target / f'{version}-projected.ll'
             path.write_text(source)
@@ -177,8 +200,13 @@ def main():
                'promise_pairing_declined': pairing_error,
                'review': ('graph_match_needs_execution' if matched else
                           'graph_with_retained_promises_accounted' if accounted else 'open'),
-               'baseline_output_superseded': identity in superseded,
+               'baseline_output_superseded': current is None and identity in superseded,
                'scope': 'Executable witnesses retain flags/effects. Any promise differences require separate native identity/operand/use/dependency provenance; strict graph matches are reported independently.'}
+        if current is not None:
+            row['current_outputs_saved'] = save_witnesses
+            row['rust_replay'] = {'report': str(args.rust_replay / 'report.json'),
+                                  'report_sha256': hashlib.sha256((args.rust_replay / 'report.json').read_bytes()).hexdigest(),
+                                  'rust_output_sha256': hashlib.sha256((args.rust_replay / identity / 'rust-output.ll').read_bytes()).hexdigest()}
         rows.append(row)
         status = ('full graphs match; projections LLVM-verify' if matched else
                   'graph accounted with audited retained promises; witnesses LLVM-verify' if accounted else

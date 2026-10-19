@@ -198,16 +198,15 @@ pub fn run_lsr_pipeline(
                 // Retired source/LCSSA users or late motion can block reuse
                 // during the earlier cleanup. Recheck only current reads now;
                 // a successful edit retires an entire redundant counter cycle.
-                let merged = super::linked_congruent_ivs::reuse_increment_for_current(
+                let (merged, moved) = super::linked_congruent_ivs::reuse_increment_for_current(
                     module,
                     entry.header,
                     layout,
                 )?;
                 if merged != 0 {
-                    entry
-                        .congruent_ivs
-                        .get_or_insert_with(Default::default)
-                        .merged_phis += merged;
+                    let congruent = entry.congruent_ivs.get_or_insert_with(Default::default);
+                    congruent.merged_phis += merged;
+                    congruent.moved_increments += moved;
                     let function = module.block(entry.header)?.parent;
                     let removed = eliminate_dead_code(module, function)?;
                     if let Some(solution) = &mut entry.formula_solution {

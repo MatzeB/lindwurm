@@ -56,9 +56,9 @@ def project(module):
     return counters, views
 
 
-def execution_program(projected):
+def execution_program(projected, source=SOURCE, phase=0):
     from check_lsr_pointer_differences import extract
-    original, _ = extract(SOURCE, 'f', 'original', set())
+    original, _ = extract(source, 'f', 'original', set())
     rewritten, _ = extract(projected, 'f', 'projected', set())
     text = '@out = global i64 0\n' + original + rewritten + 'define i32 @main() {\nentry:\n'
     previous, calls = 'true', 0
@@ -67,7 +67,7 @@ def execution_program(projected):
             count = min(trips, early) if early else trips
             expected = 0
             for i in range(count):
-                expected = (expected * 131 + 2 * ((1 + i) % 8) + ((2 + i) % 8)) % (1 << 64)
+                expected = (expected * 131 + ((1 + i) % 8) + ((1 + i + phase) % 8) + ((2 + i + phase) % 8)) % (1 << 64)
             for name in ('original', 'projected'):
                 k = calls
                 text += f''' store i64 {expected ^ 1}, ptr @out
@@ -123,6 +123,29 @@ def main():
         assert project(module) == ({'phis': 0, 'truncated_views': 0}, {'casts': 0, 'shared_masks': 0})
         assert printed(module) == output
         witnesses.append(output)
+    phase_source = SOURCE.replace('phi i3 [1,', 'phi i3 [2,').replace(
+        'entry: br', 'entry: %unit_step = add i16 0, 1\n br').replace('%next = add i16 %i, 1', '%next = add i16 %i, %unit_step')
+    module = parse_module(phase_source)
+    assert share_constant_integer_counters(module, 'f', updated_views=True) == {
+        'phis': 1, 'truncated_views': 1, 'updated_views': 1}
+    normalize_low_bit_views(module, 'f')
+    delete_unused_pure(module, 'f')
+    links(module)
+    phase_witness = printed(module)
+    assert share_constant_integer_counters(module, 'f', updated_views=True)['phis'] == 0
+    # Also cover the update already being the first non-PHI instruction.
+    at_anchor = phase_source.replace(' %wn = add i8 %wide, 1\n', '').replace(
+        ' %mask =', ' %wn = add i8 %wide, 1\n %mask =')
+    module = parse_module(at_anchor)
+    assert share_constant_integer_counters(module, 'f', updated_views=True)['updated_views'] == 1
+    links(module)
+    anchor_witness = printed(module)
+    phase_guards = [phase_source.replace('%wn = add', '%wn = add nsw'),
+                    phase_source.replace('%sn = add', '%sn = add nuw'),
+                    phase_source.replace('phi i3 [2,', 'phi i3 [3,'),
+                    phase_source.replace('%small, 1', '%small, 2')]
+    for source in phase_guards:
+        assert share_constant_integer_counters(parse_module(source), 'f', updated_views=True)['phis'] == 0
     guards = [SOURCE.replace('%wn = add', '%wn = add nuw'),
               SOURCE.replace('%wn = add', '%wn = add nsw'),
               SOURCE.replace('%sn = add', '%sn = add nuw'),
@@ -171,13 +194,15 @@ body:
     links(module)
     print(identities, 'exhaustive seed/step identities;', len(positives), 'positives;',
           len(guards) + len(cast_guards) + 1, 'recurrence/cast/dominance guards pass')
+    print('updated views: two placement positives and four phase/property guards pass')
     if args.llvm_opt:
         from check_lsr_pointer_phase_execution import replace_function, verify_run
         with tempfile.TemporaryDirectory(prefix='lsr-counter-bits-') as temp:
             directory = args.output_dir or Path(temp)
             if args.output_dir:
                 directory.mkdir(parents=True, exist_ok=False)
-            sources = [*positives, *witnesses, *guards, view, *cast_guards, diamond]
+            sources = [*positives, *witnesses, *guards, view, *cast_guards, diamond,
+                       phase_source, phase_witness, at_anchor, anchor_witness, *phase_guards]
             for i, source in enumerate(sources):
                 path = Path(temp) / f'{i}.ll'
                 path.write_text(source)
@@ -186,16 +211,20 @@ body:
             path = directory / 'counter-bits.ll'
             path.write_text(source)
             assert verify_run(args.llvm_opt, path).returncode == 0
+            phased, phase_calls = execution_program(phase_witness, phase_source, 1)
+            phase_path = directory / 'counter-phase.ll'
+            phase_path.write_text(phased)
+            assert verify_run(args.llvm_opt, phase_path).returncode == 0
             for i, mutate in enumerate([lambda b: b.replace(', 7\n', ', 3\n', 1),
                                         lambda b: re.sub(r'(?m)^[ \t]*store i64 [^\n]+\n', '', b, count=1)]):
                 path = directory / f'control-{i}.ll'
                 path.write_text(replace_function(source, 'projected', mutate))
                 assert verify_run(args.llvm_opt, path).returncode == 1
-            report = {'seed_step_identities': identities, 'verified_fixtures': len(sources), 'calls': calls,
+            report = {'seed_step_identities': identities, 'verified_fixtures': len(sources), 'calls': calls + phase_calls,
                       'negative_controls': 2, 'fixture_sha256': [hashlib.sha256(s.encode()).hexdigest() for s in sources],
                       'artifacts': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in directory.glob('*.ll')}}
             (directory / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
-            print(len(sources), 'fixtures LLVM-verify;', calls, 'execution calls and two defined controls pass')
+            print(len(sources), 'fixtures LLVM-verify;', calls + phase_calls, 'execution calls and two defined controls pass')
 
 
 if __name__ == '__main__':

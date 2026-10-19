@@ -70,7 +70,8 @@ reviewed groups are:
 | Triage group | Cases | Review status |
 | --- | ---: | --- |
 | PHI/equality operand ordering only | 15 | Structurally accounted by the tested narrow normalizer |
-| Retained input promises | 15 | Accounted by native identity/dependency/use audit |
+| Retained input promises | 14 | Accounted by native identity/dependency/use audit |
+| Constant phase and original promises | 1 | PASS2: complete projected graphs; retained original properties, equivalent constant inputs and no new consuming uses |
 | More scalar PHIs in Rust | 3 | Open: address/exit counter choices still need review |
 | Remaining formulas after reuse fix | 1 | dbisect's extra counter is fixed; other formulas remain open |
 | Fewer scalar PHIs in Rust | 8 | Open: account for affected phases/uses |
@@ -240,6 +241,24 @@ remains deferred; the checks do not establish equal machine costs.
   Both projected CFGs now have 68 blocks; Python has 80 total/55 counter PHIs
   versus Rust's 82/57. Full graphs still differ. All 1,680 actual/source/projected
   Cholesky calls and four controls pass again. The 77 open-case total is unchanged.
+- Native cleanup now hoists an already proven, plain literal-step integer
+  update when needed to supply a shifted current PHI. Keep canonical phase/
+  definedness checks, verify insertion/uses, and decline new motion for debug/
+  metadata users or attached/promised updates. Cholesky drops three raw PHIs
+  (57->54 counters); PASS2 drops one (13->12). Only those two outputs change
+  beyond the earlier dbisect fix in the 486-case replay; all outputs verify.
+- PASS2's updated whole graph is accounted for by a constant next-value view
+  and its original overflow promise. Operand handles/dependencies have changed;
+  use a separate native constant-phase input proof, the original instruction/
+  properties/block and a subset of original result use sites. Keep every flag
+  in executable witnesses. This is structural/provenance evidence; no new
+  whole-assembler execution claim. The other fourteen promise-only cases stay
+  in their unchanged-dependency category.
+- Current Cholesky projections have Python 53 versus Rust 54 counter PHIs
+  (78/79 total). Fresh current Rust and both projections pass all 1,680 calls
+  and four controls again, while the full graph stays open. Frozen baseline
+  inventories/hashes remain historical; current-output reviews bind the saved
+  verified Rust replay, and the ledger lists superseded baseline outputs.
 - Next bounded review: Cholesky's back substitution pointer/index phases and
   reconstructed 32-bit exit values, then any residual retained promises. Retain
   getmove/suicide's partial index rewrites as open until their

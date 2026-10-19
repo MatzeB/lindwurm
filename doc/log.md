@@ -11771,3 +11771,32 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-cholesky-counter-bits-01/report.json,
   /tmp/llparse-lsr-counter-bits-execution-03/report.json and
   /tmp/llparse-lsr-conditional-countdown-execution-02/report.json.
+
+## 2026-10-19 — Hoist safe updates to retire shifted current counters
+
+- Fix a native gap found in Cholesky: an already proved literal-step update
+  can move after the header PHIs to supply an earlier current read. Keep phase/
+  definedness proof, input/use dominance, transactional movement and EH guards.
+  Reject new motion for promised/attached updates and debug/metadata users.
+  Report motion in early cleanup and the pipeline's late recheck.
+- Cholesky loses three raw PHIs/two adds (57->54 counter PHIs); PASS2 loses one
+  PHI (13->12). The failing-before regression now passes. Check expansion's
+  guarded-source rejection at that stage, before later plain-phase cleanup.
+  All 85 related Rust/auditor tests, Clippy, Ruff and scope/triage checks pass.
+  Counter execution covers 81,920 original/native calls plus two poison-bypass
+  calls; diagnostic views verify 38 fixtures and pass 800 calls/two controls.
+- PASS2 remains accounted for after constant phase sharing and its original
+  overflow promise. Changed operand handles require a new native constant-input
+  proof, original properties/block and no new consuming use sites; the old
+  unchanged-dependency audit correctly declines. Retain flags. No new complete
+  PASS2 runtime claim. Current-output snapshots can use verified Rust replays.
+- All 486 outputs LLVM-verify; only Cholesky/PASS2 change beyond earlier dbisect.
+  Fresh pinned Python output for both is unchanged with normalized baseline
+  inputs. Twelve earlier pointer witness pairs retain hashes. All 77 open cases
+  triaged with no new full matches. Fresh Cholesky and its projections pass
+  1,680 calls/four controls; residual projections have 53/54 counter PHIs and
+  78/79 total. Keep its back substitution pointer/index and exit formulas open.
+  Open count stays 77; raw counts 326/15/145. No new Python correctness bug.
+  Reports: /tmp/llparse-lsr-hoisted-current-replay-02/report.json,
+  /tmp/llparse-lsr-hoisted-current-review-04/report.json and
+  /tmp/llparse-lsr-hoisted-current-cholesky-execution-02/report.json.

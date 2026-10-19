@@ -2,8 +2,8 @@
 use super::lsr_expand::{ExpansionError, ExpansionInputs};
 use crate::llvm_analysis::recurrence::{LoopRecurrences, RecurrenceError};
 use crate::llvm_ir::{
-    BlockId, Constant, DataLayout, InstructionId, IrError, Module, Opcode, OperandOwner, Type,
-    ValueId, ValueKind,
+    BlockId, Constant, DataLayout, InstructionId, IntegerFlags, IrError, Module, Opcode,
+    OperandOwner, Type, ValueId, ValueKind,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,7 +139,8 @@ fn merge_increment(
 /// Increment-only counters may use an already-live safe PHI in the same phase;
 /// current-value users and dead source counter chains block that rewrite.
 /// Conversely, a shifted current PHI may use a live literal-step integer
-/// increment when it dominates every use, without moving either computation.
+/// increment when it dominates every use. A plain update may move to the
+/// header's first ordinary insertion point to provide that dominance.
 /// A representative must preserve phase-specific canonical definedness, or
 /// have exactly congruent cyclic SSA including its promises/opaque inputs.
 /// Equal algebra alone never permits introducing a stronger poison source.
@@ -294,7 +295,9 @@ pub fn replace_congruent_ivs(
             report.merged_increments += 1;
         }
     }
-    report.merged_phis += reuse_increment_for_current(module, header, layout)?;
+    let (merged, moved) = reuse_increment_for_current(module, header, layout)?;
+    report.merged_phis += merged;
+    report.moved_increments += moved;
     module.verify()?;
     Ok(report)
 }
@@ -306,9 +309,10 @@ pub(super) fn reuse_increment_for_current(
     module: &mut Module,
     header: BlockId,
     layout: &DataLayout,
-) -> Result<usize, CongruentIvError> {
+) -> Result<(usize, usize), CongruentIvError> {
     let function = module.block(header)?.parent;
     let mut merged = 0;
+    let mut moved = 0;
     loop {
         let live = super::dce::live_instructions(module, function)?;
         let mut analysis = LoopRecurrences::new(module, function, layout)?;
@@ -363,15 +367,96 @@ pub(super) fn reuse_increment_for_current(
         for (source, target) in
             inputs.congruent_current_reads(module, function, layout, header, &updates, &live)?
         {
-            if dominates_uses(module, source, target, function)? && replace(module, target, source)?
-            {
+            if !dominates_uses(module, source, target, function)? {
+                if !hoist_current_increment(module, header, source, target)? {
+                    continue;
+                }
+                moved += 1;
+            }
+            if replace(module, target, source)? {
                 merged += 1;
                 changed = true;
                 break;
             }
         }
         if !changed {
-            return Ok(merged);
+            return Ok((merged, moved));
         }
     }
+}
+
+/// The phase/definedness proof above is required before calling this helper.
+/// A plain scalar update of a header PHI by a literal is total modulo its
+/// width. Speculating it on an early exit can only produce unused poison;
+/// it cannot trap, read memory, or change another operand's evaluation count.
+fn hoist_current_increment(
+    module: &mut Module,
+    header: BlockId,
+    source: ValueId,
+    target: ValueId,
+) -> Result<bool, IrError> {
+    let ValueKind::Instruction(id) = module.value(source)?.kind else {
+        return Ok(false);
+    };
+    let instruction = module.instruction(id)?;
+    if !matches!(instruction.opcode, Opcode::Add | Opcode::Sub)
+        || instruction.integer_flags() != Some(IntegerFlags::default())
+        || !instruction.metadata().is_empty()
+        || instruction.operands().len() != 2
+    {
+        return Ok(false);
+    }
+    let base = module
+        .operand(instruction.operands()[0])?
+        .value
+        .ok_or(IrError::BrokenLink)?;
+    let step = module
+        .operand(instruction.operands()[1])?
+        .value
+        .ok_or(IrError::BrokenLink)?;
+    let ValueKind::Instruction(phi) = module.value(base)?.kind else {
+        return Ok(false);
+    };
+    if module.instruction(phi)?.parent != header
+        || module.instruction(phi)?.opcode != Opcode::Phi
+        || !matches!(
+            module.value(step)?.constant,
+            Some(Constant::Integer(_) | Constant::Bool(_))
+        )
+    {
+        return Ok(false);
+    }
+    let Some(anchor) = module
+        .block(header)?
+        .instructions()
+        .iter()
+        .copied()
+        .find(|&i| {
+            module
+                .instruction(i)
+                .is_ok_and(|data| data.opcode != Opcode::Phi)
+        })
+    else {
+        return Ok(false);
+    };
+    let dominance = module.dominance_info(module.block(header)?.parent)?;
+    if !dominance.value_available_before(base, anchor)?
+        || !dominance.value_available_before(step, anchor)?
+    {
+        return Ok(false);
+    }
+    for &slot in module.value(target)?.uses() {
+        // Debug/metadata users need their own insertion-point query before
+        // an unavailable current value can be replaced by a moved update.
+        if !matches!(module.operand(slot)?.owner, OperandOwner::Instruction(_))
+            || !dominance.insertion_point_dominates_use(anchor, slot)?
+        {
+            return Ok(false);
+        }
+    }
+    // Mandatory EH pads, debug ordering, and every original source use are
+    // checked transactionally. A failed move restores the exact old layout.
+    Ok(module
+        .move_instruction_before_and_verify(id, anchor)
+        .is_ok())
 }

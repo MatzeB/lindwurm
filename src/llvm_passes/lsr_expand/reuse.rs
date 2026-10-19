@@ -317,7 +317,8 @@ impl ExpansionInputs {
     }
     /// Match a current PHI read to a safe, already-live constant-step update.
     /// The caller supplies direct literal-step integer updates and checks every
-    /// target use for dominance. Constant steps cannot cancel an opaque start
+    /// target use for dominance, possibly after hoisting a plain update.
+    /// Constant steps cannot cancel an opaque start
     /// dependency in the shifted phase; symbolic strides need a stronger proof.
     pub(crate) fn congruent_current_reads(
         &self,

@@ -4,13 +4,135 @@ use llparse::llvm_ir::{
     MetadataAttachment, Module, Opcode, OperandId, OperandOwner, Type, ValueId, ValueKind,
 };
 use llparse::{llvm_parse, llvm_passes, llvm_print};
+use num_bigint::BigInt;
 use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ConstantInteger {
+    Literal(u32, BigInt),
+    Counter {
+        bits: u32,
+        header: BlockId,
+        entry: BlockId,
+        latch: BlockId,
+        start: BigInt,
+        step: BigInt,
+    },
+}
+fn literal(module: &Module, value: ValueId) -> Result<Option<BigInt>, IrError> {
+    Ok(match &module.value(value)?.constant {
+        Some(Constant::Integer(value)) => Some(value.to_bigint()),
+        Some(Constant::Bool(value)) => Some(BigInt::from(u8::from(*value))),
+        _ => None,
+    })
+}
+fn modulo(value: BigInt, bits: u32) -> BigInt {
+    let modulus = BigInt::from(1) << bits;
+    ((value % &modulus) + &modulus) % modulus
+}
+// A value view at the same program point, not an unqualified algebraic
+// equivalence proof. The original constant recurrence may have promises: its
+// description holds whenever that original value is defined. A replacement
+// must be entirely plain, with no opaque/undef/freeze dependencies. Exact
+// header and incoming-edge identities align iteration phases. Callers also
+// require the original consuming instruction, properties and parent block.
+fn constant_integer(
+    module: &Module,
+    value: ValueId,
+    plain: bool,
+    depth: usize,
+) -> Result<Option<ConstantInteger>, IrError> {
+    if depth > 16 {
+        return Ok(None);
+    }
+    let Type::Integer(bits) = module.value(value)?.ty else {
+        return Ok(None);
+    };
+    if let Some(number) = literal(module, value)? {
+        return Ok(Some(ConstantInteger::Literal(bits, modulo(number, bits))));
+    }
+    let ValueKind::Instruction(id) = module.value(value)?.kind else {
+        return Ok(None);
+    };
+    let instruction = module.instruction(id)?;
+    if !instruction.metadata().is_empty() {
+        return Ok(None);
+    }
+    let operands = inputs(module, id)?;
+    if matches!(instruction.opcode, Opcode::Add | Opcode::Sub)
+        && instruction.integer_flags() == Some(Default::default())
+        && operands.len() == 2
+    {
+        let Some(mut offset) = literal(module, operands[1])? else {
+            return Ok(None);
+        };
+        if instruction.opcode == Opcode::Sub {
+            offset = -offset;
+        }
+        return Ok(
+            constant_integer(module, operands[0], plain, depth + 1)?.map(|mut shape| {
+                let start = match &mut shape {
+                    ConstantInteger::Literal(_, start) | ConstantInteger::Counter { start, .. } => {
+                        start
+                    }
+                };
+                *start = modulo(start.clone() + offset, bits);
+                shape
+            }),
+        );
+    }
+    if instruction.opcode != Opcode::Phi || operands.len() != 4 {
+        return Ok(None);
+    }
+    for (back, initial) in [(0, 2), (2, 0)] {
+        let Some(start) = literal(module, operands[initial])? else {
+            continue;
+        };
+        let ValueKind::Instruction(update_id) = module.value(operands[back])?.kind else {
+            continue;
+        };
+        let update = module.instruction(update_id)?;
+        if update.opcode != Opcode::Add
+            || update.operands().len() != 2
+            || !update.metadata().is_empty()
+            || (plain && update.integer_flags() != Some(Default::default()))
+        {
+            continue;
+        }
+        let update_inputs = inputs(module, update_id)?;
+        if update_inputs[0] != value {
+            continue;
+        }
+        let Some(step) = literal(module, update_inputs[1])? else {
+            continue;
+        };
+        let (ValueKind::Block(entry), ValueKind::Block(latch)) = (
+            module.value(operands[initial + 1])?.kind,
+            module.value(operands[back + 1])?.kind,
+        ) else {
+            continue;
+        };
+        if entry == latch {
+            continue;
+        }
+        return Ok(Some(ConstantInteger::Counter {
+            bits,
+            header: instruction.parent,
+            entry,
+            latch,
+            start: modulo(start, bits),
+            step: modulo(step, bits),
+        }));
+    }
+    Ok(None)
+}
 
 struct Source {
     opcode: Opcode,
     data: InstructionData,
     metadata: Vec<MetadataAttachment>,
     inputs: Vec<ValueId>,
+    constant_inputs: Vec<Option<ConstantInteger>>,
     uses: HashSet<OperandId>,
     use_sites: HashSet<(OperandOwner, usize)>,
     result_type: Option<Type>,
@@ -49,6 +171,10 @@ impl Snapshot {
             for (position, &id) in module.block(block)?.instructions().iter().enumerate() {
                 let inst = module.instruction(id)?;
                 let operands = inputs(module, id)?;
+                let constant_inputs = operands
+                    .iter()
+                    .map(|&value| constant_integer(module, value, false, 0))
+                    .collect::<Result<_, _>>()?;
                 for &value in &operands {
                     let data = module.value(value)?;
                     if !matches!(data.kind, ValueKind::Instruction(_)) {
@@ -66,6 +192,7 @@ impl Snapshot {
                         data: inst.data().clone(),
                         metadata: inst.metadata().to_vec(),
                         inputs: operands,
+                        constant_inputs,
                         uses: inst
                             .result
                             .map(|value| {
@@ -181,6 +308,57 @@ impl Snapshot {
         }
         Ok(remaining.is_empty())
     }
+    fn uses_subset(&self, module: &Module, id: InstructionId) -> Result<bool, IrError> {
+        let Some(source) = self.instructions.get(&id) else {
+            return Ok(false);
+        };
+        let Some(value) = module.instruction(id)?.result else {
+            return Ok(false);
+        };
+        for &slot in module.value(value)?.uses() {
+            let operand = module.operand(slot)?;
+            if !source.use_sites.contains(&(operand.owner, operand.index)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    fn constant_inputs_equivalent(
+        &self,
+        module: &Module,
+        id: InstructionId,
+    ) -> Result<bool, IrError> {
+        let Some(source) = self.instructions.get(&id) else {
+            return Ok(false);
+        };
+        let now = inputs(module, id)?;
+        if source.inputs.len() != now.len() {
+            return Ok(false);
+        }
+        for (index, value) in now.into_iter().enumerate() {
+            if source.inputs[index] == value && self.dependencies_unchanged(module, value)? {
+                continue;
+            }
+            let Some(old) = &source.constant_inputs[index] else {
+                return Ok(false);
+            };
+            let mut current = constant_integer(module, value, true, 0)?;
+            if let Some(ConstantInteger::Counter { entry, latch, .. }) = &mut current {
+                let (Some(pre), Some(back)) = (
+                    self.original_predecessor(module, *entry)?,
+                    self.original_predecessor(module, *latch)?,
+                ) else {
+                    return Ok(false);
+                };
+                *entry = pre;
+                *latch = back;
+            }
+            if current.as_ref() != Some(old) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
     fn dependencies_unchanged(&self, module: &Module, root: ValueId) -> Result<bool, IrError> {
         let mut pending = vec![root];
         let mut seen = HashSet::new();
@@ -280,7 +458,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 false
             };
             println!(
-                "{separator}{{\"block\":{block_index},\"position\":{position},\"original_instruction\":{},\"properties_unchanged\":{},\"inputs_unchanged\":{},\"uses_unchanged\":{},\"uses_equivalent\":{},\"dependencies_unchanged\":{},\"same_block\":{},\"same_position\":{}}}",
+                "{separator}{{\"block\":{block_index},\"position\":{position},\"original_instruction\":{},\"properties_unchanged\":{},\"inputs_unchanged\":{},\"uses_unchanged\":{},\"uses_equivalent\":{},\"dependencies_unchanged\":{},\"same_block\":{},\"same_position\":{},\"uses_subset\":{},\"constant_inputs_equivalent\":{}}}",
                 source.is_some(),
                 snapshot.same_properties(&module, id)?,
                 source.is_some_and(|s| inputs(&module, id).is_ok_and(|now| s.inputs == now)),
@@ -291,7 +469,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     .transpose()?
                     .unwrap_or(false),
                 source.is_some_and(|s| s.parent == block),
-                source.is_some_and(|s| s.parent == block && s.position == position)
+                source.is_some_and(|s| s.parent == block && s.position == position),
+                snapshot.uses_subset(&module, id)?,
+                snapshot.constant_inputs_equivalent(&module, id)?
             );
             separator = ",";
         }
@@ -462,5 +642,128 @@ exit: ret i32 %next
             .unwrap();
         module.verify().unwrap();
         assert!(!snapshot.dependencies_unchanged(&module, value).unwrap());
+    }
+
+    const CONSTANT_PHASE: &str = "define i8 @f(i1 %exit) {
+entry: br label %loop
+loop:
+ %a = phi i8 [1, %entry], [%an, %loop]
+ %b = phi i8 [9, %entry], [%bn, %loop]
+ %view = add i8 %a, 8
+ %observed = add nuw nsw i8 %b, 4
+ %an = add i8 %a, 8
+ %bn = add nsw i8 %b, 8
+ br i1 %exit, label %done, label %loop
+done: ret i8 %observed
+}";
+
+    #[test]
+    fn constant_phase_inputs_preserve_values_without_retaining_phi_handles() {
+        for source in [
+            CONSTANT_PHASE.to_owned(),
+            CONSTANT_PHASE
+                .replace("[1,", "[121,")
+                .replace("[9,", "[-127,"),
+        ] {
+            let (mut module, snapshot, function) = setup(&source);
+            let root = named(&module, function, "observed");
+            let view = module
+                .instruction(named(&module, function, "view"))
+                .unwrap()
+                .result
+                .unwrap();
+            module
+                .set_operand(module.instruction(root).unwrap().operands()[0], view)
+                .unwrap();
+            module.verify().unwrap();
+            assert!(
+                !snapshot
+                    .dependencies_unchanged(
+                        &module,
+                        module.instruction(root).unwrap().result.unwrap()
+                    )
+                    .unwrap()
+            );
+            assert!(snapshot.constant_inputs_equivalent(&module, root).unwrap());
+            assert!(snapshot.uses_subset(&module, root).unwrap());
+            let entry = module.function(function).unwrap().blocks()[0];
+            let edge = module.split_edge(entry, 0, Some("edge".into())).unwrap();
+            module.verify().unwrap();
+            assert!(snapshot.constant_inputs_equivalent(&module, root).unwrap());
+            let branch = module.block(edge).unwrap().instructions()[0];
+            let freeze = module
+                .insert_instruction_before(
+                    branch,
+                    Opcode::Freeze,
+                    Some((Type::Integer(8), None)),
+                    1,
+                )
+                .unwrap();
+            let zero = module.add_integer_constant(Type::Integer(8), 0).unwrap();
+            module
+                .set_operand(module.instruction(freeze).unwrap().operands()[0], zero)
+                .unwrap();
+            module.verify().unwrap();
+            assert!(!snapshot.constant_inputs_equivalent(&module, root).unwrap());
+        }
+    }
+
+    #[test]
+    fn constant_input_proofs_reject_poison_choices_changed_steps_and_phases() {
+        for (needle, replacement) in [
+            ("%view = add i8 %a, 8", "%view = add i8 %a, 7"),
+            ("%view = add i8", "%view = add nuw i8"),
+            ("%an = add i8", "%an = add nsw i8"),
+            ("%an = add i8 %a, 8", "%an = add i8 %a, 16"),
+            ("[1, %entry]", "[2, %entry]"),
+            ("[1, %entry]", "[undef, %entry]"),
+            ("[1, %entry]", "[poison, %entry]"),
+            (
+                "%view = add i8 %a, 8",
+                "%view = add i8 %a, 8, !annotation !0",
+            ),
+        ] {
+            let (mut module, snapshot, function) = setup(CONSTANT_PHASE);
+            let root = named(&module, function, "observed");
+            // Use a separately parsed module to keep the captured descriptor
+            // intact. Compare fields below so block identity cannot hide a
+            // changed value phase, step, width or poison dependency.
+            let changed = CONSTANT_PHASE.replace(needle, replacement) + "\n!0 = !{!\"keep\"}\n";
+            let (other, _, of) = setup(&changed);
+            let view = other
+                .instruction(named(&other, of, "view"))
+                .unwrap()
+                .result
+                .unwrap();
+            let original = snapshot.instructions[&root].constant_inputs[0].as_ref();
+            let proposed = constant_integer(&other, view, true, 0).unwrap();
+            let matches = match (original, proposed) {
+                (
+                    Some(ConstantInteger::Counter {
+                        bits, start, step, ..
+                    }),
+                    Some(ConstantInteger::Counter {
+                        bits: b,
+                        start: s,
+                        step: t,
+                        ..
+                    }),
+                ) => *bits == b && *start == s && *step == t,
+                _ => false,
+            };
+            assert!(!matches, "{needle} -> {replacement}");
+            let exit = *module.function(function).unwrap().blocks().last().unwrap();
+            let ret = *module.block(exit).unwrap().instructions().last().unwrap();
+            let extra = module
+                .insert_instruction_before(ret, Opcode::Freeze, Some((Type::Integer(8), None)), 1)
+                .unwrap();
+            module
+                .set_operand(
+                    module.instruction(extra).unwrap().operands()[0],
+                    module.instruction(root).unwrap().result.unwrap(),
+                )
+                .unwrap();
+            assert!(!snapshot.uses_subset(&module, root).unwrap());
+        }
     }
 }

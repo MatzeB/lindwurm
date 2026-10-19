@@ -221,6 +221,11 @@ done: ret i64 %r
     assert retained(change, proof)
     for field in proof:
         assert not retained(change, {**proof, field: False})
+    constant_proof = dict.fromkeys(('original_instruction', 'properties_unchanged', 'same_block',
+                                    'uses_subset', 'constant_inputs_equivalent'), True)
+    assert retained(change, constant_proof)
+    for field in constant_proof:
+        assert not retained(change, {**constant_proof, field: False})
     assert not retained({**change, "opcode": "ZExt"}, proof)
     assert not retained({**change, "python_flags": (FLAG_NSW, None), "rust_flags": (0, None)}, proof)
     print("counter negation: sign/step/folding positives; 10 scope and 4 whole-graph controls; range and provenance guards pass")

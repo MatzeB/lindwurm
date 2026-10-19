@@ -1319,7 +1319,19 @@ fn guarded_counter_reuse_requires_a_stable_source_and_a_consuming_dominator() {
     ] {
         let mut m = llvm_parse::parse_module(&source).unwrap();
         let f = function(&m, "nested");
-        llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+        // Check expansion's guarded-source policy before later congruence
+        // cleanup can replace a promised counter with a proven plain phase.
+        let inner = block(&m, f, "inner");
+        assert!(llvm_passes::simplify_loop(&mut m, inner).unwrap().is_some());
+        llvm_passes::reduce_simple_countdown_in_loop(&mut m, inner).unwrap();
+        llvm_passes::apply_lsr_solution_in_loop(
+            &mut m,
+            inner,
+            llvm_passes::x86_default_data_layout(),
+            &X86StrengthReductionPolicy::default(),
+            Default::default(),
+        )
+        .unwrap();
         let outer = block(&m, f, "outer");
         let counters = m
             .block(outer)

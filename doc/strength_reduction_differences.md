@@ -2114,3 +2114,82 @@ Reports: `/tmp/llparse-lsr-cholesky-counter-bits-01/report.json`,
 `/tmp/llparse-lsr-all-open-counter-bits-01/report.json`.
 The ledger binds report and executable artifact hashes. Next: the remaining
 back substitution pointer/index phases, before reviewing residual promises.
+
+## 2026-10-19 — Hoist safe existing updates for current reads
+
+Cholesky exposed a native cleanup gap. A live counter's update is already
+proved equal to another PHI's current value, with a canonical phase and no
+stronger poison dependencies. Reuse previously required the update to dominate
+every target use in its original position. A plain literal-step scalar integer
+update can instead move after the header PHIs, before the earlier read.
+
+Keep the existing equality/definedness proof. Restrict new motion to unflagged,
+unattached Add/Sub of a header PHI and literal step. Prove both inputs available
+and the proposed point dominating all target instruction uses. Debug/metadata
+users conservatively block this new motion. Checked movement verifies all
+original source uses and mandatory EH placement, restoring exact layout on
+failure. Plain modular arithmetic can speculate unused poison on a bypass
+without consuming it. Rebuild the proof after every replacement; dead source
+chains and symbolic/stronger-poison candidates remain excluded. Report moved
+updates in both ordinary cleanup and the pipeline's late recheck.
+
+This removes **three PHIs and two adds in Cholesky** (raw counter PHIs 57->54,
+total PHIs 82->79) and **one PHI in PASS2** (13->12). The reduced regression
+fails before the fix. The guarded-source expansion regression now checks its
+own stage before this later safe plain-counter cleanup can change the count.
+The source-stability and consuming-dominator requirements of expansion remain.
+
+PASS2's whole projected graphs match apart from an original nuw/nsw add.
+Its Python counters start at 1 and 9 and both advance by 8. At header visit k,
+the latter is the former's next value modulo the integer width. Sharing that
+plain update accounts for every affected address, call argument and exit read.
+The flagged original add remains in its original block with identical
+properties and a subset of its original result use sites, including its exit
+comparison. Its operand handle changes, so **the old unchanged-dependency
+audit does not qualify**. A separate native snapshot proof compares constant
+recurrence start/step/width/header/edge identities and plain offset views.
+Normalize only newly inserted, empty, single-predecessor forwarding edges.
+Replacement dependencies must be plain constant recurrences; reject opaque,
+undef/freeze, promised, attached, changed-phase/step and new-user cases. For
+every execution on which the original input is defined, the input bits agree,
+so retaining the same original overflow promise introduces no stronger
+contract. Preserve flags in witnesses; no new whole-PASS2 runtime claim.
+
+Validation: **85 related Rust/auditor tests** pass under Nix with LLVM checking,
+plus Clippy. The current-read execution harness covers **81,920 original/native
+calls** across all i8 seeds, signed bounds, wrapping, early exits, header/exit
+observations and negative/positive steps; two more calls exercise bypass-only
+poison. Updated diagnostic views verify **38 fixtures**, execute **800 calls**
+against independent hashes, and reject two defined controls. Native audit
+controls cover changed promises/dependencies/users and constant phases, including
+sign-boundary wrap and forwarding placement. Ruff and existing triage checks pass.
+
+A **486-case native replay** changes only Cholesky, PASS2 and the already fixed
+dbisect; every output LLVM-verifies. Raw counts stay **326/15/145**. Fresh pinned
+Python runs for Cholesky/PASS2 reproduce the saved outputs, using the baseline's
+saved normalized input form. All twelve earlier pointer witness pairs retain
+their hashes. All 77 open cases are retriaged under the new constant-phase
+views, with no additional complete match.
+
+Cholesky's fresh raw Rust and both new projections pass the **1,680 memory/FP
+checks and four defined controls** under the previously documented scope.
+Projected counter PHIs are Python **53** versus Rust **54**; total PHIs 78/79.
+Its remaining back substitution pointer/index phases and reconstructed exit
+values stay open. The open total stays **77**; PASS2 moves from promise-only
+accounting to combined constant-phase/original-promise accounting. No new
+Python correctness defect is established. Accurate machine costs remain deferred.
+
+Current-output review supports `--rust-replay`: validate replay context and
+verified case identity, preserve frozen baseline hashes, and save current raw
+and projected bodies together. Execution reads that explicit snapshot. The
+ledger separately marks superseded baseline outputs and binds current reports
+and source hashes; historical inventory fields are not overwritten.
+
+Reports: `/tmp/llparse-lsr-hoisted-current-replay-02/report.json`,
+`/tmp/llparse-lsr-hoisted-current-review-04/report.json`,
+`/tmp/llparse-lsr-hoisted-current-cholesky-execution-02/report.json`,
+`/tmp/llparse-lsr-hoisted-current-python-02/report.json`,
+`/tmp/llparse-lsr-updated-counter-views-execution-03/report.json` and
+`/tmp/llparse-lsr-hoisted-current-promise-regression-01/report.json`.
+The final current snapshot has identical source/witness hashes to the snapshot
+used by the Cholesky execution report; the ledger records that binding.

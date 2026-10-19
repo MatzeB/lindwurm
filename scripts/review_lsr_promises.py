@@ -138,15 +138,21 @@ def pair_projected_graphs(left, right, selected, projector):
 
 
 def retained_original_overflow(change, provenance):
-    """Only unchanged original integer overflow promises qualify here."""
+    """Retained original promises, with strict dependencies or constant phases.
+
+    The latter requires native input equivalence for entirely plain replacement
+    constant recurrences, the original block, and no new result use sites.
+    """
     from llvm_ir.instructions import FLAG_NSW, FLAG_NUW
 
     flags, gep = change["rust_flags"]
     return (change["opcode"] in ("Add", "Sub", "Mul") and change["python_flags"] == (0, None)
             and gep is None and flags != 0 and flags & ~(FLAG_NSW | FLAG_NUW) == 0
-            and all(provenance.get(field, False) for field in (
-                "original_instruction", "properties_unchanged", "inputs_unchanged",
-                "uses_equivalent", "dependencies_unchanged")))
+            and all(provenance.get(field, False) for field in ("original_instruction", "properties_unchanged"))
+            and (all(provenance.get(field, False) for field in (
+                "inputs_unchanged", "uses_equivalent", "dependencies_unchanged"))
+                 or all(provenance.get(field, False) for field in (
+                     "same_block", "uses_subset", "constant_inputs_equivalent"))))
 
 
 def main():

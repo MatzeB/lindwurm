@@ -1,7 +1,7 @@
 """Checked bitvector recurrence views for private comparison graphs only."""
 
 
-def share_constant_integer_counters(module, selected):
+def share_constant_integer_counters(module, selected, *, updated_views=False):
     """Equal constant seeds/steps imply equal low bits at every header visit.
 
     Only plain scalar additions and PHIs qualify. Wider recurrences must have
@@ -9,6 +9,9 @@ def share_constant_integer_counters(module, selected):
     unsound even when the narrow recurrence remains defined. Constant seeds
     avoid correlating independent undef/freeze choices. Preserve all current
     and updated observations, including early exits, via an explicit truncation.
+    Optional updated views also match a seed one literal step ahead. That
+    existing plain update can move after the PHIs without trapping or adding
+    poison; matching incoming edges aligns every iteration's current value.
     """
     from isel.strength_reduction import dominator_tree
     from llvm_ir.constants import ConstantInt
@@ -18,7 +21,7 @@ def share_constant_integer_counters(module, selected):
 
     function = next(f for f in module.functions if f.name == selected)
     dominance = dominator_tree(function)
-    shared, narrowed = 0, 0
+    shared, narrowed, phased = 0, 0, 0
     for header in function:
         if not dominance.is_reachable(header):
             continue
@@ -45,21 +48,37 @@ def share_constant_integer_counters(module, selected):
                 continue
             modulus = 1 << phi.type.bits
             step = update.operands[1].value
-            source = next((other for other, initial, stride, pre, back in available
+            source = next((other for other, initial, stride, pre, back, _ in available
                            if pre is entry and back is latch
                            and (initial - seed.value) % modulus == 0 and (stride - step) % modulus == 0), None)
             if source is None:
-                available.append((phi, seed.value, step, entry, latch))
-                continue
+                if updated_views:
+                    source = next((increment for other, initial, stride, pre, back, increment in available
+                                   if pre is entry and back is latch
+                                   and (initial + stride - seed.value) % modulus == 0
+                                   and (stride - step) % modulus == 0), None)
+                    if source is not None:
+                        if source is not anchor:
+                            source.parent.instructions.remove(source)
+                            source._parent = None
+                            insert_before(anchor, source)
+                        phased += 1
+                if source is None:
+                    available.append((phi, seed.value, step, entry, latch, update))
+                    continue
             replacement = source
             if source.type != phi.type:
                 replacement = Trunc(phi.type, None, source)
-                insert_before(anchor, replacement)
+                view_anchor = header.instructions[header.instructions.index(anchor) + 1] if source is anchor else anchor
+                insert_before(view_anchor, replacement)
                 narrowed += 1
             replace_all_uses_with(phi, replacement)
             erase_instruction(phi)
             shared += 1
-    return {'phis': shared, 'truncated_views': narrowed}
+    result = {'phis': shared, 'truncated_views': narrowed}
+    if updated_views:
+        result['updated_views'] = phased
+    return result
 
 
 def normalize_low_bit_views(module, selected):
