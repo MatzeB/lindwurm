@@ -338,7 +338,82 @@ def _insert(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         return _insert_ymm(ctx, block, instruction, typ)
     if index is None:
         return _bits(ctx, 0)
+    if (
+        typ.element_type == IntegerType(8)
+        and X86Feature.FeatureSSE41 not in ctx.policy.features
+    ):
+        paired = _insert_byte_pairs(ctx, block, instruction, typ)
+        if paired is not None:
+            return paired
     return _insert_lane(ctx, block, source, scalar, typ, index)
+
+
+def _insert_byte_pairs(
+    ctx: X86ISel, block: Block, instruction: Operation, typ: VectorType
+) -> Value | Forward | None:
+    """Build adjacent byte lanes as words for SSE2's PINSRW.
+
+    Only absorb inserts whose sole reader is the next insert in this block.
+    Preserve untouched bytes, and take the last write to each lane. Missing
+    partners retain the ordinary byte insert; no widened loads are introduced.
+    """
+    scalars: dict[int, Value] = {}
+    operation = instruction
+    source = instruction.results[0]
+    while True:
+        index = _index(operation)
+        if index is None:
+            break
+        source, scalar, _ = g.data_inputs(operation)
+        scalars.setdefault(index, scalar)
+        if not (
+            g.matches(source, generic_ops.I_InsertElement)
+            and g.int_constant(g.operation(source).operands[-1].value) is not None
+            and len(g.data_uses(source)) == 1
+            and isel_parent(ctx, g.operation(source)) is block
+        ):
+            break
+        operation = g.operation(source)
+    pairs = [i for i in sorted(scalars) if i % 2 == 0 and i + 1 in scalars]
+    if not pairs:
+        return None
+    result: Value | Forward = source
+    word_type = VectorType(IntegerType(16), typ.num_elements // 2)
+    for index in pairs:
+        # The low byte must be clean: narrow arithmetic may leave arbitrary
+        # upper bits. The high byte need not be extended, since PINSRW reads
+        # only the low word after the shift.
+        low = isel._isel_zero_extended_to(ctx, block, scalars.pop(index), 8, 32)
+        high = scalars.pop(index + 1)
+        shift = ins.I_SHL32ri
+        shifted = new_mi_operation(shift, block, shift.properties_type(src2=8))
+        _reg_op(ctx, shifted, shift.OP_src1, high)
+        high_word = add_reg_res(shifted, shift.RES_dst)
+        add_reg_res(shifted, shift.RES_EFLAGS)
+        merge = ins.I_OR32rr
+        merged = new_mi_operation(merge, block)
+        add_reg_op(merged, merge.OP_src1, low)
+        add_reg_op(merged, merge.OP_src2, high_word)
+        word = add_reg_res(merged, merge.RES_dst)
+        add_reg_res(merged, merge.RES_EFLAGS)
+        result = _insert_lane(
+            ctx,
+            block,
+            result.source_value if isinstance(result, Forward) else result,
+            word,
+            word_type,
+            index // 2,
+        )
+    for index, scalar in sorted(scalars.items()):
+        result = _insert_lane(
+            ctx,
+            block,
+            result.source_value if isinstance(result, Forward) else result,
+            scalar,
+            typ,
+            index,
+        )
+    return result
 
 
 def _insert_ymm(

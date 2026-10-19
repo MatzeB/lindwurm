@@ -441,7 +441,10 @@ operation table of doc/x86_vectors.md lists as unrolled for want of a
 packed form in selection: qword min/max without SSE4.2, min/max of odd
 lane counts, unsupported reduction shapes,
 variable shifts, division by differing constants, conversions of other
-integer lanes, qword compares without SSE4.1/4.2 and vector GEPs. Quality
-work besides: building vectors from
-lanes by word pairs and `pinsrw` on SSE2, as LLVM's `LowerBUILD_VECTOR`
-does.
+integer lanes, qword compares without SSE4.1/4.2 and vector GEPs.
+
+Selection now builds adjacent byte lanes by word pairs and `pinsrw` on
+SSE2, as LLVM's `LowerBUILD_VECTOR` does. This also covers insert chains
+that legalization creates around an unrolled operation. Pairing ends at
+shared intermediates and block boundaries; unpaired bytes keep individual
+inserts. SSE4.1 retains its native byte inserts (doc/x86_vectors.md).

@@ -58,7 +58,9 @@ Next improvements, with priorities to be checked against real inputs:
    constant-expression indices now expand into ordinary MIR arithmetic.
    Narrow index layouts preserve the upper pointer bits; loop strength
    reduction still assumes 64-bit pointer sums and is skipped for these
-   layouts. Local fixed vector GEPs go lane by lane. Runtime i128 indices
+   layouts. Scalable vectors and narrow default pointer/index layouts do
+   not occur in the cached benchmark IR; defer them until a real input
+   needs them. Local fixed vector GEPs go lane by lane. Runtime i128 indices
    truncate through wide-integer legalization; other widths above 64 bits
    still need it. GEP flags other than those
    carried to the scaling `mul` are dropped. Segment memory operands and
@@ -137,7 +139,9 @@ Next improvements, with priorities to be checked against real inputs:
 `isel/vector_legalize.py` now decides per type and per operation, after
 LLVM's LegalizeTypes and LegalizeVectorOps (doc/vector_legalization.md):
 legal vectors stay whole, operations go lane by lane on their own, short
-and odd vectors widen, lanes at a variable index go through the stack. Left:
+and odd vectors widen, lanes at a variable index go through the stack.
+SSE2 byte builds now join adjacent inserted bytes into words for `pinsrw`;
+unpaired bytes and shared intermediates retain individual inserts. Left:
 
 - Aggregates with a vector member that splits, which LLVM never sees as it
   takes aggregates apart into their members (`ComputeValueVTs()`); the
@@ -161,9 +165,6 @@ and odd vectors widen, lanes at a variable index go through the stack. Left:
   `x86/isel/vector_legalize.py`); a few graphs come out longer with YMM
   registers than with 128-bit pieces (JM/ldecod's `erc_api`, football's
   `common`). 256-bit types with AVX alone are not used.
-- Building a vector from lanes, for a packed operation next to an unrolled
-  one, inserts lane by lane; LLVM's `LowerBUILD_VECTOR` joins byte pairs
-  into words and inserts those with `pinsrw` on SSE2.
 
 ## Switch lowering: remaining steps
 

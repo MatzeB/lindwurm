@@ -330,6 +330,17 @@ Implemented operations:
   the first half of a splat, needs no mask or blend: every other lane is
   undefined, so lane zero is the scalar's register as it is, and another lane
   the scalar shifted there or, for qwords, duplicated.
+  On SSE2, a single-use chain of byte inserts in one block is collected
+  into its final lane values. Adjacent bytes become a scalar word: clear
+  the low byte's upper bits, shift the high byte by eight and OR them.
+  `pinsrw` then replaces that word while preserving every other lane;
+  an initial undefined vector can start with `movd`. Only the word's low
+  bits are read, so the high byte's unused bits need no extension. Repeated
+  inserts take their last value, unpaired bytes retain ordinary inserts,
+  and scalar loads keep their original widths. Prolangs-C's gnugo uses this
+  path on SSE2 before packed byte-to-dword conversions. SSE4.1 keeps `pinsrb`.
+  `byte_pairs.mi` checks selection; `cg.byte_pairs.t` checks every byte pair,
+  preserved lanes, shared intermediates, and short-store canaries.
 - Equal-size vector-to-vector bitcasts, plus 32/64-bit scalar/vector bitcasts.
   Integer scalars cross between GPRs and XMM registers with MOVD/MOVQ; floating
   scalars already occupy the low XMM bits and are forwarded. Lane order, signed
