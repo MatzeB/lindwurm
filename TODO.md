@@ -26,6 +26,10 @@ Nobody works on these unless the user lifts the exclusion.
   outputs, memory operands of a value, x87 and flag outputs, alignstack,
   Intel syntax, unwinding asm, asm goto) are paused. Do not extend it, and do
   not spend time on minisat, until the user resumes it.
+- `setjmp`/`longjmp`, including `__builtin_setjmp`/`__builtin_longjmp`
+  and `llvm.eh.sjlj.*`: no further work for now. Programs that need them
+  (the four `__builtin_longjmp` cases from the inventory) stay unsupported
+  until the user resumes it.
 
 ## Backend coverage and next steps
 
@@ -144,7 +148,7 @@ Next improvements, with priorities to be checked against real inputs:
    other read-modify-writes, `cmpxchg16b`, and atomic FP/vector accesses.
    The gcc-torture `execute` tests (1404 of 1487 that clang compiles pass,
    every runtime failure also fails with llc) still miss `llvm.prefetch`
-   (6), `llvm.returnaddress` (4), `__builtin_longjmp` (4),
+   (6), `llvm.returnaddress` (4), `__builtin_longjmp` (4, excluded: see "Excluded"),
    `llvm.frameaddress` and `llvm.ptrmask`. Relax conservative load folding across intervening state only
    with alias and dependency-cycle analysis.
 8. Inline assembly (doc/x86_isel.md, "Inline assembly") covers register,
