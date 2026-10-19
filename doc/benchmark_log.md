@@ -35,6 +35,38 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: min/max without an instruction as a compare and a select
+
+**Change:** `307bdd75` (`2e8c5f26` before integration): integer min/max of
+a power of two lanes without its own instruction becomes `pcmpgt` and a
+blend, qwords with SSE4.2's `pcmpgtq`; min/max reductions of split types
+first combine their halves. Measured as `2e8c5f26` against main
+`403ce0bf`. Its commit message attributes `specul_time_r` to mpeg2; the
+function is FreeBench analyzer's.
+
+Callgrind Ir as `scripts/bench.py --callgrind -e '' --core any -j 4` gives
+it, from the same IR, one run each at low priority, of the eight programs
+whose code changed. All passed the suite's output checks.
+
+| Program | main Ir | branch Ir | Change |
+|---|---:|---:|---:|
+| MiBench/telecomm-gsm | 652,170,362 | 645,835,616 | −0.97% |
+| gsm/toast | 79,760,518 | 78,954,152 | −1.01% |
+| FreeBench/analyzer | 204,111,788 | 204,108,371 | −0.00% |
+| JM/lencod | 26,526,324,007 | 26,526,244,655 | −0.00% |
+| MiBench/consumer-jpeg | 15,620,998 | 15,620,984 | −0.00% |
+| jpeg-6a/cjpeg | 11,929,148 | 11,929,134 | −0.00% |
+| MiBench/automotive-susan | 276,143,797 | 276,143,811 | +0.00% |
+| DOE-ProxyApps-C/CoMD | 6,970,291,916 | 6,970,291,950 | +0.00% |
+
+gsm gains in `Gsm_RPE_Encoding`, whose clamp of eight qwords to the i16
+range is now four compare/blend pairs in YMM registers instead of sixteen
+`cmp`/`cmov`. The clamp and truncation alone, as a function of their
+own, take 33 instructions where llc takes 22, which packs the clamped
+qwords with `vpackssdw` (TODO.md). Statically, analyzer falls from
+3210 to 2850 instructions (`specul_time_r` 1329 to 1071, `specul_time_o`
+585 to 483), but those functions run rarely. No cycles were measured.
+
 ## 2026-10-18: where llc executes fewer instructions, re-measured
 
 Backend: `07b56296`, main of that morning; the renames up to `188649cc`
