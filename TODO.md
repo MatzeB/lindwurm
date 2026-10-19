@@ -9,6 +9,15 @@
   MIR. Treat block arguments as boundary inputs so legal CFG backedges and
   loop-carried values are not mistaken for operation cycles.
 
+## Excluded
+
+- Constrained floating point and `strictfp` functions. Few programs need
+  them and the exception and rounding-mode model would touch every FP
+  operation in MIR. `strictfp` functions stay refused for ordinary FP
+  operations (doc/x86_isel.md, "Floating-point environment"), and the
+  constrained intrinsics are not selected. Revisit only for a concrete
+  program that needs them.
+
 ## Backend coverage and next steps
 
 Inventory at `330b077` on 2026-10-17 (doc/benchmark_log.md): of the 141
@@ -79,10 +88,7 @@ Next improvements, with priorities to be checked against real inputs:
 6. Floating point: further libcalls, the external fp80 ABI and
    explicit fp80 memory accesses (with them `frem` of `x86_fp80` as `fmodl`;
    `float`/`double` `frem` calls `fmod`/`fmodf`, vectors lane by lane), other
-   FP formats, constrained FP intrinsics (`strictfp` functions are
-   accepted with `llvm.get.rounding`/`set.rounding`, but ordinary FP
-   operations in them are refused; doc/x86_isel.md, "Floating-point
-   environment"), and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
+   FP formats, and `llvm.fma`, which requires fusion unlike `llvm.fmuladd`.
    `X86Policy.features` gates vectors, internal fp80 operations, FMA,
    ROUNDSS/ROUNDSD for the rounding intrinsics, and LZCNT, TZCNT and POPCNT
    for `ctlz`, `cttz` and `ctpop`. Vector `ctpop`/`ctlz`/`cttz` still go
