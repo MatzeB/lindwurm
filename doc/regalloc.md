@@ -187,7 +187,12 @@ changes to boundary liveness still require a fresh query object.
 
 At ordinary joins, block arguments choose existing incoming registers by
 incoming-edge frequency. A value held only in memory on every predecessor
-stays in memory until an instruction needs it. Live-ins inherit the complete
+stays in memory until an instruction needs it. An argument fed only
+rematerializable values, such as the constants of a phi that placement
+hoisted out of its loop and the loop entry dropped, has no incoming register
+either, but takes a free one: each edge recreates its constant there as
+cheaply as it would for a store into a slot, which the join would then have
+to reload. Live-ins inherit the complete
 incoming location bundle with the greatest combined edge frequency. Before
 committing these choices, joins reject rarely used values that would create
 likely spill/reload work, as described below.

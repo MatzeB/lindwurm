@@ -3564,6 +3564,10 @@ def _argument_register(
     # Ordinary boundaries reconcile existing residency; they do not reload a
     # value merely because a future use would prefer it in a register.
     if not incoming:
+        if _rematerialized_on_every_edge(ctx, block, argument):
+            # Each edge recreates its constant in a register as cheaply as
+            # it would for a store into the slot, which then needs a reload.
+            return _available_from_class(assigned_units, argument_type.register_class)
         return None
     candidates = [
         register
@@ -3587,6 +3591,23 @@ def _argument_register(
     # different predecessors may use the same register for different values.
     # Preserve residency with a copy if a compatible register remains free.
     return _available_from_class(assigned_units, argument_type.register_class)
+
+
+def _rematerialized_on_every_edge(
+    ctx: RegAllocContext, block: Block, argument: Value
+) -> bool:
+    """Whether every defined value flowing into `argument` is rematerializable,
+    such as the constants of a phi that placement hoisted out of the loop."""
+    found = False
+    for edge in block.ins:
+        value = edge.operands[argument.number].value
+        assert isinstance(value, Value)
+        if is_arbitrary(value):
+            continue
+        if not _is_rematerializable(_origin(ctx, value)):
+            return False
+        found = True
+    return found
 
 
 def _check_demoted_arguments(ctx: RegAllocContext) -> None:
