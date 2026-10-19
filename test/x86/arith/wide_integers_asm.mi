@@ -139,24 +139,24 @@ func @wide_lshr {
 // 	.cfi_startproc
 // 	andq	$127, %rdx
 // 	movq	%rdx, %rcx
-// 	shrq	%cl, %rdi
-// 	movq	%rdx, %rax
-// 	andq	$63, %rax
-// 	movq	%rax, %rcx
+// 	movq	%rdi, %rax
+// 	shrq	%cl, %rax
+// 	movq	%rdx, %rdi
+// 	andq	$63, %rdi
+// 	movq	%rdi, %rcx
 // 	negq	%rcx
 // 	movq	%rsi, %r8
 // 	shlq	%cl, %r8
-// 	testq	%rax, %rax
-// 	movl	$0, %eax
-// 	cmoveq	%rax, %r8
-// 	orq	%r8, %rdi
+// 	xorl	%ecx, %ecx
+// 	testq	%rdi, %rdi
+// 	cmoveq	%rcx, %r8
+// 	orq	%r8, %rax
 // 	movq	%rdx, %rcx
 // 	shrq	%cl, %rsi
 // 	cmpq	$64, %rdx
-// 	cmovaeq	%rsi, %rdi
+// 	cmovaeq	%rsi, %rax
 // 	movl	$0, %edx
 // 	cmovbq	%rsi, %rdx
-// 	movq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -172,27 +172,27 @@ func @wide_ashr {
 // 	.cfi_startproc
 // 	andq	$127, %rdx
 // 	movq	%rdx, %rcx
-// 	shrq	%cl, %rdi
-// 	movq	%rdx, %rax
-// 	andq	$63, %rax
-// 	movq	%rax, %rcx
+// 	movq	%rdi, %rax
+// 	shrq	%cl, %rax
+// 	movq	%rdx, %rdi
+// 	andq	$63, %rdi
+// 	movq	%rdi, %rcx
 // 	negq	%rcx
 // 	movq	%rsi, %r8
 // 	shlq	%cl, %r8
-// 	testq	%rax, %rax
-// 	movl	$0, %eax
-// 	cmovneq	%r8, %rax
-// 	orq	%rax, %rdi
+// 	xorl	%ecx, %ecx
+// 	testq	%rdi, %rdi
+// 	cmovneq	%r8, %rcx
+// 	orq	%rcx, %rax
 // 	movq	%rdx, %rcx
-// 	movq	%rsi, %rax
-// 	sarq	%cl, %rax
+// 	movq	%rsi, %rdi
+// 	sarq	%cl, %rdi
 // 	cmpq	$64, %rdx
-// 	cmovaeq	%rax, %rdi
+// 	cmovaeq	%rdi, %rax
 // 	sarq	$63, %rsi
 // 	cmpq	$64, %rdx
 // 	movq	%rsi, %rdx
-// 	cmovbq	%rax, %rdx
-// 	movq	%rdi, %rax
+// 	cmovbq	%rdi, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -305,9 +305,8 @@ func @wide_slt {
 // 	cmpq	%rcx, %rsi
 // 	sete	%dl
 // 	setl	%dil
-// 	andl	%eax, %edx
-// 	movq	%rdi, %rax
-// 	orl	%edx, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -329,9 +328,8 @@ func @wide_sle {
 // 	cmpq	%rcx, %rsi
 // 	sete	%dl
 // 	setl	%dil
-// 	andl	%eax, %edx
-// 	movq	%rdi, %rax
-// 	orl	%edx, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -353,9 +351,8 @@ func @wide_sgt {
 // 	cmpq	%rcx, %rsi
 // 	sete	%dl
 // 	setg	%dil
-// 	andl	%eax, %edx
-// 	movq	%rdi, %rax
-// 	orl	%edx, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -377,9 +374,8 @@ func @wide_sge {
 // 	cmpq	%rcx, %rsi
 // 	sete	%dl
 // 	setg	%dil
-// 	andl	%eax, %edx
-// 	movq	%rdi, %rax
-// 	orl	%edx, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -401,9 +397,8 @@ func @wide_ult {
 // 	cmpq	%rcx, %rsi
 // 	sete	%dl
 // 	setb	%dil
-// 	andl	%eax, %edx
-// 	movq	%rdi, %rax
-// 	orl	%edx, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -425,9 +420,8 @@ func @wide_ule {
 // 	cmpq	%rcx, %rsi
 // 	sete	%dl
 // 	setb	%dil
-// 	andl	%eax, %edx
-// 	movq	%rdi, %rax
-// 	orl	%edx, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -449,9 +443,8 @@ func @wide_ugt {
 // 	cmpq	%rcx, %rsi
 // 	sete	%dl
 // 	seta	%dil
-// 	andl	%eax, %edx
-// 	movq	%rdi, %rax
-// 	orl	%edx, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -473,9 +466,8 @@ func @wide_uge {
 // 	cmpq	%rcx, %rsi
 // 	sete	%dl
 // 	seta	%dil
-// 	andl	%eax, %edx
-// 	movq	%rdi, %rax
-// 	orl	%edx, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -553,14 +545,14 @@ func @wide_stack {
 // 	cmoveq	%rax, %rdx
 // 	xorl	%esi, %esi
 // 	shlq	%cl, %rsi
-// 	orq	%rdx, %rsi
+// 	orq	%rsi, %rdx
 // 	cmpq	$64, %rcx
 // 	cmovbq	%r9, %rax
-// 	cmovbq	%rsi, %r9
+// 	cmovaeq	%r9, %rdx
 // 	movq	8(%rsp), %rcx
 // 	xorq	%rcx, %rax
-// 	movq	16(%rsp), %rdx
-// 	xorq	%r9, %rdx
+// 	movq	16(%rsp), %rcx
+// 	xorq	%rcx, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```

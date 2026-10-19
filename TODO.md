@@ -756,6 +756,13 @@ before keeping it.
     netbench-url `find_destination`, scimark2 `SOR_execute` and
     `SparseCompRow_matmult`, TSVC `s332`, mafft. See "Moves on
     control-flow edges cost a jump each" for the allocator bias this needs.
+    Done: a value a commutable tied operation produces (an FMA tied to an
+    invariant factor, `x ^= t`) now keeps the header register, as the
+    preference reaches the operands the tied one commutes with
+    (doc/regalloc.md); `SOR_execute`'s floating-point copies are gone, salsa20 keeps
+    three of nine. Left: induction variables whose old value an exit still
+    reads (`SOR_execute`'s `leaq 4(%r11), %r12`), and register pressure
+    beyond the registers there are (salsa20's 16 words).
 14. **YMM compare masks from XMM halves** (~6e9; TSVC Searching `s332`):
     a `<4 x double>` or `<8 x float>` compare that only feeds
     `movmsk`/`cttz` becomes two XMM compares, two `vmovmskp*` and

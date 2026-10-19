@@ -58,9 +58,8 @@ func @slt65 {
 // 	cmpq	%rcx, %rsi
 // 	sete	%dl
 // 	setl	%dil
-// 	andl	%eax, %edx
-// 	movq	%rdi, %rax
-// 	orl	%edx, %eax
+// 	andl	%edx, %eax
+// 	orl	%edi, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -145,9 +144,8 @@ func @sext96 {
 // ```output
 // sext96:
 // 	.cfi_startproc
-// 	movl	$4294967295, %eax
-// 	movq	%rsi, %rdx
-// 	andq	%rax, %rdx
+// 	movl	$4294967295, %edx
+// 	andq	%rsi, %rdx
 // 	shlq	$32, %rdx
 // 	sarq	$32, %rdx
 // 	movq	%rdi, %rax
@@ -166,32 +164,34 @@ func @ashr127 {
 // 	.cfi_startproc
 // 	andq	$127, %rdx
 // 	movq	%rdx, %rcx
-// 	shrq	%cl, %rdi
-// 	movabsq	$9223372036854775807, %rax
-// 	andq	%rax, %rsi
+// 	movq	%rdi, %rax
+// 	shrq	%cl, %rax
+// 	movabsq	$9223372036854775807, %rcx
+// 	andq	%rcx, %rsi
 // 	addq	%rsi, %rsi
 // 	sarq	$1, %rsi
-// 	movq	%rdx, %r8
-// 	andq	$63, %r8
+// 	movq	%rdx, %rdi
+// 	andq	$63, %rdi
+// 	movq	%rdi, %r8
+// 	negq	%r8
 // 	movq	%r8, %rcx
-// 	negq	%rcx
-// 	movq	%rsi, %r9
-// 	shlq	%cl, %r9
-// 	xorl	%ecx, %ecx
-// 	testq	%r8, %r8
-// 	cmovneq	%r9, %rcx
-// 	orq	%rcx, %rdi
-// 	movq	%rdx, %rcx
 // 	movq	%rsi, %r8
-// 	sarq	%cl, %r8
+// 	shlq	%cl, %r8
+// 	xorl	%ecx, %ecx
+// 	testq	%rdi, %rdi
+// 	cmovneq	%r8, %rcx
+// 	orq	%rcx, %rax
+// 	movq	%rdx, %rcx
+// 	movq	%rsi, %rdi
+// 	sarq	%cl, %rdi
 // 	cmpq	$64, %rdx
-// 	cmovaeq	%r8, %rdi
+// 	cmovaeq	%rdi, %rax
 // 	sarq	$63, %rsi
 // 	cmpq	$64, %rdx
 // 	movq	%rsi, %rdx
-// 	cmovbq	%r8, %rdx
-// 	andq	%rax, %rdx
-// 	movq	%rdi, %rax
+// 	cmovbq	%rdi, %rdx
+// 	movabsq	$9223372036854775807, %rcx
+// 	andq	%rcx, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```

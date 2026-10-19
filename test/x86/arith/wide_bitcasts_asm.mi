@@ -283,17 +283,17 @@ func @single_lane {
 // ```output
 // single_lane:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
-// 	orq	%rax, %rdi
-// 	movl	$64, %edx
-// 	andq	$63, %rdx
-// 	movq	%rdx, %r8
+// 	xorl	%edx, %edx
+// 	orq	%rdx, %rdi
+// 	movl	$64, %eax
+// 	andq	$63, %rax
+// 	movq	%rax, %r8
 // 	negq	%r8
 // 	movq	%r8, %rcx
 // 	movq	%rsi, %r9
 // 	shrq	%cl, %r9
-// 	testq	%rdx, %rdx
-// 	cmoveq	%rax, %r9
+// 	testq	%rax, %rax
+// 	cmoveq	%rdx, %r9
 // 	movl	$64, %ecx
 // 	xorl	%r10d, %r10d
 // 	shlq	%cl, %r10
@@ -302,7 +302,7 @@ func @single_lane {
 // 	cmpq	$64, %rcx
 // 	cmovaeq	%rsi, %r10
 // 	cmpq	$64, %rcx
-// 	cmovaeq	%rax, %rsi
+// 	cmovaeq	%rdx, %rsi
 // 	orq	%rsi, %rdi
 // 	xorl	%esi, %esi
 // 	orq	$0, %rsi
@@ -314,11 +314,11 @@ func @single_lane {
 // 	movq	%r8, %rcx
 // 	movq	%rsi, %rdi
 // 	shlq	%cl, %rdi
-// 	testq	%rdx, %rdx
-// 	cmovneq	%rdi, %rax
+// 	testq	%rax, %rax
+// 	cmovneq	%rdi, %rdx
 // 	movl	$64, %ecx
-// 	movq	%r9, %rdx
-// 	shrq	%cl, %rdx
+// 	movq	%r9, %rax
+// 	shrq	%cl, %rax
 // 	orq	%rax, %rdx
 // 	shrq	%cl, %rsi
 // 	cmpq	$64, %rcx

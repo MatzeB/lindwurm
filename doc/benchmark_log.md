@@ -142,6 +142,29 @@ qwords with `vpackssdw` (TODO.md). Statically, analyzer falls from
 3210 to 2850 instructions (`specul_time_r` 1329 to 1071, `specul_time_o`
 585 to 483), but those functions run rarely. No cycles were measured.
 
+## 2026-10-18: back-edge copies of commutable tied results
+
+Backends: `e945ed09` (base) and the change (new), which passes the header
+register a back edge wants on to the operands a tied operand commutes with.
+`scripts/bench.py --callgrind -e '' --core any` on the programs TODO item
+13 names, callgrind Ir:
+
+| Program | base | new |
+|---|---:|---:|
+| Misc/salsa20 | 46.2G | 44.7G (0.97) |
+| Polybench/medley/nussinov | 34.4G | 34.4G |
+| Trimaran/netbench-url | 9.7G | 9.7G |
+| SciMark2-C/scimark2 | 187G | 186G |
+| mafft/pairlocalalign | 77.2G | 77.2G |
+| TSVC/Searching-dbl | 15.6G | 15.6G |
+| TSVC/Searching-flt | 6.53G | 6.53G |
+
+PAQ8p did not build with either: `join_movmsk_pairs()` takes a call of two
+arguments for a `movmsk`. salsa20's back edge keeps three register copies of
+nine, `SOR_execute` none of its floating-point ones; nussinov, netbench-url,
+mafft and s332 carry their values through other operations and are
+unchanged.
+
 ## 2026-10-18: 7zip's static gap is cold code
 
 Backend: `22be3eb8`. Same machine and compilers as the dynamic stack entry

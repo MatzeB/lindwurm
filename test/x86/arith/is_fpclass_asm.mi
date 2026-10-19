@@ -72,19 +72,18 @@ func @not_positive {
 // 	xorl	%r9d, %r9d
 // 	cmpq	%rsi, %r8
 // 	setb	%r9b
-// 	xorl	%esi, %esi
 // 	testq	%rax, %rax
-// 	sets	%sil
-// 	andl	%esi, %r9d
-// 	movq	%rdi, %rax
-// 	orl	%r9d, %eax
+// 	movl	$0, %eax
+// 	sets	%al
+// 	andl	%eax, %r9d
+// 	orl	%r9d, %edi
 // 	decq	%rcx
-// 	movabsq	$4503599627370495, %rdi
+// 	movabsq	$4503599627370495, %rsi
 // 	xorl	%r8d, %r8d
-// 	cmpq	%rdi, %rcx
+// 	cmpq	%rsi, %rcx
 // 	setb	%r8b
-// 	andl	%esi, %r8d
-// 	orl	%r8d, %eax
+// 	andl	%r8d, %eax
+// 	orl	%edi, %eax
 // 	orl	%edx, %eax
 // 	retq
 // 	.cfi_endproc
@@ -105,11 +104,10 @@ func @positive_zero {
 // 	xorl	%ecx, %ecx
 // 	testl	$2147483647, %eax
 // 	sete	%cl
-// 	xorl	%edx, %edx
 // 	testl	%eax, %eax
-// 	setns	%dl
-// 	movq	%rcx, %rax
-// 	andl	%edx, %eax
+// 	movl	$0, %eax
+// 	setns	%al
+// 	andl	%ecx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

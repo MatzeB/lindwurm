@@ -508,26 +508,47 @@ def _inherit_tied_preferences(state: RegAllocState, last_uses: set[OpOperand]) -
     Propagate those preferences before choosing the inputs' definition
     registers, when a free compatible register may still satisfy them.
     A dying operand and its tied result can share a register; a still-live
-    operand cannot. The normal availability and eviction checks still apply.
+    operand cannot. The dying operands the tied one commutes with inherit as
+    well, since _pin_fixed_and_tied() commutes the operation to overwrite
+    whichever of them holds the wanted register: SOR's FMA is tied to a
+    loop-invariant factor, and the sum it accumulates into is what feeds the
+    back edge; salsa20's `x ^= t` may keep `x` in its header register only
+    if `x`, not `t`, is what the tied result overwrites. A preference never
+    displaces a live value, so the operand that cannot have the register
+    simply takes another. The normal availability and eviction checks still
+    apply.
     """
     weight = _weight(state.ctx, state.block)
     for operation in reversed(state.block.operations):
-        for operand, constraint in zip(
-            operation.operands, operand_constraints(operation), strict=True
-        ):
+        operands = operation.operands
+        for index, constraint in enumerate(operand_constraints(operation)):
             if (
                 not isinstance(constraint, RegisterClassOperand)
                 or constraint.tied_to is None
-                or operand not in last_uses
             ):
                 continue
-            value = operand.value
-            value_type = value.type
-            if not isinstance(value_type, RegisterClassResult):
-                continue
-            register, strength = _desire(state, operation.results[constraint.tied_to])
-            if register is not None and register in value_type.register_class:
-                state.tied_preferences[value] = register, min(strength, weight)
+            candidates = [operands[index]]
+            for commutation in state.ctx.can_commute(operation):
+                if commutation.index0 == index:
+                    candidates.append(operands[commutation.index1])
+                elif commutation.index1 == index:
+                    candidates.append(operands[commutation.index0])
+            register, strength = None, 0.0
+            for operand in candidates:
+                if operand not in last_uses or not isinstance(operand, OpOperand):
+                    continue
+                value = operand.value
+                value_type = value.type
+                if not isinstance(value_type, RegisterClassResult):
+                    continue
+                if register is None:
+                    register, strength = _desire(
+                        state, operation.results[constraint.tied_to]
+                    )
+                    if register is None:
+                        break
+                if register in value_type.register_class:
+                    state.tied_preferences[value] = register, min(strength, weight)
 
 
 def _tie_coalesces(

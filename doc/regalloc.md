@@ -258,6 +258,16 @@ backwards propagation carries the vote through dying tied operands, and
 allocator copies retain their original value identity. No new interference
 or eviction exception is introduced: a live input still prevents reuse.
 
+The backwards propagation also reaches the dying operands a tied operand
+commutes with (`_inherit_tied_preferences()`), because the tied operation is
+commuted to overwrite whichever of them holds the wanted register. An FMA
+tied to a loop-invariant factor then accumulates in the register of the
+header argument it feeds (SciMark2's `SOR_execute`), and an `x ^= t` keeps
+`x` in its header register rather than `t` (salsa20), where the back edge
+used to copy. Every dying candidate gets the preference; one that finds the
+register still occupied takes another, as a preference never displaces a
+live value.
+
 The recognition is deliberately bounded to eight incoming edges and 32
 blocks between the immediate dominator and join. Every path must reach the
 join without a backedge or another exit. Nested ifs and split edges qualify;
