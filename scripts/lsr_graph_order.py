@@ -5,9 +5,11 @@ arguments, PHIs and all non-whitelisted instructions keep their sequence.
 Whitelisted instructions can move only within their original block; their
 properties and mapped operands must match exactly. Divisions, memory operations,
 calls, freeze and terminators are never movable. Optional layout matching pairs
-reachable blocks by entry and ordered CFG edges and pairs PHIs by type; it
-still checks every incoming edge and effect in the full graph. Failure means 'not accounted
-for', not that the programs differ semantically.
+reachable blocks by entry and ordered CFG edges. PHIs first pair by type and
+order; ambiguous same-type PHIs can use operand/user roles to propose another
+ordering. Every proposal still requires exact full-graph comparison, including
+incoming edges, properties and effects. Failure means 'not accounted for', not
+that the programs differ semantically.
 """
 
 from collections import defaultdict
@@ -15,6 +17,24 @@ from collections import defaultdict
 
 def equal_under_pure_placement(expected, actual, *, allow_layout=False) -> bool:
     """Consume two private parsed graphs; do not use them for another query."""
+    original_order = {block: list(block) for module in (expected, actual)
+                      for function in module.functions for block in function}
+    if _equal_under_pure_placement(expected, actual, allow_layout=allow_layout):
+        return True
+    if not allow_layout:
+        return False
+    # A failed final printed comparison may have sorted pure operations after
+    # anchors for serialization. Restore valid block order before reading CFG.
+    for block, instructions in original_order.items():
+        block.instructions[:] = instructions
+    from lsr_phi_roles import align_phi_roles
+
+    if not align_phi_roles(expected, actual):
+        return False
+    return _equal_under_pure_placement(expected, actual, allow_layout=True)
+
+
+def _equal_under_pure_placement(expected, actual, *, allow_layout=False) -> bool:
     from llvm_ir.basic_block import Instruction
     from llvm_ir.instructions import (
         Add, And, AShr, GetElementPtr, ICmp, LShr, Mul, Or, Phi,

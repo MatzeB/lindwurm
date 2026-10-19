@@ -2,6 +2,7 @@
 """Exercise the pure-placement graph matcher and its false-positive guards."""
 
 import argparse
+from itertools import permutations
 from pathlib import Path
 import sys
 
@@ -101,6 +102,49 @@ merge:
     ):
         assert not layout_matches(other)
     print("graph layout: 3 equivalent graphs; 5 changed PHI/branch/effect/property associations rejected")
+    cyclic = '''declare void @observe(i32)
+define i32 @f(i32 %n) {
+entry: br label %loop
+loop:
+ %a = phi i32 [0, %entry], [%an, %loop]
+ %b = phi i32 [0, %entry], [%bn, %loop]
+ %i = phi i32 [0, %entry], [%in, %loop]
+ %an = add i32 %a, 3
+ %bn = sub i32 %b, 7
+ %in = add i32 %i, 1
+ %sum = xor i32 %a, %b
+ call void @observe(i32 %sum)
+ %done = icmp eq i32 %in, %n
+ br i1 %done, label %exit, label %loop
+exit: ret i32 %sum
+}
+'''
+    lines = [line + '\n' for line in cyclic.splitlines() if ' = phi ' in line]
+    for order in permutations(lines):
+        other = cyclic.replace(''.join(lines), ''.join(order))
+        for reversed_edges in (False, True):
+            candidate = other
+            if reversed_edges:
+                for name in ('a', 'b', 'i'):
+                    update = {'a': 'an', 'b': 'bn', 'i': 'in'}[name]
+                    candidate = candidate.replace(f'[0, %entry], [%{update}, %loop]', f'[%{update}, %loop], [0, %entry]')
+            assert equal_under_pure_placement(parse_module(cyclic), parse_module(candidate), allow_layout=True)
+    for other in (
+        cyclic.replace('[%an, %loop]', '[%bn, %loop]'),
+        cyclic.replace('%a = phi i32 [0,', '%a = phi i32 [1,'),
+        cyclic.replace('add i32 %a, 3', 'add nsw i32 %a, 3'),
+        cyclic.replace('sub i32 %b, 7', 'sub i32 %b, 8'),
+        cyclic.replace('call void @observe(i32 %sum)', 'call void @observe(i32 %a)'),
+        cyclic.replace('ret i32 %sum', 'ret i32 %i'),
+        cyclic.replace('label %exit, label %loop', 'label %loop, label %exit'),
+        cyclic.replace('[%an, %loop]\n', '[%an, %loop], !annotation !0\n') + '\n!0 = !{!"keep"}\n',
+    ):
+        assert not equal_under_pure_placement(parse_module(cyclic), parse_module(other), allow_layout=True)
+    frozen = cyclic.replace('entry: br', 'entry:\n %x = freeze i32 undef\n %y = freeze i32 undef\n br').replace(
+        '%a = phi i32 [0,', '%a = phi i32 [%x,').replace('%b = phi i32 [0,', '%b = phi i32 [%y,')
+    collapsed = frozen.replace('%b = phi i32 [%y,', '%b = phi i32 [%x,')
+    assert not equal_under_pure_placement(parse_module(frozen), parse_module(collapsed), allow_layout=True)
+    print('PHI roles: 12 reordered cyclic graphs; 9 changed values/edges/properties/effects/choices rejected')
 
 
 if __name__ == "__main__":

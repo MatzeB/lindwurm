@@ -96,9 +96,11 @@ reviewed groups are:
 | Dominating integer-cast reuse | 1 | runTestbench: two stable extensions shared; full graphs match |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
-| Remaining formula/cleanup families | 60 | Open: grouped below |
+| Private comparison-counter phases | 4 | Complete graphs, strict original-promise audit and reduced family execution |
+| Inverse integer offsets | 3 | basicmath main, NumberOfBitsNeeded and internet_checksum: complete graphs and modular cancellation |
+| Remaining formula/cleanup families | 53 | Open: grouped below |
 
-There are **77 cases still open**. No automatic grouping claims that
+There are **64 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -111,7 +113,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 60 cases are leads based on graph inventories after guarded cleanup,
+These 53 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -119,9 +121,9 @@ have other formula differences after their removal.
 
 | Lead | Cases | Next question |
 | --- | ---: | --- |
-| Integer phase or exit | 14 | Are offset/counter phases compensated at every use, including returns? |
+| Integer phase or exit | 8 | Are offset/counter phases compensated at every use, including returns? |
 | Pointer phase or sharing | 8 | Shared pointer origins and remaining observed pointer phases still need review |
-| Address scale or width | 27 | Which scale/cast difference is selected, and is any reuse missing? |
+| Address scale or width | 26 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 7 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
 | CFG preparation | 2 | Why do P_file_parse and initEamPot still differ after empty-edge cleanup? |
@@ -154,9 +156,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 71 open
+  Dominating-cast sharing also accounts for runTestbench. There are 64 open
   cases: three counter excesses, seven counter reductions, dbisect's
-  remaining formulas and 60 cases in the families above.
+  remaining formulas and 53 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -309,6 +311,17 @@ remains deferred; the checks do not establish equal machine costs.
   effects. Execution boundaries, padded inputs, helper ABI bridge and excluded
   undefined source paths are recorded per case. All four are accounted for;
   the open count is 71. Production and default projection rules are unchanged.
+- Private test-phase and inverse integer offsets now account for seven more
+  cases, 71->64 open. Four ADPCM loops observe the same modular decrement
+  value in opposite private counter phases; basicmath main, NumberOfBitsNeeded
+  and internet_checksum differ by cancelling plain offsets. Full graph checks
+  and strict native original-promise audits cover all affected uses/effects.
+  Thirty LLVM fixtures and 164,352 reduced executions with two wrong-phase
+  controls check the shared rules. No new whole-application execution claim,
+  native transformation or cost change. The previous five affine witness pairs
+  retain their hashes. Use family proofs and representative reduced execution
+  for these local alternatives; add bespoke corpus harnesses only to resolve
+  a concrete remaining risk.
 - Next bounded review: resume remaining counter/address families, starting
   with the first divergent analysis/expansion/cleanup stage for a repeated gap.
   Retain

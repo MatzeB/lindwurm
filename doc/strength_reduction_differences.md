@@ -2476,3 +2476,83 @@ Reproduce each with its `scripts/check_lsr_*_execution.py`, using
 `--comparison-dir "$LSR_BASELINE" --projected-dir
 /tmp/llparse-lsr-affine-open-triage-01 --llvm-opt "$LLVM_OPT" --output-dir ...`.
 The assembler helper directory is configurable with `--helper-root`.
+
+## 2026-10-19 — Private test phases and inverse integer offsets
+
+Seven more differences are accounted for by complete graph checks under local
+identities. Production and the deferred cost model are unchanged.
+
+| Cases | Remaining identity | Observation |
+| --- | --- | --- |
+| 00413–00416: two corpus copies each of ADPCM coder/decoder | Python `C=[n+1,C-1]`, compare `C-1`; Rust `D=[n,D-1]`, compare `D` | The comparison is the only ordinary observer of the private counter update |
+| 00187: basicmath main | `(X+2)-2 = X` | One integer comparison after the existing affine views |
+| 00207: NumberOfBitsNeeded | `(I+1)-1 = I` | Returned bit index; error path remains in the full graph |
+| 00377: internet_checksum | `(X-2)+2 = X` | One integer comparison after existing affine/address views |
+
+### Local proof and boundaries
+
+For any scalar width and nonzero modular step `s`, let the original counter
+start at `seed-s` and increment by `s`. Its update on iteration `k` is
+`seed+k*s`. A counter starting at `seed` has that same current value on iteration
+`k`. The predicate, its other operand, branch direction, effects and all other
+values stay unchanged. Thus the loops take the same paths, including early
+exits and modular wrap; no signed-range or trip-count assumption is needed.
+
+The new opt-in comparison rule accepts only a plain scalar PHI whose sole use
+is its plain literal-step update. The update has exactly its backedge use and
+one comparison use, and that comparison controls the natural loop's latch
+branch. Initialization is a plain literal offset of a stable seed, with offset
+plus step zero at the exact width. Flags, attachments, other observations,
+independent undef choices and nonmatching predecessors decline the rule.
+Shared initialization observers remain intact. A second application is a no-op.
+
+Inverse plain Add/Sub offsets cancel modulo the exact width while retaining
+the strict root dependency and any other inner users. Flags or attachments on
+either offset operation block this rewrite; a promised root remains in the
+graph. All three corpus cancellations are i32.
+
+ADPCM's same-type PHIs have different orderings. Joint operand/user partition
+refinement proposes another PHI ordering; the existing complete printed-graph
+comparison must still match every value, edge, property and effect. Refinement
+does not merge values or establish equality by itself. Preserve independent
+freeze identities. Restore valid instruction order after an unsuccessful
+serialization check before inspecting CFG edges for this fallback.
+
+### Evidence and scope
+
+All seven module pairs are accounted for. The four ADPCM Add nsw instructions,
+basicmath's two Add nuw nsw instructions and checksum's Add nsw instruction are
+original instructions with unchanged properties, inputs, dependencies and uses
+under fresh native audits. The decoder update's position differs; its block
+and those semantic fields remain unchanged. Executable witnesses retain flags.
+All fourteen witnesses LLVM-verify. The five previously accounted affine pairs
+keep their executable witness hashes.
+
+The shared rule checker passes 30 LLVM fixtures and 164,352 reduced execution
+calls. It covers every i8 seed, eight boundary comparison operands, four fuel
+limits, all ten integer predicates, wraparound, early exits, inverse-offset
+returns and shared inner stores. Two defined, bounded wrong-phase controls
+fail. Fixtures also check arbitrary width, flags, metadata, independent choices,
+extra users, shared initializers, retained poison roots and idempotence.
+Graph matcher checks accept twelve reordered cyclic graphs and reject nine
+changed associations, properties, effects or choices. Existing graph/promise
+scope and cleanup checks pass.
+
+These are complete structural/local-proof dispositions with representative
+reduced family execution. They add no bespoke whole-ADPCM, FFT or basicmath
+application execution claim. Such a harness is needed when a concrete semantic
+risk survives the graph and local proofs, rather than for each corpus copy of
+the same proved identity. All 71 previously open cases were checked; only these
+seven gained a disposition. **64 remain open**. The production binary/source,
+existing all-486 LLVM verification and raw comparison counts 326/15/145 stay
+unchanged. No new Python correctness defect was found.
+
+Reports: `/tmp/llparse-lsr-private-counter-check-04/report.json`,
+`/tmp/llparse-lsr-private-phase-regression-01/report.json`,
+`/tmp/llparse-lsr-inverse-integer-review-01/report.json` and
+`/tmp/llparse-lsr-private-test-phase-open-triage-01/report.json`.
+
+Reproduce the reduced checks with `scripts/check_lsr_counter_phases.py
+--llvm-opt "$LLVM_OPT" --output-dir ...`. The seven selected cases use
+`scripts/review_lsr_pointer_phases.py --affine-counters
+--allow-retained-promises` with the recorded replay and provenance binary.

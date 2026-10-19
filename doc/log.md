@@ -11914,3 +11914,33 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-affine-parameter-execution-01/report.json,
   /tmp/llparse-lsr-affine-pseudo-byte-execution-01/report.json and
   /tmp/llparse-lsr-affine-simulator-execution-01/report.json.
+
+## 2026-10-19 — Account for private counter phases and inverse offsets
+
+- Finish the pending comparison changes with shared local proofs and reduced
+  execution rather than a separate application harness for every corpus copy.
+  Four ADPCM coder/decoder loops observe only their private decrement test;
+  Python's updated value and Rust's current value agree modulo i32 each turn.
+  Basicmath main, NumberOfBitsNeeded and internet_checksum additionally match
+  after cancelling plain inverse integer offsets at comparisons or a return.
+- Pair ambiguous same-type PHIs by operand/user roles, then require the existing
+  exact full-graph check. Restore valid instruction order before the fallback;
+  graph coloring alone never accepts a pair. Twelve reordered cyclic graphs
+  match and nine changed edges/values/properties/effects/choices are rejected.
+- All seven complete graphs match, with seven retained original overflow
+  promises passing strict unchanged instruction/property/input/dependency/use
+  audits. All fourteen executable witnesses verify and retain their flags.
+  Thirty rule fixtures and 164,352 reduced executions pass, including all i8
+  seeds, ten integer predicates, early exits, modular wrap and shared-inner
+  observations; two defined wrong-phase controls fail as intended.
+- All 71 previously open cases were triaged; these seven are accounted for,
+  leaving 64 open. The previous five affine witness pairs retain their hashes.
+  Existing graph, promise-scope, cleanup and Ruff checks pass. No Rust production
+  or cost change, no new Python bug, and no new whole-application execution
+  claim. Native production remains 573c8ac2 with its existing 486-case verifier
+  evidence and raw counts 326/15/145. Refresh the development overview to remove
+  stale counts and make shared family evidence the normal local-review path.
+- Reports: /tmp/llparse-lsr-private-counter-check-04/report.json,
+  /tmp/llparse-lsr-private-phase-regression-01/report.json,
+  /tmp/llparse-lsr-inverse-integer-review-01/report.json and
+  /tmp/llparse-lsr-private-test-phase-open-triage-01/report.json.
