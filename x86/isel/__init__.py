@@ -83,6 +83,7 @@ from mir.arbitrary import ARBITRARY, ArbitraryProperties, is_arbitrary
 from mir.dead_arguments import remove_unused_block_arguments
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
+    DYNAMIC_STACK,
     MIFunction,
     successor_probabilities,
 )
@@ -1637,12 +1638,36 @@ def _isel_call(
     # Outbound stores and the call share the contracted input: retain sibling
     # loads, excluding the target-load output which CALL itself will define.
     stack_access = _MemoryAccess(ctx, anchor, input_state=state_input)
+    # With a dynamic stack, the arrays start at RSP, where the outgoing
+    # argument area would be: each call allocates its own instead.
+    area_size = 0
+    area_pointer: Value | None = None
+    stack_locations = [
+        location
+        for location in calling_convention.argument_locations
+        if isinstance(location, int)
+    ]
+    if stack_locations and ctx.function.has_property(DYNAMIC_STACK):
+        if tail or invoke:
+            raise ValueError(
+                "Stack arguments of a tail call or invoke in a function with "
+                "a dynamic stack"
+            )
+        area_size = (max(stack_locations) + 8 + 15) & -16
+        area_pointer, stack_access.state = _isel_dynamic_stack.select_call_area(
+            ctx, llvm_call, area_size, state_input
+        )
     for argument, location in zip(
         g.call_arguments(llvm_call), calling_convention.argument_locations, strict=True
     ):
         if not isinstance(location, int):
             continue
-        slot = StackObject(8, 8, outgoing_offset=location)
+        slot: Value | StackObject = (
+            area_pointer
+            if area_pointer is not None
+            else StackObject(8, 8, outgoing_offset=location)
+        )
+        location = location if area_pointer is not None else 0
         # A narrow argument's upper bits are unspecified by the ABI.
         op = (
             I_MOVSSmr
@@ -1651,7 +1676,7 @@ def _isel_call(
             if g.value_type(argument) is typ_double
             else I_MOV64mr
         )
-        stack_access.store(op, slot, 0, argument)
+        stack_access.store(op, slot, location, argument)
 
     got_target = None
     if isinstance(target := g.payload(llvm_target), LLVMGlobalValue) and _call_uses_got(
@@ -1744,6 +1769,10 @@ def _isel_call(
     result_state = add_state_res(operation, op.RES_state)
     if memory_target is not None:
         isel_map_state(ctx, llvm_load, result_state)
+    if area_pointer is not None:
+        result_state = _isel_dynamic_stack.release_call_area(
+            ctx, llvm_call, area_pointer, area_size, result_state
+        )
     isel_map_state(ctx, llvm_call, result_state)
 
     result_constraints = [
@@ -5501,7 +5530,7 @@ def _select_function(ctx: X86ISel) -> MIFunction:
                         "Integer division/remainder supports scalar widths 1 to 64"
                     )
 
-    adjustments = _isel_dynamic_stack.select_dynamic_allocas(ctx)
+    _isel_dynamic_stack.select_dynamic_allocas(ctx)
     blocks = tuple(ctx.source.blocks[:-1])
     covered: set[Block] = set()
 
@@ -5574,5 +5603,5 @@ def _select_function(ctx: X86ISel) -> MIFunction:
                 state_operand.set(state_value)
             break
 
-    _isel_dynamic_stack.thread_stack_pointer(ctx, adjustments)
+    _isel_dynamic_stack.thread_stack_pointer(ctx)
     return ctx.function

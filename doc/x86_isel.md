@@ -1500,8 +1500,21 @@ value where its definition put it.
 
 Such a function has the `DYNAMIC_STACK` property: it always gets a frame
 pointer, which addresses its stack objects, and the epilogue restores RSP
-from RBP before releasing the frame. As the new memory starts at RSP, where
-outgoing stack arguments go, frame layout refuses those in such a function.
+from RBP before releasing the frame.
+
+The new memory starts at RSP, where the outgoing argument area of a fixed
+frame lies, so such a function has no such area: a call with stack
+arguments allocates its own, as LLVM does without a reserved call frame. A
+LEA of RSP minus the area's size, rounded up to 16, into RSP, the stores of
+the arguments relative to that RSP, the call, and a LEA adding the size
+back form one stretch of the state chain, and SSA construction threads the
+two RSP writes with the allocas'. A LEA rather than SUB/ADD leaves the flags
+alone. A tail call or an invoke with stack arguments is refused in such a
+function: the area would outlive the frame, or have to be released on the
+landing pad too. Frame layout therefore never sees outgoing argument slots
+in it. Unwind information needs no care either: with RSP's distance from
+the CFA unknown, an RSP-relative store can only be such an argument
+(`_written()` in `x86/unwind.py`).
 
 `llvm.stacksave` and `llvm.stackrestore` read and write the same RSP value
 and are selected up front with the allocas, in program order: a save is a

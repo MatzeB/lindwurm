@@ -326,8 +326,9 @@ def x86_layout_frame(
         obj.outgoing_offset is not None for obj in stack_objects
     ):
         # A dynamic alloca's memory starts at the stack pointer, where the
-        # outgoing arguments would go (x86/isel/_isel_dynamic_stack.py).
-        raise ValueError("Stack arguments in a function with dynamic allocas")
+        # outgoing arguments would go: selection gives each call an area of
+        # its own instead (x86/isel/_isel_dynamic_stack.py).
+        raise AssertionError("Outgoing argument slots with a dynamic stack")
     offsets: dict[StackObject, int] = {}
     colors = (
         color_stack_objects(function, stack_objects, excluded=pushed)

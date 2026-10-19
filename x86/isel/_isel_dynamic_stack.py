@@ -30,8 +30,10 @@ arrays; it subtracts from the first pointer instead.
 The function gets the DYNAMIC_STACK property, as does one with a restore:
 stack objects are then addressed through the frame pointer, and the
 epilogue restores RSP from it.
-The pointer is the new RSP itself, so arguments passed on the stack, which
-live at the bottom of the frame, are refused in such functions.
+The pointer is the new RSP itself, where the outgoing argument area of a
+fixed frame would be, so a call with stack arguments allocates an area of
+its own below the arrays (`select_call_area()`, `release_call_area()`),
+whose RSP writes are threaded like the allocas'.
 """
 
 from __future__ import annotations
@@ -65,7 +67,13 @@ from mir.mistate import type_state
 from .. import isel
 from ..gen import instructions as insn
 from ..gen.registers import R_RSP
-from ..operands import add_reg_op, add_reg_res, add_reg_res_direct
+from ..operands import (
+    ConstantAddress,
+    add_address_op,
+    add_reg_op,
+    add_reg_res,
+    add_reg_res_direct,
+)
 from .isel_context import X86ISel
 
 STACK_ALIGNMENT = 16
@@ -290,11 +298,11 @@ def select_stack_restore(ctx: X86ISel, call: Operation) -> list[StackAccess]:
     return [(move, False)]
 
 
-def select_dynamic_allocas(ctx: X86ISel) -> list[StackAccess]:
+def select_dynamic_allocas(ctx: X86ISel) -> None:
     """Select every dynamic alloca, stacksave and stackrestore in program
-    order; the operations that read and write RSP."""
+    order, recording the operations that read and write RSP."""
     function = ctx.source
-    accesses: list[StackAccess] = []
+    accesses = ctx.stack_accesses
     for block in function:
         # A selected value equal to RSP at this point of the block.
         base: Value | None = None
@@ -302,17 +310,59 @@ def select_dynamic_allocas(ctx: X86ISel) -> list[StackAccess]:
             if instruction.name is generic_ops.I_Alloca and is_dynamic_alloca(
                 instruction, function
             ):
-                base, selected = select_dynamic_alloca(ctx, instruction, base)
-                accesses += selected
+                base, accesses[instruction] = select_dynamic_alloca(
+                    ctx, instruction, base
+                )
             elif (intrinsic := stack_intrinsic(instruction)) == "stacksave":
-                base, selected = select_stack_save(ctx, instruction, base)
-                accesses += selected
+                base, accesses[instruction] = select_stack_save(ctx, instruction, base)
             elif intrinsic == "stackrestore":
-                accesses += select_stack_restore(ctx, instruction)
+                accesses[instruction] = select_stack_restore(ctx, instruction)
                 # The next reader copies RSP again, which orders it after
                 # the restore.
                 base = None
-    return accesses
+
+
+def select_call_area(
+    ctx: X86ISel, call: Operation, size: int, state: Value
+) -> tuple[Value, Value]:
+    """Allocate `size` bytes for the stack arguments of `call` in a function
+    with a dynamic stack, where the arrays start at RSP: a LEA of RSP minus
+    them into RSP, which clobbers no flags, taking `state`. The new RSP,
+    which addresses the arguments, and the state after it;
+    `release_call_area()` adds them back after the call."""
+    operation = _adjust_stack_pointer(
+        ctx, call, _entry_stack_pointer(ctx), -size, state
+    )
+    ctx.stack_accesses[call] = [(operation, True), (operation, False)]
+    return operation.results[0], operation.results[1]
+
+
+def release_call_area(
+    ctx: X86ISel, call: Operation, stack_pointer: Value, size: int, state: Value
+) -> Value:
+    """Add the `size` bytes of `select_call_area()` back to `stack_pointer`
+    after the call, taking the call's `state`; the state after it."""
+    operation = _adjust_stack_pointer(ctx, call, stack_pointer, size, state)
+    ctx.stack_accesses[call].append((operation, False))
+    return operation.results[1]
+
+
+def _adjust_stack_pointer(
+    ctx: X86ISel, call: Operation, stack_pointer: Value, offset: int, state: Value
+) -> Operation:
+    op = insn.I_LEA64r
+    operation = new_mi_operation(op, isel_parent(ctx, call))
+    add_address_op(
+        operation, op.OP_src, ConstantAddress(offset), stack_pointer, None, 0
+    )
+    assert operation.operands[0].value is stack_pointer
+    add_reg_res_direct(operation, FixedRegisterResult(R_RSP))
+    if g.is_selected(state, ctx.function):
+        add_mi_operand(operation, type_state, state)
+    else:
+        isel._set_or_enqueue_state(ctx, add_mi_operand(operation, type_state), state)
+    operation.add_result(type_state)
+    return operation
 
 
 def thread_stack_state(ctx: X86ISel, instruction: Operation) -> Value | Forward | None:
@@ -342,11 +392,11 @@ def _entry_stack_pointer(ctx: X86ISel) -> Value:
     raise AssertionError("The entry block has no RSP argument")
 
 
-def thread_stack_pointer(ctx: X86ISel, adjustments: list[StackAccess]) -> None:
+def thread_stack_pointer(ctx: X86ISel) -> None:
     """Give RSP SSA form over the finished CFG: each copy of RSP reads the
     value current at its position, each copy into it makes a new one, the
     exit edges read the one at the returns."""
-    if not adjustments:
+    if not ctx.stack_accesses:
         return
     function = ctx.function
     entry = function.entry()
@@ -357,9 +407,12 @@ def thread_stack_pointer(ctx: X86ISel, adjustments: list[StackAccess]) -> None:
         for callee_saved in ctx.callee_saves
         if callee_saved.entry is entry_rsp
     )
+    # In program order: calls are selected in the order of the worklist.
     by_block: dict[Block, list[StackAccess]] = {}
-    for access in adjustments:
-        by_block.setdefault(access[0].block, []).append(access)
+    for source_block in ctx.source:
+        for instruction in source_block:
+            for access in ctx.stack_accesses.get(instruction, ()):
+                by_block.setdefault(access[0].block, []).append(access)
 
     # The value each block leaves behind is known before any is read.
     construct = SSAConstruct()

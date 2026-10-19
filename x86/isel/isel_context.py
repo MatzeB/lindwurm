@@ -47,3 +47,8 @@ class X86ISel(ISelContext):
     stack_state_chains: dict[Operation, list[Operation]] = field(
         default_factory=dict, repr=False
     )
+    # The selected operations that read or write RSP, by the source
+    # operation they come from, as `StackAccess` pairs in program order.
+    stack_accesses: dict[Operation, list[tuple[Operation, bool]]] = field(
+        default_factory=dict, repr=False
+    )

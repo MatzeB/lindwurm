@@ -55,9 +55,9 @@ Next improvements, with priorities to be checked against real inputs:
    the XMM saves with the incoming AL.
 5. Dynamic allocas, `stacksave` and `stackrestore` thread RSP as an SSA
    value and the state, and use the frame pointer (doc/x86_isel.md,
-   "Stack"). Left: outgoing stack arguments in such functions, which
-   need the pointer offset past the outgoing area or the area allocated per
-   call (oggenc's last blocker); stack realignment above 16 bytes
+   "Stack"). A call with stack arguments in such a function allocates its
+   own area; tail calls and invokes with stack arguments are refused there.
+   Left: stack realignment above 16 bytes
    (UnitTests/C++11/frame_layout). `inalloca`, `swifterror`, nonzero
    alloca address spaces and oversized frames fail explicitly. Lifetime-based
    slot reuse needs control-flow and escape analysis; lifetime markers emit

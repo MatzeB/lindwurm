@@ -276,6 +276,12 @@ def _written(
             # holding a caller's value, which only direct accesses use. RBP
             # is a pointer like any other unless it is the frame pointer.
             continue
+        if base is R_RSP and frame.rsp is None:
+            # Only dynamic allocas lose RSP's distance, and their function
+            # addresses its frame through RBP: what it stores relative to
+            # RSP is a call's stack argument, in the area allocated below
+            # the arrays (x86/isel/_isel_dynamic_stack.py).
+            continue
         start = _slot(operation, spec.name, frame)
         if start is None:
             return units, None
