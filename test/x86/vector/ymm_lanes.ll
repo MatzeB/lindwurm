@@ -101,8 +101,9 @@ entry:
 
 ; A lane of a 128-bit vector in all lanes of a 256-bit one: lane 0 of a
 ; loaded vector from memory (vbroadcastss), lane 2 of a sum after vpshufd
-; (vpbroadcastd), qword lane 1 of a product (vpshufd, vbroadcastsd), and
-; byte lane 0 of a sum (vpbroadcastb).
+; (vpbroadcastd), qword lane 1 of a product (vpermpd), byte lane 0 of a sum
+; (vpbroadcastb), lane 3 of a loaded vector from its bytes in memory, and
+; word lane 5 of a sum after vpsrldq (vpbroadcastw).
 define void @splat_loaded(ptr %out, ptr %in) #0 {
 entry:
   %v = load <4 x float>, ptr %in, align 16
@@ -135,6 +136,46 @@ entry:
   %w = add <16 x i8> %v, %v
   %s = shufflevector <16 x i8> %w, <16 x i8> poison, <32 x i32> zeroinitializer
   store <32 x i8> %s, ptr %out, align 32
+  ret void
+}
+
+define void @splat_loaded_lane(ptr %out, ptr %in) #0 {
+entry:
+  %v = load <4 x i32>, ptr %in, align 16
+  %s = shufflevector <4 x i32> %v, <4 x i32> poison, <8 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>
+  store <8 x i32> %s, ptr %out, align 32
+  ret void
+}
+
+define void @splat_word(ptr %out, ptr %in) #0 {
+entry:
+  %v = load <8 x i16>, ptr %in, align 16
+  %w = add <8 x i16> %v, %v
+  %s = shufflevector <8 x i16> %w, <8 x i16> poison, <16 x i32> <i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5>
+  store <16 x i16> %s, ptr %out, align 32
+  ret void
+}
+
+; An integer into lane 0 of a 256-bit vector: vmovq of the register, or
+; vmovd of the loaded dword, and vpblendd of its dwords.
+define void @qword_lane(ptr %out, ptr %in, i64 %x) #0 {
+entry:
+  %v = load <4 x i64>, ptr %in, align 32
+  %w = add <4 x i64> %v, %v
+  %i = insertelement <4 x i64> %w, i64 %x, i64 0
+  %r = add <4 x i64> %i, %v
+  store <4 x i64> %r, ptr %out, align 32
+  ret void
+}
+
+define void @loaded_dword_lane(ptr %out, ptr %in, ptr %s) #0 {
+entry:
+  %v = load <8 x i32>, ptr %in, align 32
+  %w = add <8 x i32> %v, %v
+  %x = load i32, ptr %s, align 4
+  %i = insertelement <8 x i32> %w, i32 %x, i64 0
+  %r = add <8 x i32> %i, %v
+  store <8 x i32> %r, ptr %out, align 32
   ret void
 }
 

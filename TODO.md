@@ -669,10 +669,10 @@ before keeping it.
    narrows, qword lane 1 stores by `vmovhps`, a float lane 0 inserts by
    `vblendpd`/`vblendps`, byte and word lanes within the halves shuffle by
    `vpshufb`, a lane of an XMM vector splats by `vbroadcastss` and the like,
-   and shuffles reading more than two pieces have plans. Left: lane splats
-   other than lane 0 as one `vpermps`/`vpermpd` of the XMM register read as
-   YMM; integer lane-0 inserts as
-   `vmovq`+`vpblendd`; s116's `vmulsd` could fold the load that only it
+   and shuffles reading more than two pieces have plans; lane splats come
+   from the lane's bytes in memory, by `vpermq` for qword lane 1, and
+   integer lane-0 inserts are `vmovq`+`vpblendd`. Left: s116's `vmulsd`
+   could fold the load that only it
    reads, but that load comes before the vector store, which llc's alias
    analysis proves to be elsewhere and our state chain does not.
    VersaBench/beamformer `begin` (+0.6e9) and Bullet move float lanes by

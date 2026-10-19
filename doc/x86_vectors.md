@@ -437,9 +437,11 @@ between vectors, conversions between `i32` and `float` lanes (`vcvtdq2ps`,
 (an insert into lane 0 of an undefined vector, shuffled into all lanes),
 which are one `vpbroadcast`/`vbroadcastss`/`vbroadcastsd`, from memory where
 the scalar is loaded, and splats of a lane of a vector of at most 128 bits
-(`lane_splat()`): the same from the XMM register or from memory where the
-vector is a load only the splat reads, a dword or qword lane other than 0
-moved down by `vpshufd` first. Integer add/and/or/xor reductions fold the upper half
+(`lane_splat()`): the same from the XMM register, or from the lane's bytes
+in memory where the vector is a load only the splat reads; another lane
+than 0 moves down by `vpshufd`, or `vpsrldq` for bytes and words, first,
+and qword lane 1 is one `vpermq`/`vpermpd $0x55` of the XMM register read
+as YMM, as in LLVM. Integer add/and/or/xor reductions fold the upper half
 onto the lower one with `vextracti128` and one 128-bit instruction and go
 on as for 128 bits. That instruction reads the lower half where it is: an
 operand of class `x.vr256` with the `sub_xmm` subregister index, the XMM
@@ -513,8 +515,11 @@ reads the scalar's XMM register as the YMM register around it, an operand of
 `x.vr128<in x.vr256>` (doc/mir_syntax.md). Neither a reload nor the scalar's
 load folds into that operand, whose memory form would read 32 bytes. TSVC
 s116 puts the scalar carried from the last iteration into its shifted vector
-so. Inserts into other lanes still build the half in an XMM register and put
-it back with `vinserti128`.
+so. A dword or qword integer goes into an XMM register by `vmovd`/`vmovq`,
+from memory where it is a load only the insert reads, and `vpblendd $1` or
+`$3` takes its dwords, as LLVM does. Inserts into other lanes, and of bytes
+and words, still build the half in an XMM register and put it back with
+`vinserti128`.
 
 The choice between YMM and 128-bit pieces estimates each shuffle by what
 it builds rather than by its widest operand (`_shuffle_cost()`): one

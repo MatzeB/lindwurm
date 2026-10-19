@@ -1,12 +1,14 @@
 // RUN: --start-before=isel.infinite_loops.end_infinite_loops
 // Lanes of 256-bit vectors from ymm_lanes.ll with AVX2, run to emission: an
 // insert into lane 0 is vblendpd/vblendps of the scalar's register read as
-// the YMM register around it (x.vr128<in x.vr256>), never its memory form;
-// byte and word lanes within the halves shuffle by vpshufb; a lane of a
-// 128-bit vector repeats by vbroadcastss/vpbroadcast, from memory where it
-// is loaded; a shuffle whose pieces read three pieces is two-input shuffles
-// in turn, and two halves join by one vinserti128 into the YMM register
-// around the lower one. ymm_lanes_check.ll runs them (cg.ymm_lanes.t).
+// the YMM register around it (x.vr128<in x.vr256>), never its memory form,
+// and an integer one vpblendd after vmovd/vmovq; byte and word lanes within
+// the halves shuffle by vpshufb; a lane of a 128-bit vector repeats by
+// vbroadcastss/vpbroadcast, from the lane's bytes in memory where it is
+// loaded, qword lane 1 by vpermq/vpermpd; a shuffle whose pieces read three
+// pieces is two-input shuffles in turn, and two halves join by one
+// vinserti128 into the YMM register around the lower one.
+// ymm_lanes_check.ll runs them (cg.ymm_lanes.t).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
 data {
@@ -22,6 +24,10 @@ declare void @splat_loaded(ptr, ptr) #0
 declare void @splat_dword(ptr, ptr) #0
 declare void @splat_qword(ptr, ptr) #0
 declare void @splat_byte(ptr, ptr) #0
+declare void @splat_loaded_lane(ptr, ptr) #0
+declare void @splat_word(ptr, ptr) #0
+declare void @qword_lane(ptr, ptr, i64) #0
+declare void @loaded_dword_lane(ptr, ptr, ptr) #0
 declare void @interleave_three(ptr, ptr) #0
 attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
 }
@@ -326,8 +332,7 @@ func @splat_qword {
 // splat_qword:
 // 	vmovups	(%rsi), %xmm0
 // 	vmulpd	%xmm0, %xmm0, %xmm0
-// 	vpshufd	$238, %xmm0, %xmm0
-// 	vbroadcastsd	%xmm0, %ymm0
+// 	vpermpd	$85, %ymm0, %ymm0
 // 	vmovups	%ymm0, (%rdi)
 // 	vzeroupper
 // 	retq
@@ -351,6 +356,98 @@ func @splat_byte {
 // 	vpaddb	%xmm0, %xmm0, %xmm0
 // 	vpbroadcastb	%xmm0, %ymm0
 // 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @splat_loaded_lane {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3, i32 3>"]
+    %2:llvm<<4 x i32>> = g.poison
+    %v:llvm<<4 x i32>>, %3:state = g.load [align=16] %in, %0
+    %s:llvm<<8 x i32>> = g.shuffle_vector %v, %2, %1
+    %4:state = g.store [align=32] %s, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// splat_loaded_lane:
+// 	vpbroadcastd	12(%rsi), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @splat_word {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5, i32 5>"]
+    %2:llvm<<8 x i16>> = g.poison
+    %v:llvm<<8 x i16>>, %3:state = g.load [align=16] %in, %0
+    %w:llvm<<8 x i16>> = g.add %v, %v
+    %s:llvm<<16 x i16>> = g.shuffle_vector %w, %2, %1
+    %4:state = g.store [align=32] %s, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// splat_word:
+// 	vmovups	(%rsi), %xmm0
+// 	vpaddw	%xmm0, %xmm0, %xmm0
+// 	vpsrldq	$10, %xmm0, %xmm0
+// 	vpbroadcastw	%xmm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @qword_lane {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %x:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %v:llvm<<4 x i64>>, %2:state = g.load [align=32] %in, %0
+    %w:llvm<<4 x i64>> = g.add %v, %v
+    %i:llvm<<4 x i64>> = g.insert_element %w, %x, %1
+    %r:llvm<<4 x i64>> = g.add %i, %v
+    %3:state = g.store [align=32] %r, %out, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// qword_lane:
+// 	vmovq	%rdx, %xmm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpaddq	%ymm1, %ymm1, %ymm2
+// 	vpblendd	$3, %ymm0, %ymm2, %ymm2
+// 	vpaddq	%ymm1, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @loaded_dword_lane {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %v:llvm<<8 x i32>>, %2:state = g.load [align=32] %in, %0
+    %w:llvm<<8 x i32>> = g.add %v, %v
+    %x:llvm<i32>, %3:state = g.load [align=4] %s, %0
+    %i:llvm<<8 x i32>> = g.insert_element %w, %x, %1
+    %r:llvm<<8 x i32>> = g.add %i, %v
+    %4:state = g.store [align=32] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// loaded_dword_lane:
+// 	vmovd	(%rdx), %xmm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpaddd	%ymm1, %ymm1, %ymm2
+// 	vpblendd	$1, %ymm0, %ymm2, %ymm2
+// 	vpaddd	%ymm1, %ymm2, %ymm2
+// 	vmovups	%ymm2, (%rdi)
 // 	vzeroupper
 // 	retq
 // ```

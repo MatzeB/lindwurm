@@ -20,6 +20,10 @@ declare void @splat_dword(ptr, ptr)
 declare void @splat_qword(ptr, ptr)
 declare void @splat_byte(ptr, ptr)
 declare void @interleave_three(ptr, ptr)
+declare void @splat_loaded_lane(ptr, ptr)
+declare void @splat_word(ptr, ptr)
+declare void @qword_lane(ptr, ptr, i64)
+declare void @loaded_dword_lane(ptr, ptr, ptr)
 
 @format = private constant [11 x i8] c"failed %d\0A\00"
 @out = internal global [12 x double] zeroinitializer, align 32
@@ -52,6 +56,15 @@ declare void @interleave_three(ptr, ptr)
 
 @floats24 = private constant [24 x float] [float 0.0, float 1.0, float 2.0, float 3.0, float 4.0, float 5.0, float 6.0, float 7.0, float 8.0, float 9.0, float 10.0, float 11.0, float 12.0, float 13.0, float 14.0, float 15.0, float 16.0, float 17.0, float 18.0, float 19.0, float 20.0, float 21.0, float 22.0, float 23.0], align 32
 @interleave_three.expected = private constant [24 x float] [float 0.0, float 16.0, float 32.0, float 2.0, float 18.0, float 34.0, float 4.0, float 20.0, float 36.0, float 6.0, float 22.0, float 38.0, float 8.0, float 24.0, float 40.0, float 10.0, float 26.0, float 42.0, float 12.0, float 28.0, float 44.0, float 14.0, float 30.0, float 46.0]
+
+@splat_loaded_lane.expected = private constant [8 x i32] [i32 8, i32 8, i32 8, i32 8, i32 8, i32 8, i32 8, i32 8]
+@words = private constant [8 x i16] [i16 1, i16 2, i16 3, i16 4, i16 5, i16 300, i16 7, i16 8], align 16
+@splat_word.expected = private constant [16 x i16] [i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600, i16 600]
+@qwords = private constant [4 x i64] [i64 1, i64 -2, i64 4294967296, i64 5], align 32
+@qword_lane.expected = private constant [4 x i64] [i64 -4294967290, i64 -6, i64 12884901888, i64 15]
+@dwords8 = private constant [8 x i32] [i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8], align 32
+@dword = private constant i32 -100
+@loaded_dword_lane.expected = private constant [8 x i32] [i32 -99, i32 6, i32 9, i32 12, i32 15, i32 18, i32 21, i32 24]
 
 define internal i32 @check(i32 %number, ptr %actual, ptr %expected, i64 %size) {
   %c = call i32 @memcmp(ptr %actual, ptr %expected, i64 %size)
@@ -103,5 +116,17 @@ define i32 @main() {
   call void @interleave_three(ptr @out, ptr @floats24)
   %r12 = call i32 @check(i32 12, ptr @out, ptr @interleave_three.expected, i64 96)
   %s12 = add i32 %s11, %r12
-  ret i32 %s12
+  call void @splat_loaded_lane(ptr @out, ptr @dwords)
+  %r13 = call i32 @check(i32 13, ptr @out, ptr @splat_loaded_lane.expected, i64 32)
+  %s13 = add i32 %s12, %r13
+  call void @splat_word(ptr @out, ptr @words)
+  %r14 = call i32 @check(i32 14, ptr @out, ptr @splat_word.expected, i64 32)
+  %s14 = add i32 %s13, %r14
+  call void @qword_lane(ptr @out, ptr @qwords, i64 -4294967291)
+  %r15 = call i32 @check(i32 15, ptr @out, ptr @qword_lane.expected, i64 32)
+  %s15 = add i32 %s14, %r15
+  call void @loaded_dword_lane(ptr @out, ptr @dwords8, ptr @dword)
+  %r16 = call i32 @check(i32 16, ptr @out, ptr @loaded_dword_lane.expected, i64 32)
+  %s16 = add i32 %s15, %r16
+  ret i32 %s16
 }

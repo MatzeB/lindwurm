@@ -448,7 +448,7 @@ def _insert_ymm(
         indices = [i for i in scalars if (i >= lanes) == upper]
         if not indices:
             continue
-        if indices == [0] and result is None and typ.element_type in _BLENDS:
+        if indices == [0] and result is None and _blends_lane_zero(typ):
             result = _blend_lane_zero(ctx, block, source, scalars[0], typ)
             continue
         outer = ctx.ymm
@@ -510,16 +510,47 @@ def _read_around(operation: Operation) -> None:
     constraint.outer_class = CLS_VR256
 
 
+def _blends_lane_zero(typ: VectorType) -> bool:
+    """Whether `_blend_lane_zero()` inserts lane 0 of `typ`."""
+    return typ.element_type in _BLENDS or (
+        isinstance(typ.element_type, (IntegerType, PointerType))
+        and element_bits(typ) in (32, 64)
+    )
+
+
 def _blend_lane_zero(
     ctx: X86ISel, block: Block, source: Value, scalar: Value, typ: VectorType
 ) -> Value:
     """Lane 0 of the scalar's register, read as the YMM register around it,
     over `source` (`vblendpd $1`), as LLVM's INSERT_SUBREG into an undefined
-    register: the other lanes of that register are never read."""
-    op = _BLENDS[typ.element_type]
-    operation = new_mi_operation(op, block, op.properties_type(src3=1))
+    register: the other lanes of that register are never read. An integer
+    goes into an XMM register first (`vmovd`/`vmovq`, from memory where it
+    is a load only this reads), and `vpblendd` takes its dwords."""
+    moved: Value | None = None
+    if typ.element_type in _BLENDS:
+        op, immediate = _BLENDS[typ.element_type], 1
+    else:
+        width = element_bits(typ)
+        op, immediate = ins.I_VPBLENDDYrri, 1 if width == 32 else 3
+        outer = ctx.ymm
+        ctx.ymm = False
+        try:
+            moved = _insert_memory_lane(
+                ctx, block, source, scalar, typ, 0, undefined=True
+            ) or isel._register_move(
+                ctx,
+                block,
+                ins.I_MOV64toPQIrr if width == 64 else ins.I_MOVDI2PDIrr,
+                scalar,
+            )
+        finally:
+            ctx.ymm = outer
+    operation = new_mi_operation(op, block, op.properties_type(src3=immediate))
     _reg_op(ctx, operation, op.OP_src1, source)
-    _reg_op(ctx, operation, op.OP_src2, scalar)
+    if moved is None:
+        _reg_op(ctx, operation, op.OP_src2, scalar)
+    else:
+        add_reg_op(operation, op.OP_src2, moved)
     _read_around(operation)
     return add_reg_res(operation, op.RES_dst)
 
@@ -617,12 +648,17 @@ def _insert_memory_lane(
     scalar: Value,
     typ: VectorType,
     index: int,
+    *,
+    undefined: bool = False,
 ) -> Value | None:
-    """Read exactly one scalar lane into an XMM vector without a GPR copy."""
+    """Read exactly one scalar lane into an XMM vector without a GPR copy;
+    with `undefined`, into one whose other lanes nothing reads."""
     width = element_bits(typ)
     integer = isinstance(typ.element_type, (IntegerType, PointerType))
-    undefined = g.is_undef_or_poison(source) or (
-        index == 0 and integer and width in (32, 64) and _zero_other_lanes(source)
+    undefined = (
+        undefined
+        or g.is_undef_or_poison(source)
+        or (index == 0 and integer and width in (32, 64) and _zero_other_lanes(source))
     )
     sse41 = X86Feature.FeatureSSE41 in ctx.policy.features
     immediate = None
@@ -1164,11 +1200,16 @@ def _lane_splat(
 ) -> Value:
     """Lane `lane` of the vector `source` of at most 128 bits in all lanes of
     a YMM register: `vbroadcastss`, `vpbroadcastd` and the others from the
-    XMM register, or from memory where `source` is a load only this reads.
-    Another lane than 0 moves down by `vpshufd` first."""
+    XMM register, or from the lane's bytes in memory where `source` is a
+    load only this reads. Another lane than 0 moves down by `vpshufd`, or
+    `vpsrldq` for bytes and words, first; qword lane 1 is one
+    `vpermq`/`vpermpd` of the XMM register read as YMM, as in LLVM."""
     width = element_bits(typ)
     floating = typ.element_type in (typ_float, typ_double)
-    match = isel._match_load_address_operand(ctx, source) if lane == 0 else None
+    match = isel._match_load_address_operand(ctx, source)
+    if match is not None and lane:
+        moved = _displaced(match[1], lane * width // 8)
+        match = None if moved is None else (match[0], moved)
     if match is not None:
         load, address = match
         op = {
@@ -1182,14 +1223,23 @@ def _lane_splat(
         isel._isel_address_op(ctx, operation, op.OP_src, address)
         isel_map_state(ctx, load, add_state_res(operation, op.RES_state))
         return add_reg_res(operation, op.RES_dst)
+    if lane and width == 64:
+        op = ins.I_VPERMPDYri if floating else ins.I_VPERMQYri
+        operation = new_mi_operation(op, block, op.properties_type(src2=0x55))
+        _reg_op(ctx, operation, op.OP_src1, source)
+        _read_around(operation)
+        return add_reg_res(operation, op.RES_dst)
     low: Value = source
     if lane:
-        # The lane's dwords at the bottom.
-        immediate = lane * 0x55 if width == 32 else 0xEE
+        # The lane at the bottom.
         outer = ctx.ymm
         ctx.ymm = False
         try:
-            moved = _unary(ctx, block, ins.I_PSHUFDri, source, immediate)
+            moved = (
+                _unary(ctx, block, ins.I_PSHUFDri, source, lane * 0x55)
+                if width == 32
+                else _shift(ctx, block, source, lane * width // 8)
+            )
         finally:
             ctx.ymm = outer
         assert isinstance(moved, Value)
@@ -1203,6 +1253,24 @@ def _lane_splat(
     operation = new_mi_operation(op, block)
     _reg_op(ctx, operation, op.OP_src, low)
     return add_reg_res(operation, op.RES_dst)
+
+
+def _displaced(match: AddressMatch, offset: int) -> AddressMatch | None:
+    """`match` `offset` bytes further on, or None where the displacement no
+    longer fits its 32 bits."""
+    address = match.address or ConstantAddress(0)
+    displacement = address.offset + offset
+    if not -(1 << 31) <= displacement < 1 << 31:
+        return None
+    return AddressMatch(
+        ConstantAddress(
+            displacement, address.relocation, address.symbol_or_stackaddress
+        ),
+        match.base,
+        match.index,
+        match.scale,
+        match.segment,
+    )
 
 
 def _byte_shuffle(

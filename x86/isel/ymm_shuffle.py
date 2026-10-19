@@ -442,13 +442,11 @@ def _in_lane_dwords(mask: Mask, x: Plan, y: Plan) -> Plan | None:
 
 def lane_splat(mask: Sequence[int | None], width: int, lanes: int) -> int | None:
     """The lane of the first input, `lanes` lanes of `width` bits and at most
-    128 bits in all, that a shuffle repeats in all lanes: lane 0 of any
-    width, which `vpbroadcast` takes from the XMM register, or another dword
-    or qword lane, which `vpshufd` moves down first."""
+    128 bits in all, that a shuffle repeats in all lanes: lane 0, which
+    `vpbroadcast` takes from the XMM register, or another one, which a
+    shuffle or byte shift moves down first, or `vpermq` repeats."""
     used = {lane for lane in mask if lane is not None}
     if len(used) != 1 or width * lanes > 128:
         return None
     (lane,) = used
-    if lane >= lanes or (lane and width < 32):
-        return None
-    return lane
+    return lane if lane < lanes else None
