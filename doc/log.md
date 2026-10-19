@@ -11455,3 +11455,25 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   production code changes, broad pass replay or new Python bug. Reports:
   /tmp/llparse-lsr-counter-negation-review-04/report.json and
   /tmp/llparse-lsr-counter-execution-05/report.json. Next: four counter excesses.
+
+## 2026-10-18 — Fix dbisect's redundant current counter
+
+- Investigate four extra-counter leads. Find a missing reverse phase reuse:
+  a current PHI can read an available live counter increment. Require literal
+  integer steps, canonical source definedness and dominance of every use;
+  rebuild proofs after each edit. Recheck after retired source/LCSSA uses and
+  late placement no longer block the earlier check. Move no instructions.
+- Failing-before cleanup and nested-pipeline regressions now pass. Ten rejection
+  cases preserve promises, poison dependencies, phase, early reads and source
+  liveness. Pass 16,384 reduced original/Rust calls and 1,125 nested
+  original/Python/Rust calls against independent expectations.
+- dbisect loses one PHI and two adds; both outputs have 23 scalar PHIs. Keep
+  its other formulas open. The other three extra-counter cases retain distinct
+  address/exit/destination roles and remain open. Frozen reduced Python output
+  documents its different enclosing-counter choice.
+- Fresh pinned Python is unchanged for all four leads. All 486 Rust replay
+  outputs LLVM-verify; only dbisect changes, in 48.081 seconds. Raw counts stay
+  326/15/145. Ninety relevant Nix tests, Clippy, fmt and diff checks pass.
+  Reports: /tmp/llparse-lsr-current-increment-replay-01/report.json and
+  /tmp/llparse-lsr-extra-counter-review-02/report.json. Open reviews remain 98;
+  no new Python bug. Next review the three cast-width/reuse cases.

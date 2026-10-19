@@ -2,7 +2,8 @@
 use super::lsr_expand::{ExpansionError, ExpansionInputs};
 use crate::llvm_analysis::recurrence::{LoopRecurrences, RecurrenceError};
 use crate::llvm_ir::{
-    BlockId, DataLayout, InstructionId, IrError, Module, Opcode, OperandOwner, ValueId, ValueKind,
+    BlockId, Constant, DataLayout, InstructionId, IrError, Module, Opcode, OperandOwner, Type,
+    ValueId, ValueKind,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,6 +138,8 @@ fn merge_increment(
 /// Fold constant header PHIs and share equal native recurrences/increments.
 /// Increment-only counters may use an already-live safe PHI in the same phase;
 /// current-value users and dead source counter chains block that rewrite.
+/// Conversely, a shifted current PHI may use a live literal-step integer
+/// increment when it dominates every use, without moving either computation.
 /// A representative must preserve phase-specific canonical definedness, or
 /// have exactly congruent cyclic SSA including its promises/opaque inputs.
 /// Equal algebra alone never permits introducing a stronger poison source.
@@ -291,6 +294,84 @@ pub fn replace_congruent_ivs(
             report.merged_increments += 1;
         }
     }
+    report.merged_phis += reuse_increment_for_current(module, header, layout)?;
     module.verify()?;
     Ok(report)
+}
+
+/// A shifted current value can be supplied by a live counter's available
+/// update. Rebuild the proof after each edit: a replacement can retire an
+/// entire counter cycle or change another candidate's dependencies.
+pub(super) fn reuse_increment_for_current(
+    module: &mut Module,
+    header: BlockId,
+    layout: &DataLayout,
+) -> Result<usize, CongruentIvError> {
+    let function = module.block(header)?.parent;
+    let mut merged = 0;
+    loop {
+        let live = super::dce::live_instructions(module, function)?;
+        let mut analysis = LoopRecurrences::new(module, function, layout)?;
+        let mut updates = Vec::new();
+        for &phi in module.block(header)?.instructions() {
+            let instruction = module.instruction(phi)?;
+            if instruction.opcode != Opcode::Phi {
+                break;
+            }
+            let phi_value = result(module, phi)?;
+            if !matches!(
+                module
+                    .resolve_type(&module.value(phi_value)?.ty)
+                    .map_err(|_| IrError::InvalidType)?,
+                Type::Integer(_)
+            ) {
+                continue;
+            }
+            for pair in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
+                let value = module
+                    .operand(pair.value)?
+                    .value
+                    .ok_or(IrError::BrokenLink)?;
+                let ValueKind::Instruction(id) = module.value(value)?.kind else {
+                    continue;
+                };
+                let update = module.instruction(id)?;
+                if !matches!(update.opcode, Opcode::Add | Opcode::Sub)
+                    || update.operands().len() != 2
+                    || module.operand(update.operands()[0])?.value != Some(phi_value)
+                    || !live.contains(&id)
+                {
+                    continue;
+                }
+                let step = module
+                    .operand(update.operands()[1])?
+                    .value
+                    .ok_or(IrError::BrokenLink)?;
+                if !matches!(
+                    module.value(step)?.constant,
+                    Some(Constant::Integer(_) | Constant::Bool(_))
+                ) {
+                    continue;
+                }
+                if let Some(expression) = analysis.describe(header, value)? {
+                    updates.push((value, expression));
+                }
+            }
+        }
+        let inputs = ExpansionInputs::capture_congruence(analysis, header)?;
+        let mut changed = false;
+        for (source, target) in
+            inputs.congruent_current_reads(module, function, layout, header, &updates, &live)?
+        {
+            if dominates_uses(module, source, target, function)? && replace(module, target, source)?
+            {
+                merged += 1;
+                changed = true;
+                break;
+            }
+        }
+        if !changed {
+            return Ok(merged);
+        }
+    }
 }

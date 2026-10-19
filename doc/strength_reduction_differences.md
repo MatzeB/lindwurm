@@ -870,3 +870,112 @@ artifact hashes are retained in the ledger. Open reviews fall **103 -> 98**:
 four counter excesses, nine reductions and 85 remaining formula cases. Raw
 comparison counts stay 326/15/145; no new Python bug was established. Next
 investigate the four extra-counter cases at their first divergent pass stage.
+
+## 2026-10-18 — Fix current-read reuse in the extra-counter group
+
+Review the four counter-excess leads against fresh pinned Python output. All
+four Python outputs still match the saved baseline. This identifies a native
+cleanup gap in dbisect, case-00160; the complete function remains open because
+other formulas still differ.
+
+### dbisect: reuse the address counter's increment
+
+The address counter D starts at the shifted outer value and decrements by one.
+A second counter C starts at D(0)-1 and also decrements by one. Its current
+signed comparison can read D's already-available decrement: C(n)=D(n)-1.
+The original early cleanup supported replacing an increment by an equal PHI,
+but did not implement this reverse current-read case. In the full pipeline,
+retired source users additionally blocked the all-use dominance check until
+old source/temporary LCSSA uses were removed. The opportunity is available in
+the final graph even when increment placement reports no movement.
+
+The fix matches current reads against live direct integer updates with literal
+constant steps. Reuse requires the existing canonical source-definedness proof,
+matching recurrence/type and dominance over **every** replaced use. The
+constant-step restriction prevents shifting from cancelling an opaque initial
+dependency; symbolic strides need a separate stronger proof. Stronger source
+promises and cancelled poison dependencies remain disallowed. Dead source
+counters cannot be revived. Each successful edit rebuilds liveness, recurrence
+analysis and source proofs before another replacement. The rewrite moves no
+instruction. Ordinary DCE retires the disconnected counter cycle.
+
+A focused current-read check also runs after source/LCSSA retirement and late
+increment placement when those stages changed the graph. It adds its merged
+PHIs and removed instructions to the existing per-loop report; it does not
+rerun candidate generation or target costing.
+
+The actual dbisect output loses **one PHI and two adds**. Both versions now have
+23 scalar PHIs. Other cast and address formulas remain different, so the case
+moves to `remaining_formulas_after_reuse_fix` and stays open. Original ledger
+hashes/inventories remain the saved 549b8446 baseline; `current_increment_review`
+records the new output hashes, inventory and scope separately.
+
+### Reduced regressions and Python comparison
+
+Both direct cleanup and nested-pipeline regressions fail before the fix and
+pass afterward. The nested reproducer keeps the early floating comparison,
+current signed latch test, inbounds source address, promised original decrement
+and enclosing recurrence from the observed pattern. It has one inner counter
+after the fix. Actual pinned Python also uses one inner counter, while choosing
+an additional enclosing shifted counter; the complete printed outputs still
+differ. Freeze that Python result with its revision/source/output hash manifest.
+
+New tests check ten rejected cases: stronger update/initial promises, a
+cancelled poison dependency, symbolic steps, unavailable update placement,
+wrong phase, early current reads/live-outs and a dead source. Two independent
+replacements and a second no-op cleanup check proof rebuilding. Existing poison,
+phase, debug-use and nonintegral-pointer guards remain covered.
+
+The direct fixture passes 8,192 scenarios / **16,384 original/Rust calls** with
+all i8 starts, four signed bounds, four bounded trip counts and early exits.
+An independent wrapping oracle checks the returned observation. The nested
+fixture passes 375 scenarios / **1,125 original/Python/Rust calls**, checking
+both exit paths and enclosing iterations against independent table results.
+These executions cover the reduced patterns, not the full dbisect application.
+
+### Other counter-excess leads
+
+- **dec_viterbi_F, case-00082:** block 42 still has four Python versus five Rust
+  PHIs. The extra pointer counter carries the second memcpy/store destination;
+  Python forms that destination from the first pointer plus an invariant
+  offset. The Rust shape trades a pointer/update for address arithmetic. Other
+  loop formulas still need review before accounting for the entire function.
+- **L__align11, case-00411:** block 124 still has two versus three PHIs. Rust
+  separates a zero-test counter from the invariant-plus-count address counter,
+  while retaining the original i32 exit value.
+- **genG__align11, case-00412:** blocks 71 and 151 retain one versus two and two
+  versus three PHIs respectively. Address and zero-test origins differ; the
+  tail also retains the original i32 exit value.
+
+These observations identify counter roles; they do not prove complete
+semantics or establish whether a candidate is missing. Keep the three cases
+open. Detailed target costing remains deferred.
+
+### Validation and artifacts
+
+All **486 Rust replay outputs LLVM-verify**. Exactly one changes: dbisect.
+The other 485 are byte-identical to the saved baseline, so existing reviewed
+case evidence remains applicable. Replay takes 48.081 seconds, versus the
+previous approximately 49-second run. No performance hotspot is established.
+Fresh Python/Rust outputs for all four leads independently LLVM-verify. Raw
+broad counts remain 326 exact, 15 operand-order-only and 145 other differences.
+
+Nix tests pass: congruent IVs (19), application (21), expansion (13), chain
+expansion (16), increment placement (6), PHI edges (8), native pipeline (7).
+LLVM verification/execution is enabled for these checks. Clippy with warnings
+as errors, rustfmt and diff checks pass. No new Python bug was established.
+
+Artifacts:
+
+- `/tmp/llparse-lsr-current-increment-replay-01/report.json`
+- `/tmp/llparse-lsr-extra-counter-review-02/report.json`
+- `/tmp/llparse-lsr-nested-current-comparison-01/report.json` (one remaining
+  output difference, including the documented enclosing-counter choice)
+- `tests/fixtures/lsr_current_increment_reuse.ll` and
+  `tests/fixtures/lsr_nested_current_increment{.ll,.python.ll,.json}`
+- `/tmp/llparse-current-increment-{neighbor-tests,pipeline-tests,clippy}.log`
+
+There are still **98 open function reviews**: three extra-counter cases, nine
+reductions, dbisect's remaining formulas and the other 85 formula-family cases.
+Fixing this one gap does not establish full pass parity. Next review the three
+cast-width/reuse cases with the same use/definedness requirements.

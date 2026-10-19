@@ -24,10 +24,12 @@ saved broad comparison has 486 cases: 326 exact, 15 operand-order-only, and
 98 open reviews after accounting for placement/layout, retained promises,
 equal-inventory formulas, 15 dead-pure/reuse/empty-forwarder cases and five
 negated-countdown cases. The remaining 85 formula/cleanup cases have finite
-investigation groups in the plan; four counter excesses and nine reductions
-also remain open. Next is the four-case counter-excess review. Countdown
-sign/setup cost choices remain deferred with the detailed x86 cost model.
-The current checks do not establish parity.
+investigation groups in the plan; three counter excesses and nine reductions
+also remain open. The fourth extra-counter case, dbisect, now shares a safe
+available increment and has the same counter count as Python; its other
+formulas still need review. Next are the three cast-width/reuse cases.
+Countdown sign/setup cost choices remain deferred with the detailed x86 cost
+model. The current checks do not establish parity.
 
 ## Source reuse boundaries
 
@@ -45,6 +47,13 @@ Guarded values require a strictly dominating consuming branch at the actual
 read position. Current-value witnesses cannot supply post-increment reads.
 Plain exact reads can reconstruct an unavailable update; offset candidates
 must already be available. These decisions are centralized in `sources.rs`.
+
+Congruence cleanup also permits a current PHI to read a live integer counter's
+available literal-step increment. It checks source definedness and every use's
+dominance, rebuilding proofs after each edit. A focused late check runs after
+retired source/LCSSA users are removed and increments are placed; those old
+users can block otherwise valid reuse during initial cleanup. It preserves
+instruction placement and leaves ordinary DCE to the caller.
 
 The alias cache includes insertion point and expansion options. Keep those
 dimensions when changing placement or reuse. Counter identity has its own

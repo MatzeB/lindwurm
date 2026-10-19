@@ -71,7 +71,8 @@ reviewed groups are:
 | --- | ---: | --- |
 | PHI/equality operand ordering only | 15 | Structurally accounted by the tested narrow normalizer |
 | Retained input promises | 15 | Accounted by native identity/dependency/use audit |
-| More scalar PHIs in Rust | 4 | Open: distinguish missing sharing from stronger transformation |
+| More scalar PHIs in Rust | 3 | Open: address/exit counter choices still need review |
+| Remaining formulas after reuse fix | 1 | dbisect's extra counter is fixed; other formulas remain open |
 | Fewer scalar PHIs in Rust | 9 | Open: account for affected phases/uses |
 | Pure block-local placement | 5 | Structurally accounted; effects/flags/CFG preserved |
 | Block/PHI layout | 3 | Structurally accounted by CFG/value bijection |
@@ -136,11 +137,18 @@ under the agreed cost-model scope. This is not an exact-output match.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  There are 98 open cases: four counter excesses, nine counter reductions and
-  85 cases in the formula families above.
-- Next bounded review: investigate the four extra-counter functions
-  (`dec_viterbi_F`, `dbisect`, `L__align11`, `genG__align11`). Locate the first
-  divergent preparation/analysis/selection/expansion stage and distinguish
-  missing reuse from stronger transformation. Counts alone do not establish a
-  bug. Any correctness/support finding takes priority over quality work.
+  There are 98 open cases: three counter excesses, nine counter reductions,
+  dbisect's remaining formulas and 85 cases in the families above.
+- Fixed dbisect's missed current-read reuse with a native constant-step and
+  dominance proof, repeated after old source/LCSSA uses retire. Rust removes
+  one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
+  function's other formulas open. A 486-case replay changes only dbisect;
+  every output LLVM-verifies. Fresh pinned Python results for all four reviewed
+  functions are unchanged. Raw comparison counts remain 326/15/145.
+- The other three extra-counter functions carry separate address/exit values
+  or memcpy destinations. Their final shapes expose arithmetic/register
+  tradeoffs; candidate selection and complete semantics still need review.
+- Next bounded review: the three cast-width/reuse cases, checking signedness,
+  truncation and every affected read. Keep detailed target costs deferred.
+  Any correctness/support finding takes priority over quality work.
 - Full corpus reruns are reserved for milestones and concrete regression risks.

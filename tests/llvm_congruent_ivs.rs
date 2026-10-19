@@ -779,3 +779,256 @@ fn lookahead_addresses_and_callback_traces_share_the_original_increment_phase() 
         llvm_check(&text, true);
     }
 }
+
+#[test]
+fn a_current_read_can_share_an_available_safe_increment() {
+    const INPUT: &str = include_str!("fixtures/lsr_current_increment_reuse.ll");
+    let mut m = llvm_parse::parse_module(INPUT).unwrap();
+    let f = function(&m, "phase");
+    let h = block(&m, f, "loop");
+    let shifted = instruction(&m, f, "shifted");
+    let report =
+        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+            .unwrap();
+    assert_eq!(report.merged_phis, 1, "{report:?}");
+    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    assert!(m.instruction(shifted).is_err());
+    let compare = m.instruction(instruction(&m, f, "compare")).unwrap();
+    let current_next = m
+        .instruction(instruction(&m, f, "current_next"))
+        .unwrap()
+        .result;
+    assert_eq!(
+        m.operand(compare.operands()[0]).unwrap().value,
+        current_next
+    );
+    m.verify().unwrap();
+}
+
+#[test]
+fn current_increment_reuse_rejects_poison_dependencies_unavailable_reads_and_dead_sources() {
+    const INPUT: &str = include_str!("fixtures/lsr_current_increment_reuse.ll");
+    let flagged_initial = INPUT
+        .replace(
+            "  %start =",
+            "  %source_start = add nsw i8 %seed, 0\n  %start =",
+        )
+        .replace("[%seed, %entry]", "[%source_start, %entry]");
+    let tainted_initial = INPUT
+        .replace("i1 %early)", "i1 %early, i8 %taint)")
+        .replace(
+            "  %start =",
+            "  %cancel = mul i8 %taint, 0\n  %source_start = add i8 %seed, %cancel\n  %start =",
+        )
+        .replace("[%seed, %entry]", "[%source_start, %entry]");
+    let symbolic = INPUT
+        .replace("i1 %early)", "i1 %early, i8 %step)")
+        .replace("%start = add i8 %seed, -1", "%start = add i8 %seed, %step")
+        .replace(
+            "%current_next = add i8 %current, -1",
+            "%current_next = add i8 %current, %step",
+        )
+        .replace(
+            "%shifted_next = add i8 %shifted, -1",
+            "%shifted_next = add i8 %shifted, %step",
+        );
+    let unavailable = INPUT
+        .replace("  %current_next = add i8 %current, -1\n", "")
+        .replace(
+            "  %turn_next =",
+            "  %current_next = add i8 %current, -1\n  %turn_next =",
+        );
+    let cases = [
+        INPUT.replace("%current_next = add i8", "%current_next = add nsw i8"),
+        INPUT.replace("%current_next = add i8", "%current_next = add nuw i8"),
+        flagged_initial,
+        tainted_initial,
+        symbolic,
+        unavailable,
+        INPUT.replace("%start = add i8 %seed, -1", "%start = add i8 %seed, -2"),
+        INPUT.replace(
+            "%seen = add i8 %current, 5",
+            "%head = add i8 %shifted, 5\n  %seen = add i8 %current, %head",
+        ),
+        INPUT.replace(
+            "ret i8 %seen",
+            "%answer = add i8 %seen, %shifted\n  ret i8 %answer",
+        ),
+        INPUT.replace("%seen = add i8 %current, 5", "%seen = add i8 7, 5"),
+    ];
+    for (index, input) in cases.iter().enumerate() {
+        let mut m = llvm_parse::parse_module(input).unwrap();
+        let f = function(&m, "phase");
+        let h = block(&m, f, "loop");
+        let before = llparse::llvm_print::print_module(&m).unwrap();
+        let report =
+            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+                .unwrap();
+        assert!(!report.changed(), "case {index}: {report:?}\n{input}");
+        assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
+        llvm_check(&before, false);
+    }
+}
+
+#[test]
+fn current_increment_reuse_executes_with_wrapping_early_exits_and_signed_tests() {
+    const INPUT: &str = include_str!("fixtures/lsr_current_increment_reuse.ll");
+    let mut m = llvm_parse::parse_module(INPUT).unwrap();
+    let f = function(&m, "phase");
+    let h = block(&m, f, "loop");
+    llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout()).unwrap();
+    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    let mut text = llparse::llvm_print::print_module(&m).unwrap();
+    text.push_str(&INPUT.replace("@phase(", "@original_phase("));
+    let mut cases = vec![];
+    for raw in 0..=255u8 {
+        let seed = raw as i8;
+        for bound in [i8::MIN, -1, 0, i8::MAX] {
+            for trips in [1u8, 2, 7, 32] {
+                for early in [false, true] {
+                    let mut current = seed;
+                    let mut count = 0u8;
+                    let expected = loop {
+                        let seen = current.wrapping_add(5);
+                        count += 1;
+                        if early {
+                            break seen;
+                        }
+                        let compared = current.wrapping_sub(1);
+                        if compared <= bound || count == trips {
+                            break seen;
+                        }
+                        current = compared;
+                    };
+                    cases.push(format!("{{i8,i8,i8,i1,i8}} {{i8 {seed},i8 {bound},i8 {trips},i1 {early},i8 {expected}}}"));
+                }
+            }
+        }
+    }
+    let table = format!("[{} x {{i8,i8,i8,i1,i8}}]", cases.len());
+    text.push_str(&format!(
+        "\n@cases = constant {table} [{}]\n",
+        cases.join(",\n")
+    ));
+    text.push_str(&format!(
+        r#"
+define i32 @main() {{
+entry: br label %loop
+loop:
+ %index = phi i64 [0,%entry],[%next,%loop]
+ %all = phi i1 [true,%entry],[%ok,%loop]
+ %row = getelementptr {table}, ptr @cases, i64 0, i64 %index
+ %seed = load i8, ptr %row
+ %b = getelementptr {{i8,i8,i8,i1,i8}}, ptr %row, i64 0, i32 1
+ %bound = load i8, ptr %b
+ %t = getelementptr {{i8,i8,i8,i1,i8}}, ptr %row, i64 0, i32 2
+ %trips = load i8, ptr %t
+ %e = getelementptr {{i8,i8,i8,i1,i8}}, ptr %row, i64 0, i32 3
+ %early = load i1, ptr %e
+ %x = getelementptr {{i8,i8,i8,i1,i8}}, ptr %row, i64 0, i32 4
+ %expected = load i8, ptr %x
+ %old = call i8 @original_phase(i8 %seed,i8 %bound,i8 %trips,i1 %early)
+ %new = call i8 @phase(i8 %seed,i8 %bound,i8 %trips,i1 %early)
+ %a = icmp eq i8 %old,%expected
+ %b_ok = icmp eq i8 %new,%expected
+ %same = and i1 %a,%b_ok
+ %ok = and i1 %all,%same
+ %next = add i64 %index,1
+ %done = icmp eq i64 %next,{}
+ br i1 %done,label %exit,label %loop
+exit:
+ %status = select i1 %ok,i32 0,i32 1
+ ret i32 %status
+}}
+"#,
+        cases.len()
+    ));
+    llvm_check(&text, true);
+}
+
+#[test]
+fn current_increment_reuse_rebuilds_proofs_after_independent_replacements() {
+    const INPUT: &str = include_str!("fixtures/lsr_current_increment_reuse.ll");
+    let input = INPUT
+        .replace("i1 %early)", "i1 %early, i8 %seed2)")
+        .replace("  %start =", "  %start2 = add i8 %seed2, -1\n  %start =")
+        .replace("  %turn = phi", "  %current2 = phi i8 [%seed2, %entry], [%current_next2, %latch]\n  %shifted2 = phi i8 [%start2, %entry], [%shifted_next2, %latch]\n  %turn = phi")
+        .replace("%seen = add i8 %current, 5", "%seen = add i8 %current, %current2")
+        .replace("  %compare =", "  %current_next2 = add i8 %current2, -1\n  %shifted_next2 = add i8 %shifted2, -1\n  %combined = add i8 %shifted, %shifted2\n  %compare =")
+        .replace("icmp sgt i8 %shifted, %bound", "icmp sgt i8 %combined, %bound");
+    let mut m = llvm_parse::parse_module(&input).unwrap();
+    let f = function(&m, "phase");
+    let h = block(&m, f, "loop");
+    let first = instruction(&m, f, "shifted");
+    let second = instruction(&m, f, "shifted2");
+    let report =
+        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+            .unwrap();
+    assert_eq!(report.merged_phis, 2, "{report:?}");
+    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    assert!(m.instruction(first).is_err() && m.instruction(second).is_err());
+    m.verify().unwrap();
+    let report =
+        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+            .unwrap();
+    assert!(!report.changed(), "{report:?}");
+    llvm_check(&llparse::llvm_print::print_module(&m).unwrap(), false);
+}
+
+#[test]
+fn the_pipeline_reuses_a_current_read_after_retiring_old_uses() {
+    const INPUT: &str = include_str!("fixtures/lsr_nested_current_increment.ll");
+    const PYTHON: &str = include_str!("fixtures/lsr_nested_current_increment.python.ll");
+    let mut m = llvm_parse::parse_module(INPUT).unwrap();
+    let f = function(&m, "walk");
+    let h = block(&m, f, "loop");
+    let report = llvm_passes::x86_strength_reduce(&mut m, f).unwrap();
+    let phis = m
+        .block(h)
+        .unwrap()
+        .instructions()
+        .iter()
+        .filter(|&&id| m.instruction(id).unwrap().opcode == llparse::llvm_ir::Opcode::Phi)
+        .count();
+    assert_eq!(phis, 1, "{report:?}");
+    m.verify().unwrap();
+    let mut text = llparse::llvm_print::print_module(&m).unwrap();
+    text.push_str(&INPUT.replace("@walk(", "@original_walk("));
+    text.push_str(&PYTHON.replace("@walk(", "@python_walk("));
+    text.push_str(&format!(
+        "\n@table = constant [64 x double] [{}]\n",
+        (0..64)
+            .map(|i| format!("double {i}.0"))
+            .collect::<Vec<_>>()
+            .join(",")
+    ));
+    text.push_str("define i32 @main(){\nentry:\n");
+    let mut count = 0;
+    for start in [1u64, 2, 7, 16, 31] {
+        for trips in 1..=start.min(4) {
+            for bound in [0u64, 1, 3, 16, 31] {
+                for threshold in [-1i64, 0, 4, 16, 100] {
+                    let mut expected = 0;
+                    for turn in 0..trips {
+                        let mut index = start - turn;
+                        loop {
+                            expected = index;
+                            if threshold < index as i64 || index <= bound {
+                                break;
+                            }
+                            index -= 1;
+                        }
+                    }
+                    text.push_str(&format!(" %old{count}=call double @original_walk(ptr @table,i64 {start},i64 {bound},double {threshold}.0,i64 {trips})\n %new{count}=call double @walk(ptr @table,i64 {start},i64 {bound},double {threshold}.0,i64 {trips})\n %python{count}=call double @python_walk(ptr @table,i64 {start},i64 {bound},double {threshold}.0,i64 {trips})\n %a{count}=fcmp oeq double %old{count},{expected}.0\n %b{count}=fcmp oeq double %new{count},{expected}.0\n %c{count}=fcmp oeq double %python{count},{expected}.0\n %both{count}=and i1 %a{count},%b{count}\n %ok{count}=and i1 %both{count},%c{count}\n %all{count}=and i1 {},%ok{count}\n", if count==0 {"true".into()} else {format!("%all{}",count-1)}));
+                    count += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(count, 375);
+    text.push_str(&format!(
+        " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+        count - 1
+    ));
+    llvm_check(&text, true);
+}

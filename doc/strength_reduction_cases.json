@@ -19,7 +19,7 @@
     "byte_gep_association_accounted": 1,
     "cast_width_or_reuse_review": 3,
     "cfg_preparation_review": 2,
-    "counter_excess_review": 4,
+    "counter_excess_review": 3,
     "counter_negation_accounted": 5,
     "counter_reduction_review": 9,
     "dead_pure_accounted": 10,
@@ -31,6 +31,7 @@
     "pointer_phase_accounted": 1,
     "pointer_phase_or_sharing_review": 22,
     "pure_placement_only": 5,
+    "remaining_formulas_after_reuse_fix": 1,
     "retained_source_promises": 15,
     "scale_or_mask_review": 7,
     "stable_pure_reuse_accounted": 4
@@ -2667,8 +2668,61 @@
         "Sub": 1
       },
       "review": "open",
-      "evidence": [],
-      "group": "counter_excess_review"
+      "evidence": [
+        "The extra pointer PHI carries the second memcpy/store destination instead of forming its invariant-offset address from the first destination. The selected counter layout trades a register/update for address arithmetic; the rest of the function still needs review.",
+        "Fresh pinned Python agrees with the saved Python baseline, and Rust output is unchanged by the current-read reuse fix. Both outputs LLVM-verify. Inventory/role observations alone do not establish equivalence or prove a missing transformation.",
+        "See the current-read reuse entry in doc/strength_reduction_differences.md."
+      ],
+      "group": "counter_excess_review",
+      "current_increment_review": {
+        "directory": "case-00082",
+        "function": "dec_viterbi_F",
+        "python_baseline_unchanged": true,
+        "python_sha256": "048cc82a9a72d220ac9b618e0c8f255b9fba7a41536b074e6b9c91b4dc90c9a1",
+        "rust_sha256": "d04c3502129f40d7eddff23e7aea0d790fffb99412ce73845f5bfb0b58a9d97b",
+        "rust_raw_sha256": "e86d4d13bacb2d785ec4672b3cecc66da5e58c5d45b7615d5f45ff87f858bddf",
+        "phi_count_differences": [
+          {
+            "block": 42,
+            "python_phis": 4,
+            "rust_phis": 5
+          }
+        ],
+        "raw_equal": false,
+        "operand_order_equal": false,
+        "llvm_verified": true,
+        "elapsed_seconds": 2.732,
+        "rust_inventory": {
+          "blocks": 57,
+          "instructions": 537,
+          "scalar_phis": 41,
+          "opcodes": {
+            "Add": 24,
+            "Alloca": 2,
+            "And": 6,
+            "Br": 56,
+            "Call": 41,
+            "FAdd": 8,
+            "FCmp": 2,
+            "GetElementPtr": 121,
+            "ICmp": 40,
+            "InsertElement": 21,
+            "LShr": 7,
+            "Load": 64,
+            "Mul": 13,
+            "Phi": 46,
+            "Return": 1,
+            "SExt": 8,
+            "Select": 5,
+            "Shl": 28,
+            "Store": 18,
+            "Sub": 7,
+            "Trunc": 5,
+            "ZExt": 14
+          }
+        },
+        "scope": "Follow-up on the current-read reuse fix; original case inventories and hashes above remain the saved 549b8446 baseline."
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Applications_viterbi/2_read_dmatrix.ll",
@@ -5429,8 +5483,64 @@
         "ZExt": -3
       },
       "review": "open",
-      "evidence": [],
-      "group": "counter_excess_review"
+      "evidence": [
+        "The extra current counter was a real cleanup/reuse gap. Its value is already available as the live address counter increment; old source users blocked the early check until temporary/dead-use retirement.",
+        "The native fix checks the canonical source definedness proof, literal constant step and dominance of every use, then rebuilds the analysis after each edit. A focused late check retires the redundant cycle after old users are removed.",
+        "Fresh pinned Python output is unchanged. Rust removes one PHI and two adds; both now have 23 scalar PHIs. Other cast, pointer and formula differences remain open, so this does not account for the complete function.",
+        "Failing-before cleanup/pipeline regressions pass with original/Rust execution over 8192 i8 scenarios and original/Python/Rust nested execution over 375 scenarios. All 486 replay outputs LLVM-verify; only this function changes.",
+        "See the current-read reuse entry in doc/strength_reduction_differences.md and tests/llvm_congruent_ivs.rs."
+      ],
+      "group": "remaining_formulas_after_reuse_fix",
+      "current_increment_review": {
+        "directory": "case-00160",
+        "function": "dbisect",
+        "python_baseline_unchanged": true,
+        "python_sha256": "fff14c9528547f2a340f1083b0db511b60512c12471eba2f7e7a5b1844f35453",
+        "rust_sha256": "f67b62d0920416c700eadcd0fb934690ac0082ff9144641c203b719216a51b1c",
+        "rust_raw_sha256": "cac3f5a9d50e74c3535b7641b2eae1843e3dac88dd1447254730ab43774ecb33",
+        "phi_count_differences": [],
+        "raw_equal": false,
+        "operand_order_equal": false,
+        "llvm_verified": true,
+        "elapsed_seconds": 1.798,
+        "rust_inventory": {
+          "blocks": 63,
+          "instructions": 539,
+          "scalar_phis": 23,
+          "opcodes": {
+            "Add": 26,
+            "And": 5,
+            "Br": 61,
+            "Call": 23,
+            "ExtractElement": 7,
+            "FAdd": 15,
+            "FCmp": 22,
+            "FDiv": 5,
+            "FMul": 14,
+            "FNeg": 1,
+            "FSub": 17,
+            "GetElementPtr": 82,
+            "ICmp": 24,
+            "InsertElement": 22,
+            "LShr": 3,
+            "Load": 31,
+            "Mul": 8,
+            "Phi": 45,
+            "Return": 1,
+            "SExt": 7,
+            "Select": 8,
+            "Shl": 42,
+            "ShuffleVector": 26,
+            "Store": 22,
+            "Sub": 5,
+            "Trunc": 4,
+            "Unreachable": 1,
+            "ZExt": 12
+          }
+        },
+        "scope": "Follow-up on the current-read reuse fix; original case inventories and hashes above remain the saved 549b8446 baseline."
+      },
+      "triage_group": "counter_excess_review"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_McCat_05-eks_eks/1_Jacobi.ll",
@@ -11336,8 +11446,70 @@
         "Trunc": -2
       },
       "review": "open",
-      "evidence": [],
-      "group": "counter_excess_review"
+      "evidence": [
+        "The extra i64 counter separates zero-test progression from the invariant-plus-count address progression. The original i32 exit value remains live. The changed counter layout and other formulas still need review.",
+        "Fresh pinned Python agrees with the saved Python baseline, and Rust output is unchanged by the current-read reuse fix. Both outputs LLVM-verify. Inventory/role observations alone do not establish equivalence or prove a missing transformation.",
+        "See the current-read reuse entry in doc/strength_reduction_differences.md."
+      ],
+      "group": "counter_excess_review",
+      "current_increment_review": {
+        "directory": "case-00411",
+        "function": "L__align11",
+        "python_baseline_unchanged": true,
+        "python_sha256": "c5c775e77138c7a6963d559ef4a75053cbbea1ab50dfb1ccf582cd52004ab9bd",
+        "rust_sha256": "572c86383d9bad36196a2bfdfb44eaa2b77bde2f3a6092ba0d3f1b1a6387667c",
+        "rust_raw_sha256": "56a9f2a3e858dddc15952241051f80da51fe1a995100ab68afd0a1a620ffe1a1",
+        "phi_count_differences": [
+          {
+            "block": 124,
+            "python_phis": 2,
+            "rust_phis": 3
+          }
+        ],
+        "raw_equal": false,
+        "operand_order_equal": false,
+        "llvm_verified": true,
+        "elapsed_seconds": 6.991,
+        "rust_inventory": {
+          "blocks": 133,
+          "instructions": 1323,
+          "scalar_phis": 96,
+          "opcodes": {
+            "AShr": 1,
+            "Add": 64,
+            "And": 18,
+            "Br": 132,
+            "Call": 33,
+            "ExtractElement": 20,
+            "FAdd": 5,
+            "FCmp": 6,
+            "FMul": 2,
+            "FPToSI": 2,
+            "Freeze": 2,
+            "GetElementPtr": 240,
+            "ICmp": 79,
+            "InsertElement": 2,
+            "LShr": 6,
+            "Load": 197,
+            "Mul": 41,
+            "Or": 4,
+            "Phi": 105,
+            "PtrToInt": 2,
+            "Return": 1,
+            "SExt": 39,
+            "SIToFP": 32,
+            "Select": 14,
+            "Shl": 54,
+            "ShuffleVector": 2,
+            "Store": 165,
+            "Sub": 22,
+            "Trunc": 19,
+            "Xor": 2,
+            "ZExt": 12
+          }
+        },
+        "scope": "Follow-up on the current-read reuse fix; original case inventories and hashes above remain the saved 549b8446 baseline."
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_mafft_pairlocalalign/8_genGalign11.ll",
@@ -11429,8 +11601,73 @@
         "ZExt": -1
       },
       "review": "open",
-      "evidence": [],
-      "group": "counter_excess_review"
+      "evidence": [
+        "Two loops have extra i64 counters: one separates address origin from zero-test origin, and the tail also retains the original i32 exit value. Selected formulas and affected exits still need review.",
+        "Fresh pinned Python agrees with the saved Python baseline, and Rust output is unchanged by the current-read reuse fix. Both outputs LLVM-verify. Inventory/role observations alone do not establish equivalence or prove a missing transformation.",
+        "See the current-read reuse entry in doc/strength_reduction_differences.md."
+      ],
+      "group": "counter_excess_review",
+      "current_increment_review": {
+        "directory": "case-00412",
+        "function": "genG__align11",
+        "python_baseline_unchanged": true,
+        "python_sha256": "c7cf4a76775b81c25a022fed4194d442f1f1fb2dd779639a21ce65b1e895965e",
+        "rust_sha256": "ee0813c0173b16718834f868c5776626d6f799b3b739e700cb0ffe7906b565d8",
+        "rust_raw_sha256": "24a609887b8b9b6f86c336decba0455ed40b1834a63f9b31d0a252d2a81e5f52",
+        "phi_count_differences": [
+          {
+            "block": 71,
+            "python_phis": 1,
+            "rust_phis": 2
+          },
+          {
+            "block": 151,
+            "python_phis": 2,
+            "rust_phis": 3
+          }
+        ],
+        "raw_equal": false,
+        "operand_order_equal": false,
+        "llvm_verified": true,
+        "elapsed_seconds": 11.148,
+        "rust_inventory": {
+          "blocks": 158,
+          "instructions": 1724,
+          "scalar_phis": 96,
+          "opcodes": {
+            "AShr": 2,
+            "Add": 76,
+            "And": 25,
+            "Br": 157,
+            "Call": 49,
+            "FAdd": 18,
+            "FCmp": 9,
+            "FMul": 2,
+            "FPToSI": 2,
+            "GetElementPtr": 375,
+            "ICmp": 95,
+            "InsertElement": 4,
+            "LShr": 9,
+            "Load": 237,
+            "Mul": 40,
+            "Or": 11,
+            "Phi": 107,
+            "PtrToInt": 7,
+            "Return": 1,
+            "SExt": 39,
+            "SIToFP": 32,
+            "Select": 15,
+            "Shl": 125,
+            "ShuffleVector": 4,
+            "Store": 216,
+            "Sub": 24,
+            "Trunc": 22,
+            "Xor": 2,
+            "ZExt": 19
+          }
+        },
+        "scope": "Follow-up on the current-read reuse fix; original case inventories and hashes above remain the saved 549b8446 baseline."
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_mediabench_adpcm_rawcaudio/1_adpcm.ll",
@@ -13403,5 +13640,21 @@
     },
     "scope": "Reduced countdown/sign-projection/negated forms cover all five reviewed cases. Only case-00477 executes actual original/Python/Rust corpus computations, with controlled input/output interfaces.",
     "provenance_binary_sha256": "d29f52ff48a6002e4fe278a2ac84d414212e1660621bc1877ce76731adc4a1d1"
+  },
+  "current_increment_milestone": {
+    "reference": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "replay_report": "/tmp/llparse-lsr-current-increment-replay-01/report.json",
+    "replay_counts": {
+      "unchanged": 485,
+      "changed": 1,
+      "failed": 0
+    },
+    "replay_elapsed_seconds": 48.081,
+    "changed_cases": [
+      "case-00160"
+    ],
+    "review_report": "/tmp/llparse-lsr-extra-counter-review-02/report.json",
+    "raw_counts_unchanged": true,
+    "limits": "The dbisect counter gap is fixed, but the complete function still has unreviewed formula differences. The nested Python comparison also differs in enclosing counter setup."
   }
 }

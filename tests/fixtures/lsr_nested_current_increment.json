@@ -1,0 +1,8 @@
+{
+  "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+  "source": "lsr_nested_current_increment.ll",
+  "source_sha256": "7a5d3f131be55526b2c85be1011d76e4bf482603794b3c1e07c7d884b725f1b5",
+  "python_output": "lsr_nested_current_increment.python.ll",
+  "python_output_sha256": "d8ad4c92910bc2a02f355daba8e951293acb812715559e2a1abb4a213f7176bc",
+  "scope": "Frozen actual x86_strength_reduce output with local names cleared. Inner loop has one counter; Python also creates an enclosing shifted counter."
+}

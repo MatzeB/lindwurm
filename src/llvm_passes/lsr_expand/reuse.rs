@@ -315,6 +315,61 @@ impl ExpansionInputs {
         }
         Ok(result)
     }
+    /// Match a current PHI read to a safe, already-live constant-step update.
+    /// The caller supplies direct literal-step integer updates and checks every
+    /// target use for dominance. Constant steps cannot cancel an opaque start
+    /// dependency in the shifted phase; symbolic strides need a stronger proof.
+    pub(crate) fn congruent_current_reads(
+        &self,
+        module: &mut Module,
+        function: FunctionId,
+        layout: &DataLayout,
+        header: BlockId,
+        updates: &[(ValueId, Expression)],
+        live: &HashSet<InstructionId>,
+    ) -> Result<Vec<(ValueId, ValueId)>, ExpansionError> {
+        let e = InstructionEmitter::new(module, function, layout)?;
+        let mut nodes = Nodes::default();
+        let indexed = self.index_counters(&mut nodes, &e, true, Some(live))?;
+        let safe: HashSet<_> = indexed.values().map(|counter| counter.increment).collect();
+        let mut sources = HashMap::new();
+        for (value, expression) in updates {
+            if !safe.contains(value) || !expression.step.is_constant() || expression.step.is_zero()
+            {
+                continue;
+            }
+            let node = match nodes.project(expression, header, &self.data, &e) {
+                Ok(node) => node,
+                Err(
+                    ExpansionError::PointerIndexWidth { .. } | ExpansionError::NonCanonicalLoop(_),
+                ) => continue,
+                Err(error) => return Err(error),
+            };
+            sources.entry(node).or_insert(*value);
+        }
+        let mut result = Vec::new();
+        for candidate in &self.candidates {
+            let ValueKind::Instruction(phi) = e.module.value(candidate.counter.phi)?.kind else {
+                return Err(IrError::InvalidPhi.into());
+            };
+            if !live.contains(&phi) {
+                continue;
+            }
+            let node = match nodes.project(&candidate.expression, header, &self.data, &e) {
+                Ok(node) => node,
+                Err(
+                    ExpansionError::PointerIndexWidth { .. } | ExpansionError::NonCanonicalLoop(_),
+                ) => continue,
+                Err(error) => return Err(error),
+            };
+            if let Some(&source) = sources.get(&node)
+                && e.module.value(source)?.ty == e.module.value(candidate.counter.phi)?.ty
+            {
+                result.push((source, candidate.counter.phi));
+            }
+        }
+        Ok(result)
+    }
     pub fn data(&self) -> &ExpressionData {
         &self.data
     }

@@ -185,6 +185,36 @@ pub fn run_lsr_pipeline(
                 entry.increment_placement =
                     Some(place_lsr_increments(module, entry.header, position)?);
             }
+            if entry.removed_phis != 0
+                || entry
+                    .formula_solution
+                    .as_ref()
+                    .is_some_and(|s| s.removed_instructions != 0)
+                || entry
+                    .increment_placement
+                    .as_ref()
+                    .is_some_and(IncrementPlacementReport::changed)
+            {
+                // Retired source/LCSSA users or late motion can block reuse
+                // during the earlier cleanup. Recheck only current reads now;
+                // a successful edit retires an entire redundant counter cycle.
+                let merged = super::linked_congruent_ivs::reuse_increment_for_current(
+                    module,
+                    entry.header,
+                    layout,
+                )?;
+                if merged != 0 {
+                    entry
+                        .congruent_ivs
+                        .get_or_insert_with(Default::default)
+                        .merged_phis += merged;
+                    let function = module.block(entry.header)?.parent;
+                    let removed = eliminate_dead_code(module, function)?;
+                    if let Some(solution) = &mut entry.formula_solution {
+                        solution.removed_instructions += removed;
+                    }
+                }
+            }
             Ok(())
         },
     )?;
