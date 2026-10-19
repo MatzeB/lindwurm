@@ -35,6 +35,42 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-18: shuffle chains, in-place blends, YMM lane splats and masks
+
+**Change:** `cac188d5`, rebased as `03ceb977` (shuffle chains of constants and a splat composed
+into one blend; 128-bit in-place shuffles as `vpblendd`, `blendps` or
+`pblendw`), measured against main `e945ed09`; and before it `c981bd65`,
+`0712ed89` and `fab29812` (YMM lane splats from memory and by `vpermq`,
+integer lane-0 inserts by `vpblendd`, one `vmovmskps` and the like of a
+256-bit mask in a YMM register), measured as `17b4377a` against main
+`45fbe1fa`.
+
+Callgrind Ir as `scripts/bench.py --callgrind -e '' --core any -j 4`
+gives it, from the same IR, one run each at low priority. All passed the
+suite's output checks. No cycles were measured.
+
+| Program | main Ir | branch Ir | Change |
+|---|---:|---:|---:|
+| *shuffle chains, `cac188d5`* | | | |
+| JM/lencod | 26,532,287,624 | 26,408,265,613 | −0.47% |
+| jpeg-6a/cjpeg | 11,861,029 | 11,823,571 | −0.32% |
+| JM/ldecod | 222,362,485 | 222,361,968 | −0.00% |
+| MiBench/consumer-jpeg | 15,620,988 | 15,620,974 | −0.00% |
+| *splats, inserts and masks, `17b4377a`* | | | |
+| Shootout-C++/matrix | 3,219,963,885 | 3,171,963,899 | −1.49% |
+| mafft/pairlocalalign | 77,168,486,764 | 77,168,486,732 | −0.00% |
+| Linpack/linpack-pc | 7,163,138,759 | 7,163,138,825 | +0.00% |
+
+lencod gains in `HadamardSAD8x8` (868 to 815 instructions), whose
+butterflies keep lanes in place; cjpeg in `jpeg_fdct_islow`, `_ifast` and
+`_float` (44, 41 and 53 fewer), which consumer-jpeg, a decoder, does not
+run. Over 334 benchmark IR files with vector shuffles, inserts or masks,
+`cac188d5` makes 39 functions shorter and none longer. linpack-pc's
+`dmxpy` is 65 instructions longer statically after `0712ed89`, spills of
+the vectorizer's runtime alias checks moving around, but they run 66
+instructions more in all. 7zip's `GetCompressRating` falls from 7642 to
+4760 instructions by its 256-bit masks, cold code (the entry below).
+
 ## 2026-10-18: ordinary comparisons before parity in AMGmk row guards
 
 Compared main `e945ed09` with `1e7ac97e` on the Intel Core i5-1340P,
