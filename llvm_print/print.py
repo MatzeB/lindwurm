@@ -156,6 +156,7 @@ from llvm_ir.metadata import (
 )
 from llvm_ir.module import DefaultAddressSpaces, Module, default_address_spaces
 from llvm_ir.thread_local import ThreadLocalMode
+from llvm_ir.transform import BlockLabelCache
 from llvm_ir.types import (
     ArrayType,
     ByteType,
@@ -314,6 +315,10 @@ class _PrintContext:
     address_spaces: DefaultAddressSpaces = field(
         init=False, default_factory=DefaultAddressSpaces
     )
+    # The block numbering of the functions a `blockaddress` names.
+    block_labels: BlockLabelCache = field(
+        init=False, default_factory=BlockLabelCache, repr=False
+    )
 
     def write(self, string: str) -> None:
         self.out.write(string)
@@ -354,17 +359,17 @@ def number_function_values(out: _PrintContext, function: Function) -> None:
                 numbers[instruction] = len(numbers)
 
 
-def block_name_in(function: Function, basic_block: BasicBlock) -> str:
+def block_name_in(
+    function: Function, basic_block: BasicBlock, cache: BlockLabelCache | None = None
+) -> str:
     """The name of a block as seen from outside its function: its own, or the
-    number it has among the unnamed values of that function."""
+    number it has among the unnamed values of that function. Numbering a
+    function takes the whole function: a caller asking for many blocks
+    passes a `cache`."""
     if basic_block.name is not None:
         return format_name(basic_block.name)
-    numbering = _PrintContext(StringIO())
-    number_function_values(numbering, function)
-    number = numbering.value_numbers.get(basic_block)
-    if number is not None:
-        return str(number)
-    return "<unnamed>"
+    label = (cache or BlockLabelCache()).label(function, basic_block)
+    return "<unnamed>" if label is None else label
 
 
 def module_asm_prefix(module: Module, index: int) -> str:
@@ -376,13 +381,16 @@ def module_asm_prefix(module: Module, index: int) -> str:
     return f"module asm({text}) "
 
 
-def block_address_label(constant: BlockAddress) -> str:
-    """The block a `blockaddress` names, as it is written behind `%`."""
+def block_address_label(
+    constant: BlockAddress, cache: BlockLabelCache | None = None
+) -> str:
+    """The block a `blockaddress` names, as it is written behind `%`; see
+    `block_name_in()` for `cache`."""
     function, basic_block = constant.operands
     if isinstance(basic_block, BlockLabel):
         return basic_block.label
     assert isinstance(function, Function) and isinstance(basic_block, BasicBlock)
-    return block_name_in(function, basic_block)
+    return block_name_in(function, basic_block, cache)
 
 
 def get_value_name(out: _PrintContext, value: Value) -> str:
@@ -535,7 +543,7 @@ def print_constant(out: _PrintContext, value: Value) -> None:
         else:
             print_constant(out, function)
             out.write(", ")
-            out.write(f"%{block_address_label(value)}")
+            out.write(f"%{block_address_label(value, out.block_labels)}")
         out.write(")")
     elif isinstance(value, (DSOLocalEquivalent, NoCFIValue)):
         keyword = "no_cfi" if isinstance(value, NoCFIValue) else "dso_local_equivalent"

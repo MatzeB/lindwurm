@@ -86,6 +86,7 @@ from llvm_ir.globals import (
 )
 from llvm_ir.linkage import Linkage
 from llvm_ir.target import ObjectFormat
+from llvm_ir.transform import BlockLabelCache
 from llvm_ir.types import ArrayType, IntegerType, StructType, Type, VectorType
 from llvm_ir.values import Value
 from mir.block_address import constant_block_address_symbol
@@ -141,11 +142,15 @@ class _DataWriter:
         layout: DataLayout,
         symbol_names: Mapping[str, str],
         format: _AssemblyFormat,
+        block_labels: BlockLabelCache | None = None,
     ) -> None:
         self.out = out
         self.layout = layout
         self.symbol_names = symbol_names
         self.format = format
+        # The block numbering of the functions `blockaddress` constants name,
+        # shared by the globals of one emission.
+        self.block_labels = BlockLabelCache() if block_labels is None else block_labels
         self.written = 0
         self._zeros = 0
 
@@ -272,7 +277,7 @@ class _DataWriter:
         if isinstance(constant, ConstantExpr):
             return self._evaluate_expression(constant)
         if isinstance(constant, BlockAddress):
-            symbol = constant_block_address_symbol(constant)
+            symbol = constant_block_address_symbol(constant, self.block_labels)
             label = block_address_assembly_label(self.format, symbol)
             assert label is not None
             return _Relocatable(plus=label)
@@ -607,12 +612,13 @@ def _emit_global(
     symbol_names: Mapping[str, str],
     format: _AssemblyFormat,
     layout: DataLayout,
+    block_labels: BlockLabelCache,
 ) -> None:
     name = global_variable.name
     linkage = global_variable.linkage
     if name in _LLVM_ONLY or global_variable.section == b"llvm.metadata":
         return
-    writer = _DataWriter(out, layout, symbol_names, format)
+    writer = _DataWriter(out, layout, symbol_names, format, block_labels)
     if linkage is Linkage.APPENDING:
         if name in ("llvm.global_ctors", "llvm.global_dtors"):
             _emit_structors(out, global_variable, writer, format)
@@ -681,13 +687,16 @@ def _emit_alias(
     symbol_names: Mapping[str, str],
     format: _AssemblyFormat,
     layout: DataLayout,
+    block_labels: BlockLabelCache,
 ) -> None:
     """`name = aliasee`, which the assembler resolves to the aliasee's
     section and value, as llc writes it."""
     symbol = symbol_names.get(alias.name, format.symbol_name(alias.name, alias.linkage))
     aliasee = alias.operands[GlobalAlias.OP_aliasee]
     assert isinstance(aliasee, Value)
-    target = _DataWriter(out, layout, symbol_names, format)._evaluate(aliasee)
+    target = _DataWriter(out, layout, symbol_names, format, block_labels)._evaluate(
+        aliasee
+    )
     if target.minus is not None:
         raise ValueError(f"Cannot emit alias {alias.name} of a difference")
     out.write(
@@ -738,13 +747,14 @@ def x86_emit_globals(
     global_values = list(globals_)
     if symbol_names is None:
         symbol_names = x86_symbol_names(global_values, object_format)
+    block_labels = BlockLabelCache()
     for global_value in global_values:
         if isinstance(global_value, GlobalVariable):
-            _emit_global(out, global_value, symbol_names, format, layout)
+            _emit_global(out, global_value, symbol_names, format, layout, block_labels)
     # After every definition, as llc does: an alias names one.
     for global_value in global_values:
         if isinstance(global_value, GlobalAlias):
-            _emit_alias(out, global_value, symbol_names, format, layout)
+            _emit_alias(out, global_value, symbol_names, format, layout, block_labels)
         elif isinstance(global_value, GlobalIFunc):
             _emit_ifunc(out, global_value, symbol_names, format)
 

@@ -23,6 +23,7 @@ from ir.ir import Block, Trait
 from ir.names import format_name
 from llvm_ir.constants import BlockAddress
 from llvm_ir.function import Function
+from llvm_ir.transform import BlockLabelCache
 from llvm_print.print import block_address_label
 
 from .jump_table import block_jump_table
@@ -38,10 +39,14 @@ def block_address_symbol(function: str, label: str) -> SymbolName:
     return SymbolName(f"blockaddress(@{format_name(function)}, %{label})")
 
 
-def constant_block_address_symbol(constant: BlockAddress) -> SymbolName:
+def constant_block_address_symbol(
+    constant: BlockAddress, cache: BlockLabelCache | None = None
+) -> SymbolName:
+    """The symbol of a `blockaddress` constant; a caller that asks for many
+    passes a `cache` of block numberings (`block_name_in()`)."""
     function = constant.operands[BlockAddress.OP_function]
     assert isinstance(function, Function)
-    return block_address_symbol(function.name, block_address_label(constant))
+    return block_address_symbol(function.name, block_address_label(constant, cache))
 
 
 def split_block_address_symbol(symbol: str) -> tuple[str, str] | None:

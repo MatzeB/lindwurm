@@ -71,6 +71,25 @@ def block_labels(function: Function) -> dict[BasicBlock, str]:
     return labels
 
 
+class BlockLabelCache:
+    """`block_labels()` of each function asked about, computed once: for one
+    printing or emission, during which no function changes."""
+
+    __slots__ = ("_labels",)
+
+    def __init__(self) -> None:
+        self._labels: dict[object, dict[BasicBlock, str]] = {}
+
+    def label(self, function: Function, basic_block: BasicBlock) -> str | None:
+        """The block's label, None for a block not in `function`."""
+        key = identity_key(function)
+        labels = self._labels.get(key)
+        if labels is None:
+            labels = block_labels(function)
+            self._labels[key] = labels
+        return labels.get(basic_block)
+
+
 def strip_definition(function: Function) -> None:
     """Make a defined function its declaration: drop the body, the metadata
     attachments, the personality and the prefix and prologue data, along
