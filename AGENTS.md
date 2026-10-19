@@ -27,8 +27,10 @@ the task complete.
 | `llvm_parse/` | `.ll` frontend: `scanner.py` → `tokens.py` → `parser.py` |
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
 | `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction, `branch_probability.py` LLVM's static branch probabilities |
-| `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions (`register.py`), `verify.py`, `print.py` |
-| `isel/`, `scheduler/`, `regalloc/` | LLVM-to-MIR transfer and later target-independent instruction selection, scheduling, register allocation |
+| `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions (`register.py`), symbol references (`symbol.py`), `verify.py`, `print.py` |
+| `isel/` | LLVM-to-MIR transfer, target-independent instruction selection and legalization, calling-convention model (`calling_convention.py`) |
+| `scheduler/` | Target-independent scheduling, edge moves, tail duplication and block layout |
+| `regalloc/` | Target-independent register allocation, liveness and edge reconciliation; `regalloc.py` owns `CommutationInfo` |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
 | `x86/` | x86-64 backend: isel, combine, regalloc, `calling_convention.py`, `operands.py` (operand kinds, adding operands), `frame.py` (stack layout), `callee_saves.py` (pushing spilled callee-saved registers), emission |
 
