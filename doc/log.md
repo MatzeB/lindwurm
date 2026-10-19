@@ -11884,3 +11884,33 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-affine-cholesky-execution-02/report.json,
   /tmp/llparse-lsr-affine-counters-check-04/report.json and
   /tmp/llparse-lsr-affine-open-triage-01/report.json.
+
+## 2026-10-19 — Execute the four affine graph-match leads
+
+- Account for strncmpic, ParseInputFile, PSEUDO_BYTE and simulator main after
+  independent actual/source/projected observer checks: 207,925 calls and twelve
+  defined failing controls. Bind all five source/witness hashes to the earlier
+  complete graph reviews. Share input/revision/attribute-group validation.
+- strncmpic passes 201,940 calls: exact signed-byte folding, three ctype tables,
+  bound extremes, null bypasses, long prefixes, aliasing and complete storage.
+  ParseInputFile passes 350 normal calls over real files plus five missing-file
+  exits; check all 800 IMAGE bytes and every numeric global. Inputs cover all
+  names, misses, duplicates/order, whitespace, blank stops, EOF and narrowing.
+- PSEUDO_BYTE passes 4,790 calls using its actual corpus helpers and real host
+  temporary streams/formatted IO. Check complete operand storage, location/
+  guards, memory-limit flag and every output byte. Bridge the old-style byte
+  argument to the real helper's i8 signext signature; retain semantic attributes.
+  Exercise all bytes, quote/digit errors, lengths and memory-limit boundaries.
+- Simulator main passes 840 calls with real puts/printf and controlled backend
+  interfaces. Check complete call/IO order, filename/mode arguments, globals,
+  argv storage, status-driven debugger calls and return values. Fresh malloc
+  handles honor fopen's noalias contract. Explicit padding keeps exhausted and
+  nonpositive argc cases defined; full backend loading is outside execution.
+- All witnesses/harnesses and controls LLVM-verify; Ruff and ledger bindings
+  pass. Four cases close, 75->71 open. Native production and projection rules
+  stay unchanged; existing all-486 verifier evidence and raw counts 326/15/145
+  remain bound to source/binary hashes. No new Python correctness defect.
+  Reports: /tmp/llparse-lsr-affine-strncmpic-execution-01/report.json,
+  /tmp/llparse-lsr-affine-parameter-execution-01/report.json,
+  /tmp/llparse-lsr-affine-pseudo-byte-execution-01/report.json and
+  /tmp/llparse-lsr-affine-simulator-execution-01/report.json.

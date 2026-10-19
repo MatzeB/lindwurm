@@ -74,8 +74,8 @@ reviewed groups are:
 | Constant phase and original promises | 1 | PASS2: complete projected graphs; retained original properties, equivalent constant inputs and no new consuming uses |
 | More scalar PHIs in Rust | 3 | Open: address/exit counter choices still need review |
 | Remaining formulas after reuse fix | 1 | dbisect's extra counter is fixed; other formulas remain open |
-| Fewer scalar PHIs in Rust | 8 | Open: account for affected phases/uses |
-| Affine counter/address views | 1 | Crystal_Cholesky: all current/update addresses and exits, two original promises and actual memory/FP execution accounted for |
+| Fewer scalar PHIs in Rust | 7 | Open: account for affected phases/uses |
+| Affine counter/address views | 5 | Cholesky, ParseInputFile, PSEUDO_BYTE, simulator main and strncmpic: complete graphs and scoped actual-function observer checks |
 | Pure block-local placement | 5 | Structurally accounted; effects/flags/CFG preserved |
 | Block/PHI layout | 3 | Structurally accounted by CFG/value bijection |
 | Reviewed alternative formula | 1 | gnugo: exact address/order execution and equal outside-loop graph |
@@ -96,7 +96,7 @@ reviewed groups are:
 | Dominating integer-cast reuse | 1 | runTestbench: two stable extensions shared; full graphs match |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
-| Remaining formula/cleanup families | 63 | Open: grouped below |
+| Remaining formula/cleanup families | 60 | Open: grouped below |
 
 There are **77 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
@@ -111,7 +111,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 63 cases are leads based on graph inventories after guarded cleanup,
+These 60 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -119,8 +119,8 @@ have other formula differences after their removal.
 
 | Lead | Cases | Next question |
 | --- | ---: | --- |
-| Integer phase or exit | 15 | Are offset/counter phases compensated at every use, including returns? |
-| Pointer phase or sharing | 10 | Shared pointer origins and remaining observed pointer phases still need review |
+| Integer phase or exit | 14 | Are offset/counter phases compensated at every use, including returns? |
+| Pointer phase or sharing | 8 | Shared pointer origins and remaining observed pointer phases still need review |
 | Address scale or width | 27 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 7 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
@@ -154,9 +154,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 75 open
-  cases: three counter excesses, eight counter reductions, dbisect's
-  remaining formulas and 63 cases in the families above.
+  Dominating-cast sharing also accounts for runTestbench. There are 71 open
+  cases: three counter excesses, seven counter reductions, dbisect's
+  remaining formulas and 60 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -301,9 +301,17 @@ remains deferred; the checks do not establish equal machine costs.
   simulator main (case-00316) and strncmpic (case-00326). These remain open
   pending execution/observer review; ten projected witnesses, including
   Cholesky's pair, LLVM-verify. Earlier default projection rules remain intact.
-- Next bounded review: execute those four complete-match leads, grouped by
-  their input and observer needs, then resume the remaining counter/address
-  families. Retain
+- Those four leads now pass 207,925 actual/source/projected calls and twelve
+  defined controls. Check strncmpic's signed-byte/bound/alias behavior and full
+  input storage; ParseInputFile's real file IO and complete global state;
+  PSEUDO_BYTE's actual corpus helpers, output bytes and location/input state;
+  simulator main's real stdout plus controlled backend call/argument/global
+  effects. Execution boundaries, padded inputs, helper ABI bridge and excluded
+  undefined source paths are recorded per case. All four are accounted for;
+  the open count is 71. Production and default projection rules are unchanged.
+- Next bounded review: resume remaining counter/address families, starting
+  with the first divergent analysis/expansion/cleanup stage for a repeated gap.
+  Retain
   getmove/suicide's partial index rewrites as open until their
   complete pointer phases are accounted for.
   Prove source choices and affected reads before broadening the guard.

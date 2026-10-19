@@ -2400,3 +2400,79 @@ comparison, native provenance binary and LLVM options. Reports:
 `/tmp/llparse-lsr-affine-cholesky-execution-02/report.json`,
 `/tmp/llparse-lsr-affine-counters-check-04/report.json` and
 `/tmp/llparse-lsr-affine-open-triage-01/report.json`.
+
+## 2026-10-19 — Execute the four remaining affine graph-match leads
+
+The four strict full-module matches found by the affine projection now have
+actual/source/projected observer checks. All **207,925 calls** and **twelve
+defined negative controls** pass; every generated harness verifies. The input,
+raw output and projected witness hashes bind these checks to the saved graph
+review. A shared execution helper checks the pinned Python revision and current
+snapshot bindings and preserves semantic attribute groups when importing helpers.
+
+| Case | Calls | Observers and scope |
+| --- | ---: | --- |
+| strncmpic (00326) | 201,940 | Exact signed-byte folded result and all 256 input-storage bytes; three ctype tables, all byte values, embedded zeroes, long prefixes, bound extremes, null bypasses and identical/overlapping slices |
+| ParseInputFile (00186) | 355 | Real host file/string/numeric interfaces; 350 normal calls check all 800 IMAGE bytes and every numeric global; five separate missing-file processes check stdout and exit 1 |
+| PSEUDO_BYTE (00265) | 4,790 | Actual corpus helpers, real temporary streams and formatted output; complete operand storage, location/guard cells, memory-limit flag and every output byte/length |
+| simulator main (00316) | 840 | Real puts/printf with controlled backend interfaces; complete call/IO order, filename/mode arguments, source globals, argv table/string storage, status-controlled debugger calls, return value and stdout |
+
+**strncmpic** uses a controlled 384-entry ctype table whose signed indices are
+all allocated. The ctype function returns a constant slot address, respecting
+its `memory(none)` contract; the original table loads remain real. Positive
+calls encounter a right zero in padded storage, including when the comparison
+limit is INT_MAX. Nonpositive limits also receive null input pointers. Two
+wrong-reader-byte controls stay within the allocated padding and fail the oracle.
+General locale effects, errno and speculative read footprints are not separately
+observed.
+
+**ParseInputFile** exercises every parameter name, first/last table entry,
+unknown-name sentinel walks, duplicate/order changes, whitespace, blank-line
+stops, empty EOF, integer narrowing and finite exact doubles. Observe numeric
+globals as bits and preserve all untouched IMAGE tail bytes. Image assignments
+retain the source's unconditional removal of the last value byte, including
+EOF without LF. Missing-file calls run separately so the real `exit(1)` and
+stdout are observed. Both wrong-name-lookup controls fail, and input files stay
+byte-identical. Filenames have a slash and tokens fit their stack buffers;
+malformed/overlong/no-slash source paths are outside execution. Errno, internal
+strtok state and unreturned stack bytes are not independently checked.
+
+**PSEUDO_BYTE** imports the actual corpus `eoln`, `IS_BLANK_OR_TAB`,
+`CHAR_TO_DIGIT`, `PRT_NUM` and `CHANGE_LOCATION` bodies with semantic attributes
+and helper source hashes. Explicitly bridge the old-style sign-extended i32
+byte argument to the real `i8 signext` digit helper. The independent byte model
+covers all byte values, invalid prefixes/digits, odd/null/missing/extra quotes,
+delimiter errors, signed characters, lengths through 63, location-limit crossing
+and preexisting limit flags. Here `eoln` recognizes NUL only; newlines in quoted
+character data are actual payload. Four wrong-payload-start/output-byte controls
+fail while remaining in allocated storage and the helpers' arithmetic domains.
+Location sums/counts fit i32; allocation/filesystem failures, errno and internal
+FILE representation are outside the execution claim.
+
+**Simulator main** checks repeated and illegal options, long option prefixes,
+file success/failure and multiple LOAD status values. Controlled fopen returns
+a fresh malloc allocation, honoring the original `noalias` result; LOAD,
+DEBUGGER and fclose observe the same handle and release it on successful
+positive runs. A void event observer immediately before each original puts/
+printf observes ordering without changing operands, contracts or the variadic
+ABI. Backend stubs expose state effects and call arguments rather than running
+a full simulator. Padded nonnull filename slots make exhausted and nonpositive
+argc paths LLVM-defined; the source continues to initialize/open after printing
+its missing-name message. Ordinary C `argv[argc]=NULL` / `fopen(NULL)`, full
+backend loading, errno and unreturned stack bytes are outside this runtime
+scope. Four wrong-option-mode/omitted-debugger controls fail.
+
+All four cases are now **accounted for**, with their explicit observer scopes.
+Open count drops **75->71**. Native production remains **573c8ac2**; neither
+projection rules nor native sources changed in this follow-up. Existing all-486
+verifier evidence and raw counts **326/15/145** therefore remain applicable.
+No new Python correctness defect is established. Reports:
+`/tmp/llparse-lsr-affine-strncmpic-execution-01/report.json`,
+`/tmp/llparse-lsr-affine-parameter-execution-01/report.json`,
+`/tmp/llparse-lsr-affine-pseudo-byte-execution-01/report.json` and
+`/tmp/llparse-lsr-affine-simulator-execution-01/report.json`.
+
+Reproduce each with its `scripts/check_lsr_*_execution.py`, using
+`--comparison-dir "$LSR_BASELINE" --projected-dir
+/tmp/llparse-lsr-affine-open-triage-01 --llvm-opt "$LLVM_OPT" --output-dir ...`.
+The assembler helper directory is configurable with `--helper-root`.

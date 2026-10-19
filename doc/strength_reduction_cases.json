@@ -14,7 +14,7 @@
   },
   "groups": {
     "address_scale_or_width_review": 27,
-    "affine_counter_views_accounted": 1,
+    "affine_counter_views_accounted": 5,
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
     "bounded_counter_units_accounted": 1,
@@ -24,11 +24,11 @@
     "consumed_pointer_phase_accounted": 2,
     "counter_excess_review": 3,
     "counter_negation_accounted": 5,
-    "counter_reduction_review": 8,
+    "counter_reduction_review": 7,
     "dead_pure_accounted": 10,
     "dominating_cast_reuse_accounted": 1,
     "empty_forwarding_accounted": 1,
-    "integer_phase_or_exit_review": 15,
+    "integer_phase_or_exit_review": 14,
     "intrinsic_bound_formula_review": 2,
     "inverse_pointer_phase_accounted": 1,
     "operand_order_only": 15,
@@ -36,7 +36,7 @@
     "pointer_increment_phase_accounted": 4,
     "pointer_origins_and_fixed_trips_accounted": 1,
     "pointer_phase_accounted": 2,
-    "pointer_phase_or_sharing_review": 10,
+    "pointer_phase_or_sharing_review": 8,
     "pointer_update_placement_accounted": 1,
     "projected_graph_and_retained_promises": 3,
     "pure_placement_only": 5,
@@ -8465,14 +8465,17 @@
       "opcode_delta": {
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
         "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
-        "Current complete module graphs match under the opt-in guarded affine counter/address views; both executable witnesses LLVM-verify. Keep the case open pending its representative execution/observer review. This supersedes the earlier failed-projection lead only as a structural match; see affine_counter_review for current hashes and scope."
+        "Current complete module graphs match under the opt-in guarded affine counter/address views; both executable witnesses LLVM-verify. Keep the case open pending its representative execution/observer review. This supersedes the earlier failed-projection lead only as a structural match; see affine_counter_review for current hashes and scope.",
+        "Complete current modules match under the guarded opt-in affine counter/address projections, with every property/effect/CFG operand retained. The earlier pending execution lead is now accounted for within the separate actual-function observer scope below; raw baseline inventories/hashes remain historical.",
+        "All five ParseInputFile bodies use actual host file/string/numeric libc. Seventy normal inputs pass 350 calls with all 800 IMAGE bytes and every integer/double global checked against an independent dictionary/token oracle; five separate missing-file processes have exact stdout and exit 1. Both wrong-lookup controls fail, and all input file hashes remain unchanged.",
+        "Cover all twelve parameter names, sentinel misses, duplicates/order, whitespace, blank-line stop, empty EOF, integer narrowing, finite exact doubles and image newline/EOF trimming. Preserve the source behavior that always trims the final image-value byte. Filenames contain a slash, tokens fit stack buffers and processed lines have two nonempty tokens; malformed/overlong and no-slash source paths are outside execution. Errno, internal strtok state and unreturned stack bytes are not independently observed."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "affine_counter_views_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -8686,7 +8689,21 @@
         },
         "report": "/tmp/llparse-lsr-affine-open-triage-01/report.json",
         "report_sha256": "7fb08180abe345439ab9b66058e04f4b84122d8e9cc92bb51de3b09557af2b7e",
-        "execution_pending": true
+        "execution_pending": false,
+        "execution": {
+          "report": "/tmp/llparse-lsr-affine-parameter-execution-01/report.json",
+          "report_sha256": "675211176716b4be61765ec6a4309cfee42d979d6494aea961518c7ce0d46518",
+          "calls": 355,
+          "negative_controls": 2,
+          "source_sha256": {
+            "original": "566570862770960b8b47e6fcd0aa8588f8e2b97ecaeb06ccfe0d16b025d58031",
+            "python": "a1eea17a6fc5976edd91ce4756716107781c2c6dd590bf423cdb5b6888673183",
+            "rust": "b5932d7e6affe619424f6f21b1864c129d4d6915c319f7be704f4321c3b9c0f2",
+            "python_projected": "072f69f574e31d7a098fb557b4a2959f4bffc98fe8ef7bbdb83d20938748cda9",
+            "rust_projected": "072f69f574e31d7a098fb557b4a2959f4bffc98fe8ef7bbdb83d20938748cda9"
+          },
+          "scope": "All five bodies use real host file/string/numeric libc interfaces. Check all 800 IMAGE bytes and every integer/double global after every normal call, plus unchanged input files; check missing-file stdout and exit 1 in separate processes. Cover all twelve parameter names, sentinel misses, duplicates/order, blank-line stop, empty EOF, whitespace, integer narrowing, finite exact doubles and image newline/EOF trimming. Inputs have a slash in their filename, tokens fit stack buffers, and every processed line has two nonempty tokens; malformed-token/overlong/no-slash undefined source paths are excluded. Source unconditionally trims the last image-value byte, including a last line without LF; preserve that behavior. Errno, internal strtok state and unreturned stack bytes are not independently observed."
+        }
       }
     },
     {
@@ -10534,14 +10551,17 @@
       "opcode_delta": {
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
         "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
-        "Current complete module graphs match under the opt-in guarded affine counter/address views; both executable witnesses LLVM-verify. Keep the case open pending its representative execution/observer review. This supersedes the earlier failed-projection lead only as a structural match; see affine_counter_review for current hashes and scope."
+        "Current complete module graphs match under the opt-in guarded affine counter/address views; both executable witnesses LLVM-verify. Keep the case open pending its representative execution/observer review. This supersedes the earlier failed-projection lead only as a structural match; see affine_counter_review for current hashes and scope.",
+        "Complete current modules match under the guarded opt-in affine counter/address projections, with every property/effect/CFG operand retained. The earlier pending execution lead is now accounted for within the separate actual-function observer scope below; raw baseline inventories/hashes remain historical.",
+        "All five PSEUDO_BYTE bodies pass 4790 calls over 958 records using actual corpus eoln/IS_BLANK_OR_TAB/CHAR_TO_DIGIT/PRT_NUM/CHANGE_LOCATION helpers and real host temporary streams, pow and formatted IO. Independently check every operand byte, location guards/value, memory-limit flag and complete output length/bytes. Four defined wrong-start/output-byte controls fail.",
+        "Cover all bytes, invalid prefixes/digits, null/odd/missing/extra quotes, delimiters, signed negative characters, lengths through 63, memory-limit boundary/crossing and preexisting flags. eoln recognizes only NUL. An explicit ABI bridge narrows the old-style sign-extended i32 byte argument to the real i8 signext CHAR_TO_DIGIT helper; semantic attribute groups are preserved and helper source hashes are bound. Counts/location sums fit i32. Allocation/filesystem failures, errno and internal FILE representation are not independently executed."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "affine_counter_views_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -10751,7 +10771,21 @@
         },
         "report": "/tmp/llparse-lsr-affine-open-triage-01/report.json",
         "report_sha256": "7fb08180abe345439ab9b66058e04f4b84122d8e9cc92bb51de3b09557af2b7e",
-        "execution_pending": true
+        "execution_pending": false,
+        "execution": {
+          "report": "/tmp/llparse-lsr-affine-pseudo-byte-execution-01/report.json",
+          "report_sha256": "0f1ff1f35d30eb017b4d49addcf63a4a2a0029c22e2a576a7df5660ea2649449",
+          "calls": 4790,
+          "negative_controls": 4,
+          "source_sha256": {
+            "original": "0e627b160b7d3f973e02160111968e4d2ae4aef58ca5945915fcf4b68b868560",
+            "python": "c0cb9666d34ca9255e636ac470c44ae535d7cc7e4f6f89c1b134a5260caa8d42",
+            "rust": "b8b74e1e13128ed1f560bb74c558610a263ba0cf4449e6af216b29faa1729e10",
+            "python_projected": "b1c8c3f2e5732a2107fe9d1c80e4cb2048334891dc8592d3af58f699e4f96ca9",
+            "rust_projected": "cbb072014c948864a13b8075834b0d9cb6105a55a4ce0f50de6945da61eb5144"
+          },
+          "scope": "All five PSEUDO_BYTE bodies with actual corpus eoln/IS_BLANK_OR_TAB/CHAR_TO_DIGIT/PRT_NUM/CHANGE_LOCATION helpers and real host temporary FILE streams, pow and formatted IO. Bridge old-style i32 byte call to actual i8 signext CHAR_TO_DIGIT explicitly. Independently check complete operand storage, location guards/value, memory-limit flag and exact output length/bytes. Cover all byte values, invalid prefixes/digits, null/odd/missing/extra quotes, delimiter errors, negative character values, lengths through 63, preexisting/crossing memory limits and repeated fresh streams. eoln recognizes NUL only. Counts and location sums remain in i32; out-of-memory/filesystem errors and libc errno/internal FILE representation are not independently observed."
+        }
       }
     },
     {
@@ -13059,14 +13093,17 @@
       "opcode_delta": {
         "Add": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
         "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
-        "Current complete module graphs match under the opt-in guarded affine counter/address views; both executable witnesses LLVM-verify. Keep the case open pending its representative execution/observer review. This supersedes the earlier failed-projection lead only as a structural match; see affine_counter_review for current hashes and scope."
+        "Current complete module graphs match under the opt-in guarded affine counter/address views; both executable witnesses LLVM-verify. Keep the case open pending its representative execution/observer review. This supersedes the earlier failed-projection lead only as a structural match; see affine_counter_review for current hashes and scope.",
+        "Complete current modules match under the guarded opt-in affine counter/address projections, with every property/effect/CFG operand retained. The earlier pending execution lead is now accounted for within the separate actual-function observer scope below; raw baseline inventories/hashes remain historical.",
+        "All five simulator main bodies pass 840 calls over 168 records with real puts/printf and controlled INIT/CREATE/fopen/LOAD/DEBUGGER/fclose interfaces. Check every ordered call/IO event, filename/mode argument, source global, argv table/string byte, return value and stdout byte; four defined wrong-mode/omitted-debugger controls fail.",
+        "A void observer immediately before original IO calls preserves operands/contracts and the original variadic ABI. Controlled fopen returns a fresh malloc allocation to satisfy noalias; successful positive handles are released. Backend status drives debugger entry; globals record backend effects. Padded nonnull argv slots make exhausted/nonpositive argc paths LLVM-defined. Ordinary C argv[argc]=NULL/fopen(NULL), full simulator backend/file loading, errno and unreturned stack bytes are outside this execution scope."
       ],
-      "group": "integer_phase_or_exit_review",
+      "group": "affine_counter_views_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -13257,7 +13294,21 @@
         },
         "report": "/tmp/llparse-lsr-affine-open-triage-01/report.json",
         "report_sha256": "7fb08180abe345439ab9b66058e04f4b84122d8e9cc92bb51de3b09557af2b7e",
-        "execution_pending": true
+        "execution_pending": false,
+        "execution": {
+          "report": "/tmp/llparse-lsr-affine-simulator-execution-01/report.json",
+          "report_sha256": "565b31a9c2a5fa96168d8b6bf9622f92f6066b098277b1d91fe4d5e32e9908d7",
+          "calls": 840,
+          "negative_controls": 4,
+          "source_sha256": {
+            "original": "c29b1ac91e58f127674d11b468e3a2b7110996409ba94f7c2a6b7c07b821a535",
+            "python": "a3b56739dfe96d0d64b81325eb4ca510e75c03386e310e5c0ef32dc19c9cd0de",
+            "rust": "c212c6ad68a26caf4e20088b5f802e55879bcbd4c1f2adf6f520be7e29090350",
+            "python_projected": "3d3971d75b6e1b3ca3abab9e40028408fe005f5cdf7f826571aa3c8593eb0393",
+            "rust_projected": "3d3971d75b6e1b3ca3abab9e40028408fe005f5cdf7f826571aa3c8593eb0393"
+          },
+          "scope": "All five actual/source/projected argument parsers with real host puts/printf and controlled INIT/CREATE/fopen/LOAD/DEBUGGER/fclose interfaces. Fresh malloc handles satisfy fopen noalias; every successful positive handle is released. Observe IO immediately before original calls without changing their operands/contracts/variadic ABI. Check complete ordered traces, filename/mode arguments, source globals, mutable argv table/string footprints, error-controlled debugger entry, stdout and return 0. Padded nonnull filename slots make exhausted/nonpositive argc paths LLVM-defined; ordinary C argv[argc]=NULL/fopen(NULL), full simulator backends, actual file loading, errno and unreturned stack bytes are outside this execution scope."
+        }
       }
     },
     {
@@ -13471,11 +13522,14 @@
         "Add": 1,
         "Phi": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Current complete module graphs match under the opt-in guarded affine counter/address views; both executable witnesses LLVM-verify. Keep the case open pending its representative execution/observer review. This supersedes the earlier failed-projection lead only as a structural match; see affine_counter_review for current hashes and scope."
+        "Current complete module graphs match under the opt-in guarded affine counter/address views; both executable witnesses LLVM-verify. Keep the case open pending its representative execution/observer review. This supersedes the earlier failed-projection lead only as a structural match; see affine_counter_review for current hashes and scope.",
+        "Complete current modules match under the guarded opt-in affine counter/address projections, with every property/effect/CFG operand retained. The earlier pending execution lead is now accounted for within the separate actual-function observer scope below; raw baseline inventories/hashes remain historical.",
+        "All five actual/source/projected strncmpic bodies pass 201940 calls over 40388 records. Independently check exact signed-byte folded differences and all 256 input-storage bytes, with three controlled ctype tables, all byte values, long prefixes, embedded zeroes, INT_MIN/INT_MAX and other bounds, null bypasses and identical/overlapping slices. Two defined wrong-reader-byte controls fail the oracle.",
+        "Ctype returns a constant slot address compatible with its memory(none) contract; table contents remain real loaded data. Positive calls encounter a right zero in allocated padded storage. Return values and input footprints are observed; arbitrary locale implementation effects, errno and speculative read footprints are not separately executed."
       ],
-      "group": "counter_reduction_review",
+      "group": "affine_counter_views_accounted",
       "affine_counter_review": {
         "directory": "case-00326",
         "function": "strncmpic",
@@ -13637,7 +13691,21 @@
         },
         "report": "/tmp/llparse-lsr-affine-open-triage-01/report.json",
         "report_sha256": "7fb08180abe345439ab9b66058e04f4b84122d8e9cc92bb51de3b09557af2b7e",
-        "execution_pending": true
+        "execution_pending": false,
+        "execution": {
+          "report": "/tmp/llparse-lsr-affine-strncmpic-execution-01/report.json",
+          "report_sha256": "da236602d3e2a25abe77ce4ebe6c9bdfb28665f08b262362f6ca2dd6832c08ef",
+          "calls": 201940,
+          "negative_controls": 2,
+          "source_sha256": {
+            "original": "ea87ba52e7e7c93f4cd68015e505e39fb76de628b0a07abd44cf9b93b66f254c",
+            "python": "14dc80ca9134eb24dba8c945853279e69cba1b58d656ff2e66889155745d33fd",
+            "rust": "7322cbc8ee41e7f8d7ff6314a7d4d4ad52536aa55d2d08f649f3d2221e586577",
+            "python_projected": "79c93056c2ec9d9147f0e1ae2b99d37fa86b8fab7bda3d8768c816213b63ae6e",
+            "rust_projected": "79c93056c2ec9d9147f0e1ae2b99d37fa86b8fab7bda3d8768c816213b63ae6e"
+          },
+          "scope": "All five actual/source/projected bodies checked for exact signed-byte folded difference and unchanged complete 256-byte storage. Three controlled ctype tables, all byte values, embedded zeroes, long equal prefixes, positive/negative/INT_MIN/INT_MAX bounds, null bypass inputs and identical/overlapping slices. Positive calls stop at a right zero within allocated padded storage. Ctype returns a constant slot address consistent with memory(none); table loads remain real. Locale implementation effects, errno and speculative read footprints are not independently observed."
+        }
       }
     },
     {
@@ -19099,10 +19167,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 5,
-    "accounted_with_graph_and_execution": 26,
+    "accounted_with_graph_and_execution": 30,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 75,
+    "open": 71,
     "retained_input_promises": 14,
     "structurally_accounted": 23
   },
@@ -20494,12 +20562,7 @@
     "accounted_now": [
       "case-00084"
     ],
-    "awaiting_execution": [
-      "case-00186",
-      "case-00265",
-      "case-00316",
-      "case-00326"
-    ],
+    "awaiting_execution": [],
     "remaining_open": 75,
     "verified_structural_fixtures": 37,
     "modular_recurrence_identities": 1315840,
@@ -20534,10 +20597,97 @@
       "python3 scripts/review_lsr_pointer_phases.py --comparison-dir \"$LSR_BASELINE\" --rust-replay /tmp/llparse-lsr-dominating-binary-replay-01 --case case-00084 --affine-counters --allow-retained-promises --provenance-binary ../llparse_rusty_target/debug/examples/lsr_promise_provenance --llvm-opt \"$LLVM_OPT\" --output-dir /tmp/lsr-affine-cholesky",
       "python3 scripts/check_lsr_cholesky_execution.py --comparison-dir \"$LSR_BASELINE\" --projected-dir /tmp/lsr-affine-cholesky --llvm-opt \"$LLVM_OPT\" --output-dir /tmp/lsr-affine-cholesky-execution"
     ],
-    "scope": "Complete Cholesky graph plus bounded actual/source/projected memory/FP execution and guarded affine/first-exit proofs. All promises remain in executable witnesses. The two differing original Add promises use native equivalent constant-input and subset-of-consuming-sites evidence, not unchanged dependencies. Four other complete graph matches remain open pending their own execution/observer review. Opt-in rules leave earlier default witnesses and production unchanged. Costs remain deferred; no new Python correctness defect.",
+    "scope": "Complete Cholesky graph plus bounded actual/source/projected memory/FP execution and guarded affine/first-exit proofs. All promises remain in executable witnesses. The two differing original Add promises use native equivalent constant-input and subset-of-consuming-sites evidence, not unchanged dependencies. At this milestone four other complete graph matches awaited execution/observer review; the affine_observer_execution follow-up now accounts for all four within their documented observer scopes. Opt-in rules leave earlier default witnesses and production unchanged. Costs remain deferred; no new Python correctness defect.",
     "next": [
       "execute ParseInputFile/PSEUDO_BYTE/main(case-00316)/strncmpic against their full observer scopes",
       "continue remaining counter and formula families after those four leads"
+    ],
+    "accounted_after_execution": [
+      "case-00186",
+      "case-00265",
+      "case-00316",
+      "case-00326"
+    ],
+    "remaining_open_after_execution": 71,
+    "execution_followup": "affine_observer_execution"
+  },
+  "affine_observer_execution": {
+    "parent_revision": "72d4ccd6",
+    "reference": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "production_revision": "573c8ac2",
+    "production_unchanged": true,
+    "graph_review": {
+      "report": "/tmp/llparse-lsr-affine-open-triage-01/report.json",
+      "report_sha256": "7fb08180abe345439ab9b66058e04f4b84122d8e9cc92bb51de3b09557af2b7e"
+    },
+    "accounted": [
+      "case-00186",
+      "case-00265",
+      "case-00316",
+      "case-00326"
+    ],
+    "remaining_open": 71,
+    "executions": [
+      {
+        "report": "/tmp/llparse-lsr-affine-strncmpic-execution-01/report.json",
+        "report_sha256": "da236602d3e2a25abe77ce4ebe6c9bdfb28665f08b262362f6ca2dd6832c08ef",
+        "directory": "case-00326",
+        "function": "strncmpic",
+        "calls": 201940,
+        "negative_controls": 2,
+        "scope": "All five actual/source/projected bodies checked for exact signed-byte folded difference and unchanged complete 256-byte storage. Three controlled ctype tables, all byte values, embedded zeroes, long equal prefixes, positive/negative/INT_MIN/INT_MAX bounds, null bypass inputs and identical/overlapping slices. Positive calls stop at a right zero within allocated padded storage. Ctype returns a constant slot address consistent with memory(none); table loads remain real. Locale implementation effects, errno and speculative read footprints are not independently observed."
+      },
+      {
+        "report": "/tmp/llparse-lsr-affine-parameter-execution-01/report.json",
+        "report_sha256": "675211176716b4be61765ec6a4309cfee42d979d6494aea961518c7ce0d46518",
+        "directory": "case-00186",
+        "function": "ParseInputFile",
+        "calls": 355,
+        "negative_controls": 2,
+        "scope": "All five bodies use real host file/string/numeric libc interfaces. Check all 800 IMAGE bytes and every integer/double global after every normal call, plus unchanged input files; check missing-file stdout and exit 1 in separate processes. Cover all twelve parameter names, sentinel misses, duplicates/order, blank-line stop, empty EOF, whitespace, integer narrowing, finite exact doubles and image newline/EOF trimming. Inputs have a slash in their filename, tokens fit stack buffers, and every processed line has two nonempty tokens; malformed-token/overlong/no-slash undefined source paths are excluded. Source unconditionally trims the last image-value byte, including a last line without LF; preserve that behavior. Errno, internal strtok state and unreturned stack bytes are not independently observed."
+      },
+      {
+        "report": "/tmp/llparse-lsr-affine-pseudo-byte-execution-01/report.json",
+        "report_sha256": "0f1ff1f35d30eb017b4d49addcf63a4a2a0029c22e2a576a7df5660ea2649449",
+        "directory": "case-00265",
+        "function": "PSEUDO_BYTE",
+        "calls": 4790,
+        "negative_controls": 4,
+        "scope": "All five PSEUDO_BYTE bodies with actual corpus eoln/IS_BLANK_OR_TAB/CHAR_TO_DIGIT/PRT_NUM/CHANGE_LOCATION helpers and real host temporary FILE streams, pow and formatted IO. Bridge old-style i32 byte call to actual i8 signext CHAR_TO_DIGIT explicitly. Independently check complete operand storage, location guards/value, memory-limit flag and exact output length/bytes. Cover all byte values, invalid prefixes/digits, null/odd/missing/extra quotes, delimiter errors, negative character values, lengths through 63, preexisting/crossing memory limits and repeated fresh streams. eoln recognizes NUL only. Counts and location sums remain in i32; out-of-memory/filesystem errors and libc errno/internal FILE representation are not independently observed."
+      },
+      {
+        "report": "/tmp/llparse-lsr-affine-simulator-execution-01/report.json",
+        "report_sha256": "565b31a9c2a5fa96168d8b6bf9622f92f6066b098277b1d91fe4d5e32e9908d7",
+        "directory": "case-00316",
+        "function": "main",
+        "calls": 840,
+        "negative_controls": 4,
+        "scope": "All five actual/source/projected argument parsers with real host puts/printf and controlled INIT/CREATE/fopen/LOAD/DEBUGGER/fclose interfaces. Fresh malloc handles satisfy fopen noalias; every successful positive handle is released. Observe IO immediately before original calls without changing their operands/contracts/variadic ABI. Check complete ordered traces, filename/mode arguments, source globals, mutable argv table/string footprints, error-controlled debugger entry, stdout and return 0. Padded nonnull filename slots make exhausted/nonpositive argc paths LLVM-defined; ordinary C argv[argc]=NULL/fopen(NULL), full simulator backends, actual file loading, errno and unreturned stack bytes are outside this execution scope."
+      }
+    ],
+    "total_calls": 207925,
+    "negative_controls": 12,
+    "source_sha256": {
+      "scripts/lsr_execution_review.py": "d5727fa48d0f9f1e035dd904b710bd86a05fd137e2d9a9f1c994fa06b4b202d9",
+      "scripts/check_lsr_bounded_string_execution.py": "b7aeaf16f6978b60836c7c8762e533a384973eab5716f6ba01efe2c6979f97de",
+      "scripts/check_lsr_parameter_file_execution.py": "2eaba23a4bca161fbbe950e0eb36fe43e03d992dd0cc8dbc077424c943eb9fcc",
+      "scripts/check_lsr_pseudo_byte_execution.py": "55031570ba2ecc75e42e9037967476b034d618572c82205f64488e8e0abce77b",
+      "scripts/check_lsr_simulator_arguments_execution.py": "6a5b0474de8bab93cb376efdbdce44cc171876054a1d4350ab2802aa29f330ba"
+    },
+    "binary_sha256": {
+      "x86_strength_reduce": "caf2fe8ee51801bca13f3e67c571dfd2da3680c87fcd17a2008ea59d7ab7c84c",
+      "lsr_promise_provenance": "6835ef37b6ab4c1863c07d67625ed7916d1a0410a7e36121a3dd667be50e766e"
+    },
+    "raw_counts_unchanged": true,
+    "raw_counts": {
+      "exact": 326,
+      "operand_order_only": 15,
+      "other": 145
+    },
+    "scope": "Four previously complete graph matches now have actual/source/projected observer checks and defined failing controls. Scopes explicitly separate actual libc/corpus helpers from controlled simulator interfaces and exclude undefined source inputs. Native source/build and projection rules are unchanged; the existing all-486 verifier evidence still binds the production path. No new Python correctness bug.",
+    "next": [
+      "resume open address-scale/width and pointer-phase families",
+      "prioritize first divergent analysis/expansion/cleanup stage for any remaining transformation gap"
     ]
   }
 }
