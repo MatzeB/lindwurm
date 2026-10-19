@@ -9,14 +9,17 @@
   MIR. Treat block arguments as boundary inputs so legal CFG backedges and
   loop-carried values are not mistaken for operation cycles.
 
-## Excluded
+## Excluded: what not to do
 
-- Constrained floating point and `strictfp` functions. Few programs need
-  them and the exception and rounding-mode model would touch every FP
-  operation in MIR. `strictfp` functions stay refused for ordinary FP
-  operations (doc/x86_isel.md, "Floating-point environment"), and the
-  constrained intrinsics are not selected. Revisit only for a concrete
-  program that needs them.
+Nobody works on these unless the user lifts the exclusion.
+
+- `strictfp` and constrained floating point: we do not want to continue
+  working on them for now. Few programs need them and the exception and
+  rounding-mode model would touch every FP operation in MIR. `strictfp`
+  functions stay refused for ordinary FP operations (doc/x86_isel.md,
+  "Floating-point environment"), and the constrained intrinsics are not
+  selected. What already landed (`llvm.get.rounding`/`set.rounding`, the
+  attribute check) stays, but nothing builds on it.
 
 ## Backend coverage and next steps
 

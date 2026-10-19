@@ -1030,7 +1030,7 @@ intrinsics for its floating-point operations. The policy accepts the
 attribute, and `llvm2mir` refuses the operations that assume the default
 environment in such a function (`_validate_strictfp()` in
 `isel/llvm2mir.py`). The constrained intrinsics themselves are not
-selected, and supporting them is excluded for now (TODO.md, "Excluded"). Functions without the attribute may be called with another
+selected, and supporting them is excluded for now (TODO.md, "Excluded: what not to do"). Functions without the attribute may be called with another
 rounding mode and round by it at run time, but anything folded at compile
 time assumes round to nearest, as in LLVM.
 
