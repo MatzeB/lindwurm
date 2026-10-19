@@ -11247,3 +11247,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   proof limits are in doc/strength_reduction_differences.md. Seven broader
   extra-PHI cases remain, nine have fewer and 144 equal among raw mismatches.
   No new Python bug; full parity remains unfinished. Detailed costs stay TODO.
+
+
+## 2026-10-18 — Reuse equal-phase PHIs for otherwise redundant increments
+
+- Diagnose simulator main's excess IV: its original increment equals the
+  emitted address PHI, but cleanup previously compared only matching current
+  PHIs and their increments. Reanalyze after normal congruence cleanup and
+  match direct updates against canonical-safe already-live PHIs. Require
+  integral address domains, identical types, dominance, and an original PHI
+  with no other live ordinary user. Use verified operand replacement; emit
+  no instructions or CFG changes. Report through merged_increments.
+- The initial broad prototype revived delayed counter chains; existing tests
+  caught it. Source liveness and increment-only target guards prevent that.
+  A reduced positive regression fails before the fix; 183 new execution pairs
+  check signed boundaries, lookahead addresses, return values, callback hashes
+  and counts under normal/zero budgets. Six negative variants cover stronger
+  promises, wrong phase/stride and canceled initial/step dependencies. All 117
+  related tests, Clippy, formatting and diff checks pass.
+- Fresh broad486 replay changes only simulator main (eight to seven scalar
+  PHIs, matching Python). No failures; every raw output LLVM-verifies. Raw
+  counts remain 326/15/145. Actual checksum still passes 2,070 calls and two
+  controls; inline remains 6/8/9 with 1,107 calls and three controls. Artifact
+  paths and proof limits are in doc/strength_reduction_differences.md.
+- Six broader functions retain extra scalar PHIs, nine have fewer and 145
+  equal among the 160 raw mismatches. No new Python bug. Full parity and
+  remaining difference classification are unfinished; detailed costs stay TODO.

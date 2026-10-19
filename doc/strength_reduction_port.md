@@ -1712,3 +1712,21 @@ simpler equivalent pointer phase, documented in the differences file.
 Seven broader cases retain extra scalar PHIs. Full parity remains unfinished;
 selection cost reports still describe provisional selected formulas rather
 than a detailed cost of the retained source instructions.
+
+
+## Match increment values to equal-phase live PHIs
+
+Congruence cleanup now matches a direct update against a safe already-live
+header PHI in the same phase, when its original PHI has no other live ordinary
+user. Fresh analyses, canonical poison provenance, integral address domains,
+exact types, dominance and transactional operand verification remain required.
+No arithmetic, motion, CFG edit or target cost change is added. Report these
+replacements through merged_increments; ordinary DCE removes the obsolete IV.
+
+Simulator main drops eight to seven scalar PHIs, matching Python. It is the only
+changed function in a fresh 486-case replay; all raw outputs LLVM-verify and
+raw counts remain 326/15/145. All 117 related tests pass, including 183 new
+original/native/expected comparisons with callback hashes/counts and existing
+lag/poison recovery guards. The checksum and inline execution checkers still
+pass 2,070 and 1,107 calls respectively, including their negative controls.
+Six broader functions retain extra scalar PHIs. Full parity remains unfinished.

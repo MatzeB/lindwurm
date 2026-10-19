@@ -278,6 +278,43 @@ impl ExpansionInputs {
         }
         Ok(result)
     }
+    /// Match direct update values to already-live safe PHIs in the same phase.
+    /// The caller checks dominance and applies each replacement transactionally.
+    pub(crate) fn congruent_updates(
+        &self,
+        module: &mut Module,
+        function: FunctionId,
+        layout: &DataLayout,
+        header: BlockId,
+        updates: &[(ValueId, Expression)],
+        live: &HashSet<InstructionId>,
+    ) -> Result<Vec<(ValueId, ValueId)>, ExpansionError> {
+        let e = InstructionEmitter::new(module, function, layout)?;
+        let mut nodes = Nodes::default();
+        let indexed = self.index_counters(&mut nodes, &e, true, Some(live))?;
+        let mut result = Vec::new();
+        for (target, expression) in updates {
+            if layout
+                .is_non_integral_pointer_type(e.module.resolve_type(&e.module.value(*target)?.ty)?)
+            {
+                continue;
+            }
+            let node = match nodes.project(expression, header, &self.data, &e) {
+                Ok(node) => node,
+                Err(
+                    ExpansionError::PointerIndexWidth { .. } | ExpansionError::NonCanonicalLoop(_),
+                ) => continue,
+                Err(error) => return Err(error),
+            };
+            if let Some(counter) = indexed.get(&node)
+                && counter.phi != *target
+                && e.module.value(counter.phi)?.ty == e.module.value(*target)?.ty
+            {
+                result.push((counter.phi, *target));
+            }
+        }
+        Ok(result)
+    }
     pub fn data(&self) -> &ExpressionData {
         &self.data
     }
@@ -296,11 +333,37 @@ impl ExpansionInputs {
         nodes: &mut Nodes,
         e: &InstructionEmitter<'_, '_>,
     ) -> Result<HashMap<NodeId, ExistingCounter>, ExpansionError> {
+        self.index_counters(nodes, e, false, None)
+    }
+    fn index_counters(
+        &self,
+        nodes: &mut Nodes,
+        e: &InstructionEmitter<'_, '_>,
+        integral_only: bool,
+        live: Option<&HashSet<InstructionId>>,
+    ) -> Result<HashMap<NodeId, ExistingCounter>, ExpansionError> {
         if self.function.is_some_and(|f| f != e.function()) {
             return Err(IrError::CrossFunction.into());
         }
         let mut indexed = HashMap::new();
         for candidate in &self.candidates {
+            if let Some(live) = live {
+                let ValueKind::Instruction(phi) = e.module.value(candidate.counter.phi)?.kind
+                else {
+                    return Err(IrError::InvalidPhi.into());
+                };
+                if !live.contains(&phi) {
+                    continue;
+                }
+            }
+            if integral_only
+                && e.layout.is_non_integral_pointer_type(
+                    e.module
+                        .resolve_type(&e.module.value(candidate.counter.phi)?.ty)?,
+                )
+            {
+                continue;
+            }
             let node = match nodes.project(&candidate.expression, candidate.header, &self.data, e) {
                 Ok(node) => node,
                 Err(

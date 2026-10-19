@@ -401,3 +401,52 @@ Artifacts:
 - `/tmp/llparse_lsr_private_phase_{before,gate,application,clippy,verify,inventory,classification_changes}.log`
 - `/tmp/llparse-lsr-private-phase-checksum-execution-01`
 - `/tmp/llparse-lsr-private-phase-inline-execution-01`
+
+
+## Share an increment with an already-live PHI in the same phase
+
+Simulator main's original index started at one; the emitted address counter
+started at two. The original increment and emitted current PHI therefore had
+the same recurrence. Old congruence cleanup only compared current PHIs to
+current PHIs, then increments of merged PHIs. It could not remove this pair.
+
+After ordinary congruence cleanup, rebuild recurrence analysis and liveness.
+Consider direct Add/Sub/GEP backedge updates whose source PHI has no other live
+ordinary user. Match the update's actual expression against an already-live
+header PHI using the existing canonical definedness proof. Reject nonintegral
+pointers and unequal native types, require dominance of every replacement use,
+and perform the existing verified operand transaction. Do not emit arithmetic,
+move instructions or change CFG edges. DCE then removes the redundant original
+counter. `merged_increments` includes updates replaced by equal-phase PHIs.
+
+Both liveness restrictions matter: the first prototype could revive a dead
+original lag chain, or replace an update of a counter with live current-value
+users. Existing delayed-counter and shared-phase tests caught these quality
+regressions. The final version requires an already-live representative and an
+increment-only target, and retains all those tests. No source promise, recurrence
+proof or target cost setting is weakened.
+
+A reduced increment/PHI regression fails before the fix with zero replacements.
+New tests pass 183 original/native/expected comparisons: 43 signed-boundary
+cases with defined nsw updates, and 140 lookahead executions under normal/zero
+budgets. The lookahead checker validates results, ordered callback hashes and
+callback counts (including zero-valued first callbacks). Six negative variants
+reject stronger source promises, different phases/strides, and canceled poison
+dependencies in initial values or steps. All 117 related tests and Clippy pass.
+
+Only simulator main changes in the 486-case replay, dropping eight to seven
+scalar PHIs, matching Python. Every raw output LLVM-verifies, with no failures.
+Raw counts stay 326 exact/15 order-only/145 other. The actual checksum checker
+passes all 2,070 calls/two negative controls; inline remains 6/8/9 and passes
+1,107 calls/three controls. These are not whole-program simulator executions.
+
+Six broader cases still have extra scalar PHIs: dec_viterbi_F, nodeListPrettyPrint,
+dbisect, gnugo main, L__align11 and genG__align11. Among 160 raw mismatches,
+six have more scalar PHIs, nine fewer and 145 equal. Counts alone are not a
+proof of equivalent output or runtime performance. Full parity remains open.
+Artifacts:
+
+- `/tmp/llparse-lsr-increment-phase-bench-01/report.json`
+- `/tmp/llparse_lsr_increment_phase_{before,gate,execution,clippy,verify,inventory,changes}.log`
+- `/tmp/llparse-lsr-increment-phase-inline-execution-01`
+- `/tmp/llparse-lsr-increment-phase-checksum-execution-01`

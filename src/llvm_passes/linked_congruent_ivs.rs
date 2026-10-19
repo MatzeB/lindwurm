@@ -36,6 +36,7 @@ impl std::error::Error for CongruentIvError {}
 pub struct CongruentIvReport {
     pub constant_phis: usize,
     pub merged_phis: usize,
+    /// Includes updates replaced by an equal-phase header PHI.
     pub merged_increments: usize,
     pub moved_increments: usize,
 }
@@ -134,6 +135,8 @@ fn merge_increment(
 }
 
 /// Fold constant header PHIs and share equal native recurrences/increments.
+/// Increment-only counters may use an already-live safe PHI in the same phase;
+/// current-value users and dead source counter chains block that rewrite.
 /// A representative must preserve phase-specific canonical definedness, or
 /// have exactly congruent cyclic SSA including its promises/opaque inputs.
 /// Equal algebra alone never permits introducing a stronger poison source.
@@ -225,6 +228,67 @@ pub fn replace_congruent_ivs(
             )?;
             report.merged_increments += usize::from(merged);
             report.moved_increments += usize::from(moved);
+        }
+    }
+    // A shifted PHI can equal another counter's increment even when their
+    // current PHIs differ. Recompute after the edits above, then use only
+    // canonical-safe representatives; equality alone cannot justify reusing
+    // a stronger poison-producing source.
+    let live = super::dce::live_instructions(module, function)?;
+    let mut analysis = LoopRecurrences::new(module, function, layout)?;
+    let mut updates = Vec::new();
+    for &phi in module.block(header)?.instructions() {
+        let instruction = module.instruction(phi)?;
+        if instruction.opcode != Opcode::Phi {
+            break;
+        }
+        let phi_value = result(module, phi)?;
+        for pair in instruction.phi_incomings().ok_or(IrError::InvalidPhi)? {
+            let value = module
+                .operand(pair.value)?
+                .value
+                .ok_or(IrError::BrokenLink)?;
+            let ValueKind::Instruction(id) = module.value(value)?.kind else {
+                continue;
+            };
+            let update = module.instruction(id)?;
+            if !matches!(
+                update.opcode,
+                Opcode::Add | Opcode::Sub | Opcode::GetElementPtr
+            ) || update.operands().len() != 2
+                || module.operand(update.operands()[0])?.value != Some(phi_value)
+                || !live.contains(&id)
+            {
+                continue;
+            }
+            // Only eliminate an increment-only source counter. Otherwise
+            // replacing a self update with another PHI can revive a delayed
+            // counter chain that ordinary DCE would have removed.
+            let mut increment_only = true;
+            for slot in module.ordinary_uses(phi_value)? {
+                let OperandOwner::Instruction(user) = module.operand(slot)?.owner else {
+                    increment_only = false;
+                    break;
+                };
+                if user != id && live.contains(&user) {
+                    increment_only = false;
+                    break;
+                }
+            }
+            if !increment_only {
+                continue;
+            }
+            if let Some(expression) = analysis.describe(header, value)? {
+                updates.push((value, expression));
+            }
+        }
+    }
+    let inputs = ExpansionInputs::capture_congruence(analysis, header)?;
+    for (source, target) in
+        inputs.congruent_updates(module, function, layout, header, &updates, &live)?
+    {
+        if dominates_uses(module, source, target, function)? && replace(module, target, source)? {
+            report.merged_increments += 1;
         }
     }
     module.verify()?;

@@ -631,3 +631,151 @@ fn the_pipeline_shares_a_shifted_start_with_the_original_promised_counter() {
         llvm_check(&text, true);
     }
 }
+
+#[test]
+fn an_increment_can_share_a_safe_phi_in_the_same_value_phase() {
+    const INPUT: &str = include_str!("fixtures/lsr_increment_phase_congruence.ll");
+    let mut m = llvm_parse::parse_module(INPUT).unwrap();
+    let f = function(&m, "phase");
+    let h = block(&m, f, "loop");
+    let original = instruction(&m, f, "original");
+    let shifted = instruction(&m, f, "shifted");
+    let old_next = instruction(&m, f, "old_next");
+    let report =
+        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+            .unwrap();
+    assert!(report.merged_increments >= 1, "{report:?}");
+    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    assert!(m.instruction(original).is_err());
+    assert!(m.instruction(old_next).is_err());
+    assert!(m.instruction(shifted).is_ok());
+    let mut text = llparse::llvm_print::print_module(&m).unwrap();
+    text.push_str(&INPUT.replace("@phase(", "@original_phase("));
+    text.push_str("define i32 @main(){\nentry:\n");
+    let mut count = 0;
+    for seed in [-128i32, -64, -1, 0, 1, 63, 95, 126] {
+        for trips in [1, 2, 3, 7, 16, 32] {
+            if seed + trips > 127 {
+                continue;
+            }
+            let expected = (2 * (seed + trips)) as i8;
+            text.push_str(&format!(" %old{count}=call i8 @original_phase(i8 {seed},i8 {trips})\n %new{count}=call i8 @phase(i8 {seed},i8 {trips})\n %same{count}=icmp eq i8 %old{count},%new{count}\n %expected{count}=icmp eq i8 %new{count},{expected}\n %ok{count}=and i1 %same{count},%expected{count}\n %all{count}=and i1 {},%ok{count}\n",if count==0 {"true".into()} else {format!("%all{}",count-1)}));
+            count += 1;
+        }
+    }
+    text.push_str(&format!(
+        " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+        count - 1
+    ));
+    llvm_check(&text, true);
+}
+
+#[test]
+fn increment_phase_sharing_rejects_stronger_promises_and_canceled_dependencies() {
+    const INPUT: &str = include_str!("fixtures/lsr_increment_phase_congruence.ll");
+    let with_taint = INPUT.replace("i8 %trips)", "i8 %trips, i8 %taint)");
+    for guarded in [
+        INPUT.replace("%start = add i8", "%start = add nsw i8"),
+        INPUT.replace("%new_next = add i8", "%new_next = add nsw i8"),
+        INPUT.replace("%start = add i8 %seed, 1", "%start = add i8 %seed, 2"),
+        INPUT.replace("%new_next = add i8 %shifted, 1", "%new_next = add i8 %shifted, 2"),
+        with_taint.replace("%start = add i8 %seed, 1", "%cancel = mul i8 %taint, 0\n %base = add i8 %seed, 1\n %start = add i8 %base, %cancel"),
+        with_taint.replace("%start = add i8 %seed, 1", "%cancel = mul i8 %taint, 0\n %stride = add i8 %cancel, 1\n %start = add i8 %seed, 1").replace("%new_next = add i8 %shifted, 1", "%new_next = add i8 %shifted, %stride"),
+    ] {
+        let mut m=llvm_parse::parse_module(&guarded).unwrap();
+        let f=function(&m,"phase");
+        let h=block(&m,f,"loop");
+        let before=llparse::llvm_print::print_module(&m).unwrap();
+        let report=llvm_passes::replace_congruent_ivs(&mut m,h,llvm_passes::x86_default_data_layout()).unwrap();
+        assert!(!report.changed(),"{guarded}: {report:?}");
+        assert_eq!(llparse::llvm_print::print_module(&m).unwrap(),before);
+        llvm_check(&before,false);
+    }
+}
+
+#[test]
+fn lookahead_addresses_and_callback_traces_share_the_original_increment_phase() {
+    use llparse::llvm_analysis::{
+        lsr_policy::X86StrengthReductionPolicy, lsr_selection::SelectionOptions,
+    };
+    const INPUT: &str = include_str!("fixtures/lsr_phase_lookahead.ll");
+    for max_states in [0, 100_000] {
+        let mut m = llvm_parse::parse_module(INPUT).unwrap();
+        let f = function(&m, "walk");
+        let report = llvm_passes::run_lsr_pipeline(
+            &mut m,
+            f,
+            llvm_passes::x86_default_data_layout(),
+            &X86StrengthReductionPolicy::default(),
+            SelectionOptions { max_states },
+        )
+        .unwrap();
+        let phis = m
+            .function(f)
+            .unwrap()
+            .blocks()
+            .iter()
+            .flat_map(|&b| m.block(b).unwrap().instructions())
+            .filter(|&&id| m.instruction(id).unwrap().opcode == llparse::llvm_ir::Opcode::Phi)
+            .count();
+        if max_states != 0 {
+            assert_eq!(phis, 1, "{report:?}");
+            assert!(report.loops.iter().any(|r| {
+                r.congruent_ivs
+                    .as_ref()
+                    .is_some_and(|r| r.merged_increments > 0)
+            }));
+        }
+        let declaration = "declare void @consume(i64)\n";
+        let mut text = llparse::llvm_print::print_module(&m)
+            .unwrap()
+            .replace(declaration, "");
+        text.push_str(
+            &INPUT
+                .replace(declaration, "")
+                .replace("@walk(", "@original_walk("),
+        );
+        text.push_str("@trace=global i64 0\n@call_count=global i64 0\ndefine void @consume(i64 %value){\n %count=load i64,ptr @call_count\n %count_next=add i64 %count,1\n store i64 %count_next,ptr @call_count\n %old=load i64,ptr @trace\n %scaled=mul i64 %old,131\n %new=add i64 %scaled,%value\n store i64 %new,ptr @trace\n ret void\n}\n");
+        let mut cases = Vec::new();
+        for count in [i64::MIN, -1, 0, 1, 2, 3, 7, 16, 31, 64] {
+            for stop in [0usize, 1, 2, 3, 7, 31, 63] {
+                let mut values: Vec<u64> = (0..64).map(|i| i * 17 + 3).collect();
+                values[stop] = 0;
+                let mut trace = 0u64;
+                let mut call_count = 0u64;
+                let mut result = 1;
+                if count > 1 {
+                    let mut i = 1;
+                    loop {
+                        trace = trace.wrapping_mul(131).wrapping_add(values[i]);
+                        call_count += 1;
+                        result = i + 1;
+                        if result >= count as usize || values[result] == 0 {
+                            break;
+                        }
+                        i = result;
+                    }
+                }
+                let index = cases.len();
+                let constants = values
+                    .iter()
+                    .map(|n| format!("i64 {n}"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                text.push_str(&format!(
+                    "@table{index}=global [64 x i64] [{constants}],align 8\n"
+                ));
+                cases.push((count, result, trace, call_count));
+            }
+        }
+        text.push_str("define i32 @main(){\nentry:\n");
+        for (index, (count, expected, trace, calls)) in cases.iter().enumerate() {
+            text.push_str(&format!(" store i64 0,ptr @trace\n store i64 0,ptr @call_count\n %old{index}=call i64 @original_walk(ptr @table{index},i64 {count})\n %oldtrace{index}=load i64,ptr @trace\n %oldcount{index}=load i64,ptr @call_count\n store i64 0,ptr @trace\n store i64 0,ptr @call_count\n %new{index}=call i64 @walk(ptr @table{index},i64 {count})\n %newtrace{index}=load i64,ptr @trace\n %newcount{index}=load i64,ptr @call_count\n %counts{index}=icmp eq i64 %oldcount{index},%newcount{index}\n %count_expected{index}=icmp eq i64 %newcount{index},{calls}\n %lengths{index}=and i1 %counts{index},%count_expected{index}\n %same{index}=icmp eq i64 %old{index},%new{index}\n %expected{index}=icmp eq i64 %new{index},{expected}\n %traces{index}=icmp eq i64 %oldtrace{index},%newtrace{index}\n %trace_expected{index}=icmp eq i64 %newtrace{index},{trace}\n %returns{index}=and i1 %same{index},%expected{index}\n %calls{index}=and i1 %traces{index},%trace_expected{index}\n %events{index}=and i1 %calls{index},%lengths{index}\n %ok{index}=and i1 %returns{index},%events{index}\n %all{index}=and i1 {},%ok{index}\n",if index==0 {"true".into()} else {format!("%all{}",index-1)}));
+        }
+        text.push_str(&format!(
+            " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+            cases.len() - 1
+        ));
+        llvm_check(&text, true);
+    }
+}
