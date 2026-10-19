@@ -9,6 +9,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from classify_lsr_differences import parse_module, printed  # noqa: E402
+from check_lsr_cleanup_review import links  # noqa: E402
 from lsr_cleanup_review import (  # noqa: E402
     collapse_empty_forwarders, delete_unused_pure,
     share_dominating_integer_casts, share_stable_pure,
@@ -21,7 +22,8 @@ from lsr_pointer_formulas import (  # noqa: E402
     hoist_plain_pointer_updates,
     move_initial_byte_offset_to_load,
     rebase_constant_address_indices, rebase_global_pointer_origins,
-    rebase_load_pointer_counters, reuse_pointer_increment_for_reads,
+    rebase_load_pointer_counters, remove_stable_zero_byte_offsets, reuse_pointer_increment_for_reads,
+    split_shared_global_byte_bases,
 )
 from review_lsr_promises import unnamed  # noqa: E402
 
@@ -48,8 +50,11 @@ def project_pointer_family(module, selected):
     stages['reuse_pointer_increment'] = reuse_pointer_increment_for_reads(module, selected)
     stages['reuse_consumed_pointer_increment'] = reuse_pointer_increment_for_reads(
         module, selected, allow_consumed_loads=True)
+    stages['shared_global_bases'] = split_shared_global_byte_bases(module, selected)
+    stages['tested_address_indices'] = rebase_constant_address_indices(module, selected, allow_eq_tests=True)
     stages['pointer_update_placement'] = hoist_plain_pointer_updates(module, selected)
     stages['constant_byte_offsets'] = fold_stable_constant_byte_offsets(module, selected)
+    stages['zero_byte_offsets'] = remove_stable_zero_byte_offsets(module, selected)
     stages['dead_final'] = delete_unused_pure(module, selected)
     stages['shared_final'] = share_stable_pure(module, selected)
     stages['dominating_casts'] = share_dominating_integer_casts(module, selected)
@@ -92,7 +97,9 @@ def main():
                 raise ValueError('saved output hash changed')
             sources[version] = digest
             module = parse_module(source)
+            links(module)
             projections[version] = (project_pointer_family if args.pointer_family else project)(module, selected)
+            links(module)
             witnesses[version] = unnamed(printed(module))
             modules.append(module)
         matched = equal_under_pure_placement(*modules, allow_layout=True)

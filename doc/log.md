@@ -11612,3 +11612,25 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-inverse-pointer-review-02/report.json and
   /tmp/llparse-lsr-inverse-pointer-execution-01/report.json.
   Next: shared global/address-index origins, beginning with RESET_DEVICES.
+
+## 2026-10-19 — Review shared global/index origins in RESET_DEVICES
+
+- Associate shared global offsets with stable indexed addresses; preserve every
+  observed inner value. Extend constant i64 origin compensation to current/
+  updated EQ/NE tests with shifted literal bounds. Reject ordered/samesign
+  tests, promises, metadata, variable bounds and escaping values. Remove only
+  stable plain zero GEPs. Complete module graphs match; both verify.
+- Actual input/Python/Rust and both projections pass 720 calls over 144 device
+  tables, checking all fields/padding and close order/count. A controlled close
+  interface preserves nofree/capture contracts; real FILE lifetimes are not
+  claimed covered. Reduced wrapping/current/update EQ/NE checks pass 1,008 calls.
+  Six defined controls verify and fail. All 43 new scope fixtures verify.
+- Nine earlier family pairs and both follow-up pairs retain witness hashes.
+  Existing graph/phase/cleanup checks, Ruff and diff checks pass. All 86 formerly
+  open cases were triaged; only this new full match closes. Ten family graphs/
+  twenty witnesses verify. Open reviews fall 86->85; 12 pointer cases remain.
+  Production stays at 3a429368, raw counts at 326/15/145. No new Python bug.
+  Reports: /tmp/llparse-lsr-global-index-review-03/report.json and
+  /tmp/llparse-lsr-global-index-execution-03/report.json.
+  Next: shared pointer origins under indexed reads (examboard), then remaining
+  getmove/suicide phases. Origin/setup target costs remain deferred.

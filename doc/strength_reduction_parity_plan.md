@@ -84,15 +84,16 @@ reviewed groups are:
 | Pointer update placement | 1 | set_fderives: both phases, one cross-block plain update; full graphs and controlled grammar execution |
 | Stable constant pointer offsets | 1 | fsm constructor: three compensated field addresses; full graphs and all transition cells checked |
 | Inverse pointer phase | 1 | alabel: current reads and escaped printf label match after shifting the origin; full graphs and actual output |
+| Shared global/index origins | 1 | RESET_DEVICES: every address and EQ/NE bound compensated; full graphs, device effects and modular checks |
 | Combined pointer origins / fixed trips | 1 | showboard: every address and three constant trip predicates checked |
 | Dead pure cleanup | 10 | Full graphs match after guarded dead cleanup |
 | Stable pure reuse | 4 | Full graphs match after exact same-block sharing with stable operands |
 | Dominating integer-cast reuse | 1 | runTestbench: two stable extensions shared; full graphs match |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
-| Remaining formula/cleanup families | 73 | Open: grouped below |
+| Remaining formula/cleanup families | 72 | Open: grouped below |
 
-There are **86 cases still open**. No automatic grouping claims that
+There are **85 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -105,7 +106,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 73 cases are leads based on graph inventories after guarded cleanup,
+These 72 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -114,7 +115,7 @@ have other formula differences after their removal.
 | Lead | Cases | Next question |
 | --- | ---: | --- |
 | Integer phase or exit | 17 | Are offset/counter phases compensated at every use, including returns? |
-| Pointer phase or sharing | 13 | Derived origins and remaining observed pointer phases still need review |
+| Pointer phase or sharing | 12 | Shared pointer origins and remaining observed pointer phases still need review |
 | Address scale or width | 32 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 7 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
@@ -137,15 +138,20 @@ negation for each of their eight variable counters. Their behavior is accounted
 for; choosing the cheaper sign/setup with accurate x86 costs remains deferred
 under the agreed cost-model scope. This is not an exact-output match.
 
+RESET_DEVICES uses one counter/update on both sides, with different shared
+global/index origins and exit constants. Its complete addresses and predicates
+are accounted for. Choosing between these target-dependent origin/setup choices
+remains deferred; the checks do not establish equal machine costs.
+
 ## Current work
 
 - All promise-only and equal-inventory cases are accounted for under the
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 86 open
+  Dominating-cast sharing also accounts for runTestbench. There are 85 open
   cases: three counter excesses, nine counter reductions, dbisect's remaining
-  formulas and 73 cases in the families above.
+  formulas and 72 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -173,15 +179,21 @@ under the agreed cost-model scope. This is not an exact-output match.
   defined controls pass. All six earlier functions pass 16,330 calls and twelve
   controls against the changed witnesses. The fsm constructor is also accounted
   for after two private phases and three stable nested constant field offsets;
-  1,185 actual/source/projected calls and four controls pass. Thirteen pointer
+  1,185 actual/source/projected calls and four controls pass. Twelve pointer
   graphs remain open; the seven earlier witness pairs are unchanged by this rule.
 - alabel's inverse phase now accounts for every loop read and its escaped printf
   label. Full graphs match; 4,640 actual/source/projected calls and four defined
   controls pass. Its new rule leaves all eight earlier witness pairs unchanged.
   Applying the current rules to all 87 formerly open cases finds no other full
   matches; those failures remain unreviewed rather than inferred bugs.
-- Next bounded review: shared global-base/address-index origins, starting with
-  RESET_DEVICES; then the remaining derived pointer phases.
+- RESET_DEVICES is accounted for by shared global association and an i64 index
+  origin shift with every EQ/NE bound compensated. Both full graphs match;
+  720 actual/source/projected and 1,008 reduced modular calls plus six controls
+  pass. Nine earlier family witness pairs and both follow-up pairs are unchanged.
+  Applying the rules to all 86 formerly open cases finds no other full match.
+- Next bounded review: shared global pointer origins used by variable indexed
+  reads, starting with examboard; retain getmove/suicide's partial index rewrites
+  as open until their complete pointer phases are accounted for.
   Prove source choices and affected reads before broadening the guard.
   Keep detailed target costs deferred.
   Any correctness/support finding takes priority over quality work.

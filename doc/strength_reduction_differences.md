@@ -1533,3 +1533,92 @@ Reports: `/tmp/llparse-lsr-inverse-pointer-review-02/report.json` and
 projection counts, execution scope and artifact hashes. Open reviews fall
 **87 -> 86**; raw comparison counts stay 326/15/145. Next inspect shared global
 base/address-index origins in RESET_DEVICES. Detailed target costs remain deferred.
+
+## 2026-10-19 — Account for shared global/index origins in RESET_DEVICES
+
+Python uses a shared `DEVICE+8` base and an i64 byte index [0,+16] ending at
+4096. Rust uses DEVICE and index [-4096,+16] ending at zero, with +4096/+4104
+read offsets. Both use one counter and update; the difference combines global
+association, index origin and exit-test origin.
+
+For each stable `(global+A)+I`, introduce an unshifted `global+I` at the same
+insertion point and retain the original indexed result as that address plus A.
+The shared global+A remains intact for any other observers until dead cleanup.
+No effect or existing result changes. Require plain unflagged/unattached byte
+GEPs, stable operands and integral 64-bit pointers/indices.
+
+Extend the guarded constant i64 index rule to literal **EQ/NE** predicates:
+I=[K,I+S] becomes J=[0,J+S]. Add K to every derived constant address offset;
+subtract K from each literal comparison bound, for both current and updated
+counter reads. Equality is preserved by this bijection modulo 64 bits at every
+iteration, including wrap, without a bounded-trip assumption. Ordered and
+`samesign` predicates, metadata, arithmetic promises, variable starts/steps/
+bounds, scalar live-outs and unadjusted pointer reads are declined. The old
+address-only mode remains conservative and unchanged in scope. All uses are
+validated before any rewrite. Stable plain zero byte GEPs then become their
+base; observed inner pointers and opaque effects are retained.
+
+In RESET_DEVICES this produces an index starting at zero and ending at 4096 on
+both sides, with effective status addresses DEVICE+J and file addresses
+DEVICE+J+8. All 256 iterations, both preliminary special-entry stores, branch
+predicates, loads/stores and fclose operands/order agree. **The complete module
+graphs match** after these checked projections and established cleanup/layout
+rules; both witnesses LLVM-verify. No flags are removed. Relative target costs
+of choosing a zero exit versus shared-base setup remain deferred; no machine
+cost equality is claimed and no missing native transformation is established.
+
+Execute actual input/Python/Rust and both projected reset bodies for **720 calls
+over 144 complete device tables**. Check every state, padding word and cleared
+pointer, plus the entire ordered close log and count. Status patterns include
+0/1/2/-1, i32 boundaries and mixed values. Handle patterns include empty, only
+the two preliminary-cleared entries, first/last ordinary entries, all entries,
+strides, alternation and repeated opaque handles. Return both success/failure
+codes from a controlled close interface; the original code clears the slot in
+either case. The interface reads handle IDs without retaining pointer values
+and never deallocates, preserving the input's nofree/capture contracts. Actual
+FILE resource lifetime behavior is not exercised. See the
+[LLVM nofree contract](https://llvm.org/docs/LangRef.html#function-attributes).
+
+Reduced loops add **1,008 original/projected calls over 504 scenarios**, testing
+current and updated addresses, observed current predicates and EQ/NE exits.
+Origins include signed boundaries and wrapping starts, steps include +8/-8/+16,
+and memory is compensated into a valid aligned data array. Independent rolling
+checksums cover both loads and the observed predicate on every iteration.
+Four actual controls omit a close or end one entry early; two reduced controls
+shift a bound or compensation incorrectly. All six controls LLVM-verify, remain
+within allocated storage and fail the intended state/effect/checksum oracle.
+
+Forty-three source/guard/witness fixtures verify, with five positive cases and
+33 rejected stability, flags, metadata, escaping-use, ordered-predicate,
+variable-bound and layout cases. Check both comparison operand orders, stable
+sharing while preserving other inner observers, zero identity, reciprocal links
+and idempotence. The corpus reviewer now checks reciprocal operands/uses and
+instruction parents before and after each side's rewrites as well.
+Existing phase/placement/cleanup/graph/triage checks and Ruff/
+diff checks pass. The nine previously matched family witness pairs and both
+showboard/new_Array2D_double follow-up pairs retain their hashes. The current
+family review matches ten whole graphs and verifies twenty witnesses.
+
+All **86 formerly open saved cases** were checked under the extended rules.
+Only RESET_DEVICES obtains a new full match. getmove/suicide and several address
+scale leads have partial origin rewrites but remain open. The saved dbisect
+baseline is still superseded by its separately recorded production milestone;
+this read-only triage does not rerun or redefine that result.
+
+```sh
+python3 scripts/check_lsr_global_indices.py --llvm-opt "$LLVM_OPT"
+python3 scripts/review_lsr_pointer_phases.py --pointer-family \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-global-indices \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_global_index_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-global-indices \
+  --output-dir /tmp/lsr-global-index-execution --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-global-index-review-03/report.json` and
+`/tmp/llparse-lsr-global-index-execution-03/report.json`; all-open triage:
+`/tmp/llparse-lsr-all-open-global-index-triage-01.json`. The ledger records hashes,
+applied rules, execution scope and artifact hashes. Open reviews fall **86 -> 85**;
+pointer leads **13 -> 12**. Raw counts stay 326/15/145 and production at 3a429368.
+No Python bug. Next investigate shared pointer origins under variable indexed
+reads, beginning with examboard, and the remaining getmove/suicide phases.

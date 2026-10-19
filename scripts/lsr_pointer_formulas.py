@@ -306,16 +306,18 @@ def fold_global_byte_bases(module, selected):
     return changed
 
 
-def rebase_constant_address_indices(module, selected):
+def rebase_constant_address_indices(module, selected, *, allow_eq_tests=False):
     """I=[K,I+S] -> J=[0,J+S], add K to all constant GEP read offsets.
 
     Restrict the integer PHI/update to plain i64 operations. Every current read
     must index a global byte address whose only users are constant-offset GEPs.
-    There are no scalar live-outs, tests or unadjusted direct pointer reads.
+    There are no scalar live-outs or unadjusted direct pointer reads. Optional
+    EQ/NE tests shift their literal bound by -K, preserving every current/update
+    predicate modulo 64 bits. Ordered predicates are never treated this way.
     """
     from llvm_ir.constants import ConstantInt
     from llvm_ir.globals import GlobalValue
-    from llvm_ir.instructions import Add, Phi
+    from llvm_ir.instructions import Add, ICmp, Phi, Predicate
     from llvm_ir.transform import set_operand
     from llvm_ir.types import IntegerType
 
@@ -335,30 +337,47 @@ def rebase_constant_address_indices(module, selected):
             update, latch = pairs[1 - index]
             if (start.value == 0 or not isinstance(update, Add) or update.flags or update.metadata
                     or update.operands[0] is not phi or not isinstance(update.operands[1], ConstantInt)
-                    or update.parent is not latch or len(update.uses) != 1 or update.uses[0].user is not phi
+                    or update.parent is not latch
+                    or (not allow_eq_tests and (len(update.uses) != 1 or update.uses[0].user is not phi))
                     or preheader is latch or set(header.predecessors()) != {preheader, latch}
                     or preheader.successors() != [header] or header not in latch.successors()):
                 continue
-            indexed, offsets = [], []
-            for use in phi.uses:
-                if use.user is update and use.index == 0:
-                    continue
+            indexed, offsets, tests = set(), set(), {}
+
+            def inspect_use(value, use):
+                if allow_eq_tests and isinstance(use.user, ICmp):
+                    test = use.user
+                    if (test.flags or test.metadata or test.pred not in (Predicate.EQ, Predicate.NE)
+                            or use.index not in (0, 1) or not isinstance(test.operands[1 - use.index], ConstantInt)):
+                        return False
+                    tests[test] = 1 - use.index
+                    return True
                 gep = use.user
                 if (use.index != 1 or not plain_byte_gep(module, gep)
-                        or not isinstance(gep.operands[0], GlobalValue)):
-                    break
+                        or not isinstance(gep.operands[0], GlobalValue) or gep.operands[1] is not value):
+                    return False
                 reads = _constant_gep_reads(module, gep)
                 if reads is None or reads[1]:
-                    break
-                indexed.append(gep)
-                offsets.extend(reads[0])
-            else:
-                if not indexed:
-                    continue
-                set_operand(phi, 2 * index, ConstantInt(type=start.type, value=0))
-                for gep in offsets:
-                    _add_gep_offset(gep, start.value)
-                changed += 1
+                    return False
+                indexed.add(gep)
+                offsets.update(reads[0])
+                return True
+
+            if not all(inspect_use(phi, use) for use in phi.uses if not (use.user is update and use.index == 0)):
+                continue
+            if allow_eq_tests and not all(inspect_use(update, use) for use in update.uses
+                                         if not (use.user is phi and use.index == 2 * (1 - index))):
+                continue
+            if not indexed:
+                continue
+            set_operand(phi, 2 * index, ConstantInt(type=start.type, value=0))
+            for gep in offsets:
+                _add_gep_offset(gep, start.value)
+            for test, bound_index in tests.items():
+                old = test.operands[bound_index]
+                value = (old.value - start.value + (1 << 63)) % (1 << 64) - (1 << 63)
+                set_operand(test, bound_index, ConstantInt(type=old.type, value=value))
+            changed += 1
     return changed
 
 
@@ -566,5 +585,57 @@ def advance_inverse_pointer_origins(module, selected):
                 for gep in readers:
                     replace_all_uses_with(gep, phi)
                     erase_instruction(gep)
+                changed += 1
+    return changed
+
+
+def split_shared_global_byte_bases(module, selected):
+    """(global+K)+I -> (global+I)+K, preserving the indexed value and its uses.
+
+    Create one unshifted address at the original insertion point. A shared
+    global+K value remains for its other users until ordinary dead cleanup.
+    Stable operands prevent new independent undef choices during association.
+    """
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.globals import GlobalValue
+    from llvm_ir.instructions import GetElementPtr
+    from llvm_ir.transform import insert_before, set_operand
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for block in function:
+        for indexed in list(block):
+            if not plain_byte_gep(module, indexed) or isinstance(indexed.operands[1], ConstantInt):
+                continue
+            base = indexed.operands[0]
+            if (not plain_byte_gep(module, base) or not isinstance(base.operands[0], GlobalValue)
+                    or not isinstance(base.operands[1], ConstantInt) or base.operands[1].value == 0
+                    or not stable(indexed)):
+                continue
+            root = GetElementPtr(type=indexed.type, _parent=None,
+                                 operands=[base.operands[0], indexed.operands[1]],
+                                 source_element_type=indexed.source_element_type, inbounds=False)
+            insert_before(indexed, root)
+            set_operand(indexed, 0, root)
+            set_operand(indexed, 1, base.operands[1])
+            changed += 1
+    return changed
+
+
+def remove_stable_zero_byte_offsets(module, selected):
+    """A stable plain byte GEP by zero is its original base value."""
+    from llvm_ir.constants import ConstantInt
+    from llvm_ir.transform import erase_instruction, replace_all_uses_with
+    from lsr_cleanup_review import stable
+
+    function = next(f for f in module.functions if f.name == selected)
+    changed = 0
+    for block in function:
+        for inst in list(block):
+            if (plain_byte_gep(module, inst) and isinstance(inst.operands[1], ConstantInt)
+                    and inst.operands[1].value % (1 << 64) == 0 and stable(inst.operands[0])):
+                replace_all_uses_with(inst, inst.operands[0])
+                erase_instruction(inst)
                 changed += 1
     return changed

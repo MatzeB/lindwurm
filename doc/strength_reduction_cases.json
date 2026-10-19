@@ -33,12 +33,13 @@
     "pointer_increment_phase_accounted": 4,
     "pointer_origins_and_fixed_trips_accounted": 1,
     "pointer_phase_accounted": 2,
-    "pointer_phase_or_sharing_review": 13,
+    "pointer_phase_or_sharing_review": 12,
     "pointer_update_placement_accounted": 1,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
     "retained_source_promises": 15,
     "scale_or_mask_review": 7,
+    "shared_global_index_origins_accounted": 1,
     "stable_constant_pointer_offsets_accounted": 1,
     "stable_pure_reuse_accounted": 4
   },
@@ -8764,7 +8765,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "A guarded equality-tested index origin now normalizes, but the whole graph still differs. Current pointer/address phases remain open; no closure from this partial rewrite."
       ],
       "group": "pointer_phase_or_sharing_review",
       "triage_group": "formula_or_cleanup_review",
@@ -8818,6 +8820,75 @@
           }
         },
         "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
+      },
+      "global_index_review": {
+        "directory": "case-00286",
+        "function": "getmove",
+        "source_sha256": {
+          "python": "8205ae865500e8d2ad9b0bd677fa40259b0e74f974eb162a93b71864861b5930",
+          "rust": "beaf518ad3d1c3871bf482c6e96e8077d66cc11e272d1709cb281cb0fa17109c"
+        },
+        "input_sha256": "4b3546f253f0de5ebe1613eff6ff9f0aada30edd11722a493d57b42676d47927",
+        "projections": {
+          "python": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {
+              "GetElementPtr": 18
+            },
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {
+              "GetElementPtr": 18
+            },
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "tested_address_indices": 1,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 1,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 3
+          }
+        },
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "report": "/tmp/llparse-lsr-global-index-review-03/report.json"
       }
     },
     {
@@ -9128,7 +9199,8 @@
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "A guarded equality-tested index origin now normalizes, but the whole graph still differs. Current pointer/address phases remain open; no closure from this partial rewrite."
       ],
       "group": "pointer_phase_or_sharing_review",
       "triage_group": "formula_or_cleanup_review",
@@ -9168,6 +9240,71 @@
           "rust": {}
         },
         "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
+      },
+      "global_index_review": {
+        "directory": "case-00292",
+        "function": "suicide",
+        "source_sha256": {
+          "python": "eb4d18e31533238347817fb797198571b3c94ebbad9559f61dcb57c965b8b3b6",
+          "rust": "e3ffe54a80432decbae79aa9634ed9972c4c4757624b397a1314983db15dc7b3"
+        },
+        "input_sha256": "4bc999566411219c5e9fc9ad211845d6bb21a6e0e40f165323c68871f49fc44f",
+        "projections": {
+          "python": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "tested_address_indices": 1,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 2,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 0
+          }
+        },
+        "projection_sha256": {},
+        "llvm_verified": false,
+        "graph_matches": false,
+        "report": "/tmp/llparse-lsr-global-index-review-03/report.json"
       }
     },
     {
@@ -9782,13 +9919,14 @@
       "opcode_delta": {
         "GetElementPtr": 1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "Associate each shared (DEVICE+8)+I as (DEVICE+I)+8 with stable operands, keeping every observed inner value. Rebase Rust I=[-4096,I+16] to J=[0,J+16], add -4096 to all address read offsets and shift every current/update EQ/NE literal bound by +4096. Reject ordered predicates, flags, metadata, variable bounds and escaping scalar/direct index pointers.",
+        "Fold compensated constant offsets and stable plain zero GEPs. Both full module graphs match with all flags/effects retained; both witnesses LLVM-verify. Both raw outputs use one counter/update; detailed origin/exit target costs are deferred, not claimed equal.",
+        "Actual original/Python/Rust and both projections pass 720 calls over 144 complete device tables. Check every state, padding word, cleared pointer, close count and ordered close log. A controlled non-deallocating close interface preserves nofree/capture contracts; real FILE lifetime behavior is not executed.",
+        "Reduced current/update address and EQ/NE tests pass 1,008 calls across 504 scenarios with wrapping origins and signed steps. Six LLVM-valid controls for early exit, omitted close, wrong bound and wrong compensation remain defined and fail their independent oracles. Nine prior family witness pairs and both cast/pointer follow-up pairs retain their hashes."
       ],
-      "group": "pointer_phase_or_sharing_review",
+      "group": "shared_global_index_origins_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -9826,6 +9964,77 @@
           "rust": {}
         },
         "report": "/tmp/llparse-lsr-pointer-family-review-01/report.json"
+      },
+      "global_index_review": {
+        "directory": "case-00323",
+        "function": "RESET_DEVICES",
+        "source_sha256": {
+          "python": "a86af8dda8872117e3a8baa37c1e96b3f7263940570d684913ac6422ec0ca01e",
+          "rust": "d960a10a62ccee96c984553bd1f04a67cb728c19f45062b9fbcd0a8a87a4d816"
+        },
+        "input_sha256": "453e2bbea7decbe7c48ac439dbc319122c4ab43926a97211df76ed36f2069b08",
+        "projections": {
+          "python": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 4,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 2,
+            "zero_byte_offsets": 2,
+            "dead_final": {
+              "GetElementPtr": 3
+            },
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 0
+          },
+          "rust": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "tested_address_indices": 1,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 2,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 0
+          }
+        },
+        "projection_sha256": {
+          "python": "cf612b0eeb03bc78c15c91ea0c008fe2f39c5d6684f50e2b1c272a4ba671ab68",
+          "rust": "518ddeb58addf06dccd302cb6c1ebee3b5d2682a11d6fac3536c450a35bc1fef"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "report": "/tmp/llparse-lsr-global-index-review-03/report.json",
+        "execution_report": "/tmp/llparse-lsr-global-index-execution-03/report.json"
       }
     },
     {
@@ -14644,10 +14853,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 1,
-    "accounted_with_graph_and_execution": 18,
+    "accounted_with_graph_and_execution": 19,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 86,
+    "open": 85,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },
@@ -14991,5 +15200,52 @@
     "verified_witnesses": 18,
     "previous_witnesses_unchanged": 8,
     "remaining_pointer_open": 13
+  },
+  "global_index_execution": {
+    "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "directory": "case-00323",
+    "actual_scenarios": 144,
+    "actual_calls": 720,
+    "source_sha256": {
+      "original": "453e2bbea7decbe7c48ac439dbc319122c4ab43926a97211df76ed36f2069b08",
+      "python": "a86af8dda8872117e3a8baa37c1e96b3f7263940570d684913ac6422ec0ca01e",
+      "rust": "916fc773bf69936811cba676e15c078a33782aafa7ea4201529e53154d7e4287",
+      "python_projected": "cf612b0eeb03bc78c15c91ea0c008fe2f39c5d6684f50e2b1c272a4ba671ab68",
+      "rust_projected": "518ddeb58addf06dccd302cb6c1ebee3b5d2682a11d6fac3536c450a35bc1fef"
+    },
+    "actual_negative_controls": 4,
+    "reduced_scenarios": 504,
+    "reduced_calls": 1008,
+    "reduced_negative_controls": 2,
+    "scope": "Five actual reset functions with a non-deallocating controlled close interface preserving nofree/capture contracts. Check every device state/padding/pointer and complete close-order log; real FILE lifetime behavior is not executed. Reduced current/update EQ/NE checks cover wrapping origins and signed steps.",
+    "artifacts": {
+      "python_projected-omitted-close.ll": "aa2357f2a90eecd69d4741ee795c87fc4f68d88f24b14efca361b2a563ad99ea",
+      "modular-wrong-compensation.ll": "fa632d637e9ce42fced3aa95e2807d1a02baa339ea2ef4bba1b424af43755a14",
+      "rust-early-exit.ll": "5ef41f042147f2c97f83bffc25f8ef705bbe270f998c8668d335d68dc9083fb8",
+      "rust-omitted-close.ll": "7e4b0c48b6ea1541ec352a8a07b4c5810a346c6d62d184e600ce269d4d06bc62",
+      "python_projected-early-exit.ll": "e5483d905fae70629787e449160e22e0a47ab85ec0321fa0e57ff3587731186a",
+      "modular-wrong-bound.ll": "a56d540dd79fe92636391f6e58c55a60fec769078c9f6ba43d88a01659520092",
+      "devices.ll": "784dc20c9faab6d7f3a6c35e77bb5fbf1ddfd8c4e188a38643bbb4b50d88b378",
+      "modular-indices.ll": "f1192e0c346a41d390ef444b84361cbdafa17fa26e933324e73a8778d861dc19"
+    }
+  },
+  "all_open_global_index_triage": {
+    "report": "/tmp/llparse-lsr-all-open-global-index-triage-01.json",
+    "report_sha256": "fbbff523a102cbdaae131789d3fc1f6eb0785afc57bac0e933eff529e64d5305",
+    "considered": 86,
+    "matches": [
+      "case-00323"
+    ],
+    "scope": "Saved baseline outputs; only complete graph matches are leads for closure. Failed/partial matches remain open. dbisect baseline remains superseded by the separately recorded production milestone."
+  },
+  "global_index_review": {
+    "report": "/tmp/llparse-lsr-global-index-review-03/report.json",
+    "report_sha256": "714fdae4f4658ce640afe5b8a852163ed320f77d18af4d4cc5c562134c928edc",
+    "matched_graphs": 10,
+    "verified_witnesses": 20,
+    "previous_family_witnesses_unchanged": 9,
+    "cast_pointer_followup_witnesses_unchanged": 2,
+    "remaining_pointer_open": 12,
+    "reciprocal_links_checked_before_and_after": true
   }
 }
