@@ -100,11 +100,23 @@ object identities no longer imply disjoint storage. The current pipeline only
 lowers frame accesses and preserves memory order thereafter. See
 [x86_stack_coloring.md](x86_stack_coloring.md) for target integration and switches.
 
+## Lifetime boundaries
+
+Whole-object lifetime boundaries can enter contents reconstruction as full
+writes of undefined contents. This disconnects a new lifetime's partial stores
+from the previous lifetime's bytes, so directly accessed arrays can share
+storage even when no individual store initializes the entire object. The
+existing SSA construction handles joins, loops and repeated regions; it does
+not need a separate interval-coloring algorithm. Missing boundaries retain
+ordinary contents dependencies. The target must preserve boundary ordering
+against memory accesses until coloring, and must not interpret a partial
+extent as a whole-object kill.
+
 ## Next steps
 
 Indirect alloca access coverage and escape analysis remain follow-ups. For
 potentially escaped addresses, begin the conservative lifetime at the first
 access or address materialization and retain it along reachable paths through
 function end. Proving that an address does not escape is insufficient if
-accesses through copies of that address are missing from the model. Lifetime intrinsics and
-byte-range modeling are deferred.
+accesses through copies of that address are missing from the model. Lifetime
+reuse for such objects and byte-range modeling are deferred.

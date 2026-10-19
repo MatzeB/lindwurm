@@ -90,10 +90,10 @@ Next improvements, with priorities to be checked against real inputs:
    Allocas aligned beyond 16 bytes are allocated like dynamic ones rather
    than realigning the frame. `inalloca`, `swifterror`, nonzero
    alloca address spaces and oversized frames fail explicitly. Lifetime-based
-   slot reuse needs control-flow and escape analysis; lifetime markers emit
-   nothing and every alloca keeps its own slot until then. Private spill slots
-   now share offsets using contents-SSA interference; alloca access coverage
-   and escape analysis remain (doc/stack_coloring.md).
+   slot reuse works for completely modeled direct accesses, including partial
+   stores within whole-object lifetime regions. Private spill slots also share
+   offsets using contents-SSA interference. Address-taken alloca reuse still
+   needs indirect access coverage and escape analysis (doc/stack_coloring.md).
    Consider moving late combining after frame lowering separately, so combines
    can inspect resolved addresses and prologue/epilogue instructions.
 6. Floating point: further libcalls, the external fp80 ABI and
@@ -844,15 +844,16 @@ comparison here predates spill coloring; dated measurements belong in
 
 Directly accessed allocas can now use the same contents analysis when every
 reference is a supported constant-offset memory access. Address-taken allocas
-and objects with unsupported accesses remain opaque, and selection still
-discards `llvm.lifetime.start` and `llvm.lifetime.end`. Left:
+and objects with unsupported accesses remain opaque. Whole-object lifetime
+markers now survive selection and scheduling and cut contents dependencies,
+including across CFG joins and repeated loop regions. Partial extents and
+unresolved pointers remain conservative. Left:
 
 - Extend complete access coverage beyond recognized direct memory operations.
   A materialized address currently prevents promotion even if its uses do not
   escape; indirect loads/stores need to participate in the contents model.
-- Preserve lifetime markers through selection and scheduling, then analyze
-  alloca lifetimes across the CFG, including repeated regions and loops.
-  Account for accesses and address materialization moved outside a marked
+- Extend lifetime reuse to address-taken objects. Account for accesses and
+  address materialization moved outside a marked
   region: a freely placed or rematerialized LEA must not silently authorize
   unsafe overlap. Missing or inconsistent lifetime information needs a
   conservative fallback.

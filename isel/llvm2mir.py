@@ -327,11 +327,9 @@ def _no_code_intrinsic(instruction: Instruction) -> bool:
     if not isinstance(target, Function):
         return False
     name = target.name
-    return name in (
-        "llvm.assume",
-        "llvm.lifetime.start",
-        "llvm.lifetime.end",
-    ) or name.startswith(("llvm.dbg.", "llvm.lifetime.start.p", "llvm.lifetime.end.p"))
+    # Lifetime boundaries must order memory operations even though they emit
+    # no instructions: stack coloring can reuse storage across a boundary.
+    return name == "llvm.assume" or name.startswith("llvm.dbg.")
 
 
 def _threadlocal_address(instruction: Instruction) -> bool:

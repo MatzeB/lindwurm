@@ -13,6 +13,7 @@ from mir.verify import MIVerifyContext, check_function
 from x86.frame import x86_layout_frame
 from x86.gen.instructions import I_LEA64r, I_MOV64mr, I_MOV64rm
 from x86.isel.lowering import lower_to_x86
+from x86.lifetime import LIFETIME_END, LIFETIME_START
 from x86.operands import AddressProperties
 from x86.policy import x86_policy
 
@@ -122,7 +123,7 @@ def test_equal_sized_allocas_are_not_cse_candidates() -> None:
 
 
 @pytest.mark.parametrize("with_size", [False, True])
-def test_lifetime_markers_forward_memory_state(with_size: bool) -> None:
+def test_lifetime_markers_order_memory_state(with_size: bool) -> None:
     parameters = "i64, ptr" if with_size else "ptr"
     arguments = "i64 8, ptr %slot" if with_size else "ptr %slot"
     function = _select(f"""
@@ -147,12 +148,20 @@ def test_lifetime_markers_forward_memory_state(with_size: bool) -> None:
     store = load_state.owner
     assert store.name is I_MOV64mr
     assert load.operands[0].value is store.results[0]
-    assert function.entry().outs[0].operands[0].value is load.results[0]
-    store_state = store.operands[0].value
-    assert isinstance(store_state.owner, Operation)
-    first_store = store_state.owner
-    assert first_store.name is I_MOV64mr
-    assert first_store.operands[0].value is function.entry().arguments[0]
+    state = function.entry().outs[0].operands[0].value
+    for opcode in (
+        LIFETIME_END,
+        I_MOV64rm,
+        I_MOV64mr,
+        LIFETIME_START,
+        LIFETIME_END,
+        I_MOV64mr,
+        LIFETIME_START,
+    ):
+        assert isinstance(state.owner, Operation)
+        assert state.owner.name is opcode
+        state = state.owner.operands[0].value
+    assert state is function.entry().arguments[0]
     assert not any(op.name.name.startswith("CALL") for op in operations)
 
 

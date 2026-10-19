@@ -58,12 +58,31 @@ can set `CGContext.stack_coloring` or pass `stack_coloring=False` to
 `x86_layout_frame`. The generic algorithm is described in
 [stack_coloring.md](stack_coloring.md).
 
-## Remaining alloca work
+## Lifetime boundaries and remaining alloca work
 
 Fixed allocas start opaque; only those with proven direct access coverage are
-promoted to contents SSA. Selection validates but discards
-`llvm.lifetime.start` and `llvm.lifetime.end`; their presence does not currently
-shorten a frame object's lifetime. Supporting address-taken alloca reuse needs
+promoted to contents SSA. LLVM transfer orders `llvm.lifetime.start/end` with
+memory effects. Selection retains whole-object fixed-alloca boundaries as
+`x.LIFETIME_START` and `x.LIFETIME_END`, scheduled `NO_CODE` pseudos with state
+inputs/results and symbolic frame addresses. They do not create LEAs and emit
+no instructions. Both the pointer-only form and the older byte-count form
+are supported; an old size must equal the allocation size or be `-1`.
+
+For an object with complete direct access coverage, either boundary defines
+fresh undefined contents. Partial stores after a start therefore do not keep
+incoming bytes alive before the start. The existing contents SSA handles
+repeated regions and CFG joins, including loop backedges. Actual reads and
+writes still determine interference; missing markers leave those ordinary
+dependencies intact. Marker-only objects are discarded before layout.
+`lifetime_coloring.ll` and its MIR captures cover disjoint and overlapping
+contents, partial extents, unused allocations and branch/loop regions; the
+LLVM runtime checker runs with coloring enabled and disabled.
+
+Unknown pointers, dynamic allocas and partial extents are ignored. Old MIR
+captures with stateless markers also stay conservative. A LEA or unsupported
+memory access still rejects the entire object, even with lifetime markers;
+moving or rematerializing an address cannot silently enable reuse.
+Supporting address-taken alloca reuse needs
 complete access/escape information and lifetime analysis that remains safe
 when address materialization moves across markers. Spill contents SSA and
 offset sharing already exist independently of that work.

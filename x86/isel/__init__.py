@@ -392,6 +392,7 @@ from ..instruction_lists import (
     ROUNDING_IMMEDIATES,
     VEX_INT_MEMORY_CONVERSIONS,
 )
+from ..lifetime import LIFETIME_END, LIFETIME_START, discard_unused_lifetimes
 from ..mutate import make_jump as make_jump
 from ..operands import (
     CCODE,
@@ -1541,9 +1542,32 @@ def _isel_builtin(
         return state, saved
 
     if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
-        # LLVM-to-MIR transfer validates the signature before state planning.
-        # Slots live for the entire frame until we implement lifetime-based
-        # reuse. Do not materialize a pointer used only by these markers.
+        pointer = source_operands[-1]
+        # Old captures can contain transparent markers, with no ordering
+        # against accesses. Those cannot authorize storage reuse.
+        if input_state(llvm_call) is not None and _is_static_alloca(ctx, pointer):
+            slot = _alloca_slot(ctx, g.operation(pointer))
+            size = (
+                g.int_constant(source_operands[1]) if len(source_operands) == 3 else -1
+            )
+            if size in (-1, slot.size_bytes):
+                opcode = (
+                    LIFETIME_START
+                    if target_name.startswith("llvm.lifetime.start")
+                    else LIFETIME_END
+                )
+                operation = new_mi_operation(opcode, isel_parent(ctx, llvm_call))
+                _isel_state_op(
+                    ctx, operation, opcode.OP_state, _state_input(ctx, llvm_call)
+                )
+                add_address_op(
+                    operation, opcode.OP_address, _stack_address(slot), None, None, 0
+                )
+                state = add_state_res(operation, opcode.RES_state)
+                isel_map_state(ctx, llvm_call, state)
+                return state, None
+        # Unknown pointers, partial extents and dynamic allocas stay opaque.
+        # Do not materialize a pointer used only by these markers.
         return _isel_builtin_state(ctx, llvm_call), None
 
     if _is_discarded_intrinsic(target_name):
@@ -5705,4 +5729,5 @@ def _select_function(ctx: X86ISel) -> MIFunction:
             break
 
     _isel_dynamic_stack.thread_stack_pointer(ctx)
+    discard_unused_lifetimes(ctx.function)
     return ctx.function

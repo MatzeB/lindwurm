@@ -505,13 +505,18 @@ control-flow facts.
 `--fixed-alloca-state` leaves a constant-size alloca in the entry block without
 a state operand or result; dynamic and non-entry allocas stay ordered.
 `--transparent-intrinsics` does likewise for direct, void, bundle-free
-`llvm.assume`, `llvm.dbg.*`, and `llvm.lifetime.start/end` calls. Their generic
+`llvm.assume` and `llvm.dbg.*` calls. Their generic
 operations and data operands remain available to later passes.
 Lifetime intrinsic calls are validated during LLVM-to-MIR transfer, before
 state planning and scalar type legalization, regardless of the transparency
 policy. Both the pointer-only and older constant-i64-size-plus-pointer forms
-are accepted. X86 selection only discards the already validated markers;
-unused transparent calls need not reach selection at all.
+are accepted. Lifetime calls stay on the ordered state chain: whole-object
+markers for fixed allocas become dependency-only x86 pseudos, allowing stack
+contents reconstruction to cut off old contents at a lifetime boundary.
+Unknown pointers, dynamic allocations and partial extents are discarded by
+selection without materializing an address. Transparent markers in older MIR
+captures cannot authorize reuse because they lack ordering against accesses.
+See [x86_stack_coloring.md](x86_stack_coloring.md).
 `--constant-load-state` also recognizes constant-offset GEPs, byte pointer
 adds, and pointer bitcasts rooted at a local constant global. The load must
 fit inside the global's allocated size and meet its alignment under the

@@ -20,6 +20,7 @@ from regalloc.stack_ssa import (
 )
 
 from .frame import stack_addresses
+from .lifetime import LIFETIME_MARKERS, discard_unused_lifetimes
 from .operands import AddressOperand, AddressProperties
 from .traits import MAY_LOAD, MAY_STORE
 from .trap import TrapProperties
@@ -90,6 +91,15 @@ def _stack_access(
     assert address is not None
     opcode = operation.name
     assert isinstance(opcode, MIOperationName)
+    if opcode in LIFETIME_MARKERS:
+        if (
+            address.offset != 0
+            or properties.base != -1
+            or properties.index != -1
+            or properties.segment is not None
+        ):
+            raise ValueError("Lifetime boundary must name an entire stack object")
+        return StackAccess(operation, slot, reads=False, writes=True, full_write=True)
     addresses = [
         spec for spec in opcode.operands_results if isinstance(spec, AddressOperand)
     ]
@@ -141,7 +151,11 @@ def stack_accesses(function: MIFunction) -> list[StackAccess]:
             or slot.pushed is not None
         ):
             continue
-        if opaque and operation.name.name not in _BOUNDED_ACCESSES:
+        if (
+            opaque
+            and operation.name.name not in _BOUNDED_ACCESSES
+            and operation.name not in LIFETIME_MARKERS
+        ):
             rejected.add(slot)
             continue
         try:
@@ -189,4 +203,5 @@ def x86_reconstruct_stack_contents(function: MIFunction) -> None:
     if function.has_property(FRAME_LOWERED):
         raise ValueError("Stack SSA reconstruction requires symbolic frame addresses")
     remove_stack_contents(function)
+    discard_unused_lifetimes(function)
     reconstruct_stack_contents(function, stack_accesses(function))

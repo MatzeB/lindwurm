@@ -1,0 +1,233 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)
+declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)
+declare void @llvm.lifetime.start(ptr nocapture)
+declare void @llvm.lifetime.end(ptr nocapture)
+declare i64 @disjoint(i64, i64)
+declare i64 @overlap(i64, i64)
+declare i64 @partial_extent(i64, i64)
+declare void @unused()
+declare i64 @regions(i1, i32)
+}
+g = import generic
+func @disjoint {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %llvm.lifetime.end:llvm<ptr> = g.global [@llvm.lifetime.end]
+    %llvm.lifetime.start:llvm<ptr> = g.global [@llvm.lifetime.start]
+    %1:llvm<i64> = g.constant [constant="i64 16"]
+    %llvm.lifetime.end.p0:llvm<ptr> = g.global [@llvm.lifetime.end.p0]
+    %2:llvm<i64> = g.constant [constant="i64 16"]
+    %llvm.lifetime.start.p0:llvm<ptr> = g.global [@llvm.lifetime.start.p0]
+    %3:llvm<i32> = g.constant [constant="i32 1"]
+    %4:llvm<i32> = g.constant [constant="i32 1"]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %4
+    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %3
+    %5:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %2, %a, %0
+    %6:state = g.store [align=16, volatile=true] %x, %a, %5
+    %av:llvm<i64>, %7:state = g.load [align=16, volatile=true] %a, %6
+    %8:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %a, %7
+    %9:state = g.call [function_type=llvm<"void (ptr)">] %llvm.lifetime.start, %b, %8
+    %10:state = g.store [align=16, volatile=true] %y, %b, %9
+    %bv:llvm<i64>, %11:state = g.load [align=16, volatile=true] %b, %10
+    %12:state = g.call [function_type=llvm<"void (ptr)">] %llvm.lifetime.end, %b, %11
+    %sum:llvm<i64> = g.add %av, %bv
+    g.return
+    > ^exit %12, %sum
+  ^exit(%13:state, %14:llvm<i64>):
+}
+// ```output
+// disjoint:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rdi, (%rsp)
+// 	movq	(%rsp), %rax
+// 	movq	%rsi, (%rsp)
+// 	movq	(%rsp), %rcx
+// 	addq	%rcx, %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @overlap {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 16"]
+    %2:llvm<i64> = g.constant [constant="i64 16"]
+    %llvm.lifetime.end.p0:llvm<ptr> = g.global [@llvm.lifetime.end.p0]
+    %3:llvm<i64> = g.constant [constant="i64 16"]
+    %4:llvm<i64> = g.constant [constant="i64 16"]
+    %llvm.lifetime.start.p0:llvm<ptr> = g.global [@llvm.lifetime.start.p0]
+    %5:llvm<i32> = g.constant [constant="i32 1"]
+    %6:llvm<i32> = g.constant [constant="i32 1"]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %6
+    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %5
+    %7:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %4, %a, %0
+    %8:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %3, %b, %7
+    %9:state = g.store [align=16, volatile=true] %x, %a, %8
+    %10:state = g.store [align=16, volatile=true] %y, %b, %9
+    %av:llvm<i64>, %11:state = g.load [align=16, volatile=true] %a, %10
+    %bv:llvm<i64>, %12:state = g.load [align=16, volatile=true] %b, %11
+    %13:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %2, %a, %12
+    %14:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %b, %13
+    %sum:llvm<i64> = g.add %av, %bv
+    g.return
+    > ^exit %14, %sum
+  ^exit(%15:state, %16:llvm<i64>):
+}
+// ```output
+// overlap:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	%rdi, (%rsp)
+// 	movq	%rsi, 16(%rsp)
+// 	movq	(%rsp), %rax
+// 	movq	16(%rsp), %rcx
+// 	addq	%rcx, %rax
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @partial_extent {
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 8"]
+    %2:llvm<i64> = g.constant [constant="i64 8"]
+    %3:llvm<i64> = g.constant [constant="i64 8"]
+    %llvm.lifetime.end.p0:llvm<ptr> = g.global [@llvm.lifetime.end.p0]
+    %4:llvm<i64> = g.constant [constant="i64 8"]
+    %llvm.lifetime.start.p0:llvm<ptr> = g.global [@llvm.lifetime.start.p0]
+    %5:llvm<i32> = g.constant [constant="i32 1"]
+    %6:llvm<i32> = g.constant [constant="i32 1"]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %6
+    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %5
+    %7:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %4, %a, %0
+    %8:state = g.store [align=16, volatile=true] %x, %a, %7
+    %av:llvm<i64>, %9:state = g.load [align=16, volatile=true] %a, %8
+    %10:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %3, %a, %9
+    %11:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %2, %b, %10
+    %12:state = g.store [align=16, volatile=true] %y, %b, %11
+    %bv:llvm<i64>, %13:state = g.load [align=16, volatile=true] %b, %12
+    %14:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %b, %13
+    %sum:llvm<i64> = g.add %av, %bv
+    g.return
+    > ^exit %14, %sum
+  ^exit(%15:state, %16:llvm<i64>):
+}
+// ```output
+// partial_extent:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	movq	%rdi, (%rsp)
+// 	movq	(%rsp), %rax
+// 	movq	%rsi, 16(%rsp)
+// 	movq	16(%rsp), %rcx
+// 	addq	%rcx, %rax
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @unused {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.constant [constant="i64 128"]
+    %llvm.lifetime.end.p0:llvm<ptr> = g.global [@llvm.lifetime.end.p0]
+    %2:llvm<i64> = g.constant [constant="i64 128"]
+    %llvm.lifetime.start.p0:llvm<ptr> = g.global [@llvm.lifetime.start.p0]
+    %3:llvm<i32> = g.constant [constant="i32 1"]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[128 x i8]>] %3
+    %4:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %2, %a, %0
+    %5:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %a, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// unused:
+// 	.cfi_startproc
+// 	retq
+// 	.cfi_endproc
+// ```
+func @regions {
+  ^entry(%0:state, %choose:llvm<i1>, %count:llvm<i32>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %3:llvm<i32> = g.constant [constant="i32 1"]
+    %4:llvm<i64> = g.constant [constant="i64 -1"]
+    %5:llvm<i64> = g.constant [constant="i64 13"]
+    %6:llvm<i64> = g.constant [constant="i64 -1"]
+    %7:llvm<i64> = g.constant [constant="i64 16"]
+    %llvm.lifetime.end.p0:llvm<ptr> = g.global [@llvm.lifetime.end.p0]
+    %8:llvm<i64> = g.constant [constant="i64 11"]
+    %9:llvm<i64> = g.constant [constant="i64 16"]
+    %llvm.lifetime.start.p0:llvm<ptr> = g.global [@llvm.lifetime.start.p0]
+    %10:llvm<i32> = g.constant [constant="i32 1"]
+    %11:llvm<i32> = g.constant [constant="i32 1"]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %11
+    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[2 x i64]>] %10
+    g.br
+    > ^loop %0, %2, %1
+  ^loop(%12:state, %n:llvm<i32>, %total:llvm<i64>):
+    g.br [probabilities=(0x40000000, 0x40000000)] %choose
+    > ^left %12
+    > ^right %12
+  ^left(%13:state):
+    %14:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %9, %a, %13
+    %15:state = g.store [align=16, volatile=true] %8, %a, %14
+    %av:llvm<i64>, %16:state = g.load [align=16, volatile=true] %a, %15
+    %17:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %7, %a, %16
+    g.br
+    > ^join %17, %av
+  ^right(%18:state):
+    %19:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %6, %b, %18
+    %20:state = g.store [align=16, volatile=true] %5, %b, %19
+    %bv:llvm<i64>, %21:state = g.load [align=16, volatile=true] %b, %20
+    %22:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %4, %b, %21
+    g.br
+    > ^join %22, %bv
+  ^join(%23:state, %v:llvm<i64>):
+    %sum:llvm<i64> = g.add %total, %v
+    %next:llvm<i32> = g.add %n, %3
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next, %count
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^loop %23, %next, %sum
+    > ^exit %23
+  ^exit(%24:state):
+    g.return
+    > ^abi_exit %24, %sum
+  ^abi_exit(%25:state, %26:llvm<i64>):
+}
+// ```output
+// regions:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	jmp	.LBB4_3
+// 	.p2align	4
+// .LBB4_1:
+// 	movq	$13, (%rsp)
+// 	movq	(%rsp), %rdx
+// .LBB4_2:
+// 	addq	%rdx, %rax
+// 	incl	%ecx
+// 	cmpl	%esi, %ecx
+// 	jae	.LBB4_5
+// .LBB4_3:
+// 	testb	$1, %dil
+// 	je	.LBB4_1
+// 	movq	$11, (%rsp)
+// 	movq	(%rsp), %rdx
+// 	jmp	.LBB4_2
+// .LBB4_5:
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

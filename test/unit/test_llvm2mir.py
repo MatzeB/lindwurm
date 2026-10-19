@@ -416,7 +416,7 @@ def test_lifetime_signatures_keep_original_pointer_types(
     assert module is not None
     function = llvm2mir(module.functions[-1], no_code_intrinsic_state=transparent)
     call = next(op for op in function.entry() if op.name is I_Call)
-    assert len(call.results) == (0 if transparent else 1)
+    assert len(call.results) == 1
     assert g.pointer_address_space(g.call_arguments(call)[-1]) == address_space
     ctx = MIVerifyContext()
     check_function(ctx, function)
@@ -451,12 +451,14 @@ def test_fixed_entry_alloca_and_no_code_intrinsics_are_transparent() -> None:
     assert len(allocas[0].operands) == 1
     assert len(allocas[1].results) == 2
     assert allocas[1].operands[-1].value is entry.arguments[0]
-    assert all(len(call.results) == 0 for call in calls)
+    assume, lifetime = calls
+    assert not assume.results
     assert all(
-        all(not isinstance(operand.value.type, StateType) for operand in call.operands)
-        for call in calls
+        not isinstance(operand.value.type, StateType) for operand in assume.operands
     )
-    assert entry.outs[0].operands[0].value is allocas[1].results[-1]
+    assert len(lifetime.results) == 1
+    assert lifetime.operands[-1].value is allocas[1].results[-1]
+    assert entry.outs[0].operands[0].value is lifetime.results[-1]
     later = next(op for op in following if op.name is I_Alloca)
     assert len(later.results) == 2
     ctx = MIVerifyContext()
