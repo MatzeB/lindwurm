@@ -11020,3 +11020,25 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_lsr_search_bounds_{bench,151,verify,151_verify,candidates,inline}.log.
   Remaining final-output differences still need classification; parity is not
   established by these counter improvements or verifier results alone.
+
+## Classify and execute the remaining Python inline differences
+
+- Reviewed all nine inline mismatches beyond operand ordering. They involve
+  equivalent counter phases/origins, pure instruction placement, stronger dead
+  code removal, and one extra Rust address calculation. Record the individual
+  algebra and limits in doc/strength_reduction_differences.md. Raw comparison
+  counts remain six exact/eight operand-order-only/nine other differences.
+- Added scripts/check_lsr_inline_differences.py, consuming a saved fresh inline
+  comparison. It executes original, Python and Rust programs together against
+  independent expected returns, callback hashes, and full memory checks.
+  Includes 64-bit list layout, allocation sentinel initialization, all untouched
+  buffer/list fields, exhaustive i8 equality inputs, and poison confined to
+  dead arithmetic. Nonterminating and undefined executions are not run.
+- All nine generated modules LLVM-verify and pass 1,107 function calls over
+  369 scenarios. Three verified negative controls reject a wrong return,
+  discarded callback argument and extra store. Reports retain the reference
+  revision and source digests. Ruff formatting/checking pass.
+  Artifacts: /tmp/llparse-lsr-inline-execution-03,
+  /tmp/llparse_lsr_inline_execution_03.log.
+- This explains the small inline cases without claiming full corpus parity.
+  The broader 142 non-order differences remain to be classified.

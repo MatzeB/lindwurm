@@ -1,0 +1,78 @@
+# Strength-reduction output differences
+
+Reference: Python `af583f584cd339bab94fe36ddfd19d3b73b85670`.
+Native comparison: Rust `11787269`. Raw comparison counts remain unchanged.
+This document records explanations and additional evidence; it does not redefine
+nonidentical output as an exact match.
+
+## Python inline tests
+
+Of 23 cases, six match exactly and eight more differ only in PHI incoming-pair
+or symmetric equality operand order. The remaining nine are explained below.
+Their generated original/Python/Rust harnesses pass LLVM verification and 1,107
+function calls across 369 input scenarios. All three versions are checked
+against independent expectations where an observable result exists.
+
+| Test (without `test_`) | Difference | Explanation |
+| --- | --- | --- |
+| `any_extend` | Dead setup and negated countdown | Rust uses `r = -d` modulo i32, advancing by +2 where Python advances `d` by -2. Both stop on zero. Python also retains unused setup arithmetic. |
+| `chain_head_also_rewritten_as_an_ordinary_fixup` | Pointer origin and one extra address instruction | Python's pointer starts at allocation+48, Rust's at allocation+72; both advance by 120. Every store compensates for the 24-byte difference. Rust recomputes an address that Python reuses. |
+| `compare_scales_need_the_scaled_sum_to_fit` | Counter phase and exit read | Python's PHI is Rust's PHI minus one modulo i8. Python's increment supplies Rust's current value; Python's second add supplies Rust's exit test. Both return -1. |
+| `exit_test_without_maximum` | Independent instruction placement | The same pure sum update is placed before versus after the separate exit-result expression. SSA dependencies and the signed exit comparison agree. |
+| `iv_users` | Dead load removal | Rust removes an unused ordinary nonvolatile load and its address. Callback arguments and the returned trip count agree. Equality operand order also differs. |
+| `negated_scale_compare_with_both_offsets` | Negated equality counter | `start-42` and `42-start` have identical zero tests. The backedge is constant false. All 256 i8 inputs are checked. |
+| `subexpressions_keep_nested_recurrences` | Dead arithmetic removal | Python retains unused products and a sum. They have no side effects or poison-consuming users. Both retain the fixed loop control and return void. |
+| `unrolled_offsets_share_a_use` | Pointer origin | Python uses base+8 with offsets -8/-4/0; Rust uses base with offsets 0/4/8. The same three locations are written per four-element iteration. |
+| `uses_in_unreachable_blocks_read_poison` | Counter phase and live exit read | Rust's PHI is Python's PHI plus one; Python returns its increment where Rust returns its current value. The unreachable incoming value is poison in both. |
+
+### Execution coverage
+
+- Countdowns: 16 positive even trip counts and five setup values, including a
+  poison argument used only by dead arithmetic. Odd counts and enormous
+  wrapping iteration counts are not executed.
+- Linked list: check every field and padding byte in the 2,424-byte allocation,
+  including all 60 written node labels/links and untouched nodes. A test-only
+  malloc wrapper initializes fresh allocations with a sentinel. The checker
+  uses the port's 64-bit pointer layout; it does not replace the pass's IR.
+- Exit sum: signed minimum, negative values, zero, and positive counts through
+  512, checked against `max(n,1)*(max(n,1)-1)/2`.
+- Counter users: eight trip counts through 64, checking both return values and
+  an ordered rolling hash of callback arguments. The retained Python loads use
+  a valid initialized buffer; undefined executions through bad pointers are
+  not used as test evidence.
+- Nested dead arithmetic: five argument combinations, including integer
+  boundaries and poison used solely by discarded arithmetic.
+- Unrolled stores: five sizes through 64 elements; check all 256 buffer slots
+  after each call, including sentinel slots that must remain untouched.
+- Unreachable uses: both live exit branches, checking return values and absence
+  of callback effects. The permanently looping input is not executed.
+
+Three LLVM-valid negative controls must exit with failure: replace the i8
+result with zero, discard a callback argument, and introduce a store into an
+untouched slot. These checks ensure that the harnesses observe returned values,
+callback effects and the write footprint.
+
+```sh
+python3 scripts/compare_strength_reduction_unit_sources.py \
+  --ignore-local-names --classify-operand-order \
+  --rust-binary ../llparse_rusty_target/debug/examples/x86_strength_reduce \
+  --output-dir /tmp/inline-comparison
+python3 scripts/check_lsr_inline_differences.py \
+  --comparison-dir /tmp/inline-comparison \
+  --output-dir /tmp/inline-execution \
+  --llvm-opt /path/to/llvm-21/bin/opt
+```
+
+The comparison command exits with status 1 while textual differences remain;
+its output directory still contains the complete comparison. Execution reports
+include the Python revision and SHA-256 hashes of all three input versions.
+The initial checked artifacts are `/tmp/llparse-lsr-inline-execution-03`.
+
+## What remains
+
+These nine explanations account for the small inline cases, including an
+optimization difference in address reuse. They do not establish equivalence of
+arbitrary inputs or classify the broader corpus. In the 486-function sample,
+142 differences remain beyond the narrow operand-order category. Continue
+checking those for extra counters, incomplete transformations, conservative
+poison handling, and choices attributable to the deferred target cost model.

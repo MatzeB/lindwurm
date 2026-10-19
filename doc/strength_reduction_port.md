@@ -1593,3 +1593,15 @@ Both broad replays complete without failures and all emitted IR LLVM-verifies.
 Raw comparison counts remain 327/17/142 across 486 cases and 98/6/47 across 151
 (exact/operand-order-only/other differences). Counter improvements have not
 established full parity; classify the remaining output differences next.
+
+## Inline difference classification and executions
+
+All nine inline cases beyond operand order now have individual explanations in
+[strength_reduction_differences.md](strength_reduction_differences.md). They are
+counter phases/origins, pure instruction placement, dead-code removal and one
+extra address calculation. The execution checker passes 1,107 original/Python/
+Rust calls over 369 scenarios and rejects three LLVM-valid negative controls.
+It checks returns, callback hashes, written memory and untouched sentinels.
+Raw comparison counts remain unchanged. These bounded executions supplement
+the documented algebra; they do not prove general equivalence or classify the
+remaining 142 broader-corpus differences.
