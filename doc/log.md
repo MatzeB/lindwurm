@@ -11970,3 +11970,34 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Reports: /tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json,
   /tmp/llparse-lsr-fixed-iteration-check-04/report.json and
   /tmp/llparse-lsr-fixed-iteration-regression-01/report.json.
+
+## 2026-10-19 — Preserve single-read seeds and audit the GEP preparation boundary
+
+- Account for sphereflake main, qbsort main and assembler main. The first two
+  have private decrement-test phases with an opaque initializer read exactly
+  once; retiming its plain offset does not duplicate that read. Preserve
+  samesign comparisons because both operand bit patterns remain identical.
+  Assembler instead cancels inverse plain offsets at one comparison read.
+  Shared unstable initializers and multi-read unstable inverse results decline.
+- Extend the native provenance diagnostic with a separate snapshot after the
+  driver's initial scalar-GEP lowering. The three retained original Add nsw
+  operations have unchanged properties, direct inputs and use sites. Their
+  strict original dependency fields stay false; dependencies from the explicit
+  preparation boundary stay unchanged. Never relabel this as strict original
+  preservation. A native test rejects subsequent load-address and PHI changes.
+- Ten native audit tests and Clippy pass. Thirty-nine fixtures and 172,544
+  reduced phase/inverse calls pass, including unannotated seeds, same-sign
+  comparisons, volatile/undef/poison structural guards and two defined controls.
+  The 24 fixed-exit fixtures/86,870 congruences/672 calls/two controls still pass.
+  Graph/scope, cleanup and Ruff checks pass. Undefined paths are not executed.
+- Check all 57 open cases; three gain dispositions, leaving 54. Nineteen earlier
+  affine pairs remain accounted; eighteen keep executable witness hashes.
+  Final phase cleanup removes four Cholesky forwarding blocks per witness;
+  rerun its existing 1,680 actual/source/projected calls and four controls
+  successfully. Fresh native diagnostics reproduce all 22 selected saved raw
+  outputs. Production transformations/costs stay unchanged at 573c8ac2, with
+  existing all-486 verifier evidence and raw counts 326/15/145. No new Python bug.
+- Reports: /tmp/llparse-lsr-private-seed-open-triage-02/report.json,
+  /tmp/llparse-lsr-single-seed-check-02/report.json,
+  /tmp/llparse-lsr-single-seed-regression-01/report.json and
+  /tmp/llparse-lsr-single-seed-cholesky-execution-01/report.json.

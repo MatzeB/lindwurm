@@ -21,9 +21,9 @@ another mandatory optimization before classifying it.
 Parity work follows the [grouped parity plan](strength_reduction_parity_plan.md).
 The saved broad comparison has 486 cases: 326 exact, 15 operand-order-only,
 and 145 other differences. All raw Rust outputs verify. The
-[case ledger](strength_reduction_cases.json) has **57 open reviews**: three
+[case ledger](strength_reduction_cases.json) has **54 open reviews**: three
 counter excesses, seven counter reductions, dbisect's remaining formulas and
-46 formula/cleanup leads. The latest production change is dominating plain
+43 formula/cleanup leads. The latest production change is dominating plain
 integer arithmetic reuse at `573c8ac2`. Later commits account for alternative
 outputs without changing production or target costs.
 
@@ -34,7 +34,11 @@ Validate each rule with representative reduced execution and guard tests.
 A separate actual-function harness is useful when a specific unresolved risk
 requires one; it is not mandatory for every corpus copy of an already proved
 local identity. Keep flags/effects in executable witnesses and separately audit
-any differing original promises. Do not count a graph similarity or a passing
+any differing original promises. The native auditor reports strict original
+dependencies separately from dependencies after the driver's scalar-GEP
+preparation. The latter still requires original instruction identity,
+properties, direct inputs and consuming use sites; later dependency changes
+remain rejected. Do not count a graph similarity or a passing
 bounded execution alone as equivalence.
 
 Current rule coverage includes affine current/update views, compensated pointer

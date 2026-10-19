@@ -6,12 +6,15 @@ def retime_private_update_tests(module, selected):
 
     Both observed values agree modulo the scalar width on every iteration.
     Only the update may use C; only the backedge and one latch comparison may
-    use its update. Plain operations and stable seeds preserve poison/choices.
+    use its update. Plain operations preserve poison. An unstable seed must
+    have exactly its initialization read, so retiming translates that one read
+    through a modular bijection without duplicating it. Shared seeds still
+    need stability.
     No signed range, trip count or changed comparison predicate is assumed.
     """
     from isel.strength_reduction import dominator_tree
     from llvm_ir.constants import ConstantInt
-    from llvm_ir.instructions import Add, Br, ICmp, Phi, Sub
+    from llvm_ir.instructions import Add, Br, ICmp, Phi, Sub, FLAG_SAMESIGN
     from llvm_ir.transform import set_operand
     from llvm_ir.types import IntegerType
     from lsr_cleanup_review import stable
@@ -44,7 +47,12 @@ def retime_private_update_tests(module, selected):
                     or not isinstance(start.operands[1], ConstantInt)):
                 continue
             root = start.operands[0]
-            if root.type != phi.type or not stable(root):
+            if root.type != phi.type:
+                continue
+            stable_seed = stable(root)
+            private_seed = (len(start.uses) == 1 and start.uses[0].user is phi
+                            and start.uses[0].index == 2 * (1 - index))
+            if not stable_seed and not private_seed:
                 continue
             modulus = 1 << phi.type.bits
             step = update.operands[1].value * (-1 if isinstance(update, Sub) else 1)
@@ -56,7 +64,7 @@ def retime_private_update_tests(module, selected):
                 continue
             test = tests[0].user
             branch = latch.terminator()
-            if (test.parent is not latch or test.flags or test.metadata or len(test.uses) != 1
+            if (test.parent is not latch or test.flags & ~FLAG_SAMESIGN or test.metadata or len(test.uses) != 1
                     or not isinstance(branch, Br) or len(branch.operands) != 3
                     or branch.operands[0] is not test or latch.successors().count(header) != 1):
                 continue
@@ -66,7 +74,10 @@ def retime_private_update_tests(module, selected):
                 continue
             set_operand(phi, 2 * (1 - index), root)
             set_operand(test, tests[0].index, phi)
-            changed.append({'header': list(function).index(header), 'bits': phi.type.bits, 'step': step})
+            # samesign is preserved: the old update and the new current value
+            # have identical bits, including the sign tested by that promise.
+            changed.append({'header': list(function).index(header), 'bits': phi.type.bits,
+                            'step': step, 'seed_choices': 'stable' if stable_seed else 'single_read'})
     return changed
 
 
@@ -74,8 +85,10 @@ def fold_inverse_integer_offsets(module, selected):
     """Plain (X+A)+B -> X only when A+B is zero at the exact scalar width.
 
     Add/Sub literals, including alternate signed spellings, qualify. Preserve
-    source promises/attachments and reject unstable roots; keep any other
-    observers of the inner operation intact.
+    source promises/attachments and any other inner observers. An unstable
+    root requires exactly one outer read; it substitutes that read without
+    cloning the root or changing the number of independent choices. Poison
+    still reaches the same observer through the strict root dependency.
     """
     from llvm_ir.constants import ConstantInt
     from llvm_ir.instructions import Add, Sub
@@ -97,7 +110,7 @@ def fold_inverse_integer_offsets(module, selected):
             root = inner.operands[0]
             a = inner.operands[1].value * (-1 if isinstance(inner, Sub) else 1)
             b = outer.operands[1].value * (-1 if isinstance(outer, Sub) else 1)
-            if (a + b) % (1 << outer.type.bits) or not stable(root):
+            if (a + b) % (1 << outer.type.bits) or not stable(root) and len(outer.uses) != 1:
                 continue
             replace_all_uses_with(outer, root)
             erase_instruction(outer)

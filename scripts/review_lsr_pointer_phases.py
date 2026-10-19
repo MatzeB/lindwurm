@@ -97,6 +97,7 @@ def project_affine_family(module, selected):
     stages['inverse_integer_offsets'] = fold_inverse_integer_offsets(module, selected)
     stages['fixed_iteration_tests'] = normalize_fixed_iteration_tests(module, selected)
     stages['phase_dead'] = delete_unused_pure(module, selected)
+    stages['phase_forwarders'] = collapse_empty_forwarders(module, selected)
     return stages
 
 

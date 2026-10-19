@@ -138,8 +138,10 @@ def pair_projected_graphs(left, right, selected, projector):
 
 
 def retained_original_overflow(change, provenance):
-    """Retained original promises, with strict dependencies or constant phases.
+    """Retained original promises, with strict/prepared dependencies or constant phases.
 
+    Prepared dependencies are checked after the driver's scalar-GEP lowering;
+    original instruction properties, direct inputs and uses must still agree.
     The latter requires native input equivalence for entirely plain replacement
     constant recurrences, the original block, and no new result use sites.
     """
@@ -150,7 +152,9 @@ def retained_original_overflow(change, provenance):
             and gep is None and flags != 0 and flags & ~(FLAG_NSW | FLAG_NUW) == 0
             and all(provenance.get(field, False) for field in ("original_instruction", "properties_unchanged"))
             and (all(provenance.get(field, False) for field in (
-                "inputs_unchanged", "uses_equivalent", "dependencies_unchanged"))
+                "inputs_unchanged", "uses_equivalent")) and (
+                    provenance.get("dependencies_unchanged", False)
+                    or provenance.get("dependencies_after_gep_lowering_unchanged", False))
                  or all(provenance.get(field, False) for field in (
                      "same_block", "uses_subset", "constant_inputs_equivalent"))))
 

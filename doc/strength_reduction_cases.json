@@ -29,9 +29,9 @@
     "dominating_cast_reuse_accounted": 1,
     "empty_forwarding_accounted": 1,
     "fixed_iteration_tests_accounted": 7,
-    "integer_phase_or_exit_review": 8,
+    "integer_phase_or_exit_review": 5,
     "intrinsic_bound_formula_review": 2,
-    "inverse_integer_offsets_accounted": 3,
+    "inverse_integer_offsets_accounted": 4,
     "inverse_pointer_phase_accounted": 1,
     "operand_order_only": 15,
     "placement_and_retained_promises": 1,
@@ -40,7 +40,7 @@
     "pointer_phase_accounted": 2,
     "pointer_phase_or_sharing_review": 7,
     "pointer_update_placement_accounted": 1,
-    "private_counter_test_phase_accounted": 4,
+    "private_counter_test_phase_accounted": 6,
     "projected_graph_and_retained_promises": 3,
     "pure_placement_only": 5,
     "remaining_formulas_after_reuse_fix": 1,
@@ -767,13 +767,15 @@
       "opcode_delta": {
         "Add": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Full projected graphs pair apart from one retained original Add nsw. Original properties, direct input identities and consuming use sites are unchanged. Strict original dependency audit remains false; the separate audit after native scalar-GEP preparation is true. The audit neither accepts a newly flagged instruction nor hides any later dependency rewrite.",
+        "The Python private initializer has one PHI read, so shifting its plain offset into the counter phase does not duplicate an opaque seed. samesign comparisons retain both operand bit patterns and their promise. Assembler instead cancels plain inverse offsets at a single comparison read. Shared unstable initializers and multi-read unstable inverse results remain declined. Existing empty-forwarder cleanup retires qbsort's newly empty setup block. Shared reduced execution and guard tests cover the rules; no new whole-application execution claim."
       ],
-      "group": "integer_phase_or_exit_review",
+      "group": "private_counter_test_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -794,6 +796,80 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "integer_phase_or_exit_review",
+      "single_read_seed_review": {
+        "directory": "case-00013",
+        "function": "main",
+        "input_sha256": "0a1aa2b5aad437baa144175e05a2c0577dc098493b21f92f4a2a51e6d6f11f3e",
+        "source_sha256": {
+          "python": "aee35791896bda6ba524abbd74b859ae590bf5d9082518b74a12241c049f6006",
+          "rust": "53cf24abf82a1d0ed4272d545f8388930f3750e30875f6a111746422832e440f"
+        },
+        "projection_sha256": {
+          "python": "44620772c2ba182397b8efa6e0365c0a377a48ff0f5ac96662bfe53159f07989",
+          "rust": "a74b826aa04a8e7912d298bd663f84b779b922c3fb324e9077490ba3b24ab535"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": true,
+        "retained_promises": [
+          {
+            "block": 3,
+            "position": 2,
+            "opcode": "Add",
+            "python_flags": [
+              0,
+              null
+            ],
+            "rust_flags": [
+              1,
+              null
+            ],
+            "provenance": {
+              "block": 3,
+              "position": 2,
+              "original_instruction": true,
+              "properties_unchanged": true,
+              "inputs_unchanged": true,
+              "uses_unchanged": true,
+              "uses_equivalent": true,
+              "dependencies_unchanged": false,
+              "dependencies_after_gep_lowering_unchanged": true,
+              "same_block": true,
+              "same_position": true,
+              "uses_subset": true,
+              "constant_inputs_equivalent": false
+            },
+            "accounted": true
+          }
+        ],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "cefc65eb4a0f0f1b64537d13eeca2e06eb3c5e313733b317ef520cbeb1ec83a6"
+        },
+        "report": "/tmp/llparse-lsr-private-seed-open-triage-02/report.json",
+        "report_sha256": "b140b89cc0c0425129a47ee8e65e99055a7e85210ceffb9ca1b2081d74ab8261",
+        "phase_changes": {
+          "python": {
+            "private_update_test_phases": [
+              {
+                "header": 3,
+                "bits": 32,
+                "step": -1,
+                "seed_choices": "single_read"
+              }
+            ],
+            "inverse_integer_offsets": 0,
+            "phase_forwarders": 0
+          },
+          "rust": {
+            "private_update_test_phases": [],
+            "inverse_integer_offsets": 0,
+            "phase_forwarders": 0
+          }
+        }
       }
     },
     {
@@ -3500,7 +3576,8 @@
         "Canonicalize only stable total wrapping affine arithmetic and plain byte addresses at existing consuming instructions/PHI edges. Opaque roots and zero coefficients retain strict poison dependencies; independent freeze choices retain their identities. Preserve one separate state update when a consuming original promised Add has the same operands. Cancel common power-of-two EQ/NE factors only in self loops with a positive invariant bound proved below the no-wrap limit; Cholesky has one shared factor-128 test and two Rust-only factor-8 tests with bound range [1,7].",
         "Complete module graphs pair apart from two original Add nuw nsw instructions at raw Rust block/position 37/6 and 64/0. The existing native constant-input proof establishes equivalent plain constant recurrence inputs, unchanged original identity/properties/block and no new consuming use sites. Strict unchanged-input/dependency/use audits correctly decline and are not claimed. Executable witnesses retain every flag and effect.",
         "All five actual/source/projected bodies pass 1680 independent complete-memory/FP checks and four defined controls with the recorded allocation/overlap/numeric scope. Reduced checks pass 37 LLVM-verified fixtures, 1315840 modular recurrence identities, 465 bounded first-exit relations, 6600 original/projected current/update/address hash and footprint calls, 524 bounded-test calls and three controls. Original pointer arithmetic in reduced wrap tests is never dereferenced.",
-        "This accounts for alternative formulas and remaining original promises; native production output is unchanged at 573c8ac2. Diagnostic iteration views are not a target-cost choice. Frozen baseline inventories/hashes remain historical. Detailed x86 costs remain deferred; no new Python correctness defect is established."
+        "This accounts for alternative formulas and remaining original promises; native production output is unchanged at 573c8ac2. Diagnostic iteration views are not a target-cost choice. Frozen baseline inventories/hashes remain historical. Detailed x86 costs remain deferred; no new Python correctness defect is established.",
+        "Final phase cleanup removes four empty forwarding blocks per Cholesky witness. Full graph/promise accounting remains valid; all 1,680 actual/source/projected calls and four controls pass against these new witnesses. Production is unchanged."
       ],
       "group": "affine_counter_views_accounted",
       "pointer_congruence_review": {
@@ -4956,6 +5033,20 @@
           "report": "/tmp/llparse-lsr-affine-counters-check-04/report.json",
           "report_sha256": "7a1f49c21abcd2d5f65d33c6bd594778fcddfa6ed0c65fb22d49e0230322c2f2"
         }
+      },
+      "single_read_seed_regression": {
+        "report": "/tmp/llparse-lsr-single-seed-regression-01/report.json",
+        "report_sha256": "26bee62d83b02ede52076e8e1870cc4dccba79ce3309e040dc8fa1eb9ac134de",
+        "projection_sha256": {
+          "python": "3390cea988ca3cb1348a9754eb95608069728b0da3c5a6d5242ddb7aca5f9c2d",
+          "rust": "02ed6065de6fca60e35bc12da4ff27fc331ba1ce75ce91b109b3d56d12f4f9e0"
+        },
+        "phase_forwarders": {
+          "python": 4,
+          "rust": 4
+        },
+        "execution_report": "/tmp/llparse-lsr-single-seed-cholesky-execution-01/report.json",
+        "execution_report_sha256": "5d585bc603d5920b07d9e31c30b500556fdaf3777e1f2af8922a2ed506863dd8"
       }
     },
     {
@@ -7522,13 +7613,15 @@
       "opcode_delta": {
         "Add": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Full projected graphs pair apart from one retained original Add nsw. Original properties, direct input identities and consuming use sites are unchanged. Strict original dependency audit remains false; the separate audit after native scalar-GEP preparation is true. The audit neither accepts a newly flagged instruction nor hides any later dependency rewrite.",
+        "The Python private initializer has one PHI read, so shifting its plain offset into the counter phase does not duplicate an opaque seed. samesign comparisons retain both operand bit patterns and their promise. Assembler instead cancels plain inverse offsets at a single comparison read. Shared unstable initializers and multi-read unstable inverse results remain declined. Existing empty-forwarder cleanup retires qbsort's newly empty setup block. Shared reduced execution and guard tests cover the rules; no new whole-application execution claim."
       ],
-      "group": "integer_phase_or_exit_review",
+      "group": "private_counter_test_phase_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -7549,6 +7642,80 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "integer_phase_or_exit_review",
+      "single_read_seed_review": {
+        "directory": "case-00152",
+        "function": "main",
+        "input_sha256": "c68f3c9b0f313c0658334ee29f2af4668f62570c6ac772620304c78de0f0c9e7",
+        "source_sha256": {
+          "python": "4c66d8326e4fd8f5077ee69c4b82b3a36ef1d06b484fc9833f72f39b03640ec6",
+          "rust": "90e4919cc3cebe011aba4e3347686b6dd9be4065e2917b4e16b05c6aa4cac8c1"
+        },
+        "projection_sha256": {
+          "python": "c38d442e8fd1d905b8674d052513974f118e50f582f552199411bec583bd8c27",
+          "rust": "62db822ae19c40cc42da20a28140ff929ebc480a56fea5a23bdc13726cf5388f"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": true,
+        "retained_promises": [
+          {
+            "block": 6,
+            "position": 13,
+            "opcode": "Add",
+            "python_flags": [
+              0,
+              null
+            ],
+            "rust_flags": [
+              1,
+              null
+            ],
+            "provenance": {
+              "block": 6,
+              "position": 13,
+              "original_instruction": true,
+              "properties_unchanged": true,
+              "inputs_unchanged": true,
+              "uses_unchanged": true,
+              "uses_equivalent": true,
+              "dependencies_unchanged": false,
+              "dependencies_after_gep_lowering_unchanged": true,
+              "same_block": true,
+              "same_position": true,
+              "uses_subset": true,
+              "constant_inputs_equivalent": false
+            },
+            "accounted": true
+          }
+        ],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "01e7c40e7e15623e172a988a803ae75412567385bb6b7e408f2f20473a2b5570"
+        },
+        "report": "/tmp/llparse-lsr-private-seed-open-triage-02/report.json",
+        "report_sha256": "b140b89cc0c0425129a47ee8e65e99055a7e85210ceffb9ca1b2081d74ab8261",
+        "phase_changes": {
+          "python": {
+            "private_update_test_phases": [
+              {
+                "header": 6,
+                "bits": 32,
+                "step": -1,
+                "seed_choices": "single_read"
+              }
+            ],
+            "inverse_integer_offsets": 0,
+            "phase_forwarders": 1
+          },
+          "rust": {
+            "private_update_test_phases": [],
+            "inverse_integer_offsets": 0,
+            "phase_forwarders": 0
+          }
+        }
       }
     },
     {
@@ -10855,13 +11022,15 @@
       "opcode_delta": {
         "Add": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_reduced_execution",
       "evidence": [
         "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
         "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
+        "Full projected graphs pair apart from one retained original Add nsw. Original properties, direct input identities and consuming use sites are unchanged. Strict original dependency audit remains false; the separate audit after native scalar-GEP preparation is true. The audit neither accepts a newly flagged instruction nor hides any later dependency rewrite.",
+        "The Python private initializer has one PHI read, so shifting its plain offset into the counter phase does not duplicate an opaque seed. samesign comparisons retain both operand bit patterns and their promise. Assembler instead cancels plain inverse offsets at a single comparison read. Shared unstable initializers and multi-read unstable inverse results remain declined. Existing empty-forwarder cleanup retires qbsort's newly empty setup block. Shared reduced execution and guard tests cover the rules; no new whole-application execution claim."
       ],
-      "group": "integer_phase_or_exit_review",
+      "group": "inverse_integer_offsets_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -10882,6 +11051,73 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "previous_group": "integer_phase_or_exit_review",
+      "single_read_seed_review": {
+        "directory": "case-00258",
+        "function": "main",
+        "input_sha256": "8edaddb1463cf08baba24983bc5697a23f7aaa39ecb7d3125a50f04207a0c8fa",
+        "source_sha256": {
+          "python": "4eb2f788086c84168e6da248dced97ef6e5a9acd98f2144a8bd5796e55cab93c",
+          "rust": "275f1f842ccbb82f60ee8002307c568838e26956fab918f52466df977251a732"
+        },
+        "projection_sha256": {
+          "python": "d2e8673bf7a27d48c2c5149659c14bed6cb99e644945ef3a8b8e095151ef7474",
+          "rust": "f5a6a3b248153801049bb637f2ce9e817a92b377a3c61a92eadb57e606151707"
+        },
+        "llvm_verified": true,
+        "graph_matches": false,
+        "graph_accounted": true,
+        "retained_promises": [
+          {
+            "block": 7,
+            "position": 0,
+            "opcode": "Add",
+            "python_flags": [
+              0,
+              null
+            ],
+            "rust_flags": [
+              1,
+              null
+            ],
+            "provenance": {
+              "block": 7,
+              "position": 0,
+              "original_instruction": true,
+              "properties_unchanged": true,
+              "inputs_unchanged": true,
+              "uses_unchanged": true,
+              "uses_equivalent": true,
+              "dependencies_unchanged": false,
+              "dependencies_after_gep_lowering_unchanged": true,
+              "same_block": true,
+              "same_position": true,
+              "uses_subset": true,
+              "constant_inputs_equivalent": false
+            },
+            "accounted": true
+          }
+        ],
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-dominating-binary-replay-01/report.json",
+          "report_sha256": "0ccd3fc0e819e46abcf06bdbd6b5de38d93f84d819350e8c75d582b5749ce6a2",
+          "rust_output_sha256": "6e9743cf3828178c9e16724859971cfa9d3222ddf6dff241527894eb5e1f3cef"
+        },
+        "report": "/tmp/llparse-lsr-private-seed-open-triage-02/report.json",
+        "report_sha256": "b140b89cc0c0425129a47ee8e65e99055a7e85210ceffb9ca1b2081d74ab8261",
+        "phase_changes": {
+          "python": {
+            "private_update_test_phases": [],
+            "inverse_integer_offsets": 1,
+            "phase_forwarders": 0
+          },
+          "rust": {
+            "private_update_test_phases": [],
+            "inverse_integer_offsets": 0,
+            "phase_forwarders": 0
+          }
+        }
       }
     },
     {
@@ -20914,10 +21150,10 @@
   "review_counts": {
     "accounted_combined_evidence": 5,
     "accounted_with_graph_and_execution": 30,
-    "accounted_with_graph_and_reduced_execution": 14,
+    "accounted_with_graph_and_reduced_execution": 17,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 57,
+    "open": 54,
     "retained_input_promises": 14,
     "structurally_accounted": 23
   },
@@ -22524,5 +22760,47 @@
     "regression_report_sha256": "cb8a8da2ceb6d80116725f10047655c608486fd38824b9080a610d975a79f14f",
     "previous_affine_witness_pairs_unchanged": 12,
     "scope": "Solve a*I+b == c modulo the exact scalar width only at a natural loop header whose EQ/NE branch exits on equality and whose canonical counter starts at 1 with a plain +1 backedge. Choose the first positive solution using gcd and modular inversion; do not claim ordinary cancellation of even scales. Keep other observers and all properties/effects intact. All fourteen new witnesses LLVM-verify and strict complete graphs match. Earlier twelve opt-in affine witness pairs retain their hashes. No production transformation or cost change; native production stays 573c8ac2."
+  },
+  "single_read_seed_milestone": {
+    "accounted_cases": [
+      "case-00013",
+      "case-00152",
+      "case-00258"
+    ],
+    "open_cases_checked": 57,
+    "remaining_open": 54,
+    "graph_report": "/tmp/llparse-lsr-private-seed-open-triage-02/report.json",
+    "graph_report_sha256": "b140b89cc0c0425129a47ee8e65e99055a7e85210ceffb9ca1b2081d74ab8261",
+    "rule_check": "/tmp/llparse-lsr-single-seed-check-02/report.json",
+    "rule_check_sha256": "ed174daea29ce0593e2d451bc7f25d0148273574d9723361ff27b5c447200c93",
+    "rule_check_summary": {
+      "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+      "fixtures": 39,
+      "execution_calls": 172544,
+      "defined_controls": 2,
+      "scope": "Reduced single-read test phases: every defined i8 seed, eight bounds, four fuel limits, ten predicates, plus same-sign unsigned comparisons. Fixtures check opaque/undef/poison seeds without executing undefined paths. Corpus applications are not executed here.",
+      "fixed_iteration": {
+        "fixtures": 24,
+        "modular_laws": 86870,
+        "execution_calls": 672,
+        "defined_controls": 2
+      },
+      "sources_sha256": {
+        "lsr_counter_phases.py": "c37e0a893c3640b1b2c53a3f416abee434dc249c8949fad48d187c54dd83deb2",
+        "lsr_phi_roles.py": "45a3b616e457e55a9430a81c4a9c8dfa4421d9e8e255c07dd46122b10699ea7b",
+        "lsr_graph_order.py": "c9a78c77e2d20f83a40e46c8d39c0e797f765e467d2ab6dc04d8ae2a0a82b453",
+        "check_lsr_counter_phases.py": "029db7e61fb1809412eb87ccd96b2bbcf0002fd4f0f5daa6d5f9ba6ed6dea549"
+      }
+    },
+    "regression_report": "/tmp/llparse-lsr-single-seed-regression-01/report.json",
+    "regression_report_sha256": "26bee62d83b02ede52076e8e1870cc4dccba79ce3309e040dc8fa1eb9ac134de",
+    "previous_affine_pairs_rechecked": 19,
+    "previous_affine_witness_pairs_unchanged": 18,
+    "cholesky_execution_report": "/tmp/llparse-lsr-single-seed-cholesky-execution-01/report.json",
+    "cholesky_execution_report_sha256": "5d585bc603d5920b07d9e31c30b500556fdaf3777e1f2af8922a2ed506863dd8",
+    "native_provenance_binary_sha256": "ae41bcf7c3abc2402e1762509f915e620d46ac955fc09fe1aba699e2db599da8",
+    "native_provenance_source_sha256": "16a01360d28e28954a884c3021292ca1d175eef7be92f868c191aeb491bc9818",
+    "promise_review_source_sha256": "892c9e5b8d6f8cc8855282c981c281c1685baa9ce501c8e7dfd1447c2922e168",
+    "scope": "Three whole graphs pair under single-read phase/inverse identities, unchanged samesign operands and checked forwarding-block removal, apart from retained original Add nsw. Original strict dependency fields remain false. A separate native snapshot after the driver's initial scalar-GEP lowering proves dependencies unchanged from that explicit preparation point, while original identity/properties/direct inputs/uses remain mandatory. Thirty-nine fixtures, 172544 reduced phase/inverse calls and two controls pass, plus the existing 24 fixed-exit fixtures/86870 congruences/672 calls/two controls. Ten native audit tests and Clippy pass. Rechecked 19 earlier affine cases; only Cholesky witness CFGs change, with the existing 1680-call/four-control execution passing afresh. Native production stays 573c8ac2; costs remain deferred."
   }
 }

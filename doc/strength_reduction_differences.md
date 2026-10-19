@@ -2613,3 +2613,82 @@ No new Python correctness defect was found.
 Reports: `/tmp/llparse-lsr-fixed-iteration-open-triage-02/report.json`,
 `/tmp/llparse-lsr-fixed-iteration-check-04/report.json` and
 `/tmp/llparse-lsr-fixed-iteration-regression-01/report.json`.
+
+## 2026-10-19 — Single-read phases and the GEP preparation audit
+
+Three more complete projected graphs pair apart from retained original Add nsw:
+
+| Case | Function/source | Explanation |
+| --- | --- | --- |
+| 00013 | sphereflake main | Private i32 decrement test; Python's seed-plus-one/update view equals Rust's current view |
+| 00152 | qbsort main | Same private phase with a samesign unsigned comparison; remove the newly empty Python setup block |
+| 00258 | assembler main | Plain `(I-1)+1` at a comparison equals the original current value |
+
+### Single reads and comparison properties
+
+Retiming a private counter translates the initializer through a modular
+bijection. When that initializer has exactly its one PHI-edge use, an opaque
+seed does not need to be shared, cloned or evaluated anew. Its strict poison
+dependency remains. Shared unstable initializers still decline; their other
+observers would require an additional choice argument. Likewise, inverse plain
+offset cancellation accepts an unstable root only for a single outer read,
+retaining any other inner observers and the strict root dependency. It does not
+erase promises/attachments on either arithmetic operation.
+
+The old update read and the retimed current read have identical bits each
+iteration, so an existing ICmp samesign promise has the same domain. Preserve
+that flag, predicate and other operand; do not infer a new sign/range promise.
+Other unsupported flags or attachments still decline this rule.
+
+### Distinguish original dependencies from prepared dependencies
+
+The native audit previously checked every transitive dependency against the
+unmodified input graph. These three Add instructions kept their identities,
+properties, direct inputs and consuming use sites, but typed GEPs beneath their
+seeds had undergone the driver's ordinary scalar-GEP preparation. The strict
+dependency field therefore correctly reported false.
+
+Keep that field false. A separate native snapshot after the initial GEP step
+reports `dependencies_after_gep_lowering_unchanged`. Accept this route only with
+the original instruction, original properties, unchanged direct inputs and
+equivalent original consuming uses. Later address, PHI or other dependency
+changes remain rejected. The original snapshot is retained for every existing
+field, and loop-free diagnostic runs continue to skip GEP preparation as the
+production driver does. The three original Add nsw operations also keep their
+blocks and positions. No executable promise is stripped.
+
+Ten native diagnostic tests pass, including LLVM-valid wrong load addresses and
+PHI inputs after preparation. The Python scope checker requires every field of
+the prepared audit and rejects lost identity, properties, inputs, uses or
+prepared dependencies. Fresh diagnostics reproduce the saved raw Rust output
+for all 22 selected functions, so the extra snapshot does not alter production
+output in these checks.
+
+### Execution and remaining scope
+
+Thirty-nine LLVM fixtures and 172,544 reduced phase/inverse executions pass.
+The executions cover all defined i8 seeds without a noundef requirement and
+same-sign unsigned comparisons in their defined domain. Fixtures separately
+check opaque volatile loads, undef/poison roots, shared-read rejection and flag
+preservation; undefined paths are not executed. Both defined wrong-phase
+controls return status one. Fixed-exit checks continue to pass all 24 fixtures,
+86,870 congruences, 672 calls and two controls.
+
+All six new executable witnesses LLVM-verify. All 19 previously accounted
+affine pairs retain their full dispositions; 18 keep their witness hashes.
+The final phase cleanup removes four empty forwarding blocks per Cholesky
+witness, so its existing actual/source/projected checker was rerun against the
+new witnesses: all 1,680 calls and four defined controls pass within the prior
+allocation/alias/FP scope. Graph, promise-scope, cleanup, Ruff and Clippy pass.
+
+All 57 formerly open cases were checked; only these three gain a disposition.
+**54 remain open**, including five integer-phase leads: Q_do_exact,
+G_do_miller, TreeCCParse, nodeListPrettyPrint and yylex. No new whole-sphereflake,
+qbsort or assembler application execution is claimed. Production stays at
+`573c8ac2`, costs stay deferred, and existing all-486 verification/raw counts
+326/15/145 remain unchanged. No new Python correctness defect was found.
+
+Reports: `/tmp/llparse-lsr-private-seed-open-triage-02/report.json`,
+`/tmp/llparse-lsr-single-seed-check-02/report.json`,
+`/tmp/llparse-lsr-single-seed-regression-01/report.json` and
+`/tmp/llparse-lsr-single-seed-cholesky-execution-01/report.json`.

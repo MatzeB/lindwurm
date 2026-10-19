@@ -96,12 +96,12 @@ reviewed groups are:
 | Dominating integer-cast reuse | 1 | runTestbench: two stable extensions shared; full graphs match |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
-| Private comparison-counter phases | 4 | Complete graphs, strict original-promise audit and reduced family execution |
-| Inverse integer offsets | 3 | basicmath main, NumberOfBitsNeeded and internet_checksum: complete graphs and modular cancellation |
+| Private comparison-counter phases | 6 | Complete graphs, original-promise audits (strict or after GEP preparation) and reduced family execution |
+| Inverse integer offsets | 4 | basicmath main, NumberOfBitsNeeded, internet_checksum and assembler main: complete graphs and modular cancellation |
 | Fixed iteration exit tests | 7 | Complete graphs after exact first-positive modular solutions; reduced family execution |
-| Remaining formula/cleanup families | 46 | Open: grouped below |
+| Remaining formula/cleanup families | 43 | Open: grouped below |
 
-There are **57 cases still open**. No automatic grouping claims that
+There are **54 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -114,7 +114,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 46 cases are leads based on graph inventories after guarded cleanup,
+These 43 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -122,7 +122,7 @@ have other formula differences after their removal.
 
 | Lead | Cases | Next question |
 | --- | ---: | --- |
-| Integer phase or exit | 8 | Are offset/counter phases compensated at every use, including returns? |
+| Integer phase or exit | 5 | Are offset/counter phases compensated at every use, including returns? |
 | Pointer phase or sharing | 7 | Shared pointer origins and remaining observed pointer phases still need review |
 | Address scale or width | 22 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 5 | Is this an alternative formula or a missing transform? |
@@ -157,9 +157,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 57 open
+  Dominating-cast sharing also accounts for runTestbench. There are 54 open
   cases: three counter excesses, seven counter reductions, dbisect's
-  remaining formulas and 46 cases in the families above.
+  remaining formulas and 43 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -332,6 +332,16 @@ remains deferred; the checks do not establish equal machine costs.
   with two defined controls check self loops, separate latches and early exits.
   All twelve earlier affine witness pairs retain their hashes. Native output
   and costs stay unchanged; open count 64->57.
+- Single-read opaque seeds and bit-preserving samesign comparisons account
+  for sphereflake and qbsort main; a single-read inverse offset accounts for
+  assembler main. Three original Add nsw instructions keep their original
+  properties, direct inputs and uses. Strict original dependency checks remain
+  false; separate native post-GEP-preparation checks pass. Require that explicit
+  audit boundary, not just retained root identities. Thirty-nine rule fixtures,
+  172,544 reduced phase/inverse calls and controls pass; ten native audit tests
+  and Clippy pass. Nineteen earlier affine pairs remain accounted; eighteen keep
+  witness hashes, while Cholesky loses four empty forwarders per witness and
+  passes its existing 1,680 calls/four controls again. Open count 57->54.
 - Next bounded review: resume remaining counter/address families, starting
   with the first divergent analysis/expansion/cleanup stage for a repeated gap.
   Retain suicide's partial index rewrites as open until its complete pointer

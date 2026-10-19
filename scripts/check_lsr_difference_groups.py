@@ -153,6 +153,21 @@ body:
     reject(projected_source, flagged, synthesize)
     print('projected promises: raw position/witness preservation, equal promises and 4 scope/identity/property controls pass')
 
+    from review_lsr_promises import retained_original_overflow
+    from llvm_ir.instructions import FLAG_NSW
+
+    change = {'opcode': 'Add', 'python_flags': (0, None), 'rust_flags': (FLAG_NSW, None)}
+    prepared = dict.fromkeys(('original_instruction', 'properties_unchanged', 'inputs_unchanged',
+                              'uses_equivalent', 'dependencies_after_gep_lowering_unchanged'), True)
+    prepared['dependencies_unchanged'] = False
+    assert retained_original_overflow(change, prepared)
+    for field in ('original_instruction', 'properties_unchanged', 'inputs_unchanged',
+                  'uses_equivalent', 'dependencies_after_gep_lowering_unchanged'):
+        assert not retained_original_overflow(change, {**prepared, field: False}), field
+    assert not retained_original_overflow({**change, 'opcode': 'GetElementPtr'}, prepared)
+    assert not retained_original_overflow({**change, 'python_flags': (FLAG_NSW, None)}, prepared)
+    print('GEP-prepared promises: original identity/properties/inputs/uses and prepared dependencies are all required')
+
 
 if __name__ == "__main__":
     main()

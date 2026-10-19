@@ -62,7 +62,14 @@ def fixture_checks(opt, directory):
         (SOURCE.replace('add i8 %seed, 1', 'sub i8 %seed, -1').replace('add i8 %c, -1', 'sub i8 %c, 1'), 1),
         (SOURCE.replace('add i8 %c, -1', 'add i8 %c, 255'), 1),
         (SOURCE.replace('i8', 'i129'), 1),
-        (SOURCE.replace('i8 noundef %seed', 'i8 %seed'), 0),
+        (SOURCE.replace('i8 noundef %seed', 'i8 %seed'), 1),
+        (SOURCE.replace('icmp sgt', 'icmp samesign ugt'), 1),
+        (SOURCE.replace('i8 noundef %seed', 'i8 %seed').replace(
+            ' ret i16 %next', ' %other = zext i8 %start to i16\n %answer = xor i16 %next, %other\n ret i16 %answer'), 0),
+        (SOURCE.replace('i8 noundef %seed', 'ptr %p').replace(
+            'entry:\n', 'entry:\n %seed = load volatile i8, ptr %p\n'), 1),
+        (SOURCE.replace('add i8 %seed, 1', 'add i8 undef, 1'), 1),
+        (SOURCE.replace('add i8 %seed, 1', 'add i8 poison, 1'), 1),
         (SOURCE.replace('add i8 %seed', 'add nsw i8 %seed'), 0),
         (SOURCE.replace('add i8 %c', 'add nsw i8 %c'), 0),
         (SOURCE.replace('add i8 %c', 'add nuw i8 %c'), 0),
@@ -86,12 +93,23 @@ def fixture_checks(opt, directory):
         assert len(retime_private_update_tests(module, 'f')) == count, i
         links(module)
         assert retime_private_update_tests(module, 'f') == []
-        verify(opt, directory, f'phase-{i}', printed(module))
+        text = printed(module)
+        if 'samesign' in source:
+            assert 'icmp samesign ugt' in text
+        if 'load volatile' in source:
+            assert text.count('load volatile') == 1
+        if 'add i8 poison' in source:
+            assert 'phi i8 [poison,' in text
+        verify(opt, directory, f'phase-{i}', text)
     inverse_cases = [
         (INVERSE, 1), (INVERSE.replace('i8', 'i129'), 1),
         (INVERSE.replace('add i8 %x, 5', 'sub i8 %x, -5'), 1),
         (INVERSE.replace('sub i8 %inner, 5', 'add i8 %inner, 251'), 1),
-        (INVERSE.replace('i8 noundef %x', 'i8 %x'), 0),
+        (INVERSE.replace('i8 noundef %x', 'i8 %x'), 1),
+        (INVERSE.replace('i8 noundef %x', 'i8 %x').replace('store i8 %inner', 'store i8 %outer'), 0),
+        (INVERSE.replace('add i8 %x, 5', 'add i8 undef, 5'), 1),
+        (INVERSE.replace('add i8 %x, 5', 'add i8 poison, 5'), 1),
+        (INVERSE.replace('entry:\n', 'entry:\n %loaded = load volatile i8, ptr %out\n').replace('add i8 %x, 5', 'add i8 %loaded, 5'), 1),
         (INVERSE.replace('add i8 %x', 'add nsw i8 %x'), 0),
         (INVERSE.replace('sub i8 %inner', 'sub nuw i8 %inner'), 0),
         (INVERSE.replace('i8 %inner, 5\n', 'i8 %inner, 5, !annotation !0\n') + annotation, 0),
@@ -105,6 +123,10 @@ def fixture_checks(opt, directory):
         assert fold_inverse_integer_offsets(module, 'f') == 0
         result = printed(module)
         assert 'store i' in result and '%inner =' in result  # Shared inner remains.
+        if 'load volatile' in source:
+            assert result.count('load volatile') == 1
+        if 'add i8 poison' in source:
+            assert 'ret i8 poison' in result
         verify(opt, directory, f'inverse-{i}', result)
     return len(cases) + len(inverse_cases)
 
@@ -126,14 +148,16 @@ def oracle(seed, stop, fuel, predicate):
 def execution(opt, directory):
     calls = 0
     first_program = None
-    for predicate in ('eq', 'ne', 'ult', 'ule', 'ugt', 'uge', 'slt', 'sle', 'sgt', 'sge'):
-        source = SOURCE.replace('icmp sgt', 'icmp ' + predicate)
+    for kind in ('eq', 'ne', 'ult', 'ule', 'ugt', 'uge', 'slt', 'sle', 'sgt', 'sge', 'samesign ugt'):
+        predicate = kind.removeprefix('samesign ')
+        source = SOURCE.replace('noundef ', '').replace('icmp sgt', 'icmp ' + kind)
         module = parse_module(source)
         assert len(retime_private_update_tests(module, 'f')) == 1
         projected = printed(module).replace('@f(', '@projected(')
         records = [(seed, stop, fuel, oracle(seed, stop, fuel, predicate))
                    for seed in range(256) for stop in (0, 1, 63, 127, 128, 129, 254, 255)
-                   for fuel in (1, 2, 17, 257)]
+                   for fuel in (1, 2, 17, 257)
+                   if not kind.startswith('samesign') or (seed < 128) == (stop < 128)]
         table = ',\n'.join('[4 x i16] [' + ', '.join(f'i16 {x}' for x in row) + ']' for row in records)
         program = f'@cases = constant [{len(records)} x [4 x i16]] [\n{table}\n]\n'
         program += source.replace('@f(', '@original(') + projected
@@ -166,7 +190,7 @@ exit:
  ret i32 %status
 }
 '''
-        verify(opt, directory, 'execute-' + predicate, program, execute=True)
+        verify(opt, directory, 'execute-' + kind.replace(' ', '-'), program, execute=True)
         calls += 2 * len(records)
         if predicate == 'sgt':
             first_program = program
@@ -178,9 +202,10 @@ exit:
     )):
         assert mutated != first_program, i
         verify(opt, directory, f'wrong-phase-{i}', mutated, execute=True, success=False)
-    module = parse_module(INVERSE)
+    inverse = INVERSE.replace('noundef ', '')
+    module = parse_module(inverse)
     assert fold_inverse_integer_offsets(module, 'f') == 1
-    program = INVERSE.replace('@f(', '@original(') + printed(module).replace('@f(', '@projected(')
+    program = inverse.replace('@f(', '@original(') + printed(module).replace('@f(', '@projected(')
     program += '''define i32 @main() {
 entry:
  %out = alloca i8
@@ -353,7 +378,7 @@ def main():
     fixed_fixtures, fixed_laws, fixed_calls, fixed_controls = fixed_checks(args.llvm_opt, args.output_dir)
     revision = subprocess.check_output(['git', '-C', str(args.python_root), 'rev-parse', 'HEAD'], text=True).strip()
     report = {'python_revision': revision, 'fixtures': fixtures, 'execution_calls': calls,
-              'defined_controls': 2, 'scope': 'Reduced private test phases: every i8 seed, eight bounds, four fuel limits, ten predicates. Corpus applications are not executed here.',
+              'defined_controls': 2, 'scope': 'Reduced single-read test phases: every defined i8 seed, eight bounds, four fuel limits, ten predicates, plus same-sign unsigned comparisons. Fixtures check opaque/undef/poison seeds without executing undefined paths. Corpus applications are not executed here.',
               'fixed_iteration': {'fixtures': fixed_fixtures, 'modular_laws': fixed_laws,
                                   'execution_calls': fixed_calls, 'defined_controls': fixed_controls},
               'sources_sha256': {name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()

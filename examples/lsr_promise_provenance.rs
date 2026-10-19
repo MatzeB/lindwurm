@@ -440,6 +440,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         &module,
         llvm_passes::x86_default_data_layout(),
     );
+    // This is the driver's first transformation for functions with loops.
+    // Keep the original snapshot too: a typed GEP's byte lowering is not an
+    // unchanged dependency graph, but it is a separately checked preparation
+    // step. Never report this second baseline as original-input preservation.
+    if !module.loop_info(function)?.loops().is_empty() {
+        llvm_passes::lower_scalar_geps(&mut module, function, &layout)?;
+    }
+    let after_gep_lowering = Snapshot::capture(&module, function)?;
     llvm_passes::x86_strength_reduce_with_layout(&mut module, function, &layout)?;
     module.verify()?;
     std::fs::write(output, llvm_print::print_module(&module)?)?;
@@ -458,7 +466,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 false
             };
             println!(
-                "{separator}{{\"block\":{block_index},\"position\":{position},\"original_instruction\":{},\"properties_unchanged\":{},\"inputs_unchanged\":{},\"uses_unchanged\":{},\"uses_equivalent\":{},\"dependencies_unchanged\":{},\"same_block\":{},\"same_position\":{},\"uses_subset\":{},\"constant_inputs_equivalent\":{}}}",
+                "{separator}{{\"block\":{block_index},\"position\":{position},\"original_instruction\":{},\"properties_unchanged\":{},\"inputs_unchanged\":{},\"uses_unchanged\":{},\"uses_equivalent\":{},\"dependencies_unchanged\":{},\"dependencies_after_gep_lowering_unchanged\":{},\"same_block\":{},\"same_position\":{},\"uses_subset\":{},\"constant_inputs_equivalent\":{}}}",
                 source.is_some(),
                 snapshot.same_properties(&module, id)?,
                 source.is_some_and(|s| inputs(&module, id).is_ok_and(|now| s.inputs == now)),
@@ -466,6 +474,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 snapshot.uses_equivalent(&module, id)?,
                 inst.result
                     .map(|value| snapshot.dependencies_unchanged(&module, value))
+                    .transpose()?
+                    .unwrap_or(false),
+                inst.result
+                    .map(|value| after_gep_lowering.dependencies_unchanged(&module, value))
                     .transpose()?
                     .unwrap_or(false),
                 source.is_some_and(|s| s.parent == block),
@@ -617,6 +629,57 @@ exit: ret i32 %next
                 .dependencies_unchanged(&module, module.instruction(root).unwrap().result.unwrap())
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn gep_preparation_baseline_does_not_hide_later_dependency_changes() {
+        let source = "define i32 @f(ptr %p, ptr %q) {
+entry:
+ %address = getelementptr inbounds i32, ptr %p, i64 2
+ %loaded = load i32, ptr %address
+ br label %loop
+loop:
+ %i = phi i32 [%loaded, %entry], [%next, %loop]
+ %next = add nsw i32 %i, -1
+ %done = icmp eq i32 %i, 0
+ br i1 %done, label %exit, label %loop
+exit: ret i32 %next
+}";
+        let (mut module, original, function) = setup(source);
+        let root = named(&module, function, "next");
+        let value = module.instruction(root).unwrap().result.unwrap();
+        llvm_passes::lower_scalar_geps(
+            &mut module,
+            function,
+            llvm_passes::x86_default_data_layout(),
+        )
+        .unwrap();
+        let prepared = Snapshot::capture(&module, function).unwrap();
+        assert!(!original.dependencies_unchanged(&module, value).unwrap());
+        assert!(prepared.dependencies_unchanged(&module, value).unwrap());
+        assert!(original.same_properties(&module, root).unwrap());
+        assert_eq!(
+            original.instructions[&root].inputs,
+            inputs(&module, root).unwrap()
+        );
+        assert!(original.uses_equivalent(&module, root).unwrap());
+
+        let load = named(&module, function, "loaded");
+        let slot = module.instruction(load).unwrap().operands()[0];
+        let address = module.operand(slot).unwrap().value.unwrap();
+        let other = module.function(function).unwrap().arguments()[1];
+        module.set_operand(slot, other).unwrap();
+        module.verify().unwrap();
+        assert!(!prepared.dependencies_unchanged(&module, value).unwrap());
+        module.set_operand(slot, address).unwrap();
+        assert!(prepared.dependencies_unchanged(&module, value).unwrap());
+
+        let phi = named(&module, function, "i");
+        let slot = module.instruction(phi).unwrap().operands()[0];
+        let zero = module.add_integer_constant(Type::Integer(32), 0).unwrap();
+        module.set_operand(slot, zero).unwrap();
+        module.verify().unwrap();
+        assert!(!prepared.dependencies_unchanged(&module, value).unwrap());
     }
     #[test]
     fn only_new_empty_forwarding_blocks_are_accepted_for_phi_origins() {
