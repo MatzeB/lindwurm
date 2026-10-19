@@ -242,3 +242,53 @@ PHIs each. Counts are triage evidence; full parity remains unproven.
 Artifacts: `/tmp/llparse-lsr-cast-reuse-{bench,151,candidates,inline}-01`,
 `/tmp/llparse-lsr-cast-reuse-inline-execution-01`, and
 `/tmp/llparse_lsr_cast_reuse_{gate,clippy,verify,151_verify,inventory,before}.log`.
+
+
+## Recognize safe constant shifts in counter provenance
+
+Canonical expansion scales powers of two with a plain left shift. The
+congruence provenance guard previously rejected all shifts, including these
+emitted shifts with known in-range counts. If the original equivalent counter
+had overflow flags, neither candidate qualified as a plain representative.
+This left duplicate counters in pcmp, TC and RTC.
+
+The guard now accepts plain scalar Shl with a folded constant count less than
+the scalar width, sharing the existing chain-definedness count check. It still
+traverses the shifted operand, preserving opaque/cancelled dependency guards.
+Flagged, dynamic-count and out-of-range shifts remain excluded. No flag is
+stripped and no target cost or search setting changes. Right shifts/division
+are outside this extension.
+
+The reduced start regression fails before the fix; both start/step regressions
+now share a counter.
+Their 350 original/native/expected executions cover wrapping updates with
+initial promised multiplies kept within their defined range. Eight guarded
+variants check nuw/nsw, variable counts and count-equal-to-width rejection.
+A reduced pcmp memory loop adds 48 original/native/expected comparisons under
+normal/zero budgets, covering early mismatches and zero-length inputs. The
+normal budget requires at most two header PHIs; zero budget may choose a
+three-counter fallback but must produce the same result. All 111 related tests
+(including private scheduler tests), Clippy, formatting and diff checks pass.
+
+| Function | Rust before | Rust after | Python |
+| --- | ---: | ---: | ---: |
+| pcmp | 5 | 4 | 4 |
+| TC | 13 | 12 | 12 |
+| RTC | 15 | 14 | 14 |
+| Jacobi | 40 | 39 | 44 |
+
+Only these four functions and Crystal_Cholesky change in the 486-case replay;
+Crystal_Cholesky swaps two generated counter names and their references without
+changing either recurrence or its PHI count.
+All 486 raw outputs LLVM-verify, with no pass failures. Raw counts remain
+326 exact/16 operand-order-only/144 other. Inline counts remain 6/8/9 and all
+1,107 execution calls plus three negative controls pass.
+
+Eleven broader cases now have more scalar PHIs in Rust, eight fewer and 141
+equal among the 160 raw mismatches. Full parity remains unfinished. Remaining
+extra cases include offset/phase choices requiring investigation; no runtime
+performance equivalence is claimed. Artifacts:
+
+- `/tmp/llparse-lsr-shift-congruence-bench-01/report.json`
+- `/tmp/llparse_lsr_shift_congruence_{before,gate,execution,clippy,verify,inventory}.log`
+- `/tmp/llparse-lsr-shift-congruence-inline-execution-01`

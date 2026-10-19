@@ -445,7 +445,16 @@ fn dependencies_preserve_definedness(
                 } else {
                     false
                 };
+                // Scaling emits shifts for powers of two. A plain shift by a
+                // known in-range constant adds no poison beyond its operand.
+                let plain_shift = instruction.opcode == Opcode::Shl
+                    && super::chain_definedness::safe_constant_operation(
+                        module,
+                        instruction.result.ok_or(IrError::BrokenLink)?,
+                        instruction,
+                    )?;
                 if !plain_minmax
+                    && !plain_shift
                     && !matches!(
                         instruction.opcode,
                         Opcode::Phi

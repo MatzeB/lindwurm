@@ -485,3 +485,149 @@ exit:
     assert_eq!(report.enclosing_removed_instructions, 0);
     assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
 }
+
+#[test]
+fn plain_constant_shifts_preserve_counter_dependencies() {
+    for shifted_step in [false, true] {
+        let (starts, steps) = if shifted_step {
+            (
+                "%sa=add i8 %x,0\n %sb=add i8 %x,0",
+                "%da=shl i8 %s,1\n %db=mul nsw i8 %s,2",
+            )
+        } else {
+            (
+                "%sa=shl i8 %x,1\n %sb=mul nsw i8 %x,2",
+                "%da=add i8 2,0\n %db=add i8 2,0",
+            )
+        };
+        let source = format!(
+            "define i8 @f(i8 %x,i8 %s,i32 %n) {{
+entry:
+ {starts}
+ {steps}
+ br label %loop
+loop:
+ %a=phi i8 [%sa,%entry],[%an,%loop]
+ %b=phi i8 [%sb,%entry],[%bn,%loop]
+ %i=phi i32 [0,%entry],[%next,%loop]
+ %an=add i8 %a,%da
+ %bn=add i8 %b,%db
+ %next=add i32 %i,1
+ %done=icmp eq i32 %next,%n
+ br i1 %done,label %exit,label %loop
+exit:
+ %sum=add i8 %a,%b
+ ret i8 %sum
+}}\n"
+        );
+        for guarded in [
+            source.replace("shl i8", "shl nuw i8"),
+            source.replace("shl i8", "shl nsw i8"),
+            source
+                .replace("shl i8 %x,1", "shl i8 %x,8")
+                .replace("shl i8 %s,1", "shl i8 %s,8"),
+            source
+                .replace("shl i8 %x,1", "shl i8 %x,%s")
+                .replace("shl i8 %s,1", "shl i8 %s,%x"),
+        ] {
+            let mut guarded_module = llvm_parse::parse_module(&guarded).unwrap();
+            let guarded_function = function(&guarded_module, "f");
+            let guarded_header = block(&guarded_module, guarded_function, "loop");
+            let report = llvm_passes::replace_congruent_ivs(
+                &mut guarded_module,
+                guarded_header,
+                llvm_passes::x86_default_data_layout(),
+            )
+            .unwrap();
+            assert_eq!(report.merged_phis, 0, "{guarded}: {report:?}");
+            llvm_check(
+                &llparse::llvm_print::print_module(&guarded_module).unwrap(),
+                false,
+            );
+        }
+        let mut m = llvm_parse::parse_module(&source).unwrap();
+        let f = function(&m, "f");
+        let h = block(&m, f, "loop");
+        let report =
+            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+                .unwrap();
+        assert_eq!(
+            report.merged_phis, 1,
+            "shifted_step={shifted_step}: {report:?}"
+        );
+        llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+        let mut text = llparse::llvm_print::print_module(&m).unwrap();
+        text.push_str(&source.replace("@f", "@original_f"));
+        text.push_str("define i32 @main(){\nentry:\n");
+        let mut count = 0;
+        for seed in [-64i32, -1, 0, 1, 63] {
+            for step in [-64i32, -1, 0, 1, 63] {
+                for n in [1, 2, 3, 7, 16, 130, 257] {
+                    let expected = if shifted_step {
+                        2 * seed + 4 * step * (n - 1)
+                    } else {
+                        4 * seed + 4 * (n - 1)
+                    } as i8;
+                    text.push_str(&format!(" %old{count}=call i8 @original_f(i8 {seed},i8 {step},i32 {n})\n %new{count}=call i8 @f(i8 {seed},i8 {step},i32 {n})\n %eq{count}=icmp eq i8 %old{count},%new{count}\n %expected{count}=icmp eq i8 %new{count},{expected}\n %ok{count}=and i1 %eq{count},%expected{count}\n %all{count}=and i1 {},%ok{count}\n",if count==0 {"true".into()} else {format!("%all{}",count-1)}));
+                    count += 1;
+                }
+            }
+        }
+        text.push_str(&format!(
+            " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+            count - 1
+        ));
+        llvm_check(&text, true);
+    }
+}
+
+#[test]
+fn the_pipeline_shares_a_shifted_start_with_the_original_promised_counter() {
+    const INPUT: &str = include_str!("fixtures/lsr_shifted_start_congruence.ll");
+    for budget in [100_000, 0] {
+        let mut m = llvm_parse::parse_module(INPUT).unwrap();
+        let f = function(&m, "compare_words");
+        llvm_passes::run_lsr_pipeline(
+            &mut m,
+            f,
+            llvm_passes::x86_default_data_layout(),
+            &llparse::llvm_analysis::lsr_policy::X86StrengthReductionPolicy::default(),
+            llparse::llvm_analysis::lsr_selection::SelectionOptions { max_states: budget },
+        )
+        .unwrap();
+        let phis = m
+            .function(f)
+            .unwrap()
+            .blocks()
+            .iter()
+            .flat_map(|&b| m.block(b).unwrap().instructions())
+            .filter(|&&id| m.instruction(id).unwrap().opcode == llparse::llvm_ir::Opcode::Phi)
+            .count();
+        if budget != 0 {
+            assert!(phis <= 2, "budget={budget}: {phis} PHIs");
+        }
+        let mut text = llparse::llvm_print::print_module(&m).unwrap();
+        text.push_str(&INPUT.replace("@compare_words", "@original_compare_words"));
+        text.push_str("@a = global [128 x i16] zeroinitializer\n@b = global [128 x i16] zeroinitializer\ndefine i32 @main(){\nentry:\n");
+        let mut count = 0;
+        for n in [0u32, 1, 2, 3, 7, 63] {
+            for delta in [0, n / 2, n.saturating_sub(1), n] {
+                let index = 4 + delta;
+                let expected = if n == 0 {
+                    8
+                } else if delta < n {
+                    2 * index + 2
+                } else {
+                    10
+                };
+                text.push_str(&format!(" store i16 99,ptr getelementptr ([128 x i16],ptr @b,i64 0,i64 {index})\n %old{count}=call i64 @original_compare_words(ptr @a,ptr @b,i16 {n})\n %new{count}=call i64 @compare_words(ptr @a,ptr @b,i16 {n})\n %eq{count}=icmp eq i64 %old{count},%new{count}\n %expected{count}=icmp eq i64 %new{count},{expected}\n %ok{count}=and i1 %eq{count},%expected{count}\n %all{count}=and i1 {},%ok{count}\n store i16 0,ptr getelementptr ([128 x i16],ptr @b,i64 0,i64 {index})\n",if count==0 {"true".into()} else {format!("%all{}",count-1)}));
+                count += 1;
+            }
+        }
+        text.push_str(&format!(
+            " %status=select i1 %all{},i32 0,i32 1\n ret i32 %status\n}}\n",
+            count - 1
+        ));
+        llvm_check(&text, true);
+    }
+}

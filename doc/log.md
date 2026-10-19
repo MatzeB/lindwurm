@@ -11171,3 +11171,29 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
 - Fourteen broader mismatches still have more scalar PHIs, eight fewer and
   138 equal. Full parity and whole-program bmha_init execution remain unproven;
   target cost modeling stays deferred.
+
+
+## 2026-10-18 — Admit safe emitted shifts in congruent-counter provenance
+
+- Diagnose pcmp's extra counter: power-of-two expansion emits plain Shl, but
+  the reuse proof rejected every shift. Admit only plain scalar Shl by folded
+  in-range constant, reusing the existing chain-definedness guard. Preserve
+  operand dependency traversal, poison promises and opaque/cancelled guards.
+  Costs, formula order and search settings are unchanged.
+- A reduced regression fails before the fix (zero merges vs one). Start/step
+  regressions execute 350 original/native/expected cases across wrapping
+  updates, and reject eight flagged/dynamic/out-of-range variants. A reduced
+  pcmp fixture adds 48 memory-loop executions under normal/zero budgets;
+  normal search uses two PHIs, zero-budget fallback may use three. All 111
+  related tests and Clippy pass; formatting and diff checks pass.
+- Broad486 replay has no failures and every raw output LLVM-verifies. pcmp
+  drops five to four scalar PHIs, TC 13->12 and RTC 15->14, matching Python;
+  Jacobi drops 40->39 (Python 44). Crystal_Cholesky swaps two generated
+  counter names and their references, preserving recurrences and counts; no
+  other function changes. Raw counts remain
+  326/16/144. Inline counts stay 6/8/9; all 1,107 execution calls and three
+  negative controls pass. Artifacts and proof limits are recorded in
+  doc/strength_reduction_differences.md.
+- Remaining broader mismatch inventory: eleven cases with more scalar PHIs,
+  eight fewer and 141 equal. No new Python correctness bug; full parity is
+  unfinished and detailed cost modeling remains deferred.

@@ -3,7 +3,7 @@ use super::*;
 use crate::llvm_ir::AttributeKind;
 use num_traits::ToPrimitive;
 
-fn safe_constant_operation(
+pub(super) fn safe_constant_operation(
     module: &Module,
     value: ValueId,
     instruction: &crate::llvm_ir::Instruction,

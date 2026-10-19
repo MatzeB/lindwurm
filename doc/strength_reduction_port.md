@@ -1658,3 +1658,20 @@ are explained by pure cast placement or inverse-offset simplification in
 [strength_reduction_differences.md](strength_reduction_differences.md).
 All 1,107 inline execution calls and three negative controls still pass.
 Fourteen broader cases retain extra scalar PHIs; full parity is unfinished.
+
+
+## Include emitted constant shifts in safe counter congruence
+
+The provenance guard accepts plain scalar Shl by a folded in-range constant,
+using the existing chain-definedness predicate. Operand traversal and all
+promise/opaque-dependency guards remain. This fixes a mismatch between the
+emitter's power-of-two scaling and the reuse proof: emitted shifts previously
+blocked removal of equivalent original promised counters.
+
+pcmp drops five to four scalar PHIs, TC 13 to 12 and RTC 15 to 14, matching
+Python. Jacobi drops 40 to 39 versus Python 44. All 111 related tests pass,
+including 350 start/step and 48 reduced memory-loop execution comparisons.
+Flagged/variable/out-of-range shifts remain rejected. All 486 broader raw
+outputs LLVM-verify, with unchanged 326/16/144 raw counts and no pass failures.
+Inline execution checks still pass all 1,107 calls and three negative controls.
+Eleven broader functions retain extra scalar PHIs; full parity is unfinished.
