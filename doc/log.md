@@ -11399,3 +11399,25 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   those open. Ledger now has 121 open cases; raw counts remain 326/15/145.
   Selected six-case review: /tmp/llparse_lsr_layout_review.json. No broad replay
   is needed for this diagnostic-only change.
+
+
+## 2026-10-18 — Finish the three equal-inventory reviews
+
+- Account for summarize's combined placement/promise difference through the
+  existing graph bijection and native source audit. Preserve original Rust
+  instruction positions during pairing. Add three controls for paired promise
+  location, changed computations and outside-function promise changes.
+- Account for six emptyTT byte-GEP commutations and two find_byte_order pointer
+  phase adjustments with tightly scoped graph projections. Preserve flags and
+  effects; restrict pointer widths, incoming phases and every affected use.
+  Complete module graphs match after the reviewed projections. Two positive
+  and 13 projection boundary checks pass, with existing graph/scope tests.
+- Actual emptyTT functions pass nine full-table/guard/counter checks; actual
+  find_byte_order functions pass 2,268 calls over 756 scenarios including
+  aliases and sentinel/boundary cases. Four LLVM-valid omitted-store/address
+  mutants are rejected. Ruff and diff checks pass. Artifacts:
+  /tmp/llparse-lsr-mixed-promise-review-01/report.json and
+  /tmp/llparse-lsr-pointer-review-01/report.json.
+- Remaining open cases fall 121->118: four counter excesses, nine reductions,
+  105 other formula/cleanup differences. Raw counts stay 326/15/145. Production
+  output is unchanged; no new Python bug. Next group the larger family by cause.

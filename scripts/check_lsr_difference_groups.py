@@ -71,6 +71,23 @@ merge:
         else:
             raise AssertionError("promise review must reject changed computation or outside-function promises")
     print("3 promise-review scope checks pass")
+    from review_lsr_promises import placed_changed_promises
+
+    ordered = source.replace(" %v = add", " %dead = mul i32 %a, 2\n %v = add")
+    moved = ordered.replace(" %dead = mul i32 %a, 2\n", "").replace(" ret i32", " %dead = mul i32 %a, 2\n ret i32").replace("add i32", "add nsw i32")
+    changes = placed_changed_promises(ordered, moved, "f")
+    assert len(changes) == 1 and changes[0]["opcode"] == "Add" and changes[0]["position"] == 1
+    for a, b in [
+        (ordered, moved.replace("add nsw i32 %p, 1", "add nsw i32 %p, 2")),
+        (ordered + extra, moved + extra.replace("add i32", "add nsw i32")),
+    ]:
+        try:
+            placed_changed_promises(a, b, "f")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("placement must not hide changed computations or outside promises")
+    print("3 mixed promise/placement pairing checks pass")
 
 
 if __name__ == "__main__":

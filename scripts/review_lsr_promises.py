@@ -62,6 +62,39 @@ def changed_promises(expected: str, actual: str, selected: str):
     return differences
 
 
+def placed_changed_promises(expected: str, actual: str, selected: str):
+    """Pair promises through the independently checked placement bijection."""
+    from classify_lsr_differences import instructions, without_promises
+    from lsr_graph_order import equal_under_pure_placement
+
+    left, right = parse_module(expected), parse_module(actual)
+    original = {inst: promise(inst) for module in (left, right) for inst in instructions(module)}
+    positions = {inst: (block, position) for function in right.functions
+                 for block, body in enumerate(function) for position, inst in enumerate(body)}
+    without_promises(left)
+    without_promises(right)
+    if not equal_under_pure_placement(left, right, allow_layout=True):
+        raise ValueError("not a promise/placement graph difference")
+    differences = []
+    for a, b in zip(left.functions, right.functions, strict=True):
+        paired = {inst.name: inst for block in a for inst in block}
+        for block in b:
+            for actual_inst in block:
+                expected_inst = paired[actual_inst.name]
+                if original[expected_inst] == original[actual_inst]:
+                    continue
+                if a.name != selected:
+                    raise ValueError("promise difference outside the selected function")
+                before_block, before_position = positions[actual_inst]
+                differences.append({"block": before_block, "position": before_position,
+                                    "opcode": type(actual_inst).__name__,
+                                    "python_flags": original[expected_inst],
+                                    "rust_flags": original[actual_inst]})
+    if not differences:
+        raise ValueError("no promise differences")
+    return differences
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--comparison-dir", required=True, type=Path)
@@ -69,10 +102,17 @@ def main():
     parser.add_argument("--provenance-binary", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
+    parser.add_argument("--case", action="append", default=[], help="Review selected saved case IDs")
+    parser.add_argument("--allow-placement", action="store_true", help="Require a full placement bijection before pairing promises")
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     ledger = json.loads(args.ledger.read_text())
-    selected = [case for case in ledger["cases"] if case["group"] in ("promise_only_review", "retained_source_promises")]
+    if args.case:
+        unknown = set(args.case) - {case["directory"] for case in ledger["cases"]}
+        if unknown:
+            parser.error(f"unknown cases: {sorted(unknown)}")
+    selected = [case for case in ledger["cases"] if case["directory"] in args.case] if args.case else [
+        case for case in ledger["cases"] if case["group"] in ("promise_only_review", "retained_source_promises")]
     if not selected:
         parser.error("no promise-only review cases")
     args.output_dir.mkdir(parents=True, exist_ok=False)
@@ -92,7 +132,8 @@ def main():
         provenance = json.loads(result.stdout)
         if unnamed(native.read_text()) != (saved / "rust.ll").read_text():
             raise ValueError(f"new native output differs from baseline: {case['directory']}")
-        changes = changed_promises((saved / "python.ll").read_text(), (saved / "rust.ll").read_text(), case["function"])
+        compare = placed_changed_promises if args.allow_placement else changed_promises
+        changes = compare((saved / "python.ll").read_text(), (saved / "rust.ll").read_text(), case["function"])
         sources = {(row["block"], row["position"]): row for row in provenance["instructions"]}
         for change in changes:
             source = sources.get((change["block"], change["position"]), {})
@@ -111,7 +152,8 @@ def main():
                "changes": changes}
         results.append(row)
         print(case["directory"], case["function"], row["review"], len(changes), flush=True)
-    summary = {"python_revision": ledger["python_revision"], "counts": dict(Counter(row["review"] for row in results)), "cases": results}
+    summary = {"python_revision": ledger["python_revision"], "allow_placement": args.allow_placement,
+               "counts": dict(Counter(row["review"] for row in results)), "cases": results}
     (args.output_dir / "report.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(summary["counts"])
     return int(any(row["review"] == "open" for row in results))

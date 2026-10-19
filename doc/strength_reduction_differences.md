@@ -610,3 +610,75 @@ The remaining three equal-inventory cases are open with specific causes:
 _Z9summarizev matches only after both placement and diagnostic promise removal;
 emptyTT reassociates byte GEPs; find_byte_order shifts pointer phase. None is
 closed by equal instruction inventories. The overall open count is now 121.
+
+
+## Combined promises and pointer-formula review (2026-10-18)
+
+All three remaining equal-inventory cases are accounted for. No production
+rewrite is needed to force their textual output to match.
+
+### summarize: placement plus a retained promise
+
+Case case-00015, _Z9summarizev, matches only after both pure-placement pairing
+and diagnostic promise removal. The paired add's original Rust position is
+retained when pairing, so the native source audit checks the actual instruction,
+not its projected position. It retains its input identity, exact properties,
+operands, dependency graph and original users. Native output still matches the
+saved baseline. The combined reviewer rejects changed computations and promise
+changes outside the selected function. Artifact:
+`/tmp/llparse-lsr-mixed-promise-review-01/report.json`.
+
+### emptyTT: plain byte-GEP association
+
+Case case-00131 commutes (base+constant)+index into (base+index)+constant for
+six GEP pairs. Both sides use plain i8 GEPs, i64 indices, integral 64-bit default
+pointers and no wrap/inbounds promises or attachments. The inner pointer has
+only its outer GEP as a user, so its changed intermediate address is unobserved.
+The variable index is already available. Modular byte-address addition agrees;
+all reloads of he, branches and stores keep their dependencies and order. After
+this projection, the complete module graphs match under the established layout
+and pure-placement rules.
+
+Nine actual-function runs (original/Python/Rust across three byte patterns)
+check all 1,050,011 table bytes, 64 surrounding guard bytes, he and the reset
+hits/posed counters. Each pattern covers every i8 value. The independent oracle
+keeps bytes whose low five bits equal 31; otherwise it subtracts those bits if
+below 16, or subtracts four. This also exercises the final three-byte tail.
+Omitted-store and wrong-offset mutants LLVM-verify and fail the oracle.
+
+### find_byte_order: a compensated pointer-counter phase
+
+Case case-00309 has two pointer recurrences. Python starts C at base+4, updates
+C+4 and loads at C. Rust starts D at base, updates D+4 and loads at D+4.
+C=D+4 is maintained each iteration, so the addresses agree. The reviewed
+projection requires a stable global base, plain byte GEPs and a constant step
+of four. The old PHI may feed only its load and update; its initialization and
+update may feed only that PHI. No pointer value can escape the phase adjustment.
+Move only the pure initial address computation to supply the adjusted load;
+keep every memory operation and instruction property. All other module IR then
+matches under the established graph bijection.
+
+The full original/Python/Rust functions pass 2,268 calls across 756 scenarios.
+Independent expectations cover empty/short/31-entry terminated tables, repeated
+entries, full-width integer boundaries, direct and byte-swapped matches, misses,
+non-Boolean initial flags and six pointer-alias patterns. Check all table words,
+arguments, payload guards and the final high-byte flag. Argument aliases include
+repeated argument cells, the flag and known-size cells; sequential swaps are
+modeled in order. Omitted-store and wrong-address mutants LLVM-verify and fail.
+
+Reproduce both execution reviews with:
+
+```sh
+python3 scripts/check_lsr_pointer_differences.py \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-pointer-review \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_pointer_formulas.py
+```
+
+The projection guards pass two positive and 13 scope/flag/use/width checks;
+existing graph and triage checks pass. The combined promise reviewer adds three
+pairing checks. Ruff passes. Execution artifacts and source hashes:
+`/tmp/llparse-lsr-pointer-review-01/report.json`.
+There are 118 open cases. Raw comparisons remain 326/15/145; no new Python bug
+was found. These are scoped graph/actual-function checks, not a general proof
+of pass equivalence on arbitrary LLVM programs.

@@ -76,10 +76,11 @@ pass assigns these investigation groups:
 | Pure block-local placement | 5 | Structurally accounted; effects/flags/CFG preserved |
 | Block/PHI layout | 3 | Structurally accounted by CFG/value bijection |
 | Reviewed alternative formula | 1 | gnugo: exact address/order execution and equal outside-loop graph |
-| Equal instruction inventories | 3 | Open: combined promises/placement and address formulas |
+| Combined placement/retained promises | 1 | Accounted by graph pairing and native provenance |
+| Byte-GEP association / pointer phase | 2 | Accounted by scoped full-graph rules and actual-function execution |
 | Other formula/cleanup differences | 105 | Open: group recurring causes and inspect live effects |
 
-After reviewing placement, gnugo and retained promises, **121 cases remain open**. No automatic grouping claims that
+After reviewing placement, gnugo and retained promises, **118 cases remain open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -92,13 +93,12 @@ python3 scripts/check_lsr_difference_groups.py
 
 ## Current work
 
-- Inventory generated. Placement/layout, gnugo and retained promises are
-  accounted for; 121 cases remain open.
-- Three equal-inventory cases now have concrete leads: `_Z9summarizev` combines
-  placement and overflow-promise retention; `emptyTT` changes plain byte-GEP
-  association; `find_byte_order` changes pointer-counter phase. They remain open
-  pending the corresponding provenance/formula evidence.
-- Then group the larger formula/cleanup family by recurring cause.
+- All promise-only and equal-inventory cases are accounted for under the
+  documented rules. There are 118 open cases: four counter excesses, nine
+  counter reductions and 105 other formula/cleanup differences.
+- Next: group the 105 formula/cleanup cases by concrete recurring causes and
+  changed observable operations, with correctness/support findings taking
+  priority. Treat counter counts as leads, not proof of a missing transform.
 - Investigate the four remaining
   extra-counter functions (`dec_viterbi_F`, `dbisect`, `L__align11`,
   `genG__align11`). These are investigation leads, not established bugs.

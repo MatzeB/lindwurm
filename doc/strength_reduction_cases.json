@@ -15,13 +15,15 @@
   "groups": {
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
+    "byte_gep_association_accounted": 1,
     "counter_excess_review": 4,
     "counter_reduction_review": 9,
     "formula_or_cleanup_review": 105,
     "operand_order_only": 15,
+    "placement_and_retained_promises": 1,
+    "pointer_phase_accounted": 1,
     "pure_placement_only": 5,
-    "retained_source_promises": 15,
-    "same_inventory_review": 3
+    "retained_source_promises": 15
   },
   "cases": [
     {
@@ -780,9 +782,43 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "accounted_combined_evidence",
+      "evidence": [
+        "Full graph bijection after the established pure placement/layout projection and diagnostic removal of promises; no effects, edges or other properties are omitted.",
+        "The only differing overflow promise is an original Add with unchanged properties, operands, recursive dependencies and original users.",
+        "Fresh native audit output canonicalizes exactly to the saved Rust baseline. See scripts/review_lsr_promises.py --case case-00015 --allow-placement."
+      ],
+      "group": "placement_and_retained_promises",
+      "triage_group": "same_inventory_review",
+      "promise_provenance": [
+        {
+          "block": 5,
+          "position": 16,
+          "opcode": "Add",
+          "python_flags": [
+            0,
+            null
+          ],
+          "rust_flags": [
+            3,
+            null
+          ],
+          "provenance": {
+            "block": 5,
+            "position": 16,
+            "original_instruction": true,
+            "properties_unchanged": true,
+            "inputs_unchanged": true,
+            "uses_unchanged": true,
+            "uses_equivalent": true,
+            "dependencies_unchanged": true,
+            "same_block": true,
+            "same_position": true
+          },
+          "accounted": true
+        }
+      ],
+      "input_sha256": "c731260f1daecae24fc8accd447c1aab1439179658117c0d18c687333ebc8bf2"
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/Misc-C++_stepanov_v1p2.ll",
@@ -3499,9 +3535,30 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "accounted_with_graph_and_execution",
+      "evidence": [
+        "Full module graphs match after only the reviewed pointer-formula projection plus established pure placement/typed PHI/CFG pairing.",
+        "All affected GEPs are plain i8 operations with i64 indices in the integral 64-bit default address space. Source flags, memory effects and incoming-edge associations are retained.",
+        "Actual original/Python/Rust functions execute against independent memory oracles; LLVM-valid omitted-store and wrong-address controls fail as expected.",
+        "See scripts/lsr_pointer_formulas.py, scripts/check_lsr_pointer_differences.py and the dated evidence in doc/strength_reduction_differences.md."
+      ],
+      "group": "byte_gep_association_accounted",
+      "triage_group": "same_inventory_review",
+      "pointer_review": {
+        "case": {
+          "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Fhourstones_fhourstones/3_trans.ll",
+          "function": "emptyTT",
+          "directory": "case-00131"
+        },
+        "calls": 9,
+        "projections": 6,
+        "negative_controls": 2,
+        "sources": {
+          "normalized-input.ll": "9f5ee39d8d20e6a0a85f71970e6802fca00bf88acc4f760bdfbe53b88079568c",
+          "python.ll": "4be6b1d340f51553efe651a8225175ecbc442dafb097d23882fcd0decd4d3209",
+          "rust-output.ll": "a9154a68ed63bb68951565602c39c399b4455d4f18fb736368c589531c0e598c"
+        }
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_FreeBench_mason/0_mason.ll",
@@ -6881,9 +6938,30 @@
         }
       },
       "opcode_delta": {},
-      "review": "open",
-      "evidence": [],
-      "group": "same_inventory_review"
+      "review": "accounted_with_graph_and_execution",
+      "evidence": [
+        "Full module graphs match after only the reviewed pointer-formula projection plus established pure placement/typed PHI/CFG pairing.",
+        "All affected GEPs are plain i8 operations with i64 indices in the integral 64-bit default address space. Source flags, memory effects and incoming-edge associations are retained.",
+        "Actual original/Python/Rust functions execute against independent memory oracles; LLVM-valid omitted-store and wrong-address controls fail as expected.",
+        "See scripts/lsr_pointer_formulas.py, scripts/check_lsr_pointer_differences.py and the dated evidence in doc/strength_reduction_differences.md."
+      ],
+      "group": "pointer_phase_accounted",
+      "triage_group": "same_inventory_review",
+      "pointer_review": {
+        "case": {
+          "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_plot2fig/17_plot.ll",
+          "function": "find_byte_order",
+          "directory": "case-00309"
+        },
+        "calls": 2268,
+        "projections": 2,
+        "negative_controls": 2,
+        "sources": {
+          "normalized-input.ll": "ed8848a1b0048ffb8ff365e5fad575c034acb3ea909a17b73fc0f744feeaec1e",
+          "python.ll": "34084b6341da9c9558092cde382d0051c9594efaf6db25dc961de6903f7bda0d",
+          "rust-output.ll": "dda84e7a21fe9982d701011d26b82afbdf59f3aad0722451ecdcd524121a397e"
+        }
+      }
     },
     {
       "path": "/Users/matze/llparse_bench_state/ll_files/ir/MultiSource_Benchmarks_Prolangs-C_simulator/10_sim_debug.ll",
@@ -10133,8 +10211,10 @@
     }
   ],
   "review_counts": {
+    "accounted_combined_evidence": 1,
+    "accounted_with_graph_and_execution": 2,
     "accounted_with_scoped_execution": 1,
-    "open": 121,
+    "open": 118,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   }
