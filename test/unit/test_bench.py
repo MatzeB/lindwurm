@@ -254,6 +254,7 @@ def test_multisource_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert benchmark.stdin == directory / "input.txt"
     assert benchmark.run_directory == directory
     assert benchmark.fpcmp == ("-r", "0.01") and benchmark.hash_output
+    assert not benchmark.exit_status_only
     assert benchmark.reference == directory / "prog.reference_output.le"
     assert benchmark.libraries == ("-lm",)
     assert benchmark.setup is not None
@@ -1901,3 +1902,15 @@ def test_exec_announcement_does_not_hide_a_missing_fork_reset(
     with pytest.raises(RuntimeError, match="fork bypassed pthread_atfork"):
         bench.callgrind(benchmark, tmp_path / "program", out)
     assert not out.exists()
+
+
+def test_exit_status_only_ignores_output(tmp_path: Path) -> None:
+    """A program built with NO_REFERENCE_OUTPUT, whose test has no VERIFY
+    line, passes on its exit status, as in the suite."""
+    benchmark = bench.Benchmark("7zip", tmp_path, exit_status_only=True)
+    assert (
+        bench.check_output(benchmark, "speed 717\nexit 0\n", "speed 713\nexit 0\n")
+        is None
+    )
+    assert bench.check_output(benchmark, "exit 0\n", None) is None
+    assert bench.check_output(benchmark, "speed 717\nexit 2\n", None) == "exit status 2"

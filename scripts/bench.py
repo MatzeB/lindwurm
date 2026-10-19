@@ -362,6 +362,10 @@ class Benchmark:
     # suite's HashProgramOutput.sh does.
     fpcmp: tuple[str, ...] | None = None
     hash_output: bool = False
+    # A program whose test has no VERIFY line, built with NO_REFERENCE_OUTPUT
+    # (7zip, which prints its own speed): only its exit status counts, as in
+    # the suite.
+    exit_status_only: bool = False
     # Serialize only shared CMake configuration/runtime-data generation.
     setup_lock: Path | None = None
     # Snapshot before any executable runs; outputs must not alter cache keys.
@@ -862,8 +866,10 @@ def multisource_benchmark(
     fpcmp: tuple[str, ...] | None = None
     reference = None
     hash_output = False
+    verified = False
     for line in test.read_text("utf-8").splitlines():
         kind, _, command = line.partition(":")
+        verified = verified or kind == "VERIFY"
         if kind == "RUN":
             run_line = command
         elif kind == "VERIFY" and "HashProgramOutput.sh" in command:
@@ -920,6 +926,7 @@ def multisource_benchmark(
         libraries=libraries,
         fpcmp=fpcmp,
         hash_output=hash_output,
+        exit_status_only=not verified,
     )
 
 
@@ -1645,7 +1652,12 @@ def check_output(benchmark: Benchmark, output: str, expected: str | None) -> str
     """Why `output` is wrong, or None. The suite's `fpcmp` checks a program
     whose test uses it, with the tolerance the test gives, against the
     reference, after replacing the output by its MD5 where the test hashes it;
-    anything else must equal `expected`."""
+    anything else must equal `expected`. A program without a check has to
+    exit with 0."""
+    if benchmark.exit_status_only:
+        if output.endswith("\nexit 0\n") or output == "exit 0\n":
+            return None
+        return "exit status " + output.rsplit("exit ", 1)[1].strip()
     if benchmark.fpcmp is None or benchmark.reference is None:
         if expected is None or output == expected:
             return None

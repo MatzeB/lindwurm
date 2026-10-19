@@ -1817,3 +1817,22 @@ timed = false
 path = "MultiSource/Benchmarks/TSVC/Symbolics-flt"
 code_size = "medium"
 timed = false
+
+# Additional MultiSource programs verified on 2026-10-18: dynamic stack
+# allocation with llvm.stackrestore (7zip, SimpleMOC) and stack arguments
+# (oggenc). 7zip prints its own speed and passes on its exit status.
+
+[[benchmark]]
+path = "MultiSource/Applications/oggenc"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/7zip"
+code_size = "medium"
+timed = false
+
+[[benchmark]]
+path = "MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC"
+code_size = "medium"
+timed = false

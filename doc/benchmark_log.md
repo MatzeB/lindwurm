@@ -67,6 +67,37 @@ qwords with `vpackssdw` (TODO.md). Statically, analyzer falls from
 3210 to 2850 instructions (`specul_time_r` 1329 to 1071, `specul_time_o`
 585 to 483), but those functions run rarely. No cycles were measured.
 
+## 2026-10-18: dynamic stack programs
+
+Backends: `3dc8709e` (`llvm.stacksave`/`stackrestore`) for 7zip and
+DOE-ProxyApps-C/SimpleMOC, `b911687e` (stack arguments with a dynamic
+stack) for Applications/oggenc, `e44238b9` (allocas aligned beyond 16
+bytes) for UnitTests/C++11/frame_layout. Same suite, compilers and
+machine as the 2026-10-17 inventory; correctness only, `scripts/bench.py
+--no-run -c llpc -c llc`.
+
+All four build, link and pass their check with llpc and with llc, which
+leaves Misc/evalloop and Applications/minisat of the seven programs the
+2026-10-17 inventory left. 7zip is built with `NO_REFERENCE_OUTPUT`: its
+benchmark mode prints its own speed and checks its decompression itself,
+so the suite only checks its exit status, and `bench.py` now does the same
+for a test without a VERIFY line instead of comparing the output with
+llc's. The three MultiSource programs join `scripts/benchmarks.toml`,
+`timed = false`.
+
+Static counts of the whole program, instructions / `jmp` / `(%rsp)`
+accesses:
+
+| Program | llpc | llc |
+|---|---:|---:|
+| 7zip | 348836 / 13300 / 66306 | 255094 / 9872 / 19309 |
+| DOE-ProxyApps-C/SimpleMOC | 14613 / 423 / 2788 | 11601 / 261 / 1459 |
+| Applications/oggenc | 86432 / 2666 / 15048 | 70338 / 1802 / 6894 |
+| UnitTests/C++11/frame_layout | 28818 / 130 / 7417 | 24520 / 53 / 7475 |
+
+7zip has 37% more instructions than llc's build and 3.4 times the stack
+accesses; nothing has looked at its code yet.
+
 ## 2026-10-18: where llc executes fewer instructions, re-measured
 
 Backend: `07b56296`, main of that morning; the renames up to `188649cc`

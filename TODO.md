@@ -21,6 +21,12 @@ Nobody works on these unless the user lifts the exclusion.
   selected. What already landed (`llvm.get.rounding`/`set.rounding`, the
   attribute check) stays, but nothing builds on it.
 
+- Inline assembly: frozen for now. The first version landed (doc/x86_isel.md,
+  "Inline assembly"); the unsupported forms listed in item 8 (early-clobber
+  outputs, memory operands of a value, x87 and flag outputs, alignstack,
+  Intel syntax, unwinding asm, asm goto) are paused. Do not extend it, and do
+  not spend time on minisat, until the user resumes it.
+
 ## Backend coverage and next steps
 
 Inventory at `330b077` on 2026-10-17 (doc/benchmark_log.md): of the 141
@@ -28,14 +34,14 @@ SingleSource/Benchmarks programs, the 199 MultiSource applications and
 benchmarks and two MultiSource UnitTests, all but seven build, link and
 pass the suite's check with llpc, and every one passes with llc. All
 passing programs are in `scripts/benchmarks.toml`; the inventory additions
-are `timed = false` until their runtimes are measured. The first error of
-each remaining program (fixing one may expose another):
+are `timed = false` until their runtimes are measured. Since then 7zip,
+DOE-ProxyApps-C/SimpleMOC, Applications/oggenc and UnitTests/C++11/frame_layout
+build and pass too (2026-10-18). The first error of each remaining program
+(fixing one may expose another):
 
 | First error with llpc | Programs |
 |---|---|
-| `llvm.stackrestore` (item 5) | 7zip, DOE-ProxyApps-C/SimpleMOC |
-| Outgoing stack arguments with dynamic allocas (item 5) | Applications/oggenc |
-| Alloca alignment above 16 bytes, stack realignment (item 5) | UnitTests/C++11/frame_layout |
+| Inline assembly (item 8; frozen, see Excluded) | Applications/minisat |
 
 Flag repair now unfolds a `VUCOMISSrm`/`VUCOMISDrm` whose flags a clobber
 separates from their user, which used to stop Bullet, miniAMR and CLAMR.
