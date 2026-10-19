@@ -1,0 +1,7 @@
+[
+  {
+    "directory": ".",
+    "file": "hello.ll",
+    "arguments": ["clang", "-c", "hello.ll", "-o", "CMakeFiles/hello.dir/hello.ll.o"]
+  }
+]

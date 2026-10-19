@@ -365,6 +365,11 @@ class Benchmark:
     # suite's HashProgramOutput.sh does.
     fpcmp: tuple[str, ...] | None = None
     hash_output: bool = False
+    fpcmp_tool: Path | None = None
+    # External tests use raw output, explicit checks and content-keyed sources.
+    external_build: Path | None = None
+    verify_commands: tuple[tuple[str, ...], ...] = ()
+    verify_inputs: tuple[Path, ...] = ()
     # A program whose test has no VERIFY line, built with NO_REFERENCE_OUTPUT
     # (7zip, which prints its own speed): only its exit status counts, as in
     # the suite.
@@ -737,12 +742,13 @@ def suite_build(suite: Path) -> Path:
         return _configure_suite(suite)
 
 
-def _configure_suite(suite: Path) -> Path:
-    """The test suite configured with CMake in SUITE_BUILD, with its `fpcmp`
+def _configure_suite(suite: Path, build: Path | None = None) -> Path:
+    """The test suite configured with CMake in build, with its `fpcmp`
     built: configuring writes the compilation database and a lit test per
     program, including SingleSource entries using `suite_settings`."""
-    if not (SUITE_BUILD / ".configured").exists():
-        SUITE_BUILD.mkdir(parents=True, exist_ok=True)
+    build = build or SUITE_BUILD
+    if not (build / ".configured").exists():
+        build.mkdir(parents=True, exist_ok=True)
         result = run(
             [
                 "cmake",
@@ -759,21 +765,19 @@ def _configure_suite(suite: Path) -> Path:
                 str(suite / "cmake" / "caches" / "O3.cmake"),
                 str(suite),
             ],
-            cwd=SUITE_BUILD,
+            cwd=build,
         )
         if result.returncode:
             fail(f"configuring the test suite: {result.stdout[-300:]}")
     if not all(
-        (SUITE_BUILD / "tools" / name).exists()
+        (build / "tools" / name).exists()
         for name in ("fpcmp-target", "HashProgramOutput.sh")
     ):
-        result = run(
-            ["ninja", "fpcmp-target", "build-HashProgramOutput.sh"], cwd=SUITE_BUILD
-        )
+        result = run(["ninja", "fpcmp-target", "build-HashProgramOutput.sh"], cwd=build)
         if result.returncode:
             fail(f"building fpcmp: {result.stdout[-300:]}")
-    (SUITE_BUILD / ".configured").touch()
-    return SUITE_BUILD
+    (build / ".configured").touch()
+    return build
 
 
 @functools.cache
@@ -785,12 +789,26 @@ def _compile_commands(build: Path) -> dict[str, list[Unit]]:
     entries = json.loads((build / "compile_commands.json").read_text("utf-8"))
     units: dict[str, list[Unit]] = {}
     for entry in entries:
-        words = shlex.split(entry["command"])
+        words = entry.get("arguments") or shlex.split(entry["command"])
         # Skip the suite's `timeit --summary FILE` in front of the compiler.
         start = next(
-            i for i, word in enumerate(words) if re.search(r"clang(\+\+)?$", word)
+            (
+                i
+                for i, word in enumerate(words)
+                if re.fullmatch(
+                    r"(?:clang(?:\+\+)?|gcc|g\+\+|cc|c\+\+)(?:-\d+)?", Path(word).name
+                )
+            ),
+            None,
         )
-        directory = Path(entry["directory"])
+        if start is None:
+            fail(f"{build}: unrecognized compiler in command for {entry['file']}")
+        directory = (build / entry["directory"]).resolve()
+        output_name = entry.get("output")
+        if output_name is None:
+            if "-o" not in words:
+                fail(f"{build}: compile command has no output: {entry['file']}")
+            output_name = words[words.index("-o") + 1]
         flags: list[str] = []
         words = words[start + 1 :]
         index = 0
@@ -810,16 +828,31 @@ def _compile_commands(build: Path) -> dict[str, list[Unit]]:
             elif word.startswith("-I"):
                 include = word[2:] or words[(index := index + 1) - 1]
                 flags.append("-I" + str((directory / include).resolve()))
-            elif word == "-include":
-                flags += ["-include", str((directory / words[index]).resolve())]
+            elif word in (
+                "-include",
+                "-isystem",
+                "-iquote",
+                "-idirafter",
+                "-imacros",
+                "-isysroot",
+            ):
+                flags += [word, str((directory / words[index]).resolve())]
+                index += 1
+            elif word in ("-D", "-U", "-x", "-target", "--sysroot"):
+                flags += [word, words[index]]
                 index += 1
             elif word.startswith("-"):
                 flags.append(word)
-        output = Path(entry["output"])
+        output = Path(output_name)
         key = str(output.parent if output.is_absolute() else directory / output.parent)
         while not key.endswith(".dir"):
-            key = str(Path(key).parent)
-        units.setdefault(key, []).append(Unit(Path(entry["file"]), tuple(flags)))
+            parent = str(Path(key).parent)
+            if parent == key:
+                fail(f"{build}: object is not under CMakeFiles/TARGET.dir: {output}")
+            key = parent
+        units.setdefault(key, []).append(
+            Unit((directory / entry["file"]).resolve(), tuple(flags))
+        )
     return units
 
 
@@ -830,6 +863,8 @@ def _link_steps(build: Path) -> dict[str, tuple[tuple[str, ...], str | None]]:
     its data files and reference output into its directory."""
     steps: dict[str, tuple[tuple[str, ...], str | None]] = {}
     target = None
+    if not (build / "build.ninja").exists():
+        return steps
     for line in (build / "build.ninja").read_text("utf-8").splitlines():
         match = re.match(r"build (\S+): C(XX)?_EXECUTABLE_LINKER", line)
         if match:
@@ -857,7 +892,13 @@ def multisource_benchmark(
     unknown = set(entry) - ENTRY_KEYS
     if unknown:
         fail(f"{relative}: unknown keys {', '.join(sorted(unknown))}")
-    build = suite_build(suite)
+    return configured_benchmark(suite_build(suite), suite / relative, relative, entry)
+
+
+def configured_benchmark(
+    build: Path, source: Path, relative: str, entry: dict[str, object]
+) -> Benchmark:
+    """Read a legacy suite program from an already configured build directory."""
     directory = build / relative
     tests = sorted(directory.glob("*.test"))
     target = entry.get("target")
@@ -872,6 +913,7 @@ def multisource_benchmark(
     program = test.stem
     run_line = ""
     fpcmp: tuple[str, ...] | None = None
+    fpcmp_tool = None
     reference = None
     hash_output = False
     verified = False
@@ -885,6 +927,11 @@ def multisource_benchmark(
         elif kind == "VERIFY" and "fpcmp" in command:
             words = shlex.split(command)
             fpcmp = tuple(words[1 : words.index("%o")])
+            fpcmp_tool = Path(
+                words[0]
+                .replace("%b", str(build / "tools"))
+                .replace("%S", str(directory))
+            )
             reference = directory / words[-1].replace("%S/", "")
     # `cd %S ; %S/PROGRAM ARGS [< INPUT]`
     words = shlex.split(run_line.split(";", 1)[1].replace("%S", "."))
@@ -892,7 +939,6 @@ def multisource_benchmark(
     if "<" in words:
         stdin = words[words.index("<") + 1]
         words = words[: words.index("<")]
-    source = suite / relative
     units = _compile_commands(build).get(
         str(directory / "CMakeFiles" / f"{program}.dir"), []
     )
@@ -933,9 +979,384 @@ def multisource_benchmark(
         multi_units=tuple(units),
         libraries=libraries,
         fpcmp=fpcmp,
+        fpcmp_tool=fpcmp_tool,
         hash_output=hash_output,
         exit_status_only=not verified,
     )
+
+
+def benchmark_directory(benchmark: Benchmark) -> str:
+    """Keep readable work paths without aliasing slash and underscore names."""
+    name = benchmark.name.replace("/", "_")
+    if benchmark.external_build is not None:
+        name += "-" + digest((str(benchmark.external_build), benchmark.name))[:16]
+    return name
+
+
+def external_path(word: str, test: Path, build: Path, cwd: Path) -> str:
+    """Expand lit paths before shell-free execution; leave temporary names symbolic."""
+    word = word.replace("%S", str(test.parent)).replace("%b", str(build / "tools"))
+    if word in ("%o", "%t"):
+        return word
+    if "%" in word:
+        fail(f"{test}: unsupported substitution in {word}")
+    return os.path.abspath(cwd / word)
+
+
+def external_verification(
+    lines: list[str], test: Path, build: Path, cwd: Path
+) -> tuple[tuple[tuple[str, ...], ...], tuple[Path, ...]]:
+    """Accept comparisons and explicit zstd decompression, never arbitrary shell."""
+    commands: list[tuple[str, ...]] = []
+    inputs: list[Path] = []
+    temporary = False
+    compared = False
+    for line in lines:
+        words = shlex.split(line)
+        if not words:
+            fail(f"{test}: empty VERIFY")
+        tool = words[0].replace("%b", str(build / "tools"))
+        name = Path(tool).name
+        if name in ("diff", "fpcmp", "fpcmp-target"):
+            if len(words) < 3:
+                fail(f"{test}: VERIFY comparison needs two files")
+            options = words[1:-2]
+            if name == "diff" and options not in ([], ["--strip-trailing-cr"]):
+                fail(f"{test}: diff supports only --strip-trailing-cr")
+            if name != "diff":
+                if len(options) % 2 or any(
+                    options[i] not in ("-r", "-a") for i in range(0, len(options), 2)
+                ):
+                    fail(f"{test}: fpcmp supports -r RELATIVE and -a ABSOLUTE")
+                try:
+                    for value in options[1::2]:
+                        float(value)
+                except ValueError:
+                    fail(f"{test}: fpcmp tolerance must be a number")
+            left, right = (external_path(w, test, build, cwd) for w in words[-2:])
+            reference, output = (right, left) if left == "%o" else (left, right)
+            if reference == "%o" or (reference == "%t" and not temporary):
+                fail(f"{test}: VERIFY needs a reference or a previously generated %t")
+            if reference == output:
+                fail(f"{test}: reference and output must differ")
+            if reference != "%t":
+                inputs.append(Path(reference))
+            if output != "%o" and (
+                output == "%t" or not Path(output).is_relative_to(cwd)
+            ):
+                fail(
+                    f"{test}: compared output must be %o or a file in the RUN directory"
+                )
+            commands.append((tool, *options, left, right))
+            compared = True
+        elif name == "zstd":
+            # One explicit form keeps reference dependencies and writes unambiguous.
+            if (
+                len(words) != 8 or words[1:7] != ["-d", "-f", "-q", "-o", "%t", "--"]
+            ) and (len(words) != 7 or words[1:6] != ["-d", "-f", "-q", "-o", "%t"]):
+                fail(f"{test}: use VERIFY: zstd -d -f -q -o %t REF.zst")
+            reference = external_path(words[-1], test, build, cwd)
+            if reference in ("%o", "%t"):
+                fail(f"{test}: decompression needs a reference file")
+            inputs.append(Path(reference))
+            commands.append((tool, "-d", "-f", "-q", "-o", "%t", "--", reference))
+            temporary = True
+        else:
+            fail(f"{test}: unsupported VERIFY tool {tool}")
+    if commands and not compared:
+        fail(f"{test}: VERIFY needs a diff or fpcmp comparison")
+    return tuple(commands), tuple(dict.fromkeys(inputs))
+
+
+def external_benchmark(
+    build: Path, prefix: str, test: Path, entry: dict[str, object]
+) -> Benchmark:
+    """One workload in a configured external build; .test owns its invocation."""
+    unknown = set(entry) - ENTRY_KEYS
+    if unknown:
+        fail(f"{test}: unknown keys {', '.join(sorted(unknown))}")
+    if set(entry) & {"args", "flags", "stdin", "suite_settings"}:
+        fail(f"{test}: external args/stdin belong in RUN and flags in CMake")
+    for key in ("timed", "layout_sensitive", "profile_processes"):
+        if key in entry and not isinstance(entry[key], bool):
+            fail(f"{test}: {key} is true or false")
+    skipped = entry.get("skipped")
+    if skipped is not None and not isinstance(skipped, str):
+        fail(f"{test}: skipped is the reason, a string")
+    size = str(entry.get("code_size", "medium"))
+    if size not in CODE_SIZES:
+        fail(f"{test}: code_size is one of {', '.join(CODE_SIZES)}")
+    runs, verifies = [], []
+    for line in test.read_text("utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        kind, separator, command = line.partition(":")
+        if not separator or kind not in ("RUN", "VERIFY"):
+            fail(f"{test}: expected RUN: or VERIFY:")
+        (runs if kind == "RUN" else verifies).append(command)
+    if len(runs) != 1:
+        fail(f"{test}: expected exactly one RUN line")
+    lexer = shlex.shlex(runs[0], posix=True, punctuation_chars=";<>&|")
+    lexer.whitespace_split = True
+    words = list(lexer)
+    if len(words) < 4 or words[0] != "cd" or words[2] != ";":
+        fail(f"{test}: use RUN: cd %S[/subdir] ; %S/PROGRAM ARGS [< INPUT]")
+    cwd = Path(external_path(words[1], test, build, test.parent))
+    if not cwd.is_relative_to(test.parent):
+        fail(f"{test}: RUN directory must be within %S")
+    executable = Path(external_path(words[3], test, build, cwd))
+    if not executable.is_relative_to(build):
+        fail(f"{test}: executable must be within the build directory")
+    args = words[4:]
+    stdin = None
+    if "<" in args:
+        index = args.index("<")
+        if index != len(args) - 2:
+            fail(f"{test}: stdin redirection must end RUN")
+        stdin = Path(external_path(args[-1], test, build, cwd))
+        args = args[:index]
+    if any(w in (";", "&&", "||", "|", ">", ">>", "&", "<") for w in args):
+        fail(f"{test}: RUN supports arguments and optional stdin, not shell operators")
+    args = [word.replace("%S", str(test.parent)) for word in args]
+    target = entry.get("target", executable.name)
+    if not isinstance(target, str) or not target or Path(target).name != target:
+        fail(f"{test}: target must be a CMake target name")
+    units = _compile_commands(build).get(
+        str(executable.parent / "CMakeFiles" / f"{target}.dir"), []
+    )
+    if not units:
+        fail(f"{test}: no sources of {target} in the compilation database")
+    libraries, _post_build = _link_steps(build).get(
+        str(executable.relative_to(build)), ((), None)
+    )
+    libraries = tuple(
+        str(build / library) if not library.startswith("-") else library
+        for library in libraries
+    )
+    verify_commands, verify_inputs = external_verification(verifies, test, build, cwd)
+    name = f"{prefix}/{test.relative_to(build).with_suffix('')}"
+    if not verifies:
+        print(
+            f"warning: {name}: no VERIFY; checking exit status 0 only", file=sys.stderr
+        )
+    return Benchmark(
+        name=name,
+        source=executable.parent,
+        multi_units=tuple(units),
+        args=tuple(args),
+        stdin=stdin,
+        workdir=cwd,
+        libraries=libraries,
+        setup=(
+            shlex.join(["cmake", "--build", str(build), "--target", target])
+            if (build / "build.ninja").exists() or (build / "Makefile").exists()
+            else None
+        ),
+        setup_lock=build / ".bench.lock",
+        external_build=build,
+        verify_commands=verify_commands,
+        verify_inputs=verify_inputs,
+        exit_status_only=not verifies,
+        timed=entry.get("timed", True) is True,
+        profile_processes=process_profile_hint(entry),
+        skipped=skipped,
+        layout_sensitive=(entry["layout_sensitive"] is True)
+        if "layout_sensitive" in entry
+        else None,
+        code_size=size,
+    )
+
+
+def select_external(
+    builds: list[str], specs: list[str], code_size: str | None
+) -> tuple[list[Benchmark], list[str]]:
+    """External-only defaults, with unmatched explicit names left for LLVM selection."""
+    known: list[Benchmark] = []
+    prefixes: set[str] = set()
+    for spec in builds:
+        prefix, separator, path = spec.partition("=")
+        build = Path(path if separator else prefix).expanduser().resolve()
+        prefix = prefix if separator else f"{build.name}-{digest(str(build))[:8]}"
+        if (
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", prefix)
+            or prefix in prefixes
+        ):
+            fail(f"invalid or duplicate external suite name: {prefix}")
+        prefixes.add(prefix)
+        if not (build / "compile_commands.json").is_file():
+            fail(f"{build}: missing compile_commands.json; configure the suite first")
+        tests = sorted(build.rglob("*.test"))
+        if not tests:
+            fail(f"{build}: no .test files")
+        entries = (
+            benchmark_entries(build / "bench.toml")
+            if (build / "bench.toml").exists()
+            else []
+        )
+        overrides: dict[str, dict[str, object]] = {}
+        paths = {str(test.relative_to(build)) for test in tests}
+        for entry in entries:
+            path = str(entry["path"])
+            if path not in paths or path in overrides:
+                fail(f"{build}/bench.toml: unknown or duplicate test path {path}")
+            overrides[path] = entry
+        known.extend(
+            external_benchmark(
+                build, prefix, test, overrides.get(str(test.relative_to(build)), {})
+            )
+            for test in tests
+        )
+    if not specs:
+        return [
+            b
+            for b in known
+            if b.skipped is None and (code_size in (None, "all", b.code_size))
+        ], []
+    selected: list[Benchmark] = []
+    remaining: list[str] = []
+    for spec in specs:
+        matches = [b for b in known if spec in (b.name, b.name.rsplit("/", 1)[-1])]
+        if not matches:
+            matches = [b for b in known if spec in b.name]
+        if not matches:
+            remaining.append(spec)
+        selected.extend(b for b in matches if b not in selected)
+    return selected, remaining
+
+
+def remap_external_runtime(benchmark: Benchmark, source: Path, directory: Path) -> None:
+    """Snapshot out-of-tree references and remap all paths to private inputs."""
+    replacements = {str(source): str(directory)}
+    benchmark.args = tuple(remap_external_word(w, replacements) for w in benchmark.args)
+    inputs = []
+    for index, reference in enumerate(benchmark.verify_inputs):
+        # Keep the oracle outside the writable runtime tree even if the suite
+        # originally placed it beside the program's inputs.
+        private = directory.parent / "references" / str(index) / reference.name
+        private.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(reference, private)
+        replacements[str(reference)] = str(private)
+        inputs.append(private)
+    benchmark.verify_inputs = tuple(inputs)
+    benchmark.verify_commands = tuple(
+        tuple(remap_external_word(w, replacements) for w in command)
+        for command in benchmark.verify_commands
+    )
+
+
+def remap_external_word(word: str, replacements: dict[str, str]) -> str:
+    if word.startswith("-") and "=" in word:
+        option, _, value = word.partition("=")
+        return option + "=" + remap_external_word(value, replacements)
+    for old, new in sorted(replacements.items(), key=lambda item: -len(item[0])):
+        if word == old or word.startswith(old + "/"):
+            return new + word[len(old) :]
+    return word
+
+
+def check_external_output(benchmark: Benchmark, output: str) -> str | None:
+    """Always require exit zero, then execute every explicit verification step."""
+    raw, separator, status = output.rpartition("exit ")
+    if not separator or status != "0\n":
+        return "exit status " + (status.strip() if separator else "missing")
+    if not benchmark.verify_commands:
+        return (
+            None
+            if benchmark.exit_status_only
+            else "external benchmark has no verification"
+        )
+    with tempfile.TemporaryDirectory(prefix="bench-verify-") as temporary:
+        directory = Path(temporary)
+        captured = directory / "stdout"
+        captured.write_bytes(raw.encode("utf-8", errors="surrogateescape"))
+        replacements = {"%o": str(captured), "%t": str(directory / "decompressed")}
+        for command in benchmark.verify_commands:
+            result = run(
+                [replacements.get(w, w) for w in command],
+                cwd=benchmark.run_directory,
+                timeout=COMPILE_TIMEOUT,
+            )
+            if result.returncode:
+                lines = (result.stderr + result.stdout).strip().splitlines()
+                return f"VERIFY {Path(command[0]).name}: " + (
+                    lines[0][:150] if lines else "failed"
+                )
+    return None
+
+
+def external_source_key(units: tuple[Unit, ...], march: str) -> list[object]:
+    """Hash sources and compiler-discovered includes, even outside version control."""
+    result: list[object] = []
+    for unit in units:
+        paths = [unit.source]
+        if unit.source.suffix != ".ll":
+            command = [
+                "clang++" if unit.is_cxx else "clang",
+                *SUITE_FLAGS,
+                *([f"-march={march}"] if march else []),
+                *unit.flags,
+                "-M",
+                "-MT",
+                "bench",
+                str(unit.source),
+            ]
+            dependencies = run(command, timeout=COMPILE_TIMEOUT)
+            if dependencies.returncode:
+                raise RuntimeError(f"dependency scan: {dependencies.stderr[-300:]}")
+            paths = [
+                Path(p)
+                for p in shlex.split(
+                    dependencies.stdout.replace("\\\n", "").partition(":")[2]
+                )
+            ]
+        result.append(
+            (
+                str(unit.source),
+                unit.flags,
+                [(str(path), file_hash(path)) for path in sorted(set(paths))],
+            )
+        )
+    return result
+
+
+def external_program_ir(
+    build: Path, march: str, benchmark: Benchmark
+) -> list[Path] | str:
+    try:
+        key = {
+            "build": str(benchmark.external_build),
+            "sources": external_source_key(benchmark.units, march),
+            "compiler": tool_version(compiler(benchmark)),
+            "flags": SUITE_FLAGS,
+            "march": march,
+            "native_cpu": native_cpu(march),
+            "environment": digest(tool_environment(CLANG_ENV)),
+        }
+        store = ArtifactStore(build)
+        with store.entry("external_ir", key) as (directory, reused):
+            if not reused:
+                for index, unit in enumerate(benchmark.units):
+                    _unit_ir(unit, directory / f"{index}.ll", march)
+                if external_source_key(benchmark.units, march) != key["sources"]:
+                    raise RuntimeError("external sources changed while building IR")
+        final = store.path("external_ir", key)
+        return [final / f"{index}.ll" for index in range(len(benchmark.units))]
+    except (RuntimeError, OSError) as error:
+        return str(error)
+
+
+def prepare_external_ir(
+    benchmarks: list[Benchmark], build: Path, march: str, jobs: int
+) -> dict[str, list[Path] | str]:
+    """Compile each executable once, sharing it among its .test workloads."""
+    unique = {(b.external_build, b.units): b for b in benchmarks}
+    with ThreadPoolExecutor(jobs) as pool:
+        values = pool.map(
+            functools.partial(external_program_ir, build, march), unique.values()
+        )
+        compiled = dict(zip(unique, values, strict=True))
+    return {b.name: compiled[b.external_build, b.units] for b in benchmarks}
 
 
 def benchmark_entries(listing: Path | None) -> list[dict[str, object]]:
@@ -1081,6 +1502,10 @@ def compiler(benchmark: Benchmark) -> str:
 
 def _unit_ir(unit: Unit, ll: Path, march: str) -> Path:
     """Compile `unit` into a fresh staging directory."""
+    if unit.source.suffix == ".ll":
+        ll.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(unit.source, ll)
+        return ll
     command = [
         "clang++" if unit.is_cxx else "clang",
         *SUITE_FLAGS,
@@ -1104,7 +1529,7 @@ def llvm_ir(benchmark: Benchmark, build: Path, march: str) -> list[Path]:
     configuration compiles."""
     if benchmark.is_ll:
         return [benchmark.source]
-    name = benchmark.name.replace("/", "_")
+    name = benchmark_directory(benchmark)
     if not benchmark.multi_units:
         return [_unit_ir(benchmark.units[0], build / "ir" / f"{name}.ll", march)]
     return [
@@ -1134,12 +1559,16 @@ def prepare_ir(
 
     A program clang fails to compile maps to its error message, and the
     others still get their IR."""
+    external = [b for b in benchmarks if b.external_build is not None]
+    benchmarks = [b for b in benchmarks if b.external_build is None]
+    external_irs = prepare_external_ir(external, build, march, jobs)
     sources = [benchmark for benchmark in benchmarks if not benchmark.is_ll]
     result: dict[str, list[Path] | str] = {
         benchmark.name: [benchmark.source]
         for benchmark in benchmarks
         if benchmark.is_ll
     }
+    result.update(external_irs)
     if not sources:
         return result
     key = {
@@ -1380,7 +1809,7 @@ def assembly(
             compile_assembly(config, ll, directory / "output.s")
             if assembly_key(config, ll) != key:
                 fail("compiler or IR changed while building assembly")
-    name = benchmark.name.replace("/", "_")
+    name = benchmark_directory(benchmark)
     out = build / work_name / config.label / name / (ll.stem + ".s")
     symlink(store.path("s_files", key) / "output.s", out)
     return out
@@ -1683,6 +2112,14 @@ def execute(benchmark: Benchmark, exe: Path) -> str:
     MultiSource program, as the suite's timeit writes it: stdout and stderr
     in one file, then `exit N` without a newline added before it."""
     start = time.monotonic()
+    if benchmark.external_build is not None:
+        for command in benchmark.verify_commands:
+            if Path(command[0]).name not in ("diff", "fpcmp", "fpcmp-target"):
+                continue
+            # File comparisons are REF OUT; with %o first, OUT is stdout.
+            output_file = command[-2] if command[-2] == "%o" else command[-1]
+            if output_file != "%o":
+                Path(output_file).unlink(missing_ok=True)
     if benchmark.multi_units:
         # Bytes, not text: some write binary data, whose \r\n text mode would
         # translate. The input file is stdin itself, which a program may seek,
@@ -1726,8 +2163,10 @@ def check_output(benchmark: Benchmark, output: str, expected: str | None) -> str
     reference, after replacing the output by its MD5 where the test hashes it;
     anything else must equal `expected`. A program without a check has to
     exit with 0."""
+    if benchmark.external_build is not None:
+        return check_external_output(benchmark, output)
     if benchmark.exit_status_only:
-        if output.endswith("\nexit 0\n") or output == "exit 0\n":
+        if output.endswith("exit 0\n"):
             return None
         return "exit status " + output.rsplit("exit ", 1)[1].strip()
     if benchmark.fpcmp is None or benchmark.reference is None:
@@ -1744,7 +2183,7 @@ def check_output(benchmark: Benchmark, output: str, expected: str | None) -> str
         file.flush()
         result = run(
             [
-                str(SUITE_BUILD / "tools" / "fpcmp-target"),
+                str(benchmark.fpcmp_tool or SUITE_BUILD / "tools" / "fpcmp-target"),
                 *benchmark.fpcmp,
                 file.name,
                 str(benchmark.reference),
@@ -2182,7 +2621,17 @@ def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, objec
                 files.append((str(path.relative_to(directory)), file_hash(path)))
     return {
         "executable": executable_identity(exe),
-        "args": benchmark.args,
+        **(
+            {"external_build": str(benchmark.external_build)}
+            if benchmark.external_build is not None
+            else {}
+        ),
+        "args": tuple(
+            remap_external_word(w, {str(directory): benchmark.runtime_origin})
+            for w in benchmark.args
+        )
+        if benchmark.external_build is not None and benchmark.runtime_origin
+        else benchmark.args,
         "stdin": file_hash(benchmark.stdin)
         if benchmark.stdin and not benchmark.numbers
         else hashlib.sha256(
@@ -2894,6 +3343,13 @@ def main() -> None:
     )
     parser.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
     parser.add_argument(
+        "--external",
+        action="append",
+        default=[],
+        metavar="[NAME=]BUILD_DIR",
+        help="discover tests in a configured external CMake build; repeatable",
+    )
+    parser.add_argument(
         "--march",
         default="native",
         help="-march for building the IR, '' for none (default: %(default)s)",
@@ -2904,7 +3360,7 @@ def main() -> None:
     parser.add_argument(
         "--code-size",
         choices=(*CODE_SIZES, "all"),
-        default="small",
+        default=None,
         help="which entries of the set run without names: small, the "
         "SingleSource programs (default), medium, the MultiSource ones, or all",
     )
@@ -3025,6 +3481,8 @@ def isolate_runtime(benchmark: Benchmark, directory: Path, state: Path) -> None:
         benchmark.reference = directory / benchmark.reference.absolute().relative_to(
             source
         )
+    if benchmark.external_build is not None:
+        remap_external_runtime(benchmark, source, directory)
     benchmark.workdir = directory
     benchmark.setup = None
 
@@ -3066,6 +3524,11 @@ def _prepare_benchmark(benchmark: Benchmark) -> str | None:
         # lit creates this directory for temporary test files before running
         # a program. Some suite commands also write their own output into it.
         (benchmark.run_directory / "Output").mkdir(exist_ok=True)
+    for reference in benchmark.verify_inputs:
+        if not reference.is_file():
+            raise RuntimeError(f"missing benchmark reference: {reference}")
+    if benchmark.external_build is not None:
+        (benchmark.run_directory / "Output").mkdir(exist_ok=True)
     if benchmark.stdin and not benchmark.stdin.is_file():
         raise RuntimeError(f"missing benchmark input: {benchmark.stdin}")
     return (
@@ -3076,7 +3539,12 @@ def _prepare_benchmark(benchmark: Benchmark) -> str | None:
 
 
 def run_benchmarks(args: argparse.Namespace) -> None:
-    if (
+    selected_external, remaining = select_external(
+        getattr(args, "external", []), args.benchmarks, args.code_size
+    )
+    external_only = bool(getattr(args, "external", [])) and not remaining
+    args.benchmarks = remaining
+    if not external_only and (
         any(not spec.partition(":")[0].endswith(".ll") for spec in args.benchmarks)
         or not args.benchmarks
     ):
@@ -3095,8 +3563,15 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 "SingleSource/Benchmarks;MultiSource",
             ],
         )
-    code_sizes = CODE_SIZES if args.code_size == "all" else (args.code_size,)
-    benchmarks = select(args.benchmarks, args.suite, args.set, code_sizes)
+    code_sizes = CODE_SIZES if args.code_size == "all" else (args.code_size or "small",)
+    benchmarks = (
+        []
+        if external_only
+        else select(args.benchmarks, args.suite, args.set, code_sizes)
+    )
+    benchmarks += selected_external
+    if len({b.name for b in benchmarks}) != len(benchmarks):
+        fail("benchmark names must be unique; use distinct external NAME= prefixes")
     configs = [parse_config(spec) for spec in (args.config or ["llpc", "llc"])]
     if len({c.label for c in configs}) != len(configs):
         fail("configuration labels must differ; name them with LABEL=...")
@@ -3130,7 +3605,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 args.build
                 / args.work_name
                 / "runtime"
-                / benchmark.name.replace("/", "_"),
+                / benchmark_directory(benchmark),
                 args.build,
             )
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
@@ -3229,7 +3704,12 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 )
                 continue
             result.compile_seconds = seconds
-            if expected is None and output is not None and result.status == "ok":
+            if (
+                benchmark.external_build is None
+                and expected is None
+                and output is not None
+                and result.status == "ok"
+            ):
                 expected = output
             results.append(result)
             if result.status == "ok" and output is not None:

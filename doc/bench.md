@@ -23,6 +23,166 @@ nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
 Use a quiet machine for perf. Instruction counts do not predict the latency
 of gathers, masked memory or dependency chains; measure cycles separately.
 
+## External suites
+
+`--external [NAME=]BUILD_DIR` (repeatable) adds an already configured CMake
+build. The suite owns configuration and data acquisition; bench never configures
+it and does not require llvm-test-suite, its CMake cache, `fpcmp-target`, or
+`HashProgramOutput.sh`. Use the suite's `flake.nix`/`flake.lock` and `nix develop`
+when provided, both to configure the suite and run the harness. In that shell:
+
+```sh
+cmake -G Ninja -S /path/to/suite -B /path/to/build \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+python scripts/bench.py --external example=/path/to/build --no-run -c clang
+python scripts/bench.py --external example=/path/to/build train
+```
+
+Configure after fetching any suite data. Compiler paths and include directories
+in the compilation database may point into `/nix/store`. The harness recognizes
+compiler basenames (`clang`, `clang++`, `gcc`, `g++`, `cc`, `c++`, optionally with
+a numeric version suffix), but produces benchmark IR with its own `clang` or
+`clang++` using the recorded defines, includes and language flags. As with LLVM
+suites, its `SUITE_FLAGS` and `--march` replace recorded optimization levels.
+Only compiler options compatible with that Clang are supported.
+
+The build-directory contract is:
+
+```text
+BUILD/
+  compile_commands.json
+  build.ninja                 # optional: link libraries and native preparation
+  bench.toml                  # optional: workload metadata, described below
+  program/
+    CMakeFiles/program.dir/    # object paths recorded in compile_commands.json
+    program                   # executable target; bench builds its own variants
+    test.test                 # workloads may share the same executable
+    train.test
+    input/                    # runtime data, including symlinks to source data
+    reference.out
+```
+
+Every `.test` below BUILD defines one workload. Its RUN executable identifies
+the target and its `CMakeFiles/TARGET.dir` translation units; the executable
+and object directory must have the same parent. A `target` metadata override
+can identify a differently named CMake target. All code to be compared must
+be directly in that executable target: native helper libraries are linked as
+recorded, not recompiled. `compile_commands.json` accepts `command` or
+`arguments`, absolute or directory-relative source/object paths, and infers
+`output` from `-o` when absent. Relative `directory` is relative to BUILD.
+With Ninja, libraries come from `LINK_LIBRARIES`; paths are relative to BUILD.
+With no Ninja file, only the default system libraries are linked. Custom
+link scripts, response files and arbitrary link flags are outside this contract.
+
+When `build.ninja` or `Makefile` is present, `cmake --build BUILD --target TARGET`
+runs under a build-local lock before preparing inputs. This also runs native
+build dependencies and POST_BUILD data-generation commands. Otherwise the
+build must already contain all required inputs. Multiple workloads for one
+target share one IR artifact. A minimal prepared example, needing no native
+build, is `test/bench_external`: its database directly names LLVM IR. Run it
+with `--external hello=test/bench_external --no-run -c clang`.
+
+Names are `NAME/path/to/test` (relative `.test` path, suffix removed). Omitted
+NAME becomes `BUILD-basename-PATHHASH`; equally named build directories remain
+distinct. Explicit prefixes must be unique and contain letters, digits, dots,
+underscores or hyphens, starting with a letter or digit. Work directories also
+include a hash of the full name and build path, avoiding slash/underscore
+collisions. With `--external` and no positional names, all unskipped external
+workloads run; the default LLVM set is not added. An explicit `--code-size`
+filters this default selection. Positional full names, final components or
+substrings select workloads, including skipped ones; unmatched names use the
+existing LLVM/`.ll` selection. Without `--external`, defaults are unchanged.
+
+### Test grammar and verification
+
+Tests contain blank lines, whole-line `#` comments, exactly one `RUN:` and zero
+or more `VERIFY:` lines. Tokens use shell quoting, but commands are executed
+as argument lists. RUN has exactly this shape:
+
+```text
+RUN: cd %S[/SUBDIRECTORY] ; %S/PROGRAM ARG... [< INPUT]
+```
+
+`%S` is the `.test` file's directory. The working directory must be inside it.
+INPUT and relative verification paths are relative to the RUN working directory.
+Keep runtime input files under that working directory; they are copied privately,
+following file and directory symlinks, before executing any configuration.
+Programs may write there. Absolute `%S` paths into that directory, including
+stdin and compared output files, are remapped to the private copy. Quoted
+arguments are supported; pipes, environment assignments, output redirection,
+compound RUN commands and other lit substitutions are not. Use program arguments
+to request output files, or `%o` to check captured output.
+
+Accepted VERIFY forms (the tool may also be an absolute path):
+
+```text
+VERIFY: diff [--strip-trailing-cr] REFERENCE OUTPUT
+VERIFY: fpcmp [-r RELATIVE_TOLERANCE] [-a ABSOLUTE_TOLERANCE] REFERENCE OUTPUT
+VERIFY: zstd -d -f -q -o %t REFERENCE.zst
+VERIFY: diff %t OUTPUT
+```
+
+`fpcmp-target` is also accepted; `%b/fpcmp-target` resolves to
+`BUILD/tools/fpcmp-target`. Only suites that use it need to provide it.
+`%o` is the combined stdout and stderr **without** an `exit N` trailer.
+For stdout checks, either `REFERENCE %o` or `%o REFERENCE` is accepted.
+For a program-written file, OUTPUT must be a path inside the RUN directory
+and the reference comes first. Compared output files are removed before each
+correctness run, so a previous configuration cannot supply a missing output.
+`%t` names a private temporary decompression output. Decompression must precede
+its comparison, and a VERIFY sequence must contain at least one comparison.
+There is no implicit behavior based on a `.zst` suffix. References may be
+absolute paths outside BUILD; preparation validates and snapshots them too.
+
+Every external program must exit zero, independently of its output. Failed
+comparisons report `WRONG`. Missing references or input files report `SETUP`;
+unsupported syntax is an error. No VERIFY emits a warning and checks only exit
+status zero. External suites never adopt the first configuration's output as
+an implicit reference, and there is no opt-in fallback. Existing LLVM suite
+output conventions, including their exit trailers and output hashes, stay intact.
+
+### Optional metadata and cache identity
+
+`BUILD/bench.toml` is a sparse override file, not a required inventory:
+
+```toml
+[[benchmark]]
+path = "program/test.test"
+timed = false
+
+[[benchmark]]
+path = "program/train.test"
+profile_processes = true
+layout_sensitive = false
+
+[[benchmark]]
+path = "program/ref.test"
+skipped = "run explicitly when the large input is wanted"
+```
+
+Defaults are `timed = true`, unknown layout sensitivity (counts as moving),
+`code_size = "medium"`, `profile_processes = false`, no skip. The file uses the
+same `[[benchmark]]` shape and `ENTRY_KEYS` validation as `benchmarks.toml`;
+unknown keys, invalid values, duplicate paths and nonexistent `.test` paths
+are rejected. `timed`, `skipped`, `layout_sensitive`, `code_size`,
+`profile_processes`, and `target` are supported. `args`, `stdin`, `flags`, and
+`suite_settings` are rejected for external entries: RUN and CMake already
+provide that information. A suite may copy/generate `bench.toml` during CMake
+configuration. This file exists because whether a workload is long enough to
+time, is sensitive to code layout, or needs the process profiler cannot be
+reliably inferred from CMake or a command line.
+
+External IR keys include the canonical build directory, source and transitive
+header contents (Clang dependency discovery), compiler identity, flags and
+CPU selection. They do not require Git or depend on ignored files being tracked.
+Runtime keys contain the build identity and a snapshot of private input contents,
+including data reached through symlinks. A source/header/data edit invalidates
+the relevant artifact; generated output cannot alter the original input key.
+Separate builds with identical program names do not alias runtime artifacts.
+Runtime copies can be large; symlinks are followed deliberately so programs
+cannot overwrite the suite's original data.
+
 ## Processes and threads
 
 `Ir` is the sum of Callgrind's recorded instruction summaries, including
