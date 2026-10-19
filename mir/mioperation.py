@@ -84,7 +84,14 @@ type ResultConstraintType = (
 )
 
 MI_OPERATION = Trait("MI_OPERATION")
+# The operation overwrites the registers of its properties' `clobbers` mask
+# (clobbered_register_units()): calls, and inline assembly.
 MI_CLOBBERS = Trait("MI_CLOBBERS")
+# The operation calls other code: what a caller has to be for, beyond the
+# registers the call clobbers, such as an aligned stack, a return address
+# below the stack pointer, clean upper YMM halves, an unwinder that may stop
+# there. Inline assembly clobbers registers without being a call.
+IS_CALL = Trait("IS_CALL")
 
 
 @dataclass(slots=True, frozen=True)
@@ -250,10 +257,9 @@ def clobbered_register_units(operation: MIOperation) -> RegisterUnits:
         result_type = op_result.type
         if isinstance(result_type, FixedRegisterResult):
             result |= result_type.register.register_units
-    if operation.name.has_trait(MI_CLOBBERS):
-        clobbers = getattr(operation.properties, "clobbers", 0)
-        assert isinstance(clobbers, int)
-        result |= clobbers
+    clobbers = getattr(operation.properties, "clobbers", 0)
+    assert isinstance(clobbers, int)
+    result |= clobbers
     return result
 
 

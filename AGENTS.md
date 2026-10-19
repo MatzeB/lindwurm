@@ -346,6 +346,13 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   unresolved or cleared operands use `INVALID_VALUE`, and detached operations
   use `INVALID_BLOCK`. Compare these sentinels by identity; they are not valid
   IR definitions, and `INVALID_VALUE` never collects uses.
+- **Clobbers and calls are two traits**: `MI_CLOBBERS` says an operation
+  overwrites the registers of its properties' `clobbers` mask, which
+  `clobbered_register_units()` reads; allocation, scheduling, placement and
+  the verifiers care about that. `IS_CALL` says it calls other code: an
+  aligned frame (`has_calls()`), a return address below RSP, `vzeroupper`,
+  call sites for unwinding, tail duplication. Calls have both; inline
+  assembly only clobbers. Test whichever property the code depends on.
 - **Operands carry constraints**: every MIR instruction operand has an entry in
   `operand_constraints()`. Add and remove them with `add_mi_operand()` /
   `remove_mi_operands()`, never with the raw `ir/` equivalents, or the two

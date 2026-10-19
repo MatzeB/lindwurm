@@ -235,7 +235,10 @@ call alone: its constraints say where its operands go. The operation takes
 the call's state and makes one, whether or not the assembly has side
 effects, so it stays where the program put it; it carries the clobbered
 registers as a mask the allocator and scheduler read as they do a call's.
-It does not make the function a caller: no aligned frame for it.
+It is no call: it has `MI_CLOBBERS`, whose mask register allocation,
+scheduling and the verifier read, but not `IS_CALL`, so it gives the
+function no aligned frame, no `vzeroupper` in front of it, no call site in
+the exception table, and tail duplication may copy it.
 
 LLVM numbers the constraints outputs first. A direct output is a result,
 a struct of results where there are several (the parts of the call, as for
@@ -630,8 +633,9 @@ cannot be observed. A state would pin them to their block, keep CSE from
 merging them and order them against every store. They do read the
 frame-ready state, as every call does for its aligned stack, which placement
 does not count as pinning; they carry the clobbers of a call (`MI_CLOBBERS`),
-so allocation saves what lives across them, `has_calls()` gives the function
-a frame, and the vzeroupper pass treats them as calls. A tail call needs no
+so allocation saves what lives across them, and they are calls (`IS_CALL`):
+`has_calls()` gives the function a frame, and the vzeroupper pass treats them
+as calls. A tail call needs no
 care: its arguments are computed before the epilogue, the TLS call among
 them, and shrink wrapping puts the frame only where the call is.
 

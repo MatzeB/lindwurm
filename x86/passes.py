@@ -8,7 +8,7 @@ from ir.ir import Operation
 from ir_transform.placement import place_operations
 from mir.critical_edges import split_critical_edges, split_edge
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
-from mir.mioperation import MI_CLOBBERS, ControlFlowShape, MIOperationName
+from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
 from scheduler.pressure import schedule_pressure
 from scheduler.schedule import schedule_function
 from scheduler.tail_duplication import duplicate_return_blocks
@@ -58,7 +58,7 @@ def x86_duplicate_return_blocks(
     # A function with calls most likely saves registers, and each copy of
     # a return gets its own epilogue then.
     calls = any(
-        operation.name.has_trait(MI_CLOBBERS)
+        operation.name.has_trait(IS_CALL)
         for block in function.blocks
         for operation in block.operations
     )

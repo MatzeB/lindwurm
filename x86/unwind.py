@@ -40,7 +40,12 @@ from graph.dfs import postorder
 from ir.ir import TERMINATOR, Block, Operation, Value, successor_blocks
 from mir.infinite_loops import emitted_blocks
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction
-from mir.mioperation import MI_CLOBBERS, MIOperationName, clobbered_register_units
+from mir.mioperation import (
+    IS_CALL,
+    MI_CLOBBERS,
+    MIOperationName,
+    clobbered_register_units,
+)
 from mir.notes import Notes
 from mir.register import Register
 from mir.registers import assigned_register
@@ -348,7 +353,7 @@ def _step(operation: Operation, state: _State) -> _State:
     frame = state.frame
     after = _step_frame(operation, frame)
     units, ranges = _written(operation, frame)
-    call = operation.has_trait(MI_CLOBBERS)
+    call = operation.has_trait(IS_CALL)
     locations: list[frozenset[Location]] = []
     for held in state.locations:
         kept = {
@@ -523,7 +528,7 @@ def cfi_rows(function: MIFunction) -> CFIRows:
             row = _row(
                 state,
                 None if terminator else after,
-                operation.has_trait(MI_CLOBBERS),
+                operation.has_trait(IS_CALL),
                 emitted,
                 function,
             )

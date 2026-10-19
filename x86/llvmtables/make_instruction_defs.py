@@ -379,6 +379,7 @@ def adjust(data: dict[str, Instance]) -> None:
         instance["mayLoad"] = 1
         instance["mayStore"] = 1
         instance["clobbers"] = 1
+        instance["callLike"] = 1
         # for now...
         instance["Uses"] = []
 
@@ -393,6 +394,7 @@ def adjust(data: dict[str, Instance]) -> None:
         instance["Uses"] = []
         instance["Defs"] = [d for d in instance["Defs"] if d["def"] == "RAX"]
         instance["clobbers"] = 1
+        instance["callLike"] = 1
         instance["AsmString"] = ""
     # The TLS descriptor call (`-mtls-dialect=gnu2`) is one more, which keeps
     # every register but its result and the flags. LLVM defines EAX and kills
@@ -401,6 +403,7 @@ def adjust(data: dict[str, Instance]) -> None:
     desc["Uses"] = []
     desc["Defs"] = [{"def": "RAX", "kind": "def", "printable": "RAX"}]
     desc["clobbers"] = 1
+    desc["callLike"] = 1
     desc["AsmString"] = ""
 
     # Tail calls are real terminal jumps with an explicit state dependency.
@@ -695,6 +698,7 @@ TRAITMAP: list[tuple[str, str]] = [
     ("mayLoad", "MAY_LOAD"),
     ("mayStore", "MAY_STORE"),
     ("clobbers", "MI_CLOBBERS"),
+    ("callLike", "IS_CALL"),
     ("isReMaterializable", "REMATERIALIZABLE"),
     ("isAsCheapAsAMove", "AS_CHEAP_AS_MOVE"),
 ]
@@ -752,6 +756,7 @@ from mir.mioperation import (
     AntiDependencyState,
     ControlFlowShape,
     MIOperationProperties,
+    IS_CALL,
     MI_CLOBBERS,
     ReadRegister,
     ReadState,

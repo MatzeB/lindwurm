@@ -36,9 +36,9 @@ feed, so a copy that reads them in place of the arguments is correct as is.
   0 copies regardless.
 - `with_arguments`: copy only a block with arguments other than its state,
   a join of values, whose copies then need no join copies.
-- `calls`: whether a block with a call (an operation that clobbers
-  registers, `MI_CLOBBERS`) may be copied. Before allocation it is not, as
-  in LLVM: a call constrains allocation and saving around it at each copy.
+- `calls`: whether a block with a call (`IS_CALL`) may be copied. Before
+  allocation it is not, as in LLVM: a call constrains allocation and saving
+  around it at each copy.
 
 Why, where it runs, and the limits: doc/tail_duplication.md.
 """
@@ -70,7 +70,7 @@ from mir.mifunction import (
     is_landing_pad,
 )
 from mir.mioperation import (
-    MI_CLOBBERS,
+    IS_CALL,
     ControlFlowShape,
     MIOperationName,
     MIOperationProperties,
@@ -261,7 +261,7 @@ def duplicate_return_blocks(
         if instruction_count(block) > limit:
             continue
         if not calls and any(
-            operation.name.has_trait(MI_CLOBBERS) for operation in block.operations
+            operation.name.has_trait(IS_CALL) for operation in block.operations
         ):
             continue
         if with_arguments and all(

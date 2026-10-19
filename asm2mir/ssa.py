@@ -19,7 +19,7 @@ from ir.ssa_construction import (
 )
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction, set_value_name
 from mir.mioperation import (
-    MI_CLOBBERS,
+    IS_CALL,
     AntiDependencyState,
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -148,7 +148,7 @@ def _lower(info: BlockInfo, instruction: Instruction) -> None:
     if opcode is I_CALL64pcrel32 or opcode is I_TAILJMPd64:
         _lower_call(info, instruction)
         return
-    if opcode.has_trait(MI_CLOBBERS) or opcode.name.startswith("CALL"):
+    if opcode.has_trait(IS_CALL) or opcode.name.startswith("CALL"):
         raise AssemblyError("only direct scalar SysV calls are supported")
     properties = opcode.properties_type(
         **{

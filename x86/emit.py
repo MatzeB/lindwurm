@@ -36,7 +36,7 @@ from mir.mifunction import (
     successor_probabilities,
 )
 from mir.mioperation import (
-    MI_CLOBBERS,
+    IS_CALL,
     ControlFlowShape,
     FixedRegisterOperand,
     FixedRegisterResult,
@@ -880,7 +880,7 @@ def _begin_call_site(ctx: _EmitContext, operation: Operation) -> str | None:
     if ctx.lsda is None:
         return None
     if not is_invoke(operation):
-        if operation.has_trait(MI_CLOBBERS):
+        if operation.has_trait(IS_CALL):
             ctx.gap_has_call = True
         return None
     begin = _call_site_label(ctx)

@@ -33,7 +33,7 @@ from mir.mifunction import (
     MIFunction,
 )
 from mir.mioperation import (
-    MI_CLOBBERS,
+    IS_CALL,
     ControlFlowShape,
     FixedRegisterResult,
     MIOperationName,
@@ -97,7 +97,7 @@ def _clears_ymm(operation: Operation) -> bool:
         return False
     if name.control_flow is ControlFlowShape.EXIT:
         return True
-    if not name.has_trait(MI_CLOBBERS):
+    if not name.has_trait(IS_CALL):
         return False
     clobbers = operation.properties.clobbers
     return all(clobbers & register.register_units for register in CLS_VR256.members)
