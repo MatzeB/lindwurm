@@ -139,10 +139,13 @@ user is expanded:
 
 - A **branch** stays one `JCC_1` in the MIR, since a terminator names its
   edges once, and the emitter (`_emit_conditional()`) writes two jumps, as
-  libfirm's `emit_ia32_Jcc` does. For an "or" condition both go to the
-  taken target: `jp T; jne T`. For an "and" one, an unordered pair goes to
-  the other target: `jp F; je T`, and where `F` comes next and may have no
-  label, `jp 1f; je T; 1:`.
+  libfirm's `emit_ia32_Jcc` does. Test the ordinary comparison before parity
+  so a decisive ordered comparison skips the second jump. For an "or"
+  condition both go to the taken target: `jne T; jp T`. For an "and" one,
+  a failed comparison goes to the other target, then ordered operands take
+  the branch: `jne F; jnp T`. Where `F` comes next and may have no label,
+  this is `jne 1f; jnp T; 1:`. Thus a nonzero diagonal in a row guard skips
+  the parity test while NaNs still follow the predicate's unordered result.
 - A **byte** (`_setcc()`) is two `setcc` combined with `and` or `or`,
   selected as such, so that register allocation sees the second register.
 - A **`select`** (`_isel_select()`) is two `cmov`: the first on the other

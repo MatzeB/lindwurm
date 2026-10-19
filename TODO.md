@@ -778,6 +778,10 @@ before keeping it.
     sign extensions, copies and `jp` tests before each inner loop (AMGmk
     `hypre_BoomerAMGSeqRelax` and `hypre_CSRMatrixMatvec`, IRSmk, miniGMG
     `smooth`, the row prologue of scimark2's `SparseCompRow_matmult`).
+    Compound floating-point branches now test the ordinary comparison before
+    parity, so AMGmk's nonzero diagonal skips the second test while retaining
+    NaN semantics (doc/x86_flags.md). Guard materialization, sign extensions
+    and copies remain to be investigated separately.
 17. **Bit-packing loops** (~2.6e9; huffbench `compdecomp`): `setne` into a
     zeroed register and `add` where llc ORs the `setne` byte into the
     byte being built; the decoder takes one compare more per bit.

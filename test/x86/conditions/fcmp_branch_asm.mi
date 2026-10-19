@@ -48,8 +48,8 @@ func @br_oeq {
 // br_oeq:
 // 	.cfi_startproc
 // 	ucomisd	%xmm1, %xmm0
-// 	jp	.LBB0_2
 // 	jne	.LBB0_2
+// 	jp	.LBB0_2
 // 	movl	$1, %eax
 // 	retq
 // .LBB0_2:
@@ -259,8 +259,8 @@ func @br_une {
 // br_une:
 // 	.cfi_startproc
 // 	ucomisd	%xmm1, %xmm0
-// 	jp	1f
-// 	je	.LBB12_2
+// 	jne	1f
+// 	jnp	.LBB12_2
 // 1:
 // 	movl	$1, %eax
 // 	retq

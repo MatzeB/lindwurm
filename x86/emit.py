@@ -931,18 +931,22 @@ def _emit_conditional(
     if not ccode_needs_parity(condition):
         out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
     elif condition.value & CCODE.NEGATED.value:
-        # Taken for an unordered pair as well: PF=1 or the rest.
+        # Taken for an unordered pair as well: the rest or PF=1. Test the
+        # ordinary comparison first so it can bypass the parity test.
+        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
         out.write(f"\tjp\t{_block_label(ctx, taken)}\n")
-        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
-    elif not_taken is next_block:
-        # Not taken for an unordered pair, and that target comes next and may
-        # have no label: skip the second jump with a local one.
-        out.write("\tjp\t1f\n")
-        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
-        out.write("1:\n")
     else:
-        out.write(f"\tjp\t{_block_label(ctx, not_taken)}\n")
-        out.write(f"\tj{hardware}\t{_block_label(ctx, taken)}\n")
+        # Both the ordinary comparison and PF=0 must hold. A failed
+        # comparison bypasses the parity test, including for nonzero row
+        # guards. The fall-through target may have no label; use a local one.
+        opposite = CCODE_ASMNAME[
+            ccode_hardware(CCODE(condition.value ^ CCODE.NEGATED.value))
+        ]
+        target = "1f" if not_taken is next_block else _block_label(ctx, not_taken)
+        out.write(f"\tj{opposite}\t{target}\n")
+        out.write(f"\tjnp\t{_block_label(ctx, taken)}\n")
+        if not_taken is next_block:
+            out.write("1:\n")
     if not_taken is not next_block:
         out.write(f"\tjmp\t{_block_label(ctx, not_taken)}\n")
 
