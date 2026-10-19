@@ -56,8 +56,10 @@ shift count patterns without a packed form, integer
 division/remainder of qword lanes, by a variable divisor or by different
 constants per lane, and conversions with integer lanes other than i32.
 Products of bytes and qwords, or of dwords without SSE4.1, unroll too.
-Other products and power-of-two integer min/max reductions with a native
-packed step expand to a shuffle tree; unsupported min/max reductions unroll.
+Other products and power-of-two integer min/max reductions with a packed
+step expand to a shuffle tree, which starts by combining the halves of a
+type that splits, as LLVM's type legalization splits a reduction; other
+min/max reductions unroll.
 Integer add/and/or/xor reductions stay packed. Wider vectors of packed
 operations split into 128-bit pieces (below). Each such operation goes lane
 by lane on its own, its neighbors with it where that is cheaper than
@@ -83,8 +85,15 @@ SSSE3, and supported integer min/max packed.
 SSE2 has signed word and unsigned byte min/max; SSE4.1 adds signed bytes,
 unsigned words, and signed/unsigned dwords. AVX2 uses the corresponding
 YMM forms; without it, wide integer operations split into XMM pieces.
-Qword min/max remains scalar. Scalar min/max expansion leaves supported
-vector calls intact for selection. Other element-wise calls unroll.
+Without its own instruction, a min/max of a power of two lanes becomes a
+compare and a select before the masks become integer lanes, as LLVM's
+`expandIntMINMAX()` (`expands_minmax()` in x86/isel/integer_minmax.py):
+`pcmpgt` and a blend for every lane width on SSE2, unsigned lanes with
+their sign bits flipped first, qwords with SSE4.2's `pcmpgtq`. The blend is
+`pblendvb` with SSE4.1 and `pand`/`pandn`/`por` before. Qwords without SSE4.2 stay scalar,
+and so do odd lane counts, whose widened masks legalization cannot split
+yet (TODO.md). Scalar min/max expansion leaves supported vector calls
+intact for selection. Other element-wise calls unroll.
 The rewrites that run later read such calls through their MIR attributes
 rather than the LLVM call they came from (`_rewrite_abs()`). With FMA, a lane's `llvm.fmuladd` is `vfmadd213sd`/`ss`, and
 a 128-bit one the policy leaves packed `vfmadd213pd`/`ps`; without FMA,
@@ -874,7 +883,7 @@ Operations on legal types are legal where selection has a packed form
 | --- | --- | --- |
 | target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | |
 | element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, supported integer min/max | unroll | saturating `padds`/`paddus` legal |
-| reductions | add/and/or/xor packed; power-of-two products and integer min/max with a native packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
+| reductions | add/and/or/xor packed; power-of-two products and integer min/max with a packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
 | division by a variable or by differing constants | unroll | per-lane magic numbers |
 | conversions to or from integer lanes other than `i32` | unroll | expand through `i32` |

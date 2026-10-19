@@ -127,9 +127,13 @@ and odd vectors widen, lanes at a variable index go through the stack. Left:
   benchmark IR has none.
 - Lanes of odd integer widths (`<4 x i24>`) go lane by lane rather than
   promoted.
-- Packed min/max in selection (SSE2 `pminsw`/`pmaxub`, SSE4.1 `pminsd` and
-  the rest), which would let the min/max intrinsics and reductions stay
-  packed, the latter as a shuffle tree (`OperationAction.EXPAND`).
+- A compare of odd lane count whose select or `sext` reads its mask fails
+  an assertion in `_chunked()` ("chunk crosses a piece"): the `<3 x i1>`
+  mask stays one piece (`X86VectorLegalization.pieces()`) while its data
+  widens to `<4 x i32>`. Min/max of odd lane counts therefore still
+  unroll rather than expand to a compare and a select (`_expanded_minmax()`).
+- Qword min/max without SSE4.2 unroll; LLVM emulates `pcmpgtq` with dword
+  compares. AVX-512's `vpminsq` and the rest are not selected.
 - Runtime shared-count word/dword/logical-qword shifts now stay packed on
   SSE2; AVX2 handles independent dword/logical-qword counts. AVX-512VL adds
   arithmetic qwords and, with BW, independent words. Other byte and
@@ -599,9 +603,12 @@ before keeping it.
    wide forms. Supported power-of-two reductions expand as shuffle trees;
    signed i32 clamps followed by i16 truncation use `packssdw` (+ `vpermq`
    across YMM halves). See doc/x86_vectors.md and the benchmark log for
-   PAQ8p and mpeg2. Remaining: qword min/max and other reduction shapes
-   unroll; the narrowed YMM-to-XMM result still carries a register-view
-   copy. PAQ8p's multiply idioms belong to item 5 and mpeg2's `floor` to 10.
+   PAQ8p and mpeg2. Min/max without an instruction of their own, qwords
+   with SSE4.2 among them, are a compare and a select. Remaining: other
+   reduction shapes unroll; the narrowed YMM-to-XMM result still carries a
+   register-view copy; a qword clamp to the i16 range truncates by shuffles
+   and `pslld`/`psrad`/`packssdw` per half where llc packs the clamped
+   qwords with two `vpackssdw` (gsm's `Gsm_RPE_Encoding`). PAQ8p's multiply idioms belong to item 5 and mpeg2's `floor` to 10.
 5. **Vector multiply idioms and load folding**: adjacent signed word
    products from even/odd shuffles now use `pmaddwd` (whole XMM/AVX2 YMM
    shapes), and qword factors proven to fit dwords use `pmuldq`/`pmuludq`.

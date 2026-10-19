@@ -32,6 +32,32 @@ def minmax_opcode(kind: str, width: int, features: X86Feature) -> str | None:
     return stem + ("S" if signed else "U") + {8: "B", 16: "W", 32: "D"}[width]
 
 
+def packed_minmax(kind: str, width: int, features: X86Feature) -> bool:
+    """Whether a lane-wise min/max of `width`-bit lanes stays packed: as its
+    own instruction (`minmax_opcode()`), or else as a packed compare and a
+    select (`expands_minmax()`)."""
+    return kind in MINMAX_KINDS and (
+        minmax_opcode(kind, width, features) is not None
+        or expands_minmax(kind, width, features)
+    )
+
+
+def expands_minmax(kind: str, width: int, features: X86Feature) -> bool:
+    """Whether a lane-wise min/max without its own instruction becomes a
+    compare and a select, as in LLVM's `expandIntMINMAX()`: `pcmpgt` of
+    every lane width SSE2 has, unsigned ones of sign-flipped lanes, and
+    qwords with SSE4.2's `pcmpgtq`, blended by `pblendvb` with SSE4.1 and
+    by and, andn and or before."""
+    return (
+        kind in MINMAX_KINDS
+        and minmax_opcode(kind, width, features) is None
+        and (
+            width in (8, 16, 32)
+            or (width == 64 and X86Feature.FeatureSSE42 in features)
+        )
+    )
+
+
 def _clamp_operand(value: Value, kind: str) -> tuple[Value, int] | None:
     """The nonconstant input and signed splat bound of an integer min/max."""
     operation = g.defining_op(value)

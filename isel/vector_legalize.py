@@ -216,7 +216,8 @@ class OperationAction(Enum):
     """It goes lane by lane."""
     EXPAND = auto()
     """It becomes other vector operations, which are then legalized
-    themselves (`_expand()`): a reduction a shuffle tree of halves."""
+    themselves (`expand_vector_operations()`): a reduction a shuffle tree
+    of halves, an integer min/max a compare and a select."""
     STACK = auto()
     """`extractelement` or `insertelement` at a variable index: the vector
     goes through a stack slot, the lane at the index clamped to the lanes
@@ -2392,11 +2393,15 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
             ctx.lane_arguments.add(node)
 
 
-def _expand(
+def expand_vector_operations(
     function: MIFunction, policy: VectorLegalizationPolicy, layout: DataLayout
 ) -> bool:
     """Replace the operations the policy expands by other vector operations;
-    whether there were any."""
+    whether there were any. Reductions go first, as their trees are made of
+    the min/max that the second walk may expand. `legalize_vectors()`
+    starts with this; a target whose masks become integer lanes before
+    (isel/vector_masks.py) calls it first, so that the compares and selects
+    of expanded min/max do as well."""
     changed = False
     for block in function:
         for operation in list(block.operations):
@@ -2405,17 +2410,66 @@ def _expand(
                 and _call_name(operation).startswith("llvm.vector.reduce.")
                 and policy.operation_action(operation, layout) is OperationAction.EXPAND
             ):
-                replace_pure(operation, _shuffle_reduction(operation))
+                replace_pure(operation, _shuffle_reduction(operation, policy, layout))
+                changed = True
+    for block in function:
+        for operation in list(block.operations):
+            if (
+                operation.name is ops.I_Call
+                and _call_name(operation).split(".")[1:2]
+                in (["smin"], ["smax"], ["umin"], ["umax"])
+                and isinstance(g.value_type(operation.results[0]), VectorType)
+                and policy.operation_action(operation, layout) is OperationAction.EXPAND
+            ):
+                replace_pure(operation, _compare_select_minmax(operation))
                 changed = True
     return changed
 
 
-def _shuffle_reduction(operation: Operation) -> Operation:
+_MINMAX_PREDICATES = {
+    "smin": Predicate.SLT,
+    "smax": Predicate.SGT,
+    "umin": Predicate.ULT,
+    "umax": Predicate.UGT,
+}
+
+
+def _compare_select_minmax(operation: Operation) -> Operation:
+    """Integer min/max of vectors `a` and `b` as `select(a < b, a, b)` and
+    the like, as LLVM's `expandIntMINMAX()` does where neither the
+    operation nor a cheaper equivalent is legal. Non-constant inputs are
+    frozen, so that the compare and the select see the same choice of an
+    undefined lane, as in the scalar expansion (`expand_minmax()`)."""
+    kind = _call_name(operation).split(".")[1]
+    typ = g.value_type(operation.results[0])
+    assert isinstance(typ, VectorType)
+    inputs: list[Value | Operation] = []
+    for argument in g.call_arguments(operation):
+        if g.matches(argument, ops.I_Constant):
+            inputs.append(argument)
+        else:
+            inputs.append(emit_before(operation, ops.I_Freeze, typ, (argument,)))
+    a, b = inputs
+    condition = emit_before(
+        operation,
+        ops.I_ICmp,
+        VectorType(IntegerType(1), typ.num_elements),
+        (a, b),
+        pred=_MINMAX_PREDICATES[kind],
+    )
+    return emit_before(operation, ops.I_Select, typ, (condition, a, b))
+
+
+def _shuffle_reduction(
+    operation: Operation, policy: VectorLegalizationPolicy, layout: DataLayout
+) -> Operation:
     """An integer reduction of a power of two lanes as a tree of halves, as
     LLVM's `getShuffleReduction()` builds it: the upper half shuffled onto
     the lower one and combined with the reduction's operation, until lane 0
-    holds the result. The vectors keep their width; legalization splits or
-    narrows them as any other."""
+    holds the result. A vector type that the policy splits is first taken
+    apart into its halves, which the operation combines, as LLVM's type
+    legalization splits the reduction (`SplitVecOp_VECREDUCE()`); the
+    vectors of a legal type keep their width."""
     kind = _call_name(operation).split(".")[3]
     (vector,) = g.call_arguments(operation)
     typ = g.value_type(vector)
@@ -2427,18 +2481,31 @@ def _shuffle_reduction(operation: Operation) -> Operation:
     width = lanes
     while width > 1:
         width //= 2
-        mask = ConstantVector(
-            VectorType(index_type, lanes),
-            [
-                ConstantInt(index_type, width + i)
-                if i < width
-                else UndefValue(index_type)
-                for i in range(lanes)
-            ],
-        )
-        upper = emit_before(
-            operation, ops.I_ShuffleVector, typ, (value, PoisonValue(typ), mask)
-        )
+        if width == lanes // 2 and policy.type_action(typ, layout) is TypeAction.SPLIT:
+            half = VectorType(typ.element_type, width)
+            lower, upper = (
+                emit_before(
+                    operation,
+                    ops.I_ShuffleVector,
+                    half,
+                    (value, PoisonValue(typ), _lane_range(start, width)),
+                )
+                for start in (0, width)
+            )
+            value, typ, lanes = lower, half, width
+        else:
+            mask = ConstantVector(
+                VectorType(index_type, lanes),
+                [
+                    ConstantInt(index_type, width + i)
+                    if i < width
+                    else UndefValue(index_type)
+                    for i in range(lanes)
+                ],
+            )
+            upper = emit_before(
+                operation, ops.I_ShuffleVector, typ, (value, PoisonValue(typ), mask)
+            )
         if kind in _MINMAX_REDUCTIONS:
             assert isinstance(typ.element_type, IntegerType)
             signature = FunctionType(typ, (typ, typ), False)
@@ -2461,6 +2528,15 @@ def _shuffle_reduction(operation: Operation) -> Operation:
         ops.I_ExtractElement,
         typ.element_type,
         (value, ConstantInt(IntegerType(64), 0)),
+    )
+
+
+def _lane_range(start: int, lanes: int) -> ConstantVector:
+    """The shuffle mask of `lanes` lanes from lane `start` on."""
+    index_type = IntegerType(32)
+    return ConstantVector(
+        VectorType(index_type, lanes),
+        [ConstantInt(index_type, start + i) for i in range(lanes)],
     )
 
 
@@ -2548,7 +2624,7 @@ def legalize_vectors(
     vectors split into the policy's pieces, operations the policy rejects
     go lane by lane, and so do their neighbors where that is cheaper
     (`_decide()`)."""
-    changed = _expand(function, policy, layout)
+    changed = expand_vector_operations(function, policy, layout)
     operations = [op for block in function for op in block]
     for component, arguments in _components(function):
         chosen = policy.for_component(component, layout)

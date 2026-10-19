@@ -15,6 +15,7 @@ from isel.vector_legalize import (
     TypeAction,
     VectorLegalizationPolicy,
     chunk_lanes,
+    expand_vector_operations,
     lane_intrinsic,
     legalize_vectors,
     rejects,
@@ -43,7 +44,12 @@ from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
-from x86.isel.integer_minmax import folded_saturation_only, minmax_opcode
+from x86.isel.integer_minmax import (
+    expands_minmax,
+    folded_saturation_only,
+    minmax_opcode,
+    packed_minmax,
+)
 from x86.isel.integer_multiply import PMADD_INTRINSICS, combine_word_products
 from x86.isel.lower_generic import expand_round
 from x86.isel.vector import element_bits, require_vector_features
@@ -82,11 +88,33 @@ def _shuffle_reduction(operation: Operation, features: X86Feature) -> bool:
                     )
                 )
             )
-            or minmax_opcode(target.split(".")[3], typ.element_type.bits, features)
-            is not None
+            or packed_minmax(target.split(".")[3], typ.element_type.bits, features)
         )
         and typ.num_elements > 1
         and typ.num_elements & (typ.num_elements - 1) == 0
+    )
+
+
+def _expanded_minmax(operation: Operation, features: X86Feature) -> bool:
+    """Whether a lane-wise integer min/max becomes a compare and a select
+    (`expands_minmax()`), for vectors of at least 32 bits, which the
+    compare takes (`compare_width()`), and of a power of two lanes: the
+    mask of a widened compare does not split with its data (TODO.md). A
+    clamp that selection folds into a saturating pack stays
+    (`folded_saturation_only()`)."""
+    if operation.name is not ops.I_Call:
+        return False
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
+        return False
+    width = typ.element_type.bits
+    kind = _call_target(operation).removeprefix("llvm.").split(".")[0]
+    return (
+        _call_target(operation) == f"llvm.{kind}.v{typ.num_elements}i{width}"
+        and width * typ.num_elements >= 32
+        and typ.num_elements & (typ.num_elements - 1) == 0
+        and expands_minmax(kind, width, features)
+        and not folded_saturation_only(operation)
     )
 
 
@@ -596,7 +624,9 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     def operation_action(
         self, operation: Operation, layout: DataLayout
     ) -> OperationAction:
-        if _shuffle_reduction(operation, self.features):
+        if _shuffle_reduction(operation, self.features) or _expanded_minmax(
+            operation, self.features
+        ):
             return OperationAction.EXPAND
         if (
             operation.name in (ops.I_ExtractElement, ops.I_InsertElement)
@@ -988,7 +1018,9 @@ def legalize_x86_vectors(
     x86 policy (doc/vector_legalization.md): vector intrinsics expand into
     other vector operations first, as LLVM expands them before type
     legalization, and `llvm.round` of vectors with SSE4.1 into a packed
-    truncation (`expand_round()`), then masks become integer lanes; the masked loads and
+    truncation (`expand_round()`), as do the reductions and min/max that
+    the policy expands (`expand_vector_operations()`), then masks become
+    integer lanes; the masked loads and
     stores the target keeps read them so (`lower_masked_memory_masks()`)."""
     require_vector_features(function, policy)
     expanded = combine_word_products(function, policy.features)
@@ -1000,6 +1032,7 @@ def legalize_x86_vectors(
             ):
                 expanded = expand_round(operation, policy) or expanded
     vectors = X86VectorLegalization(policy.features)
+    expanded = expand_vector_operations(function, vectors, layout) or expanded
     _step_casts(function, layout, vectors)
     _narrow_truncated_arithmetic(function)
     _truncations_as_shuffles(function)

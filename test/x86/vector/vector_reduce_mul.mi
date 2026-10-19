@@ -63,20 +63,24 @@ func @product_v8i32 {
 //     %4:llvm<ptr> = g.ptr_add %p, %3
 //     %5:llvm<<4 x i32>>, %6:state = g.load [align=4] %4, %0
 //     %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
-//     %8:llvm<<4 x i32>> = g.shuffle_vector %5, %5, %7
-//     %9:llvm<<4 x i32>> = g.mul %1, %8
-//     %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
-//     %11:llvm<<4 x i32>> = g.shuffle_vector %9, %9, %10
-//     %12:llvm<<4 x i32>> = g.mul %9, %11
-//     %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
-//     %14:llvm<<4 x i32>> = g.shuffle_vector %12, %12, %13
-//     %15:llvm<<4 x i32>> = g.mul %12, %14
-//     %16:llvm<i32> = g.constant [constant="i32 0"]
-//     %17:llvm<i32> = g.extract_element %15, %16
-//     %18:state = g.state_join %2:state, %6:state
+//     %8:llvm<<4 x i32>> = g.shuffle_vector %1, %1, %7
+//     %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %10:llvm<<4 x i32>> = g.shuffle_vector %5, %5, %9
+//     %11:llvm<<4 x i32>> = g.mul %8, %10
+//     %12:llvm<<4 x i32>> = g.shuffle_vector %11, %17, %18
+//     %13:llvm<<4 x i32>> = g.mul %11, %12
+//     %14:llvm<<4 x i32>> = g.shuffle_vector %13, %19, %20
+//     %15:llvm<<4 x i32>> = g.mul %13, %14
+//     %16:llvm<i32> = g.extract_element %15, %21
+//     %17:llvm<<4 x i32>> = g.poison
+//     %18:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
+//     %19:llvm<<4 x i32>> = g.poison
+//     %20:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
+//     %21:llvm<i64> = g.constant [constant="i64 0"]
+//     %22:state = g.state_join %2:state, %6:state
 //     g.return
-//     > ^exit %18, %17
-//   ^exit(%19:state, %20:llvm<i32>):
+//     > ^exit %22, %16
+//   ^exit(%23:state, %24:llvm<i32>):
 // }
 // ```
 func @product_v8i16 {

@@ -407,19 +407,26 @@ code shows in the existing captures and is checked there.
    nothing reads it, and what followed it is ordered after the chunk loads
    (`_finish_narrowed()`). Volatile and atomic loads stay.
 10. **Expansions on legal types** (done for reductions).
-    `OperationAction.EXPAND` and `_expand()`: a reduction the policy
-    expands becomes a tree of halves before the graphs are formed (LLVM's
-    `getShuffleReduction()`), each step a shuffle of the upper half onto
-    the lower one and the reduction's packed operation, which legalization
-    then splits or narrows as any other. x86 expands products where one
+    `OperationAction.EXPAND` and `expand_vector_operations()`: a
+    reduction the policy expands becomes a tree of halves before the
+    graphs are formed (LLVM's `getShuffleReduction()`), each step a
+    shuffle of the upper half onto the lower one and the reduction's packed
+    operation, which legalization then splits or narrows as any other. A
+    type the policy splits is first taken apart into its two halves, which
+    the operation combines, as `SplitVecOp_VECREDUCE()` does, rather than
+    shuffled within a wide vector whose upper lanes are then undefined. x86 expands products where one
     instruction multiplies the lanes, `pmullw` for words and with SSE4.1
     `pmulld` for dwords (test/x86/vector/vector_reduce_mul.mi); bytes and
     qwords multiply in long sequences, slower than a multiplication per
     lane, and stay unrolled. Power-of-two integer min/max reductions also
     expand where the target has a packed step: each shuffle is combined
     with the element-wise min/max intrinsic, which the usual type and
-    operation actions legalize. Unsupported lane widths or features retain
-    the unrolled reduction. Variable shifts without AVX2 (LLVM's shifts by
+    operation actions legalize. An element-wise min/max the policy expands
+    becomes a compare and a select (LLVM's `expandIntMINMAX()`); x86 does
+    so where it has the compare but not the min/max, and calls the
+    expansion before its masks become integer lanes (isel/vector_masks.py),
+    so that the compare's mask does as well. Unsupported lane widths or
+    features retain the unrolled reduction. Variable shifts without AVX2 (LLVM's shifts by
     each splat count, blended) and division by
     differing constants (per-lane magic numbers) are selection work as
     well and still unroll.
@@ -431,7 +438,8 @@ What is left, beyond the notes of the steps: aggregates with members that
 split (step 5), lanes of odd integer widths (step 8), 256-bit types with
 AVX alone and the outliers of the YMM cost estimate (step 9), and what the
 operation table of doc/x86_vectors.md lists as unrolled for want of a
-packed form in selection: qword min/max, unsupported reduction shapes,
+packed form in selection: qword min/max without SSE4.2, min/max of odd
+lane counts, unsupported reduction shapes,
 variable shifts, division by differing constants, conversions of other
 integer lanes, qword compares without SSE4.1/4.2 and vector GEPs. Quality
 work besides: building vectors from
