@@ -1713,6 +1713,12 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
     ]
     sources = list(dict.fromkeys(item[0] for item in selected if item is not None))
     typ = VectorType(full_type.element_type, len(lanes))
+    widened = _widen_sources(ctx, anchor, sources, typ)
+    if widened is not None:
+        selected = [
+            None if item is None else (widened[item[0]], item[1]) for item in selected
+        ]
+        sources = list(dict.fromkeys(widened.values()))
     if 1 <= len(sources) <= 2 and all(
         g.value_type(v) == g.value_type(sources[0]) for v in sources
     ):
@@ -1750,6 +1756,49 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
             [result, element, _integer(anchor, number)],
         ).results[0]
     return result
+
+
+def _widen_sources(
+    ctx: Context, anchor: Operation, sources: list[Value], typ: VectorType
+) -> dict[Value, Value] | None:
+    """Sources of a shuffle's piece that differ only in their lane counts,
+    the short last piece of a widened vector among whole ones, each as a
+    vector of the most lanes among them and `typ`, lanes past its own
+    undefined: a shuffle within its register, so that one shuffle of two
+    sources, or a fold of more, takes them, rather than lane by lane. None
+    where they differ in more or already agree."""
+    types = [g.value_type(v) for v in sources]
+    if len(sources) < 2 or not all(
+        isinstance(t, VectorType) and t.element_type == typ.element_type for t in types
+    ):
+        return None
+    lanes = max(typ.num_elements, *(t.num_elements for t in types))  # ty: ignore[unresolved-attribute]
+    if all(t.num_elements == lanes for t in types):  # ty: ignore[unresolved-attribute]
+        return None
+    wide = VectorType(typ.element_type, lanes)
+    index = IntegerType(32)
+    widened: dict[Value, Value] = {}
+    for value, t in zip(sources, types, strict=True):
+        assert isinstance(t, VectorType)
+        if t.num_elements == lanes:
+            widened[value] = value
+            continue
+        mask = [
+            ConstantInt(index, i) if i < t.num_elements else UndefValue(index)
+            for i in range(lanes)
+        ]
+        widened[value] = _emit(
+            ctx,
+            anchor,
+            ops.I_ShuffleVector,
+            wide,
+            [
+                value,
+                _constant(anchor, PoisonValue(t)),
+                _constant(anchor, ConstantVector(VectorType(index, lanes), mask)),
+            ],
+        ).results[0]
+    return widened
 
 
 def _narrow_lane(

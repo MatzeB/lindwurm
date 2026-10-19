@@ -139,28 +139,22 @@ func @interleave_12_sse2 {
 // interleave_12_sse2:
 // 	movd	%esi, %xmm0
 // 	pshufd	$0, %xmm0, %xmm0
-// 	movups	.Lconst.interleave_12_sse2.v128.0000000000000000ffffffff00000000(%rip), %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	andps	%xmm1, %xmm2
-// 	andnps	.Lconst.interleave_12_sse2.v128.00000000000000010000000000000000(%rip), %xmm1
-// 	orps	%xmm2, %xmm1
-// 	movups	%xmm1, (%rdi)
+// 	movups	.Lconst.interleave_12_sse2.v128.00000000000000010000000000000000(%rip), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	shufps	$80, %xmm0, %xmm2
+// 	shufps	$232, %xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
 // 	movups	.Lconst.interleave_12_sse2.v128.00000000ffffffffffffffff00000000(%rip), %xmm1
 // 	movups	.Lconst.interleave_12_sse2.v128.00000000000000000000000100000000(%rip), %xmm2
 // 	andps	%xmm1, %xmm2
 // 	andnps	%xmm0, %xmm1
 // 	orps	%xmm2, %xmm1
 // 	movups	%xmm1, 16(%rdi)
-// 	movups	.Lconst.interleave_12_sse2.v128.00000000ffffffff0000000000000000(%rip), %xmm1
-// 	andps	%xmm1, %xmm0
-// 	andnps	.Lconst.interleave_12_sse2.v128.00000001000000000000000000000001(%rip), %xmm1
-// 	orps	%xmm0, %xmm1
+// 	movups	.Lconst.interleave_12_sse2.v128.00000001000000000000000000000001(%rip), %xmm1
+// 	shufps	$250, %xmm1, %xmm0
+// 	shufps	$132, %xmm0, %xmm1
 // 	movups	%xmm1, 32(%rdi)
 // 	retq
-// .section	.rodata
-// .Lconst.interleave_12_sse2.v128.00000000ffffffff0000000000000000:
-// 	.zero	8
-// 	.quad	4294967295
 // .section	.rodata
 // .Lconst.interleave_12_sse2.v128.00000001000000000000000000000001:
 // 	.quad	1
@@ -172,10 +166,6 @@ func @interleave_12_sse2 {
 // .section	.rodata
 // .Lconst.interleave_12_sse2.v128.00000000000000000000000100000000:
 // 	.quad	4294967296
-// 	.zero	8
-// .section	.rodata
-// .Lconst.interleave_12_sse2.v128.0000000000000000ffffffff00000000:
-// 	.quad	18446744069414584320
 // 	.zero	8
 // .section	.rodata
 // .Lconst.interleave_12_sse2.v128.00000000000000010000000000000000:

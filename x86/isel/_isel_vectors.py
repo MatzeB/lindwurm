@@ -729,9 +729,26 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         for i, (source, lane) in defined
     ):
         source, first = defined[0][1][0], defined[0][1][1] - defined[0][0]
-        if first >= 0 and first + len(mask) <= typ.num_elements:
+        # A piece widened to its neighbor's lanes stays in its register:
+        # only its defined lanes need to lie within it. Lanes that move
+        # take `pshufd` and the like where they do not reach the top,
+        # which keep their source.
+        if first >= 0 and (
+            first + len(mask) <= typ.num_elements
+            or (first == 0 and defined[-1][0] < typ.num_elements)
+        ):
             moved = _shift(ctx, block, source, first * width // 8)
             return moved if g.is_selected(moved, ctx.function) else Forward(moved)
+    if (
+        result_bits == 128
+        and len(mask) == typ.num_elements
+        and all(lane is None or lane % len(mask) == i for i, lane in enumerate(mask))
+    ):
+        # One blend instruction, where the target has one, before the
+        # shuffles that would take as many or more.
+        blended = _inplace_blend(ctx, block, typ, mask, a, b, single=True)
+        if blended is not None:
+            return blended
     # Two halves put together: an unpack of their low qwords or dwords.
     half = len(mask) // 2
     if (
@@ -769,16 +786,20 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             return _binary(
                 ctx, block, ins.I_SHUFPSrri, choices[0][0], choices[2][0], immediate
             )
+        shuffled = _two_shufps(ctx, block, mask, choices)
+        if shuffled is not None:
+            return shuffled
     if width == 16:
         shuffled = _word_shuffle(ctx, block, mask, choices)
         if shuffled is not None:
             return shuffled
     lanes = len(mask)
-    if (
+    in_place = (
         result_bits == 128
         and lanes == typ.num_elements
         and all(lane is None or lane % lanes == i for i, lane in enumerate(mask))
-    ):
+    )
+    if in_place:
         blended = _inplace_blend(ctx, block, typ, mask, a, b)
         if blended is not None:
             return blended
@@ -826,6 +847,57 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
     return result
 
 
+def _two_shufps(
+    ctx: X86ISel,
+    block: Block,
+    mask: Sequence[int | None],
+    choices: list[tuple[Value, int]],
+) -> Value | None:
+    """A shuffle of four dwords from two sources where one half of the
+    result takes a lane of each and the other half lanes of one, as LLVM's
+    `lowerShuffleWithSHUFPS()`: one `shufps` puts the mixed half's two
+    lanes into a temporary, a second one takes them from there and the
+    other half from its source. Undefined lanes go with either."""
+    halves = []
+    for half in (0, 2):
+        lanes = [choices[i] for i in (half, half + 1) if mask[i] is not None]
+        halves.append(lanes)
+    mixed = [
+        h
+        for h, lanes in enumerate(halves)
+        if len(lanes) == 2 and lanes[0][0] is not lanes[1][0]
+    ]
+    if len(mixed) != 1:
+        return None
+    (mixed_half,) = mixed
+    other = halves[1 - mixed_half]
+    if len({v for v, _ in other}) > 1:
+        return None
+    (first, i), (second, j) = halves[mixed_half]
+    temporary = _binary(
+        ctx, block, ins.I_SHUFPSrri, first, second, i | i << 2 | j << 4 | j << 6
+    )
+    source = other[0][0] if other else first
+    picks = [choices[k][1] if mask[k] is not None else 0 for k in range(4)]
+    if mixed_half:
+        return _binary(
+            ctx,
+            block,
+            ins.I_SHUFPSrri,
+            source,
+            temporary,
+            picks[0] | picks[1] << 2 | 0 << 4 | 2 << 6,
+        )
+    return _binary(
+        ctx,
+        block,
+        ins.I_SHUFPSrri,
+        temporary,
+        source,
+        0 | 2 << 2 | picks[2] << 4 | picks[3] << 6,
+    )
+
+
 def _inplace_blend(
     ctx: X86ISel,
     block: Block,
@@ -833,6 +905,8 @@ def _inplace_blend(
     mask: Sequence[int | None],
     a: Value,
     b: Value,
+    *,
+    single: bool = False,
 ) -> Value | None:
     """A shuffle of 128 bits that keeps every lane in place, as LLVM's
     `lowerShuffleAsBlend()`, at the widest lanes its mask moves together,
@@ -840,7 +914,8 @@ def _inplace_blend(
     AVX2, `blendps`/`blendpd` of floating lanes and `pblendw` of others
     with SSE4.1, and on SSE2 the lanes of `b` under a mask and those of `a`
     outside it, or-ed together. None for bytes with SSSE3, which `pshufb`
-    of each source does as well, its mask taken from memory."""
+    of each source does as well, its mask taken from memory, and with
+    `single` where no one instruction does it."""
     width = element_bits(typ)
     lanes = len(mask)
     taken = [None if lane is None else lane >= lanes for lane in mask]
@@ -871,7 +946,7 @@ def _inplace_blend(
                 ((1 << per) - 1) << (i * per) for i, t in enumerate(groups) if t
             )
         return _binary(ctx, block, op, a, b, immediate)
-    if coarse == 8 and X86Feature.FeatureSSSE3 in features:
+    if single or (coarse == 8 and X86Feature.FeatureSSSE3 in features):
         return None
     select = sum(((1 << width) - 1) << (i * width) for i, t in enumerate(taken) if t)
     kept = _binary(ctx, block, ins.I_ANDNPSrr, _bits(ctx, select), a)
