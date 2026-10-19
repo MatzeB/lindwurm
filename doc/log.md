@@ -11657,3 +11657,21 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-indexed-pointer-execution-02/report.json and
   /tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json.
   Next: execute the three stable-base matches; keep partial phase leads open.
+
+## 2026-10-19 — Execute sturm/fillrand/zeromatrix stable bases
+
+- Account for three more full graph matches under the existing stable indexed-
+  base rule; no additional projection or production change. Six witnesses verify.
+- Actual input/Python/Rust and both projections pass 16,130 calls and fourteen
+  defined controls. Check ordered Sturm counts (zero pivots/NaN/Inf/unrolled
+  tails), random bytes and all persistent state over sequential calls, and all
+  matrix backing bytes/table pointers with reversed/shared rows and guards.
+- Found a shared corpus defect: LP64 fillrand stores i64 into static char r[4].
+  Test original four-byte storage on controlled non-regenerating paths; use
+  explicit eight-byte backing for regeneration without changing function bodies.
+  This does not establish that the original whole program is defined and is
+  not a new Python pass bug. The ledger and differences document retain scope.
+- Ruff, ledger/hash checks and diff checks pass. Open reviews fall 83->80;
+  address-scale/width leads 32->29. Production remains 3a429368 and raw counts
+  326/15/145. Report: /tmp/llparse-lsr-stable-base-execution-02/report.json.
+  Next: investigate common causes in the remaining address-scale/width leads.

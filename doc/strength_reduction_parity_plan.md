@@ -85,16 +85,16 @@ reviewed groups are:
 | Stable constant pointer offsets | 1 | fsm constructor: three compensated field addresses; full graphs and all transition cells checked |
 | Inverse pointer phase | 1 | alabel: current reads and escaped printf label match after shifting the origin; full graphs and actual output |
 | Shared global/index origins | 1 | RESET_DEVICES: every address and EQ/NE bound compensated; full graphs, device effects and modular checks |
-| Stable pointer views / indexed bases | 2 | examboard/bmh_init: all observed pointers retained; full graphs and actual board/table oracles |
+| Stable pointer views / indexed bases | 5 | examboard/bmh_init/sturm/fillrand/zeromatrix: full graphs and actual-function oracles; execution scopes recorded |
 | Combined pointer origins / fixed trips | 1 | showboard: every address and three constant trip predicates checked |
 | Dead pure cleanup | 10 | Full graphs match after guarded dead cleanup |
 | Stable pure reuse | 4 | Full graphs match after exact same-block sharing with stable operands |
 | Dominating integer-cast reuse | 1 | runTestbench: two stable extensions shared; full graphs match |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
-| Remaining formula/cleanup families | 70 | Open: grouped below |
+| Remaining formula/cleanup families | 67 | Open: grouped below |
 
-There are **83 cases still open**. No automatic grouping claims that
+There are **80 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -107,7 +107,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 70 cases are leads based on graph inventories after guarded cleanup,
+These 67 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -117,7 +117,7 @@ have other formula differences after their removal.
 | --- | ---: | --- |
 | Integer phase or exit | 17 | Are offset/counter phases compensated at every use, including returns? |
 | Pointer phase or sharing | 10 | Shared pointer origins and remaining observed pointer phases still need review |
-| Address scale or width | 32 | Which scale/cast difference is selected, and is any reuse missing? |
+| Address scale or width | 29 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 7 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
 | CFG preparation | 2 | Why do P_file_parse and initEamPot still differ after empty-edge cleanup? |
@@ -150,9 +150,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 83 open
+  Dominating-cast sharing also accounts for runTestbench. There are 80 open
   cases: three counter excesses, nine counter reductions, dbisect's remaining
-  formulas and 70 cases in the families above.
+  formulas and 67 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -198,8 +198,15 @@ remains deferred; the checks do not establish equal machine costs.
   family witness pairs are unchanged; the changed TreeCCHashString/fsm witnesses
   pass their execution suites. All 85 previously open cases were checked: sturm,
   fillrand and zeromatrix also have full graph matches, pending execution review.
-- Next bounded review: execute sturm, fillrand and zeromatrix under the stable
-  base rule. Retain getmove/suicide's partial index rewrites as open until their
+- sturm, fillrand and zeromatrix now pass 16,130 actual/source/projected calls
+  and fourteen defined controls. Check ordered Sturm counts (including zero
+  pivots and NaN/Inf), random bytes/all persistent state across sequential calls,
+  and complete matrix/table footprints with reversed/shared rows. The corpus
+  fillrand input writes i64 into a four-byte global; test original storage on
+  defined cached-state paths and regeneration with explicit eight-byte backing.
+  This input defect is shared by all versions, with no new Python bug.
+- Next bounded review: find shared causes among the remaining 29 address-scale/
+  width leads. Retain getmove/suicide's partial index rewrites as open until their
   complete pointer phases are accounted for.
   Prove source choices and affected reads before broadening the guard.
   Keep detailed target costs deferred.

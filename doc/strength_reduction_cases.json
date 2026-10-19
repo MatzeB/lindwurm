@@ -13,7 +13,7 @@
     "python_unsupported": 0
   },
   "groups": {
-    "address_scale_or_width_review": 32,
+    "address_scale_or_width_review": 29,
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
     "byte_gep_association_accounted": 1,
@@ -41,7 +41,7 @@
     "scale_or_mask_review": 7,
     "shared_global_index_origins_accounted": 1,
     "stable_constant_pointer_offsets_accounted": 1,
-    "stable_pointer_view_and_indexed_base_accounted": 2,
+    "stable_pointer_view_and_indexed_base_accounted": 5,
     "stable_pure_reuse_accounted": 4
   },
   "cases": [
@@ -5697,14 +5697,13 @@
         "And": -1,
         "GetElementPtr": -3
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
-        "Stable indexed-base association now gives a full graph match and two LLVM-verified witnesses. Keep open until actual-function execution/effect review is complete; see stable_indexed_base_lead."
+        "Associate stable (base+K)+I to (base+I)+K while preserving every observed inner and outer value. Require plain unflagged/unattached byte GEPs, stable operands and integral AS0 64-bit pointer/index layout; retain all opaque effects, properties and CFG. Full module graphs match after the recorded association/constant-zero-offset/guarded cleanup rules; both witnesses LLVM-verify. No native missing transformation or equal target cost is established.",
+        "Twelve Python stable base associations across three noundef array roots account for the address difference. Actual input/Python/Rust and both projections pass 3,510 calls across 702 scenarios against independent scalar Sturm counts. Exercise four-way unrolling/tails through n=65, nonpositive bypasses, 3,763 zero-pivot steps, signed zero and quiet NaN/Inf values. Input bodies only read the three arrays and use llvm.fabs; all properties are preserved.",
+        "Four LLVM-valid controls replace a diagonal base with the equally sized b-array base or return zero in raw Rust/projected Python. All accesses remain in allocated/aligned arrays and all counts stay in range; the controls fail the independent return oracle. Huge iteration counts, signaling NaNs and FP exception state are not executed."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "stable_pointer_view_and_indexed_base_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -5728,7 +5727,7 @@
         "projection_sha256": {},
         "llvm_verified": false
       },
-      "stable_indexed_base_lead": {
+      "stable_indexed_base_review": {
         "directory": "case-00159",
         "function": "sturm",
         "source_sha256": {
@@ -5805,7 +5804,8 @@
         "review": "graph_match_needs_execution",
         "baseline_output_superseded": false,
         "scope": "All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.",
-        "report": "/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json"
+        "report": "/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-stable-base-execution-02/report.json"
       }
     },
     {
@@ -7204,14 +7204,14 @@
         "And": -1,
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
-        "Stable indexed-base association now gives a full graph match and two LLVM-verified witnesses. Keep open until actual-function execution/effect review is complete; see stable_indexed_base_lead."
+        "Associate stable (base+K)+I to (base+I)+K while preserving every observed inner and outer value. Require plain unflagged/unattached byte GEPs, stable operands and integral AS0 64-bit pointer/index layout; retain all opaque effects, properties and CFG. Full module graphs match after the recorded association/constant-zero-offset/guarded cleanup rules; both witnesses LLVM-verify. No native missing transformation or equal target cost is established.",
+        "Two Python stable destination-base associations account for the address difference. Actual five bodies pass 2,500 calls over 150 sequential cached-state sessions with original four-byte r storage, plus 5,500 calls over 150 sequential sessions with explicitly enlarged eight-byte backing for random regeneration. Check all 160 destination bytes, both 64-bit seeds, initialized flag, count and every r byte after every call. Cover zero/negative and odd/even boundary lengths through 65, both initialization paths, counts 0..4 and full-width seed boundaries.",
+        "The original LP64 input has @fillrand.r [4 x i8] but stores i64 through it when regenerating, from *(unsigned long*)r in aesxam.c. That path is already undefined with original storage, shared by Python/Rust. Original-size tests use controlled cached states and never regenerate; eight-byte tests explicitly change the storage environment, preserving every actual function body. They do not prove the original whole program defined.",
+        "Six defined LLVM-valid controls omit an output byte in both storage configurations or perturb a random multiplier with wide backing. Stateful and full-buffer oracles fail; arithmetic promises remain defined even for full-width initial seed values."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "stable_pointer_view_and_indexed_base_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -7235,7 +7235,7 @@
         "projection_sha256": {},
         "llvm_verified": false
       },
-      "stable_indexed_base_lead": {
+      "stable_indexed_base_review": {
         "directory": "case-00203",
         "function": "fillrand",
         "source_sha256": {
@@ -7312,7 +7312,18 @@
         "review": "graph_match_needs_execution",
         "baseline_output_superseded": false,
         "scope": "All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.",
-        "report": "/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json"
+        "report": "/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-stable-base-execution-02/report.json"
+      },
+      "corpus_finding": {
+        "kind": "input_global_store_overrun",
+        "input_sha256": "e910fd2c1a5739d5e036c7b1b43e22111f2fc7656bbf2e533505a551c073af71",
+        "global": "fillrand.r",
+        "declared_bytes": 4,
+        "store_bytes": 8,
+        "origin": "aesxam.c casts static char r[4] to unsigned long*; the corpus is LP64.",
+        "pass_difference": false,
+        "execution_scope": "Original-size controlled cached states without regeneration; full regeneration only with explicit eight-byte backing."
       }
     },
     {
@@ -15094,14 +15105,13 @@
         "And": -1,
         "GetElementPtr": -1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md.",
-        "Stable indexed-base association now gives a full graph match and two LLVM-verified witnesses. Keep open until actual-function execution/effect review is complete; see stable_indexed_base_lead."
+        "Associate stable (base+K)+I to (base+I)+K while preserving every observed inner and outer value. Require plain unflagged/unattached byte GEPs, stable operands and integral AS0 64-bit pointer/index layout; retain all opaque effects, properties and CFG. Full module graphs match after the recorded association/constant-zero-offset/guarded cleanup rules; both witnesses LLVM-verify. No native missing transformation or equal target cost is established.",
+        "One Python stable pointer-table base association accounts for the address difference. Actual input/Python/Rust and both projections pass 4,620 calls across 924 scenarios with unrolled/tail/bypass row counts through 33 and widths through 65. Check all 15,360 backing bytes and every one of 40 table pointers. Distinct, reversed and shared-row mappings exercise pointee identity and aliasing, with nonzero prefix/tail guards.",
+        "Four defined LLVM-valid controls omit a memset or repeat the seventh row pointer for the eighth address. All table and row accesses remain allocated/aligned and fail the independent footprint oracle. Large allocations and overlapping rows with different offsets are not executed."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "stable_pointer_view_and_indexed_base_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -15131,7 +15141,7 @@
         "projection_sha256": {},
         "llvm_verified": false
       },
-      "stable_indexed_base_lead": {
+      "stable_indexed_base_review": {
         "directory": "case-00475",
         "function": "zeromatrix",
         "source_sha256": {
@@ -15214,7 +15224,8 @@
         "review": "graph_match_needs_execution",
         "baseline_output_superseded": false,
         "scope": "All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.",
-        "report": "/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json"
+        "report": "/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-stable-base-execution-02/report.json"
       }
     },
     {
@@ -15410,10 +15421,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 1,
-    "accounted_with_graph_and_execution": 21,
+    "accounted_with_graph_and_execution": 24,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 83,
+    "open": 80,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },
@@ -15880,14 +15891,127 @@
       "case-00475"
     ],
     "accounted_after_execution": [
+      "case-00159",
       "case-00201",
-      "case-00293"
+      "case-00203",
+      "case-00293",
+      "case-00475"
     ],
-    "awaiting_execution": [
+    "awaiting_execution": [],
+    "scope": "Saved baseline outputs; partial/failed graphs remain open. dbisect baseline remains superseded by the recorded production milestone. New all-open CLI flags superseded baseline rows explicitly.",
+    "execution_followup_report": "/tmp/llparse-lsr-stable-base-execution-02/report.json"
+  },
+  "stable_base_execution": {
+    "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "cases": [
+      {
+        "directory": "case-00159",
+        "function": "sturm",
+        "label": "sturm",
+        "scenarios": 702,
+        "calls": 3510,
+        "negative_controls": 4,
+        "source_sha256": {
+          "original": "99be7bb9e27bc6db0834d64a51ce4433cb3a1834ccd309677fa985ab0452cfe5",
+          "python": "fe931be74bf6c303222901c4200bfe5827e12e2fe0b79a73117bea0d65b2f270",
+          "rust": "2c67927f5fa3e0fd61be371b61e15cd196a182f8873164d6c826cf0e72fe1a9e",
+          "python_projected": "d73fcb22c0d3ccc3af10de680ba9a840b3db757c55d8378aa88e16e1cb3be7f9",
+          "rust_projected": "9a31f1ac7a6f3b802a4f92c1ee7451fa42b520b29f13f8138fcb4ced09ae7be3"
+        },
+        "scope": {
+          "zero_pivot_steps": 3763
+        }
+      },
+      {
+        "directory": "case-00203",
+        "function": "fillrand",
+        "label": "fillrand-original-storage",
+        "scenarios": 500,
+        "calls": 2500,
+        "negative_controls": 2,
+        "source_sha256": {
+          "original": "e910fd2c1a5739d5e036c7b1b43e22111f2fc7656bbf2e533505a551c073af71",
+          "python": "3f8d85ded7afecfbaaa927e2c1b8c0e8102bb90f25ee09f6d72d9fc519beb7c5",
+          "rust": "db01e8742114dd7fa6c2362f5afaf25fd34588e979cc25284e5af18779bc7687",
+          "python_projected": "58a149cf93ee8042fecdf0c240e19ca705da2647608313665850564f5ee90003",
+          "rust_projected": "58a149cf93ee8042fecdf0c240e19ca705da2647608313665850564f5ee90003"
+        },
+        "scope": {
+          "storage_bytes": 4,
+          "sessions": 150,
+          "checked_destination_bytes": 160
+        }
+      },
+      {
+        "directory": "case-00203",
+        "function": "fillrand",
+        "label": "fillrand-wide-storage",
+        "scenarios": 1100,
+        "calls": 5500,
+        "negative_controls": 4,
+        "source_sha256": {
+          "original": "e910fd2c1a5739d5e036c7b1b43e22111f2fc7656bbf2e533505a551c073af71",
+          "python": "3f8d85ded7afecfbaaa927e2c1b8c0e8102bb90f25ee09f6d72d9fc519beb7c5",
+          "rust": "db01e8742114dd7fa6c2362f5afaf25fd34588e979cc25284e5af18779bc7687",
+          "python_projected": "58a149cf93ee8042fecdf0c240e19ca705da2647608313665850564f5ee90003",
+          "rust_projected": "58a149cf93ee8042fecdf0c240e19ca705da2647608313665850564f5ee90003"
+        },
+        "scope": {
+          "storage_bytes": 8,
+          "sessions": 150,
+          "checked_destination_bytes": 160
+        }
+      },
+      {
+        "directory": "case-00475",
+        "function": "zeromatrix",
+        "label": "zeromatrix",
+        "scenarios": 924,
+        "calls": 4620,
+        "negative_controls": 4,
+        "source_sha256": {
+          "original": "a79bb3172f106fcb74ab6bf6a9574d5f9a15e2e2b7869ef4defe923479032885",
+          "python": "fe424f6af53f95f11d58e8eab382947ed72648e03fdf2ed84332f4177a3b67bf",
+          "rust": "9a406d77a2c8e626b9a8474ab289c1a4f86dfad8597186f99d0041d41abc6c8a",
+          "python_projected": "df6e932a7efb02a5dff69f06a659d88b6815bd8ea365cd6cba0592e9ce61faf2",
+          "rust_projected": "152056123101e67a38f0afe1ee93223bd521d6bb73c9a769af80a42c0c8f5e77"
+        },
+        "scope": {
+          "checked_bytes_per_call": 15360,
+          "checked_table_pointers": 40
+        }
+      }
+    ],
+    "scope": "Actual five bodies. Sturm ordered-negative counts and zero-pivot/NaN/Inf paths; matrix entire storage/table/alias footprint. Fillrand all state and bytes across sequential calls: four-byte original storage only on defined non-regenerating paths, eight-byte controlled backing for regeneration. The input LP64 eight-byte store into a four-byte global is a corpus defect, not a Python/Rust pass difference.",
+    "artifacts": {
+      "fillrand-wide-storage-python_projected-omitted-output.ll": "d53853c69b6691bc386c2688b2b365ad15e8329d4517e4c8076f59d1d20bee6f",
+      "fillrand-original-storage-rust-omitted-output.ll": "a9d7ae1e0705479d822822b8fd84d41d9222df5574d0bc7bbae429a633ed13c8",
+      "fillrand-wide-storage.ll": "2148805e1dc53b20776cf0e22eccf436cd6dd173b3453e501962dae991ba0581",
+      "fillrand-original-storage.ll": "8295354ab0348fe294e24a525cf5c67944a7bfa47189a6ef9389f04952161c27",
+      "sturm-python_projected-zero-result.ll": "77ef9a8c593e7c8025c5685c8d266b7b04c3f86b72ceaf3838761089794a83da",
+      "sturm-rust-wrong-base.ll": "875ac768932c02728af7217382efe33a291a538b89e85cdbe9927b8c03cc90c2",
+      "sturm.ll": "1cbce2abc99c37ebeca3178be83cbccbf5697f0bd217185947ef48249ddfb7a9",
+      "zeromatrix-python_projected-omitted-clear.ll": "7e2261c782a99afab97191941e958b968647a81394bfb4e95a96c27bb30944af",
+      "zeromatrix-python_projected-repeated-row.ll": "1c85a2b75852e9687d0249d3d9908e816252aae88e212104f64215136940c150",
+      "fillrand-wide-storage-python_projected-wrong-multiplier.ll": "6fea28228ed70ed76c43b6c4593c103e17e5e6198c7988f5fff0364488b8181d",
+      "zeromatrix-rust-repeated-row.ll": "aed8a20c746020ff19852ed0ab888b88b5d6a0c8cd95f1f57fc32d616cedb60f",
+      "fillrand-wide-storage-rust-wrong-multiplier.ll": "28b69d90f1489ab1f07611f4c6204c022dc8011a83e37de400d82565f488fb80",
+      "sturm-rust-zero-result.ll": "5b51658ab6b98d2e997f3af156bb688b94485b1766fb316a1f1adcecacc0f77c",
+      "sturm-python_projected-wrong-base.ll": "a35524368f4be17ff25fcb1dbf2a45525da5933108539a579728119644f017a9",
+      "fillrand-wide-storage-rust-omitted-output.ll": "f671a351c0765dd353d7f26d70d629545284d58899045a70dd30136b2ae0d2f9",
+      "fillrand-original-storage-python_projected-omitted-output.ll": "53d3ee92b71ec1345888021cf2428300ce20990fbf12a302fa28e2cd852f0700",
+      "zeromatrix.ll": "112d8024234f6d0ed12b8df698dabc0440e5d1b99fa3127398872866107a25f0",
+      "zeromatrix-rust-omitted-clear.ll": "702f1149f43fe6a0d410ee39c007578b247c3a44369c9260098b87e5f2431cf8"
+    },
+    "report": "/tmp/llparse-lsr-stable-base-execution-02/report.json",
+    "report_sha256": "851e0d3d389360c30e0c7591a7a7add88451194324581ae63265bbb143ee237b",
+    "graph_report": "/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json",
+    "production_unchanged": true,
+    "newly_accounted_cases": [
       "case-00159",
       "case-00203",
       "case-00475"
     ],
-    "scope": "Saved baseline outputs; partial/failed graphs remain open. dbisect baseline remains superseded by the recorded production milestone. New all-open CLI flags superseded baseline rows explicitly."
+    "remaining_address_scale_or_width_leads": 29
   }
 }
