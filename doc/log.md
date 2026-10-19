@@ -10817,3 +10817,45 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse_lsr_outer_offsets_{candidates,inline}.log.
   Remaining extra counters (especially backprop), formula/phase choices and
   other final-output differences still prevent claiming full parity.
+
+## Share defined invariant initial offsets of enclosing counters
+
+- Investigated the remaining backprop counter excess. Beyond constant phases,
+  parent pointer counters began at different loop-invariant symbolic offsets
+  but advanced with the same stride and pointer base. Extended the enclosing
+  counter index to compare these initial differences in native recurrence
+  algebra, retaining exact header/type/base/stride matching.
+- Reuse requires the delta DAG to be guaranteed defined and stable. It reuses
+  the chain guard for opaque SSA leaves (noundef/frozen/safe plain dependencies)
+  and checks constant division/shift safety. Unfrozen potentially undef/poison
+  arguments decline. This matters because an original PHI chooses its initial
+  value once, while a factored offset can be read on multiple iterations.
+  Common unknown terms can cancel to a safe constant delta as before.
+- Offsets are projected and scheduled iteratively, with the source recurrence's
+  phase/availability checks. Cache algebraic deltas privately and clear them on
+  rollback. Pointer base identity/address spaces remain exact; no speculative
+  freeze, weakening of old source flags, CFG edit or target cost change was added.
+- Added integer/pointer tests under unfrozen, noundef and frozen offsets in both
+  pre/post phases: 384 concrete execution checks and structural checks that
+  unsafe offsets keep separate counters. A fresh isolated build of 0560cdf7
+  fails the defined-offset test with two PHIs versus one:
+  /tmp/llparse_lsr_invariant_offsets_before_fixed.log. The first pre-fix attempt
+  was discarded after a test-fixture annotation replacement matched a longer
+  SSA name; the corrected test changes only function parameter declarations.
+- All 75 related tests pass, including the existing poison-dependency guard,
+  rollback, deeply nested projection and full-pipeline adjacent products:
+  /tmp/llparse_lsr_invariant_offsets_gate.log. The final 16-test expansion replay
+  also passes with LLVM_OPT set:
+  /tmp/llparse_lsr_invariant_offsets_final_test.log. Changed-test/library Clippy
+  with denied warnings and formatting/diff checks pass.
+- Backprop scalar integer/pointer PHIs drop from 54 to 40 (Python 36), compared
+  with 56 before constant-offset sharing. Remaining counter differences still
+  need investigation. The same 151-case benchmark replay completes without
+  unsupported cases/failures, at 98 exact/six further operand-order-only/47 other
+  differences. All 151 raw Rust outputs LLVM-verify. Artifacts/logs:
+  /tmp/llparse-lsr-invariant-offsets-bench-01,
+  /tmp/llparse_lsr_invariant_offsets_bench.log,
+  /tmp/llparse_lsr_invariant_offsets_verify.log.
+- Pinned candidate and inline final-pass counts remain unchanged with no failures:
+  /tmp/llparse_lsr_invariant_offsets_{candidates,inline}.log. These are improved
+  expansion-sharing results, not completion of overall strength-reduction parity.

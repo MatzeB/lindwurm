@@ -7,14 +7,12 @@ use num_traits::{One, Zero};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct NodeId(usize);
-/// Counter identity apart from the modular constant in its initial value.
-/// Exact start terms preserve poison dependencies; exact steps preserve phase.
+/// Counter identity apart from its loop-invariant initial offset.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct CounterFamily {
     header: BlockId,
     ty: Type,
     base: Option<ValueId>,
-    start_terms: Vec<(TermId, crate::llvm_ir::IntegerValue)>,
     step: Linear,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -85,7 +83,6 @@ impl Nodes {
             header: *header,
             ty: expression.ty.clone(),
             base: expression.base,
-            start_terms: expression.start.terms().to_vec(),
             step: expression.step.clone(),
         })
     }

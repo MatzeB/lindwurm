@@ -1481,3 +1481,27 @@ the original (1,024 Python and 1,024 Rust) over 16 trip counts, including the
 nonpositive bypass and unrolled/remainder paths. The host-neutral execution
 extraction removes target-tuning string attributes and metadata; executable
 instructions, ordinary attributes and arithmetic flags are retained.
+
+## Share proven defined symbolic initial offsets
+
+The enclosing-counter index now also accepts different invariant initial terms.
+It computes their difference in the native recurrence algebra and shares only
+when the resulting offset is guaranteed defined and stable. Opaque leaves use
+the existing chain definedness proof: `noundef` arguments, frozen values and safe
+plain dependencies qualify; arbitrary potentially undef/poison arguments do not.
+Division and shifts must also have safe constant operands. Constant differences
+remain eligible even when their common initial terms are not guaranteed defined.
+
+Offset DAGs run through the iterative scheduler, retaining phase, placement and
+rollback rules. This avoids moving an unfrozen argument from the once-selected
+PHI initial value to repeated reads that could choose different undef values.
+Pointer sources retain exact base identity and address space.
+
+Backprop now has 40 scalar integer/pointer PHIs, down from 54 after constant-only
+sharing and 56 before it; Python has 36. The remaining four are still an open
+optimization difference. The kernel regression covers integer and pointer
+offsets, pre/post phases and unfrozen/`noundef`/frozen leaves: 384 concrete
+execution checks, plus structural rejection of unsafe sharing. It fails before
+this extension with two PHIs instead of one for a defined symbolic offset.
+All 75 related tests pass, as do the 151-output LLVM verifier replay and pinned
+comparisons. Raw comparison counts remain unchanged; no full-parity claim follows.

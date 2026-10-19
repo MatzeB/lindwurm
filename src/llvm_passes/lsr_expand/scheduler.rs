@@ -28,6 +28,10 @@ enum Work {
     Finish(Key, Action),
 }
 enum Action {
+    Offset {
+        value: ValueId,
+        delta: Key,
+    },
     ReusedPost {
         counter: ExistingCounter,
         step: Key,
@@ -59,6 +63,7 @@ pub struct ExpressionExpander<'m, 'd, 'l> {
     expanded: HashMap<Key, ValueId>,
     emitted_counters: HashMap<(NodeId, usize), EmittedCounter>,
     offset_sources: HashMap<CounterFamily, Vec<NodeId>>,
+    offset_deltas: HashMap<(NodeId, NodeId), Option<NodeId>>,
     existing: HashMap<NodeId, ExistingCounter>,
     tested: HashMap<NodeId, Vec<(ValueId, BlockId)>>,
     post_shifted: HashMap<NodeId, (NodeId, bool)>,
@@ -83,6 +88,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
             expanded: HashMap::new(),
             emitted_counters: HashMap::new(),
             offset_sources: HashMap::new(),
+            offset_deltas: HashMap::new(),
             existing,
             tested,
             post_shifted: HashMap::new(),
@@ -284,10 +290,12 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                             && self.emitter.placement.loops[&header]
                                 .members
                                 .contains(&scope)
-                            && let Some(value) =
+                            && let Some((value, delta)) =
                                 self.enclosing_offset_counter(key, header, options)?
                         {
-                            self.expanded.insert(key, value);
+                            let delta = self.key(delta, key.before, key.options)?;
+                            work.push(Work::Finish(key, Action::Offset { value, delta }));
+                            work.push(Work::Visit(delta));
                             continue;
                         }
                     }
@@ -375,6 +383,14 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 Work::Finish(key, action) => {
                     let node = self.nodes.node(key.node);
                     let value = match action {
+                        Action::Offset { value, delta } => {
+                            let delta = self.expanded[&delta];
+                            if self.emitter.pointer(&node.ty)?.is_some() {
+                                self.emitter.byte_gep(value, delta, key.before)?
+                            } else {
+                                self.emitter.binary(Opcode::Add, value, delta, key.before)?
+                            }
+                        }
                         Action::ReusedPost { counter, step } => {
                             let step = self.expanded[&step];
                             if self.emitter.pointer(&node.ty)?.is_some() {
@@ -520,6 +536,7 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                 self.emitter.rollback(mark)?;
                 self.expanded.clear();
                 self.emitted_counters.clear();
+                self.offset_deltas.clear();
                 self.index_existing_offsets();
                 Err(error)
             }
