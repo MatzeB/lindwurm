@@ -1,0 +1,262 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i65 @add65(i65, i65)
+declare i1 @slt65(i65, i65)
+declare i65 @stack65(i64, i64, i64, i64, i64, i65, i64)
+declare i65 @relay65(i65, i64)
+declare i80 @trunc80(i128)
+declare i128 @sext96(i96)
+declare i127 @ashr127(i127, i127)
+declare i96 @extend65to96(i65)
+declare i65 @loop65(i65, i32)
+}
+g = import generic
+func @add65 {
+  ^entry(%0:state, %a:llvm<i65>, %b:llvm<i65>):
+    %r:llvm<i65> = g.add %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i65>):
+}
+// ```output
+// add65:
+// 	.cfi_startproc
+// 	andq	$1, %rsi
+// 	andq	$1, %rcx
+// 	addq	%rcx, %rsi
+// 	leaq	(%rdi,%rdx), %rax
+// 	cmpq	%rdi, %rax
+// 	movq	%rsi, %rdx
+// 	adcq	$0, %rdx
+// 	andq	$1, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @slt65 {
+  ^entry(%0:state, %a:llvm<i65>, %b:llvm<i65>):
+    %r:llvm<i1> = g.icmp [pred=$g.slt] %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// slt65:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpq	%rdx, %rdi
+// 	setb	%al
+// 	andq	$1, %rsi
+// 	shlq	$63, %rsi
+// 	sarq	$63, %rsi
+// 	andq	$1, %rcx
+// 	shlq	$63, %rcx
+// 	sarq	$63, %rcx
+// 	xorl	%edx, %edx
+// 	xorl	%edi, %edi
+// 	cmpq	%rcx, %rsi
+// 	sete	%dl
+// 	setl	%dil
+// 	andl	%eax, %edx
+// 	movq	%rdi, %rax
+// 	orl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @stack65 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %x:llvm<i65>, %last:llvm<i64>):
+    %v:llvm<i65> = g.zext %last
+    %r:llvm<i65> = g.add %x, %v
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i65>):
+}
+// ```output
+// stack65:
+// 	.cfi_startproc
+// 	movq	8(%rsp), %rax
+// 	andq	$1, %rax
+// 	xorl	%ecx, %ecx
+// 	leaq	(%rax,%rcx), %rdx
+// 	movq	16(%rsp), %rax
+// 	addq	%r9, %rax
+// 	cmpq	%r9, %rax
+// 	adcq	$0, %rdx
+// 	andq	$1, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @relay65 {
+  ^entry(%0:state, %x:llvm<i65>, %last:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 5"]
+    %2:llvm<i64> = g.constant [constant="i64 4"]
+    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %5:llvm<i64> = g.constant [constant="i64 1"]
+    %stack65:llvm<ptr> = g.global [@stack65]
+    %r:llvm<i65>, %6:state = g.call [function_type=llvm<"i65 (i64, i64, i64, i64, i64, i65, i64)">] %stack65, %5, %4, %3, %2, %1, %x, %last, %0
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i65>):
+}
+// ```output
+// relay65:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rsi, (%rsp)
+// 	movq	%rdx, 8(%rsp)
+// 	movq	%rdi, %rax
+// 	movl	$1, %edi
+// 	movl	$2, %esi
+// 	movl	$3, %edx
+// 	movl	$4, %ecx
+// 	movl	$5, %r8d
+// 	movq	%rax, %r9
+// 	callq	stack65@PLT
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @trunc80 {
+  ^entry(%0:state, %a:llvm<i128>):
+    %r:llvm<i80> = g.trunc %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i80>):
+}
+// ```output
+// trunc80:
+// 	.cfi_startproc
+// 	movzwl	%si, %edx
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sext96 {
+  ^entry(%0:state, %a:llvm<i96>):
+    %r:llvm<i128> = g.sext %a
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i128>):
+}
+// ```output
+// sext96:
+// 	.cfi_startproc
+// 	movl	$4294967295, %eax
+// 	movq	%rsi, %rdx
+// 	andq	%rax, %rdx
+// 	shlq	$32, %rdx
+// 	sarq	$32, %rdx
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ashr127 {
+  ^entry(%0:state, %a:llvm<i127>, %b:llvm<i127>):
+    %r:llvm<i127> = g.ashr %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i127>):
+}
+// ```output
+// ashr127:
+// 	.cfi_startproc
+// 	andq	$127, %rdx
+// 	movq	%rdx, %rcx
+// 	shrq	%cl, %rdi
+// 	movabsq	$9223372036854775807, %rax
+// 	andq	%rax, %rsi
+// 	addq	%rsi, %rsi
+// 	sarq	$1, %rsi
+// 	movq	%rdx, %r8
+// 	andq	$63, %r8
+// 	movq	%r8, %rcx
+// 	negq	%rcx
+// 	movq	%rsi, %r9
+// 	shlq	%cl, %r9
+// 	xorl	%ecx, %ecx
+// 	testq	%r8, %r8
+// 	cmovneq	%r9, %rcx
+// 	orq	%rcx, %rdi
+// 	movq	%rdx, %rcx
+// 	movq	%rsi, %r8
+// 	sarq	%cl, %r8
+// 	cmpq	$64, %rdx
+// 	cmovaeq	%r8, %rdi
+// 	sarq	$63, %rsi
+// 	cmpq	$64, %rdx
+// 	movq	%rsi, %rdx
+// 	cmovbq	%r8, %rdx
+// 	andq	%rax, %rdx
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @extend65to96 {
+  ^entry(%0:state, %x:llvm<i65>):
+    %r:llvm<i96> = g.sext %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i96>):
+}
+// ```output
+// extend65to96:
+// 	.cfi_startproc
+// 	movq	%rsi, %rdx
+// 	andq	$1, %rdx
+// 	shlq	$63, %rdx
+// 	sarq	$63, %rdx
+// 	movl	$4294967295, %eax
+// 	andq	%rax, %rdx
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @loop65 {
+  ^entry(%0:state, %start:llvm<i65>, %count:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %2:llvm<i65> = g.constant [constant="i65 1"]
+    %3:llvm<i32> = g.constant [constant="i32 0"]
+    g.br
+    > ^loop %0, %start, %count
+  ^loop(%4:state, %x:llvm<i65>, %n:llvm<i32>):
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %4
+    > ^body %4
+  ^body(%5:state):
+    %next:llvm<i65> = g.add %x, %2
+    %dec:llvm<i32> = g.sub %n, %1
+    g.br
+    > ^loop %5, %next, %dec
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %x
+  ^abi_exit(%7:state, %8:llvm<i65>):
+}
+// ```output
+// loop65:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	jmp	.LBB8_2
+// 	.p2align	4
+// .LBB8_1:
+// 	andq	$1, %rsi
+// 	addq	%rax, %rsi
+// 	leaq	1(%rdi), %rcx
+// 	cmpq	%rdi, %rcx
+// 	adcq	$0, %rsi
+// 	andq	$1, %rsi
+// 	decl	%edx
+// 	movq	%rcx, %rdi
+// .LBB8_2:
+// 	testl	%edx, %edx
+// 	jne	.LBB8_1
+// 	movq	%rdi, %rax
+// 	movq	%rsi, %rdx
+// 	retq
+// 	.cfi_endproc
+// ```

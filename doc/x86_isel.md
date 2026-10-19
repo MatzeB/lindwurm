@@ -1992,6 +1992,13 @@ words. Returns use RAX for the low word and RDX for the high word. The
 classification follows LLVM's `CC_X86_64_I128` in
 [X86CallingConv.cpp](https://llvm.org/doxygen/X86CallingConv_8cpp_source.html).
 
+Nonstandard widths i65..i127 also use low/high i64 words, but assign each
+argument word independently to the next general register or eight-byte stack
+slot. They can straddle the last register and the stack and do not use i128's
+sixteen-byte stack alignment or register rollback. Returns use RAX and RDX.
+Upper bits of the final word are unspecified at a call boundary; generic
+wide legalization masks them before computations that can observe them.
+
 ABI planning leaves these multiple-word boundaries for selection, which
 expands incoming and outgoing arguments using the original logical signature.
 The source declaration and call signatures remain i128 in standalone MIR.

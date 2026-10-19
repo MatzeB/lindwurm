@@ -61,8 +61,8 @@ Next improvements, with priorities to be checked against real inputs:
    layouts. Scalable vectors and narrow default pointer/index layouts do
    not occur in the cached benchmark IR; defer them until a real input
    needs them. Local fixed vector GEPs go lane by lane. Runtime i128 indices
-   truncate through wide-integer legalization; other widths above 64 bits
-   still need it. GEP flags other than those
+   truncate through wide-integer legalization, as do i65..i127 indices;
+   widths above 128 bits still need it. GEP flags other than those
    carried to the scaling `mul` are dropped. Segment memory operands and
    direct static-alloca memory operands are already implemented; only an
    alloca address needed as a value takes a LEA.
@@ -72,7 +72,11 @@ Next improvements, with priorities to be checked against real inputs:
    division/remainder and float/double conversions use compiler runtime
    helpers. I128/vector bitcasts bridge through two i64 lanes before vector
    legalization, including constant expressions and unusual lane shapes.
-   Left: other widths, conversions for other FP formats,
+   I65..i127 register arithmetic, comparisons, shifts, casts, loop values
+   and arguments/returns now use two words as well, with masked high bits
+   and independent register/stack assignment for each argument word.
+   Left: widths above 128 bits; i65..i127 memory, runtime helpers and vector
+   bitcasts; conversions for other FP formats,
    sharing i128 quotient/remainder helper calls,
    wide switches/intrinsics and nested aggregate members. Native scalar
    quotient/remainder pairs now share one `div`/`idiv` when the same-block

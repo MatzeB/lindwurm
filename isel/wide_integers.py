@@ -1,4 +1,4 @@
-"""Lower i128 computations to i64 words before scalar legalization.
+"""Lower i65..i128 register computations to i64 words before scalar legalization.
 
 Join/extract operations retain logical values at CFG and ABI boundaries; a target
 must select those boundaries as two words, low first. Memory is little-endian,
@@ -36,7 +36,11 @@ I128 = IntegerType(128)
 
 
 def _wide(value: Value) -> bool:
-    return value.type is not type_state and g.value_type(value) == I128
+    return (
+        value.type is not type_state
+        and isinstance(typ := g.value_type(value), IntegerType)
+        and 64 < typ.bits <= 128
+    )
 
 
 def _constant(anchor: Operation, value: int) -> Value:
@@ -64,14 +68,34 @@ def _parts(anchor: Operation, value: Value) -> tuple[Value, Value]:
         assert isinstance(value.owner, Operation)
         low, high = g.data_inputs(value.owner)
         return low, high
-    return (
-        _emit(anchor, ops.I_ExtractInteger, value, indices=(0,)),
-        _emit(anchor, ops.I_ExtractInteger, value, indices=(1,)),
-    )
+    low = _emit(anchor, ops.I_ExtractInteger, value, indices=(0,))
+    high = _emit(anchor, ops.I_ExtractInteger, value, indices=(1,))
+    typ = g.value_type(value)
+    assert isinstance(typ, IntegerType) and 64 < typ.bits <= 128
+    return low, _mask_high(anchor, high, typ)
+
+
+def _mask_high(anchor: Operation, high: Value, typ: IntegerType) -> Value:
+    if typ.bits == 128:
+        return high
+    return _emit(anchor, ops.I_And, high, _constant(anchor, (1 << (typ.bits - 64)) - 1))
+
+
+def _signed_high(anchor: Operation, high: Value, value: Value) -> Value:
+    typ = g.value_type(value)
+    assert isinstance(typ, IntegerType) and 64 < typ.bits <= 128
+    if typ.bits == 128:
+        return high
+    count = _constant(anchor, 128 - typ.bits)
+    return _emit(anchor, ops.I_AShr, _emit(anchor, ops.I_Shl, high, count), count)
 
 
 def _join(anchor: Operation, low: Value, high: Value) -> Value:
-    return _emit(anchor, ops.I_JoinIntegers, low, high, typ=I128)
+    typ = g.value_type(anchor.results[0])
+    assert isinstance(typ, IntegerType) and 64 < typ.bits <= 128
+    return _emit(
+        anchor, ops.I_JoinIntegers, low, _mask_high(anchor, high, typ), typ=typ
+    )
 
 
 def lower_wide_integer_bitcasts(function: MIFunction, layout: DataLayout) -> bool:
@@ -183,6 +207,8 @@ def _arithmetic(operation: Operation, lhs: Value, rhs: Value) -> Value:
 
 def _shift(operation: Operation, value: Value, amount: Value) -> Value:
     low, high = _parts(operation, value)
+    if operation.name is ops.I_AShr:
+        high = _signed_high(operation, high, value)
     count, _ = _parts(operation, amount)
     zero = _constant(operation, 0)
     count = _emit(operation, ops.I_And, count, _constant(operation, 127))
@@ -219,6 +245,9 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
         return _emit(
             operation, ops.I_And if pred is Predicate.EQ else ops.I_Or, lo, hi, typ=I1
         )
+    if pred in (Predicate.SLT, Predicate.SLE, Predicate.SGT, Predicate.SGE):
+        high = _signed_high(operation, high, lhs)
+        rhigh = _signed_high(operation, rhigh, rhs)
     strict = {
         Predicate.SLT: Predicate.SLT,
         Predicate.SLE: Predicate.SLT,
@@ -299,6 +328,10 @@ def _rewrite(operation: Operation, layout: DataLayout) -> None:
     name = operation.name
     inputs = g.data_inputs(operation)
     if name in (ops.I_Load, ops.I_Store):
+        typ = g.value_type(operation.results[0] if name is ops.I_Load else inputs[0])
+        if typ != I128:
+            assert isinstance(typ, IntegerType)
+            raise ValueError(f"Memory legalization for i{typ.bits} is not implemented")
         _memory(operation, layout)
         return
     if name in (
@@ -312,7 +345,7 @@ def _rewrite(operation: Operation, layout: DataLayout) -> None:
     if name in (ops.I_Constant, ops.I_IConst):
         constant = g.int_constant(operation.results[0])
         if constant is None:
-            raise ValueError("Unsupported i128 constant expression")
+            raise ValueError("Unsupported wide integer constant expression")
         result = _join(
             operation,
             _constant(operation, constant),
@@ -340,6 +373,11 @@ def _rewrite(operation: Operation, layout: DataLayout) -> None:
         result = _join(
             operation, _emit(operation, name, low), _emit(operation, name, high)
         )
+    elif name in (ops.I_ZExt, ops.I_SExt) and _wide(inputs[0]):
+        low, high = _parts(operation, inputs[0])
+        if name is ops.I_SExt:
+            high = _signed_high(operation, high, inputs[0])
+        result = _join(operation, low, high)
     elif name in (ops.I_ZExt, ops.I_SExt, ops.I_PtrToInt, ops.I_PtrToAddr):
         low = (
             inputs[0]
@@ -353,16 +391,19 @@ def _rewrite(operation: Operation, layout: DataLayout) -> None:
         )
         result = _join(operation, low, high)
     elif name in (ops.I_Trunc, ops.I_IntToPtr):
-        low, _ = _parts(operation, inputs[0])
+        low, high = _parts(operation, inputs[0])
         typ = g.value_type(operation.results[0])
-        result = low if typ == I64 else _emit(operation, name, low, typ=typ)
+        if _wide(operation.results[0]):
+            result = _join(operation, low, high)
+        else:
+            result = low if typ == I64 else _emit(operation, name, low, typ=typ)
     else:
-        raise ValueError(f"Unsupported i128 operation: {name}")
+        raise ValueError(f"Unsupported wide integer operation: {name}")
     replace_pure(operation, result)
 
 
 def lower_wide_integers(function: MIFunction, layout: DataLayout) -> None:
-    """Expand i128 computations; leave explicit pairs for target boundaries."""
+    """Expand i65..i128 computations; leave pairs for target boundaries."""
     for block in function:
         for operation in tuple(block.operations):
             if any(

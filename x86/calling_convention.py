@@ -156,7 +156,7 @@ def _return_registers(return_types: Sequence[LLVMType]) -> list[Register] | None
         typ in (typ_float, typ_double) or _sse_vector(typ) for typ in return_types
     )
     integer = sum(
-        2 if isinstance(typ, LLVMIntegerType) and typ.bits == 128 else 1
+        2 if isinstance(typ, LLVMIntegerType) and 64 < typ.bits <= 128 else 1
         for typ in return_types
         if not (typ in (typ_float, typ_double) or _sse_vector(typ))
     )
@@ -175,7 +175,7 @@ def _return_registers(return_types: Sequence[LLVMType]) -> list[Register] | None
             fp_return_index += 1
             continue
         if isinstance(return_type, LLVMIntegerType):
-            if return_type.bits == 128:
+            if 64 < return_type.bits <= 128:
                 if gr_return_index + 2 > len(GR_RETURN_REGS):
                     return None
                 return_values.extend(
@@ -184,7 +184,7 @@ def _return_registers(return_types: Sequence[LLVMType]) -> list[Register] | None
                 gr_return_index += 2
                 continue
             if return_type.bits > 64:
-                raise ValueError("Integer returns wider than 64 bits require i128")
+                raise ValueError("Integer returns wider than 128 bits are unsupported")
         elif not isinstance(return_type, LLVMPointerType):
             raise Exception(f"TODO: return type {return_type}")
         if gr_return_index >= len(GR_RETURN_REGS):
@@ -302,9 +302,22 @@ def decide_calling_conv(
                         argument_locations.extend((stack_offset, stack_offset + 8))
                         stack_offset += 16
                     continue
+                if 64 < llvm_parameter_type.bits < 128:
+                    # Nonstandard widths legalize as independent i64 pieces;
+                    # unlike i128, they may straddle registers and the stack.
+                    for _ in range(2):
+                        if gr_parameter_index < num_gr_parameter_regs:
+                            register = GR_PARAMETER_REGS[gr_parameter_index]
+                            arguments.append(register)
+                            argument_locations.append(register)
+                            gr_parameter_index += 1
+                        else:
+                            argument_locations.append(stack_offset)
+                            stack_offset += 8
+                    continue
                 if llvm_parameter_type.bits > 64:
                     raise ValueError(
-                        "Integer arguments wider than 64 bits require i128"
+                        "Integer arguments wider than 128 bits are unsupported"
                     )
             elif isinstance(llvm_parameter_type, LLVMPointerType):
                 pass

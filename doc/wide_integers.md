@@ -4,14 +4,16 @@
 expansion and generic rewriting, before select lowering and ABI planning.
 In particular, GEP preparation must first truncate wide indices to the pointer
 index width, while constant wide indices still retain their constant payloads.
-Its first supported width is i128, represented by two i64 words, low first.
+It supports register computations on i65 through i128, represented by two
+i64 words, low first. Memory and runtime-helper lowering currently support
+only i128; narrower wide accesses are explicitly rejected.
 The pass leaves scalar type and operation legalization to choose each word's
 carrier and instruction width. Target selection must support the explicit
 pairs that remain at control-flow and call boundaries.
 
 ## Representation and computations
 
-`g.join_integers low, high` produces an i128 logical value.
+`g.join_integers low, high` produces a logical wide integer value.
 `g.extract_integer [indices=(0)] value` takes its low i64 word and index 1
 takes its high word. These are representation operations, with no machine
 instruction of their own. Keeping the logical type at boundaries preserves
@@ -20,6 +22,15 @@ backedges, to use the existing SSA graph. Selection gives each such argument
 two machine arguments and expands its incoming edge values in the same order.
 Extractions of joins fold after rewriting all producers, so the unscheduled
 order need not put a producer before its consumer.
+
+For i65..i127, joins mask the unused high-word bits. Extracting a pair from
+an ABI or block boundary masks them too: incoming upper bits are unspecified.
+Signed comparisons, arithmetic shifts and sign extension restore the sign
+from the logical top bit before operating on the high word. Extensions and
+truncations between two wide types keep both words and normalize the high
+word for the destination width; a truncation below i65 takes only the low
+word. The ordinary word arithmetic then implements the original modular
+width without carrying padding bits into later comparisons or right shifts.
 
 - Addition computes the low sum, compares it unsigned with an addend for
   carry, then adds that carry to the high sum. Subtraction uses an unsigned
@@ -61,7 +72,7 @@ by the same preparation. Big-endian layout is rejected explicitly.
 
 ## Memory
 
-On little-endian targets, loads and stores access two eight-byte words at
+For i128 on little-endian targets, loads and stores access two eight-byte words at
 byte offsets zero and eight. Each access keeps the original volatile flag
 and the alignment justified at its offset. State passes serially through both
 parts before reaching the original users, including unused loads. No extra
@@ -75,7 +86,8 @@ conversions to and from float/double to compiler runtime calls before this
 pass. Their logical i128 arguments and results use the ordinary pair ABI;
 see [x86 runtime lowering](x86_isel.md#wide-integers).
 
-Other widths, conversions involving other floating-point formats,
+Widths above i128, memory and runtime helpers for i65..i127, bitcasts for
+those widths, conversions involving other floating-point formats,
 wide switches, and wide intrinsics without an
 earlier expansion still need rules. Aggregate members containing wide
 integers need recursive boundary flattening. Arithmetic can be improved with

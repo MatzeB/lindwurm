@@ -69,9 +69,9 @@ from .lower_generic import (
 
 
 def scalar_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
-    """Scalar types of a struct, array or i128 value selected into multiple
+    """Scalar types of a struct, array or i65..i128 value selected into multiple
     values."""
-    if isinstance(source_type, IntegerType) and source_type.bits == 128:
+    if isinstance(source_type, IntegerType) and 64 < source_type.bits <= 128:
         return (IntegerType(64), IntegerType(64))
     if isinstance(source_type, ArrayType):
         return (source_type.element_type,) * source_type.num_elements
@@ -86,7 +86,7 @@ def _undef_value(ctx: X86ISel, source_type: LLVMType) -> Value:
 
 
 def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
-    """Selected scalar members of a struct, or the low/high words of i128."""
+    """Selected scalar members of a struct, or the low/high words of i65..i128."""
     known = ctx.aggregate_parts.get(source_value)
     if known is not None:
         return known
