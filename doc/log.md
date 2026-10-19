@@ -10716,3 +10716,51 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   zero unsupported cases/failures: /tmp/llparse_lsr_normalized_candidates.log.
   These new results separate reader behavior from the pass; they do not erase
   raw mismatch counts or establish complete strength-reduction parity.
+
+## Expand enclosing counters through conditional entry predecessors
+
+- Extended the benchmark replay to 100 evenly spaced files of at most 50,000
+  bytes, up to two definitions per file. The 151 function cases exposed two
+  Rust failures where Python succeeds: gnugo/9_findsavr.ll @findsaver and
+  Rodinia_backprop/1_backpropKernel.ll @bpnn_train_kernel. Both reported
+  NonCanonicalLoop while expanding a recurrence from an enclosing loop.
+  Before-fix report: /tmp/llparse-lsr-bench-final-03 and
+  /tmp/llparse_lsr_bench_final_03.log (98 exact, five further operand-order-only,
+  46 remaining differences, two Rust failures).
+- The selected inner loop is prepared, but enclosing loop headers can have a
+  unique outside predecessor that also branches around the loop. Python accepts
+  that entry predecessor. Native expansion incorrectly required a dedicated
+  preheader, including when checking reusable enclosing source counters.
+- Placement now retains both the unique entry predecessor and the stronger
+  hoistable preheader. Counter start emission/reuse/congruence use the entry
+  predecessor; general invariant hoisting still requires the dedicated
+  preheader. Existing value availability, canonical definedness, plain emission,
+  latch and transaction checks remain in force. No enclosing CFG split or
+  textual transformation was introduced.
+- Added a reduced nested-sum fixture with conditional outer entry, flagged/plain
+  outer updates, zero/normal search budgets and a loop-skipping branch. The test
+  checks unchanged block identities and 128 original/native executions against
+  closed-form expected sums. Fresh git-archive checkout with a separate target
+  directory fails before the fix with the same NonCanonicalLoop:
+  /tmp/llparse_lsr_conditional_entry_before_isolated.log. The shared-target
+  attempt was discarded because Cargo reused its current binary; only the
+  fresh isolated build is pre-fix evidence.
+- All 86 related tests pass with LLVM_OPT set, covering application, chains,
+  emitter/expansion, selection, congruence, native pipeline, poison lags,
+  invariant fixups/tested invariants and unwind edges. Logs:
+  /tmp/llparse_lsr_conditional_entry_gate.log and
+  /tmp/llparse_lsr_conditional_entry_placement.log. Library/application/emitter
+  Clippy with denied warnings, formatting and diff checks pass.
+- Both benchmark failures now transform and LLVM-verify. The complete 151-case
+  replay has 98 exact, six further operand-order-only, 47 remaining differences,
+  zero unsupported cases/failures. All 151 saved Python outputs and all 151 raw
+  Rust outputs independently LLVM-verify:
+  /tmp/llparse-lsr-bench-final-04,
+  /tmp/llparse_lsr_bench_final_04.log,
+  /tmp/llparse_lsr_bench_verify_04.log. These are verification results, not
+  execution-equivalence proofs for the benchmark functions.
+- Pinned 46-function final comparison remains fourteen exact/four further
+  operand-order-only/twenty-eight remaining/zero failures; inline 23-case
+  comparison remains six exact/eight further operand-order-only/nine remaining/
+  zero failures. Logs: /tmp/llparse_lsr_conditional_entry_candidates.log and
+  /tmp/llparse_lsr_conditional_entry_inline.log. Full parity remains unproven.

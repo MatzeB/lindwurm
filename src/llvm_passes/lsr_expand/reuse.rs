@@ -34,11 +34,11 @@ impl ExpansionInputs {
         let dominance = loops.dominance_info();
         let mut eligible = Vec::new();
         for loop_ in loops.loops() {
-            let (Some(preheader), Some(latch)) = (loop_.preheader(), loop_.latch()) else {
+            let (Some(predecessor), Some(latch)) = (loop_.predecessor(), loop_.latch()) else {
                 continue;
             };
             let entry = *module
-                .block(preheader)?
+                .block(predecessor)?
                 .instructions()
                 .last()
                 .ok_or(IrError::BrokenLink)?;
@@ -136,7 +136,7 @@ impl ExpansionInputs {
             .loop_for_header(header)?
             .ok_or(crate::llvm_analysis::recurrence::RecurrenceError::InvalidLoop(header))?;
         let mut candidates = vec![];
-        if let (Some(_), Some(latch)) = (natural.preheader(), natural.latch()) {
+        if let (Some(_), Some(latch)) = (natural.predecessor(), natural.latch()) {
             let latch_value = module.block(latch)?.value;
             let phis: Vec<_> = module
                 .block(header)?
@@ -340,7 +340,7 @@ fn candidate_preserves_definedness(
             == e.module
                 .block(
                     e.placement.loops[&candidate.header]
-                        .preheader
+                        .entry
                         .ok_or(IrError::InvalidPhi)?,
                 )?
                 .value

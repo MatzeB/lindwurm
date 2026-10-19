@@ -619,7 +619,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
             .loops
             .get(&request.header)
             .ok_or(ExpansionError::NonCanonicalLoop(request.header))?;
-        let (Some(preheader), Some(latch)) = (loop_.preheader, loop_.latch) else {
+        let (Some(predecessor), Some(latch)) = (loop_.entry, loop_.latch) else {
             return Err(ExpansionError::NonCanonicalLoop(request.header));
         };
         let before = request
@@ -631,7 +631,7 @@ impl<'m, 'l> InstructionEmitter<'m, 'l> {
         {
             return Err(ExpansionError::InvalidAnchor(before));
         }
-        let entry = self.placement.terminator(self.module, preheader)?;
+        let entry = self.placement.terminator(self.module, predecessor)?;
         self.placement.anchor(self.module, before, false)?;
         self.available(request.start, entry)?;
         self.available(request.step, before)?;

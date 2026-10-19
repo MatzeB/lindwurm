@@ -801,6 +801,57 @@ fn a_bounded_delayed_phi_and_post_compare_use_one_narrow_counter() {
 }
 
 #[test]
+fn inner_reduction_expands_an_enclosing_counter_with_a_conditional_entry() {
+    use llparse::llvm_analysis::lsr_selection::SelectionOptions;
+    let original = include_str!("fixtures/lsr_conditional_outer_entry.ll");
+    for flags in ["nuw nsw ", ""] {
+        let source = original.replace("add nuw nsw i64 %i", &format!("add {flags}i64 %i"));
+        for max_states in [0, 100_000] {
+            let mut m = llvm_parse::parse_module(&source).unwrap();
+            let f = function(&m, "nested");
+            let outer = block(&m, f, "outer");
+            assert!(
+                m.loop_info(f)
+                    .unwrap()
+                    .loop_for_header(outer)
+                    .unwrap()
+                    .unwrap()
+                    .preheader()
+                    .is_none()
+            );
+            let blocks = m.function(f).unwrap().blocks().to_vec();
+            llvm_passes::run_lsr_pipeline(
+                &mut m,
+                f,
+                llvm_passes::x86_default_data_layout(),
+                &X86StrengthReductionPolicy::default(),
+                SelectionOptions { max_states },
+            )
+            .unwrap();
+            // Expansion does not need to split the outer conditional edge.
+            assert_eq!(m.function(f).unwrap().blocks(), blocks);
+            let mut text = stable(&m);
+            text.push_str(&source.replace("@nested(", "@original("));
+            text.push_str("\ndefine i32 @main() {\nentry:\n");
+            for seed in 0..32 {
+                let outer_trips = seed % 7 + 1;
+                let inner_trips = seed % 5 + 1;
+                let enter = seed % 3 != 0;
+                let expected = if enter {
+                    19 * inner_trips * outer_trips * (outer_trips - 1) / 2
+                        + outer_trips * inner_trips * (inner_trips - 1) / 2
+                } else {
+                    7
+                };
+                text.push_str(&format!(" %a{seed} = call i64 @nested(i1 {enter}, i8 {outer_trips}, i8 {inner_trips})\n %b{seed} = call i64 @original(i1 {enter}, i8 {outer_trips}, i8 {inner_trips})\n %same{seed} = icmp eq i64 %a{seed}, %b{seed}\n %expected{seed} = icmp eq i64 %a{seed}, {expected}\n %ok{seed} = and i1 %same{seed}, %expected{seed}\n %all{seed} = and i1 {}, %ok{seed}\n", if seed == 0 { "true".into() } else { format!("%all{}",seed-1) }));
+            }
+            text.push_str(" %status = select i1 %all31, i32 0, i32 1\n ret i32 %status\n}\n");
+            llvm_check(&text, true);
+        }
+    }
+}
+
+#[test]
 fn scaled_stores_keep_one_counter_and_execute_through_the_default_pipeline() {
     use llparse::llvm_analysis::lsr_selection::SelectionOptions;
     let source = include_str!("fixtures/lsr_source_reuse.ll");

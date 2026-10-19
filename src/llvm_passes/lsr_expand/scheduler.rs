@@ -308,13 +308,13 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
                     } = node.kind
                     {
                         let loop_ = &self.emitter.placement.loops[&header];
-                        let (Some(preheader), Some(_)) = (loop_.preheader, loop_.latch) else {
+                        let (Some(predecessor), Some(_)) = (loop_.entry, loop_.latch) else {
                             return Err(ExpansionError::NonCanonicalLoop(header));
                         };
                         let entry = self
                             .emitter
                             .placement
-                            .terminator(self.emitter.module, preheader)?;
+                            .terminator(self.emitter.module, predecessor)?;
                         let first = self
                             .emitter
                             .placement
@@ -444,7 +444,10 @@ impl<'m, 'd, 'l> ExpressionExpander<'m, 'd, 'l> {
         Ok(self.expanded[&root])
     }
     /// Expand a scalar expression at an ordinary instruction insertion point.
-    /// Counters require prepared loops with a preheader and a single latch.
+    /// Counters require a unique outside predecessor and a single latch.
+    /// The predecessor can branch elsewhere, as for unprepared enclosing
+    /// loops. Start expressions use nontrapping arithmetic without new promises;
+    /// general invariant hoisting still requires a single-edge preheader.
     /// Pointer arithmetic requires equal pointer/index widths, matching the
     /// affine analysis domain; the lower-level emitter also accepts other GEPs.
     pub fn expand(

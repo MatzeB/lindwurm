@@ -3,6 +3,10 @@ use super::*;
 pub(super) struct LoopPlacement {
     pub members: HashSet<BlockId>,
     pub preheader: Option<BlockId>,
+    /// A unique outside predecessor, which may conditionally skip the loop.
+    /// Counter starts can be computed here; general hoisting still requires
+    /// the stronger single-edge preheader above.
+    pub entry: Option<BlockId>,
     pub latch: Option<BlockId>,
     pub predecessors: Vec<BlockId>,
     depth: usize,
@@ -69,6 +73,7 @@ impl Placement {
                     LoopPlacement {
                         members: l.blocks().iter().copied().collect(),
                         preheader: l.preheader(),
+                        entry: l.predecessor(),
                         latch: l.latch(),
                         predecessors: info
                             .control_flow_graph()

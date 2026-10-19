@@ -65,6 +65,12 @@ All 55 raw Rust outputs LLVM-verify. The same sample without reader normalizatio
 has 55 raw mismatches, including parser spelling/default differences; the
 normalized numbers measure the pass comparison, not whole-pipeline equality.
 
+The larger sample (100 evenly spaced files at most 50,000 bytes, up to two
+definitions per file) exposed two enclosing-loop expansion failures. With the
+conditional-entry fix below it covers 151 functions: 98 exact, 6 further
+operand-order-only, 47 remaining differences, zero unsupported cases/failures.
+All 151 Python outputs and all 151 raw Rust outputs independently LLVM-verify.
+
 ## Implementation order and checks
 
 1. **Shared recurrence algebra — started.**
@@ -1410,3 +1416,25 @@ zero search budgets, plus the bounded narrow post-compare result. Poison lags
 which recover a defined value remain opaque and pass their execution checks.
 All 46 final corpus outputs LLVM-verify; comparison is 14 exact, 4 further
 operand-order-only, 28 remaining differences, zero failures.
+
+## Enclosing loops with conditional entry predecessors
+
+Counter expansion/reuse accepts a unique outside predecessor even when that
+block also branches around the loop. The selected inner loop is prepared, but
+enclosing loops may lack a dedicated single-edge preheader. Requiring such a
+preheader for the enclosing counter caused failures in the gnugo findsaver and
+Rodinia backprop benchmark functions where Python completes.
+
+Placement now records the unique entry predecessor separately from the
+hoistable preheader. Counter starts use the former with the existing availability
+and definedness checks; general invariant hoisting continues to require the
+latter. No enclosing CFG edge needs splitting. Reuse capture and congruence
+checks use the same entry distinction.
+
+A reduced nested sum fails on the previous commit in a fresh isolated build.
+It now passes 128 original/native executions across flagged/plain outer updates,
+normal/zero search budgets and the loop-skipping path, checking closed-form
+expected sums and unchanged block identities. The 86 related tests include
+emission, expansion, formula/chain application, poison recovery, invariant
+hoisting and unwind preparation. Both previously failing benchmark functions
+and the complete 151-case replay now transform and LLVM-verify.
