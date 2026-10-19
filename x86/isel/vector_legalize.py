@@ -315,7 +315,12 @@ def _movmsk_pair(low: Value, high: Value) -> tuple[Value, str, VectorType] | Non
         if call is None or call.name is not ops.I_Call or len(value.uses) != 1:
             return None
         name = _call_target(call)
-        (argument,) = g.call_arguments(call)
+        arguments = g.call_arguments(call)
+        # Only a 128-bit movmsk, not another call with an `or` and a shift
+        # around it.
+        if name not in _WIDE_MOVMSKS or len(arguments) != 1:
+            return None
+        (argument,) = arguments
         if g.matches(argument, ops.I_BitCast):
             argument = g.operation(argument).operands[0].value
         argument = _through_identities(argument)
