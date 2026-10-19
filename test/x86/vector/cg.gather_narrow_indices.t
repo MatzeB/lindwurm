@@ -5,4 +5,4 @@ active lanes. Both modules compile through our backend.
   $ cg_test.py --check-regalloc ${TESTDIR}/gather_narrow_indices.ll -o gathers.s
   $ cg_test.py --check-regalloc ${TESTDIR}/gather_narrow_indices_check.ll -o check.s
   $ cc -w gathers.s check.s -o check
-  $ if rg -q '\bavx2\b' /proc/cpuinfo; then ./check; fi
+  $ if grep -qw avx2 /proc/cpuinfo; then ./check; fi

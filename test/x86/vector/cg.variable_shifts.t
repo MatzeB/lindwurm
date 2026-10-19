@@ -6,6 +6,6 @@ references. Cover SSE2, AVX1 splitting, AVX2 and AVX-512VL/BW where available.
   $ cg_test.py --check-regalloc ${TESTDIR}/variable_shifts_check.ll -o check.s
   $ cc -w shifts.s check.s -o check
   $ ./check 0
-  $ if rg -q '\bavx\b' /proc/cpuinfo; then ./check 1; fi
-  $ if rg -q '\bavx2\b' /proc/cpuinfo; then ./check 2; fi
-  $ if rg -q '\bavx512vl\b' /proc/cpuinfo && rg -q '\bavx512bw\b' /proc/cpuinfo; then ./check 3; fi
+  $ if grep -qw avx /proc/cpuinfo; then ./check 1; fi
+  $ if grep -qw avx2 /proc/cpuinfo; then ./check 2; fi
+  $ if grep -qw avx512vl /proc/cpuinfo && grep -qw avx512bw /proc/cpuinfo; then ./check 3; fi

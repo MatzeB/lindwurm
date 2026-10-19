@@ -1,4 +1,12 @@
-"""Test distribution across pytest-xdist workers, and `.mi` test collection."""
+"""Test distribution across pytest-xdist workers, `.mi` test collection, and
+the collection of `.t` files below hidden directories.
+
+pytest-prysk collects no `.t` file whose absolute path has a hidden part,
+such as a checkout below `~/.local`; `pytest_collect_file()` collects those
+whose path below the root directory is not hidden. With `--require-prysk`,
+which scripts/test.sh passes for its full run, a run that ran no `.t`
+test fails.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +16,7 @@ from operator import itemgetter
 from pathlib import Path
 
 import pytest
+import pytest_prysk
 
 # Tests of these modules are independent and numerous: let them spread over all
 # workers rather than keeping a module's tests together (`--dist=loadgroup`).
@@ -19,6 +28,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--update-mi",
         action="store_true",
         help="rewrite the output blocks of .mi tests instead of checking them",
+    )
+    parser.addoption(
+        "--require-prysk",
+        action="store_true",
+        help="fail the run if it ran no prysk .t test",
     )
 
 
@@ -94,17 +108,75 @@ class DurationRecorder:
         self.cache.set(DURATIONS_KEY, durations)
 
 
+class PryskCounter:
+    """Counts the `.t` tests that ran, on the controller, which sees the
+    reports of every xdist worker, and fails a run that ran none."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.when == "call" and _group(report.nodeid).endswith(".t"):
+            self.count += 1
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_sessionfinish(self, session: pytest.Session) -> None:
+        if self.count == 0 and session.exitstatus in (
+            pytest.ExitCode.OK,
+            pytest.ExitCode.NO_TESTS_COLLECTED,
+        ):
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+    def pytest_terminal_summary(
+        self, terminalreporter: pytest.TerminalReporter
+    ) -> None:
+        if self.count == 0:
+            terminalreporter.write_line(
+                "ERROR: --require-prysk: no prysk .t test ran", red=True
+            )
+
+
 def pytest_configure(config: pytest.Config) -> None:
     # The controller records; an xdist worker only runs tests. Without the
     # cache plugin (`-p no:cacheprovider`) there is no `config.cache`.
     cache = getattr(config, "cache", None)
-    if cache is not None and not hasattr(config, "workerinput"):
+    controller = not hasattr(config, "workerinput")
+    if cache is not None and controller:
         config.pluginmanager.register(DurationRecorder(cache))
+    if config.getoption("--require-prysk") and controller:
+        config.pluginmanager.register(PryskCounter())
 
 
-def pytest_collect_file(parent: pytest.Collector, file_path: Path) -> MIFile | None:
+def _hidden(parts: tuple[str, ...]) -> bool:
+    """pytest-prysk's test for a hidden path."""
+    return any(
+        part.startswith(".") and part != "." and not part.startswith("..")
+        for part in parts
+    )
+
+
+def _collect_prysk(parent: pytest.Collector, file_path: Path) -> pytest.File | None:
+    """A `.t` file that pytest-prysk skips only for a hidden directory above
+    the root directory, such as a checkout below `~/.local`."""
+    if not _hidden(file_path.parts):
+        return None  # pytest-prysk collects it.
+    try:
+        relative = file_path.relative_to(parent.config.rootpath)
+    except ValueError:
+        return None
+    if _hidden(relative.parts):
+        return None
+    return pytest_prysk.File.from_parent(parent, path=file_path)
+
+
+def pytest_collect_file(
+    parent: pytest.Collector, file_path: Path
+) -> pytest.File | None:
     """A `.mi` file with a `// RUN:` line is a test; one without is an input
-    that other tests read."""
+    that other tests read. A `.t` file is pytest-prysk's, or ours below a
+    hidden directory (`_collect_prysk()`)."""
+    if file_path.suffix == ".t" and file_path.is_file():
+        return _collect_prysk(parent, file_path)
     if file_path.suffix != ".mi":
         return None
     with file_path.open(encoding="utf-8") as stream:

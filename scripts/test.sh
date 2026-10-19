@@ -9,12 +9,22 @@ pytest_jobs="${LLPARSE_PYTEST_JOBS:-auto}"
 # paths among them (`test/x86/isel/pass_abs.mi`, `test/foo.t::foo.t`) replace
 # the default ones, so that `scripts/test.sh FILE` runs just that file.
 paths=(test/ ir/tests/)
+# The full run fails unless it ran prysk tests (`--require-prysk`,
+# conftest.py), so that collection losing them shows.
+if [ $# -eq 0 ]; then
+    paths+=(--require-prysk)
+fi
 for argument in "$@"; do
     if [ -e "${argument%%::*}" ]; then
         paths=()
         break
     fi
 done
+
+# The .t files are bash scripts; pytest-prysk would run them with /bin/sh,
+# which is dash on Debian.
+PRYSK_SHELL="$(command -v bash)"
+export PRYSK_SHELL
 
 # Exit code 5 means no tests collected, which is acceptable.
 uv run pytest -q -n "${pytest_jobs}" "$@" "${paths[@]}" || {
