@@ -326,6 +326,14 @@ operation representation already makes them compose. A future conversion
 driver could coordinate both policies, but fusing their graph mutation now
 would make intermediate verification and debugging harder.
 
+## Wide integer legalization
+
+`lower_wide_integers()` expands i128 computations into i64 words after target
+expression expansion and generic rewriting. Explicit joins and extracts
+preserve logical types at CFG and ABI boundaries. See
+[wide integer legalization](wide_integers.md) for arithmetic, shifts, memory
+ordering and the remaining widths and operations.
+
 ## First legalization and ABI phases
 
 `x86/isel/abi_phases.py:plan_x86_abi()` classifies the source function signature
@@ -422,9 +430,10 @@ yet a general instruction simplifier.
 
 Integer loads and stores use the target's native memory widths independently
 of their value carrier. Thus an i5 load or store accesses one byte; an i5
-store masks its value before writing. An i24 access needs three bytes and,
-like an i128 access, remains generic for a later splitting rule. Atomic
-odd-width accesses are rejected. The load/store state edges stay on the original operation.
+store masks its value before writing. An i24 access needs three bytes and
+remains generic for a later splitting rule. The preceding wide-integer pass
+already splits non-atomic i128 accesses. Atomic odd-width accesses are
+rejected. The load/store state edges stay on the original operation.
 Other operations and flags remain generic until rules can preserve their
 meaning.
 

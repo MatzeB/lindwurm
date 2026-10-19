@@ -1800,3 +1800,30 @@ when the normal successor has just one predecessor: edge copies run before
 their source terminator, so placing a phi copy directly before the invoke can
 put it into a register that the call clobbers. The edge block places copies
 and reloads after the invoke. Unwind edges retain their landing-pad model.
+
+## Wide integers
+
+The generic [wide integer pass](wide_integers.md) expands i128 computations
+before scalar legalization. Selection carries each `g.join_integers` as two
+values and resolves `g.extract_integer` without code. The same multiple-value
+mapping as struct results handles i128 block arguments, calls and returns.
+`g.umul_high` on i64 selects unsigned `mul`, whose RAX input and RDX output
+are ordinary fixed-register constraints; its low result and EFLAGS are also
+modeled.
+
+The SysV convention passes i128 in two consecutive available general
+registers, low first, or in one 16-byte-aligned stack area. If only one
+register remains, neither word uses it and a later scalar argument may use
+that register. Stack alignment can leave gaps, so `va_start`'s overflow
+pointer follows the largest occupied stack offset, not the number of stack
+words. Returns use RAX for the low word and RDX for the high word. The
+classification follows LLVM's `CC_X86_64_I128` in
+[X86CallingConv.cpp](https://llvm.org/doxygen/X86CallingConv_8cpp_source.html).
+
+ABI planning leaves these multiple-word boundaries for selection, which
+expands incoming and outgoing arguments using the original logical signature.
+The source declaration and call signatures remain i128 in standalone MIR.
+Tail calls with i128 arguments currently use ordinary calls; they need a
+separate eligibility check for outgoing stack placement. Wide atomic memory
+accesses, variadic retrieval of i128, and nested aggregate members remain
+unsupported.

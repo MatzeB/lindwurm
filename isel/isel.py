@@ -119,8 +119,8 @@ class ISelContext:
     # What selected values hold above their bits, if the target says
     # (isel/extension.py).
     extensions: KnownExtensions | None = None
-    # The members of struct values, which select to one value each: a
-    # landing pad's exception pointer and selector, and phis of them.
+    # Scalar parts of logical values: struct members (including landing
+    # pads), wide integer words, and block arguments carrying either.
     aggregate_parts: dict[Value, tuple[Value, ...]] = field(
         default_factory=dict, repr=False
     )

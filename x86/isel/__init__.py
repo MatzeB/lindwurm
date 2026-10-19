@@ -1068,9 +1068,26 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
     )
     convention = ctx.calling_convention
     register_values = dict(zip(convention.arguments, ctx.arguments, strict=True))
-    for llvm_arg, location in zip(
-        arguments, convention.argument_locations, strict=True
-    ):
+    locations = iter(convention.argument_locations)
+    for llvm_arg in arguments:
+        if g.value_type(llvm_arg) == LLVMIntegerType(128):
+            parts: list[Value] = []
+            for _ in range(2):
+                location = next(locations)
+                if isinstance(location, int):
+                    slot = StackObject(8, 8, incoming_offset=8 + location)
+                    operation = new_mi_operation(I_MOV64rm, ctx.entry)
+                    add_state_op(operation, I_MOV64rm.OP_state, ctx.entry_state)
+                    add_address_op(
+                        operation, I_MOV64rm.OP_src, _stack_address(slot), None, None, 0
+                    )
+                    ctx.entry_state = add_state_res(operation, I_MOV64rm.RES_state)
+                    parts.append(add_reg_res(operation, I_MOV64rm.RES_dst))
+                else:
+                    parts.append(register_values[location])
+            ctx.aggregate_parts[llvm_arg] = tuple(parts)
+            continue
+        location = next(locations)
         if not isinstance(location, int):
             argument = register_values[location]
             source_type = llvm_arg.type
@@ -1117,7 +1134,14 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
             8,
             name="varargs.overflow",
             incoming_offset=8
-            + sum(isinstance(loc, int) for loc in convention.argument_locations) * 8,
+            + max(
+                (
+                    loc + 8
+                    for loc in convention.argument_locations
+                    if isinstance(loc, int)
+                ),
+                default=0,
+            ),
         ),
         sum(reg in GR_PARAMETER_REGS for reg in convention.arguments) * 8,
         48 + sum(reg in FP_PARAMETER_REGS for reg in convention.arguments) * 16,
@@ -1657,8 +1681,17 @@ def _isel_call(
         area_pointer, stack_access.state = _isel_dynamic_stack.select_call_area(
             ctx, llvm_call, area_size, state_input
         )
-    for argument, location in zip(
-        g.call_arguments(llvm_call), calling_convention.argument_locations, strict=True
+    arguments: list[tuple[Value, OperandConstraintType | None]] = []
+    constraints = operand_constraints(llvm_call)
+    for index, argument in enumerate(g.call_arguments(llvm_call), start=1):
+        if g.value_type(argument) == LLVMIntegerType(128):
+            arguments.extend(
+                (part, None) for part in _isel_eh.aggregate_parts(ctx, argument)
+            )
+        else:
+            arguments.append((argument, constraints[index] if constraints else None))
+    for (argument, _), location in zip(
+        arguments, calling_convention.argument_locations, strict=True
     ):
         if not isinstance(location, int):
             continue
@@ -1671,9 +1704,11 @@ def _isel_call(
         # A narrow argument's upper bits are unspecified by the ABI.
         op = (
             I_MOVSSmr
-            if g.value_type(argument) is typ_float
+            if not g.is_selected(argument, ctx.function)
+            and g.value_type(argument) is typ_float
             else I_MOVSDmr
-            if g.value_type(argument) is typ_double
+            if not g.is_selected(argument, ctx.function)
+            and g.value_type(argument) is typ_double
             else I_MOV64mr
         )
         stack_access.store(op, slot, location, argument)
@@ -1733,24 +1768,20 @@ def _isel_call(
         _isel_address_op(ctx, operation, op.OP_dst, address)
     elif not isinstance(g.payload(llvm_target), LLVMGlobalValue):
         _isel_reg_op(ctx, operation, op.OP_dst, llvm_target)
-    constraints = operand_constraints(llvm_call)
-    for index, (argument, register) in enumerate(
-        zip(
-            g.call_arguments(llvm_call),
-            calling_convention.argument_locations,
-            strict=True,
-        ),
-        start=1,
+    for (argument, constraint), register in zip(
+        arguments, calling_convention.argument_locations, strict=True
     ):
         if isinstance(register, int):
             continue
-        constraint = constraints[index] if constraints else None
         operand_constraint = (
             replace(constraint)
             if isinstance(constraint, FixedRegisterOperand)
             else FixedRegisterOperand(register)
         )
-        _isel_reg_op_direct(ctx, operation, operand_constraint, argument)
+        if g.is_selected(argument, ctx.function):
+            add_mi_operand(operation, operand_constraint, argument)
+        else:
+            _isel_reg_op_direct(ctx, operation, operand_constraint, argument)
 
     if llvm_function_type.variable_arguments:
         # SysV AL counts vector registers used by all arguments, including
@@ -1789,7 +1820,7 @@ def _isel_call(
         add_reg_res_direct(operation, constraint) for constraint in result_constraints
     )
     if (
-        _isel_eh.struct_members(g.attr(llvm_call, "function_type").return_type)
+        _isel_eh.scalar_parts(g.attr(llvm_call, "function_type").return_type)
         is not None
     ):
         # One value per member; an invoke passes them on along its normal
@@ -2418,6 +2449,9 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     call = ctx.previous_effect.get(llvm_return)
     if call is None or call.name is not generic_ops.I_Call:
         return None
+    if any(g.value_type(arg) == LLVMIntegerType(128) for arg in g.call_arguments(call)):
+        # Wide tail-call stack placement needs a separate eligibility check.
+        return None
     if (
         len(g.call_arguments(call)) > len(GR_PARAMETER_REGS)
         or cast(
@@ -2495,10 +2529,7 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
         # The callee produces the results after the jump. Forwarding an
         # operation's own result on its successor edge is an output use,
         # not a register that must be available before the instruction.
-        if (
-            _isel_eh.struct_members(g.attr(call, "function_type").return_type)
-            is not None
-        ):
+        if _isel_eh.scalar_parts(g.attr(call, "function_type").return_type) is not None:
             returned: tuple[Value, ...] = ctx.aggregate_parts[g.result_value(call)]
         else:
             returned = () if value is None else (value,)
@@ -2518,7 +2549,7 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
     for source_value in [
         operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]
     ]:
-        if _isel_eh.struct_members(g.value_type(source_value)) is None:
+        if _isel_eh.scalar_parts(g.value_type(source_value)) is None:
             returned.append(source_value)
         else:
             returned.extend(_isel_eh.aggregate_parts(ctx, source_value))
@@ -3440,6 +3471,18 @@ def _isel_xor(ctx: X86ISel, llvm_xor: Operation) -> Value:
         I_XOR64rm,
         I_XOR64rr,
     )
+
+
+def _isel_umul_high(ctx: X86ISel, source: Operation) -> Value:
+    lhs, rhs = g.data_inputs(source)
+    assert g.value_type(lhs) == g.value_type(rhs) == LLVMIntegerType(64)
+    operation = new_mi_operation(I_MUL64r, isel_parent(ctx, source))
+    _isel_reg_op(ctx, operation, I_MUL64r.OP_RAX, lhs)
+    _isel_reg_op(ctx, operation, I_MUL64r.OP_src1, rhs)
+    add_reg_res(operation, I_MUL64r.RES_RAX)
+    high = add_reg_res(operation, I_MUL64r.RES_RDX)
+    add_reg_res(operation, I_MUL64r.RES_EFLAGS)
+    return high
 
 
 def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
@@ -5374,6 +5417,8 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_Call: _isel_call_value,
     generic_ops.I_Invoke: _value_invoke,
     generic_ops.I_ExtractValue: _isel_eh.extract_value,
+    generic_ops.I_ExtractInteger: _isel_eh.extract_value,
+    generic_ops.I_UMulHigh: _isel_umul_high,
     generic_ops.I_Select: _isel_select,
     generic_ops.I_BitTest: _isel_switch.select_bit_test,
     generic_ops.I_Shl: _isel_shl,

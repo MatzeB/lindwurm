@@ -127,6 +127,7 @@ below lists their canonical spellings. It includes generic helpers defined in
 | `g.constant` |
 | `g.dbg_record` |
 | `g.extract_element` |
+| `g.extract_integer` |
 | `g.extract_value` |
 | `g.fadd` |
 | `g.fcmp` |
@@ -153,6 +154,7 @@ below lists their canonical spellings. It includes generic helpers defined in
 | `g.insert_value` |
 | `g.inttoptr` |
 | `g.invoke` |
+| `g.join_integers` |
 | `g.jump_table` |
 | `g.landing_pad` |
 | `g.load` |
@@ -180,6 +182,7 @@ below lists their canonical spellings. It includes generic helpers defined in
 | `g.thread_local` |
 | `g.trunc` |
 | `g.udiv` |
+| `g.umul_high` |
 | `g.uitofp` |
 | `g.undef` |
 | `g.unreachable` |
@@ -294,3 +297,9 @@ them gets a structural estimate (doc/branch_probability.md).
 The `.mi` spelling is intentionally distinct from LLVM's `.mir` extension.
 See [Single-pass MIR tests](mir_tests.md) for capture commands, pass selection,
 and the literal-output update workflow.
+
+Integer pairs use `%pair:llvm<i128> = g.join_integers %low, %high`, with i64
+operands in low-to-high order. `g.extract_integer [indices=(0)] %pair` returns the low i64 word;
+index 1 returns the high word. `g.umul_high %a, %b` returns the upper half
+of the unsigned product at its operands' width; x86 currently selects i64.
+See [wide integer legalization](wide_integers.md).

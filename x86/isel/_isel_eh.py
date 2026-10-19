@@ -24,6 +24,8 @@ the landing pad's `{ptr, i32}`, phis of it, what `insertvalue` builds,
 constant structs, and the results of calls and invokes that return one in
 several registers (`x86/calling_convention.py`); `extractvalue` picks a member. `resume`
 is lowered earlier to `_Unwind_Resume` and unreachable by lower_x86_mir.
+The same mapping carries i128 values as low/high i64 words: explicit generic
+integer joins/extracts, arguments, call results, returns and CFG edge values.
 
 Nothing here emits unwind information yet; see TODO.md.
 """
@@ -37,7 +39,7 @@ from isel.isel import isel_block, isel_map_value
 from isel.legalize import legalize_type
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import LandingPadClause as LLVMClause
-from llvm_ir.types import PointerType, StructType
+from llvm_ir.types import IntegerType, PointerType, StructType
 from llvm_ir.types import Type as LLVMType
 from mir.exceptions import (
     ClauseKind,
@@ -66,8 +68,10 @@ from .lower_generic import (
 )
 
 
-def struct_members(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
-    """The member types of a struct that selects to one value per member."""
+def scalar_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
+    """Scalar types of a struct or i128 value selected into multiple values."""
+    if isinstance(source_type, IntegerType) and source_type.bits == 128:
+        return (IntegerType(64), IntegerType(64))
     if not isinstance(source_type, StructType):
         return None
     return source_type.contained_types
@@ -79,11 +83,11 @@ def _undef_value(ctx: X86ISel, source_type: LLVMType) -> Value:
 
 
 def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
-    """The values the members of the struct `llvm_value` select to."""
+    """Selected scalar members of a struct, or the low/high words of i128."""
     known = ctx.aggregate_parts.get(source_value)
     if known is not None:
         return known
-    members = struct_members(g.value_type(source_value))
+    members = scalar_parts(g.value_type(source_value))
     if members is None:
         raise Exception(f"Not a struct of scalars: {g.value_type(source_value)}")
     if g.matches(source_value, generic_ops.I_LandingPad):
@@ -104,6 +108,13 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
     elif g.matches(source_value, generic_ops.I_Invoke):
         select_invoke(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]
+    elif g.matches(source_value, generic_ops.I_JoinIntegers):
+        selected = []
+        for operand in g.data_inputs(g.operation(source_value)):
+            value = isel._isel_value_now(ctx, operand)
+            assert value is not None
+            selected.append(value)
+        parts = tuple(selected)
     elif g.matches(source_value, generic_ops.I_InsertValue):
         aggregate, member = g.data_inputs(g.operation(source_value))
         (index,) = g.attr(source_value, "indices")
@@ -130,8 +141,8 @@ def extract_value(ctx: X86ISel, source_value: Operation) -> Value:
 def parameter_block_arguments(
     ctx: X86ISel, block: Block, llvm_phi: Value
 ) -> list[Value]:
-    """The block arguments a phi selects to: one per member of a struct."""
-    members = struct_members(g.value_type(llvm_phi))
+    """The block arguments a phi selects to: one per scalar part."""
+    members = scalar_parts(g.value_type(llvm_phi))
     if members is None:
         register_class = isel._register_class_for_type(llvm_phi.type)
         argument = block.add_argument(RegisterClassResult(register_class))
@@ -157,7 +168,7 @@ def edge_values(ctx: X86ISel, source_block: Block, source_dest: Block) -> list[V
     values: list[Value] = []
     for phi in source_dest.arguments[1:]:
         value = g.incoming_value(phi, source_block)
-        if struct_members(g.value_type(phi)) is None:
+        if scalar_parts(g.value_type(phi)) is None:
             values.append(value)
         else:
             values.extend(aggregate_parts(ctx, value))
@@ -239,9 +250,7 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     assert isinstance(state, Value)
     # A struct result is one value per member, which `_isel_call` has put
     # into `aggregate_parts` already; they stand for it on the normal edge.
-    struct = (
-        struct_members(g.attr(llvm_invoke, "function_type").return_type) is not None
-    )
+    struct = scalar_parts(g.attr(llvm_invoke, "function_type").return_type) is not None
     results = (
         ctx.aggregate_parts[g.result_value(llvm_invoke)]
         if struct

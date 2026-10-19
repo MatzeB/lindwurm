@@ -1,0 +1,302 @@
+"""Lower i128 computations to i64 words before scalar legalization.
+
+Join/extract operations retain logical values at CFG and ABI boundaries; a target
+must select those boundaries as two words, low first. Memory is little-endian,
+with serial state edges and the original access attributes. Atomic accesses are
+not split. Poison-producing arithmetic flags may be dropped, but all generated
+shifts have counts below the word width, including the zero-count case.
+"""
+
+from __future__ import annotations
+
+from math import gcd
+from typing import Any
+
+from ir.ir import Operation, OperationName, Value
+from ir.mutate import invalidate_operation, replace_uses_with
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.rewrite import as_value, emit_before, input_state, replace_pure
+from llvm_ir.constants import ConstantInt
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.instructions import Predicate
+from llvm_ir.types import IntegerType, Type, typ_void
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+
+I1 = IntegerType(1)
+I64 = IntegerType(64)
+I128 = IntegerType(128)
+
+
+def _wide(value: Value) -> bool:
+    return value.type is not type_state and g.value_type(value) == I128
+
+
+def _constant(anchor: Operation, value: int) -> Value:
+    value &= (1 << 64) - 1
+    if value >= 1 << 63:
+        value -= 1 << 64
+    return as_value(anchor.block, ConstantInt(I64, value))
+
+
+def _emit(
+    anchor: Operation,
+    name: OperationName,
+    *inputs: Value,
+    typ: Type = I64,
+    **attrs: Any,
+) -> Value:
+    operation = emit_before(anchor, name, typ, inputs, **attrs)
+    # A word does not inherit the wide operation's flags or value facts.
+    operation.properties = ops.GenericAttributes(attributes=attrs, kind=name)
+    return operation.results[0]
+
+
+def _parts(anchor: Operation, value: Value) -> tuple[Value, Value]:
+    if value.owner.name is ops.I_JoinIntegers:
+        assert isinstance(value.owner, Operation)
+        low, high = g.data_inputs(value.owner)
+        return low, high
+    return (
+        _emit(anchor, ops.I_ExtractInteger, value, indices=(0,)),
+        _emit(anchor, ops.I_ExtractInteger, value, indices=(1,)),
+    )
+
+
+def _join(anchor: Operation, low: Value, high: Value) -> Value:
+    return _emit(anchor, ops.I_JoinIntegers, low, high, typ=I128)
+
+
+def _cmp(anchor: Operation, pred: Predicate, lhs: Value, rhs: Value) -> Value:
+    return _emit(anchor, ops.I_ICmp, lhs, rhs, typ=I1, pred=pred)
+
+
+def _select(anchor: Operation, cond: Value, yes: Value, no: Value) -> Value:
+    return _emit(anchor, ops.I_Select, cond, yes, no)
+
+
+def _arithmetic(operation: Operation, lhs: Value, rhs: Value) -> Value:
+    lo, hi = _parts(operation, lhs)
+    rlo, rhi = _parts(operation, rhs)
+    name = operation.name
+    low = _emit(operation, name, lo, rlo)
+    high = hi if name is ops.I_Mul else _emit(operation, name, hi, rhi)
+    if name in (ops.I_Add, ops.I_Sub):
+        carry = _cmp(
+            operation,
+            Predicate.ULT,
+            low if name is ops.I_Add else lo,
+            lo if name is ops.I_Add else rlo,
+        )
+        carry = _emit(operation, ops.I_ZExt, carry)
+        high = _emit(operation, name, high, carry)
+    elif name is ops.I_Mul:
+        # Only the low 128 bits matter: the high*high product falls outside.
+        high = _emit(operation, ops.I_UMulHigh, lo, rlo)
+        cross1 = _emit(operation, ops.I_Mul, lo, rhi)
+        cross2 = _emit(operation, ops.I_Mul, hi, rlo)
+        high = _emit(operation, ops.I_Add, high, cross1)
+        high = _emit(operation, ops.I_Add, high, cross2)
+    return _join(operation, low, high)
+
+
+def _shift(operation: Operation, value: Value, amount: Value) -> Value:
+    low, high = _parts(operation, value)
+    count, _ = _parts(operation, amount)
+    zero = _constant(operation, 0)
+    count = _emit(operation, ops.I_And, count, _constant(operation, 127))
+    small = _cmp(operation, Predicate.ULT, count, _constant(operation, 64))
+    within = _emit(operation, ops.I_And, count, _constant(operation, 63))
+    inverse = _emit(operation, ops.I_Sub, zero, within)
+    inverse = _emit(operation, ops.I_And, inverse, _constant(operation, 63))
+    nonzero = _cmp(operation, Predicate.NE, within, zero)
+    left = operation.name is ops.I_Shl
+    outgoing = low if left else high
+    incoming = high if left else low
+    shifted_out = _emit(operation, operation.name, outgoing, within)
+    shifted_in = _emit(operation, ops.I_Shl if left else ops.I_LShr, incoming, within)
+    crossed = _emit(operation, ops.I_LShr if left else ops.I_Shl, outgoing, inverse)
+    crossed = _select(operation, nonzero, crossed, zero)
+    joined = _emit(operation, ops.I_Or, shifted_in, crossed)
+    fill = (
+        _emit(operation, ops.I_AShr, high, _constant(operation, 63))
+        if operation.name is ops.I_AShr
+        else zero
+    )
+    out = _select(operation, small, shifted_out, fill)
+    into = _select(operation, small, joined, shifted_out)
+    return _join(operation, out, into) if left else _join(operation, into, out)
+
+
+def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
+    low, high = _parts(operation, lhs)
+    rlow, rhigh = _parts(operation, rhs)
+    pred = g.attr(operation, "pred")
+    if pred in (Predicate.EQ, Predicate.NE):
+        lo = _cmp(operation, pred, low, rlow)
+        hi = _cmp(operation, pred, high, rhigh)
+        return _emit(
+            operation, ops.I_And if pred is Predicate.EQ else ops.I_Or, lo, hi, typ=I1
+        )
+    strict = {
+        Predicate.SLT: Predicate.SLT,
+        Predicate.SLE: Predicate.SLT,
+        Predicate.SGT: Predicate.SGT,
+        Predicate.SGE: Predicate.SGT,
+        Predicate.ULT: Predicate.ULT,
+        Predicate.ULE: Predicate.ULT,
+        Predicate.UGT: Predicate.UGT,
+        Predicate.UGE: Predicate.UGT,
+    }[pred]
+    unsigned = {
+        Predicate.SLT: Predicate.ULT,
+        Predicate.SLE: Predicate.ULE,
+        Predicate.SGT: Predicate.UGT,
+        Predicate.SGE: Predicate.UGE,
+    }.get(pred, pred)
+    hi = _cmp(operation, strict, high, rhigh)
+    equal = _cmp(operation, Predicate.EQ, high, rhigh)
+    lo = _cmp(operation, unsigned, low, rlow)
+    tied = _emit(operation, ops.I_And, equal, lo, typ=I1)
+    return _emit(operation, ops.I_Or, hi, tied, typ=I1)
+
+
+def _memory(operation: Operation, layout: DataLayout) -> None:
+    if g.attr(operation, "ordering") is not None:
+        raise ValueError("Atomic i128 accesses require atomic wide-integer lowering")
+    if not layout.little_endian:
+        raise ValueError("Wide integer memory legalization requires little endian")
+    inputs = g.data_inputs(operation)
+    load = operation.name is ops.I_Load
+    pointer = inputs[0] if load else inputs[1]
+    words = None if load else _parts(operation, inputs[0])
+    state = input_state(operation)
+    results: list[Value] = []
+    alignment = g.attr(operation, "align", 0) or layout.abi_alignment(I128)
+    for index in range(2):
+        address = (
+            pointer
+            if index == 0
+            else _emit(
+                operation,
+                ops.I_PtrAdd,
+                pointer,
+                _constant(operation, 8),
+                typ=g.value_type(pointer),
+            )
+        )
+        if load:
+            operands = [address, state]
+        else:
+            assert words is not None
+            operands = [words[index], address, state]
+        part = emit_before(
+            operation,
+            operation.name,
+            I64 if load else typ_void,
+            operands,
+            align=gcd(alignment, index * 8),
+            volatile=g.attr(operation, "volatile", False),
+        )
+        assert isinstance(part.properties, ops.GenericAttributes)
+        part.properties.source = None
+        part.properties.kind = part.name
+        state = part.add_result(type_state)
+        if load:
+            results.append(part.results[0])
+    for result in operation.results:
+        replace_uses_with(
+            result,
+            state
+            if result.type is type_state
+            else _join(operation, results[0], results[1]),
+        )
+    invalidate_operation(operation)
+
+
+def _rewrite(operation: Operation, layout: DataLayout) -> None:
+    name = operation.name
+    inputs = g.data_inputs(operation)
+    if name in (ops.I_Load, ops.I_Store):
+        _memory(operation, layout)
+        return
+    if name in (
+        ops.I_Call,
+        ops.I_Invoke,
+        ops.I_Return,
+        ops.I_JoinIntegers,
+        ops.I_ExtractInteger,
+    ):
+        return
+    if name in (ops.I_Constant, ops.I_IConst):
+        constant = g.int_constant(operation.results[0])
+        if constant is None:
+            raise ValueError("Unsupported i128 constant expression")
+        result = _join(
+            operation,
+            _constant(operation, constant),
+            _constant(operation, constant >> 64),
+        )
+    elif name in (ops.I_UndefValue, ops.I_PoisonValue):
+        result = _join(operation, _constant(operation, 0), _constant(operation, 0))
+    elif name in (ops.I_Add, ops.I_Sub, ops.I_Mul, ops.I_And, ops.I_Or, ops.I_Xor):
+        result = _arithmetic(operation, *inputs)
+    elif name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
+        result = _shift(operation, *inputs)
+    elif name is ops.I_ICmp:
+        result = _compare(operation, *inputs)
+    elif name is ops.I_Select:
+        cond, yes, no = inputs
+        yl, yh = _parts(operation, yes)
+        nl, nh = _parts(operation, no)
+        result = _join(
+            operation,
+            _select(operation, cond, yl, nl),
+            _select(operation, cond, yh, nh),
+        )
+    elif name is ops.I_Freeze:
+        low, high = _parts(operation, inputs[0])
+        result = _join(
+            operation, _emit(operation, name, low), _emit(operation, name, high)
+        )
+    elif name in (ops.I_ZExt, ops.I_SExt, ops.I_PtrToInt, ops.I_PtrToAddr):
+        low = (
+            inputs[0]
+            if name in (ops.I_ZExt, ops.I_SExt) and g.value_type(inputs[0]) == I64
+            else _emit(operation, name, inputs[0])
+        )
+        high = (
+            _emit(operation, ops.I_AShr, low, _constant(operation, 63))
+            if name is ops.I_SExt
+            else _constant(operation, 0)
+        )
+        result = _join(operation, low, high)
+    elif name in (ops.I_Trunc, ops.I_IntToPtr):
+        low, _ = _parts(operation, inputs[0])
+        typ = g.value_type(operation.results[0])
+        result = low if typ == I64 else _emit(operation, name, low, typ=typ)
+    else:
+        raise ValueError(f"Unsupported i128 operation: {name}")
+    replace_pure(operation, result)
+
+
+def lower_wide_integers(function: MIFunction, layout: DataLayout) -> None:
+    """Expand i128 computations; leave explicit pairs for target boundaries."""
+    for block in function:
+        for operation in tuple(block.operations):
+            if any(
+                _wide(value)
+                for value in (*operation.results, *g.data_inputs(operation))
+            ):
+                _rewrite(operation, layout)
+    # A producer need not precede its consumer in unscheduled MIR. Resolve
+    # extractions after every producer has acquired its explicit pair.
+    for block in function:
+        for operation in tuple(block.operations):
+            if operation.name is ops.I_ExtractInteger:
+                value = operation.operands[0].value
+                if value.owner.name is ops.I_JoinIntegers:
+                    assert isinstance(value.owner, Operation)
+                    index = g.attr(operation, "indices")[0]
+                    replace_pure(operation, value.owner.operands[index].value)

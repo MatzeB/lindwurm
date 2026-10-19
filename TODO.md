@@ -41,11 +41,17 @@ Next improvements, with priorities to be checked against real inputs:
    preparation"): scalable GEPs, symbolic constant-expression indices,
    address spaces other than 0 and the x86 segments' (256 to 258), and non-64-bit
    pointer or index layouts. Local fixed vector GEPs go lane by lane.
-   Runtime indices wider than 64 bits need wide-integer selection. GEP flags other than those carried to the scaling
+   Runtime i128 indices now truncate through wide-integer legalization; other
+   widths above 64 bits still need it. GEP flags other than those carried to the scaling
    `mul` are dropped. Fold static alloca addresses into memory operands
    rather than materializing each with a LEA.
-3. Integers wider than 64 bits. Share the `div` of a quotient and remainder of the same
-   operands, preserving state ordering and fixed-register constraints.
+3. Integers wider than 64 bits: i128 add/sub/mul, shifts, comparisons,
+   bitwise operations, selects, loop values, non-atomic loads/stores and SysV
+   arguments/returns now lower to i64 words (doc/wide_integers.md). Left:
+   other widths, division/remainder, FP conversions, integer/vector bitcasts,
+   wide switches/intrinsics and nested aggregate members. Share the `div`
+   of a quotient and remainder of the same operands, preserving state
+   ordering and fixed-register constraints.
 4. Aggregate arguments, structs returned through memory and the associated
    `byval`/`sret` handling. Other calling conventions are parsed but not
    implemented. Switch lowering with memory result tables;

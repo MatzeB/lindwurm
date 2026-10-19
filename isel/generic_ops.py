@@ -83,6 +83,11 @@ I_Freeze = _name("freeze")
 I_VAArg = _name("va_arg")
 I_ExtractValue = _name("extract_value")
 I_InsertValue = _name("insert_value")
+# Little-endian integer parts, retained at CFG and calling-convention boundaries.
+I_JoinIntegers = _name("join_integers")
+I_ExtractInteger = _name("extract_integer")
+# Upper half of the unsigned product of two equal-width integer operands.
+I_UMulHigh = _name("umul_high")
 I_Trunc = _name("trunc")
 I_SExt = _name("sext")
 I_ZExt = _name("zext")

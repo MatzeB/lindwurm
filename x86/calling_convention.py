@@ -127,9 +127,24 @@ def decide_calling_conv(
                 stack_offset += 8
             continue
         if isinstance(llvm_parameter_type, LLVMIntegerType):
+            if llvm_parameter_type.bits == 128:
+                # CC_X86_64_I128: the pair is wholly in registers or wholly
+                # on a 16-byte-aligned stack slot. Keep a leftover register
+                # available for a later scalar argument.
+                if gr_parameter_index + 2 <= num_gr_parameter_regs:
+                    pair = GR_PARAMETER_REGS[
+                        gr_parameter_index : gr_parameter_index + 2
+                    ]
+                    arguments.extend(pair)
+                    argument_locations.extend(pair)
+                    gr_parameter_index += 2
+                else:
+                    stack_offset = (stack_offset + 15) & -16
+                    argument_locations.extend((stack_offset, stack_offset + 8))
+                    stack_offset += 16
+                continue
             if llvm_parameter_type.bits > 64:
-                # TODO: split long return types?
-                raise Exception("TODO: lower large int")
+                raise ValueError("Integer arguments wider than 64 bits require i128")
         elif isinstance(llvm_parameter_type, (LLVMPointerType, LLVMArrayType)):
             pass
         else:
@@ -165,9 +180,16 @@ def decide_calling_conv(
             fp_return_index += 1
             continue
         if isinstance(return_type, LLVMIntegerType):
+            if return_type.bits == 128:
+                if gr_return_index + 2 > len(GR_RETURN_REGS):
+                    raise ValueError("TODO: return in memory")
+                return_values.extend(
+                    GR_RETURN_REGS[gr_return_index : gr_return_index + 2]
+                )
+                gr_return_index += 2
+                continue
             if return_type.bits > 64:
-                # TODO: split long return types?
-                raise Exception("TODO: lower large int")
+                raise ValueError("Integer returns wider than 64 bits require i128")
         elif not isinstance(return_type, LLVMPointerType):
             raise Exception(f"TODO: return type {return_type}")
         if gr_return_index >= len(GR_RETURN_REGS):

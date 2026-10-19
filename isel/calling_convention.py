@@ -11,7 +11,7 @@ class CallingConvention:
     return_values: list[Register]
     callee_saves: list[Register]
     clobbers: RegisterUnits
-    # One location per source argument: register, or byte offset from the
-    # caller's stack pointer immediately before CALL. GP and FP register banks
-    # are independent, so stack arguments need not form a suffix.
+    # One location per scalar argument part (i128 has two i64 parts): a
+    # register, or byte offset from the caller's stack pointer before CALL.
+    # GP and FP banks are independent; stack arguments need not form a suffix.
     argument_locations: list[Register | int] = field(default_factory=list)

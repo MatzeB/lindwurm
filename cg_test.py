@@ -43,6 +43,7 @@ from isel.lower_memops import lower_memory_intrinsics
 from isel.masked_memory import expand_masked_memory
 from isel.partial_libcalls import partially_inline_libcalls
 from isel.tail_returns import duplicate_returns_for_tail_calls
+from isel.wide_integers import lower_wide_integers
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue
@@ -494,6 +495,10 @@ def _stage_lower_x86_mir(state: StageContext) -> None:
     )
 
 
+def _stage_lower_wide_integers(state: StageContext) -> None:
+    run_pass(state.codegen.pass_context, lower_wide_integers, state.mir(), state.layout)
+
+
 def _stage_rewrite_generic_mir(state: StageContext) -> None:
     run_pass(
         state.codegen.pass_context,
@@ -696,6 +701,7 @@ def pipeline_stages() -> tuple[Stage, ...]:
         Stage(pass_name(lower_x86_switches), _stage_lower_x86_switches),
         Stage(pass_name(lower_x86_mir), _stage_lower_x86_mir),
         Stage(pass_name(rewrite_generic_mir), _stage_rewrite_generic_mir),
+        Stage(pass_name(lower_wide_integers), _stage_lower_wide_integers),
         Stage(pass_name(lower_x86_selects), _stage_lower_x86_selects),
         Stage(pass_name(split_x86_conditions), _stage_split_x86_conditions),
         Stage(pass_name(plan_x86_abi), _stage_plan_x86_abi),
