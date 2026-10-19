@@ -80,6 +80,34 @@ entry:
     assert share_stable_pure(parse_module(frozen), "f") == {"Add": 1}
     independent = frozen.replace(" %y = add", " %other = freeze i32 undef\n %y = add").replace("%y = add i32 %frozen", "%y = add i32 %other")
     assert share_stable_pure(parse_module(independent), "f") == {}
+    from lsr_cleanup_review import stable
+    stack = '''target datalayout = "e-p:64:64:64:64"
+define ptr @f(i64 %size) {
+entry:
+ %a = alloca [12 x double], align 16
+ %b = alloca [12 x double], align 16
+ %dynamic = alloca i8, i64 %size
+ %zero = alloca i8, i64 0
+ %p = getelementptr i8, ptr %a, i64 24
+ %q = getelementptr i8, ptr %a, i64 24
+ %other = getelementptr i8, ptr %b, i64 24
+ ret ptr %q
+}
+'''
+    module = parse_module(stack)
+    values = {i.name: i for f in module.functions for b in f for i in b}
+    assert stable(values['a']) and stable(values['b']) and stable(values['zero'])
+    assert not stable(values['dynamic'])
+    assert share_stable_pure(module, 'f') == {'GetElementPtr': 1}
+    assert values['a'].parent is not None and values['b'].parent is not None
+    assert values['other'].operands[0] is values['b']
+    assert delete_unused_pure(module, 'f') == {'GetElementPtr': 1}
+    assert all(values[n].parent is not None for n in ('a', 'b', 'zero', 'dynamic'))
+    links(module)
+    for keyword, allocated in (('inalloca', 'i8'), ('swifterror', 'ptr')):
+        text = f'define void @f() {{\nentry: %a = alloca {keyword} {allocated}\n ret void\n}}\n'
+        guarded = parse_module(text)
+        assert not stable(next(i for f in guarded.functions for b in f for i in b if i.name == 'a'))
     casts = """
 define i64 @f(i8 noundef %seed, i1 %cond, ptr %out) {
 entry:

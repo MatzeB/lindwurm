@@ -15,6 +15,7 @@ from lsr_cleanup_review import (  # noqa: E402
     share_dominating_integer_casts, share_stable_pure,
 )
 from lsr_fixed_trip_tests import normalize_fixed_trip_tests  # noqa: E402
+from lsr_counter_units import scale_private_counters  # noqa: E402
 from lsr_graph_order import equal_under_pure_placement  # noqa: E402
 from lsr_pointer_formulas import (  # noqa: E402
     advance_inverse_pointer_origins,
@@ -45,6 +46,7 @@ def project(module, selected):
 def project_pointer_family(module, selected):
     stages = {'inverse_pointer_phase': advance_inverse_pointer_origins(module, selected)}
     stages.update(project(module, selected))
+    stages['counter_units'] = scale_private_counters(module, selected)
     stages['indexed_pointer_origins'] = rebase_stable_pointer_origins(module, selected)
     stages['commute_offsets'] = commute_constant_byte_offsets(module, selected)
     stages['load_pointer_counter'] = rebase_load_pointer_counters(module, selected)

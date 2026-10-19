@@ -11696,3 +11696,28 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-all-open-projected-promises-01/report.json and
   /tmp/llparse-lsr-projected-promise-counter-regression-01/report.json.
   Next: byte versus element counter units in Crystal_pow and related cases.
+
+## 2026-10-19 — Review bounded counter units in Crystal_pow
+
+- Scale a private element counter and all its observed shifted values only
+  after proving a positive aligned bound and no wrap before the first exit.
+  Use dominating uniquely entered branch guards, not successor dominance alone.
+  Keep all flags/effects and invariant dependencies. Ordinary constant-count
+  AS0 allocations supply stable pointer identities without sharing allocations.
+- Crystal_pow full graphs match; both witnesses verify. Interval checks cover
+  640 i4 predicates/arms/orders, 180 expression ranges and the diamond pitfall.
+  Four positives/19 guards (27 LLVM fixtures) and 3,134 reduced executions/two
+  defined controls pass. Actual five bodies pass 1,800 calls/four controls for
+  initialized in-bounds n=4..12, using host pow and a binary64 return oracle.
+  Larger fixed-array inputs and uninitialized small-input returns are outside
+  execution scope; stack cells/errno/FP exceptions are not separately exposed.
+- Twelve earlier family pairs keep their hashes. Changed sturm/zeromatrix tail
+  witnesses still match and pass execution; the three-case suite passes 16,130
+  calls/14 controls. Existing cleanup/phase/graph/triage checks, Ruff/diff pass.
+  All 78 open cases checked; only Crystal_pow closes. Others with partial unit
+  projections stay open. Reviews 78->77, address leads 28->27. Production stays
+  3a429368, raw counts 326/15/145. No new Python bug. Reports:
+  /tmp/llparse-lsr-counter-units-review-02/report.json,
+  /tmp/llparse-lsr-counter-units-execution-03/report.json and
+  /tmp/llparse-lsr-counter-units-actual-execution-02/report.json.
+  Next: Crystal_Cholesky's remaining formulas after its three unit projections.

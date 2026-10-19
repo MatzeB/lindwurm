@@ -87,15 +87,16 @@ reviewed groups are:
 | Inverse pointer phase | 1 | alabel: current reads and escaped printf label match after shifting the origin; full graphs and actual output |
 | Shared global/index origins | 1 | RESET_DEVICES: every address and EQ/NE bound compensated; full graphs, device effects and modular checks |
 | Stable pointer views / indexed bases | 5 | examboard/bmh_init/sturm/fillrand/zeromatrix: full graphs and actual-function oracles; execution scopes recorded |
+| Bounded counter units | 1 | Crystal_pow: complete graphs after guarded scaling; reduced and actual-function execution |
 | Combined pointer origins / fixed trips | 1 | showboard: every address and three constant trip predicates checked |
 | Dead pure cleanup | 10 | Full graphs match after guarded dead cleanup |
 | Stable pure reuse | 4 | Full graphs match after exact same-block sharing with stable operands |
 | Dominating integer-cast reuse | 1 | runTestbench: two stable extensions shared; full graphs match |
 | Empty forwarding blocks | 1 | ReadDict: full graphs match after checked branch/PHI rewiring |
 | Negated countdowns | 5 | Eight recurrences: full graphs, promise audit/range proof and execution checks |
-| Remaining formula/cleanup families | 65 | Open: grouped below |
+| Remaining formula/cleanup families | 64 | Open: grouped below |
 
-There are **78 cases still open**. No automatic grouping claims that
+There are **77 cases still open**. No automatic grouping claims that
 promise removal, equal instruction counts or fewer counters prove equivalence.
 Regenerate into a new file to preserve subsequent review annotations:
 
@@ -108,7 +109,7 @@ python3 scripts/check_lsr_difference_groups.py
 
 ### Remaining formula/cleanup families
 
-These 65 cases are leads based on graph inventories after guarded cleanup,
+These 64 cases are leads based on graph inventories after guarded cleanup,
 not confirmed causes or missing transformations. Memory and external-call
 inventories agree; this does not establish that their operands agree. The
 two intrinsic cases differ in unused min/max bound calculations and still
@@ -118,7 +119,7 @@ have other formula differences after their removal.
 | --- | ---: | --- |
 | Integer phase or exit | 16 | Are offset/counter phases compensated at every use, including returns? |
 | Pointer phase or sharing | 10 | Shared pointer origins and remaining observed pointer phases still need review |
-| Address scale or width | 28 | Which scale/cast difference is selected, and is any reuse missing? |
+| Address scale or width | 27 | Which scale/cast difference is selected, and is any reuse missing? |
 | Scale or mask | 7 | Is this an alternative formula or a missing transform? |
 | Intrinsic bound formula | 2 | Which bound choice explains the remaining live formulas? |
 | CFG preparation | 2 | Why do P_file_parse and initEamPot still differ after empty-edge cleanup? |
@@ -151,9 +152,9 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 78 open
+  Dominating-cast sharing also accounts for runTestbench. There are 77 open
   cases: three counter excesses, nine counter reductions, dbisect's remaining
-  formulas and 65 cases in the families above.
+  formulas and 64 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
   one PHI and two adds; its 23 scalar PHIs now agree with Python. Keep the
@@ -213,8 +214,17 @@ remains deferred; the checks do not establish equal machine costs.
   previously open cases. This is combined structural/provenance evidence,
   without a new actual-function execution claim. The shared promise helper
   reproduces all ten earlier countdown witness hashes unchanged.
-- Next bounded review: byte versus element counter units in Crystal_pow and
-  related cases among the remaining 28 address-scale/width leads. Retain
+- Crystal_pow's unit choice is accounted for by scaling a private counter only
+  after proving a positive aligned bound and no wrap before its first exit.
+  All observed shifted values stay identical. Ordinary constant-count AS0
+  allocation identities are stable leaves; allocation effects are retained.
+  Full graphs match with flags intact. Reduced checks pass 3,134 calls and two
+  controls, plus 1,800 actual calls/four controls for n=4..12 (the initialized
+  fixed-array range tested). The 12 earlier family pairs keep their
+  hashes; changed sturm/zeromatrix tail witnesses pass their execution suites.
+  All 78 formerly open cases checked; other partial unit matches stay open.
+- Next bounded review: Crystal_Cholesky's remaining formulas after its three
+  unit projections, then related address cases among the remaining 27 leads. Retain
   getmove/suicide's partial index rewrites as open until their
   complete pointer phases are accounted for.
   Prove source choices and affected reads before broadening the guard.

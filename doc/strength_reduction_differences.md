@@ -1865,3 +1865,99 @@ The superseded dbisect baseline remains explicitly marked. Open reviews fall
 **17 -> 16**. Production remains at 3a429368 and raw counts at 326/15/145.
 No new Python bug. Next inspect byte versus element counter units in
 Crystal_pow and related cases.
+
+## 2026-10-19 — Account for bounded byte/element counter units
+
+Crystal_pow initializes two fixed stack arrays using a byte counter [0,+32] in
+Python and an element counter [0,+4] with an eightfold address scale in Rust.
+The diagnostic projection now accounts for this family using a finite-exit
+proof, preserving every observed value and every instruction promise:
+
+```text
+I = phi(0, I+S), observed only through I<<K
+D = phi(0, D+(S<<K)), each old I<<K read becomes D
+EQ/NE exit: compare I+S with B  ->  compare D+(S<<K) with B<<K
+```
+
+Require a private plain positive power-of-two step S, one latch EQ/NE exit,
+uniform plain shifted reads and a stable loop-invariant bound. Prove **B>0**,
+**B divisible by S**, and **B<<K fits the counter width**. Then the first exit
+is B/S iterations, before either recurrence wraps, and each observed value is
+identical by induction. Earlier exits remain valid. Raw current/update escapes,
+different scales, arithmetic promises/attachments on the recurrence or reads,
+unsupported bounds, unreachable regions and unsafe placement are declined.
+This is not a general modular cancellation rule: multiplication by a power of
+two is not injective modulo the full width.
+
+Unsigned interval analysis uses constants, extensions, nonwrapping truncations,
+logical shifts and selected masks. Dominating ICmp branch arms constrain inputs
+only when the chosen arm has the tested branch as its **sole incoming edge**.
+A dominating successor alone can also be entered via the other arm. Check both
+predicate/operand orders, signed/unsigned conditions and both branch arms;
+inconsistent guards are declined. No arithmetic flag supplies a range assumption.
+Keep a new invariant bound at the preheader, preserving the same strict
+dependencies when combining plain nested shifts.
+
+In Crystal_pow, the guards give n in [4, INT_MAX] for vector initialization.
+The aligned element bound is [4,2147483644]; eightfold scaling stays below
+2^34 and gives Rust's diagnostic byte step 32. Both scalar remainder counters
+also normalize from step 1 to 8 with bounds [1,3]. The prior checked base rule
+now accepts ordinary AS0 allocations with constant nonnegative counts as stable
+pointer identities. Allocation effects and distinct identities remain intact;
+dynamic/inalloca/swifterror roots stay outside this leaf rule. This permits
+three shared-base associations and nine constant offsets across the two stack
+arrays and input pointer. **The complete module graphs match with flags intact**;
+both witnesses LLVM-verify. Byte/element selection with detailed x86 costs stays
+deferred; no missing production transformation is established.
+
+Validation:
+
+- **640 exhaustive i4 predicate/arm/order checks**, a misleading diamond and
+  **180 expression-range checks** validate the interval rules.
+- Four EQ/NE/literal/narrow positives and 19 property/wrap/escape/phase/
+  unreachable guards preserve links and fixture idempotence. All **27 source,
+  guard and witness modules verify**. A narrow guard rejects the concrete case
+  whose scaled bound wraps despite a representable scaled step.
+- **3,134 reduced original/projected calls** check every observed shifted store,
+  rolling return value and early-exit phase, including i8 signed-bit crossing.
+  Two controls drop an observed store value or incorrectly double the exit
+  bound; both stay finite and in allocated storage, verify and fail the oracle.
+- **1,800 actual input/Python/Rust/projected calls** across 360 Crystal_pow
+  scenarios use host pow and LLVM fmuladd. Check the returned element with an
+  independent binary64 oracle, quiet NaN/Inf classification and 1e-12 absolute
+  tolerance. Use n=4..12: smaller n leaves that stack element uninitialized,
+  larger n exceeds the fixed arrays. Four initialized/in-bounds return-address
+  or pow-scale controls verify and fail. Unobserved local stack cells, errno
+  and FP exception state are not separately exposed; complete address coverage
+  rests on the graph proof and reduced execution.
+- All twelve prior pointer-family witness pairs retain hashes. sturm and
+  zeromatrix's tail witnesses change under the same unit rule; both complete
+  graphs still match and their actual execution suites pass. Together with the
+  unchanged fillrand witnesses, that suite passes **16,130 calls/14 controls**.
+  Static allocation identity guards and existing phase/cleanup/graph/triage
+  checks, Ruff and diff checks pass.
+
+Checking all **78 formerly open cases** finds only this new complete graph
+match. sgesl, Crystal_Cholesky, several constant-bound main loops, mkmatrix and
+the superseded dbisect baseline have partial unit projections and stay open.
+In particular, Crystal_Cholesky now has three checked unit projections; its
+remaining formulas are the next investigation.
+
+```sh
+python3 scripts/check_lsr_counter_units.py --llvm-opt "$LLVM_OPT" \
+  --output-dir /tmp/lsr-unit-execution
+python3 scripts/review_lsr_pointer_phases.py --all-open \
+  --comparison-dir "$LSR_BASELINE" --output-dir /tmp/lsr-unit-review \
+  --llvm-opt "$LLVM_OPT"
+python3 scripts/check_lsr_counter_units_execution.py \
+  --comparison-dir "$LSR_BASELINE" --projected-dir /tmp/lsr-unit-review \
+  --output-dir /tmp/lsr-unit-actual-execution --llvm-opt "$LLVM_OPT"
+```
+
+Reports: `/tmp/llparse-lsr-counter-units-review-02/report.json`,
+`/tmp/llparse-lsr-counter-units-execution-03/report.json`,
+`/tmp/llparse-lsr-counter-units-actual-execution-02/report.json` and
+`/tmp/llparse-lsr-all-open-counter-units-triage-01/report.json`.
+The ledger preserves source/projection/report/artifact hashes and scope.
+Open reviews fall **78 -> 77**, address-scale/width leads **28 -> 27**.
+Production remains at 3a429368, raw counts 326/15/145. No new Python bug.

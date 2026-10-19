@@ -13,9 +13,10 @@
     "python_unsupported": 0
   },
   "groups": {
-    "address_scale_or_width_review": 28,
+    "address_scale_or_width_review": 27,
     "alternative_formula_accounted": 1,
     "block_or_phi_layout_only": 3,
+    "bounded_counter_units_accounted": 1,
     "byte_gep_association_accounted": 1,
     "cfg_preparation_review": 2,
     "consumed_pointer_phase_accounted": 2,
@@ -3377,13 +3378,16 @@
         "GetElementPtr": -3,
         "Shl": 1
       },
-      "review": "open",
+      "review": "accounted_with_graph_and_execution",
       "evidence": [
-        "Investigation lead assigned from opcode, CFG and observable/pure-intrinsic inventories; these features do not establish equivalence or a missing transformation.",
-        "The guarded dead-pure, stable-reuse and empty-forwarder projections do not yield a complete graph match. All remaining affected uses and exits still need review.",
-        "See scripts/review_lsr_cleanup.py and the formula-family review in doc/strength_reduction_differences.md."
+        "Scale private I=[0,I+S] with all current reads I<<K to D=[0,D+(S<<K)], preserving every observed shifted value as D. Only a private update and its latch EQ/NE exit may observe the raw counter. Prove a positive stable bound divisible by power-of-two S and B<<K below 2^width; the first exit is B/S before either counter wraps. Recurrence/read flags and metadata, raw escapes and unsupported bounds are declined.",
+        "Dominating uniquely entered branch arms prove n in [4,INT_MAX] for initialization. The i64 bound is in [4,2147483644], divisible by four; scaling by eight stays below 2^34. Rust initialization changes diagnostic step 4 to 32. Both remainder counters also use step 8 instead of 1 with original bound [1,3]. Every other instruction/effect/flag and CFG edge remains in the complete graph match; both witnesses LLVM-verify.",
+        "Ordinary AS0 allocations with a constant nonnegative count provide stable pointer identities, enabling the existing checked three-base association and constant offsets. Dynamic/special allocations remain declined. Allocations are never pure/dead/shared under this change, and distinct allocation identities are not merged.",
+        "640 exhaustive i4 predicate/arm/order range checks, 180 expression-range checks and a misleading-diamond control pass. Four positive and 19 property/wrap/escape/phase/unreachable guards retain links and fixture idempotence; all 27 source/witness/guard modules verify. Reduced execution passes 3,134 calls, including signed-bit crossing in i8, live shifted stores/returns and early exits. Two defined output/bound controls verify and fail.",
+        "Actual input/Python/Rust and both projections pass 1,800 calls over 360 patterns with host pow and LLVM fmuladd. Check returned element against an independent binary64 oracle, classifying quiet NaN/Inf with 1e-12 absolute tolerance. Execute only n=4..12: smaller inputs leave the returned stack slot uninitialized, larger inputs overrun fixed arrays. Four initialized/in-bounds controls change a return address or pow scale and fail. Unobserved local stack cells, errno and FP exception state are not separately exposed.",
+        "All 12 earlier family witness pairs retain hashes. sturm/zeromatrix tail-unit witnesses change but their actual suites pass; fillrand witnesses remain unchanged. All 78 previously open cases checked; only this new complete graph match closes. Other partial unit rewrites remain open, and dbisect baseline is still superseded. Production unchanged; choosing byte versus element units with detailed x86 costs remains deferred."
       ],
-      "group": "address_scale_or_width_review",
+      "group": "bounded_counter_units_accounted",
       "triage_group": "formula_or_cleanup_review",
       "formula_review": {
         "projections": {
@@ -3412,6 +3416,135 @@
         "pure_intrinsic_delta": {},
         "projection_sha256": {},
         "llvm_verified": false
+      },
+      "counter_units_review": {
+        "directory": "case-00085",
+        "function": "Crystal_pow",
+        "source_sha256": {
+          "python": "b434833f92fd4152d42d60f1b0cd21cea24269658b9059ee18fad5189929b39b",
+          "rust": "7fef078c33624de3e58a277ecd6c1f380d18e65d333274646a937777f35ad116"
+        },
+        "input_sha256": "3ea903d02225cc886a5a873c5dbcfa1dfd5023aae4800eaad2f67fff187a477c",
+        "projections": {
+          "python": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {
+              "And": 1
+            },
+            "shared_before": {
+              "GetElementPtr": 9,
+              "Shl": 14
+            },
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [
+              {
+                "header": 14,
+                "bits": 64,
+                "step": 1,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  1,
+                  3
+                ],
+                "reads": 1
+              }
+            ],
+            "indexed_pointer_origins": 0,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 3,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 9,
+            "zero_byte_offsets": 3,
+            "dead_final": {
+              "GetElementPtr": 3
+            },
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 3
+          },
+          "rust": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {
+              "GetElementPtr": 9,
+              "Shl": 14
+            },
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [
+              {
+                "header": 3,
+                "bits": 64,
+                "step": 4,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  4,
+                  2147483644
+                ],
+                "reads": 1
+              },
+              {
+                "header": 14,
+                "bits": 64,
+                "step": 1,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  1,
+                  3
+                ],
+                "reads": 1
+              }
+            ],
+            "indexed_pointer_origins": 0,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 0,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 0,
+            "dead_final": {
+              "Shl": 1
+            },
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 3
+          }
+        },
+        "projection_sha256": {
+          "python": "34acc42f89580e31936559c74e117ad167ccf94e9f74959b433367ef5390da38",
+          "rust": "9e3382e89c32d5d8c481bd834c5b19dd4d46c4c20a4c0e6dfb24153103e52273"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "retained_promises": [],
+        "promise_pairing_declined": null,
+        "review": "graph_match_needs_execution",
+        "baseline_output_superseded": false,
+        "scope": "Executable witnesses retain flags/effects. Any promise differences require separate native identity/operand/use/dependency provenance; strict graph matches are reported independently.",
+        "report": "/tmp/llparse-lsr-counter-units-review-02/report.json",
+        "actual_execution_report": "/tmp/llparse-lsr-counter-units-actual-execution-02/report.json",
+        "reduced_execution_report": "/tmp/llparse-lsr-counter-units-execution-03/report.json"
       }
     },
     {
@@ -5820,7 +5953,8 @@
       "evidence": [
         "Associate stable (base+K)+I to (base+I)+K while preserving every observed inner and outer value. Require plain unflagged/unattached byte GEPs, stable operands and integral AS0 64-bit pointer/index layout; retain all opaque effects, properties and CFG. Full module graphs match after the recorded association/constant-zero-offset/guarded cleanup rules; both witnesses LLVM-verify. No native missing transformation or equal target cost is established.",
         "Twelve Python stable base associations across three noundef array roots account for the address difference. Actual input/Python/Rust and both projections pass 3,510 calls across 702 scenarios against independent scalar Sturm counts. Exercise four-way unrolling/tails through n=65, nonpositive bypasses, 3,763 zero-pivot steps, signed zero and quiet NaN/Inf values. Input bodies only read the three arrays and use llvm.fabs; all properties are preserved.",
-        "Four LLVM-valid controls replace a diagonal base with the equally sized b-array base or return zero in raw Rust/projected Python. All accesses remain in allocated/aligned arrays and all counts stay in range; the controls fail the independent return oracle. Huge iteration counts, signaling NaNs and FP exception state are not executed."
+        "Four LLVM-valid controls replace a diagonal base with the equally sized b-array base or return zero in raw Rust/projected Python. All accesses remain in allocated/aligned arrays and all counts stay in range; the controls fail the independent return oracle. Huge iteration counts, signaling NaNs and FP exception state are not executed.",
+        "The later bounded-unit projection scales the private relative tail counter on both sides. New full graph witnesses LLVM-verify, and all actual/source/projected execution and defined controls pass against those witnesses; prior accounting remains historical."
       ],
       "group": "stable_pointer_view_and_indexed_base_accounted",
       "triage_group": "formula_or_cleanup_review",
@@ -5925,6 +6059,115 @@
         "scope": "All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.",
         "report": "/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json",
         "execution_report": "/tmp/llparse-lsr-stable-base-execution-02/report.json"
+      },
+      "counter_units_followup_review": {
+        "directory": "case-00159",
+        "function": "sturm",
+        "source_sha256": {
+          "python": "fe931be74bf6c303222901c4200bfe5827e12e2fe0b79a73117bea0d65b2f270",
+          "rust": "80ddf81614e7222647ea945375e4547eb00fa20034432a738a4e0d3ec05f4264"
+        },
+        "input_sha256": "99be7bb9e27bc6db0834d64a51ce4433cb3a1834ccd309677fa985ab0452cfe5",
+        "projections": {
+          "python": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {
+              "And": 1
+            },
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [
+              {
+                "header": 19,
+                "bits": 64,
+                "step": 1,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  1,
+                  3
+                ],
+                "reads": 3
+              }
+            ],
+            "indexed_pointer_origins": 0,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 12,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 9,
+            "zero_byte_offsets": 3,
+            "dead_final": {
+              "GetElementPtr": 12
+            },
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {},
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [
+              {
+                "header": 19,
+                "bits": 64,
+                "step": 1,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  1,
+                  3
+                ],
+                "reads": 3
+              }
+            ],
+            "indexed_pointer_origins": 0,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 0,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 2
+          }
+        },
+        "projection_sha256": {
+          "python": "604edfaed92aa027b6845e5d11d1bf80cea34d94bffed76aed4150373b27ba90",
+          "rust": "cf810ba714fe4fe8e583582d6d0351896426575f9a30eaf4d366b2268a917d11"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "retained_promises": [],
+        "promise_pairing_declined": null,
+        "review": "graph_match_needs_execution",
+        "baseline_output_superseded": false,
+        "scope": "Executable witnesses retain flags/effects. Any promise differences require separate native identity/operand/use/dependency provenance; strict graph matches are reported independently.",
+        "report": "/tmp/llparse-lsr-counter-units-address-regression-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-counter-units-address-execution-01/report.json"
       }
     },
     {
@@ -15338,7 +15581,8 @@
       "evidence": [
         "Associate stable (base+K)+I to (base+I)+K while preserving every observed inner and outer value. Require plain unflagged/unattached byte GEPs, stable operands and integral AS0 64-bit pointer/index layout; retain all opaque effects, properties and CFG. Full module graphs match after the recorded association/constant-zero-offset/guarded cleanup rules; both witnesses LLVM-verify. No native missing transformation or equal target cost is established.",
         "One Python stable pointer-table base association accounts for the address difference. Actual input/Python/Rust and both projections pass 4,620 calls across 924 scenarios with unrolled/tail/bypass row counts through 33 and widths through 65. Check all 15,360 backing bytes and every one of 40 table pointers. Distinct, reversed and shared-row mappings exercise pointee identity and aliasing, with nonzero prefix/tail guards.",
-        "Four defined LLVM-valid controls omit a memset or repeat the seventh row pointer for the eighth address. All table and row accesses remain allocated/aligned and fail the independent footprint oracle. Large allocations and overlapping rows with different offsets are not executed."
+        "Four defined LLVM-valid controls omit a memset or repeat the seventh row pointer for the eighth address. All table and row accesses remain allocated/aligned and fail the independent footprint oracle. Large allocations and overlapping rows with different offsets are not executed.",
+        "The later bounded-unit projection scales the private relative tail counter on both sides. New full graph witnesses LLVM-verify, and all actual/source/projected execution and defined controls pass against those witnesses; prior accounting remains historical."
       ],
       "group": "stable_pointer_view_and_indexed_base_accounted",
       "triage_group": "formula_or_cleanup_review",
@@ -15455,6 +15699,121 @@
         "scope": "All flags and opaque operations retained; only checked pointer/exit projections plus stable pure sharing.",
         "report": "/tmp/llparse-lsr-all-open-indexed-pointer-triage-01/report.json",
         "execution_report": "/tmp/llparse-lsr-stable-base-execution-02/report.json"
+      },
+      "counter_units_followup_review": {
+        "directory": "case-00475",
+        "function": "zeromatrix",
+        "source_sha256": {
+          "python": "fe424f6af53f95f11d58e8eab382947ed72648e03fdf2ed84332f4177a3b67bf",
+          "rust": "f68144039f4cdc15c4413cd033e5d9d7fd123ff9ec6a3a68607256e0fff8ec31"
+        },
+        "input_sha256": "a79bb3172f106fcb74ab6bf6a9574d5f9a15e2e2b7869ef4defe923479032885",
+        "projections": {
+          "python": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {
+              "And": 1
+            },
+            "shared_before": {
+              "GetElementPtr": 7,
+              "Shl": 7
+            },
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [
+              {
+                "header": 7,
+                "bits": 64,
+                "step": 1,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  1,
+                  7
+                ],
+                "reads": 1
+              }
+            ],
+            "indexed_pointer_origins": 0,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 1,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 7,
+            "zero_byte_offsets": 1,
+            "dead_final": {
+              "GetElementPtr": 1
+            },
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 2
+          },
+          "rust": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {
+              "GetElementPtr": 7,
+              "Shl": 7
+            },
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [
+              {
+                "header": 7,
+                "bits": 64,
+                "step": 1,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  1,
+                  7
+                ],
+                "reads": 1
+              }
+            ],
+            "indexed_pointer_origins": 0,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 0,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 0,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 0,
+            "dead_final": {},
+            "shared_final": {},
+            "dominating_casts": {},
+            "forwarders": 2
+          }
+        },
+        "projection_sha256": {
+          "python": "70d205fabff7e32c7544a4b4e700b9077784a37b7f627b6efe28f6d2798daf3d",
+          "rust": "84b0c81fff18feea18d4addaef594374e01501797f33bbf5ebea797bafca0db5"
+        },
+        "llvm_verified": true,
+        "graph_matches": true,
+        "graph_accounted": true,
+        "retained_promises": [],
+        "promise_pairing_declined": null,
+        "review": "graph_match_needs_execution",
+        "baseline_output_superseded": false,
+        "scope": "Executable witnesses retain flags/effects. Any promise differences require separate native identity/operand/use/dependency provenance; strict graph matches are reported independently.",
+        "report": "/tmp/llparse-lsr-counter-units-address-regression-01/report.json",
+        "execution_report": "/tmp/llparse-lsr-counter-units-address-execution-01/report.json"
       }
     },
     {
@@ -15650,10 +16009,10 @@
   ],
   "review_counts": {
     "accounted_combined_evidence": 3,
-    "accounted_with_graph_and_execution": 24,
+    "accounted_with_graph_and_execution": 25,
     "accounted_with_graph_projection": 16,
     "accounted_with_scoped_execution": 1,
-    "open": 78,
+    "open": 77,
     "retained_input_promises": 15,
     "structurally_accounted": 23
   },
@@ -16263,5 +16622,109 @@
     "scope": "Whole graph pairing plus audited original overflow promises; witnesses retain flags. No new actual-function runtime execution claim. Failed/partial candidates remain open and dbisect baseline stays superseded.",
     "strict_mode_report": "/tmp/llparse-lsr-projected-promises-strict-01/report.json",
     "strict_mode_sha256": "4a2615f89913377acb2bb7ca267e2cc32591d3c35841dc758f77eebc15a1053a"
+  },
+  "counter_units_review": {
+    "report": "/tmp/llparse-lsr-counter-units-review-02/report.json",
+    "report_sha256": "89a7337bd7dfc3c863458ad35f7d3bdfbfc5f7d5daeb7c81a9a62c87f73e6ea4",
+    "actual_execution": {
+      "python_revision": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+      "directory": "case-00085",
+      "function": "Crystal_pow",
+      "scenarios": 360,
+      "calls": 1800,
+      "negative_controls": 4,
+      "source_sha256": {
+        "original": "3ea903d02225cc886a5a873c5dbcfa1dfd5023aae4800eaad2f67fff187a477c",
+        "python": "b434833f92fd4152d42d60f1b0cd21cea24269658b9059ee18fad5189929b39b",
+        "rust": "36688eaacc64bb9391757e8c5eba834a57d22ad98fe21298be2d6460fced8f53",
+        "python_projected": "34acc42f89580e31936559c74e117ad167ccf94e9f74959b433367ef5390da38",
+        "rust_projected": "9e3382e89c32d5d8c481bd834c5b19dd4d46c4c20a4c0e6dfb24153103e52273"
+      },
+      "scope": "Actual five bodies with host pow and LLVM fmuladd. Only n=4..12: smaller n leaves the returned stack element uninitialized and larger n exceeds the fixed arrays. Check the returned element against an independent binary64 oracle with NaN/Inf classification and 1e-12 absolute tolerance. All addresses are covered by the graph proof and reduced counter execution; unobserved local stack cells, errno and FP exception state are not separately observed.",
+      "artifacts": {
+        "python_projected-return-address.ll": "8f4cea880195f82cd120855b498d9b66f6aac79570edbffe111b81c8d5e1b63b",
+        "rust-return-address.ll": "9134e2eff25ff11d4ebe7bef93cc44d07106f522d89db7e691fab599ebc409cd",
+        "rust-pow-scale.ll": "eb96c8d1884d0cd5bedf2d237cfc169eac3d98467914777a2f689b59689ec253",
+        "Crystal_pow.ll": "6683879975e6e2fb7e803c7a800f21207dffaff2bef97c674329120b91947f16",
+        "python_projected-pow-scale.ll": "23dc8927e78a4e9a49cc6946b019d2a5796c9cfc89d560d9a335b0d9d41727ad"
+      },
+      "report": "/tmp/llparse-lsr-counter-units-actual-execution-02/report.json",
+      "report_sha256": "dfba351903024d224099e8cfc2be7b648f4138ef4be17645687ce87e10e681a0"
+    },
+    "reduced_execution": {
+      "range_checks": 640,
+      "expression_ranges": 180,
+      "positive_cases": 4,
+      "scope_guards": 19,
+      "verified_fixtures": 27,
+      "calls": 3134,
+      "negative_controls": 2,
+      "fixture_sha256": [
+        "48741a312f10794d84d9a78060dae22abffc3bffbca2e7f35d0062d4e8a428ef",
+        "0ffca6bba8e1f0215e7a40f79d22c449ce81fb1d5fa4bcaa2b365d3a6e250672",
+        "a75862dad65d45e4c72f8724db232e4d0dec989bfcc68e9babb34ef7b1741695",
+        "eadc7179bc21f33cf3c76f571f92c263615a4b4b8145f724576c0a3ef6114acd",
+        "566f0dc4a8484d6b357b0b2b6ffddf95792344400a1831a381277fd542674285",
+        "a2f4dde5ade8aa39a1c83d11c0acddb73ebe36dfee1ec0bc041ed55b1deb70f2",
+        "c3a2843c5c95174434e0db8ea2e2d79e9c0f303856b19c665e2b4f18f6089e42",
+        "a49df91b370368c58652f15c257bf25e5b0f24bbdb1902249819069df21d42d8",
+        "8c17bb7f9c10fb7f13f3d18e227c9988decd2645220c20441f0f30c5b31515b0",
+        "aa0f06e04ed8551f0bf40b089ca5bbaead6c22d54a2683bc796323c68ebb5c0b",
+        "19fb3403aba037c48394a4f3d2e0caee870235bea429df9605fa43c9a3e4ec65",
+        "f71994ebc107ca55dd440615e57c546988ea6ef42f1d7cb579b9b9abf62a18e2",
+        "922f14b54876345422b5647b2664deed8195e4e3dd8b49ff0f18e298735cd8ad",
+        "b7ad1e6033f9e50ab794c4c192e2553690a2ce4f4f603c9c256b020b012e1712",
+        "485b671989e17b6bbf7f1ef51f79716623b67ba9aec3a6a5a976c2259a623842",
+        "effddbedbeb188a63b9543872d83e141b7870b6b87f2c6940395d59811f19bca",
+        "0f3db1c32e4e8bde7f2c3945d82c42a7cdd5a76d423446d40150e10427664428",
+        "2fb441f839cd7a62a4d9d304b9b602929939ebf0a84ea983f949ec4b6411bc07",
+        "df8f6ce465a0997836339e5f1cfa4a5d5208009784516b9445f7a25f6c4d4805",
+        "249da8f442a6750e6ac5dfae5c0a49f6cf46644d1d5adcdbaef96374d4499ff0",
+        "34f70964d0f512bbb93292cb5356de0739073945d36b3c0eb27eff950f0168b1",
+        "73435e9cb11f130df504f5ad24d98871c474bad27b418fc3d51c292c2cf59a48",
+        "c3eb871815e8c4c91ccc0914d396b94e58ade695e55ff01d67f49e83dc60b110",
+        "c98fc24faa7fecec0c7a13f07d665c6c643d1742558b8005840592584a465cbd",
+        "b5c9d4218ef07936f8fc87d89b25925d513c785f76110a911d265d1948f06545",
+        "126f1365ffc8267e51635ed9033c711e843b9571f6a2b421ddf8b6a6c43fc271",
+        "bd2b366d3f498fd9d282fab192d06e28bcd654ac4a0067b5837ba308d569838d"
+      ],
+      "artifacts": {
+        "counter-units.ll": "67c9224a18caee8902a66ff5f66833bc58959661d8ae8463fc68fd2b0c4017f9",
+        "control-0.ll": "bc97ab77e3a249edb21e08e6806c03ebc0ad20ae2e3492cdd45b3790b917721a",
+        "control-1.ll": "8bf03ecd2077a35f4877efb20ef54fcee988f37059e70e51719feea0084b3d00"
+      },
+      "report": "/tmp/llparse-lsr-counter-units-execution-03/report.json",
+      "report_sha256": "d68d8fff27cf1b14bde8d1f515eea4f47c68feeb1dbab6dab8ed1e1723dc7c45"
+    },
+    "all_open_triage_report": "/tmp/llparse-lsr-all-open-counter-units-triage-01/report.json",
+    "all_open_triage_sha256": "ee421bd6aba8106b3270a424f93f45bf31bc7d2bb58d149f4a0f99bc7244c956",
+    "considered": 78,
+    "new_full_matches": [
+      "case-00085"
+    ],
+    "partial_unit_cases": [
+      "case-00054",
+      "case-00084",
+      "case-00160",
+      "case-00353",
+      "case-00358",
+      "case-00359",
+      "case-00474"
+    ],
+    "family_regression_report": "/tmp/llparse-lsr-counter-units-family-regression-01/report.json",
+    "family_regression_sha256": "3503b3958a7b27b6e234c5217e0d87112a2c7db69bdef0e4006020a9d80bb4b9",
+    "unchanged_family_witness_pairs": 12,
+    "address_regression_report": "/tmp/llparse-lsr-counter-units-address-regression-01/report.json",
+    "address_regression_sha256": "8c3ddb4f1b6ea412ca9dfe78d3ec6cc2f46b487a04de5c2c04edc0b4e6176de9",
+    "address_execution_report": "/tmp/llparse-lsr-counter-units-address-execution-01/report.json",
+    "address_execution_sha256": "ac8cc0185bc1c40fd3a2defc9c2f7daeb31ab7da542f2e07f69de2bd62cd3714",
+    "changed_address_witnesses_execution_checked": [
+      "case-00159",
+      "case-00475"
+    ],
+    "unchanged_address_witnesses": [
+      "case-00203"
+    ],
+    "production_unchanged": true
   }
 }

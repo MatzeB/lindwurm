@@ -58,10 +58,10 @@ def stable(root, *, well_defined=frozenset()):
     may establish a particular load result before its own initialization.
     """
     from llvm_ir.basic_block import Instruction
-    from llvm_ir.constants import Constant, UndefValue
+    from llvm_ir.constants import Constant, ConstantInt, UndefValue
     from llvm_ir.function import Argument
     from llvm_ir.globals import GlobalValue
-    from llvm_ir.instructions import Freeze, Phi
+    from llvm_ir.instructions import Alloca, Freeze, Phi
 
     pending, seen = [root], set()
     leaves = 0
@@ -80,6 +80,11 @@ def stable(root, *, well_defined=frozenset()):
             leaves += 1
         elif isinstance(value, (GlobalValue, Freeze)):
             leaves += 1
+        elif (isinstance(value, Alloca) and value.type.address_space_id == 0
+              and not (value.inalloca or value.swifterror)
+              and len(value.operands) == 1 and isinstance(value.operands[0], ConstantInt)
+              and value.operands[0].value >= 0):
+            leaves += 1  # A fixed allocation's pointer is stable; its memory is not.
         elif isinstance(value, Constant):
             leaves += 1
             pending.extend(value.operands)
