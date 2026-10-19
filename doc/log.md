@@ -10622,3 +10622,35 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Library/changed-test Clippy with denied warnings, formatting and diff checks
   pass. Remaining exact-output differences still need separate classification;
   these results do not establish complete strength-reduction parity.
+
+## Classify narrow ordering differences and retain final-pass artifacts
+
+- Added --classify-operand-order to the final-pass and Python-inline comparison
+  drivers. Exact mismatch counts and exit status remain unchanged. The separate
+  classifier parses both outputs, sorts whole PHI value/predecessor pairs and
+  operands of symmetric integer EQ/NE comparisons, then compares printer output.
+  It preserves instruction order/count, flags, predicates, attributes, CFG and
+  counter phases. Uses are updated through Python's native set_operand API;
+  production Rust transformations are unaffected.
+- Added --output-dir for per-case input, expected/canonical/raw Rust output and
+  stderr artifacts, plus report.json with counts, reference checkout/revision
+  and original function/path. The destination must be empty to avoid mixing
+  old artifacts with a new comparison.
+- check_lsr_comparison_normalization.py passes eight equivalent permutations
+  and six negative graph changes (PHI associations, predicate, opcode, flags,
+  instruction order, ordered-compare swapping), checking use indices and
+  idempotence after every normalization. Python compilation and diff checks pass.
+- Inline comparison: six exact, eight further operand-order-only, nine remaining
+  differences; all 23 run without unsupported cases or failures. Artifacts:
+  /tmp/llparse-lsr-classified-02; log /tmp/llparse_lsr_classified_02.log.
+- Broadened final comparison to all 46 definitions in the 17 pinned candidate
+  fixture files: thirteen exact, four further operand-order-only, twenty-nine
+  remaining differences; no unsupported cases or failures. Artifacts:
+  /tmp/llparse-lsr-candidate-final-01; log
+  /tmp/llparse_lsr_candidate_final_comparison.log. These are final-pass results,
+  distinct from the already matching candidate/solver oracle inventories.
+- Inspection found a concrete remaining gap: the own-slot cheap-source shortcut
+  accepts delayed PHIs whose backedge is another PHI, retaining extra counter
+  cycles in recurrence_shifted.ll scalar/bounded. Other differences include
+  stronger Rust DCE, intrinsic defaults, phase/formula choices and instruction
+  ordering; they remain unclassified rather than assumed equivalent.

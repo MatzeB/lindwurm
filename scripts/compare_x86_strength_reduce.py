@@ -16,6 +16,44 @@ from io import StringIO
 from pathlib import Path
 
 
+def normalize_operand_order(module) -> None:
+    """Reorder only PHI incoming pairs and symmetric integer comparisons.
+
+    This operates on the oracle's graph after the pass has finished. It does
+    not remove instructions, change PHI associations or reorder instructions.
+    """
+    from llvm_ir.instructions import ICmp, Phi, Predicate
+    from llvm_ir.transform import set_operand
+    from llvm_print.print import print_context, print_type_and_value
+
+    for function in module.functions:
+        blocks = list(function)
+        block_order = {block: index for index, block in enumerate(blocks)}
+        locals_ = [*function.arguments, *(inst for block in blocks for inst in block)]
+        local_order = {value: index for index, value in enumerate(locals_)}
+
+        def value_key(value):
+            if value in local_order:
+                return (0, local_order[value])
+            text = StringIO()
+            print_type_and_value(print_context(text, module), value)
+            return (1, text.getvalue())
+
+        for block in blocks:
+            for instruction in block:
+                if isinstance(instruction, Phi):
+                    operands = instruction.operands
+                    pairs = list(zip(operands[::2], operands[1::2], strict=True))
+                    pairs.sort(key=lambda pair: (block_order[pair[1]], value_key(pair[0])))
+                    ordered = [operand for pair in pairs for operand in pair]
+                elif isinstance(instruction, ICmp) and instruction.pred in (Predicate.EQ, Predicate.NE):
+                    ordered = sorted(instruction.operands, key=value_key)
+                else:
+                    continue
+                for index, operand in enumerate(ordered):
+                    set_operand(instruction, index, operand)
+
+
 def main() -> int:
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("paths", nargs="*", type=Path)
@@ -27,6 +65,8 @@ def main() -> int:
         "--ignore-local-names", action="store_true",
         help="Compare numbered local values/blocks, allowing passes to retain different debug names",
     )
+    options.add_argument("--classify-operand-order", action="store_true", help="Separately count exact mismatches explained solely by PHI pair or symmetric integer-compare operand order")
+    options.add_argument("--output-dir", type=Path, help="Save input and both canonical outputs per case; destination must be empty")
     options.add_argument("--max-functions", type=int, metavar="N", help="check at most N definitions per file in per-function mode")
     options.add_argument("--sample-files", type=int, metavar="N", help="sample N evenly spaced files from the sorted input")
     options.add_argument("--max-bytes", type=int, metavar="N", help="skip files larger than N bytes before sampling")
@@ -37,6 +77,10 @@ def main() -> int:
         default=None,
     )
     args = options.parse_args()
+    if args.output_dir:
+        if args.output_dir.exists() and any(args.output_dir.iterdir()):
+            options.error("--output-dir must be empty")
+        args.output_dir.mkdir(parents=True, exist_ok=True)
 
     sys.path.insert(0, str(args.python_root.resolve()))
     from llvm_ir.data_layout import DataLayout  # noqa: PLC0415
@@ -47,7 +91,7 @@ def main() -> int:
     from x86.policy import x86_policy  # noqa: PLC0415
     from x86.strength_reduction import x86_strength_reduce  # noqa: PLC0415
 
-    def canonical(source: str, run_pass: bool, selected: str | None = None) -> str:
+    def canonical(source: str, run_pass: bool, selected: str | None = None, operand_order: bool = False) -> str:
         with contextlib.redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()):
             module = parse(StringIO(source))
             if module is None:
@@ -68,6 +112,8 @@ def main() -> int:
                         block.name = None
                         for instruction in block:
                             instruction.name = None
+            if operand_order:
+                normalize_operand_order(module)
             output = StringIO()
             print_module(print_context(output, module), module)
             return output.getvalue()
@@ -98,6 +144,8 @@ def main() -> int:
             files = [files[i * (len(files) - 1) // (args.sample_files - 1)] for i in range(args.sample_files)]
     counts = {"matched": 0, "mismatched": 0, "rust_unsupported": 0, "unsupported_changed": 0, "unsupported_unchanged": 0, "rust_failed": 0, "python_unsupported": 0}
     checked = 0
+    order_only = 0
+    saved_cases = []
     for path in files:
         try:
             source = path.read_text()
@@ -112,8 +160,15 @@ def main() -> int:
         for selected in cases:
             checked += 1
             label = f"{path}@{selected}" if selected is not None else str(path)
+            case_dir = args.output_dir / f"case-{checked:05}" if args.output_dir else None
+            if case_dir:
+                case_dir.mkdir()
+                (case_dir / "input.ll").write_text(source)
+                saved_cases.append({"path": str(path), "function": selected, "directory": case_dir.name})
             try:
                 expected = canonical(source, True, selected)
+                if case_dir:
+                    (case_dir / "python.ll").write_text(expected)
             except Exception as error:
                 counts["python_unsupported"] += 1
                 print(f"PYTHON ERROR {label}: {error}")
@@ -124,6 +179,9 @@ def main() -> int:
                 command += ["--function", selected]
             command.append(str(path))
             result = subprocess.run(command, capture_output=True, text=True, check=False)
+            if case_dir:
+                (case_dir / "rust-output.ll").write_text(result.stdout)
+                (case_dir / "rust.stderr").write_text(result.stderr)
             if result.returncode:
                 if ("scalar GEP preparation is not supported" if args.stage == "geps" else "loop strength reduction is not ported yet") in result.stderr:
                     counts["rust_unsupported"] += 1
@@ -139,6 +197,8 @@ def main() -> int:
                 continue
             try:
                 actual = canonical(result.stdout, False)
+                if case_dir:
+                    (case_dir / "rust.ll").write_text(actual)
             except Exception as error:
                 counts["python_unsupported"] += 1
                 print(f"PYTHON ERROR {label}: {error}")
@@ -147,7 +207,9 @@ def main() -> int:
                 counts["matched"] += 1
             else:
                 counts["mismatched"] += 1
-                print(f"MISMATCH {label} (Python changed={expected != before})")
+                only_order = args.classify_operand_order and canonical(expected, False, operand_order=True) == canonical(actual, False, operand_order=True)
+                order_only += int(only_order)
+                print(f"MISMATCH {label} (Python changed={expected != before}, operand-order-only={only_order if args.classify_operand_order else 'unchecked'})")
                 print(
                     "".join(
                         list(
@@ -161,6 +223,11 @@ def main() -> int:
                     )
                 )
     print(f"checked {checked} cases from {len(files)} files: " + ", ".join(f"{key}={value}" for key, value in counts.items()))
+    if args.classify_operand_order:
+        print(f"of the {counts['mismatched']} exact mismatches: operand_order_only={order_only}, remaining={counts['mismatched'] - order_only}")
+    if args.output_dir:
+        revision = subprocess.run(["git", "-C", str(args.python_root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+        (args.output_dir / "report.json").write_text(json.dumps({"checked": checked, "counts": counts, "operand_order_only": order_only if args.classify_operand_order else None, "python_root": str(args.python_root.resolve()), "python_revision": revision.stdout.strip() if revision.returncode == 0 else None, "stage": args.stage, "ignore_local_names": args.ignore_local_names, "cases": saved_cases}, indent=2) + "\n")
     return int(counts["mismatched"] > 0 or counts["rust_failed"] > 0)
 
 

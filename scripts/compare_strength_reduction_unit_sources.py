@@ -16,6 +16,8 @@ def main() -> int:
     parser.add_argument("--python-root", type=Path, default=Path.home() / "dev/llparse")
     parser.add_argument("--rust-binary", type=Path)
     parser.add_argument("--ignore-local-names", action="store_true")
+    parser.add_argument("--classify-operand-order", action="store_true")
+    parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args()
     source = args.python_root / "test/unit/test_strength_reduction.py"
     tree = ast.parse(source.read_text())
@@ -44,6 +46,8 @@ def main() -> int:
                 str(args.python_root),
                 *(["--rust-binary", str(args.rust_binary)] if args.rust_binary else []),
                 *(["--ignore-local-names"] if args.ignore_local_names else []),
+                *(["--classify-operand-order"] if args.classify_operand_order else []),
+                *(["--output-dir", str(args.output_dir)] if args.output_dir else []),
                 str(root),
             ],
             check=False,

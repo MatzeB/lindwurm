@@ -33,6 +33,24 @@ LLVM-verifies. Establishing ordinary reads before post reads added one differenc
 consisting only of independent instruction order; the raw count is intentionally
 not normalized for that. These checks do not establish general parity.
 
+`compare_strength_reduction_unit_sources.py --ignore-local-names
+--classify-operand-order --output-dir /tmp/lsr-comparison --rust-binary PATH`
+keeps the exact counts and separately classifies differences explained solely
+by PHI incoming-pair order or symmetric `icmp eq/ne` operand order. Eight of
+the seventeen inline differences meet that narrow check, leaving nine other
+cases. It does not reorder instructions, remove dead code, adjust attributes
+or normalize counter phases. Saved case directories contain the input, both
+canonical outputs and raw Rust output/stderr; report.json records the reference
+revision. `check_lsr_comparison_normalization.py` checks positive permutations,
+negative graph changes, use indices and idempotence.
+
+Final per-function comparison across the 17 pinned candidate fixture files
+covers 46 functions: 13 exact matches, 4 additional operand-order-only matches,
+29 other differences, no unsupported cases or failures. Many remaining cases
+contain stronger Rust DCE or different equivalent counter phases; none of those
+are automatically classified as matching. Delayed source PHIs retaining extra
+counter cycles are one confirmed optimization gap in this broader comparison.
+
 ## Implementation order and checks
 
 1. **Shared recurrence algebra — started.**
