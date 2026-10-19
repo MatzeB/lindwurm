@@ -195,3 +195,41 @@ machine's one-minute load average over its CPUs, up to eight times
 time. A run the limit cuts off is `TIMEOUT`, not `WRONG` or `RUN`, and its
 message gives the load average and, on a busy machine, says "timeout under
 load". Callgrind keeps its own limit of an hour.
+
+## Static A/B comparison
+
+`scripts/static_diff.py` counts the instructions, `(%rsp)` accesses and
+`jmp`s of every function in two configurations' assembly and ranks the
+functions by how much the second differs from the first, with an opcode
+histogram delta and, where llc's assembly is at hand, each function's gap
+to llc. It reads the assembly of a `bench.py` run, whose `--no-run` build
+of a program set is enough:
+
+```sh
+.venv/bin/python scripts/bench.py --state ~/my_bench_state --no-run \
+  -c base=llpc:WT_BASE -c new=llpc:WT_NEW -c llc PROGRAM...
+.venv/bin/python scripts/static_diff.py run ~/my_bench_state/work/run-XXXX
+```
+
+or compiles IR files, directories of them or an `@LISTFILE` with each
+checkout's `cg_test.py`, and llc with `--llc`, without the suite:
+
+```sh
+.venv/bin/python scripts/static_diff.py compile -c base=WT_BASE \
+  -c new=WT_NEW --llc test/x86/frame_layout/
+```
+
+Static counts say nothing about how often code runs: a change that moves a
+hot loop by one instruction can matter more than a hundred cold functions
+(7zip's 18% more instructions than llc cost it 0.7% executed;
+doc/benchmark_log.md). Use the ranking to find what changed, and callgrind
+or perf to decide whether it matters.
+
+The tool is separate from `bench.py`: it only reads assembly, which a bench
+run, a test capture or a hand-made worktree all produce, and needs none of
+the harness's suite setup, caching or measurement; `bench.py`'s own static
+summary stays the per-program total. Comparing two commits still needs two
+checkouts with their generated tables (`git worktree add --detach REV`,
+then copy `x86/gen` and `asm2mir/gen` or run `make generated`). Letting
+`bench.py -c NAME=llpc@REV` create and cache such checkouts itself is left
+to do; until then remove the worktrees after use.
