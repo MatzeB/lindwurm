@@ -2322,3 +2322,81 @@ verified replay snapshots and the fresh execution source hashes. Reports:
 `/tmp/llparse-lsr-dominating-binary-cholesky-execution-01/report.json`,
 `/tmp/llparse-lsr-dominating-binary-pow-execution-01/report.json` and
 `/tmp/llparse-lsr-dominating-binary-board-execution-01/report.json`.
+
+## 2026-10-19 — Account for Cholesky's affine counter/address views
+
+The first remaining mismatch was an inner-loop matrix pointer plus absolute
+integer index in Rust, versus a local index and compensated outer origins in
+Python. Equal global counter counts concealed that difference between blocks.
+The remaining reads and exits are now covered by an opt-in diagnostic view in
+`scripts/lsr_affine_counters.py`; production stays **573c8ac2**.
+
+For plain i64 scalar or integral AS0 byte-pointer cycles with identical natural
+entry/latch edges, use a defined local iteration `I=[1,I+1]`. Express every old
+current value as `seed+(I-1)*stride` and every old updated value as
+`seed+I*stride`, modulo 2^64; pointer expressions retain their original base.
+Seeds must be stable and available before the loop. Reject promised/attached
+updates, other widths and mandatory EH-pad headers. Both current and update
+observers are replaced, including exits, without a trip bound or no-wrap
+assumption for these recurrence identities.
+
+At original consuming instructions and PHI edges, expose stable plain wrapping
+Add/Sub, constant Mul/valid Shl, and plain byte-GEP association as affine
+expressions. Keep promised/attached operations as opaque values. Retain opaque
+roots even when their coefficients cancel to zero: `p-p` may still carry poison.
+Independent freeze identities stay distinct. Preserve a separate canonical
+state update when a consuming original promised Add has the same operands;
+this keeps a correspondence without weakening flags or adding consuming sites.
+
+Two inner loops compare `I*8` with `(bound&7)*8`; their entry guards prove the
+bound lies in **[1,7]**. Cancel equal powers of two only for a self-loop's EQ/NE
+first exit with stable invariant `1 <= bound < 2^64/factor`. The first match is
+then `bound`, before either product wraps. Unrestricted modular equality cannot
+cancel such a factor: `8*(1+2^61)` also equals 8 modulo 2^64. The shared factor-128
+copy-loop test qualifies with bound **[1,134217727]**. Predicates, branch arms,
+widths, products, seeds, steps and the complete use/edge scope are checked.
+
+Both complete Cholesky modules now pair except for **two original Add nuw nsw**
+instructions at raw Rust block/position **37/6 and 64/0**. The existing native
+constant-input audit accepts both: original instruction, unchanged properties
+and block, equivalent plain constant recurrence inputs, and a subset of original
+consuming use sites. Their strict `inputs_unchanged`, `dependencies_unchanged`
+and `uses_equivalent` fields are **false**; that stricter audit is not claimed.
+All flags remain in executable witnesses. `graph_matches` is false;
+`graph_accounted` is true after the separate provenance checks.
+
+The final diagnostic inventories are equal: **68 blocks, 860 instructions,
+38 scalar/63 total PHIs**. These expanded views identify mathematical values;
+they are not a proposed production cost choice. Native output remains 838
+instructions and 53 scalar/78 total PHIs. Every memory operation, FMA/division,
+control edge and exit operand participates in the complete graph check.
+
+All **1,680 actual/source/projected memory/FP calls and four defined controls**
+pass under the prior allocation, overlap and numerical scope. The wrong-address
+control now changes the first scalar matrix load to its allocated neighboring
+cell, so it works independently of address-expression spelling. Reduced checks
+pass **37 LLVM-verified fixtures**, **1,315,840 modular recurrence identities**,
+**465 bounded first-exit relations**, **6,600 original/projected recurrence/
+address/hash/complete-footprint calls**, **524 bounded-test calls** and **three
+controls**. Reduced address-wrap checks use pointer-to-integer offsets without
+dereferencing those abstract addresses. Guards include unstable seeds, separate
+freezes, cancelled poison, source promises/attachments, pointer index widths,
+nonintegral address spaces, vectors, variable strides, EH pads and invalid
+scaled-test cancellation. Normalization is idempotent on the execution fixtures.
+Cleanup, scope, graph matcher and Ruff checks pass.
+
+**Cholesky is accounted for.** All 76 formerly open cases were triaged: four
+more have complete graph matches and verified witnesses—ParseInputFile
+(case-00186), PSEUDO_BYTE (case-00265), simulator main (case-00316) and strncmpic
+(case-00326). They remain **open pending execution/observer review**. Open count
+is **75**. Earlier default projection rules and native source/binary hashes are
+unchanged; the existing all-486 verification and raw counts **326/15/145** still
+apply to production. No new Python correctness defect is established.
+
+Reproduce the new review with `review_lsr_pointer_phases.py --case case-00084
+--affine-counters --allow-retained-promises --rust-replay ...` and the existing
+comparison, native provenance binary and LLVM options. Reports:
+`/tmp/llparse-lsr-affine-cholesky-review-01/report.json`,
+`/tmp/llparse-lsr-affine-cholesky-execution-02/report.json`,
+`/tmp/llparse-lsr-affine-counters-check-04/report.json` and
+`/tmp/llparse-lsr-affine-open-triage-01/report.json`.

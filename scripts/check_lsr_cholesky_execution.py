@@ -181,7 +181,13 @@ def omitted_store(body):
 
 
 def wrong_address(body):
-    return body.replace('i64 96\n', 'i64 88\n', 1)
+    # The first scalar matrix load is reached only for n>=2. Its next double
+    # is allocated in every such scenario; preserve defined execution while
+    # changing the observed cell, independently of address-expression spelling.
+    assert '%lsr_wrong_address' not in body
+    return re.sub(r'(?m)^([ \t]*)(%[\w.]+ = load double, ptr )(%[\w.]+)([^\n]*)$',
+                  lambda m: f'{m[1]}%lsr_wrong_address = getelementptr i8, ptr {m[3]}, i64 8\n'
+                            f'{m[1]}{m[2]}%lsr_wrong_address{m[4]}', body, count=1)
 
 
 def main():
@@ -199,6 +205,7 @@ def main():
     identity = 'case-00084'
     evidence = next(c for c in proof['cases'] if c['directory'] == identity)
     assert evidence['llvm_verified'] and not evidence['baseline_output_superseded']
+    graph_accounted = evidence.get('graph_accounted', evidence['graph_matches'])
     saved, projected = args.comparison_dir / identity, args.projected_dir / identity
     saved = current_sources(saved, projected, evidence)
     assert digest(saved / 'input.ll') == evidence['input_sha256']
@@ -220,12 +227,15 @@ def main():
             if verify_run(args.llvm_opt, path).returncode != 1:
                 raise ValueError('defined control did not fail its oracle')
     report = {'python_revision': revision, 'directory': identity, 'function': 'Crystal_Cholesky',
-              'graph_matches': evidence['graph_matches'], 'scenarios': count, 'calls': count * 5,
+              'graph_matches': evidence['graph_matches'], 'graph_accounted': graph_accounted,
+              'scenarios': count, 'calls': count * 5,
               'negative_controls': 4, 'source_sha256': hashes,
-              'scope': 'All five actual bodies checked against independent scalar matrix/vector memory effects with FMA/IEEE division. n=1..12 uses ordinary SPD matrices; n=13,15,16,17,23,24,31,32,33 uses explicitly larger allocations with fixed 12-column address stride, exercising LLVM-defined overlapping row layouts without claiming original C subarray indexing defined. RHS/output vectors are separate, identical, or overlap by one double in either direction. Every cell checked: exact bits outside the write footprint; modified finite values use 1e-10*(1+abs(expected)) tolerance and NaN/Inf classification. NaN payloads and FP exception state are not observed. Full graph review remains open.',
+              'scope': 'All five actual bodies checked against independent scalar matrix/vector memory effects with FMA/IEEE division. n=1..12 uses ordinary SPD matrices; n=13,15,16,17,23,24,31,32,33 uses explicitly larger allocations with fixed 12-column address stride, exercising LLVM-defined overlapping row layouts without claiming original C subarray indexing defined. RHS/output vectors are separate, identical, or overlap by one double in either direction. Every cell checked: exact bits outside the write footprint; modified finite values use 1e-10*(1+abs(expected)) tolerance and NaN/Inf classification. NaN payloads and FP exception state are not observed. '
+                       + ('Full graph pairing is accounted for with separately audited original promises.' if graph_accounted else 'Full graph review remains open.'),
               'artifacts': {p.name: digest(p) for p in args.output_dir.glob('*.ll')}}
     (args.output_dir / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
-    print('Cholesky:', count * 5, 'actual/source/projected calls; four defined controls pass; graph review remains open')
+    print('Cholesky:', count * 5, 'actual/source/projected calls; four defined controls pass;',
+          'graph accounted for' if graph_accounted else 'graph review remains open')
 
 
 if __name__ == '__main__':

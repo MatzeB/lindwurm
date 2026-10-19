@@ -75,7 +75,7 @@ reviewed groups are:
 | More scalar PHIs in Rust | 3 | Open: address/exit counter choices still need review |
 | Remaining formulas after reuse fix | 1 | dbisect's extra counter is fixed; other formulas remain open |
 | Fewer scalar PHIs in Rust | 8 | Open: account for affected phases/uses |
-| Remaining formulas after pointer sharing | 1 | Crystal_Cholesky's eight duplicate pointer PHIs are accounted for; scalar/control formulas stay open |
+| Affine counter/address views | 1 | Crystal_Cholesky: all current/update addresses and exits, two original promises and actual memory/FP execution accounted for |
 | Pure block-local placement | 5 | Structurally accounted; effects/flags/CFG preserved |
 | Block/PHI layout | 3 | Structurally accounted by CFG/value bijection |
 | Reviewed alternative formula | 1 | gnugo: exact address/order execution and equal outside-loop graph |
@@ -154,8 +154,8 @@ remains deferred; the checks do not establish equal machine costs.
   documented rules. The next 15 cleanup cases are also accounted for through
   complete graph checks; all 30 projected modules LLVM-verify. Five countdown
   cases are now also accounted for with graph, promise and execution evidence.
-  Dominating-cast sharing also accounts for runTestbench. There are 76 open
-  cases: three counter excesses, eight counter reductions, dbisect/Cholesky's
+  Dominating-cast sharing also accounts for runTestbench. There are 75 open
+  cases: three counter excesses, eight counter reductions, dbisect's
   remaining formulas and 63 cases in the families above.
 - Fixed dbisect's missed current-read reuse with a native constant-step and
   dominance proof, repeated after old source/LCSSA uses retire. Rust removes
@@ -285,9 +285,25 @@ remains deferred; the checks do not establish equal machine costs.
   adds combined structural/provenance evidence without a whole C++ runtime claim.
   All 77 formerly open cases were checked; only this one is newly accounted for.
   Open count is now 76. Raw comparison counts remain 326/15/145.
-- Next bounded review: inspect Cholesky's
-  back substitution pointer/index phases and
-  reconstructed 32-bit exit values, then any residual retained promises. Retain
+- Cholesky is now accounted for through complete module graph pairing under
+  opt-in affine recurrence/address views. A defined local iteration supplies
+  every plain i64/integral byte-pointer current and update observation, with
+  stable invariant seeds and strict poison dependencies retained. Bounded
+  scaled EQ/NE tests require a positive invariant bound and a first exit before
+  wrap. Executable witnesses retain flags; the two original Add promises use
+  the existing native constant-input/subset-of-consuming-sites proof. Their
+  strict unchanged-input/dependency audits decline and are not claimed.
+  All 1,680 actual/source/projected memory/FP calls and four controls pass;
+  37 verified fixtures, 7,124 reduced calls/three controls and modular laws
+  check the general rules. Native output stays at 573c8ac2. Open count is 75.
+- Applying the affine rules to all 76 formerly open cases finds four additional
+  complete graph matches: ParseInputFile (case-00186), PSEUDO_BYTE (case-00265),
+  simulator main (case-00316) and strncmpic (case-00326). These remain open
+  pending execution/observer review; ten projected witnesses, including
+  Cholesky's pair, LLVM-verify. Earlier default projection rules remain intact.
+- Next bounded review: execute those four complete-match leads, grouped by
+  their input and observer needs, then resume the remaining counter/address
+  families. Retain
   getmove/suicide's partial index rewrites as open until their
   complete pointer phases are accounted for.
   Prove source choices and affected reads before broadening the guard.

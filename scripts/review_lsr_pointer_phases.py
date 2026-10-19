@@ -19,6 +19,9 @@ from lsr_fixed_trip_tests import normalize_fixed_trip_tests  # noqa: E402
 from lsr_counter_units import scale_private_counters  # noqa: E402
 from lsr_counter_negation import hoist_private_counter_negations, rebase_countdowns  # noqa: E402
 from lsr_counter_bits import normalize_low_bit_views, share_constant_integer_counters  # noqa: E402
+from lsr_affine_counters import (  # noqa: E402
+    iteration_updates, normalize_affine_cycles, normalize_affine_observations, normalize_bounded_scaled_tests,
+)
 from lsr_graph_order import equal_under_pure_placement  # noqa: E402
 from lsr_pointer_formulas import (  # noqa: E402
     advance_inverse_pointer_origins,
@@ -79,6 +82,19 @@ def project_pointer_family(module, selected):
     return stages
 
 
+def project_affine_family(module, selected):
+    stages = project_pointer_family(module, selected)
+    stages['affine_cycles'] = normalize_affine_cycles(module, selected)
+    stages['affine_observations'] = normalize_affine_observations(module, selected)
+    stages['bounded_scaled_tests'] = normalize_bounded_scaled_tests(module, selected)
+    stages['affine_dead'] = delete_unused_pure(module, selected)
+    updates = iteration_updates(module, selected)
+    stages['affine_shared'] = share_stable_pure(module, selected, excluded=updates)
+    stages['affine_dominating'] = share_dominating_integer_arithmetic(module, selected, excluded=updates)
+    stages['affine_dead_after'] = delete_unused_pure(module, selected)
+    return stages
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--comparison-dir', type=Path, required=True)
@@ -94,6 +110,7 @@ def main():
     parser.add_argument('--provenance-binary', type=Path, help='Required with --allow-retained-promises')
     parser.add_argument('--rust-replay', type=Path, help='Use verified current Rust outputs from check_lsr_replay.py; retain the frozen Python reference')
     parser.add_argument('--keep-open-witnesses', action='store_true', help='Verify and save unmatched projections for execution; keep their graph reviews open')
+    parser.add_argument('--affine-counters', action='store_true', help='Additionally expose checked i64/byte-pointer cycles through local iteration views')
     args = parser.parse_args()
     sys.path.insert(0, str(args.python_root.resolve()))
     ledger = json.loads(args.ledger.read_text())
@@ -124,7 +141,9 @@ def main():
     else:
         selected_cases = CASES.items()
     family_rules = args.pointer_family or args.all_open or bool(args.case)
-    projector = project_pointer_family if family_rules else project
+    if args.affine_counters and not family_rules:
+        parser.error('--affine-counters requires --case, --all-open or --pointer-family')
+    projector = project_affine_family if args.affine_counters else project_pointer_family if family_rules else project
     superseded = (set(ledger.get('current_increment_milestone', {}).get('changed_cases', []))
                   | set(ledger.get('current_output_changes', [])))
     for identity, selected in selected_cases:

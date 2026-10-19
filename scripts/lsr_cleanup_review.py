@@ -99,8 +99,8 @@ def stable(root, *, well_defined=frozenset()):
     return leaves > 0
 
 
-def share_stable_pure(module, selected):
-    """Share identical operations within a block, preserving flags/attachments."""
+def share_stable_pure(module, selected, *, excluded=frozenset()):
+    """Share exact stable operations; optional exclusions keep state witnesses."""
     from llvm_ir.transform import erase_instruction, replace_all_uses_with
     from llvm_print.print import setup_dunder_str
     from llvm_ir.instructions import GetElementPtr
@@ -114,7 +114,7 @@ def share_stable_pure(module, selected):
     for block in function:
         available = {}
         for inst in list(block):
-            if not pure(inst) or inst.metadata or not stable(inst):
+            if inst in excluded or not pure(inst) or inst.metadata or not stable(inst):
                 continue
             if isinstance(inst, GetElementPtr) and not plain_byte_gep(module, inst):
                 continue
@@ -206,12 +206,13 @@ def share_dominating_integer_casts(module, selected):
     return dict(sorted(shared.items()))
 
 
-def share_dominating_integer_arithmetic(module, selected):
+def share_dominating_integer_arithmetic(module, selected, *, excluded=frozenset()):
     """Share exact plain stable scalar arithmetic already in a dominator.
 
     Preserve ordered operands; compare integer literals by their typed bits.
     No operation moves, no promises/attachments qualify, and traversal follows
     dominance rather than requiring the original block layout to be ordered.
+    Optional exclusions preserve distinct recurrence-state witnesses.
     """
     from isel.strength_reduction import dominator_tree
     from llvm_ir.constants import ConstantInt
@@ -224,7 +225,7 @@ def share_dominating_integer_arithmetic(module, selected):
     available, shared = {}, Counter()
     for block in dominance.preorder:
         for inst in list(block):
-            if (not isinstance(inst, (Add, Sub, Mul, Shl, LShr, UDiv))
+            if (inst in excluded or not isinstance(inst, (Add, Sub, Mul, Shl, LShr, UDiv))
                     or not isinstance(inst.type, IntegerType) or inst.flags or inst.metadata
                     or not all(stable(value) for value in inst.operands)):
                 continue

@@ -11853,3 +11853,34 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   /tmp/llparse-lsr-dominating-binary-replay-01/report.json,
   /tmp/llparse-lsr-dominating-binary-review-01/report.json and
   /tmp/llparse-lsr-dominating-binary-open-triage-01/report.json.
+
+## 2026-10-19 — Account for Cholesky's remaining affine views
+
+- Resolve the remaining inner-loop difference: Rust carries an absolute index
+  and matrix pointer; Python uses local indices plus outer origins. Add opt-in
+  diagnostic affine cycle/address views. Every current/update use receives its
+  exact modular value from a defined local iteration and a stable invariant
+  seed. Preserve opaque/zero-coefficient poison dependencies and independent
+  choices; refuse promised/attached updates, other widths and EH-pad headers.
+- Cancel equal power-of-two EQ/NE factors only for a self-loop's first exit,
+  with a stable positive invariant bound below the no-wrap limit. Keep canonical
+  state updates distinct from consuming arithmetic when pairing original flags.
+  Both complete Cholesky graphs now pair apart from two original Add nuw nsw.
+  The native constant-input/subset-use audit accepts both; strict unchanged
+  input/dependency/use fields remain false. Executable witnesses retain flags.
+- All 1,680 actual/source/projected memory/FP calls and four defined controls
+  pass with the prior allocation/overlap/numeric scope. Make the wrong-address
+  control operate on the first scalar matrix load, independent of expression
+  spelling. Reduced checks pass 37 LLVM fixtures, 1,315,840 modular identities,
+  465 bounded first-exit relations, 6,600 recurrence/address/footprint calls,
+  524 scaled-test calls and three controls. Cleanup, graph/scope and Ruff pass.
+- Cholesky is accounted for; open count 76->75. All 76 formerly open cases
+  triaged: ParseInputFile, PSEUDO_BYTE, simulator main and strncmpic also have
+  complete graph matches. Their eight witnesses verify, but their cases remain
+  open pending execution/observer review. Native production stays 573c8ac2;
+  existing all-486 verification and raw counts 326/15/145 stay bound to the
+  unchanged source/binary hashes. No new Python correctness bug. Reports:
+  /tmp/llparse-lsr-affine-cholesky-review-01/report.json,
+  /tmp/llparse-lsr-affine-cholesky-execution-02/report.json,
+  /tmp/llparse-lsr-affine-counters-check-04/report.json and
+  /tmp/llparse-lsr-affine-open-triage-01/report.json.
