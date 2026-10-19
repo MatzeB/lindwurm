@@ -2193,3 +2193,57 @@ Reports: `/tmp/llparse-lsr-hoisted-current-replay-02/report.json`,
 `/tmp/llparse-lsr-hoisted-current-promise-regression-01/report.json`.
 The final current snapshot has identical source/witness hashes to the snapshot
 used by the Cholesky execution report; the ledger records that binding.
+
+## 2026-10-19 — Share integer counters through their observed low bits
+
+Cholesky retained a wide counter initialized with
+`zext(trunc(seed,32)-1)` and stepping by -2. Its only observations add another
+integer and truncate to i32. Another live, plain wide counter starts at `seed`
+and also steps by -2. Their high bits differ, while the first counter equals
+the second minus one modulo 2^32 on every header visit, including wrap.
+
+Native cleanup now checks this relation for scalar integer cycles with the
+same incoming edges. The target update is private. All other uses must pass
+through unflagged, unattached Add/Sub/Mul operations into plain truncations;
+use the widest observed truncation. A wide read, shift, freeze, flagged
+operation or debug/metadata escape before truncation blocks the rewrite.
+Normalize seeds modulo that width through plain additions/subtractions and
+casts that preserve those bits; keep other values as exact opaque identities.
+Require matching coefficients, congruent literal steps and identical strict
+dependency sets. Retain cancelled dependencies: `x-x` can still carry poison.
+Seeds must be stable, and borrowed counter updates must be plain. Thus the
+replacement cannot introduce poison or correlate independent undef choices.
+Insert the full-width source-plus-offset view with the existing checked emitter;
+keep source users, all downstream properties and mandatory EH placement.
+Rebuild liveness and proofs after each replacement, and never revive a dead
+source counter. The proof has no trip-count or no-wrap assumption.
+
+The regression fails before this change. Six positives cover offset zero,
+negative steps, equivalent low steps with different upper bits, Add/Sub update
+forms and i129 values. Twenty-two guards cover promises, extra/cancelled poison
+dependencies, independent seeds, shifts, wider/current/update reads, attachments
+and dead sources. Original/native execution checks 6,144 independent rolling
+hash scenarios (12,288 calls), including all i8 seeds, wrap and early stops.
+An intentionally wrong offset is called on the same 6,144 scenarios; the
+in-program detector must catch it. All 88 related Rust/auditor tests, LLVM
+checks and Clippy pass.
+
+This removes one more raw Cholesky PHI and three other instructions: counter
+PHIs **54->53**, total PHIs **79->78**, instructions **857->853**. Both current
+projections have **53 counter/78 total PHIs**, with Python 709 versus Rust 714
+instructions. The residual inventory delta is four adds and one extension;
+matching counts do not establish that other operands and phases agree.
+**The whole case stays open.** Repeated scalar setup and the remaining back
+substitution pointer/index phases are next.
+
+The 486-case replay changes only Cholesky since 9fc952b5; all raw outputs verify.
+The prior dbisect and PASS2 changes remain, and raw counts stay **326/15/145**.
+All fourteen unchanged-dependency promise audits still pass. Current Cholesky
+raw/source/projected bodies pass all **1,680 memory/FP calls and four defined
+controls** with the previously recorded input/allocation/alias/numeric scope.
+Open reviews remain **77**. No new Python correctness defect is established.
+
+Reports: `/tmp/llparse-lsr-low-observed-replay-01/report.json`,
+`/tmp/llparse-lsr-low-observed-review-01/report.json`,
+`/tmp/llparse-lsr-low-observed-cholesky-execution-01/report.json` and
+`/tmp/llparse-lsr-low-observed-promise-regression-01/report.json`.

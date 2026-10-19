@@ -23,6 +23,15 @@ pub use scheduler::{
     ChainExpansionReport, ExpansionOptions, ExpressionExpander,
 };
 
+/// Stability excludes independent undef choices, but can retain common poison.
+/// Callers must separately preserve poison dependencies before borrowing it.
+pub(super) fn stable_value_for_congruence(
+    module: &Module,
+    value: ValueId,
+) -> Result<bool, ExpansionError> {
+    chain_definedness::stable(module, value)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExpansionError {
     Recurrence(crate::llvm_analysis::recurrence::RecurrenceError),

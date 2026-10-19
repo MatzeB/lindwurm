@@ -11800,3 +11800,26 @@ describes the current interfaces; [TODO](../TODO.md) tracks remaining work.
   Reports: /tmp/llparse-lsr-hoisted-current-replay-02/report.json,
   /tmp/llparse-lsr-hoisted-current-review-04/report.json and
   /tmp/llparse-lsr-hoisted-current-cholesky-execution-02/report.json.
+
+## 2026-10-19 — Share low-observed integer recurrences
+
+- Fix Cholesky's remaining wide counter whose users observe only low 32 bits.
+  Prove congruent seeds/steps, matching entry/latch and stable strict dependency
+  sets; preserve cancelled poison dependencies. All reads must pass through
+  plain arithmetic into plain truncations. Reject wider reads, promises,
+  metadata/debug escapes and dead sources. Use checked emission for the source
+  plus offset; rebuild proofs after replacements. No bounded-trip assumption.
+- A failing-before regression now passes. Six positives include i129 and
+  Add/Sub/upper-step/zero-offset forms; twenty-two guards check poison and
+  observation boundaries. A 6,144-scenario hash oracle checks 12,288 original/
+  native calls plus 6,144 wrong-offset control calls. All 88 related Rust/
+  auditor tests and Clippy pass, with LLVM verification/execution enabled.
+- Cholesky raw counter PHIs 54->53, total 79->78, instructions 857->853. Current
+  projections have equal 53 counter/78 total PHIs but still differ as full graphs:
+  four extra adds/one extension and pointer/index phases need review. Actual
+  Cholesky and projections pass 1,680 memory calls/four controls again.
+- All 486 raw outputs verify; only Cholesky changes since 9fc952b5. The fourteen
+  strict promise audits still pass. Open count stays 77, raw counts 326/15/145;
+  no new Python correctness bug. Next: repeated scalar setup, then remaining
+  pointer/index origins. Reports: /tmp/llparse-lsr-low-observed-replay-01/report.json
+  and /tmp/llparse-lsr-low-observed-cholesky-execution-01/report.json.

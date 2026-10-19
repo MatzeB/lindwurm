@@ -259,7 +259,18 @@ remains deferred; the checks do not establish equal machine costs.
   and four controls again, while the full graph stays open. Frozen baseline
   inventories/hashes remain historical; current-output reviews bind the saved
   verified Rust replay, and the ledger lists superseded baseline outputs.
-- Next bounded review: Cholesky's back substitution pointer/index phases and
+- Native cleanup also shares a private integer recurrence when every read
+  passes through plain arithmetic into a plain truncation. Prove seed/step
+  congruence at the widest observed width and identical stable strict seed
+  dependencies, including dependencies that cancel algebraically. Keep full
+  source observations and reject wider escapes or promises before truncation.
+  Cholesky loses one more PHI and three other instructions: raw/projected Rust
+  counter PHIs are now 53, total PHIs 78, matching the projected Python counts.
+  Its complete graphs still differ by scalar setup and pointer/index phases.
+  All 486 outputs verify; only Cholesky changes since 9fc952b5. All 88 related
+  tests and the 1,680 Cholesky calls/four controls pass. Open count stays 77.
+- Next bounded review: inspect Cholesky's repeated scalar setup, then its
+  back substitution pointer/index phases and
   reconstructed 32-bit exit values, then any residual retained promises. Retain
   getmove/suicide's partial index rewrites as open until their
   complete pointer phases are accounted for.

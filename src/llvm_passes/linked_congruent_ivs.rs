@@ -5,6 +5,7 @@ use crate::llvm_ir::{
     BlockId, Constant, DataLayout, InstructionId, IntegerFlags, IrError, Module, Opcode,
     OperandOwner, Type, ValueId, ValueKind,
 };
+mod modular;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CongruentIvError {
@@ -145,6 +146,8 @@ fn merge_increment(
 /// have exactly congruent cyclic SSA including its promises/opaque inputs.
 /// Equal algebra alone never permits introducing a stronger poison source.
 /// Non-integral pointer congruence is outside the modeled address domain.
+/// Plain integer cycles whose uses reach only plain truncations may share
+/// congruent low bits when their stable strict seed dependencies also agree.
 ///
 /// Replacement and movement verify the complete module transactionally. Pure
 /// direct updates may move before redundant increments when all SSA uses and
@@ -298,6 +301,7 @@ pub fn replace_congruent_ivs(
     let (merged, moved) = reuse_increment_for_current(module, header, layout)?;
     report.merged_phis += merged;
     report.moved_increments += moved;
+    report.merged_phis += modular::replace_low_observed_ivs(module, header, layout)?;
     module.verify()?;
     Ok(report)
 }

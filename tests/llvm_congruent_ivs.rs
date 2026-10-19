@@ -1,4 +1,4 @@
-use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module};
+use llparse::llvm_ir::{BlockId, FunctionId, InstructionId, Module, ValueKind};
 use llparse::{llvm_parse, llvm_passes};
 fn function(m: &Module, name: &str) -> FunctionId {
     m.functions()
@@ -30,6 +30,200 @@ fn instruction(m: &Module, f: FunctionId, name: &str) -> InstructionId {
         .unwrap()
 }
 const POISON_LAG: &str = include_str!("fixtures/recurrence_poison_lag.ll");
+
+#[test]
+fn counters_observed_only_after_truncation_can_share_low_bits() {
+    const INPUT: &str = include_str!("fixtures/lsr_low_observed_counter.ll");
+    let wide = INPUT.replace("i8", "i129").replace(
+        "%wide = zext i129 %source to i64",
+        "%wide = trunc i129 %source to i64",
+    );
+    for input in [
+        INPUT.to_owned(),
+        INPUT.replace("%narrowed, -2", "%narrowed, 14"),
+        INPUT.replace("%small, -1", "%small, 0"),
+        INPUT.replace(
+            "%source_next = add i8 %source, -2",
+            "%source_next = sub i8 %source, 2",
+        ),
+        INPUT.replace(
+            "%narrowed_next = add i8 %narrowed, -2",
+            "%narrowed_next = sub i8 %narrowed, 2",
+        ),
+        wide,
+    ] {
+        let mut m = llvm_parse::parse_module(&input).unwrap();
+        let f = function(&m, "low_counter");
+        let h = block(&m, f, "loop");
+        let target = instruction(&m, f, "narrowed");
+        let report =
+            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+                .unwrap();
+        assert_eq!(report.merged_phis, 1, "{report:?}");
+        llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+        assert!(m.instruction(target).is_err());
+        m.verify().unwrap();
+        assert!(
+            !llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+                .unwrap()
+                .changed()
+        );
+        llvm_check(&llparse::llvm_print::print_module(&m).unwrap(), false);
+    }
+}
+
+#[test]
+fn low_bit_counter_sharing_rejects_promises_extra_dependencies_and_wide_reads() {
+    const INPUT: &str = include_str!("fixtures/lsr_low_observed_counter.ll");
+    let extra_dependency = INPUT.replace("  %small =", "  %tainted = add nsw i8 %seed, 1\n  %zero = sub i8 %tainted, %tainted\n  %extra = add i8 %seed, %zero\n  %small =")
+        .replace("[%seed, %entry]", "[%extra, %entry]");
+    let other_seed = INPUT
+        .replace("i8 %bias,", "i8 noundef %other, i8 %bias,")
+        .replace("%small = trunc i8 %seed", "%small = trunc i8 %other");
+    let wide_read = INPUT.replace("  %sum = add i64 %one, %value", "  %escaped = zext i8 %narrowed to i64\n  %two = add i64 %one, %escaped\n  %sum = add i64 %two, %value");
+    let next_read = INPUT.replace("  ret i64 %sum", "  %next_wide = zext i8 %narrowed_next to i64\n  %answer = add i64 %sum, %next_wide\n  ret i64 %answer");
+    let inputs = [
+        INPUT.replace("i8 noundef %seed", "i8 %seed"),
+        INPUT.replace("%source_next = add", "%source_next = add nsw"),
+        INPUT.replace("%source_next = add", "%source_next = add nuw"),
+        INPUT.replace("%narrowed_next = add", "%narrowed_next = add nuw"),
+        INPUT.replace("%narrowed_next = add", "%narrowed_next = add nsw"),
+        INPUT.replace("%biased = add", "%biased = add nuw"),
+        INPUT.replace("%biased = add", "%biased = add nsw"),
+        INPUT.replace("%low = trunc", "%low = trunc nuw"),
+        INPUT.replace("%small = trunc", "%small = trunc nuw"),
+        INPUT.replace("%initial = zext", "%initial = zext nneg"),
+        INPUT.replace("%narrowed, -2", "%narrowed, -3"),
+        INPUT.replace(
+            "%biased = add i8 %narrowed, %bias",
+            "%biased = lshr i8 %narrowed, 4",
+        ),
+        INPUT
+            .replace("%biased to i4", "%biased to i5")
+            .replace("zext i4 %low", "zext i5 %low"),
+        INPUT.replace("[%seed, %entry]", "[undef, %entry]"),
+        INPUT.replace("[%seed, %entry]", "[poison, %entry]"),
+        INPUT.replace("%wide = zext i8 %source to i64", "%wide = add i64 0, 0"),
+        INPUT.replace("%source, -2\n", "%source, -2, !annotation !0\n") + "\n!0 = !{!\"keep\"}\n",
+        INPUT.replace(
+            "%biased = add i8 %narrowed, %bias",
+            "%biased = add i8 %narrowed, %bias, !annotation !0",
+        ) + "\n!0 = !{!\"keep\"}\n",
+        extra_dependency,
+        other_seed,
+        wide_read,
+        next_read,
+    ];
+    for (index, input) in inputs.iter().enumerate() {
+        let mut m = llvm_parse::parse_module(input).unwrap();
+        let f = function(&m, "low_counter");
+        let h = block(&m, f, "loop");
+        let before = llparse::llvm_print::print_module(&m).unwrap();
+        let report =
+            llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+                .unwrap();
+        assert!(!report.changed(), "case {index}: {report:?}\n{input}");
+        assert_eq!(llparse::llvm_print::print_module(&m).unwrap(), before);
+        llvm_check(&before, false);
+    }
+}
+
+#[test]
+fn low_bit_counter_views_preserve_wrapping_hashes_and_early_stops() {
+    const INPUT: &str = include_str!("fixtures/lsr_low_observed_counter.ll");
+    let mut m = llvm_parse::parse_module(INPUT).unwrap();
+    let f = function(&m, "low_counter");
+    let h = block(&m, f, "loop");
+    let report =
+        llvm_passes::replace_congruent_ivs(&mut m, h, llvm_passes::x86_default_data_layout())
+            .unwrap();
+    assert_eq!(report.merged_phis, 1);
+    llvm_passes::eliminate_dead_code(&mut m, f).unwrap();
+    let mut text = llparse::llvm_print::print_module(&m).unwrap();
+    // The defined control changes the new offset by one, retaining the same
+    // loop control and all full-width source observations.
+    let biased = instruction(&m, f, "biased");
+    let view = m
+        .operand(m.instruction(biased).unwrap().operands()[0])
+        .unwrap()
+        .value
+        .unwrap();
+    let ValueKind::Instruction(view) = m.value(view).unwrap().kind else {
+        panic!()
+    };
+    let wrong = m
+        .add_integer_constant(llparse::llvm_ir::Type::Integer(8), -2)
+        .unwrap();
+    m.set_operand(m.instruction(view).unwrap().operands()[1], wrong)
+        .unwrap();
+    m.set_name(m.function(f).unwrap().value, Some("bad_counter".into()))
+        .unwrap();
+    m.verify().unwrap();
+    text += &llparse::llvm_print::print_module(&m).unwrap();
+    text += &INPUT.replace("@low_counter(", "@original_counter(");
+    let mut cases = vec![];
+    for seed in 0..256i32 {
+        for bias in [0, 7, 16, 255] {
+            for trips in [1, 7, 17] {
+                for early in [0, 3] {
+                    let count = if early == 0 { trips } else { trips.min(early) };
+                    let mut expected = 0u64;
+                    for i in 0..count {
+                        let wide = (seed - 2 * i).rem_euclid(256) as u64;
+                        let low = (seed - 1 - 2 * i + bias).rem_euclid(16) as u64;
+                        expected = expected
+                            .wrapping_mul(131)
+                            .wrapping_add(wide)
+                            .wrapping_add(low);
+                    }
+                    cases.push(format!("{{i8,i8,i16,i16,i64}} {{i8 {seed},i8 {bias},i16 {trips},i16 {early},i64 {expected}}}"));
+                }
+            }
+        }
+    }
+    assert_eq!(cases.len(), 6144);
+    let table = format!("[{} x {{i8,i8,i16,i16,i64}}]", cases.len());
+    text += &format!("\n@cases = constant {table} [{}]\n", cases.join(",\n"));
+    text += &format!(
+        r#"
+define i32 @main() {{
+entry: br label %loop
+loop:
+ %i = phi i64 [0,%entry],[%next,%loop]
+ %all = phi i1 [true,%entry],[%ok,%loop]
+ %caught = phi i1 [false,%entry],[%detected,%loop]
+ %row = getelementptr {table}, ptr @cases, i64 0, i64 %i
+ %seed = load i8, ptr %row
+ %bp = getelementptr {{i8,i8,i16,i16,i64}}, ptr %row, i64 0, i32 1
+ %bias = load i8, ptr %bp
+ %tp = getelementptr {{i8,i8,i16,i16,i64}}, ptr %row, i64 0, i32 2
+ %trips = load i16, ptr %tp
+ %ep = getelementptr {{i8,i8,i16,i16,i64}}, ptr %row, i64 0, i32 3
+ %early = load i16, ptr %ep
+ %xp = getelementptr {{i8,i8,i16,i16,i64}}, ptr %row, i64 0, i32 4
+ %expected = load i64, ptr %xp
+ %old = call i64 @original_counter(i8 %seed,i8 %bias,i16 %trips,i16 %early)
+ %new = call i64 @low_counter(i8 %seed,i8 %bias,i16 %trips,i16 %early)
+ %bad = call i64 @bad_counter(i8 %seed,i8 %bias,i16 %trips,i16 %early)
+ %a = icmp eq i64 %old,%expected
+ %b = icmp eq i64 %new,%expected
+ %diff = icmp ne i64 %bad,%expected
+ %detected = or i1 %caught,%diff
+ %both = and i1 %a,%b
+ %ok = and i1 %all,%both
+ %next = add i64 %i,1
+ %done = icmp eq i64 %next,6144
+ br i1 %done,label %exit,label %loop
+exit:
+ %complete = and i1 %ok,%detected
+ %status = select i1 %complete,i32 0,i32 1
+ ret i32 %status
+}}
+"#
+    );
+    llvm_check(&text, true);
+}
+
 #[test]
 fn a_lag_that_recovers_from_poison_must_not_become_a_strict_self_recurrence() {
     let mut m = llvm_parse::parse_module(POISON_LAG).unwrap();

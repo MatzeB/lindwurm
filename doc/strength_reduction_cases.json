@@ -3462,7 +3462,9 @@
         "Two plain constant-seeded i3 recurrences equal the low three bits of existing unflagged i64 recurrences by induction modulo eight, with matching incoming edges/seeds/steps. Replace every current read via a truncation, retain observed update computations, and normalize plain trunc/zext reads to dominating exact masks. Python projects to 80 total/55 counter PHIs versus Rust 82/57. Full graphs still differ: back substitution pointer/index phases and reconstructed 32-bit exit values remain open, followed by any residual promise review.",
         "Both changed Cholesky witnesses LLVM-verify and pass the existing 1,680 actual/source/projected matrix/vector checks and four defined controls with unchanged allocation/alias/numerical scope. Reduced tests verify 30 integer-view and 13 conditional-entry fixtures, 5,008 small-width seed/step identities, 2,456 calls and four controls, including wrapping/observed updates and bypass-only poison/undef. No production change or complete parity claim.",
         "Production follow-up: a proven equal-phase plain literal-step update can move after the header PHIs when required for current-read dominance. Verify operands, all uses and mandatory EH layout; reject new motion for promised/attached updates or debug/metadata users. Three raw PHIs and two adds retire: current native counter PHIs 54 (formerly 57), total PHIs 79, instructions 857. The frozen raw inventory remains historical.",
-        "Fresh current raw Rust and both new projections pass 1,680 actual/source/projected matrix/vector calls and four defined controls under the existing allocation/alias/numerical scope. Fresh pinned Python output is unchanged with the baseline normalized input. Projected Python/Rust counter PHIs are 53/54 (78/79 total); back substitution pointer/index and reconstructed 32-bit exit formulas remain open. Current source/witness hashes equal the snapshot executed by the recorded harness."
+        "Fresh current raw Rust and both new projections pass 1,680 actual/source/projected matrix/vector calls and four defined controls under the existing allocation/alias/numerical scope. Fresh pinned Python output is unchanged with the baseline normalized input. Projected Python/Rust counter PHIs are 53/54 (78/79 total); back substitution pointer/index and reconstructed 32-bit exit formulas remain open. Current source/witness hashes equal the snapshot executed by the recorded harness.",
+        "Native follow-up removes the wide counter seeded with zext(trunc(seed,32)-1): its only observations pass through plain additions into i32 truncations, and a live plain counter seeded at seed has the same -2 step. Share source-minus-one modulo 2^32 after proving same entry/latch, stable seeds and identical strict opaque dependencies, retaining cancelled poison dependencies. Reject wider/updated escapes, promises before truncation and dead sources. This is an unbounded modular induction proof, not an observed-trip approximation.",
+        "Current native counter PHIs fall 54->53, total PHIs 79->78 and instructions 857->853. Current Python/Rust projections both have 53 counters/78 total PHIs, with 709/714 instructions: four extra adds and one extension remain alongside pointer/index phase differences. Full graphs still differ, so keep the case open. All 1,680 current/source/projected memory/FP calls and four defined controls pass again under the recorded scope."
       ],
       "group": "remaining_formulas_after_pointer_sharing_review",
       "pointer_congruence_review": {
@@ -4187,6 +4189,290 @@
           "rust": {
             "counter_phis": 54,
             "total_phis": 79
+          }
+        }
+      },
+      "low_observed_review": {
+        "directory": "case-00084",
+        "function": "Crystal_Cholesky",
+        "source_sha256": {
+          "python": "8a0a168311a867fbcc8c79c94b28d07aba3532a79764c88deedcce54a9dc339c",
+          "rust": "8e063b7eeb32eaf0a402ba094a1af8ffbb63e106d68cd03566efc3cd2f3840d8"
+        },
+        "input_sha256": "a3e9de041b663c9f07d49bb4fa012f3f08251f6c2d353c0968ce3004d0b94cbf",
+        "projections": {
+          "python": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {
+              "Add": 1,
+              "And": 4,
+              "ZExt": 1
+            },
+            "shared_before": {
+              "And": 1,
+              "GetElementPtr": 49,
+              "ICmp": 2,
+              "LShr": 1,
+              "Mul": 4,
+              "Shl": 58,
+              "Trunc": 1,
+              "ZExt": 3
+            },
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [],
+            "indexed_pointer_origins": 17,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 20,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 14,
+            "constant_byte_offsets": 76,
+            "zero_byte_offsets": 5,
+            "dead_final": {
+              "GetElementPtr": 23
+            },
+            "shared_final": {},
+            "dominating_casts": {
+              "ZExt": 2
+            },
+            "countdown_sign": [
+              {
+                "bits": 64,
+                "step": 1,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 4,
+                  "position": 0
+                },
+                "update": {
+                  "block": 4,
+                  "position": 8
+                }
+              },
+              {
+                "bits": 64,
+                "step": 4,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 19,
+                  "position": 0
+                },
+                "update": {
+                  "block": 19,
+                  "position": 19
+                }
+              },
+              {
+                "bits": 64,
+                "step": 1,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 26,
+                  "position": 1
+                },
+                "update": {
+                  "block": 26,
+                  "position": 5
+                }
+              }
+            ],
+            "counter_initializer_placement": 1,
+            "forwarders": 18,
+            "pointer_counter_sharing": {
+              "phis": 8,
+              "rounds": 1,
+              "dead": {
+                "GetElementPtr": 8
+              },
+              "shared": {}
+            },
+            "integer_counter_sharing": {
+              "phis": 4,
+              "truncated_views": 2,
+              "updated_views": 4
+            },
+            "low_bit_views": {
+              "casts": 9,
+              "shared_masks": 4
+            },
+            "counter_dead": {
+              "Add": 2,
+              "Trunc": 8
+            },
+            "counter_shared": {}
+          },
+          "rust": {
+            "inverse_pointer_phase": 0,
+            "dead_before": {},
+            "shared_before": {
+              "And": 1,
+              "GetElementPtr": 51,
+              "ICmp": 2,
+              "Mul": 4,
+              "Shl": 56,
+              "ZExt": 1
+            },
+            "global_bases": 0,
+            "fixed_trip_tests": [],
+            "address_indices": 0,
+            "pointer_origins": 0,
+            "initial_load_offset": 0,
+            "dead_after": {},
+            "shared_after": {},
+            "counter_units": [
+              {
+                "header": 9,
+                "bits": 64,
+                "step": 16,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  16,
+                  2147483632
+                ],
+                "reads": 1
+              },
+              {
+                "header": 35,
+                "bits": 64,
+                "step": 1,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  1,
+                  7
+                ],
+                "reads": 1
+              },
+              {
+                "header": 62,
+                "bits": 64,
+                "step": 1,
+                "shift": 3,
+                "bound_unsigned_range": [
+                  1,
+                  7
+                ],
+                "reads": 1
+              }
+            ],
+            "indexed_pointer_origins": 0,
+            "commute_offsets": 0,
+            "load_pointer_counter": 0,
+            "reuse_pointer_increment": 0,
+            "reuse_consumed_pointer_increment": 0,
+            "shared_global_bases": 0,
+            "shared_stable_bases": 11,
+            "tested_address_indices": 0,
+            "pointer_update_placement": 5,
+            "constant_byte_offsets": 0,
+            "zero_byte_offsets": 0,
+            "dead_final": {
+              "GetElementPtr": 9,
+              "Shl": 1
+            },
+            "shared_final": {},
+            "dominating_casts": {
+              "ZExt": 2
+            },
+            "countdown_sign": [
+              {
+                "bits": 64,
+                "step": 4,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 19,
+                  "position": 0
+                },
+                "update": {
+                  "block": 19,
+                  "position": 19
+                }
+              },
+              {
+                "bits": 64,
+                "step": 1,
+                "folded_plain_start_add": false,
+                "phi": {
+                  "block": 26,
+                  "position": 0
+                },
+                "update": {
+                  "block": 26,
+                  "position": 6
+                }
+              }
+            ],
+            "counter_initializer_placement": 1,
+            "forwarders": 18,
+            "pointer_counter_sharing": {
+              "phis": 0,
+              "rounds": 0,
+              "dead": {},
+              "shared": {}
+            },
+            "integer_counter_sharing": {
+              "phis": 0,
+              "truncated_views": 0,
+              "updated_views": 0
+            },
+            "low_bit_views": {
+              "casts": 6,
+              "shared_masks": 1
+            },
+            "counter_dead": {
+              "Trunc": 6
+            },
+            "counter_shared": {}
+          }
+        },
+        "projection_sha256": {
+          "python": "258dbcdafcbe1125fb3fc5d4a0673b6eae4103c1d3723e392acd7e547ff40b2a",
+          "rust": "550bc49e92ba5ba495e18c240ef0f1505dc1b364fe33d653949c6b97e0b7e1ed"
+        },
+        "llvm_verified": true,
+        "open_witnesses_saved": true,
+        "graph_matches": false,
+        "graph_accounted": false,
+        "retained_promises": [],
+        "promise_pairing_declined": "projection does not explain the complete graph apart from promises",
+        "review": "open",
+        "baseline_output_superseded": false,
+        "scope": "Partial accounting only: remaining scalar setup and pointer/index phases stay open. Executed current raw/projections retain all properties and the prior Cholesky input/allocation/alias/FP scope.",
+        "current_outputs_saved": true,
+        "rust_replay": {
+          "report": "/tmp/llparse-lsr-low-observed-replay-01/report.json",
+          "report_sha256": "c8e9873703158f59fb07047474088f8354f705e6fbc121a9269c72e698b68ef9",
+          "rust_output_sha256": "11ec6fd698f0c5d63698f1bec2a8d5dbdc3736829db9e3dcc771a62f7fb0a85f"
+        },
+        "report": "/tmp/llparse-lsr-low-observed-review-01/report.json",
+        "report_sha256": "cd101da9916a6a5a950bf07c6ad4f8ab587b1384706927993aade8116947e281",
+        "execution": {
+          "report": "/tmp/llparse-lsr-low-observed-cholesky-execution-01/report.json",
+          "report_sha256": "d16fa00cf3149951a049009544ad937c17f852df56217c6dbee1d358d70a2f17"
+        },
+        "raw_current": {
+          "counter_phis": 53,
+          "total_phis": 78,
+          "instructions": 853
+        },
+        "projected_counts": {
+          "python": {
+            "counter_phis": 53,
+            "total_phis": 78,
+            "instructions": 709
+          },
+          "rust": {
+            "counter_phis": 53,
+            "total_phis": 78,
+            "instructions": 714
           }
         }
       }
@@ -18017,6 +18303,82 @@
     "next": [
       "remaining Cholesky back substitution pointer/index phases",
       "reconstructed 32-bit exit counter values",
+      "residual promises after complete graph pairing"
+    ]
+  },
+  "low_observed_counter_milestone": {
+    "parent_revision": "9fc952b5",
+    "reference": "af583f584cd339bab94fe36ddfd19d3b73b85670",
+    "reports": {
+      "replay": {
+        "report": "/tmp/llparse-lsr-low-observed-replay-01/report.json",
+        "report_sha256": "c8e9873703158f59fb07047474088f8354f705e6fbc121a9269c72e698b68ef9"
+      },
+      "current_review": {
+        "report": "/tmp/llparse-lsr-low-observed-review-01/report.json",
+        "report_sha256": "cd101da9916a6a5a950bf07c6ad4f8ab587b1384706927993aade8116947e281"
+      },
+      "cholesky_execution": {
+        "report": "/tmp/llparse-lsr-low-observed-cholesky-execution-01/report.json",
+        "report_sha256": "d16fa00cf3149951a049009544ad937c17f852df56217c6dbee1d358d70a2f17"
+      },
+      "strict_promise_regression": {
+        "report": "/tmp/llparse-lsr-low-observed-promise-regression-01/report.json",
+        "report_sha256": "1afac0f67426344b885a241c945d06b1f21e85bfa44d96798b88d658d76ffc89"
+      }
+    },
+    "new_changed_cases": [
+      "case-00084"
+    ],
+    "baseline_changed_cases": [
+      "case-00084",
+      "case-00160",
+      "case-00301"
+    ],
+    "replay_counts": {
+      "unchanged": 483,
+      "changed": 3,
+      "failed": 0
+    },
+    "replay_elapsed_seconds": 45.657,
+    "all_486_outputs_verified": true,
+    "raw_counts_unchanged": true,
+    "raw_counts": {
+      "exact": 326,
+      "operand_order_only": 15,
+      "other": 145
+    },
+    "retired_raw_phis": {
+      "Crystal_Cholesky": 1
+    },
+    "retired_raw_instructions": {
+      "Crystal_Cholesky": 4
+    },
+    "rust_and_audit_tests": 88,
+    "reduced_positives": 6,
+    "scope_guards": 22,
+    "execution_scenarios": 6144,
+    "reduced_original_native_calls": 12288,
+    "wrong_offset_control_calls": 6144,
+    "defined_control_bodies": 1,
+    "cholesky_calls": 1680,
+    "cholesky_controls": 4,
+    "unchanged_dependency_promise_cases": 14,
+    "source_sha256": {
+      "src/llvm_passes/linked_congruent_ivs.rs": "8dc4d52d8f03de1a309812458b16ceb5b6865e5a8a886058e5d12543e1c326eb",
+      "src/llvm_passes/linked_congruent_ivs/modular.rs": "da06a31f38aed38bd698edeb0945848d5e388c4d343b0ca4865f8ba9b8bb6422",
+      "src/llvm_passes/lsr_expand.rs": "2852a52646580cd997179abb34920d57d32e7430e76712a3463202ade241631d",
+      "tests/llvm_congruent_ivs.rs": "d2ab1ff205d40497f5732fffa299cfc1120720da693f4c74d25ab55c0018fb23",
+      "tests/fixtures/lsr_low_observed_counter.ll": "c9ed27dcee4f74b52fe08028d15c59e6c8671ba107e2c88b799cf5c9cec7a1a3"
+    },
+    "binary_sha256": {
+      "x86_strength_reduce": "2aad278aff0ecafb09af0732f1d43b7f92c21b4bcaa23c8cc69de3795840cbc9",
+      "lsr_promise_provenance": "827e3e434c21c2c3db8257fb9e8ff50b94a801b403e3bba4f25632d2ff9e7319"
+    },
+    "scope": "Use only observed low bits after plain scalar arithmetic/truncations. Plain same-header literal-step cycles and identical stable strict seed dependencies prove the view without a trip bound; private target updates and all user paths are checked. Current Cholesky remains open despite equal projected PHI counts; prior documented execution/FP/allocation/alias scope applies. No new Python correctness defect.",
+    "next": [
+      "repeated scalar setup in Cholesky",
+      "remaining back substitution pointer/index phases",
       "residual promises after complete graph pairing"
     ]
   }
