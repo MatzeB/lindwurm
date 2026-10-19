@@ -108,13 +108,16 @@ state wiring; see [isel.md](isel.md#vector-legalization). It preserves current
 MIR operands and leaves the LLVM graph unchanged. Scalar legalization consumes
 the resulting operations and supplies integer/pointer carriers afterward.
 
-With AVX, masked loads and stores of a whole XMM or YMM register of 32- or
-64-bit lanes stay calls (`masked_memory_legality()` in
-`x86/isel/memops.py`); the others are expanded before this pass
-(`doc/isel.md`, "Masked memory intrinsics"). The mask pass gives a kept
-call its mask as integer lanes of the data's width, and this pass splits a
-256-bit call into two of 128 bits where the graph keeps to XMM registers,
-the second 16 bytes on. Selection makes them `vmaskmovps`/`vmaskmovpd`, or
+With AVX, masked loads and stores of 32- or 64-bit lanes stay calls where
+they fill a power of two of XMM registers, at least one
+(`masked_memory_legality()` in `x86/isel/memops.py`); the others are
+expanded before this pass (`doc/isel.md`, "Masked memory intrinsics"). The
+mask pass gives a kept call its mask as integer lanes of the data's width,
+and this pass splits a call wider than its pieces into calls of their
+width, each a piece further on: one of 512 bits, which the loop vectorizer
+writes for AVX-512 CPUs, into two of 256 bits, as LLVM's type legalization
+splits it, and one of 256 bits into two of 128 where the graph keeps to
+XMM registers. Selection makes them `vmaskmovps`/`vmaskmovpd`, or
 `vpmaskmovd`/`vpmaskmovq` for integer lanes with AVX2, which leave the
 memory of inactive lanes alone, fault on none of it and load zeros there;
 a pass-through other than zero or poison is blended in with
@@ -921,7 +924,7 @@ Operations on legal types are legal where selection has a packed form
 | qword compares without SSE4.1 (equality) or SSE4.2 (order) | unroll | dword compares and shuffles, as LLVM does |
 | vector GEPs | unroll | vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
-| masked loads and stores | with AVX, legal on whole XMM or YMM registers of 32- or 64-bit lanes (`vmaskmov*`), in halves without YMM pieces; the rest expanded before legalization | wider ones split and short ones widened, as LLVM does |
+| masked loads and stores | with AVX, legal on a power of two of whole XMM registers of 32- or 64-bit lanes (`vmaskmov*`), split into the pieces' width; the rest expanded before legalization | short ones widened, as LLVM does |
 | gathers | with fast AVX2 gathers, kept as `g.gather` and split; otherwise expanded before legalization (`expand_masked_memory()`) | |
 | scatters | expanded before legalization | |
 

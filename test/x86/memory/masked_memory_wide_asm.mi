@@ -1,0 +1,48 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Masked loads and stores of 512 bits from masked_memory_wide.ll with AVX2,
+// run to emission: two vmaskmovpd of 256 bits each, the mask from two
+// vcmppd, no branch. masked_memory_wide_check.ll runs them
+// (cg.masked_memory_wide.t).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @add_where_positive_v8f64(ptr, ptr) #0
+declare <8 x double> @llvm.masked.load.v8f64.p0(ptr, i32, <8 x i1>, <8 x double>)
+declare void @llvm.masked.store.v8f64.p0(<8 x double>, ptr, i32, <8 x i1>)
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @add_where_positive_v8f64 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 8"]
+    %llvm.masked.store.v8f64.p0:llvm<ptr> = g.global [@llvm.masked.store.v8f64.p0]
+    %2:llvm<<8 x double>> = g.poison
+    %3:llvm<i32> = g.constant [constant="i32 8"]
+    %llvm.masked.load.v8f64.p0:llvm<ptr> = g.global [@llvm.masked.load.v8f64.p0]
+    %4:llvm<<8 x double>> = g.constant [constant="<8 x double> zeroinitializer"]
+    %k:llvm<<8 x double>>, %5:state = g.load [align=8] %b, %0
+    %m:llvm<<8 x i1>> = g.fcmp [pred=$g.ogt] %k, %4
+    %v:llvm<<8 x double>>, %6:state = g.call [function_type=llvm<"<8 x double> (ptr, i32, <8 x i1>, <8 x double>)">] %llvm.masked.load.v8f64.p0, %a, %3, %m, %2, %5
+    %r:llvm<<8 x double>> = g.fadd %v, %k
+    %7:state = g.call [function_type=llvm<"void (<8 x double>, ptr, i32, <8 x i1>)">] %llvm.masked.store.v8f64.p0, %r, %a, %1, %m, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// add_where_positive_v8f64:
+// 	vmovups	32(%rsi), %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vxorps	%ymm2, %ymm2, %ymm2
+// 	vcmppd	$1, %ymm1, %ymm2, %ymm3
+// 	vmaskmovpd	(%rdi), %ymm3, %ymm4
+// 	vaddpd	%ymm1, %ymm4, %ymm4
+// 	vcmppd	$1, %ymm0, %ymm2, %ymm2
+// 	vmaskmovpd	32(%rdi), %ymm2, %ymm1
+// 	vmaskmovpd	%ymm4, %ymm3, (%rdi)
+// 	vaddpd	%ymm0, %ymm1, %ymm1
+// 	vmaskmovpd	%ymm1, %ymm2, 32(%rdi)
+// 	vzeroupper
+// 	retq
+// ```

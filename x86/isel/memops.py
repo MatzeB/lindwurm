@@ -51,9 +51,11 @@ def _legal_masked_load_store(features: X86Feature, access: MaskedAccess) -> bool
     """`vmaskmovps`/`vmaskmovpd` with AVX, `vpmaskmovd`/`vpmaskmovq` with
     AVX2, for whole XMM or YMM registers of 32- or 64-bit integer or
     floating-point lanes, as `X86TTIImpl::isLegalMaskedLoad` allows them
-    without AVX-512. A 256-bit vector works in two halves where its graph
-    keeps to XMM registers. Wider and shorter vectors, which LLVM splits
-    or widens, still expand."""
+    without AVX-512. Vector legalization splits a wider vector of a power of
+    two of such registers into them, as LLVM's type legalization does (the
+    loop vectorizer writes 512-bit ones for AVX-512 CPUs), and a 256-bit
+    vector into two halves where its graph keeps to XMM registers. Shorter
+    vectors, which LLVM widens, still expand."""
     if X86Feature.FeatureAVX not in features:
         return False
     element = access.typ.element_type
@@ -63,7 +65,8 @@ def _legal_masked_load_store(features: X86Feature, access: MaskedAccess) -> bool
         bits = element.bits
     else:
         return False
-    return bits * access.typ.num_elements in (128, 256)
+    size = bits * access.typ.num_elements
+    return size >= 128 and size & (size - 1) == 0
 
 
 def _legal_gather_scatter(features: X86Feature, access: MaskedAccess) -> bool:

@@ -648,8 +648,9 @@ before keeping it.
    See the 2026-10-18 benchmark-log entry for the native comparison.
 
 2. **Masked memory leftovers**: AVX masked loads and stores of whole XMM or
-   YMM registers are `vmaskmov*` now. Still expanded: those wider than 256
-   bits (LLVM splits them) or narrower than 128 (LLVM widens them), byte and
+   YMM registers are `vmaskmov*` now, and wider ones of a power of two of
+   them split into those. Still expanded: those narrower than 128 bits
+   (LLVM widens them), byte and
    word lanes (AVX-512 only), and masks that `_lane_bound_masks()` keeps
    `<N x i1>`. ReedSolomon `rsenc_204`'s remaining gap is its gathers under
    a variable mask (1); `set_masked_mask()` shows the promotion they need.
