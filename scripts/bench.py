@@ -5,6 +5,7 @@
     python scripts/bench.py fib2 sieve -c llpc -c clang --core e
     python scripts/bench.py -c main=llpc -c wip=llpc:~/dev/llparse_claude
     python scripts/bench.py test/inputs/queens.ll:13 --offsets 8 --json q.json
+    python scripts/bench.py --external example=/path/to/build --no-run -c clang
 
 Benchmarks are llvm-test-suite programs, named by their path under
 SingleSource/Benchmarks or any unique part of it, a MultiSource program by
@@ -19,6 +20,16 @@ SingleSource entries with `suite_settings = true` also use CMake's compile
 flags, run command and lit check, including floating-point tolerances and
 hashed output. `target` names the CMake executable when its name differs
 from the source stem.
+
+Repeatable --external [NAME=]BUILD_DIR discovers workloads from .test files
+in an already configured CMake build, with compile_commands.json and optional
+bench.toml metadata. RUN specifies the executable, arguments, working directory
+and stdin; explicit diff/fpcmp checks and zstd decompression verify raw output.
+All external runs require exit zero; absent VERIFY warns, absent references
+fail. Without positional names, --external selects its unskipped workloads
+instead of the LLVM default set. Sources, headers and runtime data are hashed
+by contents, including ignored files; no Git checkout is required. See
+doc/bench.md, "External suites", for the complete build and test grammar.
 
 Each translation unit becomes one LLVM IR file, `clang -O3 -march=native`
 (see --march) with Nix's hardening off, and every configuration (`-c`,
@@ -47,7 +58,7 @@ assembly, executables, profile links and a writable runtime-data snapshot.
 children. The printed artifact path also appears in JSON as work_directory.
 Delete old run directories to reclaim space; data/ remains reusable.
 Suite IR keys include the selected sources, compiler versions, flags and
-suite commit; the suite checkout must have no staged, modified or untracked
+suite commit; an LLVM suite checkout must have no staged, modified or untracked
 files. Assembly keys include compiler identity and IR contents. llpc assembly
 keys hash tracked compiler code/data and the actual x86/gen content, including
 transitive analysis/LLVM-printer dependencies and the Python interpreter.
@@ -1122,11 +1133,20 @@ def external_benchmark(
     target = entry.get("target", executable.name)
     if not isinstance(target, str) or not target or Path(target).name != target:
         fail(f"{test}: target must be a CMake target name")
-    units = _compile_commands(build).get(
-        str(executable.parent / "CMakeFiles" / f"{target}.dir"), []
-    )
+    commands = _compile_commands(build)
+    units = commands.get(str(executable.parent / "CMakeFiles" / f"{target}.dir"), [])
     if not units:
-        fail(f"{test}: no sources of {target} in the compilation database")
+        # RUNTIME_OUTPUT_DIRECTORY may move the executable away from the
+        # CMake directory owning its objects. CMake target names are unique.
+        matches = [
+            value
+            for key, value in commands.items()
+            if Path(key).name == f"{target}.dir"
+        ]
+        if len(matches) == 1:
+            units = matches[0]
+    if not units:
+        fail(f"{test}: no unambiguous sources of {target} in the compilation database")
     libraries, _post_build = _link_steps(build).get(
         str(executable.relative_to(build)), ((), None)
     )

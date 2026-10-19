@@ -282,3 +282,14 @@ def test_runtime_cannot_overwrite_the_reference(external: Path, tmp_path: Path) 
     (benchmark.run_directory / "hello.reference_output").write_text("wrong\n")
     assert bench.check_output(benchmark, "wrong\nexit 0\n", None) is not None
     assert bench.check_output(benchmark, "hello\nexit 0\n", None) is None
+
+
+def test_cmake_runtime_output_directory(external: Path) -> None:
+    output = external / "bin"
+    output.mkdir()
+    (external / "hello.test").rename(output / "hello.test")
+    (external / "hello.reference_output").rename(output / "hello.reference_output")
+    benchmark = selected(external)
+    assert benchmark.name == "example/bin/hello"
+    assert benchmark.units[0].source == external / "hello.ll"
+    assert benchmark.run_directory == output

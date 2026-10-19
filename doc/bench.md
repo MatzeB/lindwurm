@@ -64,9 +64,10 @@ BUILD/
 ```
 
 Every `.test` below BUILD defines one workload. Its RUN executable identifies
-the target and its `CMakeFiles/TARGET.dir` translation units; the executable
-and object directory must have the same parent. A `target` metadata override
-can identify a differently named CMake target. All code to be compared must
+the target and its `CMakeFiles/TARGET.dir` translation units. If CMake's
+`RUNTIME_OUTPUT_DIRECTORY` moves the executable, its uniquely named object
+group is found elsewhere in the compilation database. A `target` metadata
+override can identify a differently named CMake target. All code to be compared must
 be directly in that executable target: native helper libraries are linked as
 recorded, not recompiled. `compile_commands.json` accepts `command` or
 `arguments`, absolute or directory-relative source/object paths, and infers
