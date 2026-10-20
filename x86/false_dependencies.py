@@ -45,7 +45,12 @@ from mir.mioperation import (
     WriteRegister,
     operand_constraints,
 )
-from mir.register import Register, RegisterUnits, get_recursive_sub_register
+from mir.register import (
+    Register,
+    RegisterUnits,
+    get_recursive_sub_register,
+    outer_register,
+)
 from mir.registers import assigned_register
 from regalloc.liveness import LivenessInfo, compute_liveness, liveness_step_backward
 from scheduler.false_dependencies import (
@@ -55,7 +60,7 @@ from scheduler.false_dependencies import (
 
 from .gen import instructions as ins
 from .gen.features import X86Feature
-from .gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS
+from .gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS
 from .instruction_lists import (
     PARTIAL_REGISTER_UPDATES,
     VEX_FP_UNARY,
@@ -139,6 +144,10 @@ def _value_register(value: Value) -> Register | None:
 
 
 def _zero(operation: Operation, register: Register) -> None:
+    # A 32-bit count, `popcnt %ecx, %eax`, as a 64-bit one: `xorl %eax, %eax`,
+    # which writes the whole register, as LLVM's breakPartialRegDependency().
+    if register in CLS_GR32:
+        register = outer_register(register, CLS_GR64)
     if register in CLS_GR64:
         _zero_integer(operation, register)
         return
