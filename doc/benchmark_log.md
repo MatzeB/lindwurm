@@ -35,6 +35,24 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-20: 403.gcc's reload.c compiles
+
+Combining removes ordinary stores outside their local stack object
+(`cc545f70`, doc/x86_isel.md "Stack"), which made `@find_reloads` report
+the caller's R15 lost at a call. Compile audit with `cg_test.py` at
+`cc545f70` of the IR of the 2026-10-19 entry below (host clang 21.1.8
+`-O3 -march=native`), eight units at a time: 154 of gcc's 155 units
+compile; only `tree.c` (`llvm.bitreverse.i13`) does not. The slowest are
+`insn-recog.c` (446 s), `reload1.c` (371 s) and `calls.c` (142 s), wall
+time under that load.
+
+With those 154 units and llc's `tree.c` linked by clang, `check.py` runs
+all 11 gcc workloads, test, train and the nine ref inputs, and each meets
+its reference. They were run six at a time, so their times are not
+measurements; bench.py needs `tree.c` too before it can time llpc's gcc.
+ClamAV's `nsis_bzlib.c` (`@nsis_BZ2_bzDecompress`, the caller's RBX lost
+at a call on main `18bde1ce`), the same shape, compiles as well.
+
 ## 2026-10-20: optional DynamoRIO profiler mode
 
 Implementation commits `a4c50c4b` and `bb83660a`, based on `c7e2e430`.
