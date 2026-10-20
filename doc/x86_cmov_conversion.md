@@ -55,6 +55,12 @@ value. A group qualifies when:
   them all;
 - nothing else reads those flags, which would otherwise have to live across
   the new branch (LLVM tracks such flags as live-ins instead);
+- a CMOV input may be another member's result directly, but cannot depend
+  on a member through an intervening operation outside the group. Such an
+  operation moves behind the branch and needs the merged result; its value
+  is therefore unavailable on the incoming edges of that same merge.
+  Interleaved selects on different conditions can create this dependency.
+  Those groups retain their CMOVs;
 - no 32-bit CMOV is read as a 64-bit value unless both its inputs are 32-bit
   results: CMOV32rr zero-extends whichever value it picks, and a branch
   passes on the register as it is. LLVM refuses groups whose results feed a

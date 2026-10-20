@@ -192,7 +192,18 @@ def _collect_groups(blocks: list[Block]) -> list[_Group]:
                 by_flags.setdefault(flags, []).append(operation)
         for flags, cmovs in by_flags.items():
             if _group_supported(flags, cmovs):
-                groups.append(_Group(block, flags, _block_order(cmovs)))
+                group = _Group(block, flags, _block_order(cmovs))
+                moved = _dependent_operations(group)
+                if any(
+                    cmov.operands[index].value.owner in moved
+                    for cmov in cmovs
+                    for index in (_FALSE, _TRUE)
+                ):
+                    # Direct CMOV chains resolve to the inputs on each side.
+                    # An intervening operation instead needs the merged result,
+                    # so its value cannot be passed into that same merge.
+                    continue
+                groups.append(group)
     return groups
 
 
