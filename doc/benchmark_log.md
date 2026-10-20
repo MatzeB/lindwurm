@@ -35,6 +35,53 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-19: SPEC CPU2006 redistributable sources
+
+The suite `bench_suites/spec2006redist` (doc/bench.md) through
+`--external-flake`: 403.gcc, 445.gobmk, 456.hmmer and 462.libquantum,
+37 workloads, of which the default selection runs the 21 test and train
+inputs. Compiler: llparse `3a5ba9b4`; IR from the host's clang 21.1.8
+`-O3 -march=native`, llc and clang 21.1.8; i5-1340P, perf on P-core CPU 4,
+three runs each, one code position, at most 3% sibling activity. The
+references come from the suite's locked shell (nixpkgs nixos-26.05 at
+`f3a73bcf`, clang 21.1.8 -O2) and are met exactly by gcc 15.3.0 and by
+clang and gcc at -O0 and at -O3 -march=native (with fused multiply-adds)
+on all 37 inputs, so every check is a `diff` without tolerances.
+
+llc and clang pass all 21. llpc compiles 445.gobmk (69 units) and
+462.libquantum (16 units) completely, and all 17 of their workloads meet
+the references. It does not compile three translation units, so 403.gcc
+and 456.hmmer report BUILD (TODO.md, "SPEC CPU2006 redist: what fails"):
+
+| Program | Unit | Failure |
+|---|---|---|
+| 403.gcc (155 units) | `reload.c` | `@find_reloads`: the caller's R15 is lost at a call |
+| 403.gcc | `tree.c` | unsupported `llvm.bitreverse.i13` |
+| 456.hmmer (57 units) | `core_algorithms.c` | `@P7WeeViterbi` fails verification after `x86_convert_cmovs` |
+
+Cycles of the timed train inputs, llc and clang as a ratio to llpc (below 1:
+faster than llpc):
+
+| Workload | llpc | llc | clang |
+|---|---:|---:|---:|
+| 445.gobmk/train.arb | 11.9G | 0.95 | 0.95 |
+| 445.gobmk/train.arend | 110G | 0.95 | 0.94 |
+| 445.gobmk/train.arion | 17.2G | 0.95 | 0.95 |
+| 445.gobmk/train.atari_atari | 3.25G | 0.96 | 0.95 |
+| 445.gobmk/train.blunder | 2.27G | 0.96 | 0.96 |
+| 445.gobmk/train.buzco | 25.7G | 0.96 | 0.95 |
+| 445.gobmk/train.nicklas2 | 9.27G | 0.95 | 0.95 |
+| 445.gobmk/train.nicklas4 | 23.7G | 0.96 | 0.95 |
+| 462.libquantum/train.143_25 | 1.50G | 1.34 | 1.34 |
+| 403.gcc/train.integrate | BUILD | 1.25G | 1.25G |
+| 456.hmmer/train.leng100 | BUILD | 58.2G | 56.4G |
+
+On gobmk llpc executes 8-9% more instructions than llc (188G against 171G
+on arend) and its code is 11% larger, with twice the `(%rsp)` accesses
+(30329 against 14287); branch misses are the same. libquantum's train
+input runs 25% fewer cycles with llpc with 8% more instructions; not
+analyzed yet. The ref inputs were not timed (20 s to 5 min each natively).
+
 ## 2026-10-19: standalone self-checking function kernels
 
 The standalone repository `/home/matze/dev/function_bench`, commit `717f74b`

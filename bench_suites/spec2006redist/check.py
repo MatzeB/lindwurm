@@ -11,13 +11,14 @@ has to exit with 0 and every VERIFY line to succeed. FILTER keeps the tests
 whose name (`445.gobmk/test.capture`) contains one of them.
 
 --cc COMPILER first configures and builds BUILD with that compiler at -O2,
-or with --cflags instead, from the sources --spec names (default $SPEC2006_REDIST_ROOT,
-which the flake's shell sets), without the hardening a Nix compiler wrapper
-adds and keeping -march=native, which it drops (`--cflags=-O0` for flags
-starting with a dash). --runs N runs every test N times and requires the same output each
-time. --update writes the output as the reference instead of comparing it
-(compressed where the test decompresses it), then checks it. The flake's
-`regen-references` uses both (README.md).
+or with --cflags instead, from the sources --spec names (default
+$SPEC2006_REDIST_ROOT, which the flake's shell sets), without the hardening
+a Nix compiler wrapper adds and keeping -march=native, which it drops
+(`--cflags=-O0` for flags starting with a dash). --runs N runs every test N
+times and requires the same output each time. --update writes the output as
+the reference instead of comparing it (compressed where the test
+decompresses it), then checks it. The flake's `regen-references` uses both
+(README.md).
 """
 
 from __future__ import annotations
