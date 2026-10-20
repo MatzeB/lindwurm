@@ -1,35 +1,26 @@
 #!/usr/bin/env python3
-"""Static A/B comparison of x86 assembly, function by function.
+"""Compare x86 instruction classes statically or weighted by Callgrind executions.
 
-Counts the instructions, `(%rsp)` accesses and `jmp`s of every function in
-the assembly of two or more configurations and ranks the functions by how
-much the second configuration (B) differs from the first (A), with an
-opcode histogram delta and, given an llc configuration, each function's
-distance from llc. Two sources of assembly:
+    bench_diff.py dynamic RUN_DIR [--a CONFIG] [--b CONFIG ...] [--llc CONFIG]
+    bench_diff.py run RUN_DIR [--a CONFIG] [--b CONFIG] [--llc CONFIG] [PROGRAM...]
+    bench_diff.py compile -c A=CHECKOUT -c B=CHECKOUT [--llc] [--out DIR] FILE.ll...
 
-    static_diff.py run RUN_DIR [--a CONFIG] [--b CONFIG] [--llc CONFIG] [PROGRAM...]
-
-reads a `scripts/bench.py` run directory (`work/run-*` under its state),
-which holds `CONFIG/PROGRAM/*.s` for every configuration it built;
-
-    static_diff.py compile -c A=CHECKOUT -c B=CHECKOUT [--llc] [--out DIR] FILE.ll...
-
-compiles LLVM IR files, or directories of them, with each checkout's
-`cg_test.py` (and `llc -O2 -relocation-model=pic` with `--llc`) and
-compares the results. A checkout needs its generated tables
-(`make generated`); pinned ones are `git worktree add --detach` copies.
-
-The counting is the same as `bench.py`'s static summary: a line starting
-with a tab whose first character is not `.` or `#` is an instruction. A
-function runs from its label, a symbol `.type`d `@function`, to the next
-one; a symbol defined twice in one program (a static function of two
-units) is counted under `unit.s:name`. doc/bench.md, "Static A/B
-comparison", has the workflow.
+Dynamic mode is the recommended first analysis: cached exclusive instruction
+counts expose executed stack traffic, moves and control flow, not cycles.
+It reads bench.py's profiles and executables without rerunning the workload.
+Static run/compile modes count each emitted instruction once. Both use
+asm_summary's AT&T classification and show totals, category deltas, opcode
+deltas and optional distances to llc. --json exports per-function/benchmark rows.
+Functions match by symbol name; absent symbols are listed separately (inlining
+can change boundaries). Duplicate static symbols are qualified by unit name;
+objdump cannot recover translation-unit names, so dynamic duplicates aggregate.
+See doc/bench.md for the workflow and classification limits.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -38,61 +29,17 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-
-@dataclass(slots=True)
-class FunctionStats:
-    insts: int = 0
-    rsp: int = 0
-    jmp: int = 0
-    opcodes: Counter[str] = field(default_factory=Counter)
-
-    def add(self, other: FunctionStats) -> None:
-        self.insts += other.insts
-        self.rsp += other.rsp
-        self.jmp += other.jmp
-        self.opcodes.update(other.opcodes)
-
-
-def _function_symbols(lines: Sequence[str]) -> set[str]:
-    symbols: set[str] = set()
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith(".type") and "@function" in stripped:
-            name = stripped.split(None, 1)[1].split(",", 1)[0].strip()
-            symbols.add(name)
-    return symbols
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts import asm_summary, bench
+from scripts.asm_summary import FunctionStats
 
 
 def function_stats(text: str) -> dict[str, FunctionStats]:
-    """The statistics of each function of one assembly file. Instructions
-    outside any function, such as in a data section, are not counted."""
-    lines = text.splitlines()
-    functions = _function_symbols(lines)
-    stats: dict[str, FunctionStats] = {}
-    current: FunctionStats | None = None
-    for line in lines:
-        if not line or line[0] in " \t":
-            if current is None or not line.startswith("\t"):
-                continue
-            stripped = line.strip()
-            if not stripped or stripped[0] in ".#":
-                continue
-            opcode = stripped.split(None, 1)[0]
-            current.insts += 1
-            current.rsp += "(%rsp)" in stripped
-            current.jmp += opcode == "jmp"
-            current.opcodes[opcode] += 1
-            continue
-        label = line.split(":", 1)[0] if ":" in line else None
-        if label is not None and label.strip('"') in functions:
-            current = stats.setdefault(label.strip('"'), FunctionStats())
-        elif label is not None and line.startswith(".Lfunc_end"):
-            current = None
-    return stats
+    """Shared AT&T classifier, with one count per emitted instruction."""
+    return asm_summary.summarize(asm_summary.assembly_rows(text))
 
 
 def program_stats(asms: Iterable[Path]) -> dict[str, FunctionStats]:
@@ -124,10 +71,57 @@ def run_directory(run: Path, config: str, programs: Sequence[str]) -> ConfigStat
     for directory in sorted(p for p in root.iterdir() if p.is_dir()):
         if programs and not any(name in directory.name for name in programs):
             continue
-        asms = list(directory.glob("*.s"))
+        asms = [p for p in directory.glob("*.s") if ".pad" not in p.name]
         if asms:
             result[directory.name] = program_stats(asms)
     return result
+
+
+def dynamic_directory(
+    run: Path, config: str, programs: Sequence[str], state: Path
+) -> ConfigStats:
+    """Reuse bench.py's cached Callgrind/objdump pairing, without executing code."""
+    root = run / config
+    if not root.is_dir():
+        raise SystemExit(f"{run}: no configuration {config!r}")
+    result: ConfigStats = {}
+    for directory in sorted(p for p in root.iterdir() if p.is_dir()):
+        if programs and not any(name in directory.name for name in programs):
+            continue
+        profiles = sorted(directory.glob("*.callgrind"))
+        if not profiles:
+            print(f"{directory}: missing Callgrind profile; skipped", file=sys.stderr)
+        if len(profiles) > 1:
+            raise SystemExit(f"{directory}: ambiguous profiles: {profiles}")
+        if profiles:
+            profile = profiles[0]
+            exe = profile.with_suffix("")
+            try:
+                rows = bench.cached_instruction_rows(profile, exe, state)
+                result[directory.name] = asm_summary.summarize(
+                    asm_summary.read_instruction_rows(rows)
+                )
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                raise SystemExit(f"{profile}: {error}") from error
+    if not result:
+        raise SystemExit(f"{root}: no Callgrind profiles; run bench.py --callgrind")
+    return result
+
+
+def write_json(path: Path, stats: dict[str, ConfigStats]) -> None:
+    path.write_text(
+        json.dumps(
+            [
+                {"config": config, "benchmark": program, **row}
+                for config, programs in stats.items()
+                for program, functions in programs.items()
+                for row in asm_summary.summary_rows(functions)
+            ],
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
 
 def _ir_files(paths: Sequence[str]) -> list[Path]:
@@ -270,6 +264,18 @@ def report(
         f"{_ratio(tb.rsp, ta.rsp):>9} {_ratio(tb.jmp, ta.jmp):>8}"
     )
 
+    write("classes, B - A: " + asm_summary.category_delta(ta, tb))
+    for label, functions in ((a_label, fa), (b_label, fb)):
+        write(f"\n{label} instruction classes:")
+        for line in asm_summary.table(functions, 0):
+            write(line)
+    for label, own, other in ((a_label, fa, fb), (b_label, fb, fa)):
+        only = sorted(set(own) - set(other), key=lambda n: (-own[n].insts, n))
+        if only:
+            write(f"\nfunctions only in {label} ({len(only)}; possible inlining):")
+            for name in only[:top]:
+                write(f"{own[name].insts:10}  {name}")
+
     empty = FunctionStats()
     deltas = sorted(
         (
@@ -278,11 +284,11 @@ def report(
                 fb.get(name, empty).rsp - fa.get(name, empty).rsp,
                 name,
             )
-            for name in set(fa) | set(fb)
+            for name in set(fa) & set(fb)
         ),
         key=lambda row: (-abs(row[0]), -abs(row[1]), row[2]),
     )
-    changed = [row for row in deltas if row[0] or row[1]]
+    changed = [row for row in deltas if fa[row[2]].counts != fb[row[2]].counts]
     grew = sum(1 for row in changed if row[0] > 0)
     shrank = sum(1 for row in changed if row[0] < 0)
     write("")
@@ -302,6 +308,7 @@ def report(
         if llc is not None:
             line += f" {fl[name].insts if name in fl else '-':>6}"
         write(f"{line}  {name}")
+        write("    " + asm_summary.category_delta(fa[name], fb[name]))
 
     if llc is not None:
         gaps = sorted(
@@ -317,6 +324,7 @@ def report(
                 f"{gap:+7} {fb[name].rsp - fl[name].rsp:+7}  "
                 f"{fb[name].insts:6} {fl[name].insts:6}  {name}"
             )
+            write("    " + asm_summary.category_delta(fl[name], fb[name]))
 
     histogram = [
         (tb.opcodes[op] - ta.opcodes[op], op)
@@ -332,14 +340,25 @@ def report(
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="mode", required=True)
-    run = sub.add_parser("run", help="compare configurations of a bench.py run")
-    run.add_argument("run_dir", type=Path)
-    run.add_argument(
-        "programs", nargs="*", help="only program directories naming these"
+    run = sub.add_parser("run", help="static comparison of a bench.py run")
+    dynamic = sub.add_parser(
+        "dynamic", help="compare cached executed instruction classes"
     )
-    run.add_argument("--a", help="first configuration (default: the first one)")
-    run.add_argument("--b", help="second configuration (default: the next one)")
-    run.add_argument("--llc", help="llc's configuration (default: 'llc' if present)")
+    dynamic.add_argument(
+        "--state", type=Path, help="artifact state (default: RUN_DIR/../..)"
+    )
+    for command in (run, dynamic):
+        command.add_argument("run_dir", type=Path)
+        command.add_argument(
+            "programs", nargs="*", help="only program directories naming these"
+        )
+        command.add_argument("--a", help="baseline configuration")
+        command.add_argument(
+            "--b", action="append", help="comparison configuration, repeatable"
+        )
+        command.add_argument(
+            "--llc", help="llc configuration (default: llc if present)"
+        )
     compile_ = sub.add_parser("compile", help="compile IR files with two checkouts")
     compile_.add_argument("files", nargs="+", help="FILE.ll, directories, @LISTFILE")
     compile_.add_argument(
@@ -353,29 +372,61 @@ def main(argv: Sequence[str] | None = None) -> None:
     compile_.add_argument("--out", type=Path, help="keep the assembly here")
     compile_.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     compile_.add_argument("--timeout", type=int, default=1800)
-    for p in (run, compile_):
+    for p in (run, dynamic, compile_):
+        p.add_argument("--json", type=Path, help="write category rows as JSON")
         p.add_argument("--top", type=int, default=20, help="functions to list")
         p.add_argument("--opcodes", type=int, default=15, help="opcodes to list")
     args = parser.parse_args(argv)
 
-    if args.mode == "run":
+    if args.top < 0 or args.opcodes < 0:
+        parser.error("--top and --opcodes must be nonnegative")
+    if args.mode in ("run", "dynamic"):
         configs = sorted(
             p.name for p in args.run_dir.iterdir() if p.is_dir() and p.name != "runtime"
         )
         llc_label = args.llc or ("llc" if "llc" in configs else None)
         candidates = [c for c in configs if c != llc_label]
-        a_label = args.a or (candidates[0] if candidates else None)
-        b_label = args.b or next((c for c in candidates if c != a_label), None)
-        if a_label is None or b_label is None:
+        a_label = args.a or next(iter(candidates or configs), None)
+        remaining = [c for c in candidates if c != a_label]
+        if not remaining:
+            remaining = [c for c in configs if c != a_label]
+        b_labels = args.b or (remaining if args.mode == "dynamic" else remaining[:1])
+        if a_label is None or not b_labels:
             raise SystemExit(f"{args.run_dir}: needs two configurations, has {configs}")
-        a = run_directory(args.run_dir, a_label, args.programs)
-        b = run_directory(args.run_dir, b_label, args.programs)
-        llc = (
-            run_directory(args.run_dir, llc_label, args.programs)
-            if llc_label and llc_label not in (a_label, b_label)
-            else None
+        selected = list(
+            dict.fromkeys([a_label, *b_labels, *([llc_label] if llc_label else [])])
         )
-        report(a_label, a, b_label, b, llc, top=args.top, opcodes=args.opcodes)
+        stats = {
+            label: dynamic_directory(
+                args.run_dir,
+                label,
+                args.programs,
+                args.state or args.run_dir.resolve().parent.parent,
+            )
+            if args.mode == "dynamic"
+            else run_directory(args.run_dir, label, args.programs)
+            for label in selected
+        }
+        print(
+            "Executed instruction counts (not cycles)"
+            if args.mode == "dynamic"
+            else "Static instruction counts (each instruction counts one)"
+        )
+        for b_label in b_labels:
+            print(f"\n{b_label} versus {a_label}")
+            report(
+                a_label,
+                stats[a_label],
+                b_label,
+                stats[b_label],
+                stats[llc_label]
+                if llc_label and llc_label not in (a_label, b_label)
+                else None,
+                top=args.top,
+                opcodes=args.opcodes,
+            )
+        if args.json:
+            write_json(args.json, stats)
         return
 
     if len(args.config) != 2 or any("=" not in c for c in args.config):
@@ -395,10 +446,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     temporary = None
     out = args.out
     if out is None:
-        temporary = tempfile.TemporaryDirectory(prefix="static_diff.")
+        temporary = tempfile.TemporaryDirectory(prefix="bench_diff.")
         out = Path(temporary.name)
     try:
         stats, failures = compile_files(checkouts, files, out, args.jobs, args.timeout)
+        if args.json:
+            write_json(args.json, stats)
         for failure in failures:
             print(f"FAILED {failure}")
         (a_label, _), (b_label, _) = checkouts[:2]

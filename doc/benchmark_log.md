@@ -311,7 +311,7 @@ instructions, not bytes.
   BenchmarkGame/spectral-norm CoyoteBench/huffbench McGill/queens \
   Adobe-C++/functionobjects Shootout-C++/heapsort \
   MultiSource/Benchmarks/Prolangs-C++/primes
-.venv/bin/python scripts/static_diff.py run \
+.venv/bin/python scripts/bench_diff.py run \
   /home/matze/bench_state_codex3_llvm_comparison/work/run-ppvsnuw3 \
   --a llc --b llpc --top 25
 ```
@@ -535,7 +535,7 @@ Commands (LLVM 23's clang-wrapper and llvm bin directories first in PATH):
   MultiSource/Benchmarks/Fhourstones-3.1/fhourstones3.1 Misc/mandel-2 \
   Shootout-C++/fibo MultiSource/Benchmarks/BitBench/drop3 \
   Misc/evalloop MultiSource/Benchmarks/Prolangs-C++/fsm
-.venv/bin/python scripts/static_diff.py run \
+.venv/bin/python scripts/bench_diff.py run \
   /home/matze/bench_state_codex3_llvm_comparison/work/run-yda_760s \
   --a llc --b llpc --top 18
 ```
@@ -686,7 +686,7 @@ cycles are extrapolated to the vultr machines.
 Artifacts under `/home/matze/llparse_bench_state/codex_2_bench/`:
 `work/run-b7unb552` is the baseline and llc comparison;
 `reports/codex2-portable-main.json` records IR hashes and checks.
-`scripts/static_diff.py run ... --a llpc --b llc` ranks the functions;
+`scripts/bench_diff.py run ... --a llpc --b llc` ranks the functions;
 the explanations below also compare their assembly.
 
 | Program | Baseline instructions | llc instructions | Baseline / llc `%rsp` references |

@@ -481,40 +481,98 @@ time. A run the limit cuts off is `TIMEOUT`, not `WRONG` or `RUN`, and its
 message gives the load average and, on a busy machine, says "timeout under
 load". Callgrind keeps its own limit of an hour.
 
-## Static A/B comparison
+## Instruction-class comparison
 
-`scripts/static_diff.py` counts the instructions, `(%rsp)` accesses and
-`jmp`s of every function in two configurations' assembly and ranks the
-functions by how much the second differs from the first, with an opcode
-histogram delta and, where llc's assembly is at hand, each function's gap
-to llc. It reads the assembly of a `bench.py` run, whose `--no-run` build
-of a program set is enough:
+Start with executed instruction classes. They expose compiler-controlled
+stack traffic, register copies and instruction selection on the paths that
+actually run. Instruction counts are a guide, not cycles; confirm performance
+with perf. Collect a summary alongside the usual checks and measurements:
+
+```sh
+.venv/bin/python scripts/bench.py -c base=llpc:WT_BASE -c new=llpc:WT_NEW \
+  -c llc --callgrind-summary --summary-top 10 -e '' \
+  --json results.json --html results.html PROGRAM...
+.venv/bin/python scripts/bench_diff.py dynamic STATE/work/run-XXXX \
+  --a base --b new --llc llc --top 20 --json classes.json
+```
+
+`--callgrind-summary` implies `--callgrind`. Each benchmark/configuration gets
+a TOTAL row and the top N functions by executed instructions (`--summary-top 0`
+prints only totals). The columns are instructions, push/pop, rsp L/S/R, rbp
+L/S/R, other L/S/R, mov/ext/xchg, zero, cmov/set, jcc T/F/?, jmp D/I, call D/I,
+ret and fp. L/S/R means load/store/read-modify-write; D/I means direct/indirect;
+T/F/? means taken/fallthrough/unrecorded. Counts use k/M/G abbreviations.
+The JSON `instruction_summary` includes exact totals and every function,
+including lea/vector and unknown-memory categories; HTML adds a totals pivot.
+`bench_diff.py --json` emits flat rows keyed by config, benchmark, scope and
+function, readable with DuckDB's `read_json_auto`. All categories use the same
+classifier in `scripts/asm_summary.py` for static and executed counts.
+
+Definitions and limits:
+
+- Memory categories count explicit memory operands by their base register:
+  rsp/esp, rbp/ebp, or other. They are addressing counts, not proven spills.
+  A base-plus-index address counts under its base; rbp used only as an index
+  is not rbp-relative. `fp` is a display heuristic for rbp data accesses or
+  adjacent `push %rbp; mov %rsp,%rbp`, and never changes categorization.
+- Moves into memory are stores; memory sources are loads. Memory-destination
+  integer ALU operations and xchg/cmpxchg/xadd are RMW. Explicit read-only
+  compare/test/bit-test families (`cmp`, `test`, `bt`, SSE/AVX comparisons,
+  ptest/vptest) are loads, including immediate/register against memory.
+  Lea, nop and prefetch do not count as data memory traffic. Implicit
+  push/pop/call/ret stack accesses are excluded; string operations count
+  implicit accesses once per Callgrind instruction count, without multiplying
+  REP again. Unclassified destinations are `*_unknown`, never guessed stores.
+- `moves` counts register copies; sign/zero extensions are `extensions`.
+  Register xchg is separate; memory xchg counts as RMW. Equal-source integer
+  xor/sub and unmasked vector xor forms count as `zeroing`, not moves.
+  `vector` includes scalar SSE using xmm registers, not only packed SIMD.
+- Counts cover executable code sections, excluding shared libraries. Thus the
+  instruction total can be smaller than the overall Callgrind Ir counter.
+  Categories overlap and must not be summed to reconstruct that total.
+  Callgrind repetition semantics and instrumentation are not hardware events.
+
+Callgrind now records `--collect-jumps=yes` with `--dump-instr=yes`. The existing
+instruction parser reads `jcnd=taken/executed target` associations and the
+[documented format](https://valgrind.org/docs/manual/cl-format.html)
+`jcnd=executed taken target`. Both attach to the following source-position
+row, whose position compression is decoded normally. `calls` and `jump`
+association rows contribute no exclusive Ir. Process manifests combine only
+contributing benchmark-image segments, excluding inherited fork counters and
+helper exec images. Profile/cache versions change with jump collection. New raw profiles carry
+`desc: bench.collect-jumps=yes`: Valgrind omits zero-followed arcs, so for
+these profiles fallthrough is exclusive Ir minus summed taken counts. This
+also covers never-taken branches and zero-taken contexts of a shared address.
+Older cached profiles remain readable: missing branch data is shown as `?`,
+not invented not-taken counts. DuckDB `instructions` gains nullable `taken`
+and `fallthrough`; new operands are AT&T and `syntax='att'`. Existing rows
+retain `syntax='intel'`, so queries mixing syntax must filter that column.
+
+`bench_diff.py dynamic` reads cached profiles/executables, reusing bench.py's
+instruction-row cache; it never executes the workload. `--state` overrides
+the cache location inferred as RUN_DIR/../.. for moved runs. Repeat `--b` to
+compare several configurations to `--a`; without `--b`, dynamic mode compares
+all other non-llc configurations (or llc when it is the sole alternative).
+It ranks common functions by the absolute change in executed instructions,
+prints category deltas and optional llc distances, and lists symbols present
+in only one configuration separately. Inlining can move work between symbols;
+a symbol match is not a claim of equivalent function boundaries. Duplicate
+local symbols aggregate dynamically because objdump does not retain their
+translation-unit identity. Missing program profiles are reported separately.
+
+Static comparison is the secondary form, useful before running a workload:
 
 ```sh
 .venv/bin/python scripts/bench.py --state ~/my_bench_state --no-run \
   -c base=llpc:WT_BASE -c new=llpc:WT_NEW -c llc PROGRAM...
-.venv/bin/python scripts/static_diff.py run ~/my_bench_state/work/run-XXXX
-```
-
-or compiles IR files, directories of them or an `@LISTFILE` with each
-checkout's `cg_test.py`, and llc with `--llc`, without the suite:
-
-```sh
-.venv/bin/python scripts/static_diff.py compile -c base=WT_BASE \
+.venv/bin/python scripts/bench_diff.py run ~/my_bench_state/work/run-XXXX
+.venv/bin/python scripts/bench_diff.py compile -c base=WT_BASE \
   -c new=WT_NEW --llc test/x86/frame_layout/
 ```
 
-Static counts say nothing about how often code runs: a change that moves a
-hot loop by one instruction can matter more than a hundred cold functions
-(7zip's 18% more instructions than llc cost it 0.7% executed;
-doc/benchmark_log.md). Use the ranking to find what changed, and callgrind
-or perf to decide whether it matters.
-
-The tool is separate from `bench.py`: it only reads assembly, which a bench
-run, a test capture or a hand-made worktree all produce, and needs none of
-the harness's suite setup, caching or measurement; `bench.py`'s own static
-summary stays the per-program total. Comparing two commits still needs two
-checkouts with their generated tables (`git worktree add --detach REV`,
-then copy `x86/gen` and `asm2mir/gen` or run `make generated`). Letting
-`bench.py -c NAME=llpc@REV` create and cache such checkouts itself is left
-to do; until then remove the worktrees after use.
+These preserve the former comparison tool's `run` and `compile` modes and
+opcode deltas, adding the shared categories with each instruction weighted
+one. `compile` also accepts individual `.ll` files and `@LISTFILE` inputs.
+Static assembly excludes padding variants and qualifies duplicate symbols by
+unit name. Static counts say nothing about execution frequency. Comparing
+commits still needs checkouts with generated tables (`make generated`).

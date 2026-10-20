@@ -862,7 +862,7 @@ exists. Loop countdown is a separate strength-reduction question.
 Use `scripts/bench.py` with the same cached IR and two checkouts to reproduce
 the changes reported since `330b077` for anagram, whetstone, nussinov,
 Treesort, cdecl, spiff and five11. Then minimize the differing hot function
-and identify its owning pass; `scripts/static_diff.py` can rank the static
+and identify its owning pass; `scripts/bench_diff.py` can rank the static
 assembly differences by function. Regression inputs: those entries in
 `scripts/benchmarks.toml`; no single compiler function or minimized fixture
 is established yet. The historical magnitudes are in doc/benchmark_log.md,
