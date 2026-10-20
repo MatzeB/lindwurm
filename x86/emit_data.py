@@ -37,6 +37,11 @@ where the aliasee is a function (`_emit_alias()`); C++ compilers make the
 complete-object constructors and destructors aliases of the base-object
 ones.
 
+A symbol only declared here gets what the assembler cannot know of it, as
+llc's doFinalization() writes it: its visibility where hidden or protected,
+and for `extern_weak` that the reference may stay unresolved, so that the
+program can test its address for null (`_declaration_directives()`).
+
 A `blockaddress` is the private label of the block an indirect branch
 lands in (mir/block_address.py).
 
@@ -89,6 +94,7 @@ from llvm_ir.target import ObjectFormat
 from llvm_ir.transform import BlockLabelCache
 from llvm_ir.types import ArrayType, IntegerType, StructType, Type, VectorType
 from llvm_ir.values import Value
+from llvm_ir.visibility import Visibility
 from mir.block_address import constant_block_address_symbol
 
 from .emit import (
@@ -627,9 +633,7 @@ def _emit_global(
     symbol = symbol_names.get(name, format.symbol_name(name, linkage))
     operands = global_variable.operands
     if not operands:
-        # Declared elsewhere: only a weak reference needs saying.
-        if linkage is Linkage.EXTERNAL_WEAK:
-            out.write(format.weak_reference.format(name=symbol))
+        out.write(_declaration_directives(format, symbol, global_variable))
         return
     if linkage is Linkage.AVAILABLE_EXTERNALLY:
         # Another object defines it; this copy only served optimization.
@@ -659,6 +663,22 @@ def _emit_global(
     writer.finish()
     assert writer.written == size
     out.write(format.object_size.format(name=symbol, size=size))
+
+
+def _declaration_directives(
+    format: _AssemblyFormat, symbol: str, declaration: GlobalValue
+) -> str:
+    """The visibility and weak reference of a symbol defined elsewhere."""
+    directives = ""
+    if declaration.visibility is Visibility.HIDDEN:
+        directives += format.hidden.format(name=symbol)
+    elif (
+        declaration.visibility is Visibility.PROTECTED and format.protected is not None
+    ):
+        directives += format.protected.format(name=symbol)
+    if declaration.linkage is Linkage.EXTERNAL_WEAK:
+        directives += format.weak_reference.format(name=symbol)
+    return directives
 
 
 def _aliased_object(constant: Value) -> Value:
@@ -739,8 +759,10 @@ def x86_emit_globals(
     object_format: ObjectFormat = ObjectFormat.ELF,
     data_layout: DataLayout | None = None,
     footer: bool = True,
+    declarations: Iterable[Function] = (),
 ) -> None:
-    """Write `globals_` out; `footer` ends the module, which writing a
+    """Write `globals_` out, and the directives `declarations`, functions
+    only declared here, need; `footer` ends the module, which writing a
     function's constant pool must not."""
     format = _assembly_format(object_format)
     layout = data_layout or DataLayout(DEFAULT_DATA_LAYOUT)
@@ -757,6 +779,13 @@ def x86_emit_globals(
             _emit_alias(out, global_value, symbol_names, format, layout, block_labels)
         elif isinstance(global_value, GlobalIFunc):
             _emit_ifunc(out, global_value, symbol_names, format)
+    for function in declarations:
+        if function.name.startswith("llvm."):
+            continue
+        symbol = symbol_names.get(
+            function.name, format.symbol_name(function.name, function.linkage)
+        )
+        out.write(_declaration_directives(format, symbol, function))
 
     if footer:
         out.write(format.module_footer)

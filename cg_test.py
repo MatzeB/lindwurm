@@ -12,7 +12,7 @@ import importlib
 import re
 import shlex
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from functools import partial
 from io import StringIO
@@ -1206,10 +1206,14 @@ def _header_options(text: str) -> list[str]:
 
 
 def _emit_module(
-    ctx: CGContext, module: Module, globals_: list[GlobalValue] | None = None
+    ctx: CGContext,
+    module: Module,
+    defined: Collection[str],
+    globals_: list[GlobalValue] | None = None,
 ) -> None:
     """Write what follows the functions: the data the exception tables refer
-    to, and the module's globals, by default all it has."""
+    to, the module's globals, by default all it has, and the directives of
+    the functions it only declares, those not named in `defined`."""
     _mark_output(ctx, None)
     if ctx.module_exceptions is not None:
         x86_emit_exception_data(
@@ -1224,6 +1228,7 @@ def _emit_module(
         ctx.symbol_names,
         object_format=ctx.object_format,
         data_layout=DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT),
+        declarations=[f for f in module.functions if f.name not in defined],
     )
 
 
@@ -1731,7 +1736,9 @@ def main(argv: list[str] | None = None) -> None:
                 if selected_functions is None or function.name in selected_functions:
                     cg_mir(cg_context, function, number)
             if cg_context.emitted:
-                _emit_module(cg_context, llvm_module)
+                _emit_module(
+                    cg_context, llvm_module, {f.name for f in mir_module.functions}
+                )
             if args.check or args.update:
                 assert isinstance(asm_out, StringIO)
                 _check_output_blocks(
@@ -1760,7 +1767,12 @@ def main(argv: list[str] | None = None) -> None:
             and args.stop_before is None
             and args.run_pass is None
         ):
-            _emit_module(cg_context, llvm_module, module_globals)
+            _emit_module(
+                cg_context,
+                llvm_module,
+                {f.name for f in llvm_module.functions if f},
+                module_globals,
+            )
 
 
 if __name__ == "__main__":

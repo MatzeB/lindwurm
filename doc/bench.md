@@ -249,6 +249,39 @@ Separate builds with identical program names do not alias runtime artifacts.
 Runtime copies can be large; symlinks are followed deliberately so programs
 cannot overwrite the suite's original data.
 
+### zstd on the Silesia corpus
+
+`~/dev/zstd_bench` (its README has the details) is a suite in this layout:
+zstd 1.5.7's `lib/common`, `lib/compress` and `lib/decompress` compiled into
+one executable with a small C driver, without assembly (`ZSTD_DISABLE_ASM`),
+threads, legacy formats or the dictionary builder. The flake fetches zstd
+and the Silesia corpus by hash; the corpus, whose files come under mixed
+licenses, is never committed. `--external-flake zstd=~/dev/zstd_bench`
+runs four workloads, each over all twelve corpus files or their first bytes:
+
+| Workload | What it does |
+| --- | --- |
+| `zstd/silesia/test` | Levels 1, 3, 9 and 19 of 32 KiB prefixes; `timed = false`, for checking a build. |
+| `zstd/silesia/train` | Levels 1, 3 and 9 of 1 MiB prefixes, level 19 of 128 KiB prefixes. |
+| `zstd/silesia/ref` | Levels 1 and 3 of the whole corpus, level 9 of 4 MiB prefixes, level 19 of 512 KiB prefixes. |
+| `zstd/silesia/decompress` | Level 1 of the whole corpus, each frame decompressed twenty times. |
+
+The driver compresses through the streaming API as the zstd command line
+does, decompresses one-shot and by streaming, checks the round trip, and
+prints only sizes and XXH64 checksums of the frames and the decompressed
+data. For a given zstd version and level these are fixed, so the committed
+references are compared with `diff`; any wrong byte of a frame shows. The
+references were made in the suite's dev shell with clang and agree with a
+gcc build and, frame by frame, with the zstd command line built from the
+same source (`scripts/regen-references` there).
+
+With bench.py's default `-march=native` on a BMI2 machine, zstd uses BMI2
+(`bzhi`, `lzcnt`, `tzcnt`) throughout. Without BMI2 at compile time
+(`--march ''`) it compiles BMI2 variants of its hot Huffman and entropy
+functions with `target` attributes instead and chooses them by `cpuid` at
+run time (`DYNAMIC_BMI2`), so both compile options run BMI2 code on such a
+machine, through different code.
+
 ## Processes and threads
 
 `Ir` is the sum of Callgrind's recorded instruction summaries, including
