@@ -2656,15 +2656,21 @@ def recover_callgrind_image_rows(
     Callgrind names .text costs by ELF-relative address but assigns stripped
     init/fini/PLT code to ??? at runtime addresses. Direct calls to named PLT
     entries establish the relocation without assuming Valgrind's mapping base.
-    Old --skip-plt=yes profiles inflate caller costs and cannot use this path.
+    Non-PIE ET_EXEC images have fixed virtual addresses, including segments
+    with no executed PLT calls. Legacy PLT propagation retains its old scope.
     """
-    if not unknown or not targets or not exe.is_file():
+    if not unknown or not exe.is_file():
+        return
+    with exe.open("rb") as file:
+        header = file.read(18)
+    fixed_addresses = header[:6] == b"\x7fELF\x02\x01" and header[16:18] == b"\x02\x00"
+    if not targets and not fixed_addresses:
         return
     output = run(["objdump", "-d", "--no-show-raw-insn", str(exe)])
     if output.returncode:
         raise RuntimeError(f"objdump: {output.stderr.strip()[-200:]}")
     rows = list(asm_summary.objdump_rows(output.stdout))
-    biases = set()
+    biases = {0} if fixed_addresses else set()
     for row in rows:
         if row.mnemonic not in ("call", "callq"):
             continue
@@ -2855,7 +2861,7 @@ def cached_callgrind_disassembly(profile: Path, exe: Path, build: Path) -> Path:
         "profile": profile_identity(profile),
         "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
-        "format": 2,
+        "format": 3,
     }
     store = ArtifactStore(build)
     with store.entry("callgrind_asm", key) as (directory, reused):
@@ -3252,7 +3258,7 @@ def cached_instruction_rows(profile: Path, exe: Path, build: Path) -> Path:
         "profile": profile_identity(profile),
         "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
-        "format": 5,
+        "format": 6,
     }
     store = ArtifactStore(build)
     with store.entry("instruction_rows", key) as (directory, reused):

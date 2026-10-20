@@ -64,6 +64,9 @@ def test_fork_exec_threads(tmp_path: Path, _tools: dynamorio.Tools, pie: bool) -
     assert {part["reason"] for part in manifest["profiles"]} == {"exit", "pre-exec"}
     assert total > sum(row[2] for row in rows) > 20
     assert bench.cached_dynamorio(benchmark, exe, tmp_path / "state") == total
+    if shutil.which("valgrind"):
+        bench.cached_callgrind(benchmark, exe, tmp_path / "state")
+        assert rows == bench.instruction_rows(exe.with_suffix(".callgrind"), exe)
 
 
 def test_failed_exec_and_expected_exit(tmp_path: Path, _tools: dynamorio.Tools) -> None:
