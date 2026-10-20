@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import platform
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -16,7 +19,11 @@ from test.unit.test_bench import ROOT, bench
 @pytest.fixture
 def external(tmp_path: Path) -> Path:
     build = tmp_path / "suite"
-    shutil.copytree(ROOT / "test/bench_external", build)
+    shutil.copytree(
+        ROOT / "test/bench_external",
+        build,
+        ignore=shutil.ignore_patterns(".bench.lock", "Output"),
+    )
     return build
 
 
@@ -293,3 +300,160 @@ def test_cmake_runtime_output_directory(external: Path) -> None:
     assert benchmark.name == "example/bin/hello"
     assert benchmark.units[0].source == external / "hello.ll"
     assert benchmark.run_directory == output
+
+
+def test_external_flake_build_commands(
+    external: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    call = Mock(
+        return_value=subprocess.CompletedProcess([], 0, str(external) + "\n", "")
+    )
+    monkeypatch.setattr(bench, "run", call)
+    assert bench.external_flake_builds([f"named={external}", f"{external}#custom"]) == [
+        f"named={external}",
+        str(external),
+    ]
+    first, second = [invocation.args[0] for invocation in call.call_args_list]
+    assert first == [
+        "nix",
+        "--extra-experimental-features",
+        "nix-command flakes",
+        "build",
+        "--no-link",
+        "--print-out-paths",
+        "--no-write-lock-file",
+        "--no-update-lock-file",
+        f"path:{external}#benchmark",
+    ]
+    assert second[-1] == f"path:{external}#custom"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        subprocess.CompletedProcess(
+            [], 1, "", "noise\n" * 100 + "error: evaluation failed\n"
+        ),
+        FileNotFoundError("nix unavailable"),
+        RuntimeError("timeout building the suite"),
+    ],
+)
+def test_flake_build_failure_is_setup(
+    external: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: subprocess.CompletedProcess[str] | Exception,
+) -> None:
+    call = (
+        Mock(side_effect=error)
+        if isinstance(error, Exception)
+        else Mock(return_value=error)
+    )
+    monkeypatch.setattr(bench, "run", call)
+    with pytest.raises(SystemExit, match="SETUP external flake") as failure:
+        bench.external_flake_builds([str(external)])
+    message = str(failure.value)
+    assert "Traceback" not in message and len(message.splitlines()) <= 21
+    assert (
+        str(error) if isinstance(error, Exception) else "evaluation failed"
+    ) in message
+
+
+def test_flake_requires_a_lock(external: Path) -> None:
+    (external / "flake.lock").unlink()
+    with pytest.raises(SystemExit, match=r"SETUP.*missing committed flake.lock"):
+        bench.external_flake_builds([str(external)])
+
+
+def test_readonly_joined_runtime(external: Path, tmp_path: Path) -> None:
+    workload = tmp_path / "workload"
+    workload.mkdir()
+    for filename in ("hello.test", "hello.reference_output"):
+        (external / filename).rename(workload / filename)
+    (workload / "Output").mkdir()
+    (workload / "Output/input").write_text("original\n")
+    (external / "program").symlink_to("../workload", target_is_directory=True)
+    (external / "build.ninja").write_text(
+        "build program/hello: C_EXECUTABLE_LINKER__hello_Release\n"
+        "  LINK_LIBRARIES = -lm\n"
+    )
+    readonly = [external, workload, *external.glob("*"), *workload.rglob("*")]
+    for path in readonly:
+        path.chmod(path.stat().st_mode & ~0o222)
+    try:
+        benchmark = selected(external)
+        assert benchmark.setup is None and benchmark.setup_lock is None
+        bench.prepare_benchmark(benchmark, tmp_path / "runtime", tmp_path / "state")
+        assert benchmark.runtime_origin == str(external / "program")
+        assert bench.check_output(benchmark, "hello\nexit 0\n", None) is None
+        (benchmark.run_directory / "Output/input").write_text("changed\n")
+        (benchmark.run_directory / "Output/new").write_text("new\n")
+        assert (workload / "Output/input").read_text() == "original\n"
+        assert not (workload / "Output/new").exists()
+        assert not (external / ".bench.lock").exists()
+    finally:
+        for path in readonly:
+            path.chmod(path.stat().st_mode | 0o200)
+
+
+def test_external_flake_store_integration(tmp_path: Path) -> None:
+    if not shutil.which("nix"):
+        pytest.skip("Nix is unavailable")
+    if sys.platform != "linux" or platform.machine() != "x86_64":
+        pytest.skip("example flake targets x86_64-linux")
+    source = ROOT / "test/bench_external"
+    lock_hash = bench.file_hash(source / "flake.lock")
+    report = tmp_path / "flake.json"
+    environment = dict(os.environ)
+    environment["NIX_CONFIG"] = environment.get("NIX_CONFIG", "") + (
+        "\nconnect-timeout = 2\ndownload-attempts = 1\nstalled-download-timeout = 5\n"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/bench.py"),
+            "--external-flake",
+            f"fixture={source}",
+            "--state",
+            str(tmp_path / "state"),
+            "--suite",
+            str(tmp_path / "no-llvm-suite"),
+            "--no-run",
+            "-c",
+            "clang",
+            "--march",
+            "",
+            "--json",
+            str(report),
+        ],
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=120,
+    )
+    unavailable = (
+        "could not resolve",
+        "couldn't resolve",
+        "network is unreachable",
+        "unable to download",
+        "cannot download",
+        "failed to download",
+        "cannot connect to socket",
+        "connection refused",
+        "connection timed out",
+        "cannot fetch",
+        "unable to open database",
+        "error: interrupted by the user",
+    )
+    if result.returncode and any(word in result.stderr.lower() for word in unavailable):
+        pytest.skip("Nix is unavailable/offline: " + result.stderr[-500:])
+    assert result.returncode == 0, result.stderr
+    entries = json.loads(report.read_text())["results"]
+    assert [(entry["benchmark"], entry["status"]) for entry in entries] == [
+        ("fixture/program/hello", "ok")
+    ]
+    assert bench.file_hash(source / "flake.lock") == lock_hash
+    runtime = next((tmp_path / "state/work").glob("run-*/runtime/*/program"))
+    (runtime / "Output/nested/input").write_text("private\n")
+    (runtime / "Output/new").write_text("private\n")
+    references = list(runtime.parent.glob("references/*/hello.reference_output"))
+    assert len(references) == 1 and not references[0].is_relative_to(runtime)

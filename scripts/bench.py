@@ -6,6 +6,7 @@
     python scripts/bench.py -c main=llpc -c wip=llpc:~/dev/llparse_claude
     python scripts/bench.py test/inputs/queens.ll:13 --offsets 8 --json q.json
     python scripts/bench.py --external example=/path/to/build --no-run -c clang
+    python scripts/bench.py --external-flake example=/path/to/suite --no-run
 
 Benchmarks are llvm-test-suite programs, named by their path under
 SingleSource/Benchmarks or any unique part of it, a MultiSource program by
@@ -30,6 +31,10 @@ fail. Without positional names, --external selects its unskipped workloads
 instead of the LLVM default set. Sources, headers and runtime data are hashed
 by contents, including ignored files; no Git checkout is required. See
 doc/bench.md, "External suites", for the complete build and test grammar.
+--external-flake [SUITE=]DIR[#PACKAGE] first builds a locked local flake's
+package (default: benchmark) with nix build, then consumes its prepared output.
+Store paths, including their hashes, identify the build in artifact keys;
+all runtime writes go to private copies, never the store.
 
 Each translation unit becomes one LLVM IR file, `clang -O3 -march=native`
 (see --march) with Nix's hardening off, and every configuration (`-c`,
@@ -178,6 +183,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -1160,6 +1166,12 @@ def external_benchmark(
         print(
             f"warning: {name}: no VERIFY; checking exit status 0 only", file=sys.stderr
         )
+    # Store outputs are fully prepared, even if they retain Ninja link metadata.
+    setup = None
+    if not read_only_directory(build) and (
+        (build / "build.ninja").exists() or (build / "Makefile").exists()
+    ):
+        setup = shlex.join(["cmake", "--build", str(build), "--target", target])
     return Benchmark(
         name=name,
         source=executable.parent,
@@ -1168,12 +1180,8 @@ def external_benchmark(
         stdin=stdin,
         workdir=cwd,
         libraries=libraries,
-        setup=(
-            shlex.join(["cmake", "--build", str(build), "--target", target])
-            if (build / "build.ninja").exists() or (build / "Makefile").exists()
-            else None
-        ),
-        setup_lock=build / ".bench.lock",
+        setup=setup,
+        setup_lock=build / ".bench.lock" if setup else None,
         external_build=build,
         verify_commands=verify_commands,
         verify_inputs=verify_inputs,
@@ -1186,6 +1194,65 @@ def external_benchmark(
         else None,
         code_size=size,
     )
+
+
+def read_only_directory(directory: Path) -> bool:
+    """Recognize immutable inputs even when running as root in a test environment."""
+    return not directory.stat().st_mode & 0o222 or not os.access(directory, os.W_OK)
+
+
+def external_flake_builds(specs: list[str]) -> list[str]:
+    """Realize local locked flakes as external builds; surface Nix errors as SETUP."""
+    builds = []
+    for spec in specs:
+        prefix, separator, source = spec.partition("=")
+        source = source if separator else prefix
+        directory, fragment, package = source.partition("#")
+        package = package if fragment else "benchmark"
+        # Explicit path refs work for a suite nested in this repository too;
+        # implicit Git refs would look for the root flake instead.
+        directory = directory.removeprefix("path:")
+        path = Path(directory).expanduser().resolve()
+        if not package or not (path / "flake.nix").is_file():
+            fail(f"SETUP external flake {spec}: expected DIR[#PACKAGE] with flake.nix")
+        if not (path / "flake.lock").is_file():
+            fail(f"SETUP external flake {spec}: missing committed flake.lock")
+        if separator and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", prefix):
+            fail(f"SETUP external flake {spec}: invalid suite name {prefix}")
+        print(f"building external flake: {path}#{package}", file=sys.stderr)
+        try:
+            result = run(
+                [
+                    "nix",
+                    "--extra-experimental-features",
+                    "nix-command flakes",
+                    "build",
+                    "--no-link",
+                    "--print-out-paths",
+                    "--no-write-lock-file",
+                    "--no-update-lock-file",
+                    f"path:{path}#{package}",
+                ],
+                timeout=COMPILE_TIMEOUT,
+            )
+        except (OSError, RuntimeError) as error:
+            fail(f"SETUP external flake {spec}: {error}")
+        if result.returncode:
+            tail = "\n".join(
+                (result.stderr or result.stdout).strip().splitlines()[-20:]
+            )
+            fail(
+                f"SETUP external flake {spec} (nix exited {result.returncode}):\n"
+                f"{tail[-4000:]}"
+            )
+        outputs = result.stdout.strip().splitlines()
+        if len(outputs) != 1 or not Path(outputs[0]).is_absolute():
+            fail(f"SETUP external flake {spec}: expected one Nix output directory")
+        build = Path(outputs[0]).resolve()
+        if not (build / "compile_commands.json").is_file():
+            fail(f"SETUP external flake {spec}: {build} has no compile_commands.json")
+        builds.append(f"{prefix}={build}" if separator else str(build))
+    return builds
 
 
 def select_external(
@@ -1206,7 +1273,12 @@ def select_external(
         prefixes.add(prefix)
         if not (build / "compile_commands.json").is_file():
             fail(f"{build}: missing compile_commands.json; configure the suite first")
-        tests = sorted(build.rglob("*.test"))
+        tests = sorted(
+            parent / name
+            for parent, _directories, files in build.walk(follow_symlinks=True)
+            for name in files
+            if name.endswith(".test")
+        )
         if not tests:
             fail(f"{build}: no .test files")
         entries = (
@@ -3370,6 +3442,14 @@ def main() -> None:
         help="discover tests in a configured external CMake build; repeatable",
     )
     parser.add_argument(
+        "--external-flake",
+        action="append",
+        default=[],
+        metavar="[SUITE=]DIR[#PACKAGE]",
+        help="build a locked suite flake and use its output as --external; "
+        "repeatable (default package: benchmark)",
+    )
+    parser.add_argument(
         "--march",
         default="native",
         help="-march for building the IR, '' for none (default: %(default)s)",
@@ -3484,11 +3564,21 @@ def isolate_runtime(benchmark: Benchmark, directory: Path, state: Path) -> None:
     """Give all configurations of this program private writable runtime data,
     in a directory of the same name as the suite's: lambda prints the name of
     the directory it runs in."""
-    source = benchmark.run_directory.resolve()
+    # Keep the joined spelling: %S paths may traverse symlinked directories.
+    source = (
+        benchmark.run_directory.absolute()
+        if benchmark.external_build is not None
+        else benchmark.run_directory.resolve()
+    )
     directory = directory / source.name
     shutil.copytree(
         source, directory, ignore=functools.partial(runtime_ignore, state=state)
     )
+    if benchmark.external_build is not None:
+        # copytree preserves store permissions; only our private copy is writable.
+        for path in [directory, *directory.rglob("*")]:
+            path.chmod(stat.S_IMODE(path.stat().st_mode) | stat.S_IWUSR)
+        (directory / "Output").mkdir(exist_ok=True)
     benchmark.runtime_origin = str(source)
     benchmark.runtime_files = tuple(
         (str(path.relative_to(directory)), file_hash(path))
@@ -3543,12 +3633,11 @@ def _prepare_benchmark(benchmark: Benchmark) -> str | None:
             raise RuntimeError(f"setup exited {result.returncode}: {diagnostic[-300:]}")
         # lit creates this directory for temporary test files before running
         # a program. Some suite commands also write their own output into it.
-        (benchmark.run_directory / "Output").mkdir(exist_ok=True)
+        if benchmark.external_build is None:
+            (benchmark.run_directory / "Output").mkdir(exist_ok=True)
     for reference in benchmark.verify_inputs:
         if not reference.is_file():
             raise RuntimeError(f"missing benchmark reference: {reference}")
-    if benchmark.external_build is not None:
-        (benchmark.run_directory / "Output").mkdir(exist_ok=True)
     if benchmark.stdin and not benchmark.stdin.is_file():
         raise RuntimeError(f"missing benchmark input: {benchmark.stdin}")
     return (
@@ -3559,10 +3648,14 @@ def _prepare_benchmark(benchmark: Benchmark) -> str | None:
 
 
 def run_benchmarks(args: argparse.Namespace) -> None:
+    external_builds = [
+        *getattr(args, "external", []),
+        *external_flake_builds(getattr(args, "external_flake", [])),
+    ]
     selected_external, remaining = select_external(
-        getattr(args, "external", []), args.benchmarks, args.code_size
+        external_builds, args.benchmarks, args.code_size
     )
-    external_only = bool(getattr(args, "external", [])) and not remaining
+    external_only = bool(external_builds) and not remaining
     args.benchmarks = remaining
     if not external_only and (
         any(not spec.partition(":")[0].endswith(".ll") for spec in args.benchmarks)

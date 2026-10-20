@@ -25,18 +25,81 @@ of gathers, masked memory or dependency chains; measure cycles separately.
 
 ## External suites
 
-`--external [NAME=]BUILD_DIR` (repeatable) adds an already configured CMake
-build. The suite owns configuration and data acquisition; bench never configures
-it and does not require llvm-test-suite, its CMake cache, `fpcmp-target`, or
-`HashProgramOutput.sh`. Use the suite's `flake.nix`/`flake.lock` and `nix develop`
-when provided, both to configure the suite and run the harness. In that shell:
+`--external-flake [SUITE=]DIR[#PACKAGE]` (repeatable) builds a local locked
+suite flake and consumes its output as a prepared external build directory.
+PACKAGE defaults to `benchmark`; SUITE supplies the benchmark-name prefix:
 
 ```sh
+python scripts/bench.py --external-flake zstd=/path/to/zstd_bench --no-run -c clang
+python scripts/bench.py --external-flake spec=/path/to/spec#benchmark train
+```
+
+A suite has `flake.nix` and a committed `flake.lock`, normally pinning stable
+nixpkgs 26.05. The recommended package layout separates what to compile from
+what to run:
+
+| Flake output | Contents and dependencies |
+| --- | --- |
+| `packages.<system>.sources` | Sources, headers, generated headers and `compile_commands.json`; source paths and flags refer to store paths, never `/build` sandbox paths. |
+| `packages.<system>.workload` | `.test` files, input data, committed/fetched references and optional `bench.toml`; independent of compilers, sources packages and compiled executables. |
+| `packages.<system>.benchmark` | `symlinkJoin` or equivalent of sources and workload, with the build-directory layout below. |
+| `packages.<system>.default` | Alias of `benchmark`. |
+| `devShells.<system>.default` | Pinned tools for debugging and deliberate reference regeneration. |
+
+Fetch third-party sources/data with pinned hashes (`fetchFromGitHub`, `fetchurl`
+or `fetchzip`), or use files from the suite repository. Large datasets such as
+Silesia belong in a separate fixed-output fetch derivation referenced by the
+workload, independent of compiler variants; do not commit mixed-license data.
+References absent from fetched inputs must be committed separately. Never
+produce reference outputs in a derivation that compiles and runs the tested
+program: that would make the oracle follow the compiler under comparison.
+Suite documentation should give a deliberate regeneration command, for example
+`nix develop -c ./scripts/regen-references`, using its pinned Clang and
+cross-checking with GCC before updating the committed files.
+
+The derivations complete native preparation at build time. Install phases
+rewrite compilation-database paths to `$out` or other store paths, and retain
+all referenced sources, headers, inputs and references. No Ninja invocation,
+configuration or write to the result may be needed later. RUN names the program
+symbolically as `%S/PROGRAM`, never a built executable's store path or hash;
+the harness binds it to each configuration and padding variant that it builds.
+
+The harness invokes `nix --extra-experimental-features 'nix-command flakes'
+build --no-link --print-out-paths --no-write-lock-file --no-update-lock-file
+path:ABSOLUTE_DIR#PACKAGE`. Explicit `path:` references also work for suites
+nested inside a larger Git repository. Lock files are required and are not
+updated. The selected package must return one output directory. Nix evaluation
+or build failures terminate discovery with a `SETUP external flake` diagnostic
+and the tail of Nix's error; missing Nix also reports SETUP, without a traceback.
+No benchmark results are available when discovery itself fails.
+
+Only the joined output is consumed. Compilation databases and workload trees
+may be symlinks into other derivations, including relative directory symlinks.
+Read-only builds skip native preparation and lock creation, even if they retain
+`build.ninja` for link metadata. Runtime data is copied once per selected
+workload, shared across its configurations/offsets, with symlinks followed and
+private files/directories made writable. `Output/` is created only privately;
+reference snapshots remain outside that writable runtime directory. Store inputs
+are never modified. The full canonical joined store path, including its hash,
+is part of IR and runtime cache identity, in addition to content hashing.
+
+`test/bench_external/flake.nix` is a small working split example. Its sources
+package contains hand-written LLVM IR; its compiler-independent workload uses
+a committed text oracle. The joined output deliberately uses a relative
+workload-directory symlink and read-only input files. Run it with
+`--external-flake hello=test/bench_external --no-run -c clang`. Its integration
+test skips when Nix or the required downloads are unavailable.
+
+`--external [NAME=]BUILD_DIR` remains available for already configured CMake
+builds and manually realized store outputs. It does not configure suites or
+require llvm-test-suite helpers. For manual development, use the suite shell:
+
+```sh
+nix develop /path/to/suite
 cmake -G Ninja -S /path/to/suite -B /path/to/build \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 python scripts/bench.py --external example=/path/to/build --no-run -c clang
-python scripts/bench.py --external example=/path/to/build train
 ```
 
 Configure after fetching any suite data. Compiler paths and include directories
@@ -56,7 +119,7 @@ BUILD/
   bench.toml                  # optional: workload metadata, described below
   program/
     CMakeFiles/program.dir/    # object paths recorded in compile_commands.json
-    program                   # executable target; bench builds its own variants
+    program                   # logical RUN name; native executable not required
     test.test                 # workloads may share the same executable
     train.test
     input/                    # runtime data, including symlinks to source data
@@ -76,10 +139,11 @@ With Ninja, libraries come from `LINK_LIBRARIES`; paths are relative to BUILD.
 With no Ninja file, only the default system libraries are linked. Custom
 link scripts, response files and arbitrary link flags are outside this contract.
 
-When `build.ninja` or `Makefile` is present, `cmake --build BUILD --target TARGET`
-runs under a build-local lock before preparing inputs. This also runs native
-build dependencies and POST_BUILD data-generation commands. Otherwise the
-build must already contain all required inputs. Multiple workloads for one
+For a writable development build with `build.ninja` or `Makefile`,
+`cmake --build BUILD --target TARGET` runs under a build-local lock before
+preparing inputs, including native build dependencies and POST_BUILD data
+commands. Read-only prepared outputs skip this step. Otherwise the build must
+already contain all required inputs. Multiple workloads for one
 target share one IR artifact. A minimal prepared example, needing no native
 build, is `test/bench_external`: its database directly names LLVM IR. Run it
 with `--external hello=test/bench_external --no-run -c clang`.
@@ -89,11 +153,12 @@ NAME becomes `BUILD-basename-PATHHASH`; equally named build directories remain
 distinct. Explicit prefixes must be unique and contain letters, digits, dots,
 underscores or hyphens, starting with a letter or digit. Work directories also
 include a hash of the full name and build path, avoiding slash/underscore
-collisions. With `--external` and no positional names, all unskipped external
-workloads run; the default LLVM set is not added. An explicit `--code-size`
-filters this default selection. Positional full names, final components or
+collisions. With `--external` or `--external-flake` and no positional names,
+all unskipped external workloads run; the default LLVM set is not added. An
+explicit `--code-size` filters this default selection. Positional full names, final components or
 substrings select workloads, including skipped ones; unmatched names use the
-existing LLVM/`.ll` selection. Without `--external`, defaults are unchanged.
+existing LLVM/`.ll` selection. Without either external option, defaults are
+unchanged.
 
 ### Test grammar and verification
 
