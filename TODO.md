@@ -899,6 +899,15 @@ in doc/benchmark_log.md.
 
 ## Smaller items
 
+- zstd (`~/dev/zstd_bench`, doc/benchmark_log.md "zstd on the Silesia and
+  Canterbury corpora") executes 4-10% more instructions than llc's code,
+  most in `ZSTD_decompressSequences` and
+  `HUF_decompress4X1_usingDTable_internal`. Under pressure llpc reloads the
+  same spilled table bases before each use where llc reloads them once per
+  iteration; find out why in the allocator before changing anything. Its
+  cycles also want a quiet machine: three of its four workloads ran
+  disturbed.
+
 - Rotating loop-carried copies now preserve the old value into its free
   header home before defining its successor (`_move_carried_value()` in
   regalloc). This removes the extra next-node copy in lists. Header-local

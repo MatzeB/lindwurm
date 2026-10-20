@@ -164,6 +164,54 @@ paths or bench.toml. Validation artifacts are in
 samples are retained under
 `/home/matze/llparse_bench_state/reports/function-2026-10-19/`.
 
+||||||| parent of 250f2755 (Benchmark log, TODO: zstd coverage and its gap to llc)
+## 2026-10-19: zstd on the Silesia and Canterbury corpora
+
+**Suite:** `~/dev/zstd_bench` at `e71fb9c` (doc/bench.md, "zstd on the
+Silesia and Canterbury corpora"): zstd 1.5.7 without assembly or threads,
+four workloads over Silesia and Canterbury's large corpus, run with
+`--external-flake zstd=~/dev/zstd_bench`. Compiler `claude_3_zstd`
+(`0ddab0d2` plus docs); LLVM/Clang 21.1.8; i5-1340P under other agents' load
+(load average 5 to 8 of 16 CPUs).
+
+**Coverage:** llpc compiles all 27 translation units, and all four workloads
+print their references exactly with `-march=native` and with
+`--march x86-64-v3`. Before this branch, seven units stopped at
+`llvm.prefetch` and `llvm.x86.bmi.bzhi.64`, the program did not link for
+want of `.weak` on zstd's extern_weak tracing hooks, and with x86-64-v3 nine
+units failed an assertion zeroing the destination of a 32-bit `lzcnt` or
+`popcnt` (false-dependency tuning). Each has a test now (`prefetch_asm.mi`,
+`bzhi_asm.mi`, `weak_declarations_asm.mi`, `count_false_dependency_asm.mi`).
+
+**Instructions** (callgrind `Ir`, `--march x86-64-v3`; llc's and clang's
+native code uses GFNI, which valgrind 3.26 cannot run):
+
+| Workload | llpc | llc | clang | llpc / llc |
+|---|---:|---:|---:|---:|
+| `zstd/test` | 6.20G | 6.01G | 6.02G | 1.03 |
+| `zstd/train` | 19.1G | 18.3G | 18.2G | 1.04 |
+| `zstd/ref` | 55.7G | 53.3G | 53.2G | 1.05 |
+| `zstd/decompress` | 63.3G | 57.6G | 57.7G | 1.10 |
+
+`perf stat` instructions with `-march=native` give the same picture: llpc
+139G, llc 130G, clang 130G over the four.
+
+**Cycles** (`-march=native`, `-r 5`, P-core): only `zstd/decompress` ran
+undisturbed for all three: llpc 18.5G, llc 18.2G, clang 18.2G. The others
+had a busy SMT sibling in most runs (llpc/llc 24.0G/20.7G for `ref`,
+2.19G/2.31G for `test`, 7.44G/7.11G for `train`) and need a quiet machine.
+
+**Static:** llpc 169,003 instructions, 7,137 `jmp`, 38,428 `(%rsp)`
+accesses (x86-64-v3); llc 137,860 / 4,689 / 18,675.
+
+**Where the instructions go** (`zstd/decompress`, x86-64-v3):
+`ZSTD_decompressSequences` 35.3G against llc's 31.5G and
+`HUF_decompress4X1_usingDTable_internal` 4.30G against 2.91G make most of
+the gap. Both inner loops spill under pressure in either compiler; in the
+first, llpc reloads the same table bases from the stack for each of their
+uses (`mov 0xe0(%rsp),%r12` before every access), where llc loads each once
+per iteration. The cause in the allocator is not verified yet.
+
 ## 2026-10-19: llpc versus llc next candidates
 
 **Scope:** docs-only follow-up to the first wins audit below. Compiler
