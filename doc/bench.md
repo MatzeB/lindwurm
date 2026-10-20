@@ -162,9 +162,12 @@ unchanged.
 
 ### Test grammar and verification
 
-Tests contain blank lines, whole-line `#` comments, exactly one `RUN:` and zero
-or more `VERIFY:` lines. Tokens use shell quoting, but commands are executed
-as argument lists. RUN has exactly this shape:
+Tests contain blank lines, whole-line `#` comments, exactly one `RUN:`, and
+optional verification: `VERIFY:` commands or the standalone
+`VERIFY-EXIT-STATUS` marker.
+Optional `BENCH:` metadata lines are described below. Command tokens use
+shell quoting, but commands are executed as argument lists. RUN has exactly
+this shape:
 
 ```text
 RUN: cd %S[/SUBDIRECTORY] ; %S/PROGRAM ARG... [< INPUT]
@@ -203,14 +206,38 @@ absolute paths outside BUILD; preparation validates and snapshots them too.
 
 Every external program must exit zero, independently of its output. Failed
 comparisons report `WRONG`. Missing references or input files report `SETUP`;
-unsupported syntax is an error. No VERIFY emits a warning and checks only exit
-status zero. External suites never adopt the first configuration's output as
+unsupported syntax is an error. A self-checking program declares that exit
+status zero is its entire correctness check with a standalone line:
+
+```text
+RUN: cd %S ; %S/SELF_CHECKING_PROGRAM
+VERIFY-EXIT-STATUS
+```
+
+The marker has no colon or arguments, may appear once, and cannot accompany
+`VERIFY:` commands. It ignores program output and emits no missing-verification
+warning. A test with neither form still emits
+`no VERIFY; checking exit status 0 only`, and requires exit status zero.
+External suites never adopt the first configuration's output as
 an implicit reference, and there is no opt-in fallback. Existing LLVM suite
 output conventions, including their exit trailers and output hashes, stay intact.
 
 ### Optional metadata and cache identity
 
-`BUILD/bench.toml` is a sparse override file, not a required inventory:
+Workload metadata may live beside RUN and verification in the `.test` file.
+Each `BENCH:` line contains a TOML assignment; the lines form one TOML
+document, so duplicate keys are errors. For example:
+
+```text
+BENCH: timed = false
+RUN: cd %S ; %S/SELF_CHECKING_PROGRAM
+VERIFY-EXIT-STATUS
+```
+
+For a workload selected only when named, use
+`BENCH: skipped = "large input: run explicitly"`. No run-type or size policy
+is inferred from filenames. `BUILD/bench.toml` remains an optional sparse
+override file; its keys take precedence over the same keys in BENCH lines:
 
 ```toml
 [[benchmark]]
@@ -228,16 +255,21 @@ skipped = "run explicitly when the large input is wanted"
 ```
 
 Defaults are `timed = true`, unknown layout sensitivity (counts as moving),
-`code_size = "medium"`, `profile_processes = false`, no skip. The file uses the
-same `[[benchmark]]` shape and `ENTRY_KEYS` validation as `benchmarks.toml`;
+`code_size = "medium"`, `profile_processes = false`, no skip. Both metadata
+forms use `ENTRY_KEYS` and the same value validation. The optional file uses the
+same `[[benchmark]]` shape as `benchmarks.toml`;
 unknown keys, invalid values, duplicate paths and nonexistent `.test` paths
 are rejected. `timed`, `skipped`, `layout_sensitive`, `code_size`,
 `profile_processes`, and `target` are supported. `args`, `stdin`, `flags`, and
 `suite_settings` are rejected for external entries: RUN and CMake already
 provide that information. A suite may copy/generate `bench.toml` during CMake
-configuration. This file exists because whether a workload is long enough to
-time, is sensitive to code layout, or needs the process profiler cannot be
-reliably inferred from CMake or a command line.
+configuration. `path` is only allowed in that file; a BENCH line cannot rename
+its workload. Both layers are validated before merging, so an override cannot
+hide invalid metadata. These settings exist because whether a workload is
+long enough to time, is sensitive to code layout, or needs the process profiler
+cannot be reliably inferred from CMake or a command line. BENCH lines keep
+suite-owned defaults with the workload; the optional file can tune an existing
+build without editing each test.
 
 External IR keys include the canonical build directory, source and transitive
 header contents (Clang dependency discovery), compiler identity, flags and
@@ -300,13 +332,14 @@ python scripts/bench.py --external-flake spec=bench_suites/spec2006redist \
 ```
 
 Without names the train inputs run, timed, and the test inputs, untimed;
-the ref inputs run when named. The redistributable sources include no
-outputs, so the references are committed in the suite, made with the
-pinned clang and checked against gcc; every check is an exact `diff`. Its
-README lists what is left out and why (perlbench has no SPEC sources there,
-hmmer's swiss41 database is missing, the rest is Fortran or unmodified
-upstream code), how to regenerate the references, and how to configure a
-build directory by hand.
+the ref inputs run when named. CMake writes this policy into each `.test`
+with BENCH metadata; the suite needs no `bench.toml`. The redistributable
+sources include no outputs, so the references are committed in the suite,
+made with the pinned clang and checked against gcc; every check is an exact
+`diff`. Its README lists what is left out and why (perlbench has no SPEC
+sources there, hmmer's swiss41 database is missing, the rest is Fortran or
+unmodified upstream code), how to regenerate the references, and how to
+configure a build directory by hand.
 
 ## Processes and threads
 

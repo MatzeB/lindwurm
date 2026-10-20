@@ -609,6 +609,12 @@ Use `scripts/bench.py --code-size medium` with the MultiSource entries in
 The historical inventories and failures are in doc/benchmark_log.md;
 parser/selector coverage alone is not a runtime result.
 
+**For later: flake variants.** Consider packages such as `benchmark-simd`
+alongside `benchmark`, with consistent names for size and run-type variants.
+Keep compiler/source variants separate from workload sizes and test/train/ref
+selection, and let variants share fetched inputs and committed references.
+Settle the naming before extending `--external-flake` selection.
+
 ## Where llc executes fewer instructions
 
 These stable item numbers refer to the rankings in doc/benchmark_log.md,

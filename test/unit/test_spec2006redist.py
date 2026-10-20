@@ -45,9 +45,9 @@ def workload(tmp_path_factory: pytest.TempPathFactory) -> Path:
             [
                 {
                     "directory": ".",
-                    "file": f"/src/{program}.c",
-                    "command": f"clang -DSPEC_CPU -c /src/{program}.c",
-                    "output": f"{program}/CMakeFiles/{program}.dir/main.c.o",
+                    "file": f"/src/{program}.ll",
+                    "command": f"clang -DSPEC_CPU -c /src/{program}.ll",
+                    "output": f"{program}/CMakeFiles/{program}.dir/main.ll.o",
                 }
                 for program in PROGRAMS
             ]
@@ -57,6 +57,7 @@ def workload(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def test_every_test_is_accepted(workload: Path) -> None:
+    assert not (workload / "bench.toml").exists()
     benchmarks, remaining = bench.select_external([f"spec={workload}"], ["spec/"], None)
     assert not remaining
     names = {b.name for b in benchmarks}
@@ -67,11 +68,36 @@ def test_every_test_is_accepted(workload: Path) -> None:
         assert benchmark.verify_commands and not benchmark.exit_status_only
         missing = [path for path in benchmark.verify_inputs if not path.is_file()]
         assert not missing, f"{benchmark.name}: no reference {missing}"
+        run_type = benchmark.name.rsplit("/", 1)[1].split(".")[0]
+        assert benchmark.timed == (run_type != "test")
+        assert (benchmark.skipped is not None) == (run_type == "ref")
 
 
 def test_default_selection(workload: Path) -> None:
     benchmarks, _ = bench.select_external([f"spec={workload}"], [], None)
     names = {b.name.removeprefix("spec/") for b in benchmarks}
-    assert names and all(not name.split("/")[1].startswith("ref.") for name in names)
+    assert names == {
+        "403.gcc/test.cccp",
+        "403.gcc/train.integrate",
+        "445.gobmk/test.capture",
+        "445.gobmk/test.connect",
+        "445.gobmk/test.connect_rot",
+        "445.gobmk/test.connection",
+        "445.gobmk/test.connection_rot",
+        "445.gobmk/test.cutstone",
+        "445.gobmk/test.dniwog",
+        "445.gobmk/train.arb",
+        "445.gobmk/train.arend",
+        "445.gobmk/train.arion",
+        "445.gobmk/train.atari_atari",
+        "445.gobmk/train.blunder",
+        "445.gobmk/train.buzco",
+        "445.gobmk/train.nicklas2",
+        "445.gobmk/train.nicklas4",
+        "456.hmmer/test.bombesin",
+        "456.hmmer/train.leng100",
+        "462.libquantum/test.33_5",
+        "462.libquantum/train.143_25",
+    }
     timed = {b.name.rsplit("/", 1)[1].split(".")[0] for b in benchmarks if b.timed}
     assert timed == {"train"}

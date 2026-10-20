@@ -26,11 +26,14 @@ Repeatable --external [NAME=]BUILD_DIR discovers workloads from .test files
 in an already configured CMake build, with compile_commands.json and optional
 bench.toml metadata. RUN specifies the executable, arguments, working directory
 and stdin; explicit diff/fpcmp checks and zstd decompression verify raw output.
-All external runs require exit zero; absent VERIFY warns, absent references
-fail. Without positional names, --external selects its unskipped workloads
-instead of the LLVM default set. Sources, headers and runtime data are hashed
-by contents, including ignored files; no Git checkout is required. See
-doc/bench.md, "External suites", for the complete build and test grammar.
+All external runs require exit zero; VERIFY-EXIT-STATUS explicitly selects
+self-checking programs, otherwise absent VERIFY warns. Missing references
+fail. BENCH: lines supply optional TOML metadata such as timed = false;
+bench.toml entries override it. Without positional names, --external selects
+its unskipped workloads instead of the LLVM default set. Sources, headers and
+runtime data are hashed by contents, including ignored files; no Git checkout
+is required. See doc/bench.md, "External suites", for the complete build and
+test grammar.
 --external-flake [SUITE=]DIR[#PACKAGE] first builds a locked local flake's
 package (default: benchmark) with nix build, then consumes its prepared output.
 Store paths, including their hashes, identify the build in artifact keys;
@@ -406,9 +409,8 @@ class Benchmark:
     external_build: Path | None = None
     verify_commands: tuple[tuple[str, ...], ...] = ()
     verify_inputs: tuple[Path, ...] = ()
-    # A program whose test has no VERIFY line, built with NO_REFERENCE_OUTPUT
-    # (7zip, which prints its own speed): only its exit status counts, as in
-    # the suite.
+    # VERIFY-EXIT-STATUS, or a legacy NO_REFERENCE_OUTPUT program such as
+    # 7zip, which prints its own speed: only its exit status counts.
     exit_status_only: bool = False
     # Serialize only shared CMake configuration/runtime-data generation.
     setup_lock: Path | None = None
@@ -1111,10 +1113,8 @@ def external_verification(
     return tuple(commands), tuple(dict.fromkeys(inputs))
 
 
-def external_benchmark(
-    build: Path, prefix: str, test: Path, entry: dict[str, object]
-) -> Benchmark:
-    """One workload in a configured external build; .test owns its invocation."""
+def validate_external_entry(test: Path, entry: dict[str, object]) -> None:
+    """Validate workload metadata from BENCH lines or a bench.toml override."""
     unknown = set(entry) - ENTRY_KEYS
     if unknown:
         fail(f"{test}: unknown keys {', '.join(sorted(unknown))}")
@@ -1129,15 +1129,51 @@ def external_benchmark(
     size = str(entry.get("code_size", "medium"))
     if size not in CODE_SIZES:
         fail(f"{test}: code_size is one of {', '.join(CODE_SIZES)}")
+    if "target" in entry:
+        target = entry["target"]
+        if not isinstance(target, str) or not target or Path(target).name != target:
+            fail(f"{test}: target must be a CMake target name")
+
+
+def external_benchmark(
+    build: Path, prefix: str, test: Path, entry: dict[str, object]
+) -> Benchmark:
+    """One external workload; .test owns its invocation and metadata defaults."""
     runs, verifies = [], []
+    metadata_lines = []
+    exit_status_only = False
     for line in test.read_text("utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
+        if line == "VERIFY-EXIT-STATUS":
+            if exit_status_only:
+                fail(f"{test}: duplicate VERIFY-EXIT-STATUS")
+            exit_status_only = True
+            continue
         kind, separator, command = line.partition(":")
-        if not separator or kind not in ("RUN", "VERIFY"):
-            fail(f"{test}: expected RUN: or VERIFY:")
-        (runs if kind == "RUN" else verifies).append(command)
+        if not separator or kind not in ("RUN", "VERIFY", "BENCH"):
+            fail(f"{test}: expected RUN:, VERIFY:, BENCH: or VERIFY-EXIT-STATUS")
+        if kind == "BENCH":
+            if not command.strip():
+                fail(f"{test}: empty BENCH metadata")
+            metadata_lines.append(command.strip())
+        else:
+            (runs if kind == "RUN" else verifies).append(command)
+    if exit_status_only and verifies:
+        fail(f"{test}: VERIFY-EXIT-STATUS cannot be combined with VERIFY:")
+    try:
+        metadata = tomllib.loads("\n".join(metadata_lines))
+    except tomllib.TOMLDecodeError as error:
+        fail(f"{test}: invalid BENCH metadata: {error}")
+    if "path" in metadata:
+        fail(f"{test}: BENCH metadata cannot change its test path")
+    # Validate both layers before merging, so overrides cannot hide bad metadata.
+    validate_external_entry(test, metadata)
+    validate_external_entry(test, entry)
+    entry = {**metadata, **entry}
+    skipped = entry.get("skipped")
+    assert skipped is None or isinstance(skipped, str)
     if len(runs) != 1:
         fail(f"{test}: expected exactly one RUN line")
     lexer = shlex.shlex(runs[0], posix=True, punctuation_chars=";<>&|")
@@ -1188,7 +1224,7 @@ def external_benchmark(
     )
     verify_commands, verify_inputs = external_verification(verifies, test, build, cwd)
     name = f"{prefix}/{test.relative_to(build).with_suffix('')}"
-    if not verifies:
+    if not verifies and not exit_status_only:
         print(
             f"warning: {name}: no VERIFY; checking exit status 0 only", file=sys.stderr
         )
@@ -1218,7 +1254,7 @@ def external_benchmark(
         layout_sensitive=(entry["layout_sensitive"] is True)
         if "layout_sensitive" in entry
         else None,
-        code_size=size,
+        code_size=str(entry.get("code_size", "medium")),
     )
 
 

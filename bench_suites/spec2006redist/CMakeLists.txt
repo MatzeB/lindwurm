@@ -18,7 +18,7 @@
 # program writes into its run directory, and REFERENCE a file below
 # SPEC2006_REFERENCE_DIR. The run directory holds links to the input files;
 # a runner copies it first, as the programs write next to them.
-# BUILD/bench.toml, a copy of bench.toml, says which tests bench.py runs
+# BENCH metadata in each test says which inputs bench.py runs and times
 # by default. check.py runs the tests natively to check or regenerate the
 # references (README.md).
 cmake_minimum_required(VERSION 3.20)
@@ -102,6 +102,11 @@ function(spec_run benchmark run_type input)
     set(reference "${REFERENCE}/${benchmark}/${run_type}/${input}.out")
   endif()
   set(test "RUN: ${command}\n")
+  if(run_type STREQUAL "test")
+    string(APPEND test "BENCH: timed = false\n")
+  elseif(run_type STREQUAL "ref")
+    string(APPEND test "BENCH: skipped = \"ref input: run explicitly\"\n")
+  endif()
   if(RUN_COMPRESSED)
     string(APPEND test "VERIFY: zstd -d -f -q -o %t ${reference}.zst\n")
     set(reference "%t")
@@ -113,10 +118,6 @@ function(spec_run benchmark run_type input)
   string(APPEND test "VERIFY: ${diff} ${reference} ${output}\n")
   file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/${run_type}.${input}.test" "${test}")
 endfunction()
-
-if(SPEC2006_TESTS)
-  configure_file(bench.toml bench.toml COPYONLY)
-endif()
 
 add_subdirectory(403.gcc)
 add_subdirectory(445.gobmk)

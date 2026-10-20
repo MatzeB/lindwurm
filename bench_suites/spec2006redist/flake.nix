@@ -56,7 +56,6 @@
             root = ./.;
             fileset = lib.fileset.unions [
               ./CMakeLists.txt
-              ./bench.toml
               ./403.gcc
               ./445.gobmk
               ./456.hmmer
@@ -102,8 +101,8 @@
             '';
           };
           # The tests, their run directories with links to the inputs in
-          # `spec`, the references (committed, check.py makes them) and
-          # bench.toml. No compiler, no program.
+          # `spec`) and the references (committed, check.py makes them).
+          # Selection and timing metadata lives in the tests. No compiler.
           workload = pkgs.stdenvNoCC.mkDerivation {
             pname = "spec2006redist-workload";
             version = specVersion;
@@ -122,7 +121,6 @@
               mkdir -p $out
               cp -r ${./reference} $out/reference
               cd build
-              cp bench.toml $out/
               for test in */*.test; do
                 mkdir -p $out/$(dirname $test)
                 cp -a $test ''${test%.test} $out/$(dirname $test)/

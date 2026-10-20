@@ -44,12 +44,13 @@ It joins two parts, so that the workload never depends on a compiler:
   its name). The sources and headers it names are in the fetched store path.
 - `workload`: one lit-style test per program, run type and input,
   `BENCHMARK/RUNTYPE.INPUT.test`, with its run directory (links to the inputs
-  in the fetched store path), the references and `bench.toml`.
+  in the fetched store path) and the references.
 
-Workloads are named `spec/445.gobmk/test.capture` and so on. `bench.toml`
-leaves the ref inputs out of the default selection (20 s to minutes each
-natively; name them, `ref.` selects all) and does not time the test
-inputs, which check the programs.
+Workloads are named `spec/445.gobmk/test.capture` and so on. CMake emits
+`BENCH: timed = false` in test inputs, which check the programs, and
+`BENCH: skipped = "ref input: run explicitly"` in ref inputs. Train inputs
+use the timed default. Name a ref input to run it; `ref.` selects all.
+No `bench.toml` is required.
 
 ## The development shell
 

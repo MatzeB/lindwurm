@@ -118,6 +118,89 @@ def test_missing_verify_warns_and_requires_exit_zero(
     assert bench.check_output(benchmark, "exit 1\n", None) == "exit status 1"
 
 
+def test_explicit_exit_status_marker(
+    external: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (external / "hello.test").write_text(
+        "# A self-checking program may print arbitrary diagnostics.\n"
+        "VERIFY-EXIT-STATUS\n"
+        "RUN: cd %S ; %S/hello\n"
+    )
+    benchmark = selected(external)
+    assert not capsys.readouterr().err
+    assert benchmark.exit_status_only and not benchmark.verify_commands
+    assert bench.check_output(benchmark, "arbitrary\nexit 0\n", "different") is None
+    assert bench.check_output(benchmark, "exit 2\n", None) == "exit status 2"
+    assert bench.check_output(benchmark, "missing exit trailer\n", None) is not None
+
+
+@pytest.mark.parametrize(
+    "verification",
+    [
+        "VERIFY-EXIT-STATUS\nVERIFY-EXIT-STATUS\n",
+        "VERIFY-EXIT-STATUS:\n",
+        "VERIFY-EXIT-STATUS 0\n",
+        "VERIFY-EXIT-STATUS\nVERIFY: diff %o %S/hello.reference_output\n",
+    ],
+)
+def test_invalid_exit_status_marker(external: Path, verification: str) -> None:
+    (external / "hello.test").write_text("RUN: cd %S ; %S/hello\n" + verification)
+    with pytest.raises(SystemExit, match="VERIFY-EXIT-STATUS"):
+        selected(external)
+
+
+def test_inline_metadata_and_overrides(external: Path) -> None:
+    test = external / "hello.test"
+    test.write_text(
+        'BENCH: timed = false\nBENCH: skipped = "explicit input"\n'
+        "BENCH: profile_processes = true\nBENCH: layout_sensitive = false\n"
+        'BENCH: code_size = "small"\nBENCH: target = "hello"\n' + test.read_text()
+    )
+    assert bench.select_external([str(external)], [], None) == ([], [])
+    benchmarks, remaining = bench.select_external([str(external)], ["hello"], None)
+    assert not remaining
+    benchmark = benchmarks[0]
+    assert not benchmark.timed and benchmark.skipped == "explicit input"
+    assert benchmark.profile_processes and benchmark.layout_sensitive is False
+    assert benchmark.code_size == "small"
+    (external / "bench.toml").write_text(
+        '[[benchmark]]\npath="hello.test"\ntimed=true\n'
+    )
+    benchmarks, _ = bench.select_external([str(external)], ["hello"], None)
+    assert benchmarks[0].timed and benchmarks[0].skipped == "explicit input"
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        "",
+        "timed = nope",
+        'timed = "false"',
+        "timed = false\nBENCH: timed = true",
+        "unknown = true",
+        'path = "another.test"',
+        'args = ["extra"]',
+        'flags = ["-O2"]',
+        'stdin = "input"',
+        "suite_settings = true",
+        "skipped = false",
+        'code_size = "large"',
+        'profile_processes = "true"',
+        "layout_sensitive = 1",
+        'target = "../hello"',
+    ],
+)
+def test_invalid_inline_metadata(external: Path, metadata: str) -> None:
+    test = external / "hello.test"
+    test.write_text(f"BENCH: {metadata}\n" + test.read_text())
+    # Valid overrides must not hide invalid declarations in the workload.
+    (external / "bench.toml").write_text(
+        '[[benchmark]]\npath="hello.test"\ntimed=true\n'
+    )
+    with pytest.raises(SystemExit):
+        selected(external)
+
+
 @pytest.mark.parametrize(
     "line",
     [
@@ -205,7 +288,7 @@ def test_ir_shared_and_source_changes_invalidate(
     assert second["example/hello"] != first["example/hello"]
 
 
-def test_cli_wrong_and_ok(external: Path, tmp_path: Path) -> None:
+def test_cli_verification_modes(external: Path, tmp_path: Path) -> None:
     report = tmp_path / "report.json"
     command = [
         sys.executable,
@@ -238,6 +321,17 @@ def test_cli_wrong_and_ok(external: Path, tmp_path: Path) -> None:
     assert (
         entry["status"] == "SETUP" and "missing benchmark reference" in entry["detail"]
     )
+    (external / "hello.test").write_text("RUN: cd %S ; %S/hello\nVERIFY-EXIT-STATUS\n")
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "no VERIFY" not in result.stderr
+    assert json.loads(report.read_text())["results"][0]["status"] == "ok"
+    source = external / "hello.ll"
+    source.write_text(source.read_text().replace("ret i32 0", "ret i32 3"))
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode != 0
+    entry = json.loads(report.read_text())["results"][0]
+    assert entry["status"] == "WRONG" and entry["detail"] == "exit status 3"
 
 
 def test_runtime_keys_follow_data_but_not_private_paths(
