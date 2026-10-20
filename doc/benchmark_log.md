@@ -35,6 +35,85 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-20: BOLT instrumentation as instruction profiler
+
+`bench.py --profiler bolt` (doc/bench.md, "BOLT instrumentation instead of
+callgrind"), added in ed25625a on main a4c50c4b, against callgrind with
+`--collect-jumps=yes` as of cea1be3c (before `--skip-plt=no`), measured
+with the branch on cea1be3c. llpc of cea1be3c and llc 21.1.8, `--march x86-64-v3`
+so that valgrind decodes the code; llvm-bolt 23.1.0 (`nix build .#bolt`),
+21.1.8 for the first zstd comparisons, with identical counts.
+
+**Accuracy.** The per-instruction rows of BOLT and callgrind, compared
+instruction by instruction on the same executables:
+
+- function_bench `train` (13 programs, llpc and llc, 26 executables) and the
+  `hello` example: every instruction and every conditional branch's taken
+  count agrees, except crt's `register_tm_clones` and
+  `deregister_tm_clones` (15 instructions, not rewritten), `_start`'s `hlt`
+  (+1, after the call of `__libc_start_main` that does not return) and calls
+  through the PLT, which that callgrind charged with the stub (fannkuch:
+  231M instructions, its `memcpy` calls; n-body 2.0M). Executable totals differ
+  by those alone.
+- zstd `test`, llc: the same, plus two conditional tail calls BOLT counts as
+  taken and callgrind not at all. llpc: the same plus
+  `HUF_readDTableX1_wksp` (422K instructions), which BOLT does not rewrite.
+- zstd `decompress`: BOLT misses `ZSTD_compressBlock_fast_extDict_generic`
+  in both (2.52G of 59.6G instructions for llpc, 2.50G of 53.8G for llc) and
+  llpc's `HUF_readDTableX1_wksp` (54M); all else agrees as above. Callgrind's
+  `Ir` adds the loader and libc: 6.20G against BOLT's 6.16G for llpc on
+  `zstd/test`, 162K against 34 for `hello`.
+- Not rewritten in zstd (`-print-cfg` IsSimple 0): llpc
+  `HUF_readDTableX1_wksp`, `ZSTD_compressBlock_fast_extDict_generic`,
+  `ZSTD_compressBlock_doubleFast_extDict_generic`; llc `ZSTD_fillHashTable`,
+  `ZSTD_fillDoubleHashTable`, `ZSTD_dedicatedDictSearch_lazy_loadDictionary`,
+  `ZSTD_compressBlock_fast_extDict_generic`; clang and llc `-march=native`
+  builds also `ZSTD_compressBlock_doubleFast_extDict(_generic)`. All are
+  indirect jumps whose table BOLT does not find ("failed to post-process
+  indirect branches"), one an indirect tail call it rejects. In function_bench
+  only the crt pair.
+
+**Speed.** Wall time, one run under callgrind, the minimum of three
+otherwise, of instrumented binaries prepared beforehand (rewriting takes
+llvm-bolt 0.3 s for zstd, 0.01 s for a function_bench kernel).
+function_bench at a quarter of its `test` iterations; one window with the
+one-minute load average at 1.10 before and 1.05 after, other agents idle:
+
+| program | config | native | BOLT | callgrind | callgrind/BOLT |
+|---|---|---:|---:|---:|---:|
+| zstd/test | llpc | 0.57 s | 2.95 s (5.2x) | 15.3 s (27x) | 5.2 |
+| zstd/test | llc | 0.57 s | 3.46 s (6.1x) | 14.8 s (26x) | 4.3 |
+| fib | llpc | 0.44 s | 2.54 s (5.8x) | 23.5 s (53x) | 9.3 |
+| fib | llc | 0.42 s | 3.60 s (8.6x) | 23.8 s (57x) | 6.6 |
+| salsa20 | llpc | 0.37 s | 0.61 s (1.6x) | 2.3 s (6x) | 3.8 |
+| salsa20 | llc | 0.35 s | 0.42 s (1.2x) | 2.3 s (7x) | 5.5 |
+| fannkuch | llpc | 0.57 s | 1.79 s (3.1x) | 14.0 s (25x) | 7.8 |
+| fannkuch | llc | 0.56 s | 1.68 s (3.0x) | 13.5 s (24x) | 8.0 |
+| n-body | llpc | 0.42 s | 0.98 s (2.3x) | 5.9 s (14x) | 6.0 |
+| n-body | llc | 0.43 s | 0.97 s (2.3x) | 5.3 s (12x) | 5.5 |
+
+On a busy machine (load 1-9, other agents' tests) earlier: zstd
+`decompress` 4.8 s native, 14.8 s (llpc) and 18.1 s (llc) instrumented. A
+whole `bench.py -e '' --callgrind-summary` of function_bench `train`, both
+configurations, with cached builds: 14 min with callgrind, 4 min with BOLT.
+BOLT's counter updates save and restore the flags around a locked
+increment, so code with many short blocks or calls (fib, zstd) slows down
+most.
+
+**AVX-512 and GFNI.** This machine has no AVX-512: llvm-bolt rewrites an
+llc `-mattr=+avx512f,+avx512bw,+avx512vl` loop with every EVEX instruction
+unchanged but its relocated RIP displacement, and valgrind stops at the
+first one; running it needs another CPU. GFNI does run here: llc's and
+clang's `-march=native` zstd builds (12 and 14 GFNI instructions) instrument
+and reproduce zstd/test's reference output under BOLT, while valgrind 3.26
+stops with "Unrecognised instruction".
+
+**Processes.** Four threads running a loop: exact, the counters are shared.
+A fork: with a profile per process, the child repeats the parent's counts
+before the fork; in one file the merge is inconsistent (the pre-fork call
+counted twice, its loop once). An exec: no profile at all, BOLT writes it at
+exit. bench.py therefore refuses runs that leave other than one profile.
+
 ## 2026-10-19: DynamoRIO counting experiment
 
 Timeboxed investigation on branch `codex_3_dynamorio`, rebased from
