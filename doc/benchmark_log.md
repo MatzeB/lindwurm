@@ -46,15 +46,19 @@ was then rebased onto `28e2866b`, with identical compiler-source SHA-256
 `1de4577d13ba731c132f18048c3bce27ea9c99ad63aaab17a6ce5c6b5b06a451`.
 Profiler tooling stays pinned to the pre-rebase version for this comparison.
 Fresh final profiles reproduce the earlier per-function category totals,
-despite the changed register assignments. The scratch build `fe1d2683` adds
-only claude_2's
-speculative-CSE rejection `c7cc0eff` to `9ef0bd4e`; it is not part of the
-narrowing branch and does not include the independent sext-index change.
-This is a provisional CSE measurement: claude_2 reported that `c7cc0eff`
-fails register-overlap verification after `hoist_edge_moves` in gobmk
-`move_reasons.c` (RCX), while main is unaffected. All scratch GCC checks
-here pass, but this result does not establish that CSE change's correctness
-for other programs; remeasure with its replacement once available.
+despite the changed register assignments.
+
+The initial scratch CSE build `fe1d2683` added `c7cc0eff`. After its owner
+reported the gobmk `move_reasons.c` RCX overlap failure in `hoist_edge_moves`,
+the replacement was rebuilt as `6ba2efd9`: `9ef0bd4e` plus the edge-move fix
+`82832af8`, then CSE `cc354276`, in that order. Every one of the 155 assembly
+units and all three linked GCC executables are byte-identical to the earlier
+scratch build. Native reference checks pass again; the ordinary DynamoRIO
+cache validates the same binary/input/tool identity and returns identical
+per-function category rows. Thus the CSE counts below also apply to the
+replacement. Its edge-move and placement regression tests pass. These are
+GCC results, not a broader validation of the placement change. Neither CSE
+nor the independent sext-index change is included in the narrowing branch.
 
 Inputs: SPEC CPU2006 403.gcc, clang 21.1.8 `-O3 -march=native` IR,
 llc 21.1.8 comparison from the retained run. Every one of the 155 IR files
@@ -139,7 +143,11 @@ and reference-output checks. `reports/final-narrow.json` and
 `quiet-narrow` is a historical artifact name, not a claim of a quiet host.
 `reports/final-build-comparison.json` records the assembly differences, and
 `reports/provenance.json`, `final-compiler.json`, and `cse-compiler.json`
-record source snapshots. `reports/narrow-diff.{txt,json}` and
+record source snapshots. The replacement is recorded in
+`reports/build-csefixed.json`, `csefixed-compiler.json`,
+`csefixed-equivalence.json`, and `csefixed-narrow.json`;
+`collect-csefixed.py` repeats the normal cache and reference-check path.
+`reports/narrow-diff.{txt,json}` and
 `cse-diff.{txt,json}` are the ordinary dynamic comparisons.
 
 A fresh checkout can run the suite through its flake (use a separate state
