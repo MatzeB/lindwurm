@@ -1,0 +1,494 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @llvm.vector.reduce.or.v2i64(<2 x i64>)
+declare i32 @llvm.vector.reduce.or.v4i32(<4 x i32>)
+declare i64 @llvm.vector.reduce.or.v4i64(<4 x i64>)
+declare i1 @llvm.vector.reduce.or.v4i1(<4 x i1>)
+declare i1 @llvm.vector.reduce.and.v4i1(<4 x i1>)
+declare i32 @shuffle_zero(ptr) #0
+declare i32 @shuffle_any_ne(ptr, ptr) #0
+declare i32 @shuffle_zero_v4i32(ptr) #0
+declare i32 @reduce_zero(ptr) #0
+declare i32 @reduce_and_zero(ptr, ptr) #0
+declare i32 @bitcast_zero(ptr) #0
+declare i32 @bitcast_equal(ptr, ptr) #0
+declare i32 @mask_none_ne_zero(ptr) #0
+declare i32 @mask_all_eq(ptr, ptr) #0
+declare i32 @mask_not_all_eq(ptr, ptr) #0
+declare i32 @reduce_any_ne(ptr, ptr) #0
+declare i32 @reduce_all_eq(ptr, ptr) #0
+declare i32 @mask_any_eq(ptr, ptr) #0
+declare i32 @mask_any_ne_v32i8(ptr, ptr) #1
+declare i32 @reduce_zero_v4i64(ptr) #1
+declare i32 @reduce_zero_v4i64_sse41(ptr) #0
+declare i32 @shuffle_zero_sse2(ptr) #2
+declare i32 @mask_all_eq_sse2(ptr, ptr) #2
+attributes #0 = { nounwind "target-features"="+sse4.1" }
+attributes #1 = { nounwind "target-features"="+avx2" }
+attributes #2 = { nounwind }
+}
+g = import generic
+func @shuffle_zero {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i32> = g.constant [constant="i32 1"]
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 poison>"]
+    %6:llvm<<2 x i64>> = g.poison
+    %v:llvm<<2 x i64>>, %7:state = g.load [align=8] %p, %0
+    %s:llvm<<2 x i64>> = g.shuffle_vector %v, %6, %5
+    %o:llvm<<2 x i64>> = g.or %s, %v
+    %e:llvm<i64> = g.extract_element %o, %4
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %e, %3
+    g.br [probabilities=(0x30000000, 0x50000000)] %z
+    > ^zero %7
+    > ^nonzero %7
+  ^zero(%8:state):
+    g.return
+    > ^exit %8, %2
+  ^nonzero(%9:state):
+    g.return
+    > ^exit %9, %1
+  ^exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// shuffle_zero:
+// 	movups	(%rdi), %xmm0
+// 	ptest	%xmm0, %xmm0
+// 	je	.LBB0_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB0_2:
+// 	movl	$1, %eax
+// 	retq
+// ```
+func @shuffle_any_ne {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 poison>"]
+    %3:llvm<<2 x i1>> = g.poison
+    %a:llvm<<2 x i64>>, %4:state = g.load [align=8] %p, %0
+    %b:llvm<<2 x i64>>, %5:state = g.load [align=8] %q, %0
+    %c:llvm<<2 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %s:llvm<<2 x i1>> = g.shuffle_vector %c, %3, %2
+    %o:llvm<<2 x i1>> = g.or %c, %s
+    %e:llvm<i1> = g.extract_element %o, %1
+    %r:llvm<i32> = g.zext %e
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// shuffle_any_ne:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	setne	%al
+// 	retq
+// ```
+func @shuffle_zero_v4i32 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 poison, i32 poison, i32 poison>"]
+    %4:llvm<<4 x i32>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 poison, i32 poison>"]
+    %6:llvm<<4 x i32>> = g.poison
+    %v:llvm<<4 x i32>>, %7:state = g.load [align=4] %p, %0
+    %s1:llvm<<4 x i32>> = g.shuffle_vector %v, %6, %5
+    %o1:llvm<<4 x i32>> = g.or %v, %s1
+    %s2:llvm<<4 x i32>> = g.shuffle_vector %o1, %4, %3
+    %o2:llvm<<4 x i32>> = g.or %o1, %s2
+    %e:llvm<i32> = g.extract_element %o2, %2
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %e, %1
+    %r:llvm<i32> = g.zext %z
+    g.return
+    > ^exit %7, %r
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// shuffle_zero_v4i32:
+// 	movups	(%rdi), %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	setne	%al
+// 	retq
+// ```
+func @reduce_zero {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 9"]
+    %2:llvm<i32> = g.constant [constant="i32 7"]
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %llvm.vector.reduce.or.v2i64:llvm<ptr> = g.global [@llvm.vector.reduce.or.v2i64]
+    %v:llvm<<2 x i64>>, %4:state = g.load [align=8] %p, %0
+    %o:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (<2 x i64>)">] %llvm.vector.reduce.or.v2i64, %v, %4
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %o, %3
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %z, %2, %1
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// reduce_zero:
+// 	movups	(%rdi), %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	setne	%al
+// 	leal	7(%rax,%rax), %eax
+// 	retq
+// ```
+func @reduce_and_zero {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %llvm.vector.reduce.or.v4i32:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i32]
+    %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
+    %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
+    %m:llvm<<4 x i32>> = g.and %a, %b
+    %o:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %llvm.vector.reduce.or.v4i32, %m, %5
+    %z:llvm<i1> = g.icmp [pred=$g.ne] %o, %1
+    %r:llvm<i32> = g.zext %z
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// reduce_and_zero:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	xorl	%eax, %eax
+// 	ptest	%xmm1, %xmm0
+// 	setne	%al
+// 	retq
+// ```
+func @bitcast_zero {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i128> = g.constant [constant="i128 0"]
+    %v:llvm<<2 x i64>>, %2:state = g.load [align=8] %p, %0
+    %w:llvm<i128> = g.bitcast %v
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %w, %1
+    %r:llvm<i32> = g.zext %z
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// bitcast_zero:
+// 	movups	(%rdi), %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	sete	%al
+// 	retq
+// ```
+func @bitcast_equal {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
+    %b:llvm<<8 x i16>>, %2:state = g.load [align=2] %q, %0
+    %x:llvm<i128> = g.bitcast %a
+    %y:llvm<i128> = g.bitcast %b
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %x, %y
+    %r:llvm<i32> = g.zext %e
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// bitcast_equal:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	sete	%al
+// 	retq
+// ```
+func @mask_none_ne_zero {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i8> = g.constant [constant="i8 0"]
+    %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %v:llvm<<8 x i16>>, %3:state = g.load [align=2] %p, %0
+    %f:llvm<<8 x i16>> = g.freeze %v
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %f, %2
+    %m:llvm<i8> = g.bitcast %c
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %m, %1
+    %r:llvm<i32> = g.zext %z
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// mask_none_ne_zero:
+// 	movups	(%rdi), %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	sete	%al
+// 	retq
+// ```
+func @mask_all_eq {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i4> = g.constant [constant="i4 -1"]
+    %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
+    %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i4> = g.bitcast %c
+    %all:llvm<i1> = g.icmp [pred=$g.eq] %m, %1
+    %r:llvm<i32> = g.zext %all
+    %4:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// mask_all_eq:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	sete	%al
+// 	retq
+// ```
+func @mask_not_all_eq {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i4> = g.constant [constant="i4 -1"]
+    %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
+    %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i4> = g.bitcast %c
+    %all:llvm<i1> = g.icmp [pred=$g.ne] %m, %1
+    %r:llvm<i32> = g.zext %all
+    %4:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// mask_not_all_eq:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	setne	%al
+// 	retq
+// ```
+func @reduce_any_ne {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.vector.reduce.or.v4i1:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i1]
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=4] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %any:llvm<i1>, %3:state = g.call [function_type=llvm<"i1 (<4 x i1>)">] %llvm.vector.reduce.or.v4i1, %c, %4
+    %r:llvm<i32> = g.zext %any
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// reduce_any_ne:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	setne	%al
+// 	retq
+// ```
+func @reduce_all_eq {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.vector.reduce.and.v4i1:llvm<ptr> = g.global [@llvm.vector.reduce.and.v4i1]
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=4] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %all:llvm<i1>, %3:state = g.call [function_type=llvm<"i1 (<4 x i1>)">] %llvm.vector.reduce.and.v4i1, %c, %4
+    %r:llvm<i32> = g.zext %all
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// reduce_all_eq:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	sete	%al
+// 	retq
+// ```
+func @mask_any_eq {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i4> = g.constant [constant="i4 0"]
+    %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
+    %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i4> = g.bitcast %c
+    %any:llvm<i1> = g.icmp [pred=$g.ne] %m, %1
+    %r:llvm<i32> = g.zext %any
+    %4:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// mask_any_eq:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	pcmpeqd	%xmm1, %xmm0
+// 	movmskps	%xmm0, %eax
+// 	andl	$15, %eax
+// 	testl	%eax, %eax
+// 	setne	%al
+// 	movzbl	%al, %eax
+// 	retq
+// ```
+func @mask_any_ne_v32i8 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %a:llvm<<32 x i8>>, %2:state = g.load [align=1] %p, %0
+    %b:llvm<<32 x i8>>, %3:state = g.load [align=1] %q, %0
+    %c:llvm<<32 x i1>> = g.icmp [pred=$g.ne] %a, %b
+    %m:llvm<i32> = g.bitcast %c
+    %any:llvm<i1> = g.icmp [pred=$g.ne] %m, %1
+    %r:llvm<i32> = g.zext %any
+    %4:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// mask_any_ne_v32i8:
+// 	vmovups	(%rdi), %ymm0
+// 	vxorps	(%rsi), %ymm0, %ymm0
+// 	xorl	%eax, %eax
+// 	vptest	%ymm0, %ymm0
+// 	setne	%al
+// 	vzeroupper
+// 	retq
+// ```
+func @reduce_zero_v4i64 {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %llvm.vector.reduce.or.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i64]
+    %v:llvm<<4 x i64>>, %2:state = g.load [align=8] %p, %0
+    %o:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (<4 x i64>)">] %llvm.vector.reduce.or.v4i64, %v, %2
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %o, %1
+    %r:llvm<i32> = g.zext %z
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// reduce_zero_v4i64:
+// 	vmovups	(%rdi), %ymm0
+// 	xorl	%eax, %eax
+// 	vptest	%ymm0, %ymm0
+// 	sete	%al
+// 	vzeroupper
+// 	retq
+// ```
+func @reduce_zero_v4i64_sse41 {
+  attributes nounwind "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %llvm.vector.reduce.or.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i64]
+    %v:llvm<<4 x i64>>, %2:state = g.load [align=8] %p, %0
+    %o:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (<4 x i64>)">] %llvm.vector.reduce.or.v4i64, %v, %2
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %o, %1
+    %r:llvm<i32> = g.zext %z
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// reduce_zero_v4i64_sse41:
+// 	movups	(%rdi), %xmm0
+// 	movups	16(%rdi), %xmm1
+// 	orps	%xmm1, %xmm0
+// 	xorl	%eax, %eax
+// 	ptest	%xmm0, %xmm0
+// 	sete	%al
+// 	retq
+// ```
+func @shuffle_zero_sse2 {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 poison>"]
+    %4:llvm<<2 x i64>> = g.poison
+    %v:llvm<<2 x i64>>, %5:state = g.load [align=8] %p, %0
+    %s:llvm<<2 x i64>> = g.shuffle_vector %v, %4, %3
+    %o:llvm<<2 x i64>> = g.or %s, %v
+    %e:llvm<i64> = g.extract_element %o, %2
+    %z:llvm<i1> = g.icmp [pred=$g.eq] %e, %1
+    %r:llvm<i32> = g.zext %z
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// shuffle_zero_sse2:
+// 	movups	(%rdi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	shufpd	$1, %xmm0, %xmm1
+// 	orps	%xmm0, %xmm1
+// 	movq	%xmm1, %rax
+// 	testq	%rax, %rax
+// 	sete	%al
+// 	movzbl	%al, %eax
+// 	retq
+// ```
+func @mask_all_eq_sse2 {
+  attributes nounwind
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<i4> = g.constant [constant="i4 -1"]
+    %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
+    %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
+    %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
+    %m:llvm<i4> = g.bitcast %c
+    %all:llvm<i1> = g.icmp [pred=$g.eq] %m, %1
+    %r:llvm<i32> = g.zext %all
+    %4:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// mask_all_eq_sse2:
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	pcmpeqd	%xmm1, %xmm0
+// 	movmskps	%xmm0, %eax
+// 	andl	$15, %eax
+// 	movq	$-1, %rcx
+// 	andl	$15, %ecx
+// 	cmpl	%ecx, %eax
+// 	sete	%al
+// 	movzbl	%al, %eax
+// 	retq
+// ```

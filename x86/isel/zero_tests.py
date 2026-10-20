@@ -1,0 +1,316 @@
+"""Whole-vector zero tests in one form, before vector legalization.
+
+## Interface
+
+`rewrite_zero_tests(function, features)` rewrites, with SSE4.1, every test
+whether all bits of a vector are zero into one form,
+`icmp eq/ne (llvm.vector.reduce.or X), 0`, where X is an integer vector of
+a multiple of 128 bits; instruction selection makes that a `ptest` of X
+(`zero_test_flags()` in x86/isel/_isel_vectors.py). It returns whether it
+changed the function. The forms, as clang emits them:
+
+- the or of all lanes, by `llvm.vector.reduce.or` or by a tree of shuffles
+  that or the upper half of the lanes onto the lower one until lane 0 holds
+  them all (403.gcc's `bitmap_operation`), compared with zero;
+- the vector bitcast to one wide integer, compared with zero (X is the
+  vector) or with another vector bitcast alike (X is their `xor`);
+- a compare of two vectors, `icmp ne A, B` or `icmp eq A, B`, whose lanes
+  are reduced to whether any lane differs or all are equal: by the or/and
+  reduction of the mask, again as call or as shuffle tree, or by the mask
+  bitcast to an integer and compared with zero or all ones. X is `A ^ B`,
+  or A where B is zero. Whether any lane is equal or all differ needs each
+  lane's result, and keeps the mask.
+
+Without SSE4.1 nothing changes: the lane-wise code is as good as what
+`pcmpeqb` and `pmovmskb` would make of the vector. LLVM matches the same
+shapes in X86ISelLowering's `MatchVectorAllEqualTest()` and
+`combineVectorSizedSetCCEquality()`; doc/x86_vectors.md has the reasoning.
+"""
+
+from __future__ import annotations
+
+from ir.ir import INVALID_BLOCK, Operation, Value
+from ir.mutate import invalidate_operation
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.rewrite import declare_function, emit_before, replace_pure
+from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
+from llvm_ir.instructions import Predicate
+from llvm_ir.types import FunctionType, IntegerType, Type, VectorType
+from mir.mifunction import MIFunction
+from mir.mistate import type_state
+from x86.gen.features import X86Feature
+from x86.isel.vector import element_bits
+
+# Operations the rewrite may leave without users, removed after it.
+_PURE = frozenset(
+    (
+        ops.I_ICmp,
+        ops.I_BitCast,
+        ops.I_ShuffleVector,
+        ops.I_ExtractElement,
+        ops.I_Or,
+        ops.I_And,
+        ops.I_Freeze,
+    )
+)
+
+
+def _call_name(operation: Operation) -> str:
+    return g.attr(operation.operands[0].value, "name", "") or ""
+
+
+def _whole(typ: Type, *, integer: bool = True) -> bool:
+    """Whether a vector of `typ` fills whole XMM registers, with lanes of
+    integers (or any element `element_bits()` takes, unless `integer`)."""
+    if not isinstance(typ, VectorType) or typ.scalable:
+        return False
+    element = typ.element_type
+    if integer and not (isinstance(element, IntegerType) and element.bits % 8 == 0):
+        return False
+    try:
+        bits = element_bits(typ) * typ.num_elements
+    except ValueError:
+        return False
+    return bits % 128 == 0
+
+
+def _is_zero(value: Value) -> bool:
+    constant = g.payload(value)
+    if isinstance(constant, ConstantAggregateZero):
+        return True
+    return isinstance(constant, ConstantVector) and all(
+        isinstance(lane, ConstantInt) and lane.value == 0 for lane in constant.operands
+    )
+
+
+def _shuffle_tree(extract: Operation) -> tuple[str, Value] | None:
+    """`("or" | "and", vector)` if `extract` takes lane 0 of the or (and) of
+    all lanes of `vector`, each step a shuffle that moves the upper half of
+    the lanes still counted onto the lower half."""
+    vector, index = g.data_inputs(extract)
+    typ = g.value_type(vector)
+    if g.int_constant(index) != 0 or not isinstance(typ, VectorType):
+        return None
+    lanes = typ.num_elements
+    if lanes < 2 or lanes & (lanes - 1):
+        return None
+    kind = None
+    half = 1
+    while half < lanes:
+        if not g.matches(vector, ops.I_Or, ops.I_And):
+            return None
+        step = g.operation(vector)
+        name = "or" if step.name is ops.I_Or else "and"
+        if kind not in (None, name):
+            return None
+        kind = name
+        first, second = g.data_inputs(step)
+        for shuffled, other in ((first, second), (second, first)):
+            if not g.matches(shuffled, ops.I_ShuffleVector):
+                continue
+            mask = g.vector_mask(shuffled)
+            if (
+                g.input_value(shuffled, 0) is other
+                and g.value_type(shuffled) == typ
+                and mask is not None
+                and all(mask[n] == n + half for n in range(half))
+            ):
+                vector = other
+                break
+        else:
+            return None
+        half *= 2
+    assert kind is not None
+    return kind, vector
+
+
+def _reduction(value: Value) -> tuple[str, Value, bool] | None:
+    """`(kind, vector, is_call)` if `value` is the or/and reduction of the
+    lanes of `vector`, by `llvm.vector.reduce` or by a shuffle tree."""
+    if g.matches(value, ops.I_Call):
+        call = g.operation(value)
+        name = _call_name(call)
+        for kind in ("or", "and"):
+            if name.startswith(f"llvm.vector.reduce.{kind}."):
+                arguments = g.call_arguments(call)
+                if len(arguments) == 1:
+                    return kind, arguments[0], True
+        return None
+    if g.matches(value, ops.I_ExtractElement):
+        tree = _shuffle_tree(g.operation(value))
+        if tree is not None:
+            return *tree, False
+    return None
+
+
+def _compare(mask: Value) -> tuple[Value, Value, bool] | None:
+    """`(a, b, differs)` if `mask` is `icmp ne a, b` (`differs`) or
+    `icmp eq a, b` of vectors that fill whole registers, looking through a
+    `freeze` that nothing else reads."""
+    if g.matches(mask, ops.I_Freeze) and len(g.data_uses(mask)) == 1:
+        mask = g.input_value(mask, 0)
+    if not g.matches(mask, ops.I_ICmp):
+        return None
+    predicate = g.attr(mask, "pred")
+    if predicate not in (Predicate.EQ, Predicate.NE):
+        return None
+    a, b = g.data_inputs(g.operation(mask))
+    if not _whole(g.value_type(a)):
+        return None
+    return a, b, predicate is Predicate.NE
+
+
+# What a reduction of a mask asks, by whether its lanes say "differs":
+# whether all of X is zero, and with which polarity (True: equal to zero).
+_ANY, _ALL, _NONE, _NOT_ALL = range(4)
+_MASK_TESTS = {
+    (_ANY, True): False,
+    (_ALL, False): True,
+    (_NONE, True): True,
+    (_NOT_ALL, False): False,
+}
+
+
+def _mask_test(mask: Value, question: int) -> tuple[Value, Value | None, bool] | None:
+    compare = _compare(mask)
+    if compare is None:
+        return None
+    a, b, differs = compare
+    zero = _MASK_TESTS.get((question, differs))
+    if zero is None:
+        return None
+    return a, b, zero
+
+
+def _zero_test(operation: Operation) -> tuple[Value, Value | None, bool] | None:
+    """`(a, b, zero)` if `operation` tests whether `a ^ b` (just `a` where
+    `b` is None) is all zero bits (`zero`) or not, and is not in the
+    canonical form already."""
+    if operation.name is ops.I_ICmp:
+        predicate = g.attr(operation, "pred")
+        if predicate not in (Predicate.EQ, Predicate.NE):
+            return None
+        equal = predicate is Predicate.EQ
+        lhs, rhs = g.data_inputs(operation)
+        if g.int_constant(lhs) is not None:
+            lhs, rhs = rhs, lhs
+        constant = g.int_constant(rhs)
+        reduction = _reduction(lhs)
+        if reduction is not None:
+            kind, vector, is_call = reduction
+            if kind == "or" and constant == 0 and _whole(g.value_type(vector)):
+                return None if is_call else (vector, None, equal)
+            return None
+        if not g.matches(lhs, ops.I_BitCast):
+            return None
+        source = g.input_value(lhs, 0)
+        typ = g.value_type(source)
+        if not isinstance(typ, VectorType):
+            return None
+        if typ.element_type == IntegerType(1):
+            if constant == 0:
+                question = _NONE if equal else _ANY
+            elif constant == -1:
+                question = _ALL if equal else _NOT_ALL
+            else:
+                return None
+            return _mask_test(source, question)
+        if not _whole(typ, integer=False):
+            return None
+        if constant == 0:
+            return source, None, equal
+        if g.matches(rhs, ops.I_BitCast) and g.value_type(g.input_value(rhs, 0)) == typ:
+            return source, g.input_value(rhs, 0), equal
+        return None
+    if (
+        operation.name not in (ops.I_Call, ops.I_ExtractElement)
+        or not operation.results
+        or operation.results[0].type is type_state
+        or g.value_type(operation.results[0]) != IntegerType(1)
+    ):
+        return None
+    reduction = _reduction(operation.results[0])
+    if reduction is None:
+        return None
+    kind, mask, _ = reduction
+    return _mask_test(mask, _ANY if kind == "or" else _ALL)
+
+
+def _integer_lanes(anchor: Operation, value: Value) -> Value:
+    """`value` as a vector of integer lanes, bitcast to i64 lanes if it
+    has others."""
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    if isinstance(typ.element_type, IntegerType):
+        return value
+    lanes = VectorType(IntegerType(64), element_bits(typ) * typ.num_elements // 64)
+    return g.result_value(emit_before(anchor, ops.I_BitCast, lanes, (value,)))
+
+
+def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
+    if b is not None and _is_zero(a):
+        a, b = b, None
+    if b is not None and not _is_zero(b):
+        a = _integer_lanes(anchor, a)
+        b = _integer_lanes(anchor, b)
+        a = g.result_value(emit_before(anchor, ops.I_Xor, g.value_type(a), (a, b)))
+    a = _integer_lanes(anchor, a)
+    typ = g.value_type(a)
+    assert isinstance(typ, VectorType)
+    element = typ.element_type
+    assert isinstance(element, IntegerType)
+    signature = FunctionType(element, (typ,), False)
+    name = f"llvm.vector.reduce.or.v{typ.num_elements}i{element.bits}"
+    reduction = emit_before(
+        anchor,
+        ops.I_Call,
+        element,
+        (declare_function(anchor, name, signature), a),
+        function_type=signature,
+        num_arguments=1,
+        argument_attributes=((),),
+    )
+    test = emit_before(
+        anchor,
+        ops.I_ICmp,
+        IntegerType(1),
+        (reduction, ConstantInt(element, 0)),
+        pred=Predicate.EQ if zero else Predicate.NE,
+    )
+    inputs = list(g.data_inputs(anchor))
+    replace_pure(anchor, test)
+    _remove_unused(inputs)
+
+
+def _remove_unused(pending: list[Value]) -> None:
+    """Remove the pure operations among `pending` that nothing reads any
+    more, and so on up their inputs."""
+    while pending:
+        operation = g.defining_op(pending.pop())
+        if (
+            operation is None
+            or operation.block is INVALID_BLOCK
+            or operation.name not in _PURE
+            or any(result.uses for result in operation.results)
+        ):
+            continue
+        pending.extend(g.data_inputs(operation))
+        invalidate_operation(operation)
+
+
+def rewrite_zero_tests(function: MIFunction, features: X86Feature) -> bool:
+    """Rewrite the function's whole-vector zero tests into
+    `icmp eq/ne (llvm.vector.reduce.or X), 0` with SSE4.1."""
+    if X86Feature.FeatureSSE41 not in features:
+        return False
+    changed = False
+    for block in function:
+        for operation in tuple(block.operations):
+            if operation.block is not block:
+                continue  # Removed with an earlier test's inputs.
+            test = _zero_test(operation)
+            if test is not None:
+                _rewrite(operation, *test)
+                changed = True
+    return changed

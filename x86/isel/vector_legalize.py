@@ -64,6 +64,7 @@ from x86.isel.vector_shifts import (
 )
 from x86.isel.ymm_shuffle import Plan, lane_splat, plan_shuffle
 from x86.isel.ymm_shuffle import cost as shuffle_cost
+from x86.isel.zero_tests import rewrite_zero_tests
 from x86.policy import X86Policy
 
 
@@ -1154,7 +1155,9 @@ def legalize_x86_vectors(
     parallel_loads: bool = True,
 ) -> bool:
     """Check vector features, then legalize the function's vectors with the
-    x86 policy (doc/vector_legalization.md): shuffle chains of constants and
+    x86 policy (doc/vector_legalization.md): whole-vector zero tests become
+    or-reductions compared with zero (x86/isel/zero_tests.py), wide
+    integers bitcast from vectors pairs of i64, shuffle chains of constants and
     one scalar become one blend (isel/shuffle_chains.py), vector intrinsics
     expand into other vector operations first, as LLVM expands them before
     type legalization, and `llvm.round` of vectors with SSE4.1 into a
@@ -1163,7 +1166,8 @@ def legalize_x86_vectors(
     become integer lanes; the masked loads and stores the target keeps read
     them so (`lower_masked_memory_masks()`)."""
     require_vector_features(function, policy)
-    expanded = lower_wide_integer_bitcasts(function, layout)
+    expanded = rewrite_zero_tests(function, policy.features)
+    expanded = lower_wide_integer_bitcasts(function, layout) or expanded
     expanded = compose_shuffle_chains(function) or expanded
     expanded = combine_word_products(function, policy.features) or expanded
     expanded = expand_vector_intrinsics(function) or expanded

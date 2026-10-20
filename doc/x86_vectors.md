@@ -1016,3 +1016,48 @@ bit below by shifts and `or`, bytes masking what a word shift brings in, and
 counts the zeros. A zero lane comes out as the width, so whether zero is
 poison does not matter. AVX-512's VPOPCNT (VPOPCNTDQ, BITALG) and VPLZCNT
 (CD) are not used yet.
+
+## Zero tests
+
+Whether all bits of a vector are zero is one `ptest` with SSE4.1, which
+sets ZF when the `and` of its two operands is zero (`vptest` of a YMM
+register with AVX). Code asks it in several shapes, and
+`x86/isel/zero_tests.py` rewrites each, first in `legalize_x86_vectors()`,
+into one: `icmp eq/ne (llvm.vector.reduce.or X), 0` with X an integer
+vector of a multiple of 128 bits. Selection takes that comparison as
+`ptest X, X` (`zero_test_flags()`), and as `ptest A, B` where X is an
+`and` nothing else reads, as `test` takes the `and` of scalars; branches,
+selects and `setcc` read the flags like any comparison's. The shapes, as
+clang emits them and 403.gcc has them:
+
+- The or of all lanes, by `llvm.vector.reduce.or` or by shuffles that or
+  the upper half of the lanes onto the lower half until lane 0 holds them
+  all, compared with zero. `bitmap_operation` asks so whether a bitmap
+  word, a `<2 x i64>`, is empty.
+- The vector bitcast to one wide integer, `i128` or `i256`, compared with
+  zero; or two such bitcasts compared with each other, which is the test of
+  their `xor`.
+- The lanes of a compare of two vectors reduced to whether any lane differs
+  or all are equal: the or and and reductions of the mask (again as call
+  or as shuffles), or the mask bitcast to `iN` compared with zero (none
+  differs) or all ones (all equal). Any lane of `icmp ne A, B` set is
+  `A ^ B` not zero, all of `icmp eq A, B` set is `A ^ B` zero, and A alone
+  where B is zero: `bitmap_operation`'s test whether the new word differs
+  from the old becomes `pxor` and `ptest` instead of `pcmpeqq`, an
+  inversion and a `movmskpd`. Whether any lane is equal or all differ needs
+  each lane's result; that keeps the mask and its `movmsk`.
+
+A reduction that legalization splits, of a 256-bit vector without AVX or a
+wider one, ors its pieces first and tests the last. Before the masks become
+integer lanes the compare and the shuffles are gone, so the mask lowering
+never sees them. Without SSE4.1 nothing is rewritten: `pcmpeqb` against
+zero and `pmovmskb`, LLVM's form there, are no better than the shuffles and
+`movq` the lanes take now.
+
+LLVM matches these shapes in the DAG, in X86ISelLowering's
+`MatchVectorAllEqualTest()` (reductions and mask bitcasts) and
+`combineVectorSizedSetCCEquality()` (wide integer compares). It also tests
+masks of other compares, a `ptest` against a constant of the lanes' sign
+bits, and expands `bcmp` and `memcmp` of 16 and 32 bytes into vector
+loads, `pxor` and `ptest` (`ExpandMemCmp`), which llpc leaves as calls;
+`ptest` with a memory operand is not used either.

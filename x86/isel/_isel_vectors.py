@@ -2318,6 +2318,45 @@ _MOVMSK = {
 }
 
 
+def zero_test_flags(ctx: X86ISel, block: Block, value: Value) -> Value | None:
+    """The flags of `ptest` whose ZF says whether `value`, an or-reduction
+    of an integer vector in one XMM or YMM register, is zero: the form
+    x86/isel/zero_tests.py gives whole-vector zero tests. The vector's
+    `and`, which nothing else reads, is tested without computing it, as
+    `test` takes an `and` of scalars. None for any other value, or without
+    SSE4.1."""
+    if (
+        X86Feature.FeatureSSE41 not in ctx.policy.features
+        or not g.matches(value, generic_ops.I_Call)
+        or not (g.attr(g.input_value(value, 0), "name", "") or "").startswith(
+            "llvm.vector.reduce.or."
+        )
+    ):
+        return None
+    (vector,) = g.call_arguments(g.operation(value))
+    typ = g.value_type(vector)
+    if not isinstance(typ, VectorType) or element_bits(typ) * typ.num_elements not in (
+        128,
+        256,
+    ):
+        return None
+    first = second = vector
+    if (
+        g.matches(vector, generic_ops.I_And)
+        and len(g.data_uses(vector)) == 1
+        and g.value_block(vector) is g.value_block(value)
+        and g.result_value(vector) not in ctx.value_map
+    ):
+        first, second = g.data_inputs(g.operation(vector))
+    op = ins.I_PTESTrr
+    if vector_bits(typ) == 256:
+        op = ymm_form(op)
+    operation = new_mi_operation(op, block)
+    isel._isel_reg_op(ctx, operation, op.OP_src1, first)
+    isel._isel_reg_op(ctx, operation, op.OP_src2, second)
+    return add_reg_res(operation, op.RES_EFLAGS)
+
+
 def reverse_bits(ctx: X86ISel, block: Block, source: Value, width: int) -> Value:
     """Reverse bits in each integer lane, with a byte-wise GFNI matrix or
     two PSHUFB nibble lookups. Wider lanes also reverse their byte order.

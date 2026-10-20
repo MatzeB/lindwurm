@@ -2475,6 +2475,11 @@ def _isel_icmp_flags(
             ccode = CCODE.SIGN
         elif ccode is CCODE.GREATER_EQUAL:
             ccode = CCODE.NOT_SIGN
+        # A vector's or-reduction against zero: `ptest` of the vector.
+        if ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL) and (
+            (flags := _isel_vectors.zero_test_flags(ctx, block, lhs)) is not None
+        ):
+            return ccode, flags
         # A value computed in memory only has no register to test; the
         # instruction on memory leaves the flags (_match_read_modify_write()
         # checked that they say what this comparison asks).
