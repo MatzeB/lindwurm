@@ -242,9 +242,10 @@ func @lib_cold {
 // 	.cfi_def_cfa_offset 16
 // 	leaq	lib_ld@TLSLD(%rip), %rdi
 // 	callq	__tls_get_addr@PLT
-// 	movq	lib_ld@DTPOFF(%rax), %rax
 // 	movq	lib_ie@GOTTPOFF(%rip), %rcx
-// 	addl	%fs:(%rcx), %eax
+// 	movl	%fs:(%rcx), %ecx
+// 	addl	lib_ld@DTPOFF(%rax), %ecx
+// 	movq	%rcx, %rax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq

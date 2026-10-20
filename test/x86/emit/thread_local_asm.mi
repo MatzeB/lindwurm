@@ -233,9 +233,9 @@ func @load_others {
 // ```output
 // load_others:
 // 	.cfi_startproc
-// 	movq	common@GOTTPOFF(%rip), %rax
-// 	movq	%fs:(%rax), %rax
-// 	movq	constant@GOTTPOFF(%rip), %rcx
+// 	movq	constant@GOTTPOFF(%rip), %rax
+// 	movl	%fs:(%rax), %eax
+// 	movq	common@GOTTPOFF(%rip), %rcx
 // 	addl	%fs:(%rcx), %eax
 // 	movq	group@GOTTPOFF(%rip), %rcx
 // 	addl	%fs:(%rcx), %eax
