@@ -3203,7 +3203,7 @@ def report(
         cells = []
         for config in configs:
             s = by[name, config.label].static
-            text = f"{s['insts']}/{s['jmp']}/{s['rsp']}" if s else "-"
+            text = f"{s['insts']:,}/{s['jmp']:,}/{s['rsp']:,}" if s else "-"
             cells.append(f"{text:>20}")
         print(f"{name:<{width}}" + "".join(cells))
     note = disturbed_note(results)
@@ -3566,6 +3566,12 @@ def main() -> None:
         "--callgrind-summary",
         action="store_true",
         help="print executed instruction classes; implies --callgrind",
+    )
+    parser.add_argument(
+        "--exact",
+        action="store_true",
+        help="comma-separated exact counts in --callgrind-summary tables "
+        "(default: k/M/G); JSON counts remain integers",
     )
     parser.add_argument(
         "--summary-top",
@@ -3993,7 +3999,15 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     for row in result.instruction_summary
                     if row["scope"] == "function"
                 }
-                print("\n".join(asm_summary.table(functions, args.summary_top)))
+                print(
+                    "\n".join(
+                        asm_summary.table(
+                            functions,
+                            args.summary_top,
+                            exact=getattr(args, "exact", False),
+                        )
+                    )
+                )
     if args.html:
         write_html_report(args.html, results, configs, events, untimed)
     if args.json:

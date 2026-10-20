@@ -4,6 +4,7 @@ import csv
 import importlib.util
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 from types import ModuleType
 
@@ -91,14 +92,18 @@ def test_report_separates_missing_symbols_and_equal_total_changes() -> None:
     text = "\n".join(lines)
     assert "functions only in a" in text and "functions only in b" in text
     assert "1 functions differ (0 longer, 0 shorter)" in text
-    assert "-1 rsp_store, +1 rbp_store" in text
+    assert "-1 rsp_store (-25.0%), +1 rbp_store (+25.0%)" in text
 
 
+@pytest.mark.parametrize("exact", [False, True])
 def test_dynamic_comparison_reuses_instruction_adapter(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    exact: bool,
 ) -> None:
     run = tmp_path / "work" / "run-test"
-    for config, count in (("a", 10), ("b", 15), ("c", 20)):
+    for config, count in (("a", 10_000), ("b", 15_000), ("c", 20_000)):
         directory = run / config / "program"
         directory.mkdir(parents=True)
         (directory / "exe.callgrind").write_text("profile")
@@ -111,15 +116,84 @@ def test_dynamic_comparison_reuses_instruction_adapter(
             )
     monkeypatch.setattr(bench_diff.bench, "cached_instruction_rows", _cached_rows)
     output = tmp_path / "out.json"
-    bench_diff.main(["dynamic", str(run), "--a", "a", "--json", str(output)])
+    bench_diff.main(
+        [
+            "dynamic",
+            str(run),
+            "--a",
+            "a",
+            "--json",
+            str(output),
+            *(["--exact"] if exact else []),
+        ]
+    )
     text = capsys.readouterr().out
     assert "b versus a" in text and "c versus a" in text
-    assert "+5 rsp_load" in text
+    assert "+5,000 rsp_load (+25.0%)" in text
+    assert ("20.0k" in text) is not exact
+    assert "20,000" in text
     rows = json.loads(output.read_text())
     assert len(rows) == 6
     assert {r["config"] for r in rows} == {"a", "b", "c"}
-    assert next(r for r in rows if r["config"] == "b")["rsp_load"] == 15
+    assert next(r for r in rows if r["config"] == "b")["rsp_load"] == 15_000
 
 
 def _cached_rows(profile: Path, _exe: Path, _state: Path) -> Path:
     return profile.parent / "rows.csv"
+
+
+def test_report_percentages_use_scope_instruction_budget() -> None:
+    a_hot = bench_diff.FunctionStats(
+        Counter(instructions=1_000_000, rsp_load=1000), Counter(mov=999_001, nop=999)
+    )
+    b_hot = bench_diff.FunctionStats(
+        Counter(instructions=900_000, rsp_load=3000), Counter(mov=900_000)
+    )
+    cold = bench_diff.FunctionStats(Counter(instructions=1_000_000))
+    a, b = {"p": {"hot": a_hot, "cold": cold}}, {"p": {"hot": b_hot, "cold": cold}}
+    lines: list[str] = []
+    bench_diff.report("a", a, "b", b, a, write=lines.append)
+    text = "\n".join(lines)
+    assert "-100,000 (-5.0%)" in text  # Totals include the cold function.
+    assert "-100,000 (-10.0%)" in text  # Function denominator is its own total.
+    assert "+2,000 rsp_load (+0.1%)" in text
+    assert "+2,000 rsp_load (+0.2%)" in text  # Never +200% of old loads.
+    assert "-999  nop (999 -> 0) (-<0.1%)" in text
+    assert "-99,001  mov (999,001 -> 900,000) (-5.0%)" in text
+
+
+def test_report_zero_baselines_new_classes_and_large_counts() -> None:
+    big = 80_744_928_305
+    old = bench_diff.FunctionStats(Counter(instructions=big))
+    new = bench_diff.FunctionStats(
+        Counter(instructions=big + 1_000_000, push=1_000_000)
+    )
+    empty = bench_diff.FunctionStats()
+    lines: list[str] = []
+    bench_diff.report(
+        "a",
+        {"p": {"hot": old, "empty": empty}},
+        "b",
+        {"p": {"hot": new, "empty": new, "new": new}},
+        {"p": {"hot": empty}},
+        write=lines.append,
+    )
+    text = "\n".join(lines)
+    assert "80,744,928,305" in text
+    assert "+1,000,000 push (+0.0%)" in text  # New class uses instruction budget.
+    assert "+80,745,928,305 (n/a)" in text  # Empty function and llc baseline.
+    assert "80,745,928,305  new" in text
+    assert "classes, B - A:" in text
+
+
+@pytest.mark.parametrize("mode", ["run", "compile", "dynamic"])
+def test_help_defines_exact_and_percentages(
+    mode: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as error:
+        bench_diff.main([mode, "--help"])
+    assert error.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "--exact" in text
+    assert "Class/stack/jump deltas use total instructions" in text
+    assert "Zero baselines: n/a" in text

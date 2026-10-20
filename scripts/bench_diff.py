@@ -241,6 +241,7 @@ def report(
     *,
     top: int = 20,
     opcodes: int = 15,
+    exact: bool = False,
     write: Callable[[str], object] = print,
 ) -> None:
     """Print the totals, the functions B changes most, and the opcode delta."""
@@ -251,30 +252,50 @@ def report(
     fa, fb = _flatten(a, programs), _flatten(b, programs)
     fl = _flatten(llc, programs) if llc is not None else {}
     ta, tb = _total(fa.values()), _total(fb.values())
-    write(f"{len(programs)} programs, {len(fa)} / {len(fb)} functions")
-    header = f"{'':12} {'insts':>10} {'(%rsp)':>9} {'jmp':>8}"
-    write(header)
+    write(f"{len(programs):,} programs, {len(fa):,} / {len(fb):,} functions")
     rows = [(a_label, ta), (b_label, tb)]
     if llc is not None:
         rows.append(("llc", _total(fl.values())))
-    for label, total in rows:
-        write(f"{label[:12]:12} {total.insts:10} {total.rsp:9} {total.jmp:8}")
-    write(
-        f"{'B/A':12} {_ratio(tb.insts, ta.insts):>10} "
-        f"{_ratio(tb.rsp, ta.rsp):>9} {_ratio(tb.jmp, ta.jmp):>8}"
-    )
+    cells = [
+        ["", "insts", "(%rsp)", "jmp"],
+        *[
+            [
+                label,
+                *(
+                    asm_summary.format_count(value)
+                    for value in (total.insts, total.rsp, total.jmp)
+                ),
+            ]
+            for label, total in rows
+        ],
+        [
+            "B - A",
+            *(
+                asm_summary.delta_count(delta, ta.insts)
+                for delta in (tb.insts - ta.insts, tb.rsp - ta.rsp, tb.jmp - ta.jmp)
+            ),
+        ],
+        [
+            "B/A",
+            _ratio(tb.insts, ta.insts),
+            _ratio(tb.rsp, ta.rsp),
+            _ratio(tb.jmp, ta.jmp),
+        ],
+    ]
+    for line in asm_summary.format_table(cells):
+        write(line)
 
     write("classes, B - A: " + asm_summary.category_delta(ta, tb))
     for label, functions in ((a_label, fa), (b_label, fb)):
         write(f"\n{label} instruction classes:")
-        for line in asm_summary.table(functions, 0):
+        for line in asm_summary.table(functions, 0, exact=exact):
             write(line)
     for label, own, other in ((a_label, fa, fb), (b_label, fb, fa)):
         only = sorted(set(own) - set(other), key=lambda n: (-own[n].insts, n))
         if only:
-            write(f"\nfunctions only in {label} ({len(only)}; possible inlining):")
+            write(f"\nfunctions only in {label} ({len(only):,}; possible inlining):")
             for name in only[:top]:
-                write(f"{own[name].insts:10}  {name}")
+                write(f"{own[name].insts:10,}  {name}")
 
     empty = FunctionStats()
     deltas = sorted(
@@ -293,21 +314,34 @@ def report(
     shrank = sum(1 for row in changed if row[0] < 0)
     write("")
     write(
-        f"{len(changed)} functions differ ({grew} longer, {shrank} shorter); "
+        f"{len(changed):,} functions differ ({grew:,} longer, {shrank:,} shorter); "
         f"largest changes, B - A:"
     )
-    columns = f"{'insts':>7} {'(%rsp)':>7}  {'A':>6} {'B':>6}"
-    if llc is not None:
-        columns += f" {'llc':>6}"
-    write(f"{columns}  function")
+    columns = [
+        "insts",
+        "(%rsp)",
+        "A",
+        "B",
+        *(["llc"] if llc is not None else []),
+        "function",
+    ]
+    function_rows = [columns]
     for insts, rsp, name in changed[:top]:
-        line = (
-            f"{insts:+7} {rsp:+7}  {fa.get(name, empty).insts:6} "
-            f"{fb.get(name, empty).insts:6}"
-        )
+        cells = [
+            asm_summary.delta_count(insts, fa[name].insts),
+            asm_summary.delta_count(rsp, fa[name].insts),
+            asm_summary.format_count(fa[name].insts),
+            asm_summary.format_count(fb[name].insts),
+        ]
         if llc is not None:
-            line += f" {fl[name].insts if name in fl else '-':>6}"
-        write(f"{line}  {name}")
+            cells.append(
+                asm_summary.format_count(fl[name].insts) if name in fl else "-"
+            )
+        function_rows.append([*cells, name])
+    lines = asm_summary.format_table(function_rows, text_column=len(columns) - 1)
+    write(lines[0])
+    for line, (_, _, name) in zip(lines[1:], changed[:top], strict=True):
+        write(line)
         write("    " + asm_summary.category_delta(fa[name], fb[name]))
 
     if llc is not None:
@@ -316,14 +350,27 @@ def report(
             reverse=True,
         )
         write("")
-        write(f"largest gaps of {b_label} to llc:")
-        for gap, name in gaps[:top]:
-            if gap <= 0:
-                break
-            write(
-                f"{gap:+7} {fb[name].rsp - fl[name].rsp:+7}  "
-                f"{fb[name].insts:6} {fl[name].insts:6}  {name}"
-            )
+        write(f"largest gaps of {b_label} to llc (% of llc instructions):")
+        largest = [(gap, name) for gap, name in gaps[:top] if gap > 0]
+        gap_rows = [
+            ["insts", "(%rsp)", b_label, "llc", "function"],
+            *[
+                [
+                    asm_summary.delta_count(gap, fl[name].insts),
+                    asm_summary.delta_count(
+                        fb[name].rsp - fl[name].rsp, fl[name].insts
+                    ),
+                    asm_summary.format_count(fb[name].insts),
+                    asm_summary.format_count(fl[name].insts),
+                    name,
+                ]
+                for gap, name in largest
+            ],
+        ]
+        lines = asm_summary.format_table(gap_rows, text_column=4)
+        write(lines[0])
+        for line, (_, name) in zip(lines[1:], largest, strict=True):
+            write(line)
             write("    " + asm_summary.category_delta(fl[name], fb[name]))
 
     histogram = [
@@ -334,11 +381,25 @@ def report(
     write("")
     write("opcodes, B - A:")
     for delta, opcode in histogram[:opcodes]:
-        write(f"{delta:+7}  {opcode} ({ta.opcodes[opcode]} -> {tb.opcodes[opcode]})")
+        write(
+            f"{delta:+7,}  {opcode} "
+            f"({ta.opcodes[opcode]:,} -> {tb.opcodes[opcode]:,}) "
+            f"({asm_summary.percentage(delta, ta.insts, small=True)})"
+        )
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    percentage_help = (
+        "Delta percentages use baseline total instructions in the same scope: "
+        "A for B - A, llc for llc gaps. Function rows use that function; totals "
+        "and opcode rows use the compared program set. Class/stack/jump deltas "
+        "use total instructions, never their own class count. Zero baselines: n/a. "
+        "Percentages have an explicit sign and one decimal; opcode changes below "
+        "0.1% show signed <0.1%. JSON counts remain integers."
+    )
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0], epilog=percentage_help
+    )
     sub = parser.add_subparsers(dest="mode", required=True)
     run = sub.add_parser("run", help="static comparison of a bench.py run")
     dynamic = sub.add_parser(
@@ -373,6 +434,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     compile_.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
     compile_.add_argument("--timeout", type=int, default=1800)
     for p in (run, dynamic, compile_):
+        p.epilog = percentage_help
+        p.add_argument(
+            "--exact",
+            action="store_true",
+            help="comma-separated exact counts in wide class tables "
+            "(default: k/M/G); other counts are always exact",
+        )
         p.add_argument("--json", type=Path, help="write category rows as JSON")
         p.add_argument("--top", type=int, default=20, help="functions to list")
         p.add_argument("--opcodes", type=int, default=15, help="opcodes to list")
@@ -424,6 +492,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 else None,
                 top=args.top,
                 opcodes=args.opcodes,
+                exact=args.exact,
             )
         if args.json:
             write_json(args.json, stats)
@@ -463,6 +532,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             stats.get("llc") if args.llc else None,
             top=args.top,
             opcodes=args.opcodes,
+            exact=args.exact,
         )
     finally:
         if temporary is not None:

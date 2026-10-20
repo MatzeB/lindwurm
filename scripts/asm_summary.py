@@ -612,7 +612,10 @@ def read_instruction_rows(path: Path) -> list[Instruction]:
         ]
 
 
-def short_count(value: int, *, signed: bool = False) -> str:
+def format_count(value: int, *, signed: bool = False, exact: bool = True) -> str:
+    """Exact comma-separated counts, or compact counts for wide tables."""
+    if exact:
+        return f"{value:+,}" if signed else f"{value:,}"
     for divisor, suffix in ((1_000_000_000, "G"), (1_000_000, "M"), (1000, "k")):
         if abs(value) >= divisor:
             return (
@@ -623,10 +626,36 @@ def short_count(value: int, *, signed: bool = False) -> str:
     return f"{value:+}" if signed else str(value)
 
 
+def percentage(delta: int, baseline: int, *, small: bool = False) -> str:
+    """Signed percentage of baseline instructions; n/a for an empty baseline."""
+    if not baseline:
+        return "n/a"
+    if small and delta and abs(delta) * 1000 < baseline:
+        return ("+" if delta > 0 else "-") + "<0.1%"
+    return f"{100 * delta / baseline:+.1f}%"
+
+
+def delta_count(delta: int, baseline: int) -> str:
+    return f"{format_count(delta, signed=True)} ({percentage(delta, baseline)})"
+
+
+def format_table(rows: Sequence[Sequence[str]], *, text_column: int = 0) -> list[str]:
+    """Align exact numeric columns without truncating large counts."""
+    widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
+    return [
+        "  ".join(
+            value.ljust(width) if index == text_column else value.rjust(width)
+            for index, (value, width) in enumerate(zip(row, widths, strict=True))
+        ).rstrip()
+        for row in rows
+    ]
+
+
 def category_delta(a: FunctionStats, b: FunctionStats) -> str:
     return (
         ", ".join(
-            f"{short_count(b.counts[key] - a.counts[key], signed=True)} {key}"
+            f"{format_count(b.counts[key] - a.counts[key], signed=True)} {key} "
+            f"({percentage(b.counts[key] - a.counts[key], a.insts)})"
             for key in CATEGORIES
             if key != "instructions" and b.counts[key] != a.counts[key]
         )
@@ -634,7 +663,9 @@ def category_delta(a: FunctionStats, b: FunctionStats) -> str:
     )
 
 
-def table(functions: dict[str, FunctionStats], top: int = 10) -> list[str]:
+def table(
+    functions: dict[str, FunctionStats], top: int = 10, *, exact: bool = False
+) -> list[str]:
     """Compact totals and hot functions; slash groups follow the column headings."""
     rows = [
         ("TOTAL", total(functions.values())),
@@ -677,7 +708,9 @@ def table(functions: dict[str, FunctionStats], top: int = 10) -> list[str]:
             [
                 name,
                 *[
-                    "/".join(short_count(stats.counts[key]) for key in group)
+                    "/".join(
+                        format_count(stats.counts[key], exact=exact) for key in group
+                    )
                     for group in groups
                 ],
                 "yes" if stats.fp_function else "no",
@@ -698,6 +731,6 @@ def table(functions: dict[str, FunctionStats], top: int = 10) -> list[str]:
     )
     if unknown:
         lines.append(
-            f"unclassified memory destinations: {unknown}; inspect *_unknown in JSON"
+            f"unclassified memory destinations: {unknown:,}; inspect *_unknown in JSON"
         )
     return lines

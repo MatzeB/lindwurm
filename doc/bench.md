@@ -490,10 +490,10 @@ with perf. Collect a summary alongside the usual checks and measurements:
 
 ```sh
 .venv/bin/python scripts/bench.py -c base=llpc:WT_BASE -c new=llpc:WT_NEW \
-  -c llc --callgrind-summary --summary-top 10 -e '' \
+  -c llc --callgrind-summary --summary-top 10 --exact -e '' \
   --json results.json --html results.html PROGRAM...
 .venv/bin/python scripts/bench_diff.py dynamic STATE/work/run-XXXX \
-  --a base --b new --llc llc --top 20 --json classes.json
+  --a base --b new --llc llc --top 20 --exact --json classes.json
 ```
 
 `--callgrind-summary` implies `--callgrind`. Each benchmark/configuration gets
@@ -501,7 +501,25 @@ a TOTAL row and the top N functions by executed instructions (`--summary-top 0`
 prints only totals). The columns are instructions, push/pop, rsp L/S/R, rbp
 L/S/R, other L/S/R, mov/ext/xchg, zero, cmov/set, jcc T/F/?, jmp D/I, call D/I,
 ret and fp. L/S/R means load/store/read-modify-write; D/I means direct/indirect;
-T/F/? means taken/fallthrough/unrecorded. Counts use k/M/G abbreviations.
+T/F/? means taken/fallthrough/unrecorded. Wide class tables use k/M/G
+abbreviations by default; `--exact` on either script prints those counts with
+comma thousands separators. Other text counts, including delta lists, are
+always exact with commas. JSON retains integer values regardless of `--exact`.
+
+Every B - A instruction delta is followed by its signed percentage of A's
+instructions in the same scope: the function on a function line, or all
+compared programs for the totals. Stack, jump, class and opcode percentages
+use that same **total instruction budget**, never A's count of the individual
+class. This makes new classes comparable even when their old count was zero.
+The totals include all functions of programs present in both configurations;
+functions missing in one configuration are still listed separately. Opcode
+histograms use the total for that same program set. Percentages have explicit
+signs and one decimal; nonzero opcode impacts below 0.1% show `+<0.1%` or
+`-<0.1%`. A zero baseline instruction total gives `n/a`, including zero-to-zero
+comparisons. The B/A ratios remain available for the three header metrics.
+In the llc-gap section, llc is the baseline instead of A. Static comparisons
+use the same definitions with each instruction weighted one. Classes overlap,
+so their impact percentages need not sum to the instruction delta.
 The JSON `instruction_summary` includes exact totals and every function,
 including lea/vector and unknown-memory categories; HTML adds a totals pivot.
 `bench_diff.py --json` emits flat rows keyed by config, benchmark, scope and
@@ -565,7 +583,7 @@ Static comparison is the secondary form, useful before running a workload:
 ```sh
 .venv/bin/python scripts/bench.py --state ~/my_bench_state --no-run \
   -c base=llpc:WT_BASE -c new=llpc:WT_NEW -c llc PROGRAM...
-.venv/bin/python scripts/bench_diff.py run ~/my_bench_state/work/run-XXXX
+.venv/bin/python scripts/bench_diff.py run ~/my_bench_state/work/run-XXXX --exact
 .venv/bin/python scripts/bench_diff.py compile -c base=WT_BASE \
   -c new=WT_NEW --llc test/x86/frame_layout/
 ```

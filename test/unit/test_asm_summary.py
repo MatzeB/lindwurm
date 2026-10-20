@@ -185,3 +185,45 @@ def test_llvm_semicolon_repeat_prefix() -> None:
     assert summary.classify(instruction("rep;movsq (%rsi), %es:(%rdi)")) == (
         summary.classify(instruction("rep movsq"))
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "signed", "exact", "expected"),
+    [
+        (80_744_928_305, False, True, "80,744,928,305"),
+        (-2_587_512_030, True, True, "-2,587,512,030"),
+        (191_500_000, True, True, "+191,500,000"),
+        (191_500_000, True, False, "+191.5M"),
+        (0, True, True, "+0"),
+    ],
+)
+def test_count_format(value: int, signed: bool, exact: bool, expected: str) -> None:
+    assert summary.format_count(value, signed=signed, exact=exact) == expected
+
+
+@pytest.mark.parametrize(
+    ("delta", "baseline", "small", "expected"),
+    [
+        (44, 1000, False, "+4.4%"),
+        (-34, 1000, False, "-3.4%"),
+        (0, 1000, True, "+0.0%"),
+        (999, 1_000_000, True, "+<0.1%"),
+        (-999, 1_000_000, True, "-<0.1%"),
+        (1000, 1_000_000, True, "+0.1%"),
+        (1, 0, False, "n/a"),
+        (0, 0, False, "n/a"),
+    ],
+)
+def test_percentage_format(
+    delta: int, baseline: int, small: bool, expected: str
+) -> None:
+    assert summary.percentage(delta, baseline, small=small) == expected
+
+
+def test_wide_table_exact_mode_preserves_numeric_rows() -> None:
+    functions = summary.summarize([instruction("movq (%rsp), %rax", 80_744_928_305)])
+    before = summary.summary_rows(functions)
+    assert "80.7G" in "\n".join(summary.table(functions))
+    assert "80,744,928,305" in "\n".join(summary.table(functions, exact=True))
+    assert summary.summary_rows(functions) == before
+    assert before[0]["instructions"] == 80_744_928_305
