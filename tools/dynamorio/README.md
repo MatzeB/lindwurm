@@ -42,7 +42,10 @@ only attributes matching images to the benchmark. Exec with live sibling
 threads is explicitly rejected: safely separating their concurrent prefix
 and suffix needs a stronger protocol. Programs must wait for their children
 and propagate child failures. Fatal root signals and unexpected root exit
-codes never enter the cache. Dynamic self-modifying code and JIT instruction
+codes never enter the cache. The validated process protocol is libc fork
+followed by execve. vfork, posix_spawn and raw clone-based process creation
+are outside this supported protocol; background children must not outlive
+the benchmark. Dynamic self-modifying code and JIT instruction
 addresses are outside the ELF/objdump interface.
 
 REP-prefixed string operations count as one machine instruction, including

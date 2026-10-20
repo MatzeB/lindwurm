@@ -850,12 +850,16 @@ def test_instruction_db_appends_runs(
     profile, exe = _profiled_program(tmp_path, monkeypatch)
     rows = bench.cached_instruction_rows(profile, exe, tmp_path / "state")
     config = bench.Config("base", "llc")
-    program = bench.ProfiledProgram("fib", config, exe, rows)
+    program = bench.ProfiledProgram("fib", config, exe, rows, "dynamorio")
     database = tmp_path / "db" / "instructions.duckdb"
     for _ in range(2):
         bench.write_instruction_db(
             database, [program], "bench.py fib", 3, "native", {"fib": "abc"}
         )
+        with duckdb.connect(str(database), read_only=True) as connection:
+            assert connection.execute(
+                "select profiler from latest_programs"
+            ).fetchall() == [("dynamorio",)]
     with duckdb.connect(str(database), read_only=True) as connection:
         assert connection.execute(
             "select program, run, benchmark, config, compiler, ir_sha256 "

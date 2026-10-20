@@ -685,6 +685,9 @@ execve, execveat and failed exec attempts without libc wrapper interception.
 Ordinary threads use atomic counters. Exec with live sibling threads fails
 explicitly; programs must wait for children and propagate child failures.
 Unexpected root exits and fatal signals are rejected before cache publication.
+The validated process protocol is libc fork followed by execve; vfork,
+posix_spawn and raw clone-based process creation are outside this supported
+protocol. Background children must not outlive the benchmark.
 REP is counted as one machine instruction, whereas Callgrind counts its VEX
 loop iterations. Whole-process totals also reflect profiler-dependent loader
 and library paths, so use executable function rows for compiler comparisons.

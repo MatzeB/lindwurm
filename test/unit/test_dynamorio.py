@@ -35,7 +35,7 @@ def compile_fixture(
     result = subprocess.run(
         [
             shutil.which("clang") or "clang",
-            "-O0" if name == "bench_jumps" else "-O1",
+            "-O0" if name in ("bench_jumps", "bench_threads") else "-O1",
             "-Wno-unused-command-line-argument",
             "-pthread",
             "-pie" if pie else "-no-pie",
@@ -183,3 +183,15 @@ def test_conditional_tail_calls(tmp_path: Path, _tools: dynamorio.Tools) -> None
     assert [
         (r[2], r[7], r[8]) for r in dr if r[0] == "tail_dispatch" and r[4] == "je"
     ] == [(2, 1, 1)]
+
+
+def test_shared_thread_counters(tmp_path: Path, _tools: dynamorio.Tools) -> None:
+    exe, benchmark = compile_fixture(tmp_path, "bench_threads")
+    bench.cached_dynamorio(benchmark, exe, tmp_path / "state")
+    rows = bench.instruction_rows(exe.with_suffix(".dynamorio"), exe)
+    branches = [
+        row for row in rows if row[0] == "work" and asm_summary.is_conditional(row[4])
+    ]
+    assert sum(row[2] for row in branches) == 200000
+    assert sum(row[7] or 0 for row in branches) == 199998
+    assert sum(row[8] or 0 for row in branches) == 2
