@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare x86 instruction classes statically or weighted by Callgrind executions.
+"""Compare x86 instruction classes statically or weighted by recorded executions.
 
     bench_diff.py dynamic RUN_DIR [--a CONFIG] [--b CONFIG ...] [--llc CONFIG]
     bench_diff.py run RUN_DIR [--a CONFIG] [--b CONFIG] [--llc CONFIG] [PROGRAM...]
@@ -80,7 +80,7 @@ def run_directory(run: Path, config: str, programs: Sequence[str]) -> ConfigStat
 def dynamic_directory(
     run: Path, config: str, programs: Sequence[str], state: Path
 ) -> ConfigStats:
-    """Reuse bench.py's cached Callgrind/objdump pairing, without executing code."""
+    """Reuse bench.py's cached profiler/objdump pairing, without executing code."""
     root = run / config
     if not root.is_dir():
         raise SystemExit(f"{run}: no configuration {config!r}")
@@ -88,9 +88,13 @@ def dynamic_directory(
     for directory in sorted(p for p in root.iterdir() if p.is_dir()):
         if programs and not any(name in directory.name for name in programs):
             continue
-        profiles = sorted(directory.glob("*.callgrind"))
+        profiles = sorted(directory.glob("*.profile"))
         if not profiles:
-            print(f"{directory}: missing Callgrind profile; skipped", file=sys.stderr)
+            profiles = sorted(
+                [*directory.glob("*.callgrind"), *directory.glob("*.dynamorio")]
+            )
+        if not profiles:
+            print(f"{directory}: missing instruction profile; skipped", file=sys.stderr)
         if len(profiles) > 1:
             raise SystemExit(f"{directory}: ambiguous profiles: {profiles}")
         if profiles:
@@ -104,7 +108,7 @@ def dynamic_directory(
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
                 raise SystemExit(f"{profile}: {error}") from error
     if not result:
-        raise SystemExit(f"{root}: no Callgrind profiles; run bench.py --callgrind")
+        raise SystemExit(f"{root}: no instruction profiles; run bench.py --callgrind")
     return result
 
 

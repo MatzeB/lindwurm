@@ -594,3 +594,60 @@ one. `compile` also accepts individual `.ll` files and `@LISTFILE` inputs.
 Static assembly excludes padding variants and qualifies duplicate symbols by
 unit name. Static counts say nothing about execution frequency. Comparing
 commits still needs checkouts with generated tables (`make generated`).
+
+
+### Optional DynamoRIO profiling
+
+`--profiler dynamorio --profile` selects the pinned DynamoRIO client in
+`tools/dynamorio`. Callgrind remains the default. `--profile` and
+`--profile-summary` are neutral aliases for `--callgrind` and
+`--callgrind-summary`; the old spellings and `--instruction-db` work with
+both profilers. Empty perf events still imply profiling. First use builds
+the locked local flake with Nix; an unavailable build is a SETUP failure.
+The profile key contains the runtime version, Nix store path, client binary
+hash, instrumentation options, CPU identity and the usual workload identity.
+
+DynamoRIO writes `PROGRAM.dynamorio` manifests and annotated disassembly.
+`PROGRAM.profile` points to the selected profiler, and the shared instruction
+CSV feeds `asm_summary.py`, `bench_diff.py dynamic`, HTML summaries and
+DuckDB. Reports label the profiler; historical DuckDB entries are labelled
+Callgrind. `Ir` covers all process images and shared objects. Instruction
+rows cover only the benchmark executable; other exec images are retained
+in manifest totals but are not paired against the parent's objdump.
+DynamoRIO manifests also separate each image's main and shared-object totals.
+
+Fork children reset inherited counters. Disjoint pre-exec segments cover
+execve, execveat and failed exec attempts without libc wrapper interception.
+Ordinary threads use atomic counters. Exec with live sibling threads fails
+explicitly; programs must wait for children and propagate child failures.
+Unexpected root exits and fatal signals are rejected before cache publication.
+REP is counted as one machine instruction, whereas Callgrind counts its VEX
+loop iterations. Whole-process totals also reflect profiler-dependent loader
+and library paths, so use executable function rows for compiler comparisons.
+
+Callgrind now uses `--skip-plt=no`: PLT instructions keep their own costs
+instead of increasing the calling instruction's count. This changes the
+profile cache key. Callgrind can still put init/fini/PLT addresses in its
+unknown object and omit them from executable rows; DynamoRIO records them.
+The comparison tool preserves and identifies these differences and REP rows,
+and fails on unexplained differences or mismatched executable identities:
+
+```sh
+python scripts/profile_compare.py --out /tmp/profiles -- \
+  --external-flake function=~/dev/function_bench -c clang --march x86-64-v3 \
+  function/fib/test
+# Or compare existing runs without executing them again:
+python scripts/profile_compare.py --out /tmp/comparison \
+  --callgrind-run callgrind.json --dynamorio-run dynamorio.json
+```
+
+See `tools/dynamorio/README.md` for packaging and raw-format details, and
+`doc/benchmark_log.md` for accuracy and speed evidence. AVX-512 requires host
+hardware support; DynamoRIO's decoder does not emulate unsupported hardware.
+
+The pinned runtime follows successful execve, but not successful execveat.
+Failed execveat attempts are still segmented correctly. A missing terminal
+process segment rejects a successful execveat run instead of publishing a
+partial profile; fexecve implementations using execveat have the same limit.
+This is an explicit compatibility limit until upstream execveat following
+is available. Ordinary exec-family libc wrappers that reach execve work.

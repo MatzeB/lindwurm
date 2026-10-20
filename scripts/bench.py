@@ -144,6 +144,11 @@ library costs stay in the raw profile. Annotated disassembly is cached
 separately, so an existing profile needs no new run. `-e ''` skips perf, for
 instruction counts alone.
 
+`--profiler dynamorio` selects the pinned client in tools/dynamorio; Nix builds
+it on first use. --profile/--profile-summary alias the callgrind spellings.
+Both profilers feed the shared rows, summary and database paths. REP and ELF
+startup attribution differ; doc/bench.md describes their policies.
+
 `--instruction-db PATH` (implies `--callgrind`) appends the run to a DuckDB
 database for statistics over the whole set; it needs the `bench` dependency
 group (`uv run --group bench scripts/bench.py ...`), nothing else does. Each
@@ -202,7 +207,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts import asm_summary
+from scripts import asm_summary, dynamorio
 
 normalize_mnemonic = asm_summary.normalize_mnemonic
 split_instruction = asm_summary.split_instruction
@@ -449,6 +454,7 @@ class Result:
     compile_seconds: float = 0.0
     # Largest share of a run's time another thread of the pinned core was busy.
     disturbed: float = 0.0
+    profiler: str = "callgrind"
     profiles: list[dict[str, Any]] = field(default_factory=list)
     instruction_summary: list[dict[str, str | int | bool]] = field(default_factory=list)
 
@@ -2370,6 +2376,7 @@ CALLGRIND_OPTIONS = [
     "--collect-jumps=yes",
     "--trace-children=yes",
     "--separate-threads=no",
+    "--skip-plt=no",
 ]
 # Public libc exec entry points, without matching unrelated application or
 # loader functions containing "exec". Each snapshot zeroes counters afterward.
@@ -2588,10 +2595,12 @@ class InstructionCost:
     taken: int | None = None
     fallthrough: int | None = None
     jumps_collected: bool = False
+    calls: int = 0
 
     def add(self, other: InstructionCost) -> None:
         self.jumps_collected &= other.jumps_collected
         self.count += other.count
+        self.calls += other.calls
         if other.taken is not None:
             self.taken = (self.taken or 0) + other.taken
             self.fallthrough = (self.fallthrough or 0) + (other.fallthrough or 0)
@@ -2641,6 +2650,7 @@ def callgrind_instruction_data(
     previous = [0]
     events: list[str] = []
     association = False
+    calls = 0
     branch: tuple[int, int] | None = None
     jumps_collected = False
     with profile.open(encoding="utf-8", errors="replace") as file:
@@ -2667,6 +2677,8 @@ def callgrind_instruction_data(
                     current_object = name
             elif line.startswith(("calls=", "jump=")):
                 association = True
+                if line.startswith("calls="):
+                    calls = int(line.removeprefix("calls=").split()[0])
             elif line.startswith("jcnd="):
                 fields = line.removeprefix("jcnd=").split()
                 if "/" in fields[0]:
@@ -2689,6 +2701,8 @@ def callgrind_instruction_data(
                 if "instr" in positions and "Ir" in events:
                     address = previous[positions.index("instr")]
                     by_address = counts.setdefault(current_object, {})
+                    if calls:
+                        by_address.setdefault(address, InstructionCost()).calls += calls
                     if branch is not None:
                         by_address.setdefault(address, InstructionCost()).add(
                             InstructionCost(0, *branch)
@@ -2698,6 +2712,7 @@ def callgrind_instruction_data(
                         cost = int(fields[index]) if index < len(fields) else 0
                         by_address.setdefault(address, InstructionCost()).count += cost
                 association = False
+                calls = 0
                 branch = None
     if "instr" not in positions or "Ir" not in events:
         raise RuntimeError("callgrind profile lacks instruction positions or Ir counts")
@@ -2717,15 +2732,17 @@ def callgrind_instruction_data(
 
 def write_callgrind_disassembly(profile: Path, exe: Path, out: Path) -> None:
     """Annotate every instruction in objdump's executable disassembly with Ir."""
-    counts = callgrind_instruction_counts(profile, exe)
+    counts = {
+        address: cost.count
+        for address, cost in profile_instruction_data(profile, exe).items()
+    }
     result = run(["objdump", "-d", "--no-show-raw-insn", str(exe)])
     if result.returncode:
         raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
     width = max(2, len(f"{max(counts.values(), default=0):,}"))
     lines = [
         "# Ir: exclusive executed instruction counts; 0 means no recorded executions.",
-        "# Executable sections only; shared-library costs remain in the "
-        ".callgrind profile.",
+        "# Executable sections only; shared-library costs remain in the raw profile.",
     ]
     for line in result.stdout.splitlines():
         match = re.match(r"^\s*([0-9a-fA-F]+):\s+\S", line)
@@ -2848,6 +2865,77 @@ def cached_perf(
     return data[0], data[1]
 
 
+def cached_dynamorio(
+    benchmark: Benchmark, exe: Path, build: Path, expected_returncode: int = 0
+) -> float:
+    """Collect a validated run with process manifests and the shared rows cache."""
+    tools = dynamorio.setup()
+    key = {
+        "expected_exit": expected_returncode,
+        "runtime": runtime_key(benchmark, exe, build),
+        "tool": tools.identity(),
+        "cpu_identity": cpu_identity(),
+    }
+    store = ArtifactStore(build)
+    for suffix in (".dynamorio", ".dynamorio.asm"):
+        exe.with_name(exe.name + suffix).unlink(missing_ok=True)
+    with store.entry("dynamorio", key) as (directory, reused):
+        if not reused:
+            parts = directory / "segments"
+            parts.mkdir()
+            command = [
+                str(tools.runner),
+                *dynamorio.OPTIONS,
+                "-c",
+                str(tools.client),
+                "--output",
+                str(parts / "counts"),
+                "--",
+                str(exe),
+                *benchmark.args,
+            ]
+            result = run_with_input(benchmark, command, False, CALLGRIND_TIMEOUT)
+            if (
+                result.returncode < 0
+                or result.returncode != expected_returncode
+                or "instruction_counts:" in result.stderr
+                or "DynamoRIO internal crash" in result.stderr
+            ):
+                raise RuntimeError(
+                    f"DynamoRIO exited {result.returncode}, "
+                    f"expected {expected_returncode}: "
+                    f"{result.stderr[-300:]}"
+                )
+            count = dynamorio.manifest(
+                parts, exe, directory / "profile.dynamorio", tools
+            )
+            (directory / "results.json").write_text(json.dumps(count))
+        count = float(json.loads((directory / "results.json").read_text()))
+    profile = store.path("dynamorio", key) / "profile.dynamorio"
+    symlink(profile, exe.with_name(exe.name + ".dynamorio"))
+    annotated = cached_callgrind_disassembly(profile, exe, build)
+    symlink(annotated, exe.with_name(exe.name + ".dynamorio.asm"))
+    return count
+
+
+def profile_instruction_data(profile: Path, exe: Path) -> dict[int, InstructionCost]:
+    """One address-cost interface for both profilers and all downstream reports."""
+    with profile.open(encoding="utf-8", errors="replace") as file:
+        first = file.read(1)
+    if (
+        first == "{"
+        and json.loads(profile.read_text(encoding="utf-8")).get("profiler")
+        == "dynamorio"
+    ):
+        return {
+            address: InstructionCost(count, taken, fall, True)
+            for address, (count, taken, fall) in dynamorio.instruction_data(
+                profile, exe
+            ).items()
+        }
+    return callgrind_instruction_data(profile, exe)
+
+
 def cached_callgrind(
     benchmark: Benchmark, exe: Path, build: Path, expected_returncode: int = 0
 ) -> float:
@@ -2906,7 +2994,7 @@ def instruction_rows(
     profile: Path, exe: Path
 ) -> list[tuple[str, int, int, str, str, str, str, int | None, int | None]]:
     """AT&T executable instructions, exclusive Ir, and optional branch counts."""
-    counts = callgrind_instruction_data(profile, exe)
+    counts = profile_instruction_data(profile, exe)
     result = run(["objdump", "-d", "--no-show-raw-insn", str(exe)])
     if result.returncode:
         raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
@@ -2917,7 +3005,9 @@ def instruction_rows(
         if asm_summary.is_conditional(row.mnemonic) and cost.jumps_collected:
             # Valgrind dump.c omits zero-followed arcs, including contexts
             # of an address whose other contexts do have jcnd associations.
-            taken = taken or 0
+            # Cross-function conditional tail jumps are recorded as calls,
+            # not jcnd arcs. Only conditional source instructions use these.
+            taken = (taken or 0) + cost.calls
             fallthrough = cost.count - taken
         rows.append(
             (
@@ -2941,7 +3031,7 @@ def cached_instruction_rows(profile: Path, exe: Path, build: Path) -> Path:
         "profile": profile_identity(profile),
         "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
-        "format": 3,
+        "format": 4,
     }
     store = ArtifactStore(build)
     with store.entry("instruction_rows", key) as (directory, reused):
@@ -2972,6 +3062,7 @@ class ProfiledProgram:
     config: Config
     exe: Path
     rows: Path
+    profiler: str = "callgrind"
 
 
 def write_instruction_db(
@@ -3014,6 +3105,14 @@ def _write_instruction_db(
         ):
             if name not in columns:
                 connection.execute(f"alter table instructions add column {name} {kind}")
+        program_columns = {
+            row[1]
+            for row in connection.execute("pragma table_info('programs')").fetchall()
+        }
+        if "profiler" not in program_columns:
+            connection.execute(
+                "alter table programs add column profiler varchar default 'callgrind'"
+            )
         connection.execute("begin")
         run_id = connection.execute(
             "select coalesce(max(run), 0) + 1 from runs"
@@ -3039,7 +3138,7 @@ def _write_instruction_db(
                     (line.strip() for line in lines if "version" in line), lines[0]
                 )
             connection.execute(
-                "insert into programs values (?, ?, ?, ?, ?, ?, ?, ?)",
+                "insert into programs values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     program_id,
                     run_id,
@@ -3049,6 +3148,7 @@ def _write_instruction_db(
                     compiler,
                     file_hash(program.exe),
                     ir_hashes.get(program.benchmark, ""),
+                    program.profiler,
                 ],
             )
             connection.execute(
@@ -3163,7 +3263,9 @@ def report(
         measured = benchmarks if event == "Ir" else timed
         if not measured:
             continue
-        how = "callgrind" if event == "Ir" else "mean"
+        how = (
+            "/".join(sorted({r.profiler for r in results})) if event == "Ir" else "mean"
+        )
         print(f"\n{event} ({how}; ratio to {base})")
         print(" " * width + "".join(f"{c.label:>20}" for c in configs))
         totals = dict.fromkeys((c.label for c in configs), 0.0)
@@ -3286,6 +3388,7 @@ def write_html_report(
                 "config": config.label,
                 "metric": metric,
                 "value": value,
+                "profiler": by[name, config.label].profiler,
             }
             for metric in metrics
             for name in names
@@ -3327,7 +3430,11 @@ def write_html_report(
         )
         bundles.append(
             {
-                "title": "counters (mean; ratio to " + base + ")",
+                "title": "counters (Ir: "
+                + "/".join(sorted({r.profiler for r in results}))
+                + "; mean; ratio to "
+                + base
+                + ")",
                 "data": {"rows": rows},
                 "meta": {"value": {"scale": ["mega"], "kind": ["count"]}},
                 "view": {
@@ -3559,11 +3666,13 @@ def main() -> None:
     )
     parser.add_argument(
         "--callgrind",
+        "--profile",
         action="store_true",
-        help="also count instructions exactly under callgrind (event Ir)",
+        help="also collect executed instruction counts (event Ir)",
     )
     parser.add_argument(
         "--callgrind-summary",
+        "--profile-summary",
         action="store_true",
         help="print executed instruction classes; implies --callgrind",
     )
@@ -3582,8 +3691,14 @@ def main() -> None:
     parser.add_argument(
         "--instruction-db",
         type=Path,
-        help="append each instruction's callgrind count to this DuckDB "
+        help="append each instruction's selected-profiler count to this DuckDB "
         "database; implies --callgrind and needs the bench dependency group",
+    )
+    parser.add_argument(
+        "--profiler",
+        choices=("callgrind", "dynamorio"),
+        default="callgrind",
+        help="instruction profiler (default: callgrind)",
     )
     parser.add_argument("--json", type=Path, help="write the results here")
     parser.add_argument(
@@ -3923,19 +4038,36 @@ def run_benchmarks(args: argparse.Namespace) -> None:
 
     if args.callgrind and not args.no_run:
         by_name = {benchmark.name: benchmark for benchmark in benchmarks}
+        profiler = getattr(args, "profiler", "callgrind")
+        setup_error = ""
+        if profiler == "dynamorio":
+            try:
+                dynamorio.setup()
+            except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+                setup_error = f"DynamoRIO SETUP: {error}"
 
         # The configurations of one program one after another: they run in
         # the same directory, which it may write to.
         def profile(name: str) -> None:
             for result, asms, returncode in profiled[name]:
-                print(f"  {name} [{result.config}] callgrind", file=sys.stderr)
+                result.profiler = profiler
+                if setup_error:
+                    result.status, result.detail = "SETUP", setup_error
+                    continue
+                print(f"  {name} [{result.config}] {profiler}", file=sys.stderr)
                 try:
                     # measure() linked this without padding.
                     exe = asms[0].with_suffix("")
-                    result.counters["Ir"] = cached_callgrind(
+                    collect = (
+                        cached_dynamorio
+                        if profiler == "dynamorio"
+                        else cached_callgrind
+                    )
+                    result.counters["Ir"] = collect(
                         by_name[name], exe, args.build, returncode
                     )
-                    stored = exe.with_name(exe.name + ".callgrind").resolve()
+                    stored = exe.with_name(exe.name + f".{profiler}").resolve()
+                    symlink(stored, exe.with_name(exe.name + ".profile"))
                     if stored.read_text(encoding="utf-8", errors="replace").startswith(
                         "{"
                     ):
@@ -3945,9 +4077,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     else:
                         result.profiles = [profile_metadata(stored)]
                     if args.instruction_db or getattr(args, "callgrind_summary", False):
-                        rows = cached_instruction_rows(
-                            exe.with_name(exe.name + ".callgrind"), exe, args.build
-                        )
+                        rows = cached_instruction_rows(stored, exe, args.build)
                         symlink(rows, exe.with_name(exe.name + ".instructions.csv"))
                         functions = asm_summary.summarize(
                             asm_summary.read_instruction_rows(rows)
@@ -3956,11 +4086,11 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                         if args.instruction_db:
                             recorded.append(
                                 ProfiledProgram(
-                                    name, by_label[result.config], exe, rows
+                                    name, by_label[result.config], exe, rows, profiler
                                 )
                             )
                 except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
-                    result.status = "CALLGRIND"
+                    result.status = profiler.upper()
                     result.detail = str(error)[:200]
 
         by_label = {config.label: config for config in configs}
@@ -3990,7 +4120,10 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     if getattr(args, "callgrind_summary", False):
         for result in results:
             if result.instruction_summary:
-                print(f"\n{result.benchmark} [{result.config}] executed instructions")
+                print(
+                    f"\n{result.benchmark} [{result.config}] "
+                    f"{result.profiler} executed instructions"
+                )
                 functions = {
                     str(row["function"]): asm_summary.FunctionStats(
                         Counter({key: int(row[key]) for key in asm_summary.CATEGORIES}),
@@ -4032,7 +4165,10 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 indent=1,
             )
         )
-    if any(r.status in ("WRONG", "BUILD", "SETUP", "CALLGRIND") for r in results):
+    if any(
+        r.status in ("WRONG", "BUILD", "SETUP", "CALLGRIND", "DYNAMORIO")
+        for r in results
+    ):
         raise SystemExit(1)
 
 

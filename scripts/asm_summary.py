@@ -2,7 +2,7 @@
 
 Input rows name a function, address/index, weight, prefixes, mnemonic, operands,
 and optional conditional taken/fallthrough counts. Static weights are one;
-dynamic weights are exclusive Callgrind Ir. Categories overlap, are counts of
+dynamic weights are exclusive profiler Ir. Categories overlap, are counts of
 instructions/explicit memory operands, not bytes, cycles, or proven spills:
 
 * instructions: every row's weight; push/pop separately. Implicit stack traffic
@@ -31,7 +31,7 @@ instructions/explicit memory operands, not bytes, cycles, or proven spills:
 
 Assembly/objdump readers, CSV adapters, summaries and table formatting live here
 so bench.py and bench_diff.py use the same classifier. Shared-library executions
-are excluded by the Callgrind adapter, not by this module.
+are excluded by the profiler adapters, not by this module.
 """
 
 from __future__ import annotations
