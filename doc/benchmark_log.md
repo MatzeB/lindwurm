@@ -35,6 +35,135 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-19: standalone self-checking function kernels
+
+The standalone repository `/home/matze/dev/function_bench`, commit `717f74b`
+(identical source/workload outputs to `2710ac3`), provides thirteen kernels and 39 test/train/ref workloads through the locked
+external-flake contract. Compiler measured: llparse `3a5ba9b4`, with no backend
+changes. The suite pins nixpkgs 26.05, Clang/LLVM 21.1.8 and GCC 15.3.0; source
+provenance is llvm-test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`.
+
+All 39 workloads passed for each of llpc, llc and Clang: 117 successful
+self-checking runs. llpc compiled both translation units of every executable,
+including all empty-asm barriers. No crash or miscompile was found, so there
+was no compiler failure requiring a minimal LLVM reproducer. No bench.py or
+external-suite contract change was needed.
+
+Each executable has separate C driver and kernel translation units, exact
+`--benchmark_min_time=Nx` counts, Google Benchmark-style empty-asm barriers,
+and committed per-call expected values. Every iteration restores the same
+input state and aborts on mismatch. Native expectations agree between Clang
+-O2 and GCC -O2. Corrupting Fibonacci's base case and returning a wrong value
+only on its second invocation both abort; the checks do not rely on the last
+result or cancellation-prone accumulated checksums. Workloads intentionally
+have no VERIFY; bench.py emits an exit-status-only warning for each, reported
+to the orchestrator without changing the harness.
+
+Native Clang -O2 scaling was measured on the i5-1340P's efficiency CPU 14
+(no SMT sibling), using child user+system CPU time. Each row shows the same
+executable/input at N and 2N, with every call self-checked. The two sieves and
+Salsa20 use medians of three repeated pairs after the full repository tests
+finished; the other rows are single pairs. Other agents were compiling on
+this shared machine, so these are work-retention/calibration checks, not
+precise cross-kernel speed comparisons. Ratios are 1.916–2.035, consistent
+with linear work; no call was optimized out. The first CPU-6 pass overlapped
+heavy compilation and showed unreliable ratios, including 3.19 for fib; it
+was discarded in favor of the CPU-14 pass below.
+
+| Kernel | Size | test N | O2 CPU seconds N | O2 CPU seconds 2N | 2N/N |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ack | 8 | 857 | 12.468 | 24.813 | 1.990 |
+| fannkuch | 9 | 185 | 4.130 | 8.232 | 1.993 |
+| fib | 32 | 314 | 2.493 | 5.073 | 2.035 |
+| fibFP | 32 | 175 | 2.517 | 4.823 | 1.916 |
+| n-body | 32 | 985,147 | 4.810 | 9.467 | 1.968 |
+| nsieve-bits | 1000000 | 600 | 3.351 | 6.781 | 2.024 |
+| nsieve-byte | 1000000 | 600 | 3.200 | 6.396 | 1.999 |
+| puzzle | 500000 | 21,055 | 2.535 | 5.109 | 2.015 |
+| queens | 11 | 227 | 3.036 | 5.966 | 1.965 |
+| salsa20 | 16 | 16,000,000 | 2.766 | 5.547 | 2.005 |
+| spectral-norm | 512 | 5,080 | 4.105 | 8.320 | 2.027 |
+| tak | 8 | 848 | 4.215 | 8.560 | 2.031 |
+| takFP | 8 | 780 | 3.669 | 7.222 | 1.968 |
+
+Train uses 2N and ref 3N with the same size and expected per-call answer.
+All native O2 workloads exceed one second on the measurement core. Reset and
+checking overhead is included: n-body copies a pristine array each call,
+queens clears occupancy arrays, and FP/vector outputs are hashed each time.
+The O2 regeneration builds use `-ffp-contract=off`; bench.py retains that flag
+but generates shared IR at its normal O3/native policy for the comparison.
+
+The suite checks passed with Clang, GCC, and the llpc-produced binaries at
+all committed sizes (three calls each). UBSan found no issue. Both intentional
+Fibonacci corruptions exited by SIGABRT (-6), including an error only on call
+two of three. Repeated pinned regeneration preserved all committed expected
+values and header formatting. llparse lint passed; the full test run passed
+8,157 tests with 294 skips in 255.95 seconds, using four workers.
+
+The compiler comparison ran all thirteen `test` workloads on efficiency
+CPU 8 (`cpu_atom`, no SMT sibling), taking the median of three perf runs at
+one code position. Counters below are billions of user-space cycles; ratios
+are llpc divided by the other compiler, so lower is faster in this sample.
+All 39 timed configuration/workload combinations passed their self-checks.
+
+The initial P-core attempt reported no idle core (80% observed activity) and
+was stopped. The E-core run still shared the machine with other benchmarks
+(load average 5.2 at launch). Its SMT-disturbance field is zero because there
+is no sibling; that does not establish a quiet machine. These are provisional
+single-position baselines, not averaged-layout or isolated-machine claims.
+Close ratios should not be ranked. Reset and verification code is included.
+
+| Kernel | llpc Gcycles | llc Gcycles | clang Gcycles | llpc/llc | llpc/clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ack | 23.227 | 27.793 | 26.154 | 0.836 | 0.888 |
+| fannkuch | 9.537 | 9.999 | 10.100 | 0.954 | 0.944 |
+| fib | 6.528 | 8.005 | 7.820 | 0.815 | 0.835 |
+| fibFP | 7.575 | 6.517 | 8.039 | 1.162 | 0.942 |
+| n-body | 11.866 | 12.859 | 12.846 | 0.923 | 0.924 |
+| nsieve-bits | 8.844 | 9.186 | 8.416 | 0.963 | 1.051 |
+| nsieve-byte | 8.422 | 8.788 | 8.262 | 0.958 | 1.019 |
+| puzzle | 6.402 | 6.455 | 3.824 | 0.992 | 1.674 |
+| queens | 6.526 | 6.821 | 6.768 | 0.957 | 0.964 |
+| salsa20 | 6.856 | 6.493 | 6.512 | 1.056 | 1.053 |
+| spectral-norm | 10.887 | 10.858 | 10.858 | 1.003 | 1.003 |
+| tak | 7.492 | 10.871 | 8.613 | 0.689 | 0.870 |
+| takFP | 7.896 | 9.468 | 8.997 | 0.834 | 0.878 |
+
+Timing command, also inside the pinned suite shell:
+
+```sh
+.venv/bin/python scripts/bench.py \
+  --external-flake function=/home/matze/dev/function_bench test \
+  -c llpc -c llc -c clang --march native --core e --offsets 1 -r 3 -j 4 \
+  --allow-dirty --json /tmp/function-timing.json
+```
+
+`--allow-dirty` allowed only the pending benchmark-log edit. All shared IR
+hashes match the clean validation run, and all 78 timing assembly files are
+byte-identical to their clean-validation counterparts. The compiler code is
+therefore exactly `3a5ba9b4`. Timing artifacts are in
+`/home/matze/llparse_bench_state/work/run-vy3wh0iq`; the raw JSON retains
+instruction and branch-miss counters as well as cycles. No benchmark numbers
+were added to the suite README or design documents.
+
+Validation command (inside the suite's pinned dev shell, using llparse's
+Python environment):
+
+```sh
+.venv/bin/python scripts/bench.py \
+  --external-flake function=/home/matze/dev/function_bench \
+  --no-run -c llpc -c llc -c clang --march native -j 4 \
+  --json /tmp/function-validation.json
+```
+
+The final joined store output was
+`/nix/store/bw7jz6zf590crdkmzsnipwxawy9fsxy7-function-bench`. It contains 26
+compilation-database entries and 39 exit-status workloads, with no sandbox
+paths or bench.toml. Validation artifacts are in
+`/home/matze/llparse_bench_state/work/run-xio1gjiz`; JSON, logs and scaling
+samples are retained under
+`/home/matze/llparse_bench_state/reports/function-2026-10-19/`.
+
 ## 2026-10-19: llpc versus llc next candidates
 
 **Scope:** docs-only follow-up to the first wins audit below. Compiler
