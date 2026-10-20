@@ -1,4 +1,4 @@
-"""Profiler protocol tests and live gates for the optional locked Nix client."""
+"""Profiler protocol tests and live gates for the default locked Nix client."""
 
 from __future__ import annotations
 
@@ -198,3 +198,15 @@ def test_shared_thread_counters(tmp_path: Path, _tools: dynamorio.Tools) -> None
     assert sum(row[2] for row in branches) == 200000
     assert sum(row[7] or 0 for row in branches) == 199998
     assert sum(row[8] or 0 for row in branches) == 2
+
+
+@pytest.mark.parametrize("args", [(), ("spawn",)])
+def test_unvalidated_spawn_not_cached(
+    tmp_path: Path, _tools: dynamorio.Tools, args: tuple[str, ...]
+) -> None:
+    exe, benchmark = compile_fixture(tmp_path, "bench_spawn")
+    benchmark.args = args
+    with pytest.raises(RuntimeError, match="vfork/posix_spawn is unvalidated"):
+        bench.cached_dynamorio(benchmark, exe, tmp_path / "state")
+    assert not exe.with_suffix(".dynamorio").exists()
+    assert not list((tmp_path / "state/data").glob("*/profile.dynamorio"))

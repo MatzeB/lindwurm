@@ -6,6 +6,7 @@
 #include "drmgr.h"
 #include "drreg.h"
 #include "drx.h"
+#include <linux/sched.h>
 #include <string.h>
 #include <sys/syscall.h>
 
@@ -69,13 +70,29 @@ static void fork_init(void *ctx)
 static bool syscall_filter(void *ctx, int number)
 {
     (void)ctx;
-    return number == SYS_execve || number == SYS_execveat;
+    return number == SYS_execve || number == SYS_execveat ||
+           number == SYS_vfork || number == SYS_clone || number == SYS_clone3;
 }
 
 static bool pre_syscall(void *ctx, int number)
 {
-    (void)ctx;
-    if (!syscall_filter(ctx, number))
+    /* vfork shares the parent's memory until exec, so resetting inherited
+     * counters is not the fork protocol. posix_spawn uses CLONE_VFORK too,
+     * through clone or clone3 depending on libc/kernel support. */
+    uint64 flags = 0;
+    if (number == SYS_clone)
+        flags = (uint64)dr_syscall_get_param(ctx, 0);
+    if (number == SYS_clone3 &&
+        !dr_safe_read((void *)dr_syscall_get_param(ctx, 0), sizeof(flags),
+                      &flags, NULL)) {
+        dr_fprintf(STDERR, "instruction_counts: unreadable clone3 flags\n");
+        dr_abort();
+    }
+    if (number == SYS_vfork || (flags & CLONE_VFORK)) {
+        dr_fprintf(STDERR, "instruction_counts: vfork/posix_spawn is unvalidated\n");
+        dr_abort();
+    }
+    if (number != SYS_execve && number != SYS_execveat)
         return true;
     /* Snapshot before the syscall, including failed exec attempts. Keeping
      * other threads stopped across exec is unsupported by DR, so reject this

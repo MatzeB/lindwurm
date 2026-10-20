@@ -3,7 +3,7 @@
 `scripts/bench.py --help` describes selection, configurations, cached artifacts
 and reports. Use your own `--state` directory for experiments; several runs
 can share one, with per-entry cache locks and private `work/run-*` directories.
-Only fresh perf measurements take `perf.lock`. Callgrind, compilation,
+Only fresh perf measurements take `perf.lock`. Profiling, compilation,
 `--no-run` and cache hits do not take it. Shared CMake/input setup has its own
 lock; `ll_files` is an atomic link to immutable inputs. Delete old work runs
 to reclaim space without removing reusable `data/` entries.
@@ -13,11 +13,16 @@ to reclaim space without removing reusable `data/` entries.
 takes it out again. Outside a Nix shell its library may not find
 `libstdc++`; test_bench.py then skips the database test.
 
+Instruction profiling defaults to DynamoRIO, built from the locked
+`tools/dynamorio` flake with Nix. `--profiler callgrind` selects Valgrind;
+`--profiler bolt` selects BOLT. See "DynamoRIO profiling" below for setup
+and process limits.
+
 For instruction counts without cycle timing:
 
 ```sh
 nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
-  --state ~/my_bench_state --callgrind -e '' PROGRAM
+  --state ~/my_bench_state --profile -e '' PROGRAM
 ```
 
 Use a quiet machine for perf. Instruction counts do not predict the latency
@@ -314,8 +319,9 @@ With bench.py's default `-march=native` on a BMI2 machine, zstd uses BMI2
 functions with `target` attributes instead and chooses them by `cpuid` at
 run time (`DYNAMIC_BMI2`), so both compile options run BMI2 code on such a
 machine, through different code. llc and clang use GFNI where the CPU has
-it, which valgrind 3.26 cannot run; `--march x86-64-v3` gives all three
-compilers code callgrind can count.
+it. DynamoRIO supports that code on capable hardware. For explicit
+`--profiler callgrind` runs, Valgrind may lack those instructions;
+`--march x86-64-v3` gives all three compilers code it can count.
 
 ### SPEC CPU2006 (redistributable sources)
 
@@ -341,7 +347,10 @@ sources there, hmmer's swiss41 database is missing, the rest is Fortran or
 unmodified upstream code), how to regenerate the references, and how to
 configure a build directory by hand.
 
-## Processes and threads
+## Callgrind processes and threads
+
+Select `--profiler callgrind` to use this protocol. DynamoRIO is the default;
+its process policy is described under "DynamoRIO profiling" below.
 
 `Ir` is the sum of Callgrind's recorded instruction summaries, including
 shared libraries, across every process/image and disjoint dump segment.
@@ -419,7 +428,7 @@ controller away from both logical threads of the selected physical core;
 only the measured program is pinned there. If the launch affinity contains
 only that core, a warning explains that isolation is unavailable. The selected
 CPU, P/E type, SMT siblings and controller affinity appear in startup output
-and JSON. Compilation, checks and Callgrind retain the launch affinity and
+and JSON. Compilation, checks and profiling retain the launch affinity and
 do not sample activity or select a perf CPU.
 
 A short snapshot cannot guarantee later quiet. The existing `disturbed` note
@@ -432,12 +441,12 @@ Previously cached perf samples are not reused with the controller-isolation
 protocol. No topology selection or affinity change makes busy-machine timings
 reliable.
 
-## BOLT instrumentation instead of callgrind
+## BOLT instrumentation
 
 `--profiler bolt` takes the instruction profile of `--profile`
 (`--callgrind`), `-e ''`, `--profile-summary` and `--instruction-db` from
-BOLT's binary instrumentation instead of callgrind (see also "Optional
-DynamoRIO profiling" below). llvm-bolt comes from `LLVM_BOLT`, or
+BOLT's binary instrumentation instead of DynamoRIO (see "DynamoRIO
+profiling" below). llvm-bolt comes from `LLVM_BOLT`, or
 from PATH; the flake pins one with the nixpkgs revision of the tables:
 
 ```sh
@@ -498,9 +507,9 @@ link to the cached profile and rows, which `bench_diff.py dynamic` reads too.
 
 ## Instruction-only runs and named variants
 
-`-e ''` disables perf and implies `--callgrind`, so it reports `Ir` rather
+`-e ''` disables perf and implies `--profile`, so it reports `Ir` rather
 than only static counts. `--no-run` suppresses both measurements while
-retaining build/output checks. An explicit `--callgrind` profiles every
+retaining build/output checks. An explicit `--profile` profiles every
 successfully checked input, including entries with `timed = false`; that
 setting only suppresses perf. Console, HTML and JSON retain those Ir counts.
 
@@ -542,7 +551,7 @@ directories and shells share them where nothing that runs differs.
   from the environment the
   compilers run in; the store directories that choose glibc and the GCC
   runtime stay, and so do any flags a configuration adds.
-- **Executable identity.** Perf, callgrind, their annotations and the
+- **Executable identity.** Perf, instruction profilers, their annotations and the
   instruction database key the executable by `executable_identity()`: its
   entry point, every section the loader maps (code, data, `.interp`,
   `.dynamic` with NEEDED and RUNPATH) with its address, and the symbol
@@ -576,7 +585,7 @@ machine's one-minute load average over its CPUs, up to eight times
 (`run_limit()`): several suites at once slow a program well beyond its own
 time. A run the limit cuts off is `TIMEOUT`, not `WRONG` or `RUN`, and its
 message gives the load average and, on a busy machine, says "timeout under
-load". Callgrind keeps its own limit of an hour.
+load". Instruction profiling keeps its own limit of an hour.
 
 ## Instruction-class comparison
 
@@ -587,13 +596,15 @@ with perf. Collect a summary alongside the usual checks and measurements:
 
 ```sh
 .venv/bin/python scripts/bench.py -c base=llpc:WT_BASE -c new=llpc:WT_NEW \
-  -c llc --callgrind-summary --summary-top 10 --exact -e '' \
+  -c llc --profile-summary --summary-top 10 --exact -e '' \
   --json results.json --html results.html PROGRAM...
 .venv/bin/python scripts/bench_diff.py dynamic STATE/work/run-XXXX \
   --a base --b new --llc llc --top 20 --exact --json classes.json
 ```
 
-`--callgrind-summary` implies `--callgrind`. Each benchmark/configuration gets
+`--profile-summary` implies `--profile`. The legacy `--callgrind-summary` and
+`--callgrind` spellings remain aliases and use the selected profiler too.
+Each benchmark/configuration gets
 a TOTAL row and the top N functions by executed instructions (`--summary-top 0`
 prints only totals). The columns are instructions, push/pop, rsp L/S/R, rbp
 L/S/R, other L/S/R, mov/ext/xchg, zero, cmov/set, jcc T/F/?, jmp D/I, call D/I,
@@ -636,16 +647,16 @@ Definitions and limits:
   ptest/vptest) are loads, including immediate/register against memory.
   Lea, nop and prefetch do not count as data memory traffic. Implicit
   push/pop/call/ret stack accesses are excluded; string operations count
-  implicit accesses once per Callgrind instruction count, without multiplying
+  implicit accesses once per profiler instruction count, without multiplying
   REP again. Unclassified destinations are `*_unknown`, never guessed stores.
 - `moves` counts register copies; sign/zero extensions are `extensions`.
   Register xchg is separate; memory xchg counts as RMW. Equal-source integer
   xor/sub and unmasked vector xor forms count as `zeroing`, not moves.
   `vector` includes scalar SSE using xmm registers, not only packed SIMD.
 - Counts cover executable code sections, excluding shared libraries. Thus the
-  instruction total can be smaller than the overall Callgrind Ir counter.
+  instruction total can be smaller than the overall profiler Ir counter.
   Categories overlap and must not be summed to reconstruct that total.
-  Callgrind repetition semantics and instrumentation are not hardware events.
+  Profiler repetition semantics and instrumentation are not hardware events.
 
 Callgrind now records `--collect-jumps=yes` with `--dump-instr=yes`. The existing
 instruction parser reads `jcnd=taken/executed target` associations and the
@@ -693,16 +704,31 @@ unit name. Static counts say nothing about execution frequency. Comparing
 commits still needs checkouts with generated tables (`make generated`).
 
 
-### Optional DynamoRIO profiling
+### DynamoRIO profiling
 
-`--profiler dynamorio --profile` selects the pinned DynamoRIO client in
-`tools/dynamorio`. Callgrind remains the default. `--profile` and
-`--profile-summary` are neutral aliases for `--callgrind` and
-`--callgrind-summary`; the old spellings and `--instruction-db` work with
-both profilers. Empty perf events still imply profiling. First use builds
-the locked local flake with Nix; an unavailable build is a SETUP failure.
+DynamoRIO is the default instruction profiler. `--profile`, empty perf events
+(`-e ''`), `--profile-summary` and `--instruction-db` select it unless
+`--profiler callgrind` or `--profiler bolt` is given. The legacy `--callgrind`
+and `--callgrind-summary` aliases do not force Callgrind. Perf-only invocations
+still run no instruction profiler.
+
+First use builds the locked local `tools/dynamorio` flake with Nix on x86-64
+Linux. Enable Nix flakes and `nix-command`; the suite's dev shell supplies the
+compiler and LLVM tools, and need not package DynamoRIO itself. The profiler
+has its own pinned runtime and client, independent of suite flakes and the
+root TableGen flake. `nix develop path:./tools/dynamorio` supplies the tools
+for client development, including Valgrind for explicit Callgrind runs.
+Unavailable Nix/builds produce SETUP failures naming `--profiler callgrind`;
+that alternative requires Valgrind in PATH. Policy rejections fail as
+DYNAMORIO with the same explicit alternative, rather than silently changing
+the counting convention between workloads or publishing partial profiles.
+Callgrind has its own process limits, described above.
+
 The profile key contains the runtime version, Nix store path, client binary
 hash, instrumentation options, CPU identity and the usual workload identity.
+Profiler cache namespaces are separate; changing the default never reuses a
+Callgrind profile as a DynamoRIO result. Client changes invalidate DynamoRIO
+keys through the binary hash; historical Callgrind profiles remain readable.
 
 DynamoRIO writes `PROGRAM.dynamorio` manifests and annotated disassembly.
 `PROGRAM.profile` points to the selected profiler, and the shared instruction
@@ -718,9 +744,10 @@ execve, execveat and failed exec attempts without libc wrapper interception.
 Ordinary threads use atomic counters. Exec with live sibling threads fails
 explicitly; programs must wait for children and propagate child failures.
 Unexpected root exits and fatal signals are rejected before cache publication.
-The validated process protocol is libc fork followed by execve; vfork,
-posix_spawn and raw clone-based process creation are outside this supported
-protocol. Background children must not outlive the benchmark.
+The validated process protocol is libc fork followed by execve. vfork and
+posix_spawn paths using CLONE_VFORK are rejected before the syscall. Other
+raw clone-based process creation is outside this supported protocol.
+Background children must not outlive the benchmark.
 REP is counted as one machine instruction, whereas Callgrind counts its VEX
 loop iterations. Whole-process totals also reflect profiler-dependent loader
 and library paths, so use executable function rows for compiler comparisons.

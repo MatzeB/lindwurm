@@ -96,17 +96,19 @@ def test_report_separates_missing_symbols_and_equal_total_changes() -> None:
 
 
 @pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.parametrize("suffix", ["callgrind", "dynamorio", "profile"])
 def test_dynamic_comparison_reuses_instruction_adapter(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     exact: bool,
+    suffix: str,
 ) -> None:
     run = tmp_path / "work" / "run-test"
     for config, count in (("a", 10_000), ("b", 15_000), ("c", 20_000)):
         directory = run / config / "program"
         directory.mkdir(parents=True)
-        (directory / "exe.callgrind").write_text("profile")
+        (directory / f"exe.{suffix}").write_text("profile")
         with (directory / "rows.csv").open("w", newline="") as output:
             csv.writer(output).writerows(
                 [

@@ -1,8 +1,10 @@
 # DynamoRIO instruction profiler
 
-This directory makes `scripts/bench.py --profiler dynamorio --profile`
-self-contained. `nix build path:./tools/dynamorio` builds the pinned upstream
-DynamoRIO source and our C client. The default package joins both; `#dynamorio`
+This directory supplies the default profiler for `scripts/bench.py --profile`
+(and `-e ''`, `--profile-summary`, `--instruction-db`). The old `--callgrind`
+and `--callgrind-summary` options remain aliases; use `--profiler callgrind`
+to select Valgrind explicitly. `nix build path:./tools/dynamorio` builds the
+pinned upstream DynamoRIO source and our C client. The default package joins both; `#dynamorio`
 and `#client` expose them separately. The lock pins nixpkgs 26.05. Nothing
 executes benchmark programs during a derivation. No DynamoRIO sources are
 vendored. The client and packaging are BSD-3-Clause (see LICENSE); fetched
@@ -43,8 +45,9 @@ threads is explicitly rejected: safely separating their concurrent prefix
 and suffix needs a stronger protocol. Programs must wait for their children
 and propagate child failures. Fatal root signals and unexpected root exit
 codes never enter the cache. The validated process protocol is libc fork
-followed by execve. vfork, posix_spawn and raw clone-based process creation
-are outside this supported protocol; background children must not outlive
+followed by execve. vfork and CLONE_VFORK (including posix_spawn paths using
+clone/clone3) are rejected before the syscall. Other raw clone-based process
+creation is outside this supported protocol; background children must not outlive
 the benchmark. Dynamic self-modifying code and JIT instruction
 addresses are outside the ELF/objdump interface.
 
@@ -88,3 +91,8 @@ process segment rejects a successful execveat run instead of publishing a
 partial profile; fexecve implementations using execveat have the same limit.
 This is an explicit compatibility limit until upstream execveat following
 is available. Ordinary exec-family libc wrappers that reach execve work.
+
+Policy failures report DYNAMORIO with a `--profiler callgrind` alternative;
+setup failures report SETUP with the same hint. No partial profile is cached.
+Nix with flakes enabled is required for the default; a suite dev shell need
+not include DynamoRIO because this locked flake supplies it independently.

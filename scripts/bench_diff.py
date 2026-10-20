@@ -118,7 +118,7 @@ def dynamic_directory(
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
                 raise SystemExit(f"{profile}: {error}") from error
     if not result:
-        raise SystemExit(f"{root}: no instruction profiles; run bench.py --callgrind")
+        raise SystemExit(f"{root}: no instruction profiles; run bench.py --profile")
     return result
 
 

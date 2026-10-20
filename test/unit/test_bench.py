@@ -1888,10 +1888,49 @@ def test_empty_perf_events_imply_instruction_profiling(
     assert len(captured) == 1
     assert captured[0].callgrind == (not no_run)
     assert captured[0].events == ()
+    assert captured[0].profiler == "dynamorio"
 
 
+@pytest.mark.parametrize("profiler", [None, "dynamorio", "callgrind", "bolt"])
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--profile",
+        "--callgrind",
+        "--profile-summary",
+        "--callgrind-summary",
+        "--instruction-db",
+    ],
+)
+def test_profiler_selection_and_aliases(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    profiler: str | None,
+    option: str,
+) -> None:
+    argv = ["bench.py", "--state", str(tmp_path), option]
+    if option == "--instruction-db":
+        argv.append(str(tmp_path / "counts.duckdb"))
+    if profiler:
+        argv.extend(["--profiler", profiler])
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(bench, "import_duckdb", lambda: None)
+    captured: list[Namespace] = []
+    monkeypatch.setattr(bench, "run_benchmarks", captured.append)
+    bench.main()
+    assert captured[0].callgrind
+    assert captured[0].profiler == (profiler or "dynamorio")
+    assert captured[0].callgrind_summary == option.endswith("-summary")
+
+
+@pytest.mark.parametrize(
+    "profiler", ["callgrind", "dynamorio", "bolt", "rejected", "setup"]
+)
 def test_untimed_inputs_are_instruction_profiled(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    profiler: str,
 ) -> None:
     source = tmp_path / "untimed.ll"
     source.write_text("IR", encoding="utf-8")
@@ -1903,9 +1942,26 @@ def test_untimed_inputs_are_instruction_profiled(
     monkeypatch.setattr(
         bench, "measure", lambda *_args: (bench.Result("untimed", "llc"), "exit 0\n")
     )
-    profile = tmp_path / "p.callgrind"
-    profile.write_text("pid: 1\nevents: Ir\nsummary: 10\n", encoding="utf-8")
+    selected = profiler if profiler in ("callgrind", "bolt") else "dynamorio"
+    profile = tmp_path / f"p.{selected}"
+    profile.write_text(
+        "pid: 1\nevents: Ir\nsummary: 10\n"
+        if selected == "callgrind"
+        else json.dumps({"profiles": [{"Ir": 10}]}),
+        encoding="utf-8",
+    )
     monkeypatch.setattr(bench, "cached_callgrind", lambda *_args: 10)
+    monkeypatch.setattr(bench, "cached_dynamorio", lambda *_args: 10)
+    monkeypatch.setattr(bench, "cached_bolt", lambda *_args: (10, {}))
+    monkeypatch.setattr(bench.dynamorio, "setup", lambda: None)
+    if profiler == "rejected":
+        monkeypatch.setattr(bench, "cached_dynamorio", _rejected_dynamorio)
+    if profiler == "setup":
+        monkeypatch.setattr(bench.dynamorio, "setup", _rejected_dynamorio)
+    rows = tmp_path / "cached-rows.csv"
+    (tmp_path / "p.instructions.csv").symlink_to(rows)
+    rows.write_text("main,4096,10,,ret,,ret,,\n", encoding="utf-8")
+    monkeypatch.setattr(bench, "cached_instruction_rows", lambda *_args: rows)
     monkeypatch.setattr(bench, "pick_cpu", _unexpected_profile_run)
     args = Namespace(
         benchmarks=[str(source)],
@@ -1925,16 +1981,38 @@ def test_untimed_inputs_are_instruction_profiled(
         work_name="work",
         events=(),
         callgrind=True,
+        callgrind_summary=True,
+        summary_top=1,
+        profiler=selected,
         instruction_db=None,
         html=tmp_path / "report.html",
         json=tmp_path / "report.json",
     )
+    if profiler in ("rejected", "setup"):
+        with pytest.raises(SystemExit):
+            bench.run_benchmarks(args)
+        result = json.loads(args.json.read_text(encoding="utf-8"))["results"][0]
+        assert result["status"] == ("SETUP" if profiler == "setup" else "DYNAMORIO")
+        assert "--profiler callgrind" in result["detail"]
+        assert "Ir" not in result["counters"]
+        assert not (tmp_path / "p.profile").exists()
+        return
     bench.run_benchmarks(args)
     result = json.loads(args.json.read_text(encoding="utf-8"))["results"][0]
     assert result["counters"] == {"Ir": 10}
-    assert result["profiles"][0]["Ir"] == 10
-    assert "Ir (callgrind" in capsys.readouterr().out
+    if selected != "bolt":
+        assert result["profiles"][0]["Ir"] == 10
+        assert (tmp_path / "p.profile").resolve() == profile
+    assert result["profiler"] == selected
+    assert result["instruction_summary"][0]["instructions"] == 10
+    output = capsys.readouterr().out
+    assert f"Ir ({selected}" in output
+    assert f"{selected} executed instructions" in output
     assert '"metric": "Ir", "value": 10' in args.html.read_text(encoding="utf-8")
+
+
+def _rejected_dynamorio(*_args: object) -> None:
+    raise RuntimeError("DynamoRIO: unsupported process policy")
 
 
 def test_exec_announcement_does_not_hide_a_missing_fork_reset(
@@ -2104,7 +2182,11 @@ def test_instruction_db_migrates_old_syntax(
         )
     bench.write_instruction_db(
         database,
-        [bench.ProfiledProgram("fib", bench.Config("llc", "llc"), exe, rows)],
+        [
+            bench.ProfiledProgram(
+                "fib", bench.Config("llc", "llc"), exe, rows, "callgrind"
+            )
+        ],
         "bench.py",
         None,
         "native",

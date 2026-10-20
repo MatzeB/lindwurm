@@ -80,7 +80,7 @@ Keys hash the environment variables that configure the compilers (Nix's
 wrapper flags, PATH, the interpreter settings), not the shell's session or
 the checkout it was opened in. Linking drops the `-rpath $out/lib` a Nix
 shell adds, so the same assembly links to the same bytes from any checkout.
-Perf and callgrind keys include the executable's identity (entry point,
+Perf and profiler keys include the executable's identity (entry point,
 loaded sections with their addresses, symbols; not file layout, .comment or
 build-id), arguments, stdin, the runtime directory's name and files, the
 fixed environment benchmarks run in and tool version. Perf also includes
@@ -88,7 +88,7 @@ the host, CPU, kernel, events and repetition count. --remeasure-perf collects
 new samples and preserves older measurements. Linking and output checks
 still run on every invocation. Only fresh perf measurements sharing a state
 serialize on perf.lock, even on different cores (shared caches/power budgets).
-Cache hits, compilation, checks, --no-run and -e ''/Callgrind do not take it.
+Cache hits, compilation, checks, --no-run and -e ''/profiling do not take it.
 Per-entry locks protect cache publication and shared CMake/input setup; programs
 run in private snapshots. Other compilation/profiling may still disturb timing.
 Explicit instruction-database writers use a separate database lock.
@@ -121,43 +121,41 @@ N offsets, the others one, as their cycles do not move with the position;
 `--all-offsets` gives every one N. Results are relative to the first
 configuration.
 
-`--callgrind` also runs each checked program once under `valgrind
---tool=callgrind`, after the timing, and reports its instruction count as the
-event `Ir`: exact and the same on every run, unlike perf's, so it needs no
-quiet machine, and these runs go in parallel (`-j`). Empty perf events
-(`-e ''`) imply --callgrind; --no-run suppresses both measurements.
-`timed = false` suppresses perf only, so short reference inputs can still
-be instruction-profiled. Select one configured argument variant by its full
-name, such as `bigfib@th_75000`; a source path selects all its variants.
-A failed run reports
-CALLGRIND and its partial profile is not cached. Benchmark subprocesses run
-with core dumps disabled so they cannot leave vgcore files in the suite.
-The profile stays next to
-the program as `PROGRAM.callgrind`, with `--dump-instr=yes`: a raw file for
-single-process runs, a JSON manifest of per-process/image segments otherwise.
-Fork children reset inherited counters; pre-exec dumps preserve replaced
-images, and all threads contribute once. `Ir` sums the contributing summaries
-(including libraries); use a manifest's raw files with `callgrind_annotate`.
-Known process programs set `profile_processes = true` to skip the detection
-probe. The profiling-only LLVM IR helper is never loaded by perf. See
-doc/bench.md for the protocol and supported process boundaries. `PROGRAM.callgrind.asm`
-contains the executable's disassembly with exclusive Ir counts beside every
-instruction, including zero for instructions that did not execute. Shared
-library costs stay in the raw profile. Annotated disassembly is cached
-separately, so an existing profile needs no new run. `-e ''` skips perf, for
-instruction counts alone.
+`--profile` runs each checked program under DynamoRIO after timing and reports
+executed instructions as `Ir`. Empty perf events (`-e ''`) imply --profile;
+--no-run suppresses both measurements. `timed = false` suppresses perf only.
+These runs need no quiet machine and go in parallel (`-j`). Select one
+argument variant by its full name, such as `bigfib@th_75000`; a source path
+selects all its variants.
 
-`--profiler dynamorio` selects the pinned client in tools/dynamorio; Nix builds
-it on first use. --profile/--profile-summary alias the callgrind spellings.
-Both profilers feed the shared rows, summary and database paths. REP and ELF
-startup attribution differ; doc/bench.md describes their policies.
-`--profiler bolt` takes them from BOLT's binary instrumentation (`llvm-bolt`
-from LLVM_BOLT or PATH; `nix build .#bolt`): several times faster than
-callgrind and able to run AVX-512 or GFNI code, its `Ir` counts only the
-executable's own functions, not those BOLT cannot rewrite, and it refuses
-programs that fork or exec (doc/bench.md).
+Nix builds the pinned tools/dynamorio client on first use; setup failures
+report SETUP. Unsupported process behavior or a failed profile reports
+DYNAMORIO with a --profiler callgrind hint, without caching partial counts.
+The validated process protocol is fork followed by execve. Successful
+execveat/fexecve, concurrent exec and vfork/posix_spawn are rejected.
+PROGRAM.dynamorio is a manifest of disjoint process/image segments;
+PROGRAM.dynamorio.asm annotates executable instructions, including unexecuted
+ones. PROGRAM.profile points to the selected profile. Ir includes shared
+objects; instruction rows cover only the benchmark executable. REP counts
+once per machine instruction. See doc/bench.md for the process policy.
 
-`--instruction-db PATH` (implies `--callgrind`) appends the run to a DuckDB
+--profile-summary prints instruction classes. --callgrind and
+--callgrind-summary remain aliases for --profile and --profile-summary;
+these spellings do not select the profiler. --profiler callgrind explicitly
+selects Valgrind, with --dump-instr=yes and --collect-jumps=yes. It writes
+PROGRAM.callgrind (raw for single-process runs, otherwise a segment manifest)
+and PROGRAM.callgrind.asm. Use raw profiles with callgrind_annotate.
+profile_processes = true skips Callgrind's process detection probe; its LLVM
+IR preload helper is never loaded by perf or DynamoRIO. Callgrind counts REP
+as VEX loop iterations; whole-process totals also differ in loader paths.
+Benchmark subprocesses disable core dumps. Shared instruction rows, summaries,
+HTML, dynamic comparisons and DuckDB work with either profiler.
+
+`--profiler bolt` uses BOLT's binary instrumentation (`llvm-bolt` from LLVM_BOLT
+or PATH; `nix build .#bolt`). Its Ir counts only the executable's own functions
+that BOLT can rewrite; it refuses fork/exec programs (doc/bench.md).
+
+`--instruction-db PATH` (implies `--profile`) appends the run to a DuckDB
 database for statistics over the whole set; it needs the `bench` dependency
 group (`uv run --group bench scripts/bench.py ...`), nothing else does. Each
 run adds a row to `runs`, one per program and configuration to `programs`
@@ -461,7 +459,7 @@ class Result:
     compile_seconds: float = 0.0
     # Largest share of a run's time another thread of the pinned core was busy.
     disturbed: float = 0.0
-    profiler: str = "callgrind"
+    profiler: str = "dynamorio"
     profiles: list[dict[str, Any]] = field(default_factory=list)
     instruction_summary: list[dict[str, str | int | bool]] = field(default_factory=list)
 
@@ -3319,13 +3317,13 @@ def import_duckdb() -> Any:
 
 @dataclass(slots=True)
 class ProfiledProgram:
-    """A program with its callgrind profile, for the instruction database."""
+    """A program with its selected profile, for the instruction database."""
 
     benchmark: str
     config: Config
     exe: Path
     rows: Path
-    profiler: str = "callgrind"
+    profiler: str
 
 
 def write_instruction_db(
@@ -3870,7 +3868,7 @@ def main() -> None:
         "--events",
         default=",".join(DEFAULT_EVENTS),
         help="comma-separated perf events (default: %(default)s); "
-        "'' disables perf and implies --callgrind",
+        "'' disables perf and implies --profile",
     )
     parser.add_argument("--suite", type=Path, default=DEFAULT_SUITE)
     parser.add_argument(
@@ -3930,21 +3928,23 @@ def main() -> None:
         help="compile an llpc checkout with uncommitted changes, from a snapshot",
     )
     parser.add_argument(
-        "--callgrind",
         "--profile",
+        "--callgrind",
+        dest="callgrind",
         action="store_true",
         help="also collect executed instruction counts (event Ir)",
     )
     parser.add_argument(
-        "--callgrind-summary",
         "--profile-summary",
+        "--callgrind-summary",
+        dest="callgrind_summary",
         action="store_true",
-        help="print executed instruction classes; implies --callgrind",
+        help="print executed instruction classes; implies --profile",
     )
     parser.add_argument(
         "--exact",
         action="store_true",
-        help="comma-separated exact counts in --callgrind-summary tables "
+        help="comma-separated exact counts in --profile-summary tables "
         "(default: k/M/G); JSON counts remain integers",
     )
     parser.add_argument(
@@ -3957,13 +3957,14 @@ def main() -> None:
         "--instruction-db",
         type=Path,
         help="append each instruction's selected-profiler count to this DuckDB "
-        "database; implies --callgrind and needs the bench dependency group",
+        "database; implies --profile and needs the bench dependency group",
     )
     parser.add_argument(
         "--profiler",
-        choices=("callgrind", "dynamorio", "bolt"),
-        default="callgrind",
-        help="instruction profiler (default: callgrind); bolt counts the "
+        choices=("dynamorio", "callgrind", "bolt"),
+        default="dynamorio",
+        help="instruction profiler (default: dynamorio, built with Nix); "
+        "use callgrind if DynamoRIO rejects the workload; bolt counts the "
         "executable's own functions only (llvm-bolt from LLVM_BOLT or PATH)",
     )
     parser.add_argument("--json", type=Path, help="write the results here")
@@ -3993,7 +3994,7 @@ def main() -> None:
         fail("--summary-top must be nonnegative")
     if args.callgrind_summary:
         if args.no_run:
-            fail("--callgrind-summary needs the programs to run")
+            fail("--profile-summary/--callgrind-summary needs the programs to run")
         args.callgrind = True
     if args.instruction_db:
         if args.no_run:
@@ -4272,12 +4273,12 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         print(describe_perf_cpu(cpu, pmu), file=sys.stderr)
     else:
         print(
-            "no perf timing; execution/checks/callgrind inherit launch affinity",
+            "no perf timing; execution/checks/profiling inherit launch affinity",
             file=sys.stderr,
         )
 
     results: list[Result] = []
-    # The measured results with their assembly, for callgrind.
+    # The measured results with their assembly, for instruction profiling.
     profiled: dict[str, list[tuple[Result, list[Path], int]]] = {}
     for benchmark in benchmarks:
         expected = references.get(benchmark.name)
@@ -4319,13 +4320,13 @@ def run_benchmarks(args: argparse.Namespace) -> None:
 
     if args.callgrind and not args.no_run:
         by_name = {benchmark.name: benchmark for benchmark in benchmarks}
-        profiler = getattr(args, "profiler", "callgrind")
+        profiler = getattr(args, "profiler", "dynamorio")
         setup_error = ""
         if profiler == "dynamorio":
             try:
                 dynamorio.setup()
             except (RuntimeError, OSError, subprocess.SubprocessError) as error:
-                setup_error = f"DynamoRIO SETUP: {error}"
+                setup_error = f"DynamoRIO SETUP; try --profiler callgrind: {error}"
 
         # The configurations of one program one after another: they run in
         # the same directory, which it may write to.
@@ -4382,6 +4383,8 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
                     result.status = profiler.upper()
                     result.detail = str(error)[:200]
+                    if profiler == "dynamorio":
+                        result.detail = "try --profiler callgrind: " + result.detail
 
         by_label = {config.label: config for config in configs}
         recorded: list[ProfiledProgram] = []
