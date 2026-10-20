@@ -72,6 +72,24 @@ analysis used for sinking, computed once before CSE. It currently predicts
 branch probabilities; the comparison can also consume measured frequencies
 when the analysis supports them.
 
+The estimate alone trusts the static branch probabilities, and those make
+error paths look likely. In gobmk's `fastlib`, two assertion blocks in a row
+call `abortgo` with the position divided by 20. The zero heuristic gives the
+first 0.625, the second gets 0.5, and the division merged into the entry
+(1.0) looks cheaper than in both (1.125), though the assertions never fail.
+LLVM never makes such a merge: its CSE needs one computation to dominate
+the other. Without an allowance (factor 1.0), a merge is therefore also
+rejected when it speculates: when its block can run on a path that reaches
+neither separate block before itself again or the function's end
+(`_speculates()`). On every path the merged computation then runs at most
+as often as the two did, whatever the probabilities. The search is only
+needed when both separate blocks lie below the merged one; one at or above
+it runs on every path through it. A path that leaves the merged block's
+dominance region can only return through it, so the search stays inside
+that region. A budget shared by the whole placement bounds it; once spent,
+the estimate decides alone. A merge of two sides of one branch, or of a
+computation with one that always follows it, does not speculate.
+
 The preview follows users first, through movable computation chains, until it
 reaches pinned operations or edge uses. Looking at users' hoisted locations
 would overestimate the separate costs and accept precisely the cold-path
@@ -171,6 +189,8 @@ selection and a combine pass used to do.
 - `test/unit/test_placement_cse.py`: cold computation chains, equal-frequency
   merges, the size allowance, accumulated demands, local CSE after rejection,
   and loop preheader costs.
+- `test/x86/loops/placement_speculation.mi`: assertion paths one after the
+  other keep their own divisions; two sides of one branch share one.
 - Target policies have tests of their own, listed in their documents.
 - `test/unit/test_generic_cse.py`: constant representations, dominance, globals
   and excluded operations. Switch planner tests cover repeated phi constants.

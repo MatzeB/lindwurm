@@ -293,6 +293,46 @@ def _sink_below(
     return best
 
 
+# Blocks the speculation checks of one placement may visit together. Beyond
+# this, merges are priced by estimated frequencies alone.
+SPECULATION_SEARCH_BUDGET = 1_000_000
+
+
+def _speculates(
+    merged: Block,
+    separate: tuple[Block, Block],
+    tree: DominatorTree[Block],
+    budget: list[int],
+) -> bool:
+    """Whether a computation at `merged` can run on a path that reaches
+    neither of the `separate` blocks before `merged` again or the function's
+    end: whether merging would run it where neither computation runs, by
+    whatever probabilities the branches have. False once `budget` is spent,
+    leaving the merge to the frequency estimate.
+
+    The separate blocks lie in the dominance region of `merged`, and a path
+    that leaves the region can only come back through `merged`, so leaving
+    it already decides."""
+    seen = {merged, *separate}
+    stack = [merged]
+    while stack:
+        block = stack.pop()
+        successors = successor_blocks(block)
+        if not successors:
+            return True
+        for successor in successors:
+            if successor is merged or not tree.dominates(merged, successor):
+                return True
+            if successor in seen:
+                continue
+            budget[0] -= 1
+            if budget[0] < 0:
+                return False
+            seen.add(successor)
+            stack.append(successor)
+    return False
+
+
 @dataclass(slots=True)
 class _PlacementCSE:
     """Price merges using a lazy preview of single-definition sinking.
@@ -315,6 +355,10 @@ class _PlacementCSE:
     # Merging combines two of these instead of visiting every use again,
     # which made merging a constant with thousands of uses quadratic.
     lates: dict[Operation, tuple[Block, bool]] = field(default_factory=dict, repr=False)
+    # Blocks `_speculates` may still visit, shared by all merges.
+    search_budget: list[int] = field(
+        default_factory=lambda: [SPECULATION_SEARCH_BUDGET], repr=False
+    )
 
     def key(self, operation: Operation) -> Hashable | None:
         return self.policy.key(operation)
@@ -382,7 +426,7 @@ class _PlacementCSE:
             if block is not None
         )
         if _is_pinned(existing, self.registers) or _is_pinned(new, self.registers):
-            merged = self.frequencies.frequency(existing.block)
+            merged_block: Block | None = existing.block
         else:
             demands = [
                 self.lates[operation]
@@ -393,20 +437,39 @@ class _PlacementCSE:
                 late = demands[0][0]
                 for block, _ in demands[1:]:
                     late = self.tree.nearest_common_dominator(late, block)
-                merged = self.frequencies.frequency(
-                    _sink_below(
-                        existing.block,
-                        late,
-                        any(unspillable for _, unspillable in demands),
-                        self.tree,
-                        self.frequencies,
-                    )
+                merged_block = _sink_below(
+                    existing.block,
+                    late,
+                    any(unspillable for _, unspillable in demands),
+                    self.tree,
+                    self.frequencies,
                 )
             else:
-                merged = 0.0
+                merged_block = None
+        merged = (
+            0.0 if merged_block is None else self.frequencies.frequency(merged_block)
+        )
         # Equality is profitable for size. A small relative tolerance avoids
         # rejecting it because branch probabilities were rounded differently.
         if merged > separate * self.factor * (1.0 + 1e-9):
+            return None
+        # Estimated probabilities make cold paths look likely: two assertion
+        # failures of 0.6 each outweigh the entry. Without an allowance for
+        # extra execution, the merged computation must not run on paths
+        # where neither of the separate ones would. That needs looking only
+        # when both separate blocks lie below the merged one: one at or
+        # above it runs on every path through it.
+        if (
+            self.factor == 1.0
+            and merged_block is not None
+            and first is not None
+            and second is not None
+            and not self.tree.dominates(first, merged_block)
+            and not self.tree.dominates(second, merged_block)
+            and _speculates(
+                merged_block, (first, second), self.tree, self.search_budget
+            )
+        ):
             return None
         # Save definitions before the policy removes either operation's inputs.
         definitions = list(_defining_operations(existing)) + list(
@@ -657,7 +720,8 @@ def place_operations(
     place CSE runs; `cse_policy` decides what is equal, see `ir_transform/cse.py`.
     CSE compares the predicted sunk frequency of the merged computation with
     the sum for the separate computations. `cse_frequency_factor` (finite,
-    at least 1.0) permits that much extra execution to favor smaller code.
+    at least 1.0) permits that much extra execution to favor smaller code;
+    without it, a merge must not run on paths that need neither computation.
     The default is single-definition sinking; `demand_placement=True` enables
     experimental splitting into copies on alternative paths.
     A caller may supply a shared `placement_budget` to cap additional work.

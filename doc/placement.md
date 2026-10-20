@@ -43,7 +43,9 @@ saves execution; it never introduces repeated execution on one path.
    subexpression of the function. Before merging, predict where each operation
    would sink separately and where their combined uses would put the survivor.
    Reject a merge if its frequency exceeds the sum of the separate frequencies,
-   multiplied by `cse_frequency_factor` (default 1.0). It is the only place CSE
+   multiplied by `cse_frequency_factor` (default 1.0), or, without such an
+   allowance, if it would run on a path that needs neither computation. It is
+   the only place CSE
    runs. See [CSE profitability](cse.md#placement-profitability) for the preview
    and its limits.
 
