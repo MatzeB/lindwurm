@@ -35,6 +35,125 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-20: SPEC timings with all four programs, and where llpc loses
+
+The first timing of all four SPEC CPU2006 programs since 403.gcc and
+456.hmmer compile (entry below). llparse `5395b3df`; IR from the host's
+clang 21.1.8 `-O3 -march=native`, llc and clang 21.1.8; i5-1340P, perf on
+P-core CPU 2, `-r 3`, one code position. The load average was 5.1 at
+the start, left over from a finished run; while the timing ran it was
+about 1 (1.08 at the end), and at most 2.5% of the samples saw the SMT
+sibling busy. Timed: the train inputs, and gcc's `ref.166`, `ref.scilab`
+and `ref.c-typeck`. The test inputs are `timed = false`, and hmmer's
+`ref.retro` takes minutes.
+
+| Workload | llpc cycles | llc | clang | llpc instructions | llc | clang |
+|---|---:|---:|---:|---:|---:|---:|
+| 403.gcc/train.integrate | 1.31G | 0.96 | 0.96 | 3.17G | 0.96 | 0.96 |
+| 403.gcc/ref.166 | 38.0G | 0.99 | 0.99 | 63.2G | 0.96 | 0.96 |
+| 403.gcc/ref.scilab | 26.1G | 0.96 | 0.96 | 55.5G | 0.96 | 0.96 |
+| 403.gcc/ref.c-typeck | 52.6G | 0.99 | 0.99 | 88.0G | 0.96 | 0.96 |
+| 445.gobmk/train.arb | 11.9G | 0.95 | 0.95 | 18.8G | 0.92 | 0.91 |
+| 445.gobmk/train.arend | 110G | 0.95 | 0.95 | 188G | 0.91 | 0.91 |
+| 445.gobmk/train.arion | 17.1G | 0.95 | 0.95 | 27.5G | 0.91 | 0.91 |
+| 445.gobmk/train.atari_atari | 3.25G | 0.96 | 0.95 | 5.06G | 0.92 | 0.91 |
+| 445.gobmk/train.blunder | 2.27G | 0.96 | 0.96 | 3.41G | 0.92 | 0.91 |
+| 445.gobmk/train.buzco | 25.7G | 0.95 | 0.95 | 42.1G | 0.91 | 0.91 |
+| 445.gobmk/train.nicklas2 | 9.28G | 0.95 | 0.95 | 13.8G | 0.92 | 0.91 |
+| 445.gobmk/train.nicklas4 | 23.7G | 0.96 | 0.95 | 37.6G | 0.92 | 0.92 |
+| 456.hmmer/train.leng100 | 63.0G | 0.91 | 0.89 | 265G | 0.92 | 0.93 |
+| 462.libquantum/train.143_25 | 1.50G | 1.34 | 1.34 | 7.29G | 0.93 | 0.92 |
+| total | 386G | 0.96 | 0.95 | 819G | 0.93 | 0.93 |
+
+llc and clang are given as ratios to llpc; below 1 means fewer than
+llpc. Branch misses are within 1% of llc's except on gcc `ref.166`, where
+llc has 3% fewer and clang 5% fewer. gobmk and libquantum are as on
+2026-10-19. Static code
+(instructions / `jmp` / `(%rsp)` accesses), llpc against llc: gcc
+781,170/30,571/89,671 against 619,499/23,935/26,437, hmmer
+78,010/2,918/11,329 against 67,411/2,191/5,111.
+
+**Executed instruction classes**, `bench_diff.py dynamic --a llc --b llpc`.
+The profiler differs by program:
+
+- hmmer and libquantum (train): BOLT (`--profiler bolt`).
+- gobmk (`train.arb`, `atari_atari`, `blunder`): callgrind.
+- gcc (`train.integrate`, `ref.166`, `ref.scilab`): DynamoRIO.
+
+BOLT refused gcc and gobmk with "linking with relocations changed the
+program". The `--emit-relocs` link keeps the empty `.note.GNU-stack` of
+each object, which renumbers the later sections. The `st_shndx` of a
+defined dynamic symbol (gobmk's `getopt_long_only`) therefore changes, at
+the same address, and `loaded_identity` hashes `.dynsym`. Callgrind
+cannot run gcc: both llc and llpc select `vgf2p8affineqb` (GFNI) for
+`tree.c`'s bit reversal at `-march=native`, which valgrind does not
+decode.
+
+- **hmmer** +9.1% instructions, nearly all of it in `P7Viterbi`'s inner
+  loop (+21.8G of +22.6G), which runs about 4.0G times. The loop has more
+  live array pointers than registers, so both compilers reload some from
+  the stack. llpc spills the pointer of the array that the loop stores
+  to (`0xb0(%rsp)`) and reloads it five times per iteration, before
+  nearly every use, plus two register copies.
+  llc keeps the stored-to bases in registers and reloads read-only
+  pointers instead. That makes 14 stack loads and 62 instructions per
+  iteration against 9 and 57: +20.6G `(%rsp)` loads and +8.4G moves in
+  total. This is a spill choice: the allocator does not weigh a value
+  by its uses inside the loop. `sre_random` (+283M) pushes r15, r14
+  and rax on every call, for a seeding loop that runs once; llc's version
+  pushes nothing.
+- **libquantum** +7.7% instructions, yet 25% fewer cycles. In
+  `quantum_toffoli`'s vectorized loop llc tests each lane's mask with
+  `vpcmpeqq`, `vpextrb` and `test`. llpc splits the interleaved load
+  into scalar loads and tests each lane with `and`, `cmp` and `jne`,
+  which is faster. llpc still keeps the 16 loads of the lanes that the
+  shuffle discards. They load into rax and are overwritten, about 670M
+  dead loads, and three of the live lanes are spilled.
+- **gobmk** +9.0% instructions over the three inputs (24.85G against
+  27.09G). By class:
+  - +1.58G `(%rsp)` loads and stores against 1.13G fewer pushes and
+    pops;
+  - +796M `lea`;
+  - +556M extensions (`movslq`).
+
+  `fastlib` (+45%) shows the three causes:
+  - `abortgo` assertion blocks that never run each compute
+    `sdiv`/`srem` of the position by 20. Function-wide CSE merges the two
+    and places the result in their common dominator, the entry, so every
+    call pays `imul`, `sar`, `shr`, `add`, `imul`, `sub` and two `lea`.
+  - `board[pos + 20]` is `sext (add nsw i32 %pos, 20)`. llpc computes
+    `lea 0x14(%rcx),%esi; movslq %esi,%rsi` for each neighbour, where llc
+    uses the `nsw` to fold the constant into the address
+    (`0x14(%r15,%r12)`) and extends once.
+  - The arguments live across the cold calls are stored to the stack on
+    the hot path, where llc pushes callee-saved registers.
+- **gcc** +4.0% instructions (115.0G against 119.6G over three inputs).
+  By class:
+  - 8.2G fewer pushes and pops against 4.5G more `(%rsp)` loads and
+    stores, 3.7G fewer instructions on balance;
+  - +1.66G extensions, +1.59G `lea`, +1.05G zeroing, +1.13G vector.
+
+  By function:
+  - `reg_is_remote_constant_p`: rtx's 16-bit `code` bitfield is read as
+    an `i32` load and a mask. llpc emits `mov (%r14),%eax; movzwl
+    %ax,%eax; cmp $0x3d,%eax`, while llc narrows the load (`movzwl
+    (%r14)`, `cmpw $0x3d,(%rax)`). This `GET_CODE` pattern runs throughout
+    gcc, and the opcode totals show it: `cmpw` -684M, `cmpq` -1.06G,
+    `movzwl` +600M.
+  - `htab_traverse` (+20%): the scan loop keeps the old and the new
+    pointer, `mov %rbp,%rbx; lea 0x8(%rbx),%rbp`, because it loads
+    through the old one. llc increments one register and compares
+    through it, 5 instructions against 6.
+  - `bitmap_operation` (+28%): a test of a `<2 x i64>` for zero becomes
+    `vshufpd`, `vorps`, `vmovq` and `test` where llc uses one `vptest`.
+    `a != 0 || b != 0` becomes two `test`/`setne` and an `or` where llc
+    has `or` and `je`.
+
+  The largest functions where llpc executes less are
+  `splay_tree_splay_helper` (-20%), `canon_rtx` (-14%) and `side_effects_p`
+  (-30%). They save fewer callee-saved registers than llc, so fewer
+  pushes and moves.
+
 ## 2026-10-20: SPEC gcc and hmmer meet all available references
 
 The CMOV eligibility fix (`932abd84`) and odd-width bitreverse legalization
