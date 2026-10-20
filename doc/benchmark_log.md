@@ -35,6 +35,65 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-20: gobmk without speculative CSE, with peeled index offsets
+
+Two of the gobmk gaps of the SPEC timings entry below, measured on branch
+`claude_2_gobmk_gaps` over main `28e2866b`, before the GCC load narrowing
+of the next entry. Rebased onto `78ea5ab7`, they are `ac6ea969` (the
+edge-move fix), `61b70193` (CSE) and `395d9022` (index peeling):
+
+- `cc354276` rejects CSE merges that would run on paths needing neither
+  computation (doc/cse.md). Before it, `fastlib` and its relatives divided
+  the position by 20 in the entry, for two assertion blocks that never
+  run.
+- `2f638792` peels the constant off `sext(x +nsw c)` indices of the
+  `PtrAdd`s that `lower_geps()` makes (doc/isel.md), so the neighbour
+  squares fold their constants into the displacement instead of
+  computing `lea` and `movslq` for each.
+
+`82832af8` comes first: the changed placement exposed a `hoist_edge_moves`
+bug in `move_reasons.c`, also present on main (doc/block_layout.md).
+
+Configurations: main (`base`), main with the edge-move fix and the CSE
+rule (`cse`, `cc354276`), the whole branch (`new`, `2f638792`), and llc
+21.1.8. IR from the host's clang 21.1.8 `-O3 -march=native`; i5-1340P,
+perf on P-core CPU 2, `-r 3`, one code position. The load average was
+about 1 throughout, and at most 1.5% of the samples saw the SMT sibling
+busy. Instruction counts from DynamoRIO agree with perf's.
+
+| gobmk train | base cycles | cse | new | llc | base instructions | cse | new | llc |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| arb | 12.0G | 0.99 | 0.98 | 0.95 | 18.8G | 0.96 | 0.94 | 0.92 |
+| arend | 110G | 0.99 | 0.98 | 0.95 | 188G | 0.96 | 0.94 | 0.91 |
+| arion | 17.1G | 0.99 | 0.98 | 0.95 | 27.5G | 0.96 | 0.94 | 0.91 |
+| atari_atari | 3.25G | 0.99 | 0.98 | 0.96 | 5.06G | 0.96 | 0.94 | 0.92 |
+| blunder | 2.28G | 0.99 | 0.99 | 0.95 | 3.41G | 0.97 | 0.95 | 0.92 |
+| buzco | 25.7G | 0.99 | 0.97 | 0.95 | 42.1G | 0.96 | 0.94 | 0.91 |
+| nicklas2 | 9.26G | 0.99 | 0.98 | 0.95 | 13.8G | 0.96 | 0.94 | 0.92 |
+| nicklas4 | 23.7G | 0.99 | 0.98 | 0.96 | 37.6G | 0.96 | 0.95 | 0.92 |
+| total | 203G | 0.99 | 0.98 | 0.95 | 336G | 0.96 | 0.94 | 0.91 |
+
+Branch misses are unchanged. Over all eight inputs (`bench_diff.py
+dynamic`), the branch executes 19.8G fewer instructions (-5.9%). llc still
+executes 2.8% fewer than the branch, against 8.5% fewer than main.
+
+- **CSE rule: -13.2G instructions (-3.9%).**
+  - Division by a constant: `imul` -1.93G, `shr` and `sar` -1.01G each,
+    `sub` -1.01G, `add` -0.96G, `lea` -2.54G.
+  - `push` and `pop` -1.88G each: with no division in the entry, fewer
+    calls need callee-saved registers.
+- **Index peeling: -6.6G (-2.0%).** `lea` -3.45G, `movslq` -2.05G, moves
+  -1.50G. `push` and `pop` +0.23G each.
+- **By function, across both changes:** `fastlib` -25%, `approxlib` -27%,
+  `is_suicide` -29% and `is_ko` -26% on arend. `approxlib` and `is_ko`
+  now execute fewer instructions than llc's versions; `is_suicide` executes
+  1% more, and `fastlib` 11% more.
+- **Static code:** 402 instructions shorter; there are 96 more `(%rsp)`
+  accesses.
+
+The output checks pass for gcc (test and train), hmmer (test and train),
+libquantum (test and train) and every gobmk train input with the branch.
+
 ## 2026-10-20: GCC masked-load narrowing and the hashtab pointer copy
 
 **Scope and provenance.** Baseline compiler `5395b3df` (compiler sources
@@ -171,6 +230,7 @@ The retained profiles can be compared without rebuilding:
   --a after --b cse --llc llc --exact --top 15
 ```
 
+||||||| parent of 897c4e2d (Benchmark log: gobmk after the CSE and index offset changes)
 ## 2026-10-20: SPEC timings with all four programs, and where llpc loses
 
 The first timing of all four SPEC CPU2006 programs since 403.gcc and
