@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from ir.ir import Block, BlockEdge, BlockEdgeOperand, Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.address_uses import call_address_operand
 from isel.address_uses import only_addressed as _only_addressed
-from isel.masked_memory import masked_address_operand
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT
@@ -108,7 +108,7 @@ def protected_addresses(function: MIFunction) -> frozenset[Value]:
                     if (
                         (user.name is generic_ops.I_Load and use.number == 0)
                         or (user.name is generic_ops.I_Store and use.number == 1)
-                        or masked_address_operand(user) == use.number
+                        or call_address_operand(user) == use.number
                     ):
                         continue
                     materializing_blocks.add(user.block)

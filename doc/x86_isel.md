@@ -913,6 +913,15 @@ for one variable, which it does, where llc calls again.
   `llvm.scmp`/`llvm.ucmp` expand to the difference of the two zero-extended
   comparisons (doc/intrinsic_lowering.md); for `ucmp`, flag reuse turns the
   second into `sbb $0` on the first's borrow.
+- **Prefetches and BZHI** (`x86/isel/_isel_intrinsics.py`) follow LLVM's
+  patterns. A data `llvm.prefetch` is `prefetcht0`, `t1`, `t2` or `nta`
+  for locality 3 down to 0, and a write prefetch `prefetchw` where the CPU
+  has PRFCHW; LLVM drops an instruction prefetch without PREFETCHI, and so
+  do we. The tables give these instructions state, as LLVM's `prefetch`
+  node has a chain, and the pointer is an address use like a load's
+  (`call_address_operand()` in isel/address_uses.py), so its sum folds into
+  the memory operand. `llvm.x86.bmi.bzhi.32`/`.64`, which only code
+  compiled for BMI2 calls, is `bzhi`.
 - **Overflow intrinsics**: `llvm.{s,u}{add,sub,mul}.with.overflow` is the
   arithmetic instruction and `seto`, or `setb` for an unsigned sum or
   difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and

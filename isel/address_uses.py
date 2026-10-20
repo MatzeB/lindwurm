@@ -2,10 +2,24 @@
 
 from __future__ import annotations
 
-from ir.ir import OpOperand, Value
+from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.masked_memory import masked_address_operand
+
+
+def call_address_operand(operation: Operation) -> int | None:
+    """The operand number of the address that an intrinsic call accesses in
+    its address mode, as a load does: a masked load or store, or a prefetch.
+    None for anything else."""
+    number = masked_address_operand(operation)
+    if (
+        number is None
+        and operation.name is generic_ops.I_Call
+        and g.attr(operation.operands[0].value, "name") == "llvm.prefetch.p0"
+    ):
+        return 1
+    return number
 
 
 def only_addressed(value: Value) -> bool:
@@ -33,7 +47,7 @@ def only_addressed(value: Value) -> bool:
                 continue
             if user.name is generic_ops.I_Store and use.number == 1:
                 continue
-            if masked_address_operand(user) == use.number:
+            if call_address_operand(user) == use.number:
                 continue
             if (
                 user.name is generic_ops.I_PtrAdd

@@ -27,6 +27,11 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
   MXCSR (`x86/isel/_isel_rounding.py`).
 - `invariant.start` gives an unspecified pointer that only `invariant.end`
   reads, which is discarded (`_DISCARDED_INTRINSICS`).
+- `prefetch` of data is PREFETCHT0, T1, T2 or NTA by locality, and a write
+  prefetch PREFETCHW where the CPU has it, as LLVM's patterns choose; in the
+  state chain like a load. An instruction prefetch passes the state on, as
+  LLVM drops it without PREFETCHI.
+- `x86.bmi.bzhi.32`/`.64` is BZHI: only code compiled for BMI2 calls it.
 
 Where zero is poison for `ctlz` or `cttz`, the fallback is an ARBITRARY value.
 """
@@ -53,6 +58,7 @@ from ..gen.features import X86Feature
 from ..gen.registers import CLS_GR64
 from ..operands import CCODE, add_reg_op, add_reg_res, add_state_res
 from . import _isel_vectors
+from ._isel_address import match_address
 from ._isel_bswap import byte_swap
 from ._isel_rounding import select_rounding
 from .isel_context import X86ISel
@@ -74,6 +80,15 @@ _COUNT_MEMORY_FORMS = {
     insn.I_POPCNT32rr: insn.I_POPCNT32rm,
     insn.I_POPCNT64rr: insn.I_POPCNT64rm,
 }
+
+# The data prefetch of each locality, from none (0) to keep in all caches (3).
+_PREFETCH = {
+    0: insn.I_PREFETCHNTA,
+    1: insn.I_PREFETCHT2,
+    2: insn.I_PREFETCHT1,
+    3: insn.I_PREFETCHT0,
+}
+_BZHI = {32: insn.I_BZHI32rr, 64: insn.I_BZHI64rr}
 
 # The instruction and the condition of its overflow, by intrinsic and width.
 _OVERFLOW: dict[str, tuple[dict[int, MIOperationName], CCODE]] = {
@@ -345,6 +360,48 @@ def _with_overflow(
     return value, isel._setcc(ctx, block, flags, condition)
 
 
+def _prefetch(ctx: X86ISel, llvm_call: Operation, name: str) -> Value | Forward:
+    """The state after `llvm.prefetch.p0(ptr, i32 rw, i32 locality, i32 data)`."""
+    arguments = g.call_arguments(llvm_call)
+    flags = [g.int_constant(argument) for argument in arguments[1:]]
+    if name != "llvm.prefetch.p0" or len(flags) != 3:
+        raise ValueError(f"Invalid prefetch intrinsic {name}")
+    write, locality, data = flags
+    if (
+        write not in (0, 1)
+        or locality is None
+        or locality not in _PREFETCH
+        or data not in (0, 1)
+    ):
+        raise ValueError(f"Invalid prefetch intrinsic {name}")
+    if not data:
+        return isel._isel_builtin_state(ctx, llvm_call)
+    if write and X86Feature.FeaturePRFCHW in ctx.policy.features:
+        op, spec = insn.I_PREFETCHW, insn.I_PREFETCHW.OP_addr
+    else:
+        op = _PREFETCH[locality]
+        spec = op.OP_src
+    operation = new_mi_operation(op, isel_parent(ctx, llvm_call))
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, llvm_call))
+    address = match_address(
+        arguments[0], ctx.data_layout, protected=ctx.protected_addresses
+    )
+    isel._isel_address_op(ctx, operation, spec, address)
+    state = add_state_res(operation, op.RES_state)
+    isel_map_state(ctx, llvm_call, state)
+    return state
+
+
+def _bzhi(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
+    """`llvm.x86.bmi.bzhi.N(src, index)`: `src` with the bits from `index` up
+    cleared."""
+    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
+    if bits not in _BZHI:
+        raise ValueError(f"Invalid bzhi intrinsic {name}")
+    source, index = (_selected(ctx, v) for v in g.call_arguments(llvm_call))
+    return _combine(_BZHI[bits], isel_parent(ctx, llvm_call), source, index)
+
+
 def select_intrinsic(
     ctx: X86ISel, llvm_call: Operation, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
@@ -379,6 +436,10 @@ def select_intrinsic(
         return select_rounding(ctx, llvm_call, name)
     elif base == "invariant" and parts[2:3] == ["start"]:
         result = isel.isel_undef_value(ctx, CLS_GR64)
+    elif base == "prefetch":
+        return _prefetch(ctx, llvm_call, name), None
+    elif name in ("llvm.x86.bmi.bzhi.32", "llvm.x86.bmi.bzhi.64"):
+        result = _bzhi(ctx, llvm_call, name)
     else:
         return None
     isel_map_value(ctx, llvm_call, result)
