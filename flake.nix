@@ -46,6 +46,9 @@
           default = tables;
           x86-tables = tables;
         }
+        # The binary instrumentation of `scripts/bench.py --profiler bolt`
+        # (doc/bench.md), which works on Linux ELF files only.
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux { bolt = llvm.bolt; }
       );
     };
 }

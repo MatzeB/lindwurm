@@ -2044,6 +2044,48 @@ def test_callgrind_live_conditional_counts(tmp_path: Path) -> None:
     assert '"metric": "conditional_taken", "value": 4' in html.read_text()
 
 
+@pytest.mark.skipif(
+    platform.system() != "Linux"
+    or platform.machine() != "x86_64"
+    or not all(
+        shutil.which(tool) for tool in ("clang", "llc", "objdump", bench.bolt_tool())
+    ),
+    reason="requires x86-64 Linux, clang, llc, objdump and llvm-bolt (LLVM_BOLT)",
+)
+def test_bolt_live_conditional_counts(tmp_path: Path) -> None:
+    source = tmp_path / "src" / "jumps.ll"
+    source.parent.mkdir()
+    shutil.copyfile(ROOT / "test/unit/inputs/bench_jumps.ll", source)
+    assembly = tmp_path / "program.s"
+    compiled = bench.run(
+        ["llc", "-O2", "-relocation-model=pic", str(source), "-o", str(assembly)]
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    benchmark = bench.Benchmark("jumps", source)
+    exe = bench.link(benchmark, [assembly])
+    count, uncovered = bench.cached_bolt(benchmark, exe, [assembly], tmp_path / "state")
+    rows = exe.with_name(exe.name + ".instructions.csv")
+    functions = bench.asm_summary.summarize(
+        bench.asm_summary.read_instruction_rows(rows)
+    )
+    counts = functions["countdown"].counts
+    # The same as callgrind's (test_callgrind_live_conditional_counts).
+    assert counts["conditional"] == 6
+    assert counts["conditional_taken"] == 4
+    assert counts["conditional_fallthrough"] == 2
+    assert counts["conditional_unrecorded"] == 0
+    assert functions["main"].insts > 0
+    assert count == sum(f.insts for f in functions.values())
+    # crt's register_tm_clones ends in an indirect tail call BOLT rejects.
+    assert "countdown" not in uncovered and "main" not in uncovered
+    # The instrumented program is gone; the second call reuses the profile.
+    assert not exe.with_name(exe.name + ".bolt").exists()
+    assert bench.cached_bolt(benchmark, exe, [assembly], tmp_path / "state") == (
+        count,
+        uncovered,
+    )
+
+
 def test_instruction_db_migrates_old_syntax(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

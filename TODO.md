@@ -915,6 +915,16 @@ in doc/benchmark_log.md.
 
 ## Smaller items
 
+- `bench.py --profiler bolt` (doc/bench.md) misses the functions BOLT
+  cannot rewrite, and which ones depends on the compiler: in zstd llpc's
+  `HUF_readDTableX1_wksp`, whose jump-table `lea` placement puts before the
+  range check's `ja`, so BOLT's pattern search within the jump's block does
+  not find it, and in both llpc's and llc's code
+  `ZSTD_compressBlock_fast_extDict_generic` (4.6% of `zstd/decompress`).
+  Keeping the table address in the jump's block would make llpc's code
+  instrumentable, if that costs nothing. Fork and exec are not supported;
+  a `pthread_atfork` child handler could clear BOLT's counters as the
+  callgrind helper does, and exec would need a dump before it.
 - zstd (`~/dev/zstd_bench`, doc/benchmark_log.md "zstd on the Silesia and
   Canterbury corpora") executes 4-10% more instructions than llc's code,
   most in `ZSTD_decompressSequences` and

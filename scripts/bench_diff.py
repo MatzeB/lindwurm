@@ -80,13 +80,23 @@ def run_directory(run: Path, config: str, programs: Sequence[str]) -> ConfigStat
 def dynamic_directory(
     run: Path, config: str, programs: Sequence[str], state: Path
 ) -> ConfigStats:
-    """Reuse bench.py's cached profiler/objdump pairing, without executing code."""
+    """Reuse bench.py's cached profiler/objdump pairing, or the instruction
+    rows of a `--profiler bolt` run, without executing code."""
     root = run / config
     if not root.is_dir():
         raise SystemExit(f"{run}: no configuration {config!r}")
     result: ConfigStats = {}
     for directory in sorted(p for p in root.iterdir() if p.is_dir()):
         if programs and not any(name in directory.name for name in programs):
+            continue
+        bolt = sorted(directory.glob("*.bolt.fdata"))
+        if len(bolt) == 1:
+            rows = bolt[0].with_name(
+                bolt[0].name.removesuffix(".bolt.fdata") + ".instructions.csv"
+            )
+            result[directory.name] = asm_summary.summarize(
+                asm_summary.read_instruction_rows(rows)
+            )
             continue
         profiles = sorted(directory.glob("*.profile"))
         if not profiles:

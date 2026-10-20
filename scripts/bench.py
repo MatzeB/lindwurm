@@ -148,6 +148,11 @@ instruction counts alone.
 it on first use. --profile/--profile-summary alias the callgrind spellings.
 Both profilers feed the shared rows, summary and database paths. REP and ELF
 startup attribution differ; doc/bench.md describes their policies.
+`--profiler bolt` takes them from BOLT's binary instrumentation (`llvm-bolt`
+from LLVM_BOLT or PATH; `nix build .#bolt`): several times faster than
+callgrind and able to run AVX-512 or GFNI code, its `Ir` counts only the
+executable's own functions, not those BOLT cannot rewrite, and it refuses
+programs that fork or exec (doc/bench.md).
 
 `--instruction-db PATH` (implies `--callgrind`) appends the run to a DuckDB
 database for statistics over the whole set; it needs the `bench` dependency
@@ -207,7 +212,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts import asm_summary, dynamorio
+from scripts import asm_summary, bolt_profile, dynamorio
 
 normalize_mnemonic = asm_summary.normalize_mnemonic
 split_instruction = asm_summary.split_instruction
@@ -484,14 +489,15 @@ SHT_SYMTAB = 2
 SHT_STRTAB = 3
 
 
-def executable_identity(path: Path) -> str:
+def executable_identity(path: Path, *, symbols: bool = True) -> str:
     """What decides how an x86-64 ELF executable runs and how its profiles
     name its code, as a hash: the entry point, every section the loader maps
     (code, data, `.interp`, `.dynamic` with its NEEDED libraries and RUNPATH)
     with its address, and the symbol table and its names, from which
     callgrind and objdump name functions. Not the file layout, `.comment`,
     debug sections or a build-id note, which change nothing that runs
-    (doc/bench.md, "Cache keys"). Other files hash whole."""
+    (doc/bench.md, "Cache keys"). Other files hash whole. Without `symbols`,
+    only the nonempty mapped sections count."""
     data = path.read_bytes()
     if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
         return "file:" + hashlib.sha256(data).hexdigest()
@@ -512,9 +518,13 @@ def executable_identity(path: Path) -> str:
     for section in sections:
         name = name_of(section)
         kind, flags, address, offset, size = section[1:6]
-        symbols = kind == SHT_SYMTAB or (kind == SHT_STRTAB and name == b".strtab")
-        if not (flags & SHF_ALLOC or symbols) or name == b".note.gnu.build-id":
+        table = symbols and (
+            kind == SHT_SYMTAB or (kind == SHT_STRTAB and name == b".strtab")
+        )
+        if not (flags & SHF_ALLOC or table) or name == b".note.gnu.build-id":
             continue
+        if not symbols and size == 0:
+            continue  # --emit-relocs keeps empty sections such as .tm_clone_table.
         digest.update(struct.pack("<IIQQQ", len(name), kind, flags, address, size))
         digest.update(name)
         if kind != SHT_NOBITS:
@@ -1939,10 +1949,14 @@ def padded(asm: Path, offset: int) -> Path:
     return out
 
 
-def link(benchmark: Benchmark, asms: list[Path]) -> Path:
+def link(benchmark: Benchmark, asms: list[Path], *, relocations: bool = False) -> Path:
     """Link the assembly of all translation units; the first one's name,
-    without suffix, names the program, so padded variants get their own."""
+    without suffix, names the program, so padded variants get their own.
+    `relocations` keeps the relocations in a separate `PROGRAM.relocs`, the
+    input BOLT needs; the loaded code is the same."""
     exe = asms[0].with_suffix("")
+    if relocations:
+        exe = exe.with_name(exe.name + ".relocs")
     # Direct assemble-and-link gives unnamed assembly a random clang temporary
     # object filename in ELF STT_FILE symbols. Stable object names make complete
     # executable bytes reproducible, including nonexecuted symbol tables.
@@ -1963,6 +1977,7 @@ def link(benchmark: Benchmark, asms: list[Path]) -> Path:
             *(str(obj) for obj in objects),
             *benchmark.libraries,
             "-lm",
+            *(["-Wl,--emit-relocs"] if relocations else []),
         ]
     )
     if result.returncode:
@@ -2378,6 +2393,18 @@ CALLGRIND_OPTIONS = [
     "--separate-threads=no",
     "--skip-plt=no",
 ]
+# The function listing collect_bolt() reads goes to stdout; the profile
+# counts every edge of a function's spanning tree, which the runtime
+# completes to all edges when it writes the profile.
+BOLT_OPTIONS = [
+    "-instrument",
+    "--instrumentation-file-append-pid",
+    "-print-cfg",
+    "-print-dyno-stats-only",
+]
+# crt's helpers, which end in an indirect tail call BOLT rejects in every
+# program; the console omits them from the functions BOLT did not count.
+BOLT_UNCOVERED_CRT = frozenset(["register_tm_clones", "deregister_tm_clones"])
 # Public libc exec entry points, without matching unrelated application or
 # loader functions containing "exec". Each snapshot zeroes counters afterward.
 EXEC_FUNCTIONS = (
@@ -2970,6 +2997,122 @@ def cached_callgrind(
     return count
 
 
+def bolt_tool() -> str:
+    """llvm-bolt from LLVM_BOLT, else from PATH."""
+    return os.environ.get("LLVM_BOLT") or "llvm-bolt"
+
+
+def loaded_identity(path: Path) -> str:
+    """The sections the loader maps, with their addresses: what runs, without
+    the symbol table that `--emit-relocs` extends."""
+    return executable_identity(path, symbols=False)
+
+
+def collect_bolt(
+    benchmark: Benchmark,
+    exe: Path,
+    relocs: Path,
+    directory: Path,
+    expected_returncode: int,
+) -> None:
+    """Instrument `relocs` with BOLT, run it, and leave its function listing
+    and fdata profile in `directory`.
+
+    The instrumented program writes its profile to a path fixed when BOLT
+    rewrites it, one file per process; it lives only for this run, next to
+    `exe`, under `exe`'s name. A program that forks or execs is refused: a
+    forked child writes the counts of its parent before the fork again, and
+    an exec loses those of the replaced image."""
+    if loaded_identity(relocs) != loaded_identity(exe):
+        raise RuntimeError("BOLT: linking with relocations changed the program")
+    profiles = directory / "profiles"
+    profiles.mkdir()
+    instrumented = exe.with_name(exe.name + ".bolt") / exe.name
+    instrumented.parent.mkdir(exist_ok=True)
+    rewritten = run(
+        [
+            bolt_tool(),
+            str(relocs),
+            "-o",
+            str(instrumented),
+            f"--instrumentation-file={profiles / 'profile'}",
+            *BOLT_OPTIONS,
+        ]
+    )
+    if rewritten.returncode:
+        raise RuntimeError(f"llvm-bolt: {rewritten.stderr.strip()[-200:]}")
+    (directory / "functions.txt").write_text(rewritten.stdout, encoding="utf-8")
+    try:
+        result = run_with_input(
+            benchmark, [str(instrumented), *benchmark.args], False, CALLGRIND_TIMEOUT
+        )
+    finally:
+        shutil.rmtree(instrumented.parent)
+    if result.returncode != expected_returncode:
+        raise RuntimeError(
+            f"BOLT-instrumented program exited {result.returncode}, expected "
+            f"{expected_returncode}: {result.stderr.strip()[-150:]}"
+        )
+    written = sorted(profiles.iterdir())
+    if len(written) != 1:
+        raise RuntimeError(
+            f"BOLT: {len(written)} profiles written; fork and exec are not supported"
+        )
+    written[0].rename(directory / "profile.fdata")
+    profiles.rmdir()
+
+
+def cached_bolt(
+    benchmark: Benchmark,
+    exe: Path,
+    asms: list[Path],
+    build: Path,
+    expected_returncode: int = 0,
+) -> tuple[float, dict[str, int]]:
+    """The executable's instructions run under BOLT's instrumentation, and the
+    functions BOLT left uncounted with their entry counts. Leaves
+    `PROGRAM.bolt.fdata` and `PROGRAM.instructions.csv` next to `exe`."""
+    exe.with_name(exe.name + ".bolt.fdata").unlink(missing_ok=True)
+    key = {
+        "expected_exit": expected_returncode,
+        "runtime": runtime_key(benchmark, exe, build),
+        "tool": tool_version(bolt_tool()),
+        "options": BOLT_OPTIONS,
+        "linker": tool_version(compiler(benchmark)),
+        "cpu_identity": cpu_identity(),
+        "format": 1,
+    }
+    store = ArtifactStore(build)
+    with store.entry("bolt", key) as (directory, reused):
+        if not reused:
+            relocs = link(benchmark, asms, relocations=True)
+            collect_bolt(benchmark, exe, relocs, directory, expected_returncode)
+            instructions = objdump_instructions(exe)
+            profile = bolt_profile.read_profile(
+                (directory / "functions.txt").read_text(encoding="utf-8"),
+                (directory / "profile.fdata").read_text(encoding="utf-8"),
+                instructions,
+            )
+            counts = {
+                address: InstructionCost(
+                    count, *profile.branches.get(address, (None, None)), True
+                )
+                for address, count in profile.counts.items()
+            }
+            with (directory / "instructions.csv").open(
+                "w", encoding="utf-8", newline=""
+            ) as file:
+                csv.writer(file).writerows(counted_rows(instructions, counts))
+            (directory / "results.json").write_text(
+                json.dumps([sum(profile.counts.values()), profile.uncovered])
+            )
+        count, uncovered = json.loads((directory / "results.json").read_text())
+    path = store.path("bolt", key)
+    symlink(path / "profile.fdata", exe.with_name(exe.name + ".bolt.fdata"))
+    symlink(path / "instructions.csv", exe.with_name(exe.name + ".instructions.csv"))
+    return float(count), uncovered
+
+
 # Instruction prefixes objdump prints as separate words before a mnemonic;
 # the instruction database records them apart from it.
 INSTRUCTION_DB_SCHEMA = """
@@ -2990,24 +3133,35 @@ create or replace view latest_programs as
 """
 
 
-def instruction_rows(
-    profile: Path, exe: Path
-) -> list[tuple[str, int, int, str, str, str, str, int | None, int | None]]:
-    """AT&T executable instructions, exclusive Ir, and optional branch counts."""
-    counts = profile_instruction_data(profile, exe)
+InstructionRow = tuple[str, int, int, str, str, str, str, int | None, int | None]
+
+
+def objdump_instructions(exe: Path) -> list[asm_summary.Instruction]:
     result = run(["objdump", "-d", "--no-show-raw-insn", str(exe)])
     if result.returncode:
         raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
+    return asm_summary.objdump_rows(result.stdout)
+
+
+def instruction_rows(profile: Path, exe: Path) -> list[InstructionRow]:
+    """AT&T executable instructions, exclusive Ir, and optional branch counts."""
+    return counted_rows(
+        objdump_instructions(exe), profile_instruction_data(profile, exe)
+    )
+
+
+def counted_rows(
+    instructions: list[asm_summary.Instruction], counts: dict[int, InstructionCost]
+) -> list[InstructionRow]:
+    """The instruction database's rows of `instructions` with `counts`."""
     rows = []
-    for row in asm_summary.objdump_rows(result.stdout):
+    for row in instructions:
         cost = counts.get(row.address, InstructionCost())
         taken, fallthrough = cost.taken, cost.fallthrough
         if asm_summary.is_conditional(row.mnemonic) and cost.jumps_collected:
             # Valgrind dump.c omits zero-followed arcs, including contexts
             # of an address whose other contexts do have jcnd associations.
-            # Cross-function conditional tail jumps are recorded as calls,
-            # not jcnd arcs. Only conditional source instructions use these.
-            taken = (taken or 0) + cost.calls
+            taken = taken or 0
             fallthrough = cost.count - taken
         rows.append(
             (
@@ -3424,9 +3578,11 @@ def write_html_report(
         rows = rows_for(
             benchmarks,
             events,
-            lambda name, label, metric: by[name, label].counters.get(metric)
-            if metric == "Ir" or name not in untimed
-            else None,
+            lambda name, label, metric: (
+                by[name, label].counters.get(metric)
+                if metric == "Ir" or name not in untimed
+                else None
+            ),
         )
         bundles.append(
             {
@@ -3696,9 +3852,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--profiler",
-        choices=("callgrind", "dynamorio"),
+        choices=("callgrind", "dynamorio", "bolt"),
         default="callgrind",
-        help="instruction profiler (default: callgrind)",
+        help="instruction profiler (default: callgrind); bolt counts the "
+        "executable's own functions only (llvm-bolt from LLVM_BOLT or PATH)",
     )
     parser.add_argument("--json", type=Path, help="write the results here")
     parser.add_argument(
@@ -3850,6 +4007,21 @@ def _prepare_benchmark(benchmark: Benchmark) -> str | None:
         if benchmark.reference
         else None
     )
+
+
+def report_uncovered(name: str, config: str, uncovered: dict[str, int]) -> None:
+    """Name the functions a program entered that BOLT did not count."""
+    entered = {
+        f: n
+        for f, n in uncovered.items()
+        if n and f.split("/")[0] not in BOLT_UNCOVERED_CRT
+    }
+    if entered:
+        print(
+            f"  {name} [{config}]: BOLT did not count "
+            + ", ".join(f"{f} ({n} calls)" for f, n in entered.items()),
+            file=sys.stderr,
+        )
 
 
 def run_benchmarks(args: argparse.Namespace) -> None:
@@ -4058,27 +4230,36 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                 try:
                     # measure() linked this without padding.
                     exe = asms[0].with_suffix("")
-                    collect = (
-                        cached_dynamorio
-                        if profiler == "dynamorio"
-                        else cached_callgrind
-                    )
-                    result.counters["Ir"] = collect(
-                        by_name[name], exe, args.build, returncode
-                    )
-                    stored = exe.with_name(exe.name + f".{profiler}").resolve()
-                    symlink(stored, exe.with_name(exe.name + ".profile"))
-                    if stored.read_text(encoding="utf-8", errors="replace").startswith(
-                        "{"
-                    ):
-                        result.profiles = json.loads(
-                            stored.read_text(encoding="utf-8")
-                        )["profiles"]
+                    if profiler == "bolt":
+                        result.counters["Ir"], uncovered = cached_bolt(
+                            by_name[name], exe, asms, args.build, returncode
+                        )
+                        result.profiles = [{"uncovered": uncovered}]
+                        report_uncovered(name, result.config, uncovered)
+                        rows = exe.with_name(exe.name + ".instructions.csv").resolve()
                     else:
-                        result.profiles = [profile_metadata(stored)]
+                        collect = (
+                            cached_dynamorio
+                            if profiler == "dynamorio"
+                            else cached_callgrind
+                        )
+                        result.counters["Ir"] = collect(
+                            by_name[name], exe, args.build, returncode
+                        )
+                        stored = exe.with_name(exe.name + f".{profiler}").resolve()
+                        symlink(stored, exe.with_name(exe.name + ".profile"))
+                        if stored.read_text(
+                            encoding="utf-8", errors="replace"
+                        ).startswith("{"):
+                            result.profiles = json.loads(
+                                stored.read_text(encoding="utf-8")
+                            )["profiles"]
+                        else:
+                            result.profiles = [profile_metadata(stored)]
                     if args.instruction_db or getattr(args, "callgrind_summary", False):
-                        rows = cached_instruction_rows(stored, exe, args.build)
-                        symlink(rows, exe.with_name(exe.name + ".instructions.csv"))
+                        if profiler != "bolt":
+                            rows = cached_instruction_rows(stored, exe, args.build)
+                            symlink(rows, exe.with_name(exe.name + ".instructions.csv"))
                         functions = asm_summary.summarize(
                             asm_summary.read_instruction_rows(rows)
                         )

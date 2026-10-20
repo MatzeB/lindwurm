@@ -399,6 +399,72 @@ Previously cached perf samples are not reused with the controller-isolation
 protocol. No topology selection or affinity change makes busy-machine timings
 reliable.
 
+## BOLT instrumentation instead of callgrind
+
+`--profiler bolt` takes the instruction profile of `--profile`
+(`--callgrind`), `-e ''`, `--profile-summary` and `--instruction-db` from
+BOLT's binary instrumentation instead of callgrind (see also "Optional
+DynamoRIO profiling" below). llvm-bolt comes from `LLVM_BOLT`, or
+from PATH; the flake pins one with the nixpkgs revision of the tables:
+
+```sh
+export LLVM_BOLT=$(nix build .#bolt --print-out-paths)/bin/llvm-bolt
+.venv/bin/python scripts/bench.py -e '' --profiler bolt --profile-summary \
+  -c llpc -c llc PROGRAM...
+```
+
+The program is linked a second time with `--emit-relocs`, as
+`PROGRAM.relocs`, which BOLT needs to move code; the run refuses it unless
+its mapped sections equal those of `PROGRAM`, so the counts belong to the
+measured executable. `llvm-bolt -instrument` rewrites it to count the edges of
+each function's spanning tree, the instrumented program runs once like
+callgrind's (same directory, input and exit status check), and at exit its
+runtime completes the edge counts and writes an fdata profile.
+`scripts/bolt_profile.py` turns the profile into callgrind's row shape: a
+count per instruction of `PROGRAM`, taken and fallthrough per conditional
+branch. BOLT's printed control-flow graphs cannot be used for that: their
+instruction offsets add up re-encoded sizes and drift from the input after a
+relaxed jump. The module reads only the function list from them (names,
+addresses, sizes, whether BOLT could follow the control flow) and rebuilds
+the counts from the fdata edges, which carry input offsets, and objdump's
+instructions; its docstring has the rules. Within a block every instruction
+gets the block's count by construction, except a jump that ends a block
+after a conditional branch, which gets the branch's fallthrough.
+
+Its `Ir`, labelled `bolt` in reports and the DuckDB `profiler` column, counts
+only the instructions of the executable's own functions. Unlike callgrind's
+and DynamoRIO's it excludes the loader, shared libraries (libc's `memcpy`,
+`printf`) and PLT stubs, which BOLT does not instrument. The rows otherwise
+agree with callgrind's instruction for instruction, with these known
+differences:
+
+- BOLT leaves alone functions whose control flow it cannot follow,
+  "non-simple" ones: mostly an indirect jump whose jump table it does not
+  recognize, because the table's address was computed in another block,
+  spilled or hoisted out of a loop, or an indirect tail call it rejects.
+  Their instructions count zero. Which functions these are depends on the
+  compiler, so a comparison can miss different work in each configuration:
+  bench.py prints the functions it did not count that the program entered,
+  with their entry counts, and the JSON lists them under `profiles`. crt's
+  `register_tm_clones` and `deregister_tm_clones` are always among them;
+  the console leaves those two out.
+- After a call that does not return, such as `_start`'s call of
+  `__libc_start_main`, the next instruction counts as executed once per call.
+- A conditional branch to another function (a conditional tail call) counts
+  as taken; callgrind records no taken count for it.
+
+BOLT rewrites any code its disassembler knows, including AVX-512 and GFNI,
+which valgrind cannot decode; the instrumented program still needs a CPU that
+runs them. Threads share the counters, which BOLT increments atomically.
+Fork and exec are not supported: a forked child writes the counts its parent
+had at the fork once more, and an exec loses those of the replaced image, so
+a run that leaves more or fewer than one profile fails as BOLT. The cache key
+is callgrind's runtime key with the llvm-bolt binary and version, BOLT's
+options, the linker and the CPU (programs may choose code by CPU features);
+the instrumented program itself is never cached, since the path of its
+profile is part of it. `PROGRAM.bolt.fdata` and `PROGRAM.instructions.csv`
+link to the cached profile and rows, which `bench_diff.py dynamic` reads too.
+
 ## Instruction-only runs and named variants
 
 `-e ''` disables perf and implies `--callgrind`, so it reports `Ir` rather
