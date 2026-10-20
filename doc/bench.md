@@ -249,22 +249,23 @@ Separate builds with identical program names do not alias runtime artifacts.
 Runtime copies can be large; symlinks are followed deliberately so programs
 cannot overwrite the suite's original data.
 
-### zstd on the Silesia corpus
+### zstd on the Silesia and Canterbury corpora
 
 `~/dev/zstd_bench` (its README has the details) is a suite in this layout:
 zstd 1.5.7's `lib/common`, `lib/compress` and `lib/decompress` compiled into
 one executable with a small C driver, without assembly (`ZSTD_DISABLE_ASM`),
 threads, legacy formats or the dictionary builder. The flake fetches zstd
-and the Silesia corpus by hash; the corpus, whose files come under mixed
-licenses, is never committed. `--external-flake zstd=~/dev/zstd_bench`
-runs four workloads, each over all twelve corpus files or their first bytes:
+and zlib-ng's corpora collection by hash: Silesia, whose files come under
+mixed licenses and are never committed, and Canterbury's large corpus
+(text and DNA). `--external-flake zstd=~/dev/zstd_bench` runs four
+workloads, each over all fifteen files or their first bytes, all timed:
 
 | Workload | What it does |
 | --- | --- |
-| `zstd/silesia/test` | Levels 1, 3, 9 and 19 of 32 KiB prefixes; `timed = false`, for checking a build. |
-| `zstd/silesia/train` | Levels 1, 3 and 9 of 1 MiB prefixes, level 19 of 128 KiB prefixes. |
-| `zstd/silesia/ref` | Levels 1 and 3 of the whole corpus, level 9 of 4 MiB prefixes, level 19 of 512 KiB prefixes. |
-| `zstd/silesia/decompress` | Level 1 of the whole corpus, each frame decompressed twenty times. |
+| `zstd/test` | Levels 1, 3, 9 and 19 of 128 KiB prefixes. |
+| `zstd/train` | Levels 1, 3 and 9 of 2 MiB prefixes, level 19 of 256 KiB prefixes. |
+| `zstd/ref` | Levels 1 and 3 of the whole corpora, level 9 of 4 MiB prefixes, level 19 of 512 KiB prefixes. |
+| `zstd/decompress` | Level 1 of the whole corpora, each frame decompressed twenty times. |
 
 The driver compresses through the streaming API as the zstd command line
 does, decompresses one-shot and by streaming, checks the round trip, and
@@ -280,7 +281,9 @@ With bench.py's default `-march=native` on a BMI2 machine, zstd uses BMI2
 (`--march ''`) it compiles BMI2 variants of its hot Huffman and entropy
 functions with `target` attributes instead and chooses them by `cpuid` at
 run time (`DYNAMIC_BMI2`), so both compile options run BMI2 code on such a
-machine, through different code.
+machine, through different code. llc and clang use GFNI where the CPU has
+it, which valgrind 3.26 cannot run; `--march x86-64-v3` gives all three
+compilers code callgrind can count.
 
 ## Processes and threads
 
