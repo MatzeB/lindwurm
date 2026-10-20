@@ -173,6 +173,24 @@ kind, `sext(zext x)` a `zext`; `trunc(ext x)` is `x`, a narrower extension
 or a truncation, unless the extension has other users, which it may have
 taken a load for.
 
+Ordinary integer loads whose data users all truncate or mask off high bits
+read only the demanded low bytes, rounded up to a native byte, word or
+dword access. This rewrite requires little-endian layout, keeps the original
+address, alignment and state dependencies, and excludes atomic and volatile
+loads. A zero extension restores the users' original type; redundant masks
+and extension chains then disappear. A full-width user prevents narrowing.
+Demand is deliberately not followed through arithmetic here: changing high
+input bits could make a previously defined `nsw` or `nuw` operation poison.
+
+A comparison of a zero extension with a constant in the source's unsigned
+range compares at the source width. Signed predicates become unsigned,
+since the extended value is nonnegative even when its source's sign bit is
+set. Out-of-range constants keep the wide comparison. Together these rules
+let x86 select `movzwl (mem)` for a masked bitfield read and `cmpw` directly
+against memory when the load-folding state and use checks permit it.
+`test/x86/memory/load_narrowing{,_check}.ll` and the corresponding rewrite
+and assembly captures cover the boundaries.
+
 Two rules look at masked right shifts, which GEP expansion turns into scaled
 table indices (DES's S-box lookups `sp[(x >> c) & 63]`):
 

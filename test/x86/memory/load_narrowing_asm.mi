@@ -1,0 +1,283 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+data {
+declare i32 @code16(ptr)
+declare i1 @code_eq(ptr)
+declare i1 @code_signed(ptr)
+declare i1 @code_swapped(ptr)
+declare i1 @code_out_of_range(ptr)
+declare i32 @code8_sparse(ptr)
+declare i32 @low32(ptr)
+declare i32 @two_masks(ptr)
+declare i32 @wide_user(ptr, ptr)
+declare i32 @volatile_code(ptr)
+declare i32 @atomic_code(ptr)
+declare i32 @wrap_flags(ptr)
+declare i32 @before_store(ptr)
+declare i32 @masked_and_truncated(ptr)
+}
+g = import generic
+func @code16 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %m:llvm<i32> = g.and %v, %1
+    g.return
+    > ^exit %2, %m
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// code16:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @code_eq {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 61"]
+    %2:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %m:llvm<i32> = g.and %2, %v
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %m, %1
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// code_eq:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpw	$61, (%rdi)
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @code_signed {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 32768"]
+    %2:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %3:state = g.load [align=1] %p, %0
+    %m:llvm<i32> = g.and %v, %2
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %m, %1
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// code_signed:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpw	$32768, (%rdi)
+// 	seta	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @code_swapped {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 128"]
+    %2:llvm<i32> = g.constant [constant="i32 255"]
+    %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %m:llvm<i32> = g.and %v, %2
+    %c:llvm<i1> = g.icmp [pred=$g.sle] %1, %m
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// code_swapped:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	cmpb	$128, (%rdi)
+// 	setae	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @code_out_of_range {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65536"]
+    %2:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %m:llvm<i32> = g.and %v, %2
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %m, %1
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// code_out_of_range:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	xorl	%eax, %eax
+// 	cmpl	$65536, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @code8_sparse {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 127"]
+    %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %m:llvm<i32> = g.and %v, %1
+    g.return
+    > ^exit %2, %m
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// code8_sparse:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	andl	$127, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @low32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i64>, %1:state = g.load [align=8] %p, %0
+    %m:llvm<i32> = g.trunc %v
+    g.return
+    > ^exit %1, %m
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// low32:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_masks {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 255"]
+    %2:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %a:llvm<i32> = g.and %v, %2
+    %b:llvm<i32> = g.and %v, %1
+    %r:llvm<i32> = g.add %a, %b
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// two_masks:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	movzbl	%dil, %eax
+// 	addl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_user {
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %3:state = g.store [align=4] %v, %out, %2
+    %m:llvm<i32> = g.and %v, %1
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// wide_user:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	movl	%edi, (%rsi)
+// 	movzwl	%di, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_code {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %2:state = g.load [align=4, volatile=true] %p, %0
+    %m:llvm<i32> = g.and %v, %1
+    g.return
+    > ^exit %2, %m
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// volatile_code:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	movzwl	%di, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @atomic_code {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %2:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %0
+    %m:llvm<i32> = g.and %v, %1
+    g.return
+    > ^exit %2, %m
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// atomic_code:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	movzwl	%di, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wrap_flags {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %2:llvm<i32> = g.constant [constant="i32 2147483647"]
+    %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %a:llvm<i32> = g.add [flags=("nsw")] %v, %2
+    %m:llvm<i32> = g.and %a, %1
+    g.return
+    > ^exit %3, %m
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// wrap_flags:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	addl	$2147483647, %edi
+// 	movzwl	%di, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @before_store {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
+    %4:state = g.store [align=4] %2, %p, %3
+    %m:llvm<i32> = g.and %v, %1
+    g.return
+    > ^exit %4, %m
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// before_store:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %eax
+// 	movl	$0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @masked_and_truncated {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %a:llvm<i32> = g.and %v, %1
+    %b:llvm<i8> = g.trunc %v
+    %s:llvm<i32> = g.sext %b
+    %r:llvm<i32> = g.add %a, %s
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// masked_and_truncated:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	movsbl	%dil, %eax
+// 	addl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

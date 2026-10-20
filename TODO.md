@@ -1,5 +1,26 @@
 # TODO
 
+## Loop pointer lifetimes
+
+- GCC's `hashtab.c:htab_traverse` retains both the old slot pointer and
+  `slot + 8` across the scan and callback. The input IR already computes the
+  update on each successor of the slot test. Strength reduction leaves one
+  pointer induction and separate pointer additions; address selection makes
+  the expected LEAs. Placement's hoist/CSE/sink merges those additions into
+  the header, the common dominator of the successor comparisons and the
+  backedge. The old slot is still needed for the load and callback argument,
+  so register allocation cannot coalesce the update with the induction
+  register: the backedge needs a copy.
+  LLVM instead shares a latch containing the increment and end comparison,
+  reached after either the empty-slot test or a successful callback.
+  Fixing this needs loop-local duplication or CFG factoring that preserves
+  the update after the old pointer's last use, with register-pressure-aware
+  profitability. Existing `--demand-placement` does not change it: definitions
+  whose earliest block lies inside a loop are outside its supported scope.
+  Do not change global CSE profitability merely to forbid this one merge.
+  The GCC measurement entry in `doc/benchmark_log.md` identifies the retained
+  IR and profiles for reproduction.
+
 ## MIR verification
 
 - Detect operation dependency cycles before scheduling, including state joins,

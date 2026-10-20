@@ -821,6 +821,126 @@ def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> boo
     return True
 
 
+def _narrow_loaded_bits(ctx: RewriteContext, operation: Operation) -> bool:
+    """Read only the low bytes when every data user masks or truncates them.
+
+    Keep the access at its original state position. Do not follow arithmetic:
+    changing its high input bits could introduce poison through wrap flags.
+    """
+    if (
+        operation.name is not ops.I_Load
+        or not ctx.layout.little_endian
+        or g.attr(operation, "volatile")
+        or g.attr(operation, "ordering") is not None
+    ):
+        return False
+    loaded = operation.results[0]
+    typ = g.value_type(loaded)
+    if not isinstance(typ, IntegerType) or typ.bits not in (16, 32, 64):
+        return False
+    if not loaded.uses or any(
+        not isinstance(use, OpOperand) or use.owner.name not in (ops.I_And, ops.I_Trunc)
+        for use in loaded.uses
+    ):
+        return False
+    demanded = demanded_low_bits(loaded, depth=1)
+    bits = next((n for n in (8, 16, 32) if demanded <= n < typ.bits), None)
+    if bits is None or demanded == 0:
+        return False
+    narrow = Operation(
+        ops.I_Load,
+        operation.block,
+        GenericAttributes(
+            attributes={"align": g.attr(operation, "align")},
+            kind=ops.I_Load,
+        ),
+    )
+    for operand in operation.operands:
+        narrow.add_operand(operand.value)
+    value = narrow.add_result(LLVMValueType(IntegerType(bits)))
+    operation.block.operations.insert(
+        operation.block.operations.index(operation), narrow
+    )
+    extended = ctx.emit(operation, ops.I_ZExt, (value,), LLVMValueType(typ))
+    for result in operation.results:
+        replacement = (
+            narrow.add_result(result.type)
+            if isinstance(result.type, StateType)
+            else extended
+        )
+        replace_uses_with(result, replacement)
+    invalidate_operation(operation)
+    return True
+
+
+def _fold_masked_extension(ctx: RewriteContext, operation: Operation) -> bool:
+    """A low mask covering all bits of a zero-extended value is redundant."""
+    if operation.name is not ops.I_And:
+        return False
+    source, mask = g.data_inputs(operation)
+    if not g.matches(source, ops.I_ZExt):
+        source, mask = mask, source
+    if not g.matches(source, ops.I_ZExt):
+        return False
+    narrow = g.value_type(g.data_inputs(g.operation(source))[0])
+    wide = g.value_type(source)
+    if not isinstance(narrow, IntegerType) or not isinstance(wide, IntegerType):
+        return False
+    width = _low_mask_bits(mask, wide.bits)
+    if width is None or width < narrow.bits:
+        return False
+    ctx.replace(operation, source)
+    return True
+
+
+def _narrow_extended_comparison(ctx: RewriteContext, operation: Operation) -> bool:
+    """Compare a zero extension with an in-range constant at the source width.
+
+    Signed wide comparisons become unsigned: the extension is nonnegative,
+    but the narrow source may have its sign bit set.
+    """
+    if operation.name is not ops.I_ICmp:
+        return False
+    first, second = g.data_inputs(operation)
+    extension, constant = first, second
+    if not g.matches(extension, ops.I_ZExt):
+        extension, constant = second, first
+    if not g.matches(extension, ops.I_ZExt):
+        return False
+    source = g.data_inputs(g.operation(extension))[0]
+    narrow = g.value_type(source)
+    number = g.int_constant(constant)
+    if (
+        not isinstance(narrow, IntegerType)
+        or narrow.bits not in (8, 16, 32)
+        or number is None
+        or not 0 <= number < 1 << narrow.bits
+    ):
+        return False
+    predicate = g.attr(operation, "pred")
+    predicate = {
+        Predicate.SLT: Predicate.ULT,
+        Predicate.SLE: Predicate.ULE,
+        Predicate.SGT: Predicate.UGT,
+        Predicate.SGE: Predicate.UGE,
+    }.get(predicate, predicate)
+    small_constant = ctx.constant(
+        operation, narrow, signed_low_bits(number, narrow.bits)
+    )
+    operands = (
+        (source, small_constant) if first is extension else (small_constant, source)
+    )
+    ctx.replace(
+        operation,
+        ctx.emit(
+            operation, ops.I_ICmp, operands, LLVMValueType(typ_i1), predicate=predicate
+        ),
+    )
+    if not extension.uses:
+        invalidate_operation(g.operation(extension))
+    return True
+
+
 def _fold_extension_chain(ctx: RewriteContext, operation: Operation) -> bool:
     """An extension of an extension is one extension: `sext(sext x)` and
     `zext(zext x)` of the inner kind, `sext(zext x)` a `zext`; `trunc(ext x)`
@@ -1300,6 +1420,9 @@ REWRITE_RULES = (
     _fold_constant_select,
     _narrow_demanded_multiply,
     _fold_negation,
+    _narrow_loaded_bits,
+    _fold_masked_extension,
+    _narrow_extended_comparison,
     _extend_load_for_its_users,
     _fold_extension_chain,
     _combine_constant_adds,
