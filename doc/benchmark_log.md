@@ -35,6 +35,249 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-20: optional DynamoRIO profiler mode
+
+Implementation commits `a4c50c4b` and `bb83660a`, based on `c7e2e430`.
+The measured commit is retained as `codex_3_dynamorio_measured`; its
+Callgrind recovery change rebases to `a8589810` on main `ca305741`, followed
+by the process-policy and shared-counter coverage in `9e9b044c`.
+The final reader fix is `7943bf66`; it changes only interpretation of
+fixed-address ELF startup costs, outside the measured execution intervals.
+DynamoRIO 11.3.0-1 and the BSD-3-Clause client now live in the locked
+`tools/dynamorio` flake (nixpkgs 26.05). This is source packaging, not a
+vendored runtime: clang avoids the upstream GCC/C23 bool configuration
+failure, `-fno-builtin` keeps libc calls out of the freestanding runtime,
+the pinned elfutils submodule is fetched separately, and installed stock
+clients receive their missing extension RUNPATHs. The implementation uses
+atomic block counters for all application threads, expands main-image
+blocks to instruction offsets, and counts ordinary branch predicates inline.
+Library blocks contribute only to whole-process totals. No single-thread
+shortcut was used for the measurements below. All accepted timing batches
+used the same client SHA-256:
+`040df1f1b93c55ece9706638bb5c113b11ef977dd1951878b10a30aa351f42bc`.
+
+The mode shares `asm_summary.py`, cached instruction CSVs, annotated
+assembly, dynamic `bench_diff.py`, and DuckDB with Callgrind. Reports label
+the profiler; the cache includes its version, client binary hash, store
+path, options, counting policy, CPU and workload identity. A profile is
+published only after its expected root exit and terminal process segments
+have been checked. Fork resets inherited counters; pre-exec snapshots are
+disjoint even when exec fails. PIE/non-PIE fork/exec/thread fixtures,
+failed execve/execveat, cross-image attribution, expected nonzero returns,
+fatal root signals, and conditional-tail-call fixtures exercise the gates.
+Successful execveat is **not followed by the pinned upstream runtime**:
+its missing terminal segment is rejected, as are exec attempts with live
+sibling threads. This also limits fexecve implementations using execveat.
+Programs must wait for children and propagate their failures.
+
+REP is deliberately a machine-instruction count in DynamoRIO, rather than
+Callgrind's VEX-loop count. The committed REP fixture copies 16 bytes:
+DynamoRIO records 1 instruction and Callgrind records 17. This policy is in
+cache identities and is exposed by the comparison tool; neither the
+whole-process totals nor REP-heavy functions should be silently equated.
+
+Accuracy used `bench.py --external-flake` with clang and `--march x86-64-v3`
+for `test/bench_external`, every program in function_bench, and zstd's test
+workload. Function_bench's **full** test repeat counts and problem sizes were
+used; self-checks and the zstd/hello reference checks passed. Sources were
+function_bench `717f74b` and zstd_bench `e71fb9c8`; their flake outputs are
+retained with the run JSON. The shared reader at `bb83660a` compares every
+instruction and conditional branch, not just aggregate totals.
+
+Two Callgrind adapter issues surfaced and were fixed: conditional tail
+jumps into another function use `calls=` associations rather than `jcnd=`,
+and ELF init/fini/PLT instructions can appear under the unknown object at
+runtime addresses. `--skip-plt=no` now keeps PLT work at its own addresses;
+direct PLT calls with matching source/call counts establish a unique load
+bias for recovering unknown-object rows. Fixed-address ET_EXEC images
+also establish a zero load bias directly from their ELF header. Ambiguous
+mappings and old
+PLT-propagating profiles retain their original scope. With those fixes,
+all 15 programs have **identical main-image totals, per-function totals,
+per-instruction counts, and recorded taken/fallthrough counts**, including
+startup and PLT code. No policy waiver is needed for this batch:
+
+| Program, test workload | Main-image instructions, both profilers |
+|---|---:|
+| hello/program/hello | 65 |
+| function/ack/test | 20,288,510,212 |
+| function/fib/test | 20,927,840,202 |
+| function/fibFP/test | 12,952,823,994 |
+| function/tak/test | 36,150,844,818 |
+| function/takFP/test | 19,078,056,074 |
+| function/fannkuch/test | 12,868,831,303 |
+| function/n-body/test | 18,202,562,479 |
+| function/nsieve-bits/test | 20,568,120,824 |
+| function/nsieve-byte/test | 11,058,087,221 |
+| function/puzzle/test | 6,586,912,370 |
+| function/queens/test | 4,887,210,995 |
+| function/salsa20/test | 20,336,000,192 |
+| function/spectral-norm/test | 16,042,388,614 |
+| zstd/test | 5,974,073,455 |
+
+Raw profiles, run JSON, the exact row comparisons, replay plans and timing
+samples are retained under
+`~/llparse_bench_state/reports/dynamorio-mode-2026-10-19/`. The reusable
+`scripts/profile_compare.py` can run both profilers itself or compare two
+existing bench JSON reports without repeating execution. It rejects
+mismatched executable identities and fails on unexplained differences.
+
+**Wall-time method.** Measured profiler implementation `bb83660a` (the
+uncommitted changes during measurement only document process policies and
+extend thread/database coverage).
+Intel i5-1340P, Linux 7.3.0-rc2, efficiency CPU 8 pinned with `taskset`,
+Clang/LLVM 21.1.8, Valgrind 3.26.0. All modes run the **same clang executable**
+from `bench.py -c clang --march x86-64-v3` (its clang backend uses `-O3`).
+Three repetitions rotate native/Callgrind/DynamoRIO order. Timed intervals
+include process startup, execution, profile writing and Callgrind's normal
+probe/collection work; Nix setup and later disassembly/comparison are outside.
+No perf events or layout averaging are involved in these wall-time samples.
+The runtime and filesystem caches were already warm. Function kernels use
+one tenth of their test repeat counts, rounded down, with unchanged sizes;
+the separate accuracy batch above uses their full test counts. This keeps
+quiet timing windows shorter. Their exact repeat counts and sizes follow.
+
+| Function | Repeats (`--benchmark_min_time=Nx`) | Size |
+|---|---:|---:|
+| ack | 85 | 8 |
+| fib | 31 | 32 |
+| fibFP | 17 | 32 |
+| tak | 84 | 8 |
+| takFP | 78 | 8 |
+| fannkuch | 18 | 9 |
+| n-body | 98514 | 32 |
+| nsieve-bits | 60 | 1000000 |
+| nsieve-byte | 60 | 1000000 |
+| puzzle | 2105 | 500000 |
+| queens | 22 | 11 |
+| salsa20 | 1600000 | 16 |
+| spectral-norm | 508 | 512 |
+
+Zstd uses its unmodified test, train and decompress workload arguments;
+SPEC uses libquantum `143 25` and gobmk's `train.blunder` input with
+`--quiet --mode gtp`. LLVM Shootout uses fib2 `35`, sieve `1700`, and
+heapsort `100000`. `startup/hello` measures a tiny executable's startup floor.
+The replay plan includes complete argv, stdin, executable and working-directory
+paths. Suite revisions: function_bench `717f74b`, zstd_bench `e71fb9c8`,
+LLVM test suite `4eee8855ad0d`. SPEC uses the locked flake from
+`llparse_claude_2/bench_suites/spec2006redist`; its flake and lock are copied
+into the evidence directory and the exact source-store paths are in the plan.
+
+Each cell below is **median [minimum, maximum] wall seconds**, not compiler
+speed or cycles. CG/DR is the Callgrind-to-DynamoRIO wall-time ratio; DR/native
+is DynamoRIO's slowdown. The startup row should not be used to extrapolate
+steady-state instrumentation overhead.
+
+| Workload | Native s | Callgrind s | DynamoRIO s | CG/DR | DR/native |
+|---|---:|---:|---:|---:|---:|
+| function/ack/test | 0.9683 [0.9652, 0.9725] | 27.5698 [27.5432, 27.6015] | 8.3862 [8.3123, 8.3896] | 3.29x | 8.66x |
+| function/fib/test | 0.2744 [0.2744, 0.2785] | 18.2340 [17.8603, 18.5854] | 5.0244 [5.0239, 5.0257] | 3.63x | 18.31x |
+| function/fibFP/test | 0.2744 [0.2741, 0.2785] | 16.9003 [16.8742, 16.9034] | 3.9085 [3.9080, 3.9102] | 4.32x | 14.24x |
+| function/tak/test | 0.3010 [0.3001, 0.3540] | 23.8990 [23.8889, 24.0442] | 5.9882 [5.9873, 5.9896] | 3.99x | 19.90x |
+| function/takFP/test | 0.3366 [0.3364, 0.3400] | 22.3957 [22.3637, 22.3984] | 5.5445 [5.5429, 5.6240] | 4.04x | 16.47x |
+| function/fannkuch/test | 0.3664 [0.3663, 0.3713] | 10.4116 [10.4079, 10.4721] | 3.6825 [3.6822, 3.7583] | 2.83x | 10.05x |
+| function/n-body/test | 0.4813 [0.4808, 0.4824] | 5.6101 [5.6014, 5.6115] | 1.1718 [1.1708, 1.1734] | 4.79x | 2.43x |
+| function/nsieve-bits/test | 0.3200 [0.3193, 0.3230] | 16.9008 [16.8694, 16.9816] | 7.8568 [7.8526, 7.9323] | 2.15x | 24.55x |
+| function/nsieve-byte/test | 0.3167 [0.3166, 0.3188] | 10.3524 [10.3426, 10.3757] | 4.3600 [4.3580, 4.4372] | 2.37x | 13.77x |
+| function/puzzle/test | 0.1559 [0.1546, 0.1569] | 2.5100 [2.5068, 2.5209] | 1.0936 [1.0926, 1.0943] | 2.30x | 7.02x |
+| function/queens/test | 0.2468 [0.2455, 0.2502] | 4.1733 [4.1703, 4.1835] | 1.9027 [1.9026, 1.9028] | 2.19x | 7.71x |
+| function/salsa20/test | 0.2450 [0.2445, 0.2482] | 1.8364 [1.8351, 1.8432] | 0.4854 [0.4845, 0.4858] | 3.78x | 1.98x |
+| function/spectral-norm/test | 0.4072 [0.4072, 0.4103] | 10.0564 [10.0549, 10.1383] | 1.1492 [1.1483, 1.1496] | 8.75x | 2.82x |
+| zstd/test | 1.0125 [0.9371, 1.0145] | 27.5647 [27.5358, 27.6250] | 11.5065 [11.4910, 11.5679] | 2.40x | 11.36x |
+| zstd/train | 2.9021 [2.8921, 2.9123] | 86.1353 [85.8476, 86.1717] | 33.7014 [33.6188, 33.7039] | 2.56x | 11.61x |
+| zstd/decompress | 7.9314 [7.9177, 7.9872] | 253.7757 [253.6354, 253.8271] | 79.7091 [79.6189, 79.7703] | 3.18x | 10.05x |
+| spec/462.libquantum/train.143_25 | 1.2142 [1.2133, 1.2157] | 38.7824 [38.7705, 38.8085] | 17.3458 [17.2603, 17.3520] | 2.24x | 14.29x |
+| Shootout/fib2 | 0.0400 [0.0399, 0.0429] | 2.6042 [2.6037, 2.6808] | 0.7615 [0.7611, 0.7619] | 3.42x | 19.04x |
+| Shootout/sieve | 0.0428 [0.0427, 0.0464] | 2.3595 [2.3587, 2.3703] | 0.9297 [0.9291, 0.9301] | 2.54x | 21.72x |
+| Shootout/heapsort | 0.0179 [0.0172, 0.0210] | 0.4589 [0.4576, 0.4600] | 0.2001 [0.1996, 0.2002] | 2.29x | 11.19x |
+| spec/445.gobmk/train.blunder | 0.9154 [0.9145, 0.9934] | 37.2909 [37.1631, 37.3033] | 12.3384 [12.3352, 12.3423] | 3.02x | 13.48x |
+| startup/hello | 0.0029 [0.0028, 0.0031] | 0.1914 [0.1912, 0.1925] | 0.0811 [0.0799, 0.0814] | 2.36x | 28.41x |
+
+Across the non-startup workloads, DynamoRIO is 2.15–8.75x faster
+than Callgrind. Callgrind takes 7.49–79.41x native wall time, and DynamoRIO
+takes 1.98–24.55x. These ranges describe this pinned E-core/input set.
+
+**Load control.** Timing windows were serialized with claude_3's BOLT work.
+Each began below 2 in the one-minute load average. A full pytest run from
+another checkout overlapped the original second window: its load rose from
+1.63 to 11.86. That entire window is excluded, retained as `timing-02`, and
+replaced by `timing-12` after both test suites finished and load decayed.
+An occasional single background source-generation process was visible before
+the interference. Remaining windows had no competing profiler/test batch.
+Times below are local PDT; the first window was October 19, the rest October 20.
+Per-sample load observations for replacement/subsequent windows are retained
+with the samples, in addition to these boundary readings. The full zstd
+train and decompress batches required longer windows to preserve their
+workload arguments and three repetitions.
+
+| Batch | Start | End | One-minute load before | After |
+|---|---|---|---:|---:|
+| 01 | 23:47:08 | 23:51:13 | 0.90 | 1.06 |
+| 12 | 00:11:21 | 00:15:01 | 1.68 | 1.06 |
+| 03 | 00:15:01 | 00:17:24 | 1.06 | 1.02 |
+| 04 | 00:17:24 | 00:18:37 | 1.02 | 1.00 |
+| 05 | 00:18:37 | 00:20:40 | 1.00 | 1.13 |
+| 06 | 00:20:40 | 00:26:50 | 1.13 | 1.07 |
+| 07 | 00:26:50 | 00:43:56 | 1.07 | 1.01 |
+| 08 | 00:43:56 | 00:46:49 | 1.01 | 1.01 |
+| 09 | 00:46:49 | 00:47:12 | 1.01 | 1.00 |
+| 10 | 00:47:13 | 00:49:47 | 1.00 | 1.06 |
+| 11 | 00:49:47 | 00:49:48 | 1.06 | 1.06 |
+
+**Additional accuracy.** Every timed executable was compared address by address
+after profiling; complete function totals and all differing rows are in its
+`timings.json`.
+
+All timed main-image instruction, function and conditional-branch counts
+agree exactly, with no policy exception.
+
+A final whole-image audit of `test/unit/inputs/bench_processes.ll` found an
+additional adapter edge case: the last non-PIE exec image does not call a PLT
+entry, leaving its init/fini costs without a call-based relocation proof.
+Before `7943bf66`, Callgrind's reader omitted 11 such instructions (277 versus
+DynamoRIO's 288). ET_EXEC's fixed addresses now recover those rows without
+guessing a mapping. The complete fork/exec/thread fixture is exact at every
+address and branch: 303 main-image instructions for PIE, 288 for non-PIE.
+Both forms are regression gates. This does not change any measured workload's
+rows or execution timings.
+
+Whole-process totals are retained separately and can differ in libc/loader
+code: these paths include REP operations with different counting conventions,
+and instrumentation runtimes can affect library startup paths. For example,
+the reduced ack workload has CG Ir 2,012,443,085 versus
+DR Ir 2,012,431,812, despite identical main-image rows.
+This residual was not decomposed into individual library instructions;
+only main-image equality is claimed.
+
+**Setup/start cost.** Rebuilding only `#client` with the pinned runtime and
+dependencies already in the Nix store took 1.612 seconds
+(`nix build --rebuild --no-link` including evaluation; load
+1.06 before, 1.06 after).
+The first measured cached setup lookup took 0.558 seconds.
+A cold runtime/dependency build was not timed in this series; the earlier
+experiment records its packaging work. The hello row above includes actual
+launcher/client startup rather than the cached Nix lookup.
+
+**Verification and recommendation.** `scripts/lint.sh` passed and the full
+`scripts/test.sh` run passed 8,299 tests with 294 skips. The optional DuckDB
+checks also passed with `--group bench`. A live external hello comparison
+passed with llpc, llc and clang under both profilers, with no differing rows;
+DuckDB retains both profiler histories and the correct latest labels. All
+22 timed workloads were compared again after rebasing onto the BOLT
+integration and applying the final reader fix, with unchanged exact totals. `bench_diff.py dynamic`
+read all 15 retained external program profiles through the neutral link.
+The pinned decoder accepts bytes `62 f1 7d 48 ef c0` as `vpxord zmm0`;
+no AVX-512 execution was attempted because this host lacks AVX-512.
+
+Keep Callgrind as the default for now. DynamoRIO is useful as an explicit
+faster instruction-analysis mode for the validated workloads, but it still
+needs successful execveat/fexecve following, a safe concurrent-exec protocol,
+validation of vfork/posix_spawn, and a deliberate resolution of the REP
+convention before being a drop-in default. JIT/self-modifying code remains outside the ELF/objdump interface.
+No backend miscompile or crash was found in this profiler-only validation;
+the committed LLVM fixtures cover profiler regressions and policy limits.
+
+
 ## 2026-10-20: BOLT instrumentation as instruction profiler
 
 `bench.py --profiler bolt` (doc/bench.md, "BOLT instrumentation instead of
