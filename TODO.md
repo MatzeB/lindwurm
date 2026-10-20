@@ -925,7 +925,16 @@ in doc/benchmark_log.md.
   Keeping the table address in the jump's block would make llpc's code
   instrumentable, if that costs nothing. Fork and exec are not supported;
   a `pthread_atfork` child handler could clear BOLT's counters as the
-  callgrind helper does, and exec would need a dump before it.
+  callgrind helper does, and exec would need a dump before it. On 403.gcc
+  99-122 non-simple functions hold 21% of the instructions (jump-table
+  bases kept in a register across a loop, indirect tail calls through
+  hooks), and covered functions are 0.08% off DynamoRIO, from BOLT's
+  spanning-tree inference (doc/benchmark_log.md).
+- Whole-vector zero tests (doc/x86_vectors.md "Zero tests") still miss
+  masks combined from several compares, which LLVM tests with `ptest`
+  against their sign bits (403.gcc's `dependence.c`, `reload.c`,
+  `rtlanal.c`), and `bcmp`/`memcmp` of 16-32 bytes, which LLVM expands into
+  vector loads, `pxor` and `ptest` and llpc calls.
 - zstd (`~/dev/zstd_bench`, doc/benchmark_log.md "zstd on the Silesia and
   Canterbury corpora") executes 4-10% more instructions than llc's code,
   most in `ZSTD_decompressSequences` and

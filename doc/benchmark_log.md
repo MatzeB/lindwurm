@@ -94,6 +94,71 @@ executes 2.8% fewer than the branch, against 8.5% fewer than main.
 The output checks pass for gcc (test and train), hmmer (test and train),
 libquantum (test and train) and every gobmk train input with the branch.
 
+## 2026-10-20: ptest for vector zero tests, and BOLT on 403.gcc
+
+Two items from the gap list of the SPEC timings below: `bitmap_operation`'s
+`<2 x i64>` zero tests (`9a8a40c3`, doc/x86_vectors.md "Zero tests") and
+BOLT's refusal of multi-object programs (`93bba521`, doc/bench.md "BOLT
+instrumentation instead of callgrind"), measured on top of `a948ed6e`; IR as
+bench.py builds it from `bench_suites/spec2006redist` (host clang 21.1.8,
+`--march native`), workload `403.gcc/train.integrate`. Instruction counts
+only, no timing: `-e ''`, `--core any`, other agents' jobs running.
+
+**ptest.** In gcc's 155 units llpc now selects 18 `vptest`, in
+`bitmap.c` (6), `cfgcleanup.c` (4), `real.c`, `local-alloc.c`,
+`combine.c` and `cse.c` (2 each); llc has 16 in 10 units. llc's others
+are `bcmp` of 24 bytes expanded inline (`expr.c`, `fold-const.c`,
+`tree.c`, `varasm.c`) and masks combined from several compares, tested
+against a constant of their sign bits (`dependence.c`, `reload.c`,
+`rtlanal.c`); llpc leaves both as before. The 26 units with a candidate
+shape compile with `--check-regalloc`. DynamoRIO counts of the executable,
+`-c base=llpc:a948ed6e -c ptest=llpc`:
+
+| Function | base | ptest | |
+|---|---:|---:|---:|
+| `bitmap_operation` | 138.3M | 125.2M | -9.5% |
+| `cleanup_cfg` | 14.86M | 14.79M | -0.5% |
+| executable | 3.094G | 3.080G | -0.43% |
+
+`find_free_reg` executes 188 more. llc's `bitmap_operation` executes
+109.5M (DynamoRIO, same IR); the rest of the gap is the loop's spills.
+
+**BOLT on gcc.** With dynamic symbols named by section
+(`loaded_identity()`), `--profiler bolt` runs 403.gcc built by llc and by
+llpc. Its rows against DynamoRIO's of the same executables
+(`instructions.csv` row by row):
+
+| | llc | llpc |
+|---|---:|---:|
+| functions BOLT lists / non-simple | 4,443 / 122 | 4,443 / 99 |
+| non-simple functions that run | 85 | 70 |
+| their instructions (BOLT counts 0) | 636M | 650M |
+| executable, DynamoRIO / BOLT | 2.978G / 2.340G | 3.080G / 2.428G |
+| covered functions with equal totals | 4,283 / 4,375 | 4,337 / 4,398 |
+| sum of their differences, absolute | 1.90M | 1.80M |
+| conditional branches, same split | 68,408 / 68,593 | 70,260 / 70,345 |
+| PLT stubs, `_init`, `_fini` (not counted) | 1.56M | 1.77M |
+
+- Every non-simple function is "failed to post-process indirect
+  branches": jump tables whose base address both compilers keep in a
+  register across a loop (`bitmap_operation` in llc's code: `lea` of the
+  table into r12 before the loop, `movslq (%r12,%rcx,4)`, `jmp *%rcx`;
+  `ggc_mark_rtx_children_1` in llpc's), and indirect tail calls through
+  gcc's hooks (`statement_code_p`: `jmp *%rax` of
+  `lang_statement_code_p`). They hold 21% of the executable's
+  instructions, so BOLT's totals do not compare gcc builds.
+- In covered functions the difference is 0.08%, but not zero, unlike zstd
+  and function_bench (2026-10-20 BOLT entry below). The fdata itself is
+  off: it records 370 calls from `find_sub_basic_blocks` to
+  `compute_outgoing_frequencies`, which run 185 times, and BOLT's own
+  counts inside the callee add up to 185. BOLT instruments only the edges
+  off a spanning tree and infers the others at exit, which assumes flow
+  conservation; non-simple and uninstrumented code entering and leaving
+  breaks it. `--conservative-instrumentation` changes which functions
+  differ (4,299 equal, 1.92M) without removing it.
+- In llpc's build `bitmap_operation` is covered and BOLT's count equals
+  DynamoRIO's, 125,225,692.
+
 ## 2026-10-20: GCC masked-load narrowing and the hashtab pointer copy
 
 **Scope and provenance.** Baseline compiler `5395b3df` (compiler sources
@@ -230,7 +295,7 @@ The retained profiles can be compared without rebuilding:
   --a after --b cse --llc llc --exact --top 15
 ```
 
-||||||| parent of 897c4e2d (Benchmark log: gobmk after the CSE and index offset changes)
+
 ## 2026-10-20: SPEC timings with all four programs, and where llpc loses
 
 The first timing of all four SPEC CPU2006 programs since 403.gcc and
@@ -1523,7 +1588,6 @@ found during the successful local output checks. No code or regression
 fixtures were changed; the design note proposes tests for the confirmed
 mechanisms and explicitly leaves unresolved timing causes open.
 
-||||||| parent of 6174339d (Explain portable benchmark size gaps after the vultr fixes)
 ## 2026-10-19: portable static gaps and packed saturation in GSM
 
 **Scope and setup:** follow-up to the vultr investigation below, excluding
