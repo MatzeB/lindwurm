@@ -16,6 +16,7 @@ declare i32 @atomic_code(ptr)
 declare i32 @wrap_flags(ptr)
 declare i32 @before_store(ptr)
 declare i32 @masked_and_truncated(ptr)
+declare i32 @signed_truncation(ptr)
 }
 g = import generic
 func @code16 {
@@ -278,6 +279,26 @@ func @masked_and_truncated {
 // 	movzwl	(%rdi), %edi
 // 	movsbl	%dil, %eax
 // 	addl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @signed_truncation {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %t:llvm<i16> = g.trunc [flags=("nsw")] %v
+    %z:llvm<i32> = g.zext %t
+    %m:llvm<i32> = g.and %v, %1
+    %r:llvm<i32> = g.add %z, %m
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// signed_truncation:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	leal	(%rdi,%rdi), %eax
 // 	retq
 // 	.cfi_endproc
 // ```

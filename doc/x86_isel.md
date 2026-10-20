@@ -128,7 +128,12 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
      still receive whichever explicit extension they require;
   6. a comparison result read as more than a byte goes into a register
      zeroed in front of the comparison before allocation
-     (doc/x86_flags.md), instead of `setcc` and `movzbl`.
+     (doc/x86_flags.md), instead of `setcc` and `movzbl`;
+  7. a wider load followed only by low masks or truncations reads the narrow
+     bytes in generic rewriting (doc/isel.md). A bitfield such as GCC's
+     `rtx.code` then uses `movzwl (mem)` or, for an in-range comparison,
+     `cmpw` against memory. Atomic, volatile and full-width users keep the
+     original access.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
   plans an operation that costs neither an instruction nor a register.
 

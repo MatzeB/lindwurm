@@ -98,3 +98,14 @@ define i32 @masked_and_truncated(ptr %p) {
   %r = add i32 %a, %s
   ret i32 %r
 }
+
+; The signed truncation is defined for negative values fitting in i16.
+; Restoring the load's width with zext must drop that truncation's nsw flag.
+define i32 @signed_truncation(ptr %p) {
+  %v = load i32, ptr %p, align 4
+  %t = trunc nsw i32 %v to i16
+  %z = zext i16 %t to i32
+  %m = and i32 %v, 65535
+  %r = add i32 %z, %m
+  ret i32 %r
+}

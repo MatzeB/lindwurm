@@ -16,6 +16,7 @@ declare i32 @atomic_code(ptr)
 declare i32 @wrap_flags(ptr)
 declare i32 @before_store(ptr)
 declare i32 @masked_and_truncated(ptr)
+declare i32 @signed_truncation(ptr)
 }
 g = import generic
 func @code16 {
@@ -329,6 +330,32 @@ func @masked_and_truncated {
 //     %b:llvm<i8> = g.trunc %a
 //     %s:llvm<i32> = g.sext %b
 //     %r:llvm<i32> = g.add %a, %s
+//     g.return
+//     > ^exit %3, %r
+//   ^exit(%4:state, %5:llvm<i32>):
+// }
+// ```
+func @signed_truncation {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %t:llvm<i16> = g.trunc [flags=("nsw")] %v
+    %z:llvm<i32> = g.zext %t
+    %m:llvm<i32> = g.and %v, %1
+    %r:llvm<i32> = g.add %z, %m
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @signed_truncation {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %1:llvm<i32> = g.constant [constant="i32 65535"]
+//     %2:llvm<i16>, %3:state = g.load [align=4] %p, %0
+//     %m:llvm<i32> = g.zext %2
+//     %t:llvm<i16> = g.trunc %m
+//     %z:llvm<i32> = g.zext %t
+//     %r:llvm<i32> = g.add %z, %m
 //     g.return
 //     > ^exit %3, %r
 //   ^exit(%4:state, %5:llvm<i32>):

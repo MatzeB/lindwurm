@@ -1,6 +1,8 @@
 ; Named semantic checks, including high garbage bits and signed boundaries.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p:64:64-i64:64-n8:16:32:64-S128"
+declare i32 @signed_truncation(ptr)
+@signed_trunc = private constant [18 x i8] c"signed_truncation\00"
 declare i32 @puts(ptr)
 declare i32 @code16(ptr)
 declare i1 @code_eq(ptr)
@@ -130,5 +132,9 @@ define i32 @main() {
   %cf = icmp eq i32 %full, -1
   %both = and i1 %cw, %cf
   %last = call i32 @check(ptr @wide, i1 %both, i32 %f17)
-  ret i32 %last
+  store i32 -1, ptr %p, align 4
+  %tr = call i32 @signed_truncation(ptr %p)
+  %tc = icmp eq i32 %tr, 131070
+  %tf = call i32 @check(ptr @signed_trunc, i1 %tc, i32 %last)
+  ret i32 %tf
 }

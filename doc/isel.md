@@ -181,6 +181,8 @@ loads. A zero extension restores the users' original type; redundant masks
 and extension chains then disappear. A full-width user prevents narrowing.
 Demand is deliberately not followed through arithmetic here: changing high
 input bits could make a previously defined `nsw` or `nuw` operation poison.
+Truncation users lose their wrap flags: restoring a negative loaded value's
+low bytes by zero extension must not introduce poison at a signed truncation.
 
 A comparison of a zero extension with a constant in the source's unsigned
 range compares at the source width. Signed predicates become unsigned,

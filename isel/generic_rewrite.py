@@ -46,6 +46,7 @@ from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import GenericAttributes, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
+from .rewrite import set_attribute
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores
 
@@ -847,6 +848,16 @@ def _narrow_loaded_bits(ctx: RewriteContext, operation: Operation) -> bool:
     bits = next((n for n in (8, 16, 32) if demanded <= n < typ.bits), None)
     if bits is None or demanded == 0:
         return False
+    # Restoring the original type with zext changes the high bits. A signed
+    # truncation of an originally negative, representable value must not
+    # become poison just because the restored value is now positive.
+    # Dropping the truncation's wrap promises is a valid refinement.
+    for use in loaded.uses:
+        assert isinstance(use, OpOperand)
+        if use.owner.name is ops.I_Trunc:
+            flags = g.attr(use.owner, "flags") or 0
+            if flags & (FLAG_NSW | FLAG_NUW):
+                set_attribute(use.owner, "flags", flags & ~(FLAG_NSW | FLAG_NUW))
     narrow = Operation(
         ops.I_Load,
         operation.block,
