@@ -901,6 +901,11 @@ for one variable, which it does, where llc calls again.
   [Combining byte accesses](isel.md#combining-byte-accesses)), enabled for
   unaligned accesses up to eight bytes in both x86 pipeline drivers.
   `llvm.bitreverse` uses GFNI or SSSE3 when available (doc/x86_vectors.md).
+  Odd scalar widths from 1 through 63 are zero-extended to the next supported
+  width (8, 16, 32 or 64) in `isel/expand.py`. Reversing that value places
+  the original bits at the top, so a logical right shift by the added width
+  precedes truncation back to the original type. The widened intrinsic
+  remains available for GFNI or SSSE3 selection.
   Its baseline expansion is
   `bswap`, then nibbles, pairs of bits and single bits swapped with masks,
   shifts and `or`, as LLVM expands it without GFNI. Without POPCNT, scalar

@@ -9,12 +9,66 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from isel import generic_ops
 from isel import matchers as g
-from isel.rewrite import emit_before, set_attribute
+from isel.rewrite import declare_function, emit_before, set_attribute
 from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode, ConstantInt
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
-from llvm_ir.types import IntegerType, VectorType, typ_double, typ_float, typ_x86_fp80
+from llvm_ir.types import (
+    FunctionType,
+    IntegerType,
+    VectorType,
+    typ_double,
+    typ_float,
+    typ_x86_fp80,
+)
 
 _SATURATING = ("llvm.uadd.sat", "llvm.usub.sat", "llvm.sadd.sat", "llvm.ssub.sat")
+
+
+def expand_odd_bitreverse(value: Operation) -> Operation | None:
+    """Reverse an odd-width scalar through the next supported byte width.
+
+    Zero-extension puts the input in the low bits. Reversal moves it to the
+    high bits, so shift right by the added width before truncation. Keep the
+    widened intrinsic intact for target-specific bitreverse selection.
+    """
+    if value.name is not generic_ops.I_Call:
+        return None
+    signature = g.attr(value, "function_type")
+    typ = signature.return_type
+    if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
+        return None
+    name = g.attr(value.operands[0].value, "name")
+    if name != f"llvm.bitreverse.i{typ.bits}":
+        return None
+    arguments = g.call_arguments(value)
+    if (
+        not 1 <= typ.bits <= 64
+        or len(arguments) != 1
+        or g.value_type(arguments[0]) != typ
+        or signature.variable_arguments
+    ):
+        raise ValueError(f"Unsupported integer intrinsic {name}")
+    width = next(bits for bits in (8, 16, 32, 64) if bits >= typ.bits)
+    wide = IntegerType(width)
+    operand = emit_before(value, generic_ops.I_ZExt, wide, arguments)
+    signature = FunctionType(wide, (wide,), False)
+    callee = declare_function(value, f"llvm.bitreverse.i{width}", signature)
+    reversed_ = emit_before(
+        value,
+        generic_ops.I_Call,
+        wide,
+        (callee, operand),
+        function_type=signature,
+        num_arguments=1,
+        argument_attributes=((),),
+    )
+    shifted = emit_before(
+        value,
+        generic_ops.I_LShr,
+        wide,
+        (reversed_, ConstantInt(wide, width - typ.bits)),
+    )
+    return emit_before(value, generic_ops.I_Trunc, typ, (shifted,))
 
 
 def expand_integer_intrinsic(value: Operation) -> Operation | None:

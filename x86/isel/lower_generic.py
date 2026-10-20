@@ -23,6 +23,7 @@ from isel.expand import (
     expand_integer_intrinsic,
     expand_is_fpclass,
     expand_minmax,
+    expand_odd_bitreverse,
     expand_three_way_compare,
 )
 from isel.libcalls import expand_memory_intrinsic
@@ -202,6 +203,7 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         # `popcnt` (`_ctpop()` in x86/isel/_isel_intrinsics.py).
         return False
     for expand in (
+        expand_odd_bitreverse,
         expand_integer_intrinsic,
         expand_minmax,
         expand_abs_difference,

@@ -1,0 +1,295 @@
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @llvm.bitreverse.i1(i1)
+declare i64 @reverse1(i64) #0
+declare i3 @llvm.bitreverse.i3(i3)
+declare i64 @reverse3(i64) #0
+declare i7 @llvm.bitreverse.i7(i7)
+declare i64 @reverse7(i64) #0
+declare i9 @llvm.bitreverse.i9(i9)
+declare i64 @reverse9(i64) #0
+declare i13 @llvm.bitreverse.i13(i13)
+declare i64 @reverse13(i64) #0
+declare i17 @llvm.bitreverse.i17(i17)
+declare i64 @reverse17(i64) #0
+declare i31 @llvm.bitreverse.i31(i31)
+declare i64 @reverse31(i64) #0
+declare i33 @llvm.bitreverse.i33(i33)
+declare i64 @reverse33(i64) #0
+declare i63 @llvm.bitreverse.i63(i63)
+declare i64 @reverse63(i64) #0
+attributes #0 = { "target-features"="+sse2" }
+}
+g = import generic
+func @reverse1 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.bitreverse.i1:llvm<ptr> = g.global [@llvm.bitreverse.i1]
+    %narrow:llvm<i1> = g.trunc %x
+    %r:llvm<i1>, %1:state = g.call [function_type=llvm<"i1 (i1)">] %llvm.bitreverse.i1, %narrow, %0
+    %wide:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @reverse1 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %llvm.bitreverse.i1:llvm<ptr> = g.global [@llvm.bitreverse.i1]
+//     %narrow:llvm<i1> = g.trunc %x
+//     %1:llvm<i8> = g.zext %narrow
+//     %2:llvm<i8> = g.call [function_type=llvm<"i8 (i8)">] %5, %1
+//     %3:llvm<i8> = g.lshr %2, %6
+//     %4:llvm<i1> = g.trunc %3
+//     %wide:llvm<i64> = g.zext %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i8]
+//     %6:llvm<i8> = g.constant [constant="i8 7"]
+//     g.return
+//     > ^exit %0, %wide
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @reverse3 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.bitreverse.i3:llvm<ptr> = g.global [@llvm.bitreverse.i3]
+    %narrow:llvm<i3> = g.trunc %x
+    %r:llvm<i3>, %1:state = g.call [function_type=llvm<"i3 (i3)">] %llvm.bitreverse.i3, %narrow, %0
+    %wide:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @reverse3 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %llvm.bitreverse.i3:llvm<ptr> = g.global [@llvm.bitreverse.i3]
+//     %narrow:llvm<i3> = g.trunc %x
+//     %1:llvm<i8> = g.zext %narrow
+//     %2:llvm<i8> = g.call [function_type=llvm<"i8 (i8)">] %5, %1
+//     %3:llvm<i8> = g.lshr %2, %6
+//     %4:llvm<i3> = g.trunc %3
+//     %wide:llvm<i64> = g.zext %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i8]
+//     %6:llvm<i8> = g.constant [constant="i8 5"]
+//     g.return
+//     > ^exit %0, %wide
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @reverse7 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.bitreverse.i7:llvm<ptr> = g.global [@llvm.bitreverse.i7]
+    %narrow:llvm<i7> = g.trunc %x
+    %r:llvm<i7>, %1:state = g.call [function_type=llvm<"i7 (i7)">] %llvm.bitreverse.i7, %narrow, %0
+    %wide:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @reverse7 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %llvm.bitreverse.i7:llvm<ptr> = g.global [@llvm.bitreverse.i7]
+//     %narrow:llvm<i7> = g.trunc %x
+//     %1:llvm<i8> = g.zext %narrow
+//     %2:llvm<i8> = g.call [function_type=llvm<"i8 (i8)">] %5, %1
+//     %3:llvm<i8> = g.lshr %2, %6
+//     %4:llvm<i7> = g.trunc %3
+//     %wide:llvm<i64> = g.zext %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i8]
+//     %6:llvm<i8> = g.constant [constant="i8 1"]
+//     g.return
+//     > ^exit %0, %wide
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// data {
+// declare i16 @llvm.bitreverse.i16(i16)
+// }
+// ```
+func @reverse9 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.bitreverse.i9:llvm<ptr> = g.global [@llvm.bitreverse.i9]
+    %narrow:llvm<i9> = g.trunc %x
+    %r:llvm<i9>, %1:state = g.call [function_type=llvm<"i9 (i9)">] %llvm.bitreverse.i9, %narrow, %0
+    %wide:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @reverse9 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %llvm.bitreverse.i9:llvm<ptr> = g.global [@llvm.bitreverse.i9]
+//     %narrow:llvm<i9> = g.trunc %x
+//     %1:llvm<i16> = g.zext %narrow
+//     %2:llvm<i16> = g.call [function_type=llvm<"i16 (i16)">] %5, %1
+//     %3:llvm<i16> = g.lshr %2, %6
+//     %4:llvm<i9> = g.trunc %3
+//     %wide:llvm<i64> = g.zext %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i16]
+//     %6:llvm<i16> = g.constant [constant="i16 7"]
+//     g.return
+//     > ^exit %0, %wide
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @reverse13 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.bitreverse.i13:llvm<ptr> = g.global [@llvm.bitreverse.i13]
+    %narrow:llvm<i13> = g.trunc %x
+    %r:llvm<i13>, %1:state = g.call [function_type=llvm<"i13 (i13)">] %llvm.bitreverse.i13, %narrow, %0
+    %wide:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @reverse13 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %llvm.bitreverse.i13:llvm<ptr> = g.global [@llvm.bitreverse.i13]
+//     %narrow:llvm<i13> = g.trunc %x
+//     %1:llvm<i16> = g.zext %narrow
+//     %2:llvm<i16> = g.call [function_type=llvm<"i16 (i16)">] %5, %1
+//     %3:llvm<i16> = g.lshr %2, %6
+//     %4:llvm<i13> = g.trunc %3
+//     %wide:llvm<i64> = g.zext %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i16]
+//     %6:llvm<i16> = g.constant [constant="i16 3"]
+//     g.return
+//     > ^exit %0, %wide
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// data {
+// declare i32 @llvm.bitreverse.i32(i32)
+// }
+// ```
+func @reverse17 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.bitreverse.i17:llvm<ptr> = g.global [@llvm.bitreverse.i17]
+    %narrow:llvm<i17> = g.trunc %x
+    %r:llvm<i17>, %1:state = g.call [function_type=llvm<"i17 (i17)">] %llvm.bitreverse.i17, %narrow, %0
+    %wide:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @reverse17 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %llvm.bitreverse.i17:llvm<ptr> = g.global [@llvm.bitreverse.i17]
+//     %narrow:llvm<i17> = g.trunc %x
+//     %1:llvm<i32> = g.zext %narrow
+//     %2:llvm<i32> = g.call [function_type=llvm<"i32 (i32)">] %5, %1
+//     %3:llvm<i32> = g.lshr %2, %6
+//     %4:llvm<i17> = g.trunc %3
+//     %wide:llvm<i64> = g.zext %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i32]
+//     %6:llvm<i32> = g.constant [constant="i32 15"]
+//     g.return
+//     > ^exit %0, %wide
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @reverse31 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.bitreverse.i31:llvm<ptr> = g.global [@llvm.bitreverse.i31]
+    %narrow:llvm<i31> = g.trunc %x
+    %r:llvm<i31>, %1:state = g.call [function_type=llvm<"i31 (i31)">] %llvm.bitreverse.i31, %narrow, %0
+    %wide:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @reverse31 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %llvm.bitreverse.i31:llvm<ptr> = g.global [@llvm.bitreverse.i31]
+//     %narrow:llvm<i31> = g.trunc %x
+//     %1:llvm<i32> = g.zext %narrow
+//     %2:llvm<i32> = g.call [function_type=llvm<"i32 (i32)">] %5, %1
+//     %3:llvm<i32> = g.lshr %2, %6
+//     %4:llvm<i31> = g.trunc %3
+//     %wide:llvm<i64> = g.zext %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i32]
+//     %6:llvm<i32> = g.constant [constant="i32 1"]
+//     g.return
+//     > ^exit %0, %wide
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// data {
+// declare i64 @llvm.bitreverse.i64(i64)
+// }
+// ```
+func @reverse33 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.bitreverse.i33:llvm<ptr> = g.global [@llvm.bitreverse.i33]
+    %narrow:llvm<i33> = g.trunc %x
+    %r:llvm<i33>, %1:state = g.call [function_type=llvm<"i33 (i33)">] %llvm.bitreverse.i33, %narrow, %0
+    %wide:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @reverse33 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %llvm.bitreverse.i33:llvm<ptr> = g.global [@llvm.bitreverse.i33]
+//     %narrow:llvm<i33> = g.trunc %x
+//     %1:llvm<i64> = g.zext %narrow
+//     %2:llvm<i64> = g.call [function_type=llvm<"i64 (i64)">] %5, %1
+//     %3:llvm<i64> = g.lshr %2, %6
+//     %4:llvm<i33> = g.trunc %3
+//     %wide:llvm<i64> = g.zext %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i64]
+//     %6:llvm<i64> = g.constant [constant="i64 31"]
+//     g.return
+//     > ^exit %0, %wide
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+func @reverse63 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %x:llvm<i64>):
+    %llvm.bitreverse.i63:llvm<ptr> = g.global [@llvm.bitreverse.i63]
+    %narrow:llvm<i63> = g.trunc %x
+    %r:llvm<i63>, %1:state = g.call [function_type=llvm<"i63 (i63)">] %llvm.bitreverse.i63, %narrow, %0
+    %wide:llvm<i64> = g.zext %r
+    g.return
+    > ^exit %1, %wide
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// func @reverse63 {
+//   attributes "target-features"="+sse2"
+//   ^entry(%0:state, %x:llvm<i64>):
+//     %llvm.bitreverse.i63:llvm<ptr> = g.global [@llvm.bitreverse.i63]
+//     %narrow:llvm<i63> = g.trunc %x
+//     %1:llvm<i64> = g.zext %narrow
+//     %2:llvm<i64> = g.call [function_type=llvm<"i64 (i64)">] %5, %1
+//     %3:llvm<i64> = g.lshr %2, %6
+//     %4:llvm<i63> = g.trunc %3
+//     %wide:llvm<i64> = g.zext %4
+//     %5:llvm<ptr> = g.global [@llvm.bitreverse.i64]
+//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     g.return
+//     > ^exit %0, %wide
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
