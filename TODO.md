@@ -625,6 +625,22 @@ that provenance through frame lowering. The diagnostic is not evidence of
 a runtime clobber on the benchmark's executed paths. See the benchmark log
 for the historical failure; this audit does not rerun ClamAV.
 
+## SPEC CPU2006 redist: what fails
+
+`--external-flake spec=bench_suites/spec2006redist` (doc/bench.md): 445.gobmk
+and 462.libquantum compile completely and meet their references; three
+translation units of the other two do not compile (doc/benchmark_log.md,
+2026-10-19):
+
+- 403.gcc `reload.c`, `@find_reloads`: "the caller's R15 is lost at a call",
+  the unwind model's diagnostic of the ClamAV item above; not yet reduced.
+- 403.gcc `tree.c`: `llvm.bitreverse.i13` is unsupported, a bit-field
+  reversal of an odd width; the selection handles only legal widths.
+- 456.hmmer `core_algorithms.c`, `@P7WeeViterbi`: after
+  `x86_convert_cmovs`, the verifier finds edge operands in the
+  `^bb177.cmov...false` blocks of several converted groups defined in
+  `cmov.end` blocks that do not dominate them; not yet reduced.
+
 ## Where llc executes fewer instructions
 
 These stable item numbers refer to the rankings in doc/benchmark_log.md,

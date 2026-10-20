@@ -285,6 +285,29 @@ machine, through different code. llc and clang use GFNI where the CPU has
 it, which valgrind 3.26 cannot run; `--march x86-64-v3` gives all three
 compilers code callgrind can count.
 
+### SPEC CPU2006 (redistributable sources)
+
+`bench_suites/spec2006redist` is such a suite: 403.gcc, 445.gobmk,
+456.hmmer and 462.libquantum from the SPEC-modified sources of
+[spec-cpu2006-redist](https://github.com/miyuki/spec-cpu2006-redist), which
+its flake fetches at a pinned revision, 37 workloads over the test, train
+and ref inputs:
+
+```sh
+python scripts/bench.py --external-flake spec=bench_suites/spec2006redist
+python scripts/bench.py --external-flake spec=bench_suites/spec2006redist \
+  -c llpc -c llc 445.gobmk/train ref.166
+```
+
+Without names the train inputs run, timed, and the test inputs, untimed;
+the ref inputs run when named. The redistributable sources include no
+outputs, so the references are committed in the suite, made with the
+pinned clang and checked against gcc; every check is an exact `diff`. Its
+README lists what is left out and why (perlbench has no SPEC sources there,
+hmmer's swiss41 database is missing, the rest is Fortran or unmodified
+upstream code), how to regenerate the references, and how to configure a
+build directory by hand.
+
 ## Processes and threads
 
 `Ir` is the sum of Callgrind's recorded instruction summaries, including
