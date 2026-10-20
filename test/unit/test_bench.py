@@ -2168,6 +2168,29 @@ def test_bolt_live_conditional_counts(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.skipif(
+    sys.platform != "linux" or not shutil.which("clang") or not shutil.which("llc"),
+    reason="needs native Linux clang linker and llc",
+)
+def test_loaded_identity_names_dynamic_symbol_sections(tmp_path: Path) -> None:
+    """The link with relocations keeps each object's empty `.note.GNU-stack`,
+    which moves `.text` to another section index, and with it a defined
+    dynamic symbol's; the loaded identity is the same."""
+    asms = []
+    for name in ("bench_jumps", "bench_dynamic_symbol"):
+        asm = tmp_path / f"{name}.s"
+        source = ROOT / "test/unit/inputs" / f"{name}.ll"
+        bench.checked_run(["llc", "-O2", "-o", str(asm), str(source)])
+        asms.append(asm)
+    benchmark = bench.Benchmark("dynamic", tmp_path / "bench_jumps.ll")
+    exe = bench.link(benchmark, asms)
+    relocs = bench.link(benchmark, asms, relocations=True)
+    dynamic = bench.checked_run(["readelf", "--dyn-syms", "-W", str(exe)])
+    moved = bench.checked_run(["readelf", "--dyn-syms", "-W", str(relocs)])
+    assert "getopt_long_only" in dynamic and dynamic != moved
+    assert bench.loaded_identity(exe) == bench.loaded_identity(relocs)
+
+
 def test_instruction_db_migrates_old_syntax(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

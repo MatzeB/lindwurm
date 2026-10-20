@@ -458,7 +458,15 @@ export LLVM_BOLT=$(nix build .#bolt --print-out-paths)/bin/llvm-bolt
 The program is linked a second time with `--emit-relocs`, as
 `PROGRAM.relocs`, which BOLT needs to move code; the run refuses it unless
 its mapped sections equal those of `PROGRAM`, so the counts belong to the
-measured executable. `llvm-bolt -instrument` rewrites it to count the edges of
+measured executable. That link keeps sections the plain one drops because
+they are empty: each object's `.note.GNU-stack`, `.tm_clone_table`. They
+change no address, but they renumber the sections after them, and a
+symbol the executable exports, such as a program's own `getopt_long_only`
+that libc also defines (403.gcc, 445.gobmk), names its section by number in
+`.dynsym`, which the loader maps. The comparison
+(`loaded_identity()`) therefore leaves out empty sections and hashes the
+name of a dynamic symbol's section in place of its number.
+`llvm-bolt -instrument` rewrites it to count the edges of
 each function's spanning tree, the instrumented program runs once like
 callgrind's (same directory, input and exit status check), and at exit its
 runtime completes the edge counts and writes an fdata profile.

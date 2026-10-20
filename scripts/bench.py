@@ -487,6 +487,9 @@ SHF_ALLOC = 0x2
 SHT_NOBITS = 8
 SHT_SYMTAB = 2
 SHT_STRTAB = 3
+SHT_DYNSYM = 11
+# Section indices from SHN_LORESERVE on are special (absolute, common).
+SHN_LORESERVE = 0xFF00
 
 
 def executable_identity(path: Path, *, symbols: bool = True) -> str:
@@ -497,7 +500,9 @@ def executable_identity(path: Path, *, symbols: bool = True) -> str:
     callgrind and objdump name functions. Not the file layout, `.comment`,
     debug sections or a build-id note, which change nothing that runs
     (doc/bench.md, "Cache keys"). Other files hash whole. Without `symbols`,
-    only the nonempty mapped sections count."""
+    only the nonempty mapped sections count, and the dynamic symbols name
+    their section rather than number it: `--emit-relocs` keeps empty
+    sections, which renumber those after them."""
     data = path.read_bytes()
     if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
         return "file:" + hashlib.sha256(data).hexdigest()
@@ -515,8 +520,8 @@ def executable_identity(path: Path, *, symbols: bool = True) -> str:
         start = names[4] + section[0]
         return data[start : data.index(b"\0", start)]
 
-    for section in sections:
-        name = name_of(section)
+    section_names = [name_of(section) for section in sections]
+    for section, name in zip(sections, section_names, strict=True):
         kind, flags, address, offset, size = section[1:6]
         table = symbols and (
             kind == SHT_SYMTAB or (kind == SHT_STRTAB and name == b".strtab")
@@ -527,9 +532,27 @@ def executable_identity(path: Path, *, symbols: bool = True) -> str:
             continue  # --emit-relocs keeps empty sections such as .tm_clone_table.
         digest.update(struct.pack("<IIQQQ", len(name), kind, flags, address, size))
         digest.update(name)
-        if kind != SHT_NOBITS:
+        if kind == SHT_DYNSYM and not symbols:
+            symbols_data = data[offset : offset + size]
+            digest.update(_symbols_by_section_name(symbols_data, section_names))
+        elif kind != SHT_NOBITS:
             digest.update(data[offset : offset + size])
     return "elf:" + digest.hexdigest()
+
+
+def _symbols_by_section_name(table: bytes, sections: list[bytes]) -> bytes:
+    """An ELF64 symbol table with each symbol's section index (`st_shndx`)
+    replaced by the name of that section, of the `sections` by index."""
+    result = bytearray()
+    for start in range(0, len(table), 24):
+        index = struct.unpack_from("<H", table, start + 6)[0]
+        result += table[start : start + 6]
+        if 0 < index < SHN_LORESERVE:
+            result += b"\1" + sections[index] + b"\0"
+        else:
+            result += b"\0" + table[start + 6 : start + 8]
+        result += table[start + 8 : start + 24]
+    return bytes(result)
 
 
 def checked_run(command: list[str], cwd: Path | None = None) -> str:
