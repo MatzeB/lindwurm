@@ -3161,7 +3161,9 @@ def counted_rows(
         if asm_summary.is_conditional(row.mnemonic) and cost.jumps_collected:
             # Valgrind dump.c omits zero-followed arcs, including contexts
             # of an address whose other contexts do have jcnd associations.
-            taken = taken or 0
+            # Cross-function conditional tail jumps are recorded as calls,
+            # not jcnd arcs. Only conditional source instructions use these.
+            taken = (taken or 0) + cost.calls
             fallthrough = cost.count - taken
         rows.append(
             (

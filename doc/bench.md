@@ -450,8 +450,6 @@ differences:
   the console leaves those two out.
 - After a call that does not return, such as `_start`'s call of
   `__libc_start_main`, the next instruction counts as executed once per call.
-- A conditional branch to another function (a conditional tail call) counts
-  as taken; callgrind records no taken count for it.
 
 BOLT rewrites any code its disassembler knows, including AVX-512 and GFNI,
 which valgrind cannot decode; the instrumented program still needs a CPU that

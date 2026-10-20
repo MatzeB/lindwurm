@@ -56,7 +56,7 @@ instruction by instruction on the same executables:
   231M instructions, its `memcpy` calls; n-body 2.0M). Executable totals differ
   by those alone.
 - zstd `test`, llc: the same, plus two conditional tail calls BOLT counts as
-  taken and callgrind not at all. llpc: the same plus
+  taken and that callgrind adapter not at all (main counts them since). llpc: the same plus
   `HUF_readDTableX1_wksp` (422K instructions), which BOLT does not rewrite.
 - zstd `decompress`: BOLT misses `ZSTD_compressBlock_fast_extDict_generic`
   in both (2.52G of 59.6G instructions for llpc, 2.50G of 53.8G for llc) and
