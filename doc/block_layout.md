@@ -26,7 +26,10 @@ the branch goes straight to the join instead of through a block that jumps
 there. Where another successor that has no other predecessor starts with the
 same move, before anything writes its register, the hoisted one serves it
 too and its own goes (`_merge_duplicates()`): ackermann's early return and
-its loop both copy the parameter into RAX.
+its loop both copy the parameter into RAX. Only a hoisted move whose
+register no later hoisted move overwrites still holds its value at the
+branch: gobmk's `attack_move_reason_known` loads a table address into RCX
+on both edges and then replaces it with an element address.
 
 Just before layout, `x86_duplicate_return_blocks()` copies return blocks of
 at most two instructions, epilogue included, into the blocks that jump to

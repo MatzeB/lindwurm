@@ -279,9 +279,21 @@ def _merge_duplicates(moves: list[Operation], blocks: list[Block]) -> list[Block
     redundant if it has no other predecessor and nothing in it writes the
     register first. Its register was not live into that successor, or the
     hoist would not have happened, so nothing there reads the old contents.
-    Its operands are the same values in the same registers. Return the
-    blocks that changed.
+    Its operands are the same values in the same registers. A hoisted move
+    that a later one overwrites, as `lea sym, %rcx; lea 92(%rcx,%r14), %rcx`
+    does, no longer holds its value at the branch and repeats nothing.
+    Return the blocks that changed.
     """
+    kept: list[Operation] = []
+    later = 0
+    for move in reversed(moves):
+        units = 0
+        for result in move.results:
+            units |= _units(result)
+        if not units & later:
+            kept.append(move)
+        later |= units | clobbered_register_units(move)
+    moves = kept
     changed: list[Block] = []
     for block in blocks:
         if len(block.ins) != 1:
