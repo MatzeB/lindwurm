@@ -2160,3 +2160,36 @@ def test_jump_manifest_excludes_inherited_and_helper_images(tmp_path: Path) -> N
         8,
         2,
     )
+
+
+@pytest.mark.parametrize(
+    "legacy,ambiguous", [(False, False), (True, False), (False, True)]
+)
+def test_recover_unknown_elf_sections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy: bool, ambiguous: bool
+) -> None:
+    exe = tmp_path / "program"
+    exe.write_bytes(b"ELF fixture")
+    disassembly = """0000000000001000 <_init>:
+    1000: nop
+0000000000001030 <puts@plt>:
+    1030: jmp *0x2000(%rip)
+0000000000001100 <main>:
+    1100: call 1030 <puts@plt>
+"""
+    monkeypatch.setattr(
+        bench, "run", lambda _cmd: subprocess.CompletedProcess([], 0, disassembly, "")
+    )
+    main = {0x1100: bench.InstructionCost(3 if legacy else 2, calls=2)}
+    unknown = {0x401000: bench.InstructionCost(1), 0x401030: bench.InstructionCost(2)}
+    targets = {0x1100: {0x401030}}
+    if ambiguous:
+        targets[0x1100].add(0x501030)
+        unknown[0x501030] = bench.InstructionCost(1)
+    bench.recover_callgrind_image_rows(exe, main, unknown, targets, True)
+    if legacy or ambiguous:
+        assert set(main) == {0x1100}
+    else:
+        assert main[0x1000].count == 1
+        assert main[0x1030].count == 2
+        assert main[0x1000].jumps_collected

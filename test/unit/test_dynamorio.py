@@ -94,9 +94,7 @@ def test_branches_and_shared_rows(tmp_path: Path, _tools: dynamorio.Tools) -> No
         bench.cached_callgrind(benchmark, exe, tmp_path / "state")
         cg = bench.instruction_rows(exe.with_suffix(".callgrind"), exe)
         dr = bench.instruction_rows(exe.with_suffix(".dynamorio"), exe)
-        assert [row for row in cg if row[0] == "countdown"] == [
-            row for row in dr if row[0] == "countdown"
-        ]
+        assert cg == dr
 
 
 def test_rep_policy(tmp_path: Path, _tools: dynamorio.Tools) -> None:

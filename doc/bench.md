@@ -692,8 +692,10 @@ and library paths, so use executable function rows for compiler comparisons.
 Callgrind now uses `--skip-plt=no`: PLT instructions keep their own costs
 instead of increasing the calling instruction's count. This changes the
 profile cache key. Callgrind can still put init/fini/PLT addresses in its
-unknown object and omit them from executable rows; DynamoRIO records them.
-The comparison tool preserves and identifies these differences and REP rows,
+unknown object. The reader recovers these rows when direct PLT calls prove
+a unique load bias; ambiguous mappings and legacy PLT propagation retain
+the original scope. DynamoRIO records their module offsets directly.
+The comparison tool preserves and identifies remaining differences and REP rows,
 and fails on unexplained differences or mismatched executable identities:
 
 ```sh

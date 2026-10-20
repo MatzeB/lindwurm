@@ -2644,6 +2644,51 @@ def callgrind_instruction_counts(
     }
 
 
+def recover_callgrind_image_rows(
+    exe: Path,
+    main: dict[int, InstructionCost],
+    unknown: dict[int, InstructionCost],
+    targets: dict[int, set[int]],
+    jumps_collected: bool,
+) -> None:
+    """Recover unnamed ELF sections using a proven PLT call target/load bias.
+
+    Callgrind names .text costs by ELF-relative address but assigns stripped
+    init/fini/PLT code to ??? at runtime addresses. Direct calls to named PLT
+    entries establish the relocation without assuming Valgrind's mapping base.
+    Old --skip-plt=yes profiles inflate caller costs and cannot use this path.
+    """
+    if not unknown or not targets or not exe.is_file():
+        return
+    output = run(["objdump", "-d", "--no-show-raw-insn", str(exe)])
+    if output.returncode:
+        raise RuntimeError(f"objdump: {output.stderr.strip()[-200:]}")
+    rows = list(asm_summary.objdump_rows(output.stdout))
+    biases = set()
+    for row in rows:
+        if row.mnemonic not in ("call", "callq"):
+            continue
+        match = re.match(r"([0-9a-fA-F]+) <[^>]*@plt", row.operands)
+        cost = main.get(row.address)
+        if match is None or cost is None or not cost.calls:
+            continue
+        if cost.count != cost.calls:
+            return  # Legacy PLT cost propagation: retain the original scope.
+        destination = int(match[1], 16)
+        for target in targets.get(row.address, ()):
+            if target in unknown and (target - destination) % 4096 == 0:
+                biases.add(target - destination)
+    if len(biases) != 1:
+        return  # No unambiguous mapping evidence: never guess an image base.
+    bias = biases.pop()
+    addresses = {row.address for row in rows}
+    for address, cost in unknown.items():
+        relocated = address - bias
+        if relocated in addresses:
+            cost.jumps_collected = jumps_collected
+            main.setdefault(relocated, InstructionCost(jumps_collected=True)).add(cost)
+
+
 def callgrind_instruction_data(
     profile: Path, exe: Path, object_name: str | None = None
 ) -> dict[int, InstructionCost]:
@@ -2671,6 +2716,7 @@ def callgrind_instruction_data(
         return combined
     objects: dict[str, str] = {}
     counts: dict[str, dict[int, InstructionCost]] = {}
+    targets: dict[str, dict[int, set[int]]] = {}
     current_object = ""
     command = ""
     positions = ["line"]
@@ -2678,6 +2724,7 @@ def callgrind_instruction_data(
     events: list[str] = []
     association = False
     calls = 0
+    call_target: int | None = None
     branch: tuple[int, int] | None = None
     jumps_collected = False
     with profile.open(encoding="utf-8", errors="replace") as file:
@@ -2705,7 +2752,13 @@ def callgrind_instruction_data(
             elif line.startswith(("calls=", "jump=")):
                 association = True
                 if line.startswith("calls="):
-                    calls = int(line.removeprefix("calls=").split()[0])
+                    fields = line.removeprefix("calls=").split()
+                    calls = int(fields[0])
+                    if "instr" in positions:
+                        index = positions.index("instr")
+                        call_target = callgrind_position(
+                            fields[1 + index], previous[index]
+                        )
             elif line.startswith("jcnd="):
                 fields = line.removeprefix("jcnd=").split()
                 if "/" in fields[0]:
@@ -2728,6 +2781,10 @@ def callgrind_instruction_data(
                 if "instr" in positions and "Ir" in events:
                     address = previous[positions.index("instr")]
                     by_address = counts.setdefault(current_object, {})
+                    if call_target is not None:
+                        targets.setdefault(current_object, {}).setdefault(
+                            address, set()
+                        ).add(call_target)
                     if calls:
                         by_address.setdefault(address, InstructionCost()).calls += calls
                     if branch is not None:
@@ -2740,6 +2797,7 @@ def callgrind_instruction_data(
                         by_address.setdefault(address, InstructionCost()).count += cost
                 association = False
                 calls = 0
+                call_target = None
                 branch = None
     if "instr" not in positions or "Ir" not in events:
         raise RuntimeError("callgrind profile lacks instruction positions or Ir counts")
@@ -2751,6 +2809,13 @@ def callgrind_instruction_data(
         ):
             for cost in by_address.values():
                 cost.jumps_collected = jumps_collected
+            recover_callgrind_image_rows(
+                exe,
+                by_address,
+                counts.get("???", {}),
+                targets.get(name, {}),
+                jumps_collected,
+            )
             return by_address
     if object_name is not None:
         return {}  # An exec helper image has none of the benchmark executable.
@@ -2790,7 +2855,7 @@ def cached_callgrind_disassembly(profile: Path, exe: Path, build: Path) -> Path:
         "profile": profile_identity(profile),
         "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
-        "format": 1,
+        "format": 2,
     }
     store = ArtifactStore(build)
     with store.entry("callgrind_asm", key) as (directory, reused):
@@ -3187,7 +3252,7 @@ def cached_instruction_rows(profile: Path, exe: Path, build: Path) -> Path:
         "profile": profile_identity(profile),
         "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
-        "format": 4,
+        "format": 5,
     }
     store = ArtifactStore(build)
     with store.entry("instruction_rows", key) as (directory, reused):

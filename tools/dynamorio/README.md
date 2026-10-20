@@ -50,7 +50,9 @@ zero-count REP. Callgrind instead counts its translated loop iterations;
 `scripts/profile_compare.py` exposes these rows as a policy difference.
 Do not compare whole-process totals as though these conventions were identical.
 Callgrind can also attribute ELF init/fini/PLT instructions to its unknown
-object, whereas DynamoRIO attributes them to their actual image. Ordinary
+object, whereas DynamoRIO attributes them to their actual image. The shared
+reader recovers unknown-object rows when direct PLT calls prove a unique
+load bias; it never guesses a mapping or repairs legacy PLT propagation. Ordinary
 function rows and conditional branches can be compared directly with
 Callgrind's `--skip-plt=no` policy used by bench.py.
 
