@@ -164,7 +164,6 @@ paths or bench.toml. Validation artifacts are in
 samples are retained under
 `/home/matze/llparse_bench_state/reports/function-2026-10-19/`.
 
-||||||| parent of 250f2755 (Benchmark log, TODO: zstd coverage and its gap to llc)
 ## 2026-10-19: zstd on the Silesia and Canterbury corpora
 
 **Suite:** `~/dev/zstd_bench` at `e71fb9c` (doc/bench.md, "zstd on the
