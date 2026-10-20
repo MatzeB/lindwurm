@@ -307,6 +307,12 @@ a constant distance. Spill slots and the locals sharing their offsets are
 accessed only that way (x86/stack_ssa.py); a store through any other
 pointer, RBP holding an ordinary pointer included, or with an index, as
 into an array on the stack, cannot reach them.
+A store at a constant distance stays inside its own object: an ordinary
+store that would leave it is undefined, and combining removes it
+(doc/x86_isel.md, "Stack"). Vectorized loops leave such stores on paths
+never taken, which would otherwise overwrite the pushes above an array and
+make the rows report the caller's value lost at the next call. Another kind
+of write outside its object would still do that.
 
 Each row names one location per register: `.cfi_restore R` when it is R
 itself (the CIE's rule, which unwinders take as "unchanged"),

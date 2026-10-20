@@ -811,3 +811,45 @@ FMA_COMMUTED = _fma_commuted()
 # form, and which operand of the register form each of its other register
 # operands takes, where the name differs.
 RELOAD_FOLDS = _reload_folds()
+
+
+# Plain moves between a register and memory, by the stem of their opcode
+# names: `stem + "mr"` stores, `stem + "rm"` loads (x86/stack_ssa.py).
+MOVES = (
+    "MOV8",
+    "MOV16",
+    "MOV32",
+    "MOV64",
+    "MOVSS",
+    "MOVSD",
+    "MOVUPS",
+    "MOVAPS",
+    "MOVUPD",
+    "MOVAPD",
+    "MOVDQU",
+    "MOVDQA",
+    "VMOVSS",
+    "VMOVSD",
+    "VMOVUPS",
+    "VMOVUPSY",
+    "VMOVAPS",
+    "VMOVAPSY",
+    "VMOVUPD",
+    "VMOVUPDY",
+    "VMOVAPD",
+    "VMOVAPDY",
+    "VMOVDQU",
+    "VMOVDQUY",
+    "VMOVDQA",
+    "VMOVDQAY",
+)
+
+# The names of the ordinary stores, which overwrite every byte they address
+# and nothing else. Other writes may keep some of the old contents (masked
+# and conditional writes) or read it (read-modify-write).
+FULL_STORES = frozenset({f"{name}mr" for name in MOVES}) | {
+    "MOV8mi",
+    "MOV16mi",
+    "MOV32mi",
+    "MOV64mi32",
+}

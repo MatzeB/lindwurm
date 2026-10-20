@@ -1687,6 +1687,21 @@ spilling it: an alloca's address is computed where it is used. Calls also depend
 on setup because even a call without stack arguments needs an aligned stack.
 Register allocation reuses the same setup for spills, creating it if needed.
 
+A direct access names its object and a constant offset into it, so
+combining (`_combine_out_of_bounds_store()` in `x86/combine.py`) can see
+an ordinary store that writes a byte outside the object. Executing it would
+be undefined, and the combine removes it, as LLVM's SROA treats such
+accesses as dead. The vectorizer leaves them behind: a loop filling a
+local array, with a trip count it does not know to be bounded by the
+array, is unrolled into constant stores far past its end, on paths taken
+only for counts the array cannot hold (403.gcc's `find_reloads`, ClamAV's
+`nsis_BZ2_bzDecompress`). llc emits them. Kept, such a store would
+overwrite whatever frame layout puts next to the object, the pushed
+callee-saved registers and the return address among them, on a path the
+unwind tables then could not describe (doc/x86_unwind.md). Loads outside
+the object only read, and stay; so do writes other than ordinary stores,
+which keep or read some of the old contents.
+
 An alloca outside the entry block or of a size known only at run time, a C
 variable-length array, is dynamic (`x86/isel/_isel_dynamic_stack.py`): every
 execution takes new memory below the stack pointer. Before selection each

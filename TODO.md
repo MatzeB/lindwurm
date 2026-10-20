@@ -609,31 +609,13 @@ Use `scripts/bench.py --code-size medium` with the MultiSource entries in
 The historical inventories and failures are in doc/benchmark_log.md;
 parser/selector coverage alone is not a runtime result.
 
-ClamAV's lost caller-RBX diagnostic in `x86/unwind.py` for
-`@nsis_BZ2_bzDecompress` (`33_libclamav_nsis_bzlib.ll`) has been diagnosed:
-the vectorized initialization of `UChar pos[BZ_N_GROUPS]` contains wide
-stores into a six-byte alloca on a path requiring `nGroups >= 128`, which
-the program never takes. The frame places pushed RBX above that array.
-`_written()` sees a store overlapping RBX's slot and reports its value lost
-at the next call. At emission the addresses are RSP offsets, without the
-identity and extent of the original object to bound the store's effects.
-The reduced shape is an `alloca [6 x i8]`, a `store <32 x i8>` to it, a
-call, and a value loaded before the call returned afterward; no checked-in
-minimal regression exists. An access outside its object has undefined
-behavior, but restricting the unwind model to the object's extent needs
-that provenance through frame lowering. The diagnostic is not evidence of
-a runtime clobber on the benchmark's executed paths. See the benchmark log
-for the historical failure; this audit does not rerun ClamAV.
-
 ## SPEC CPU2006 redist: what fails
 
 `--external-flake spec=bench_suites/spec2006redist` (doc/bench.md): 445.gobmk
-and 462.libquantum compile completely and meet their references; three
+and 462.libquantum compile completely and meet their references; two
 translation units of the other two do not compile (doc/benchmark_log.md,
 2026-10-19):
 
-- 403.gcc `reload.c`, `@find_reloads`: "the caller's R15 is lost at a call",
-  the unwind model's diagnostic of the ClamAV item above; not yet reduced.
 - 403.gcc `tree.c`: `llvm.bitreverse.i13` is unsupported, a bit-field
   reversal of an odd width; the selection handles only legal widths.
 - 456.hmmer `core_algorithms.c`, `@P7WeeViterbi`: after

@@ -20,54 +20,19 @@ from regalloc.stack_ssa import (
 )
 
 from .frame import stack_addresses
+from .instruction_lists import FULL_STORES, MOVES
 from .lifetime import LIFETIME_MARKERS, discard_unused_lifetimes
 from .operands import AddressOperand, AddressProperties
 from .traits import MAY_LOAD, MAY_STORE
 from .trap import TrapProperties
 
-# Only ordinary stores are known to overwrite every byte they address. Other
-# writes conservatively read old contents too (masked/conditional writes, RMW).
-_MOVES = (
-    "MOV8",
-    "MOV16",
-    "MOV32",
-    "MOV64",
-    "MOVSS",
-    "MOVSD",
-    "MOVUPS",
-    "MOVAPS",
-    "MOVUPD",
-    "MOVAPD",
-    "MOVDQU",
-    "MOVDQA",
-    "VMOVSS",
-    "VMOVSD",
-    "VMOVUPS",
-    "VMOVUPSY",
-    "VMOVAPS",
-    "VMOVAPSY",
-    "VMOVUPD",
-    "VMOVUPDY",
-    "VMOVAPD",
-    "VMOVAPDY",
-    "VMOVDQU",
-    "VMOVDQUY",
-    "VMOVDQA",
-    "VMOVDQAY",
-)
-_FULL_STORES = frozenset({f"{name}mr" for name in _MOVES}) | {
-    "MOV8mi",
-    "MOV16mi",
-    "MOV32mi",
-    "MOV64mi32",
-}
 # Inference needs a stronger proof than mayLoad/mayStore and an operand width.
 # For example BT's register bit index can address bytes beyond its memory
 # operand's nominal width. Opt in ordinary moves and bounded integer ALU ops;
 # other instructions require an explicit DIRECT_ACCESSES promise.
 _BOUNDED_ACCESSES = (
-    _FULL_STORES
-    | {f"{name}rm" for name in _MOVES}
+    FULL_STORES
+    | {f"{name}rm" for name in MOVES}
     | {
         f"MOV{extension}{bits}rm{source}"
         for extension in ("SX", "ZX")
@@ -121,7 +86,7 @@ def _stack_access(
         )
     full = (
         writes
-        and opcode.name in _FULL_STORES
+        and opcode.name in FULL_STORES
         and address.offset == 0
         and size // 8 == slot.size_bytes
     )

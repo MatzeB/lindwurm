@@ -5,7 +5,8 @@ Turn low-byte/word masks into untied zero extensions, remove redundant
 extensions and fold byte condition stores while retaining the original
 memory-state dependencies. Read the low half of a YMM register in place
 instead of copying it out, and let a VEX instruction's XMM result serve as
-the low half of a YMM value instead of inserting it into a zeroed one.
+the low half of a YMM value instead of inserting it into a zeroed one. Remove
+the ordinary stores to a local stack object outside its bounds.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from isel.extension import (
 from mir.mioperation import (
     AntiDependencyState,
     MIOperandSpec,
+    MIOperationName,
     ReadRegister,
     ReadState,
     RegisterClassOperand,
@@ -46,6 +48,7 @@ from mir.mioperation import (
     new_mi_operation,
     operand_constraints,
 )
+from mir.mistack import StackObject
 from scheduler.schedule import block_rpo
 
 from .extension import x86_extension_rule
@@ -78,8 +81,10 @@ from .gen.instructions import (
     MOV32riProperties,
 )
 from .gen.registers import CLS_VR128, CLS_VR256, X86SubReg
-from .instruction_lists import REGISTER_EXTENSIONS
+from .instruction_lists import FULL_STORES, REGISTER_EXTENSIONS
 from .operands import (
+    AddressOperand,
+    AddressProperties,
     RelocationType,
     add_address_op,
     add_reg_op,
@@ -344,6 +349,49 @@ def _combine_byte_store(operation: Operation) -> Operation | None:
     return combined
 
 
+def _combine_out_of_bounds_store(operation: Operation) -> bool:
+    """Remove an ordinary store to a local stack object at a constant offset
+    that writes a byte outside the object. Executing it would be undefined,
+    and LLVM's SROA deletes such stores as dead too. They arise on paths a
+    program never takes, from loops that the vectorizer unrolled beyond the
+    array they fill. Once the frame is laid out, the store would overwrite
+    what lies next to the object, the pushed callee-saved registers and the
+    return address among them, and the unwind tables (x86/unwind.py) could
+    not say where the caller's values are after it."""
+    opcode = operation.name
+    if not isinstance(opcode, MIOperationName) or opcode.name not in FULL_STORES:
+        return False
+    spec = next(
+        spec for spec in opcode.operands_results if isinstance(spec, AddressOperand)
+    )
+    assert spec.name is not None
+    properties = getattr(operation.properties, spec.name)
+    assert isinstance(properties, AddressProperties)
+    address = properties.address
+    if (
+        address is None
+        or properties.base >= 0
+        or properties.index >= 0
+        or properties.segment is not None
+    ):
+        return False
+    slot = address.symbol_or_stackaddress
+    if (
+        not isinstance(slot, StackObject)
+        # The argument areas belong to the ABI, and a pushed slot to the
+        # frame: neither is an object of the program.
+        or slot.incoming_offset is not None
+        or slot.outgoing_offset is not None
+        or slot.pushed is not None
+        or 0 <= address.offset <= slot.size_bytes - spec.size // 8
+    ):
+        return False
+    state = operand_value(operation, opcode.OP_state)
+    replace_uses_with(result(operation, opcode.RES_state), state)
+    invalidate_operation(operation)
+    return True
+
+
 def _reads_low_half(use: Operand) -> bool:
     """Whether `use` reads a whole XMM register, untied, so that it can read
     the XMM register inside a YMM one instead."""
@@ -460,6 +508,8 @@ def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation |
     op = operation.name
     if op is I_SUB32rr:
         return _combine_sub32rr(ctx, operation)
+    if _combine_out_of_bounds_store(operation):
+        return None
     if op is I_MOV8mr:
         return _combine_byte_store(operation)
     if _combine_redundant_extension(ctx, operation):

@@ -1,0 +1,126 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Without the store beyond the six-byte array (out_of_bounds_store.ll), the
+// caller's R15 and R14 stay in their pushed slots, which the unwind rows
+// name at each call. @bounds keeps the two stores within its array.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @use(ptr, i64)
+declare void @lost_callee_saved(i64, i64, i1) uwtable
+declare void @bounds()
+}
+g = import generic
+func @lost_callee_saved {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>, %c:llvm<i1>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<i64> = g.constant [constant="i64 -1"]
+    %use:llvm<ptr> = g.global [@use]
+    %5:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
+    %6:llvm<i64> = g.constant [constant="i64 8"]
+    %7:llvm<i32> = g.constant [constant="i32 1"]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[6 x i8]>] %7
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^beyond %0
+    > ^loop.preheader %0, %2
+  ^beyond(%8:state):
+    %p:llvm<ptr> = g.ptr_add %a, %6
+    %9:state = g.store [align=8] %5, %p, %8
+    g.br
+    > ^loop.preheader %9, %1
+  ^loop.preheader(%10:state, %i.merge:llvm<i64>):
+    g.br
+    > ^loop %10, %n
+  ^loop(%11:state, %lsr.iv:llvm<i64>):
+    %12:state = g.call [function_type=llvm<"void (ptr, i64)">] %use, %a, %x, %11
+    %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %4
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %3
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %12
+    > ^loop %12, %lsr.iv.next
+  ^exit(%13:state):
+    g.return
+    > ^abi_exit %13
+  ^abi_exit(%14:state):
+}
+// ```output
+// lost_callee_saved:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	testb	$1, %dl
+// 	movq	%rsi, %r14
+// 	movq	%rdi, %r15
+// 	.p2align	4
+// .LBB0_2:
+// 	leaq	(%rsp), %rdi
+// 	movq	%r15, %rsi
+// 	callq	use@PLT
+// 	decq	%r14
+// 	jne	.LBB0_2
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bounds {
+  ^entry(%0:state):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %use:llvm<ptr> = g.global [@use]
+    %2:llvm<i64> = g.constant [constant="i64 5"]
+    %3:llvm<i64> = g.constant [constant="i64 -8"]
+    %4:llvm<i8> = g.constant [constant="i8 4"]
+    %5:llvm<i64> = g.constant [constant="i64 20"]
+    %6:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 3, i64 3>"]
+    %7:llvm<i64> = g.constant [constant="i64 8"]
+    %8:llvm<i32> = g.constant [constant="i32 2"]
+    %9:llvm<i64> = g.constant [constant="i64 16"]
+    %10:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 1, i64 1>"]
+    %11:llvm<i32> = g.constant [constant="i32 1"]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[20 x i8]>] %11
+    %12:state = g.store [align=16] %10, %a, %0
+    %last:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %9
+    %13:state = g.store [align=16] %8, %last, %12
+    %across:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %7
+    %14:state = g.store [align=8] %6, %across, %13
+    %end:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %5
+    %15:state = g.store [align=4] %4, %end, %14
+    %before:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %a, %3
+    %16:state = g.store [align=8] %2, %before, %15
+    %17:state = g.call [function_type=llvm<"void (ptr, i64)">] %use, %a, %1, %16
+    g.return
+    > ^exit %17
+  ^exit(%18:state):
+}
+// ```output
+// bounds:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movups	.Lconst.bounds.v128.00000000000000010000000000000001(%rip), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movl	$2, 16(%rsp)
+// 	leaq	(%rsp), %rdi
+// 	xorl	%esi, %esi
+// 	callq	use@PLT
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.bounds.v128.00000000000000010000000000000001:
+// 	.quad	1
+// 	.quad	1
+// ```
