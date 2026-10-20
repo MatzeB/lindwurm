@@ -1,0 +1,103 @@
+// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// Generic rewriting of the byte additions that lower_geps() makes of GEPs
+// before strength reduction: a constant added to a sign-extended index
+// leaves it for an offset of its own, as with GEPs. neighbours reads one
+// board square and the string number of the next row through the same
+// extended pos + 20, displacements 20 and 80. kept_sum also returns its sum,
+// which stays. wrapping_sum has no nsw: the 32-bit add may wrap before the
+// extension, and stays where it is.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @neighbours(ptr, ptr, i32)
+declare i32 @kept_sum(ptr, i32)
+declare i8 @wrapping_sum(ptr, i32)
+}
+g = import generic
+func @neighbours {
+  ^entry(%0:state, %board:llvm<ptr>, %numbers:llvm<ptr>, %pos:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 20"]
+    %2:llvm<i64> = g.constant [constant="i64 4"]
+    %up:llvm<i32> = g.add [flags=("nsw")] %pos, %1
+    %index:llvm<i64> = g.sext %up
+    %square.p:llvm<ptr> = g.ptr_add %board, %index
+    %square:llvm<i8>, %3:state = g.load [align=1] %square.p, %0
+    %offset:llvm<i64> = g.mul [flags=("nsw")] %index, %2
+    %number.p:llvm<ptr> = g.ptr_add %numbers, %offset
+    %number:llvm<i32>, %4:state = g.load [align=4] %number.p, %3
+    g.return
+    > ^exit %4, %number
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// func @neighbours {
+//   ^entry(%0:state, %board:llvm<ptr>, %numbers:llvm<ptr>, %pos:llvm<i32>):
+//     %1:llvm<i32> = g.constant [constant="i32 20"]
+//     %2:llvm<i64> = g.constant [constant="i64 4"]
+//     %3:llvm<i64> = g.sext %pos
+//     %4:llvm<ptr> = g.ptr_add %board, %3
+//     %5:llvm<i64> = g.constant [constant="i64 20"]
+//     %square.p:llvm<ptr> = g.ptr_add %4, %5
+//     %square:llvm<i8>, %6:state = g.load [align=1] %square.p, %0
+//     %7:llvm<i64> = g.sext %pos
+//     %8:llvm<i64> = g.constant [constant="i64 4"]
+//     %9:llvm<i64> = g.mul %7, %8
+//     %10:llvm<ptr> = g.ptr_add %numbers, %9
+//     %11:llvm<i64> = g.constant [constant="i64 80"]
+//     %number.p:llvm<ptr> = g.ptr_add %10, %11
+//     %number:llvm<i32>, %12:state = g.load [align=4] %number.p, %6
+//     g.return
+//     > ^exit %12, %number
+//   ^exit(%13:state, %14:llvm<i32>):
+// }
+// ```
+func @kept_sum {
+  ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %left:llvm<i32> = g.add [flags=("nsw")] %pos, %1
+    %index:llvm<i64> = g.sext %left
+    %square.p:llvm<ptr> = g.ptr_add %board, %index
+    %2:state = g.store [align=1] %square.p, %pos, %0
+    g.return
+    > ^exit %2, %left
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// func @kept_sum {
+//   ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
+//     %1:llvm<i32> = g.constant [constant="i32 -1"]
+//     %left:llvm<i32> = g.add [flags=("nsw")] %pos, %1
+//     %2:llvm<i64> = g.sext %pos
+//     %3:llvm<ptr> = g.ptr_add %board, %2
+//     %4:llvm<i64> = g.constant [constant="i64 -1"]
+//     %square.p:llvm<ptr> = g.ptr_add %3, %4
+//     %5:state = g.store [align=1] %square.p, %pos, %0
+//     g.return
+//     > ^exit %5, %left
+//   ^exit(%6:state, %7:llvm<i32>):
+// }
+// ```
+func @wrapping_sum {
+  ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %right:llvm<i32> = g.add %pos, %1
+    %index:llvm<i64> = g.sext %right
+    %square.p:llvm<ptr> = g.ptr_add %board, %index
+    %square:llvm<i8>, %2:state = g.load [align=1] %square.p, %0
+    g.return
+    > ^exit %2, %square
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// func @wrapping_sum {
+//   ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
+//     %1:llvm<i32> = g.constant [constant="i32 1"]
+//     %right:llvm<i32> = g.add %pos, %1
+//     %index:llvm<i64> = g.sext %right
+//     %square.p:llvm<ptr> = g.ptr_add %board, %index
+//     %square:llvm<i8>, %2:state = g.load [align=1] %square.p, %0
+//     g.return
+//     > ^exit %2, %square
+//   ^exit(%3:state, %4:llvm<i8>):
+// }
+// ```

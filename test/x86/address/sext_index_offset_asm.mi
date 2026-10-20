@@ -1,0 +1,84 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Neighbour squares of a go board, board[pos + 20] and board[pos - 1], and
+// string_number[pos + 20]. The loop makes isel_preparation lower the GEPs
+// before strength reduction; the constants still leave the sign-extended
+// sums for displacements (20, 80, -1), with one movslq of pos for all.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@board = external global [421 x i8]
+@string_number = external global [400 x i32]
+declare i32 @liberties(i32, i32, i32)
+}
+g = import generic
+func @liberties {
+  ^entry(%0:state, %pos:llvm<i32>, %color:llvm<i32>, %n:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %3:llvm<i32> = g.constant [constant="i32 -1"]
+    %4:llvm<i32> = g.constant [constant="i32 -1"]
+    %string_number:llvm<ptr> = g.global [@string_number]
+    %5:llvm<i64> = g.constant [constant="i64 4"]
+    %board:llvm<ptr> = g.global [@board]
+    %6:llvm<i32> = g.constant [constant="i32 20"]
+    %up:llvm<i32> = g.add [flags=("nsw")] %pos, %6
+    %up.index:llvm<i64> = g.sext %up
+    %up.p:llvm<ptr> = g.ptr_add %board, %up.index
+    %up.square:llvm<i8>, %7:state = g.load %up.p, %0
+    %up.color:llvm<i32> = g.zext %up.square
+    %same:llvm<i1> = g.icmp [pred=$g.eq] %color, %up.color
+    g.br [probabilities=(0x40000000, 0x40000000)] %same
+    > ^string %7
+    > ^left %7, %1
+  ^string(%8:state):
+    %gep.prep.1:llvm<i64> = g.mul %up.index, %5
+    %number.p:llvm<ptr> = g.ptr_add %string_number, %gep.prep.1
+    %number:llvm<i32>, %9:state = g.load %number.p, %8
+    g.br
+    > ^left %9, %number
+  ^left(%10:state, %first:llvm<i32>):
+    %west:llvm<i32> = g.add [flags=("nsw")] %pos, %4
+    %west.index:llvm<i64> = g.sext %west
+    %west.p:llvm<ptr> = g.ptr_add %board, %west.index
+    %west.square:llvm<i8>, %11:state = g.load %west.p, %10
+    %west.color:llvm<i32> = g.zext %west.square
+    g.br
+    > ^loop %11, %n, %first
+  ^loop(%12:state, %lsr.iv:llvm<i32>, %sum:llvm<i32>):
+    %sum.next:llvm<i32> = g.add %sum, %west.color
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %2
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %12
+    > ^loop %12, %lsr.iv.next, %sum.next
+  ^exit(%13:state):
+    g.return
+    > ^abi_exit %13, %sum.next
+  ^abi_exit(%14:state, %15:llvm<i32>):
+}
+// ```output
+// liberties:
+// 	.cfi_startproc
+// 	movslq	%edi, %rdi
+// 	movq	board@GOTPCREL(%rip), %rax
+// 	movzbl	20(%rax,%rdi), %ecx
+// 	cmpl	%ecx, %esi
+// 	jne	.LBB0_2
+// 	movq	string_number@GOTPCREL(%rip), %rcx
+// 	movl	80(%rcx,%rdi,4), %ecx
+// 	jmp	.LBB0_3
+// .LBB0_2:
+// 	movq	$-1, %rcx
+// .LBB0_3:
+// 	movzbl	-1(%rax,%rdi), %eax
+// 	movq	%rcx, %rsi
+// 	movq	%rax, %rcx
+// 	movq	%rsi, %rax
+// 	.p2align	4
+// .LBB0_4:
+// 	addl	%ecx, %eax
+// 	decl	%edx
+// 	jne	.LBB0_4
+// 	retq
+// 	.cfi_endproc
+// ```

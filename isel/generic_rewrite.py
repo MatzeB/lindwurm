@@ -197,6 +197,69 @@ def _rewrite_gep(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+def _peel_ptradd_offset(ctx: RewriteContext, operation: Operation) -> bool:
+    """`p + sext(x +nsw c) * s` is `(p + sext(x) * s) + c * s`, the peeling
+    of `_rewrite_gep` for the GEPs that `lower_geps()` expanded before
+    strength reduction: its index is `sext(x +nsw c)`, scaled by the
+    element size. LLVM's X86 address matching takes the same constant out
+    of a sign extension into the displacement. Neither the add nor the
+    extension needs to be the index's alone: the original stays for its
+    other readers, and the address gains an extension of `x` that others
+    can share."""
+    if operation.name is not ops.I_PtrAdd:
+        return False
+    base, index = g.data_inputs(operation)
+    typ = g.value_type(index)
+    pointer_type = g.value_type(operation.results[0])
+    assert isinstance(pointer_type, PointerType)
+    if not isinstance(typ, IntegerType) or typ.bits != ctx.layout.index_size_bits(
+        pointer_type.address_space_id
+    ):
+        return False
+    scaled = index
+    scale = 1
+    if g.matches(index, ops.I_Mul, ops.I_Shl):
+        scaled, amount = g.data_inputs(g.operation(index))
+        factor = g.int_constant(amount)
+        if factor is None and g.matches(index, ops.I_Mul):
+            amount, scaled = scaled, amount
+            factor = g.int_constant(amount)
+        if factor is None:
+            return False
+        if g.matches(index, ops.I_Shl):
+            if not 0 <= factor < typ.bits:
+                return False
+            factor = 1 << factor
+        scale = factor
+    if not g.matches(scaled, ops.I_SExt):
+        return False
+    rest, constant = _peel_constant(ctx, operation, scaled, typ.bits, typ.bits)
+    displacement = signed_low_bits(constant * scale, typ.bits)
+    if not constant or not -(1 << 31) <= displacement < 1 << 31:
+        _remove_unread(rest)
+        return False
+    if scaled is not index:
+        rest = ctx.emit(
+            operation,
+            ops.I_Mul,
+            (rest, ctx.constant(operation, typ, scale)),
+            LLVMValueType(typ),
+        )
+    result_type = LLVMValueType(pointer_type)
+    result = ctx.emit(operation, ops.I_PtrAdd, (base, rest), result_type)
+    result = ctx.emit(
+        operation,
+        ops.I_PtrAdd,
+        (result, ctx.constant(operation, typ, displacement)),
+        result_type,
+    )
+    ctx.replace(operation, result)
+    if scaled is not index and not index.uses:
+        invalidate_operation(g.operation(index))
+    _remove_unread(scaled)
+    return True
+
+
 def _rewrite_narrow_ptradd(ctx: RewriteContext, operation: Operation) -> bool:
     """Wrap the low index-width bits without carrying into higher pointer bits.
 
@@ -1422,6 +1485,7 @@ def _merge_offset_arguments(ctx: RewriteContext) -> bool:
 REWRITE_RULES = (
     _rewrite_double_fmul,
     _rewrite_gep,
+    _peel_ptradd_offset,
     _rewrite_narrow_ptradd,
     _rewrite_abs,
     _rewrite_freeze,

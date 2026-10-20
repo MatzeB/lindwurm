@@ -263,8 +263,8 @@ func @main {
 // 	movl	%edx, (%rdi,%rax,4)
 // 	cmpl	%ebx, %eax
 // 	je	.LBB0_16
-// 	movslq	%esi, %rax
-// 	movl	$4294967295, (%rdi,%rax,4)
+// 	movslq	%eax, %rax
+// 	movl	$4294967295, 4(%rdi,%rax,4)
 // 	movq	%rsi, %rax
 // 	jmp	.LBB0_7
 // 	.p2align	4

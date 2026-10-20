@@ -783,7 +783,13 @@ The normal form, after LLVM's `emitGEPOffset` and `collectOffset`:
   Prolangs-C++/life reads `grid[row - 1][col - 1]` as
   `-328(%rax,%rcx,8)`, the loads of `row` and `col` folded into `movslq`,
   where it decremented both. The scaling multiplication of such a term
-  loses its flags, which held for the index with its constant.
+  loses its flags, which held for the index with its constant. In a
+  function with loops, `lower_geps()` has already made `PtrAdd`s of the
+  GEPs before strength reduction, and `_peel_ptradd_offset()` does the same
+  for a `PtrAdd` whose index is `sext(x +nsw c)`, scaled or not: gobmk's
+  neighbour squares `board[pos + 20]` become `20(%rax,%rdi)` with one
+  `movslq` of `pos`, where each had a `lea` and a `movslq` of its own. A
+  sum with other readers stays for them.
 - `inbounds`/`nusw` and `nuw` become `nsw` and `nuw` on the multiplication
   that scales an index, which strength reduction relies on as SCEV does; the
   `PtrAdd`s and other new arithmetic are unflagged.
