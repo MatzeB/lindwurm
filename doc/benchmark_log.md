@@ -35,6 +35,165 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-19: DynamoRIO counting experiment
+
+Timeboxed investigation on branch `codex_3_dynamorio`, rebased from
+`55294e2b` onto `cea1be3c` to use the shared `scripts/asm_summary.py`
+classifier and Callgrind branch parser. No backend or bench.py change.
+The new standalone repository `/home/matze/dev/dynamorio_flake`, prototype
+commit `86b1f96`, packages DynamoRIO `release_11.3.0-1` from source and
+provides a C client plus a converter to bench.py's existing instruction CSV.
+The measured client binary SHA-256 is
+`5dee95472a501fe907d988ebc55b4cd5ece0227113cd8cdfc0aac03f03ba31af`;
+its C source hash is
+`9088afd49eca480fb7f63fdac2be37d02cf73f74c1ee3f5654db5c024bd9d4d8`.
+The standalone repository is finished at `7741373`; its later fixture-runner
+and documentation edits do not change that client.
+
+**Setup.** i5-1340P, efficiency CPU 8, Linux 7.3.0-rc2, Clang/LLVM 21.1.8,
+Valgrind 3.26.0. DynamoRIO uses locked nixpkgs 26.05 `f3a73bcf`, Clang 21,
+zlib/lz4/snappy/libunwind, and the release's exact elfutils submodule commit.
+The source build needed Clang instead of GCC 15 (C23 bool probing),
+`-fno-builtin` (an unwanted runtime wcslen dependency), a CMake compatibility
+policy, and installed stock-client RUNPATH repairs. No kernel privilege,
+ptrace/personality workaround or prebuilt binary fallback was needed.
+The core, stock samples, extensions and tools build; optional Intel PT and
+minizip were omitted. The package retains upstream license notices.
+
+The benchmark executables came through `bench.py --external-flake`:
+`test/bench_external`, function_bench `717f74b`, and zstd_bench `e71fb9c8`.
+The latter two are standalone repositories. Commands used for preparation:
+
+```sh
+.venv/bin/python scripts/bench.py \
+  --external-flake hello=test/bench_external \
+  --external-flake function=$HOME/dev/function_bench \
+  --external-flake zstd=$HOME/dev/zstd_bench \
+  --no-run -c clang --offsets 1 -j 4 \
+  hello function/fib/test zstd/test
+.venv/bin/python scripts/bench.py \
+  --external-flake zstd=$HOME/dev/zstd_bench \
+  --no-run -c clang --march x86-64-v3 --offsets 1 -j 4 zstd/test
+```
+
+These prepare binaries; this experiment then invokes those binaries directly
+with reduced repeat counts to keep profiling within the timebox. Salsa20 and
+nsieve reuse the identical Clang binaries prepared by the preceding function
+suite experiment (`3a5ba9b4` harness). The profiled compiler is Clang, not
+llpc; this does not measure llpc code quality. The sampling workloads are:
+
+| Workload | Arguments |
+| --- | --- |
+| hello | none |
+| fib | `--benchmark_min_time=20x --size=32` |
+| salsa20 | `--benchmark_min_time=1000000x --size=16` |
+| nsieve-bits | `--benchmark_min_time=40x --size=1000000` |
+| zstd-v3 | `-b 131072 -l 3 -d 400 data/silesia/dickens` |
+
+Function drivers self-check every iteration. zstd checks round trips, and
+native/DynamoRIO/Callgrind stdout agrees on the v3 executable. This is a
+sample of the suites, not a full test/train/ref coverage run.
+
+**Accuracy.** The client counts the main image only. Inline atomic basic-block
+counters expand to instruction offsets at exit; inline setcc counters record
+conditional outcomes. Direct-jump/call elision is disabled. The converter
+uses the shared objdump reader and classifier, emitting the same 9-column
+rows as Callgrind. Raw block-expansion deltas can repeat an offset; conversion
+combines them into one row per disassembled instruction.
+
+| Workload | Callgrind main-image Ir | DynamoRIO main-image count | Difference |
+| --- | ---: | ---: | ---: |
+| hello | 53 | 65 | +12 |
+| fib | 1,332,983,622 | 1,332,983,634 | +12 |
+| salsa20 | 1,271,000,180 | 1,271,000,192 | +12 |
+| nsieve-bits | 1,448,068,532 | 1,448,068,544 | +12 |
+| zstd-v3 | 985,288,888 | 985,288,900 | +12 |
+| two-thread IR fixture | 1,000,091 | 1,000,103 | +12 |
+
+Every discrepancy is at an init/fini/PLT instruction or a call to a PLT
+entry. Callgrind's default `--skip-plt=yes` charges trampoline work to the
+caller: for example hello's puts call receives 6 Ir although it executes
+once. Disabling that option removes the call-site inflation. This host's
+Callgrind places `.init`, `.fini` and some PLT addresses under object `???`
+with relocated addresses, outside bench.py's executable-object filter.
+The net missing main-image work is 7 init instructions, 4 fini instructions
+and 1 cxa-finalize trampoline instruction. These are attribution differences,
+not unexplained kernel discrepancies. For example nsieve's function total
+differs by 44 because of its memset call-site costs; the loop addresses agree.
+All ordinary conditional branch taken/fallthrough counts agree exactly;
+there are no other instruction-address discrepancies or unmapped offsets.
+All 24 repeated atomic/single-thread profiles have identical aggregated
+instruction and branch counts to their initial corresponding profile.
+
+A deliberate `rep movsb` fixture copying 16 bytes exposes a separate semantic
+difference: DynamoRIO counts 1 architectural instruction; Callgrind assigns
+17 Ir (iterations plus termination), with internal loop arcs 15 taken and
+1 fallthrough. This needs an explicit policy before claiming interchangeable
+profiles. Shared-library, dynamic-loader and vDSO instructions are excluded
+from both sets of main-image rows. Callgrind's process-wide summary is a
+different metric and is not the total shown above; its REP and startup
+behavior must not be silently equated to the prototype's main-image count.
+
+**Runtime.** Median of three sequential wall-clock runs, each pinned to CPU 8;
+one executable layout, including startup and profile writing. Native samples
+are intentionally short, so these are experiment-scale slowdown estimates,
+not the project's normal multi-offset compiler comparison. Initial online
+tracer timeouts left child processes; those were killed before this repeated
+measurement set. No other substantial CPU workload was observed then.
+
+| Workload | Native s | DR atomic s | DR single-thread s | Callgrind s | DR atomic/native | Callgrind/native | Callgrind/DR atomic |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| fib | 0.17736 | 3.25326 | 0.55368 | 12.05313 | 18.34x | 67.96x | 3.70x |
+| salsa20 | 0.15420 | 0.31434 | 0.23699 | 1.22951 | 2.04x | 7.97x | 3.91x |
+| nsieve-bits | 0.21176 | 5.06789 | 2.29251 | 11.30346 | 23.93x | 53.38x | 2.23x |
+| zstd-v3 | 0.09739 | 1.86933 | 0.88382 | 6.10326 | 19.19x | 62.67x | 3.26x |
+
+Atomic-mode run ranges are within 0.22%; native within 1.50%. The largest
+range is 6.85% for single-thread nsieve and 4.85% for Callgrind fib. These
+are observed ranges, not confidence intervals. The earlier clean-call branch
+prototype was not consistently faster; the final inline branch implementation
+is faster on all four samples. Atomic counters preserve correctness across
+application threads but impose considerable overhead. A thread-local design
+could reduce that cost; it was not implemented here. DynamoRIO instruments
+only the main image, while Callgrind instruments libraries too: this is a
+comparison of ways to obtain the required main-image rows, not equal-scope
+whole-process profiling.
+
+**Stock tools and ISA.** `libinscount.so -only_from_app` returns the same 65
+instructions for hello but no address rows; drcov supplies coverage, not
+frequencies. Offline drcachesim tracing, opcode_mix and view work. Online
+opcode_mix/view with instruction encodings timed out on hello and were not
+debugged further. All timed-out experiment processes were cleaned up.
+
+Native zstd at `-march=native` executes GFNI `vgf2p8affineqb` at ELF offset
+`0x86d3` in HUF_buildCTable_wksp. DynamoRIO executes it and preserves the
+round-trip output; Callgrind reports an unrecognised instruction and SIGILL.
+The v3 build above allows an apples-to-apples accuracy/runtime comparison.
+DynamoRIO's drdisas decodes `62 f1 7d 48 ef c0` as AVX-512 vpxord. This CPU
+does not support AVX-512: native, DynamoRIO and Callgrind all receive SIGILL
+when executing the LLVM fixture. AVX-512 execution support is therefore
+**unverified**, not a demonstrated success or a DynamoRIO failure.
+
+**Decision.** Worth pursuing, but this timebox stops at a packaged prototype.
+There is no new bench.py option and no duplicated classifier. General
+integration still needs fork counter reset, disjoint pre-exec/execveat dumps,
+failed-exec handling, child-image attribution, abnormal-exit validation and
+cache keys containing runtime/client identities. The current prototype
+rejects fork and does not preserve work before exec. It also needs an
+explicit REP/PLT policy and a decision about whole-process versus main-image
+Ir. These correctness gaps outweigh exposing an apparently interchangeable
+profiler immediately, despite the measured speed and GFNI advantage.
+
+The standalone `check.py` runs the thread/REP fixtures through both tools,
+checks every worker instruction and branch, verifies that single-thread mode
+rejects a second thread, and checks AVX-512 decoding. It passes in the pinned
+dev shell. Flake evaluation, package builds and the documented app launcher
+also pass. llparse lint passes; the full suite reports 8,262 passed and
+295 skipped in 208.08 seconds. No llpc failure was found: no compiler regression test is implied
+by the Callgrind ISA rejection. Raw commands, profiles, comparison JSON,
+timing samples and stock-tool diagnostics are retained in
+`/home/matze/llparse_bench_state/reports/dynamorio-2026-10-19/`.
+
 ## 2026-10-19: SPEC CPU2006 redistributable sources
 
 The suite `bench_suites/spec2006redist` (doc/bench.md) through
