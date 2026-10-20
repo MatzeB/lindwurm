@@ -35,6 +35,134 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-20: GCC masked-load narrowing and the hashtab pointer copy
+
+**Scope and provenance.** Baseline compiler `5395b3df` (compiler sources
+unchanged at `7d116098`); narrowing measured at `9ef0bd4e`, including the
+truncation-flag correction. An earlier profile at `f714be2e` was retained
+separately; final binaries were rebuilt and freshly profiled because the flag
+correction changes register assignment in `global.c` (`69.ll`). The branch
+was then rebased onto `28e2866b`, with identical compiler-source SHA-256
+`1de4577d13ba731c132f18048c3bce27ea9c99ad63aaab17a6ce5c6b5b06a451`.
+Profiler tooling stays pinned to the pre-rebase version for this comparison.
+Fresh final profiles reproduce the earlier per-function category totals,
+despite the changed register assignments. The scratch build `fe1d2683` adds
+only claude_2's
+speculative-CSE rejection `c7cc0eff` to `9ef0bd4e`; it is not part of the
+narrowing branch and does not include the independent sext-index change.
+This is a provisional CSE measurement: claude_2 reported that `c7cc0eff`
+fails register-overlap verification after `hoist_edge_moves` in gobmk
+`move_reasons.c` (RCX), while main is unaffected. All scratch GCC checks
+here pass, but this result does not establish that CSE change's correctness
+for other programs; remeasure with its replacement once available.
+
+Inputs: SPEC CPU2006 403.gcc, clang 21.1.8 `-O3 -march=native` IR,
+llc 21.1.8 comparison from the retained run. Every one of the 155 IR files
+matches the retained baseline byte for byte. All three workloads pass their
+reference-output checks natively and after profiling, including the scratch
+CSE build. i5-1340P, Linux 7.3.0-rc2. Counts use DynamoRIO 11.3.0-1,
+client SHA-256
+`040df1f1b93c55ece9706638bb5c113b11ef977dd1951878b10a30aa351f42bc`.
+These are exact main-image instruction counts from the shared instruction
+rows, not whole-process `Ir`; libc and the loader are excluded. Profiles
+ran sequentially in a private state directory while compiler builds and
+tests were active. Load was recorded in the reports; this is not a timing
+experiment and makes no speed or cycle claim. DynamoRIO handles the GFNI
+instructions in this GCC executable, which Callgrind rejects.
+
+**Narrowing alone.** Fresh baseline profiles exactly reproduce the retained
+main-image totals for every workload. The loaded low RTX code now uses
+`movzwl`, or `cmpw` against memory when only a comparison needs the value.
+
+| Workload | Before | Narrowing | Change | llc |
+|---|---:|---:|---:|---:|
+| train.integrate | 3,093,649,495 | 3,034,220,563 | -1.921% | 2,977,580,034 |
+| ref.scilab | 54,185,307,431 | 53,135,836,143 | -1.937% | 52,195,924,146 |
+| ref.166 | 62,348,098,656 | 60,943,021,860 | -2.254% | 59,835,251,167 |
+
+In `reg_is_remote_constant_p`, the masked loads and comparisons were the
+specific gap identified in the previous SPEC report:
+
+| Workload | Before | Narrowing | Change | llc |
+|---|---:|---:|---:|---:|
+| train.integrate | 8,925,079 | 7,143,890 | -19.957% | 7,388,457 |
+| ref.scilab | 101,669,657 | 80,289,679 | -21.029% | 83,099,849 |
+| ref.166 | 2,640,645,668 | 2,120,820,973 | -19.686% | 2,183,472,341 |
+
+Main-image category changes (narrowing minus baseline); categories can
+intersect and are not an additive partition of total instructions:
+
+| Workload | Extensions | Moves | LEAs | `%rsp` loads | `%rsp` stores |
+|---|---:|---:|---:|---:|---:|
+| train.integrate | -44,320,590 | +139,928 | -406,404 | +697,564 | -139,850 |
+| ref.scilab | -803,654,474 | +6,348,464 | -7,856,364 | +22,608,473 | +4,886,627 |
+| ref.166 | -1,043,927,822 | +994,859 | -9,173,162 | +7,703,041 | -1,033,396 |
+
+The extension reduction is accompanied by some changed register allocation
+and stack traffic. The total remains lower on each workload; the result
+should not be read as an equivalent wall-time improvement.
+The largest function regression is `find_reloads` on `ref.scilab`:
+929,942,996 → 941,144,451 instructions (+1.205%), accompanied by 4,775,453
+additional `%rsp` loads and 4,874,159 additional `%rsp` stores despite
+6,366,777 fewer extensions. The retained dynamic report includes the other
+function-level regressions as well as the improvements.
+
+**Separate htab experiment.** Narrowing alone leaves `htab_traverse`'s
+instruction counts unchanged. The input IR already has a single pointer
+induction; placement merges successor-arm `slot + 8` computations into the
+header. The old pointer remains live for the load/callback, forcing a copy
+on the backedge. Rejecting speculative CSE keeps those computations in their
+arms and removes that copy. It still leaves a LEA for the end comparison
+and an ADD for the latch update: the empty-slot loop has six instructions
+versus llc's five. The removed per-iteration MOV is replaced by ADD, so the
+copy removal does not itself reduce hot-loop instruction counts. The measured
+saving is five instructions per function invocation: two pushes, two pops,
+and one setup move. A shared update/comparison latch remains open in `TODO.md`.
+No placement or CSE change is included in the narrowing commits.
+
+| Workload, htab_traverse only | Before / narrowing | Scratch CSE | Change | llc |
+|---|---:|---:|---:|---:|
+| train.integrate | 126,336,871 | 126,317,826 | -0.015% | 105,334,388 |
+| ref.scilab | 1,821,365,888 | 1,820,576,168 | -0.043% | 1,520,308,298 |
+| ref.166 | 4,052,928,774 | 4,052,799,389 | -0.003% | 3,377,755,909 |
+
+**Reproduction and artifacts.** Private state:
+`~/llparse_bench_state_codex3_gcc`; retained baseline, read only:
+`~/llparse_bench_state_claude2/work/run-sut3ukrf`.
+The pinned suite output is
+`/nix/store/8ln447m7xax97n0qfwni0zg42gwbvkhx-spec2006redist-benchmark-0-unstable-2015-06-21`.
+`reports/build.json` and `build-final.json` record the ordinary bench builds
+and output checks. `reports/collect.py`, `collect-final.py`, and
+`collect-cse.py` collect sequential profiles through `bench.cached_dynamorio`, with private runtime directories
+and reference-output checks. `reports/final-narrow.json` and
+`cse-narrow.json` hold the shared category/function rows and process counts;
+`quiet-narrow` is a historical artifact name, not a claim of a quiet host.
+`reports/final-build-comparison.json` records the assembly differences, and
+`reports/provenance.json`, `final-compiler.json`, and `cse-compiler.json`
+record source snapshots. `reports/narrow-diff.{txt,json}` and
+`cse-diff.{txt,json}` are the ordinary dynamic comparisons.
+
+A fresh checkout can run the suite through its flake (use a separate state
+for each sequential checkout run):
+
+```sh
+.venv/bin/python scripts/bench.py --state ~/gcc_narrow_repro \
+  --external-flake spec=bench_suites/spec2006redist \
+  -c llpc -c llc -e '' --profiler dynamorio --profile-summary --core any \
+  train.integrate ref.scilab ref.166
+```
+
+The retained profiles can be compared without rebuilding:
+
+```sh
+.venv/bin/python scripts/bench_diff.py dynamic \
+  ~/llparse_bench_state_codex3_gcc/work/final-narrow \
+  --a before --b after --llc llc --exact --top 15
+.venv/bin/python scripts/bench_diff.py dynamic \
+  ~/llparse_bench_state_codex3_gcc/work/cse-narrow \
+  --a after --b cse --llc llc --exact --top 15
+```
+
 ## 2026-10-20: SPEC timings with all four programs, and where llpc loses
 
 The first timing of all four SPEC CPU2006 programs since 403.gcc and

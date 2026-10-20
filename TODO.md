@@ -13,8 +13,9 @@
   register: the backedge needs a copy.
   LLVM instead shares a latch containing the increment and end comparison,
   reached after either the empty-slot test or a successful callback.
-  The separate placement change rejecting speculative CSE merges keeps the
-  additions in their successor arms and removes the old/new pointer copy.
+  In scratch builds, the proposed placement change rejecting speculative
+  CSE merges keeps the additions in their successor arms and removes the
+  old/new pointer copy.
   It still computes the next pointer with LEA for the end comparison and
   updates the induction register with ADD in the latch. Factoring the update
   and comparison into a shared latch could remove that duplication while
