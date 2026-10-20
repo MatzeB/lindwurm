@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+
+from scripts import asm_summary as summary
+
+
+def instruction(text: str, count: int = 1) -> summary.Instruction:
+    return summary.Instruction("f", 0, count, *summary.split_instruction(text))
+
+
+@pytest.mark.parametrize(
+    ("text", "category"),
+    [
+        ("movq 8(%rsp), %rax", "rsp_load"),
+        ("movq %rax, 8(%rsp)", "rsp_store"),
+        ("movl $0, (%rbp)", "rbp_store"),
+        ("movq -8(%rbp,%rcx,8), %rax", "rbp_load"),
+        ("movq (,%rbp,8), %rax", "other_load"),
+        ("movq %fs:40, %rax", "other_load"),
+        ("movaps %xmm0, (%rsp)", "rsp_store"),
+        ("vmovdqu (%rbp), %ymm0", "rbp_load"),
+        ("vpmaskmovd %ymm6, %ymm5, (%r11)", "other_store"),
+        ("vpmaskmovd (%r11), %ymm5, %ymm6", "other_load"),
+        ("vmaskmovps %ymm0, %ymm1, (%rsp)", "rsp_store"),
+        ("addq (%rsp), %rax", "rsp_load"),
+        ("addq %rax, (%rsp)", "rsp_rmw"),
+        ("lock adcq $1, (%rsp)", "rsp_rmw"),
+        ("shldq $2, %rax, (%rbp)", "rbp_rmw"),
+        ("xchgq (%rsp), %rax", "rsp_rmw"),
+        ("xchgq %rax, (%rsp)", "rsp_rmw"),
+        ("lock cmpxchgq %rax, (%rbp)", "rbp_rmw"),
+        ("cmpxchg16b (%rsp)", "rsp_rmw"),
+        ("xaddl %eax, (%rax)", "other_rmw"),
+        ("cmpq $1, (%rsp)", "rsp_load"),
+        ("testb $3, 4(%rbp)", "rbp_load"),
+        ("btq %rcx, (%rsp)", "rsp_load"),
+        ("btsq %rcx, (%rsp)", "rsp_rmw"),
+        ("btrq $1, (%rsp)", "rsp_rmw"),
+        ("btcq $1, (%rsp)", "rsp_rmw"),
+        ("ucomisd (%rsp), %xmm0", "rsp_load"),
+        ("vcomiss (%rbp), %xmm0", "rbp_load"),
+        ("ptest (%rsp), %xmm0", "rsp_load"),
+        ("vptest (%rsp), %ymm0", "rsp_load"),
+        ("vcmpeqps (%rsp), %ymm0, %ymm1", "rsp_load"),
+        ("vpcmpd $4, (%rbp), %zmm0, %k0", "rbp_load"),
+        ("imulq (%rsp)", "rsp_load"),
+        ("sete (%rsp)", "rsp_store"),
+        ("cmovneq (%rsp), %rax", "rsp_load"),
+        ("mystery (%rsp)", "rsp_unknown"),
+        ("movabsq %rax, %rbx", "moves"),
+        ("movsd %xmm0, %xmm1", "moves"),
+        ("movss %xmm0, %xmm1", "moves"),
+        ("vmovdqa64 %zmm0, %zmm1", "moves"),
+        ("movd %eax, %xmm0", "moves"),
+        ("movq %xmm0, %rax", "moves"),
+        ("movslq %eax, %rax", "extensions"),
+        ("movzbl %al, %eax", "extensions"),
+        ("movswq %ax, %rax", "extensions"),
+        ("xchgq %rax, %rbx", "xchg"),
+        ("xorq %rax, %rax", "zeroing"),
+        ("vpxor %xmm1, %xmm1, %xmm0", "zeroing"),
+        ("cmovleq %rax, %rbx", "cmov"),
+        ("setne %al", "setcc"),
+        ("pushq %rbp", "push"),
+        ("popq %rbp", "pop"),
+        ("jmp .L0", "jumps_direct"),
+        ("notrack jmp *%rax", "jumps_indirect"),
+        ("jmp *(%rsp)", "rsp_load"),
+        ("jne .L0", "conditional"),
+        ("jrcxz .L0", "conditional"),
+        ("callq f", "calls_direct"),
+        ("callq *%rax", "calls_indirect"),
+        ("retq", "returns"),
+        ("leaq 8(%rsp), %rax", "lea"),
+        ("vzeroupper", "vector"),
+    ],
+)
+def test_instruction_classes(text: str, category: str) -> None:
+    counts = summary.classify(instruction(text, 7))
+    assert counts[category] == 7
+    assert counts["instructions"] == 7
+    memory = [key for key in counts if key.startswith(("rsp_", "rbp_", "other_"))]
+    if category.startswith(("rsp_", "rbp_", "other_")):
+        assert memory == [category]
+    else:
+        assert memory == []
+
+
+@pytest.mark.parametrize(
+    "mnemonic",
+    [
+        "sub",
+        "and",
+        "or",
+        "xor",
+        "inc",
+        "dec",
+        "neg",
+        "not",
+        "sbb",
+        "shl",
+        "shr",
+        "sar",
+        "rol",
+    ],
+)
+def test_memory_alu_destinations(mnemonic: str) -> None:
+    assert summary.classify(instruction(f"{mnemonic}q (%rsp)"))["rsp_rmw"] == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "lea (%rsp), %rax",
+        "nopw (%rbp)",
+        "prefetcht0 (%rsp)",
+        "xor %eax, %ebx",
+        "mov $0, %eax",
+        "vpxord %zmm0, %zmm0, %zmm1{%k1}",
+    ],
+)
+def test_not_memory_or_zeroing(text: str) -> None:
+    counts = summary.classify(instruction(text))
+    assert not any(counts[key] for key in counts if key.startswith(("rsp_", "rbp_")))
+    assert counts["zeroing"] == 0
+
+
+def test_string_instructions_and_implicit_stack() -> None:
+    assert summary.classify(instruction("rep movsb"))["other_load"] == 1
+    assert summary.classify(instruction("rep movsb"))["other_store"] == 1
+    assert summary.classify(instruction("rep movsb %ds:(%rsi),%es:(%rdi)")) == (
+        summary.classify(instruction("rep movsb"))
+    )
+    assert summary.classify(instruction("pushq (%rbp)"))["rbp_load"] == 1
+    assert summary.classify(instruction("popq (%rbp)"))["rbp_store"] == 1
+
+
+def test_static_equals_unit_weight_dynamic_and_frame_heuristic() -> None:
+    text = """.type f,@function
+f: # @f
+    pushq %rbp
+    movq %rsp, %rbp
+    cmpq $0, 8(%rsp)
+    jne .L0
+.L0:
+    movq -8(%rbp), %rax
+    retq
+.size f, .-f
+"""
+    static = summary.assembly_rows(text)
+    dump = "00001000 <f>:\n" + "\n".join(
+        f"{4096 + i:x}:\t{row.mnemonic} {row.operands}" for i, row in enumerate(static)
+    )
+    dynamic = summary.objdump_rows(dump)
+    assert summary.summary_rows(summary.summarize(static)) == (
+        summary.summary_rows(summary.summarize(dynamic))
+    )
+    assert summary.summarize(static)["f"].fp_function
+    assert summary.summarize([instruction("movq (%rbp), %rax")])["f"].fp_function
+    assert not summary.summarize([instruction("lea (%rbp), %rax")])["f"].fp_function
+    assert not summary.summarize([instruction("movq (%rsp), %rax")])["f"].fp_function
+
+
+def test_branch_coverage_and_json_totals() -> None:
+    row = replace(instruction("jne .L0", 10), taken=7, fallthrough=3)
+    counts = summary.classify(row)
+    assert (
+        counts["conditional_taken"],
+        counts["conditional_fallthrough"],
+        counts["conditional_unrecorded"],
+    ) == (7, 3, 0)
+    old = summary.classify(instruction("jne .L0", 10))
+    assert old["conditional_unrecorded"] == 10
+    functions = summary.summarize([row, instruction("movq (%rsp), %rax", 10)])
+    rows = summary.summary_rows(functions)
+    assert rows[0]["instructions"] == 20
+    assert rows[1]["rsp_load"] == 10
+    assert len(summary.table(functions, 0)) == 2
+
+
+def test_llvm_semicolon_repeat_prefix() -> None:
+    assert summary.classify(instruction("rep;movsq (%rsi), %es:(%rdi)")) == (
+        summary.classify(instruction("rep movsq"))
+    )

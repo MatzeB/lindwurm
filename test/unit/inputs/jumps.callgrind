@@ -1,0 +1,26 @@
+# Small profile using Valgrind 3.26's jump association spelling.
+version: 1
+cmd: /fixture/program
+positions: instr line
+events: Ir
+ob=(1) /fixture/program
+fn=(1) countdown
+0x1140 0 1
++2 0 1
+jcnd=1/1 -2 0
+* 0
+-2 0 4
++2 0 4
+jcnd=3/4 -2 0
+* 0
++2 0 1
+jump=1 +16 0
+* 0
++16 0 1
+cob=(2) /lib/libc.so
+cfn=(2) helper
+calls=1 0x2000 0
+* 0 999
++2 0 1
+ob=(2)
+0x1142 0 99

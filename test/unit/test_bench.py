@@ -814,7 +814,7 @@ def _profiled_program(
     )
 
     def disassemble(command: list[str]) -> CompletedProcess[str]:
-        assert "intel" in command
+        assert "intel" not in command
         return CompletedProcess(
             command,
             0,
@@ -823,7 +823,7 @@ def _profiled_program(
             "0000000000001000 <main>:\n"
             "    1000:\tvzeroupper\n"
             "    1004:\tnotrack jne    1000 <main>\n"
-            "    1006:\tmov    eax,DWORD PTR [rip+0x10]        # 2000 <g>\n",
+            "    1006:\tmov    0x10(%rip),%eax        # 2000 <g>\n",
             "",
         )
 
@@ -835,9 +835,9 @@ def _profiled_program(
 def test_instruction_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     profile, exe = _profiled_program(tmp_path, monkeypatch)
     assert bench.instruction_rows(profile, exe) == [
-        ("main", 0x1000, 7, "", "vzeroupper", "", "vzeroupper"),
-        ("main", 0x1004, 7, "notrack", "jne", "1000 <main>", "jcc"),
-        ("main", 0x1006, 0, "", "mov", "eax,DWORD PTR [rip+0x10]", "mov"),
+        ("main", 0x1000, 7, "", "vzeroupper", "", "vzeroupper", None, None),
+        ("main", 0x1004, 7, "notrack", "jne", "1000 <main>", "jcc", None, None),
+        ("main", 0x1006, 0, "", "mov", "0x10(%rip),%eax", "mov", None, None),
     ]
 
 
@@ -1977,3 +1977,144 @@ def test_exit_status_only_ignores_output(tmp_path: Path) -> None:
     )
     assert bench.check_output(benchmark, "exit 0\n", None) is None
     assert bench.check_output(benchmark, "speed 717\nexit 2\n", None) == "exit status 2"
+
+
+def test_callgrind_jump_associations() -> None:
+    profile = Path(__file__).parent / "inputs" / "jumps.callgrind"
+    costs = bench.callgrind_instruction_data(profile, Path("/fixture/program"))
+    assert costs[0x1142].count == 5
+    assert (costs[0x1142].taken, costs[0x1142].fallthrough) == (4, 1)
+    assert sum(cost.count for cost in costs.values()) == 13
+    assert (
+        bench.callgrind_instruction_counts(profile, Path("/fixture/program"))[0x1142]
+        == 5
+    )
+
+
+def test_callgrind_documented_jump_spelling(tmp_path: Path) -> None:
+    profile = tmp_path / "profile"
+    profile.write_text(
+        "cmd: /program\npositions: instr\nevents: Ir\nob=/program\n"
+        "0x10 7\njcnd=7 3 0x20\n*\n+2 4\n"
+    )
+    costs = bench.callgrind_instruction_data(profile, Path("/program"))
+    assert (costs[16].count, costs[16].taken, costs[16].fallthrough) == (7, 3, 4)
+    assert costs[18].count == 4
+
+
+@pytest.mark.skipif(
+    platform.system() != "Linux"
+    or platform.machine() != "x86_64"
+    or not all(shutil.which(tool) for tool in ("clang", "llc", "valgrind", "objdump")),
+    reason="requires x86-64 Linux, clang, llc, valgrind and objdump",
+)
+def test_callgrind_live_conditional_counts(tmp_path: Path) -> None:
+    source = ROOT / "test/unit/inputs/bench_jumps.ll"
+    assembly, exe, profile = (
+        tmp_path / name for name in ("program.s", "program", "profile")
+    )
+    compiled = bench.run(["llc", "-O2", str(source), "-o", str(assembly)])
+    assert compiled.returncode == 0, compiled.stderr
+    linked = bench.run(["clang", "-w", str(assembly), "-o", str(exe)])
+    assert linked.returncode == 0, linked.stderr
+    collected, _ = bench.collect_callgrind(
+        bench.Benchmark("jumps", source), exe, tmp_path / "profiles", 0
+    )
+    shutil.copyfile(collected[0], profile)
+    rows = bench.cached_instruction_rows(profile, exe, tmp_path / "state")
+    functions = bench.asm_summary.summarize(
+        bench.asm_summary.read_instruction_rows(rows)
+    )
+    counts = functions["countdown"].counts
+    assert counts["conditional"] == 6
+    assert counts["conditional_taken"] == 4
+    assert counts["conditional_fallthrough"] == 2
+    assert counts["conditional_unrecorded"] == 0
+    assert functions["main"].insts > 0
+    result = bench.Result(
+        "loop",
+        "llc",
+        instruction_summary=bench.asm_summary.summary_rows(
+            {"countdown": functions["countdown"]}
+        ),
+    )
+    html = tmp_path / "report.html"
+    bench.write_html_report(html, [result], [bench.Config("llc", "llc")], (), set())
+    assert "executed instruction classes (not cycles)" in html.read_text()
+    assert '"metric": "conditional_taken", "value": 4' in html.read_text()
+
+
+def test_instruction_db_migrates_old_syntax(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    duckdb = pytest.importorskip("duckdb", exc_type=ImportError)
+    profile, exe = _profiled_program(tmp_path, monkeypatch)
+    rows = bench.cached_instruction_rows(profile, exe, tmp_path / "state")
+    database = tmp_path / "old.duckdb"
+    with duckdb.connect(str(database)) as connection:
+        connection.execute(bench.INSTRUCTION_DB_SCHEMA)
+        connection.execute(
+            "insert into instructions values (0,'old',0,1,'','mov','eax,ebx','mov')"
+        )
+    bench.write_instruction_db(
+        database,
+        [bench.ProfiledProgram("fib", bench.Config("llc", "llc"), exe, rows)],
+        "bench.py",
+        None,
+        "native",
+        {},
+    )
+    with duckdb.connect(str(database), read_only=True) as connection:
+        assert connection.execute(
+            "select syntax, count(*) from instructions group by syntax order by syntax"
+        ).fetchall() == [("att", 3), ("intel", 1)]
+        assert connection.execute(
+            "select taken, fallthrough from instructions where function='old'"
+        ).fetchall() == [(None, None)]
+
+
+def test_jump_collection_fills_zero_taken_contexts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profile, exe = _profiled_program(tmp_path, monkeypatch)
+    profile.write_text(
+        f"cmd: {exe}\npositions: instr\nevents: Ir\nob={exe}\n"
+        "0x1004 2\njcnd=1/2 0x1000\n*\n0x1004 5\n"
+        "desc: bench.collect-jumps=yes\n"
+    )
+    rows = bench.instruction_rows(profile, exe)
+    assert rows[1][2] == 7
+    assert rows[1][-2:] == (1, 6)
+    profile.write_text(
+        profile.read_text().replace("desc: bench.collect-jumps=yes\n", "")
+    )
+    assert bench.instruction_rows(profile, exe)[1][-2:] == (1, 1)
+
+
+def test_jump_manifest_excludes_inherited_and_helper_images(tmp_path: Path) -> None:
+    fixture = (Path(__file__).parent / "inputs/jumps.callgrind").read_text()
+    for name in ("first", "second", "inherited"):
+        (tmp_path / name).write_text(fixture)
+    (tmp_path / "helper").write_text(
+        fixture.replace("/fixture/program", "/fixture/helper")
+    )
+    manifest = tmp_path / "manifest"
+    manifest.write_text(
+        json.dumps(
+            {
+                "executable": "/fixture/program",
+                "profiles": [
+                    {"file": "first"},
+                    {"file": "second"},
+                    {"file": "inherited", "inherited_Ir": 13},
+                    {"file": "helper"},
+                ],
+            }
+        )
+    )
+    costs = bench.callgrind_instruction_data(manifest, Path("/fixture/program"))
+    assert (costs[0x1142].count, costs[0x1142].taken, costs[0x1142].fallthrough) == (
+        10,
+        8,
+        2,
+    )

@@ -153,8 +153,10 @@ executable and IR hashes) and every instruction of the executable's code
 to `instructions`: function, address in the executable, execution count
 (0 if it never ran), prefixes such as `rep`, `lock` or `notrack`
 (space-separated; REX bytes and encoding pseudo-prefixes are dropped), the
-Intel-syntax mnemonic, operands, and `normalized`, the mnemonic with a
-condition code folded into its family (`jcc`, `setcc`, `cmovcc`). The view
+AT&T-syntax mnemonic, operands, and `normalized`, the mnemonic with a
+condition code folded into its family (`jcc`, `setcc`, `cmovcc`), taken and
+fallthrough counts (NULL without jump data), and syntax. Older rows keep their
+Intel syntax marker. The view
 `latest_programs` holds the newest run of each benchmark and configuration:
 
     select p.config, sum(i.count) from instructions i
@@ -190,6 +192,7 @@ import sys
 import tempfile
 import time
 import tomllib
+from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
@@ -197,6 +200,12 @@ from dataclasses import asdict, dataclass, field
 from itertools import starmap
 from pathlib import Path
 from typing import Any, NoReturn
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts import asm_summary
+
+normalize_mnemonic = asm_summary.normalize_mnemonic
+split_instruction = asm_summary.split_instruction
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SET = ROOT / "scripts" / "benchmarks.toml"
@@ -441,6 +450,7 @@ class Result:
     # Largest share of a run's time another thread of the pinned core was busy.
     disturbed: float = 0.0
     profiles: list[dict[str, Any]] = field(default_factory=list)
+    instruction_summary: list[dict[str, str | int | bool]] = field(default_factory=list)
 
 
 def fail(message: str) -> NoReturn:
@@ -1955,17 +1965,15 @@ def link(benchmark: Benchmark, asms: list[Path]) -> Path:
 
 
 def static_counts(asms: list[Path]) -> dict[str, int]:
-    counts = {"insts": 0, "jmp": 0, "rsp": 0}
-    for asm in asms:
-        for line in asm.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if not line.startswith("\t") or not stripped or stripped[0] in ".#":
-                continue
-            counts["insts"] += 1
-            opcode = stripped.split(None, 1)[0]
-            counts["jmp"] += opcode == "jmp"
-            counts["rsp"] += "(%rsp)" in stripped
-    return counts
+    functions = asm_summary.summarize(
+        row
+        for asm in asms
+        for row in asm_summary.assembly_rows(
+            asm.read_text(encoding="utf-8"), include_unscoped=True
+        )
+    )
+    total = asm_summary.total(functions.values())
+    return {"insts": total.insts, "jmp": total.jmp, "rsp": total.rsp}
 
 
 # ----------------------------------------------------------------- measuring
@@ -2359,6 +2367,7 @@ CALLGRIND_HELPER = ROOT / "scripts" / "bench_callgrind.ll"
 CALLGRIND_OPTIONS = [
     "--tool=callgrind",
     "--dump-instr=yes",
+    "--collect-jumps=yes",
     "--trace-children=yes",
     "--separate-threads=no",
 ]
@@ -2491,6 +2500,10 @@ def collect_callgrind(
     profiles = sorted(p for p in directory.glob("profile.*") if p.stat().st_size)
     if not profiles:
         raise RuntimeError("callgrind: no profile written")
+    if "--collect-jumps=yes" in options:
+        for profile in profiles:
+            with profile.open("a", encoding="utf-8") as file:
+                file.write("\ndesc: bench.collect-jumps=yes\n")
     return profiles, result.stderr
 
 
@@ -2569,12 +2582,41 @@ def callgrind_position(text: str, previous: int) -> int:
     return int(text, 16 if text.startswith("0x") else 10)
 
 
+@dataclass(slots=True)
+class InstructionCost:
+    count: int = 0
+    taken: int | None = None
+    fallthrough: int | None = None
+    jumps_collected: bool = False
+
+    def add(self, other: InstructionCost) -> None:
+        self.jumps_collected &= other.jumps_collected
+        self.count += other.count
+        if other.taken is not None:
+            self.taken = (self.taken or 0) + other.taken
+            self.fallthrough = (self.fallthrough or 0) + (other.fallthrough or 0)
+
+
 def callgrind_instruction_counts(
     profile: Path, exe: Path, object_name: str | None = None
 ) -> dict[int, int]:
+    return {
+        address: cost.count
+        for address, cost in callgrind_instruction_data(
+            profile, exe, object_name
+        ).items()
+    }
+
+
+def callgrind_instruction_data(
+    profile: Path, exe: Path, object_name: str | None = None
+) -> dict[int, InstructionCost]:
     """Read exclusive Ir costs for the executable, excluding shared objects.
 
     Decode object names and relative positions from the Callgrind format.
+    jcnd=taken/executed target (Valgrind) and jcnd=executed taken target
+    (manual) attach branch counts to the FOLLOWING source-position row.
+    jump/calls associations also advance source positions but add no Ir.
     Call association rows contain callee costs, so only their positions
     update the decoding state. The profile's command identifies the original
     executable when a cached profile is reused for another configuration.
@@ -2582,25 +2624,31 @@ def callgrind_instruction_counts(
     """
     if profile.resolve().read_text(encoding="utf-8", errors="replace").startswith("{"):
         manifest = json.loads(profile.resolve().read_text(encoding="utf-8"))
-        combined: dict[int, int] = {}
+        combined: dict[int, InstructionCost] = {}
         for part in profile_files(profile):
-            for address, count in callgrind_instruction_counts(
+            for address, count in callgrind_instruction_data(
                 part, exe, manifest["executable"]
             ).items():
-                combined[address] = combined.get(address, 0) + count
+                combined.setdefault(address, InstructionCost(jumps_collected=True)).add(
+                    count
+                )
         return combined
     objects: dict[str, str] = {}
-    counts: dict[str, dict[int, int]] = {}
+    counts: dict[str, dict[int, InstructionCost]] = {}
     current_object = ""
     command = ""
     positions = ["line"]
     previous = [0]
     events: list[str] = []
     association = False
+    branch: tuple[int, int] | None = None
+    jumps_collected = False
     with profile.open(encoding="utf-8", errors="replace") as file:
         for raw in file:
             line = raw.strip()
-            if line.startswith("cmd:"):
+            if line == "desc: bench.collect-jumps=yes":
+                jumps_collected = True
+            elif line.startswith("cmd:"):
                 command = line.removeprefix("cmd:").strip()
             elif line.startswith("positions:"):
                 positions = line.removeprefix("positions:").split()
@@ -2617,7 +2665,18 @@ def callgrind_instruction_counts(
                     name = objects[identifier]
                 if kind == "ob":
                     current_object = name
-            elif line.startswith("calls="):
+            elif line.startswith(("calls=", "jump=")):
+                association = True
+            elif line.startswith("jcnd="):
+                fields = line.removeprefix("jcnd=").split()
+                if "/" in fields[0]:
+                    taken, executed = map(int, fields[0].split("/"))
+                else:
+                    # The documented spelling is executed, taken, target.
+                    executed, taken = map(int, fields[:2])
+                if not 0 <= taken <= executed:
+                    raise RuntimeError(f"invalid conditional jump counts: {line}")
+                branch = (taken, executed - taken)
                 association = True
             elif line and line[0] in "0123456789*+-":
                 fields = line.split()
@@ -2627,13 +2686,19 @@ def callgrind_instruction_counts(
                         zip(fields[: len(positions)], previous, strict=True),
                     )
                 )
-                if not association and "instr" in positions and "Ir" in events:
+                if "instr" in positions and "Ir" in events:
                     address = previous[positions.index("instr")]
-                    index = len(positions) + events.index("Ir")
-                    cost = int(fields[index]) if index < len(fields) else 0
                     by_address = counts.setdefault(current_object, {})
-                    by_address[address] = by_address.get(address, 0) + cost
+                    if branch is not None:
+                        by_address.setdefault(address, InstructionCost()).add(
+                            InstructionCost(0, *branch)
+                        )
+                    elif not association:
+                        index = len(positions) + events.index("Ir")
+                        cost = int(fields[index]) if index < len(fields) else 0
+                        by_address.setdefault(address, InstructionCost()).count += cost
                 association = False
+                branch = None
     if "instr" not in positions or "Ir" not in events:
         raise RuntimeError("callgrind profile lacks instruction positions or Ir counts")
     for name, by_address in counts.items():
@@ -2642,6 +2707,8 @@ def callgrind_instruction_counts(
             if object_name is not None
             else name == str(exe) or command == name or command.startswith(name + " ")
         ):
+            for cost in by_address.values():
+                cost.jumps_collected = jumps_collected
             return by_address
     if object_name is not None:
         return {}  # An exec helper image has none of the benchmark executable.
@@ -2793,7 +2860,8 @@ def cached_callgrind(
         "runtime": runtime_key(benchmark, exe, build),
         "tool": tool_version("valgrind"),
         "options": CALLGRIND_OPTIONS,
-        "process_format": 1,
+        "process_format": 2,
+        "jump_format": 1,
         "process_hint": benchmark.profile_processes,
         "helper": file_hash(CALLGRIND_HELPER),
         "helper_compiler": tool_version("clang"),
@@ -2816,20 +2884,6 @@ def cached_callgrind(
 
 # Instruction prefixes objdump prints as separate words before a mnemonic;
 # the instruction database records them apart from it.
-INSTRUCTION_PREFIXES = frozenset(
-    ("rep", "repz", "repnz", "repe", "repne", "lock", "notrack", "bnd", "data16",
-     "addr32", "cs", "ds", "es", "fs", "gs", "ss", "xacquire", "xrelease")
-)  # fmt: skip
-# Encoding details it also prints as prefixes, which are dropped: redundant
-# REX bytes (`rex.W`) and pseudo-prefixes choosing an encoding (`{vex}`).
-ENCODING_PREFIX = re.compile(r"^(?:rex(?:\.[WRXB]+)?|\{[a-z0-9]+\})$")
-CONDITION_CODES = (
-    "o|no|b|nb|c|nc|ae|nae|e|z|ne|nz|be|nbe|a|na|s|ns|p|np|pe|po|l|nl|ge|nge|le"
-    "|nle|g|ng"
-)
-CONDITIONAL_FAMILIES = re.compile(rf"^(j|set|cmov)(?:{CONDITION_CODES})$")
-OBJDUMP_INSTRUCTION = re.compile(r"^\s*([0-9a-f]+):\t(.*)$")
-OBJDUMP_FUNCTION = re.compile(r"^[0-9a-f]+ <(.+)>:$")
 INSTRUCTION_DB_SCHEMA = """
 create table if not exists runs(
     run integer primary key, started timestamp, command varchar, cpu varchar,
@@ -2848,62 +2902,34 @@ create or replace view latest_programs as
 """
 
 
-def normalize_mnemonic(mnemonic: str) -> str:
-    """The family of a conditional instruction (`jcc`, `setcc`, `cmovcc`) in
-    place of its condition: `jne` and `jle` are both `jcc`."""
-    match = CONDITIONAL_FAMILIES.match(mnemonic)
-    return match[1] + "cc" if match else mnemonic
-
-
-def split_instruction(text: str) -> tuple[str, str, str]:
-    """Prefixes (space-separated), mnemonic and operands of an Intel-syntax
-    objdump instruction, without objdump's `#` comment or encoding
-    prefixes."""
-    words = text.split("#", 1)[0].split(None, 1)
-    prefixes = []
-    while len(words) == 2 and (
-        words[0] in INSTRUCTION_PREFIXES or ENCODING_PREFIX.match(words[0])
-    ):
-        if words[0] in INSTRUCTION_PREFIXES:
-            prefixes.append(words[0])
-        words = words[1].split(None, 1)
-    mnemonic = words[0] if words else ""
-    return " ".join(prefixes), mnemonic, words[1].strip() if len(words) == 2 else ""
-
-
 def instruction_rows(
     profile: Path, exe: Path
-) -> list[tuple[str, int, int, str, str, str, str]]:
-    """Every instruction of the executable's code sections with its
-    callgrind execution count: function, address, count, prefixes,
-    mnemonic, operands and the normalized mnemonic (column `normalized`)."""
-    counts = callgrind_instruction_counts(profile, exe)
-    result = run(["objdump", "-d", "--no-show-raw-insn", "-M", "intel", str(exe)])
+) -> list[tuple[str, int, int, str, str, str, str, int | None, int | None]]:
+    """AT&T executable instructions, exclusive Ir, and optional branch counts."""
+    counts = callgrind_instruction_data(profile, exe)
+    result = run(["objdump", "-d", "--no-show-raw-insn", str(exe)])
     if result.returncode:
         raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
     rows = []
-    function = ""
-    for line in result.stdout.splitlines():
-        match = OBJDUMP_FUNCTION.match(line)
-        if match:
-            function = match[1]
-            continue
-        match = OBJDUMP_INSTRUCTION.match(line)
-        if not match:
-            continue
-        address = int(match[1], 16)
-        prefixes, mnemonic, operands = split_instruction(match[2])
-        if not mnemonic:
-            continue
+    for row in asm_summary.objdump_rows(result.stdout):
+        cost = counts.get(row.address, InstructionCost())
+        taken, fallthrough = cost.taken, cost.fallthrough
+        if asm_summary.is_conditional(row.mnemonic) and cost.jumps_collected:
+            # Valgrind dump.c omits zero-followed arcs, including contexts
+            # of an address whose other contexts do have jcnd associations.
+            taken = taken or 0
+            fallthrough = cost.count - taken
         rows.append(
             (
-                function,
-                address,
-                counts.get(address, 0),
-                prefixes,
-                mnemonic,
-                operands,
-                normalize_mnemonic(mnemonic),
+                row.function,
+                row.address,
+                cost.count,
+                row.prefixes,
+                row.mnemonic,
+                row.operands,
+                normalize_mnemonic(row.mnemonic),
+                taken,
+                fallthrough,
             )
         )
     return rows
@@ -2915,7 +2941,7 @@ def cached_instruction_rows(profile: Path, exe: Path, build: Path) -> Path:
         "profile": profile_identity(profile),
         "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
-        "format": 2,
+        "format": 3,
     }
     store = ArtifactStore(build)
     with store.entry("instruction_rows", key) as (directory, reused):
@@ -2974,6 +3000,20 @@ def _write_instruction_db(
     path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(path)) as connection:
         connection.execute(INSTRUCTION_DB_SCHEMA)
+        # Preserve existing Intel rows and mark the syntax of new AT&T rows.
+        columns = {
+            row[1]
+            for row in connection.execute(
+                "pragma table_info('instructions')"
+            ).fetchall()
+        }
+        for name, kind in (
+            ("taken", "ubigint"),
+            ("fallthrough", "ubigint"),
+            ("syntax", "varchar default 'intel'"),
+        ):
+            if name not in columns:
+                connection.execute(f"alter table instructions add column {name} {kind}")
         connection.execute("begin")
         run_id = connection.execute(
             "select coalesce(max(run), 0) + 1 from runs"
@@ -3012,11 +3052,12 @@ def _write_instruction_db(
                 ],
             )
             connection.execute(
-                "insert into instructions select ?, * from read_csv(?, "
+                "insert into instructions select ?, *, 'att' from read_csv(?, "
                 "header = false, columns = {'function': 'varchar', "
                 "'address': 'ubigint', 'count': 'ubigint', 'prefixes': 'varchar', "
                 "'mnemonic': 'varchar', 'operands': 'varchar', "
-                "'normalized': 'varchar'})",
+                "'normalized': 'varchar', 'taken': 'ubigint', "
+                "'fallthrough': 'ubigint'})",
                 [program_id, str(program.rows)],
             )
         connection.execute("commit")
@@ -3340,6 +3381,32 @@ def write_html_report(
         }
     )
 
+    summary_data = [
+        {
+            "benchmark": result.benchmark,
+            "config": result.config,
+            "metric": category,
+            "value": row[category],
+        }
+        for result in results
+        for row in result.instruction_summary
+        if row["scope"] == "benchmark"
+        for category in asm_summary.CATEGORIES
+    ]
+    if summary_data:
+        bundles.append(
+            {
+                "title": "executed instruction classes (not cycles)",
+                "data": {"rows": summary_data},
+                "view": {
+                    "pivotRows": [{"field": "benchmark"}],
+                    "pivotColumns": [{"field": "metric"}, config_axis],
+                    "columns": [{"id": "value", "agg": "sum"}],
+                },
+                "height": min(600, 90 + 28 * len(benchmarks)),
+            }
+        )
+
     versus = " vs ".join(c.label for c in configs)
     plural = "" if len(benchmarks) == 1 else "s"
     subtitle = f"{len(benchmarks)} benchmark{plural} &middot; {versus}"
@@ -3496,6 +3563,17 @@ def main() -> None:
         help="also count instructions exactly under callgrind (event Ir)",
     )
     parser.add_argument(
+        "--callgrind-summary",
+        action="store_true",
+        help="print executed instruction classes; implies --callgrind",
+    )
+    parser.add_argument(
+        "--summary-top",
+        type=int,
+        default=10,
+        help="hot functions per instruction summary (default: 10)",
+    )
+    parser.add_argument(
         "--instruction-db",
         type=Path,
         help="append each instruction's callgrind count to this DuckDB "
@@ -3524,6 +3602,12 @@ def main() -> None:
         fail("--repeat and --jobs must be at least 1")
     if args.offsets < 1:
         fail("--offsets must be at least 1")
+    if args.summary_top < 0:
+        fail("--summary-top must be nonnegative")
+    if args.callgrind_summary:
+        if args.no_run:
+            fail("--callgrind-summary needs the programs to run")
+        args.callgrind = True
     if args.instruction_db:
         if args.no_run:
             fail("--instruction-db needs the programs to run")
@@ -3854,13 +3938,21 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                         )["profiles"]
                     else:
                         result.profiles = [profile_metadata(stored)]
-                    if args.instruction_db:
+                    if args.instruction_db or getattr(args, "callgrind_summary", False):
                         rows = cached_instruction_rows(
                             exe.with_name(exe.name + ".callgrind"), exe, args.build
                         )
-                        recorded.append(
-                            ProfiledProgram(name, by_label[result.config], exe, rows)
+                        symlink(rows, exe.with_name(exe.name + ".instructions.csv"))
+                        functions = asm_summary.summarize(
+                            asm_summary.read_instruction_rows(rows)
                         )
+                        result.instruction_summary = asm_summary.summary_rows(functions)
+                        if args.instruction_db:
+                            recorded.append(
+                                ProfiledProgram(
+                                    name, by_label[result.config], exe, rows
+                                )
+                            )
                 except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
                     result.status = "CALLGRIND"
                     result.detail = str(error)[:200]
@@ -3889,6 +3981,19 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     if args.callgrind and not args.no_run:
         events = (*events, "Ir")
     report(results, configs, events, untimed)
+    if getattr(args, "callgrind_summary", False):
+        for result in results:
+            if result.instruction_summary:
+                print(f"\n{result.benchmark} [{result.config}] executed instructions")
+                functions = {
+                    str(row["function"]): asm_summary.FunctionStats(
+                        Counter({key: int(row[key]) for key in asm_summary.CATEGORIES}),
+                        fp_function=bool(row["fp_function"]),
+                    )
+                    for row in result.instruction_summary
+                    if row["scope"] == "function"
+                }
+                print("\n".join(asm_summary.table(functions, args.summary_top)))
     if args.html:
         write_html_report(args.html, results, configs, events, untimed)
     if args.json:
