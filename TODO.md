@@ -13,11 +13,16 @@
   register: the backedge needs a copy.
   LLVM instead shares a latch containing the increment and end comparison,
   reached after either the empty-slot test or a successful callback.
-  Fixing this needs loop-local duplication or CFG factoring that preserves
-  the update after the old pointer's last use, with register-pressure-aware
-  profitability. Existing `--demand-placement` does not change it: definitions
+  The separate placement change rejecting speculative CSE merges keeps the
+  additions in their successor arms and removes the old/new pointer copy.
+  It still computes the next pointer with LEA for the end comparison and
+  updates the induction register with ADD in the latch. Factoring the update
+  and comparison into a shared latch could remove that duplication while
+  preserving the callback's old-pointer argument. Existing
+  `--demand-placement` does not change it: definitions
   whose earliest block lies inside a loop are outside its supported scope.
-  Do not change global CSE profitability merely to forbid this one merge.
+  The speculative-CSE change belongs to the placement work; do not add a
+  special case for this function to load narrowing or address selection.
   The GCC measurement entry in `doc/benchmark_log.md` identifies the retained
   IR and profiles for reproduction.
 
