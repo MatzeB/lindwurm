@@ -35,6 +35,50 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-20: SPEC gcc and hmmer meet all available references
+
+The CMOV eligibility fix (`932abd84`) and odd-width bitreverse legalization
+(`5503e329`), together with the out-of-bounds store fix (`cc545f70`),
+remove the three compile failures in the 2026-10-19 SPEC entry below.
+`P7WeeViterbi` reduced to three interleaved selects: an operation between
+two members of one CMOV group would move behind their merge while supplying
+an incoming value to it. Such groups now keep their CMOVs. GCC's `tree.c`
+reduced to one `llvm.bitreverse.i13`; widening, reversal, shifting and
+truncation preserve all logical bits and the target's bitreverse selection.
+
+Validation uses the locked `bench_suites/spec2006redist#benchmark` output
+`8ln447m7xax97n0qfwni0zg42gwbvkhx-spec2006redist-benchmark-0-unstable-2015-06-21`,
+with IR extracted by host clang 21.1.8 at `-O3 -march=native`. All 155 GCC
+units and all 57 hmmer units compile with llpc. The independent unit audit
+continued past individual units rather than stopping at a program's first
+failure; none failed. Both complete executables use llpc for every unit,
+including `tree.c`.
+
+All 11 GCC workloads (test, train and nine ref inputs) and all three
+available hmmer workloads (`test.bombesin`, `train.leng100`, `ref.retro`)
+exit zero and match their committed references exactly. No additional
+compile or correctness blocker was found for either program. The upstream
+hmmer `nph3.hmm`/`swiss41` input remains absent, as described by the suite's
+README; it is not one of these three workloads.
+
+The checks used `--no-run`, which still executes and verifies output.
+Hmmer's full reference input initially exceeded the normal, load-adjusted
+181-second watchdog. It passed when rerun with an invocation-local
+3600-second base limit; correctness checks and workload arguments were
+unchanged. Reproduce the full checks from the checkout with:
+
+```bash
+uv run python -c \
+  'from scripts import bench; bench.RUN_TIMEOUT = 3600; bench.main()' \
+  --external-flake spec=bench_suites/spec2006redist \
+  403.gcc 456.hmmer -c llpc --no-run --core any -j 2 \
+  --state /tmp/spec-validation --json /tmp/spec-validation.json
+```
+
+No perf or Callgrind measurements were collected: compilation and regression
+tests were running concurrently, so these runs establish correctness, not
+a performance comparison.
+
 ## 2026-10-20: 403.gcc's reload.c compiles
 
 Combining removes ordinary stores outside their local stack object

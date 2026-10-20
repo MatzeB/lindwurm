@@ -609,20 +609,6 @@ Use `scripts/bench.py --code-size medium` with the MultiSource entries in
 The historical inventories and failures are in doc/benchmark_log.md;
 parser/selector coverage alone is not a runtime result.
 
-## SPEC CPU2006 redist: what fails
-
-`--external-flake spec=bench_suites/spec2006redist` (doc/bench.md): 445.gobmk
-and 462.libquantum compile completely and meet their references; two
-translation units of the other two do not compile (doc/benchmark_log.md,
-2026-10-19):
-
-- 403.gcc `tree.c`: `llvm.bitreverse.i13` is unsupported, a bit-field
-  reversal of an odd width; the selection handles only legal widths.
-- 456.hmmer `core_algorithms.c`, `@P7WeeViterbi`: after
-  `x86_convert_cmovs`, the verifier finds edge operands in the
-  `^bb177.cmov...false` blocks of several converted groups defined in
-  `cmov.end` blocks that do not dominate them; not yet reduced.
-
 ## Where llc executes fewer instructions
 
 These stable item numbers refer to the rankings in doc/benchmark_log.md,
