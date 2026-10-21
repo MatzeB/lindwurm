@@ -497,6 +497,44 @@ Still to do from the list of comparison patterns:
   jump where `ccode_needs_parity()` holds; layout would then see the real
   price of the block, if not a different best order.
 
+## Library calls LLVM's backend expands
+
+What llc expands inline among the memory and comparison calls that reach
+the backend, against llpc. Calls the middle end rewrites (SimplifyLibCalls,
+InstCombine) do not reach it: clang's `-O2` IR has `bzero` as `memset`,
+`mempcpy` as `memcpy` and a `getelementptr`, `abs()` as `llvm.abs`,
+`memcmp(...) == 0` as `bcmp`, and string calls on constants folded; x86
+has no target expansion of `memchr`. Sources: `X86ISelLowering.cpp`
+(store budgets), `getOptimalMemOpType()` (`X86ISelLoweringCall.cpp`),
+`X86SelectionDAGInfo.cpp` (`rep movs`/`rep stos`), `ExpandMemCmp.cpp` and
+`X86TTIImpl::enableMemCmpExpansion()`, LLVM 23.
+
+| Call | llc (x86-64) | llpc | Left |
+|---|---|---|---|
+| `memcpy`/`memmove`, constant size | loads and stores, at most 8 stores (4 with `optsize`), no byte limit; widest type 32 bytes with AVX (`v32i8`), 16 with SSE2, overlapping last access; the rest after a vector goes as `i64` | the same (doc/isel.md, doc/x86_isel.md) | none |
+| `memset`, constant size | the same with 16 stores (8 with `optsize`), the byte splatted | the same; dword splats with SSE2 alone | none |
+| leftovers up to 128 bytes, constant size | with ERMSB `rep movsb`, else `rep movsq`/`movsl` for 4-byte aligned copies; `rep stos` for aligned sets; with `minsize` always `rep movsb`/`stosb` | library call | sizes up to 128 bytes that the store budget misses: none with 16-byte vectors, which cover 128 bytes in 8 stores; only targets without SSE2 or with slow unaligned 16-byte accesses and unaligned ranges; `minsize` |
+| `llvm.memcpy.inline`/`memset.inline` | expanded at every constant size, whatever the budget | the same | a size not known (`rep movsb`/`stosb` in LLVM) |
+| `bcmp`, `memcmp` only compared with zero | `ExpandMemCmp`: at most 2 load pairs per call (`MaxLoadsPerMemcmp`, also with `optsize`; none with `minsize`), 2 per block so one block; loads of 32 (AVX), 16 (SSE2), 8, 4, 2, 1 bytes; overlapping when the greedy split needs more than 2; `xor`, `or`, compared with zero; vectors become `pxor`+`ptest` or `pcmpeqb`+`pmovmskb` | the same in `expand_memcmp()` (doc/isel.md, "Comparing memory"), overlapping also on a tie | none |
+| `memcmp`, three-way | loads of 8, 4, 2, 1 bytes, at most 2; one load: sizes 1 and 2 subtract, others `llvm.ucmp` or the one predicate a single user tests; two loads: a block per load with byte-swapped values and an early exit to a block selecting -1 or 1 | the same | the allocator copies the second pair into `res_block`'s argument registers, two `mov`s llc does not have (`memcmp_12` in test/x86/memory/memcmp_asm.mi) |
+| `llvm.abs` | `neg` + `cmov` | the same (doc/x86_isel.md) | none |
+
+How often the benchmarks call them, constant sizes (calls in the IR, not
+executions): 403.gcc `bcmp` 16 (4: 7, 8: 4, 24: 5), 445.gobmk `bcmp` 17 (2
+to 6 and 16 bytes), 456.hmmer `bcmp` 29 (5 bytes: 21), most against string
+constants; `memset` above 256 bytes that 16 32-byte stores cover:
+445.gobmk 400 bytes 43 times, zstd 376 bytes 3 times; three-way `memcmp`
+of a constant size: none.
+
+Also left from this comparison:
+
+- A 16-bit compare against an immediate that is no `imm8`, as of a
+  `pmovmskb` mask with 0xffff (`cmpw $65535, %ax`), has a length-changing
+  prefix that stalls the decoders of Intel cores. LLVM's `EmitCmp`
+  compares in 32 bits instead, zero- or sign-extending both sides, unless
+  the CPU has `TuningFastImm16` or the function is optimized for size; a
+  `pmovmskb` result is extended already.
+
 ## Scheduling against a loop-carried register
 
 Misc/pi's loop carries a float in XMM0. Once its comparisons feed `sbb`
@@ -930,11 +968,10 @@ in doc/benchmark_log.md.
   bases kept in a register across a loop, indirect tail calls through
   hooks), and covered functions are 0.08% off DynamoRIO, from BOLT's
   spanning-tree inference (doc/benchmark_log.md).
-- Whole-vector zero tests (doc/x86_vectors.md "Zero tests") still miss
-  masks combined from several compares, which LLVM tests with `ptest`
-  against their sign bits (403.gcc's `dependence.c`, `reload.c`,
-  `rtlanal.c`), and `bcmp`/`memcmp` of 16-32 bytes, which LLVM expands into
-  vector loads, `pxor` and `ptest` and llpc calls.
+- Whole-vector zero tests (doc/x86_vectors.md "Zero tests") do not use
+  the carry flag of `ptest`: whether all lanes of a mask are set, and the
+  `or` of inverted compares, which LLVM tests as the `and` of the
+  compares against all ones, keep a `movmsk` or the inversions.
 - zstd (`~/dev/zstd_bench`, doc/benchmark_log.md "zstd on the Silesia and
   Canterbury corpora") executes 4-10% more instructions than llc's code,
   most in `ZSTD_decompressSequences` and

@@ -24,10 +24,11 @@ alone, as SelectionDAGBuilder selects one: `sqrt` and `sqrtf`, and the
 roundings `floor`, `ceil`, `trunc`, `rint`, `nearbyint` and `roundeven`
 with their `f` forms, which never set `errno`.
 
-A call qualifies as LLVM's TargetLibraryInfo would recognize it: the
-callee has external linkage and the prototype of the C function, the call
-is not `nobuiltin`, `strictfp` or `musttail` and has no operand bundles. A
-square root that may set `errno` needs a fast square root of the type in
+A call qualifies as LLVM's TargetLibraryInfo would recognize it
+(`library_function()`, which isel/memcmp.py shares): the callee has
+external linkage and the prototype of the C function, the call is not
+`nobuiltin`, `strictfp` or `musttail` and has no operand bundles. A square
+root that may set `errno` needs a fast square root of the type in
 the target too (`fast_sqrt`).
 """
 
@@ -108,21 +109,18 @@ def _writes_no_memory(attributes: dict[str, object]) -> bool:
     )
 
 
-def _library_call(call: Operation) -> tuple[Type, str] | None:
-    """The type and the intrinsic of a call of a library function of
-    `_INTRINSICS`."""
+def library_function(call: Operation, function_type: FunctionType) -> str | None:
+    """The name of the C library function a call calls, if it calls one
+    of `function_type` as LLVM's TargetLibraryInfo would recognize it: the
+    callee has external linkage and that prototype, and the call is not
+    `nobuiltin`, `strictfp` or `musttail` and has no operand bundles."""
     if call.name is not ops.I_Call or g.attr(call, "bundles"):
         return None
     callee = g.payload(call.operands[0].value)
     if not isinstance(callee, Function) or callee.linkage in _LOCAL:
         return None
-    entry = _INTRINSICS.get(callee.name)
-    if entry is None:
-        return None
-    typ = entry[0]
-    function_type = g.attr(call, "function_type")
     if (
-        function_type != FunctionType(typ, (typ,), False)
+        g.attr(call, "function_type") != function_type
         or callee.value_type != function_type
     ):
         return None
@@ -134,6 +132,23 @@ def _library_call(call: Operation) -> tuple[Type, str] | None:
     if "nobuiltin" in attributes or (
         "nobuiltin" in _callee_attributes(callee) and "builtin" not in attributes
     ):
+        return None
+    return callee.name
+
+
+def _library_call(call: Operation) -> tuple[Type, str] | None:
+    """The type and the intrinsic of a call of a library function of
+    `_INTRINSICS`."""
+    if call.name is not ops.I_Call:
+        return None
+    callee = g.payload(call.operands[0].value)
+    if not isinstance(callee, Function):
+        return None
+    entry = _INTRINSICS.get(callee.name)
+    if entry is None:
+        return None
+    typ = entry[0]
+    if library_function(call, FunctionType(typ, (typ,), False)) is None:
         return None
     return entry
 

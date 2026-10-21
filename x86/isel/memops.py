@@ -3,6 +3,10 @@
 LLVM's getOptimalMemOpType and store budgets guide this policy. See
 doc/x86_isel.md for the comparison with LLVM.
 
+`memcmp_policy()` gives `expand_memcmp()` LLVM's x86 choices
+(`X86TTIImpl::enableMemCmpExpansion()`): two load pairs, vector widths for
+equality only.
+
 `masked_memory_legality()` is the hook of `expand_masked_memory()`: the
 masked loads, stores, gathers and scatters that x86 selects as they are,
 after LLVM's `X86TTIImpl::isLegalMaskedLoad` and `isLegalMaskedGather`.
@@ -14,6 +18,7 @@ from functools import partial
 
 from isel.lower_memops import SCALAR_ACCESSES, MemOpAccess, MemoryLoweringPolicy
 from isel.masked_memory import MaskedAccess, MaskedKind, MaskedMemoryLegality
+from isel.memcmp import MemCmpPolicy
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_double, typ_float
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy
@@ -52,6 +57,26 @@ def memory_lowering_policy(policy: X86Policy) -> MemoryLoweringPolicy:
         max_copy_stores=policy.memory_inline_max_stores,
         max_set_stores=policy.memset_inline_max_stores,
         allow_overlap=True,
+    )
+
+
+def memcmp_policy(policy: X86Policy) -> MemCmpPolicy:
+    """At most two load pairs (`MaxLoadsPerMemcmp`, also with `optsize`),
+    none with `minsize`. Equality compares 32-byte vectors with AVX and 16
+    with SSE2 unless the CPU prefers narrower ones; three-way results
+    integers only, as vectors do not order bytes (LLVM's PR33329)."""
+    features = policy.features
+    vectors: tuple[int, ...] = ()
+    if X86Feature.FeatureSSE2 in features:
+        vectors = (16,)
+        if (
+            X86Feature.FeatureAVX in features
+            and X86Feature.TuningPrefer128Bit not in features
+        ):
+            vectors = (32, 16)
+    return MemCmpPolicy(
+        max_loads=2 if policy.expand_memcmp else 0,
+        equality_sizes=(*vectors, 8, 4, 2, 1),
     )
 
 

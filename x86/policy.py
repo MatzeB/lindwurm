@@ -374,6 +374,7 @@ def policy_from_attributes(
     tune_cpu: str | None = None
     feature_string = ""
     optimize_for_size = False
+    minimum_size = False
     jump_tables = True
     uwtable = False
     nounwind = False
@@ -397,6 +398,7 @@ def policy_from_attributes(
             feature_string = attribute.argument
         elif attribute.name in ("optsize", "minsize"):
             optimize_for_size = True
+            minimum_size = minimum_size or attribute.name == "minsize"
         elif attribute.name == "uwtable" and not attribute.is_string:
             uwtable = True
         elif attribute.name == "nounwind" and not attribute.is_string:
@@ -436,6 +438,7 @@ def policy_from_attributes(
         loop_alignment=loop_alignment,
         memory_inline_max_stores=4 if optimize_for_size else 8,
         memset_inline_max_stores=8 if optimize_for_size else 16,
+        expand_memcmp=not minimum_size,
         select_diamonds=not optimize_for_size,
         jump_tables=jump_tables,
         jump_table_density=0.4 if optimize_for_size else 0.1,

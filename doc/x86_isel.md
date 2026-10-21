@@ -1452,6 +1452,15 @@ this hook.
   below. Memcpy uses parallel load/store pairs, joined at the end. Memmove
   joins all parallel reads before a serial store sequence; memset joins
   parallel stores. See [memory expansion](isel.md#small-memory-intrinsics).
+- **`memcmp` and `bcmp`** of small constant sizes expand into loads and
+  comparisons before that (`expand_memcmp()`, doc/isel.md "Comparing
+  memory") with LLVM's x86 choices (`memcmp_policy()` in
+  x86/isel/memops.py): at most two load pairs, none with `minsize`;
+  equality with 32-byte vectors under AVX and 16-byte ones under SSE2,
+  whose whole-vector test is a `ptest` with SSE4.1 and `pcmpeqb` +
+  `pmovmskb` with SSE2 alone (doc/x86_vectors.md, "Zero tests");
+  three-way results with integers of up to 8 bytes, byte-swapped by
+  `bswap`, or `movbe` loads where the CPU has them.
 - **Library calls**: `expand_memory_intrinsic()` builds ordinary calls for
   memory intrinsics left after MIR expansion, including large and variable
   lengths. Lengths narrower than the 64-bit `size_t` are zero-extended, as is memset's byte to

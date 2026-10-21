@@ -935,6 +935,64 @@ which stores `getMemsetStringVal()` immediates for scalar integer chunks and
 zero vectors. LLVM can also raise destination stack alignment. That, libc/REP cost comparisons and vector
 instruction legalization remain separate from this pass.
 
+## Comparing memory
+
+`isel/memcmp.py:expand_memcmp()` expands `memcmp` and `bcmp` calls of small
+constant sizes into loads and comparisons, as LLVM's
+[`ExpandMemCmp`](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Transforms/Scalar/ExpandMemCmp.cpp)
+pass does before LLVM's instruction selection. It runs on unscheduled
+generic MIR after `partially_inline_libcalls()`, before tail returns are
+duplicated and memory intrinsics expand. A call qualifies as for that
+pass (`library_function()`, TargetLibraryInfo's checks): it calls the
+external C function with its prototype, is not `nobuiltin` and has no
+bundles, and its size is a positive constant. The target's `MemCmpPolicy`
+gives the number of load pairs a call may take (zero expands nothing) and
+the widths of the loads, one list for equality and one for three-way
+results.
+
+Only equality matters for `bcmp`, and for a `memcmp` whose result every
+user compares with zero for equality. All pairs are then compared in one
+block: each pair's `xor`, zero-extended to the widest, the `or` of them
+pairwise, compared with zero; one pair is just compared. Widths above
+eight bytes are vectors of bytes, and their zero test is the `or` bitcast
+to one integer compared with zero, the shape whole-vector zero tests take
+(doc/x86_vectors.md, "Zero tests"). Each comparison of the result with
+zero becomes that test with the comparison's predicate; any other use of a
+`bcmp`, such as its return, reads the test extended to `i32`.
+
+A three-way result compares the bytes as big-endian numbers:
+
+- One load per side: one or two bytes are subtracted as `i32`, after a
+  `bswap` of two. Wider ones are byte-swapped and compared: by the
+  unsigned predicate their result's only user asks (`< 0`, `<= 0`, `> 0`,
+  `>= 0`, `> -1`, `< 1`, or `lshr 31`, the sign), else by `llvm.ucmp`.
+- More loads: the call's block is split behind it (`split_after()`); each
+  load pair gets a block, which compares the byte-swapped numbers,
+  zero-extended to the widest, and goes on to the next block if they are
+  equal and to `res_block` with them if not. `res_block` selects -1 or 1
+  by an unsigned comparison of the pair it got. A one-byte pair, which
+  greedy splits leave last, is subtracted instead and the difference goes
+  to the end block, which takes 0 from the last equal pair.
+
+Loads read the call's state, and their states join into what follows; in
+the blocks they read the block's state argument. A side that is a constant
+global at a constant offset (`constant_source()`, the same rules as for
+copies) is its bytes: integers become immediates, vectors constants.
+
+The loads follow LLVM's choice: greedy, widest first, unless that needs
+more than the policy allows or more than two loads, where loads of the
+widest width that fits overlap at the end if they are fewer. For equality
+overlapping loads also win a tie: 24 bytes are two 16-byte vectors at 0
+and 8 rather than 16 and 8 bytes, which would need a zero extension into
+the vector; 5 bytes two 4-byte loads at 0 and 1. LLVM keeps the greedy
+split there.
+
+The x86 policy (doc/x86_isel.md) allows two load pairs, as LLVM's
+`MaxLoadsPerMemcmp`, and none with `minsize`. LLVM's x86 options put two
+loads in a block, so its equality expansions are one block too; a policy
+with more loads than that would branch between blocks in LLVM, and still
+compares in one block here.
+
 ## Masked memory intrinsics
 
 `isel/masked_memory.py:expand_masked_memory()` replaces `llvm.masked.load`

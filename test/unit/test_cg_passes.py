@@ -20,6 +20,7 @@ from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
 from isel.masked_memory import expand_masked_memory
+from isel.memcmp import expand_memcmp
 from isel.partial_libcalls import partially_inline_libcalls
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.wide_integers import lower_wide_integers
@@ -120,6 +121,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         llvm2mir,
         end_infinite_loops,
         partially_inline_libcalls,
+        expand_memcmp,
         duplicate_returns_for_tail_calls,
         lower_memory_intrinsics,
         expand_masked_memory,
