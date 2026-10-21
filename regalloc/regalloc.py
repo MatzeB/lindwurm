@@ -91,6 +91,9 @@ DEBUG = False
 #   what freeing its register costs (_waits_for_return()).
 # - evict-density-loop: evict-density inside loops only, where a victim
 #   needed again soon is reloaded on every round; elsewhere plain cost.
+# - evict-two-part: victims rank by their store in full plus their restores
+#   per instruction of distance to their next use, one scale for values
+#   with and without a stack copy (_two_part_cost()).
 # - carried-entry-store: a carried header argument that is evicted inside
 #   its loop is stored on the edges into the loop, once per entry, rather
 #   than at the header or the eviction, once per round
@@ -101,6 +104,7 @@ REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
         "evict-density",
         "evict-density-body",
         "evict-density-loop",
+        "evict-two-part",
         "carried-entry-store",
     }
 )
@@ -1105,6 +1109,23 @@ def _carried_entry_edges(ctx: RegAllocContext, value: Value) -> list[BlockEdge] 
     return [edge for edge in value.owner.ins if edge.source not in members]
 
 
+def _spill_store_cost(state: RegAllocState, value: Value) -> float:
+    """The weighted store that spilling `value` adds: none for a value with a
+    valid stack copy, otherwise one at its definition or here, whichever is
+    colder, or on the edges into its loop for a carried argument under
+    carried-entry-store. Not for rematerializable values."""
+    if value in state.in_memory:
+        return 0.0
+    store = min(
+        _weight(state.ctx, value_block(value)),
+        _weight(state.ctx, state.block),
+    )
+    entries = _carried_entry_edges(state.ctx, value)
+    if entries:
+        store = min(store, sum(_weight(state.ctx, edge.source) for edge in entries))
+    return store
+
+
 def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
     """Additional work until the next restore, in weighted instruction units.
 
@@ -1116,17 +1137,7 @@ def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
     ahead = state.next_uses.lookahead(value)
     if _is_rematerializable(value):
         return _rematerialization_cost(state, value)
-    store = (
-        0.0
-        if value in state.in_memory
-        else min(
-            _weight(state.ctx, value_block(value)),
-            _weight(state.ctx, state.block),
-        )
-    )
-    entries = _carried_entry_edges(state.ctx, value)
-    if entries and value not in state.in_memory:
-        store = min(store, sum(_weight(state.ctx, edge.source) for edge in entries))
+    store = _spill_store_cost(state, value)
     reads = _loop_through_reads(state, value)
     if reads is not None:
         return 2.0 * (store + max(reads, ahead.use_weight))
@@ -1182,7 +1193,9 @@ def _evict_register(
             and value_block(occupant) not in state.ctx.loop_members[loop]
         )
         experiments = state.ctx.experiments
-        if (
+        if "evict-two-part" in experiments and not doomed:
+            cost = _two_part_cost(state, occupant, distance)
+        elif (
             "evict-density" in experiments
             or ("evict-density-body" in experiments and not _waits_for_return(occupant))
             or (
@@ -1202,6 +1215,22 @@ def _evict_register(
     assert victim_register is not None
     _spill_value(state, victim, before, " (evicted)")
     return victim_register
+
+
+def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
+    """Eviction cost under evict-two-part: the store in full, since it is paid
+    once whatever comes next, and the restores per instruction of distance to
+    the next use, as evict-density ranks the whole cost.
+
+    A value with a valid stack copy thus costs only its restores' density,
+    and a value without one cannot become cheaper than its store by waiting
+    long, the caller's value in a callee-saved register included."""
+    if _is_rematerializable(value):
+        return _rematerialization_cost(state, value) / max(distance, 1)
+    store = _spill_store_cost(state, value)
+    return 2.0 * (
+        store + state.next_uses.lookahead(value).use_weight / max(distance, 1)
+    )
 
 
 def _waits_for_return(value: Value) -> bool:
