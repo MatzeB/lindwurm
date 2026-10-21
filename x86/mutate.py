@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from copy import copy
 from dataclasses import fields
 from typing import Protocol, cast
@@ -41,6 +42,7 @@ from regalloc.check import (
 )
 from regalloc.regalloc import CommutationInfo
 
+from .gen import instructions
 from .gen.instructions import (
     I_JCC_1,
     I_JMP_1,
@@ -767,13 +769,61 @@ def commutable_operands(operation: Operation) -> tuple[tuple[int, int], ...]:
 def _fold_mappings() -> dict[
     tuple[MIOperationName, MIOperationName], list[tuple[str, dict[str, str]]]
 ]:
-    """RELOAD_FOLDS by register and memory form: the folded operand of the
-    register form, and the renames of the others."""
+    """Checker mappings for direct folds and equivalent FMA encodings.
+
+    Each register/memory pair names the original folded operand and the
+    original name of each remaining input, including commutation before
+    folding. These maps do not expand the allocator's RELOAD_FOLDS policy.
+    """
     mappings: dict[
         tuple[MIOperationName, MIOperationName], list[tuple[str, dict[str, str]]]
     ] = {}
     for (register, folded), (memory, renames) in RELOAD_FOLDS.items():
         mappings.setdefault((register, memory), []).append((folded, renames))
+    # Allocation can retie an FMA and/or exchange its factors before folding
+    # a reload. The snapshot still names the original opcode and operands.
+    # Discover the supported unmasked forms from the generated instruction
+    # table, keeping family, element type and vector width identical. In the
+    # encoding's three digits, the first two inputs multiply and the last is
+    # the addend/subtrahend. Both factor orders preserve that expression.
+    families: dict[
+        tuple[str, str, str, str], list[tuple[MIOperationName, str, str]]
+    ] = {}
+    pattern = re.compile(
+        r"VF(N?MADD|N?MSUB|MADDSUB|MSUBADD)(132|213|231)"
+        r"(SS|SD|PS|PD)(Y|Z128|Z256|Z)?([rm])(_Int)?"
+    )
+    for op in vars(instructions).values():
+        if not isinstance(op, MIOperationName):
+            continue
+        match = pattern.fullmatch(op.name)
+        if match is None:
+            continue
+        family, order, element, width, form, intrinsic = match.groups("")
+        families.setdefault((family, element, width, intrinsic), []).append(
+            (op, order, form)
+        )
+    for forms in families.values():
+        for register, old_order, old_form in forms:
+            if old_form != "r":
+                continue
+            for memory, new_order, new_form in forms:
+                if new_form != "m":
+                    continue
+                variants = []
+                for factors in (old_order[:2], old_order[:2][::-1]):
+                    renames = {
+                        f"src{new}": f"src{old}"
+                        for new, old in zip(
+                            new_order, factors + old_order[2], strict=True
+                        )
+                    }
+                    # Intrinsic scalar forms also copy src1's upper lanes.
+                    if register.name.endswith("_Int") and renames["src1"] != "src1":
+                        continue
+                    folded = renames.pop("src3")
+                    variants.append((folded, renames))
+                mappings[register, memory] = variants
     return mappings
 
 

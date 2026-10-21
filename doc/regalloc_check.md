@@ -80,6 +80,34 @@ filled: the header of a loop whose argument lives in a slot filled only on the
 back edge would otherwise start out with nothing known and never recover, as
 the joins inside the loop keep each other pessimistic.
 
+### FMA reties followed by reload folding
+
+The x86 replacement maps describe the original snapshot's operand order,
+including a commutation before the reload fold. FMA encodings name their
+arithmetic inputs with three digits: `132` multiplies src1 by src3 and adds
+or subtracts src2; `213` multiplies src2 by src1 and adds/subtracts src3;
+`231` multiplies src2 by src3 and adds/subtracts src1. Allocation may change
+that encoding to reuse a dying input's register, then fold another input
+from its spill slot. A same-opcode exchange of the multiplicands needs a
+second mapping too.
+
+The checker derives these mappings from the generated x86 instruction table,
+independently of the smaller set of forms the selector currently emits.
+Every register encoding can map to every supported memory encoding in the
+same arithmetic family, element type and vector width. Both factor orders
+are checked, but the addend/subtrahend keeps its role. This includes FMADD,
+FMSUB, FNMADD, FNMSUB and the packed alternating add/sub families, SS/SD/PS/PD
+and the available wider forms. Masked and broadcast variants do not enter
+these unmasked mappings; scalar intrinsic variants remain distinct and may
+not change the source of preserved upper lanes. Unsupported generated forms
+are never invented.
+
+These maps only teach the checker how an allocation can preserve values;
+they do not enable new allocator transformations. The memory operand must
+still address the exact allocator spill slot. A wrong factor, addend, or
+slot value remains a value-flow error; an arithmetic-family or width change
+remains an unknown replacement.
+
 ## Reports
 
 Each wrong value is reported once, at its first read, with a count of the
