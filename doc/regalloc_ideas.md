@@ -143,6 +143,14 @@ often. With the experiment on, the test suite's expected output is unchanged.
 
 **Measure.** The ledger below, against `base` and against `evict-density`.
 
+**Result.** Measured on its own it loses (doc/benchmark_log.md, "spill-choice
+experiments, first ledger"): `ZSTD_decompressSequences`, where the values
+the loop decodes lose their registers to invariants weighed by all their
+reads, and flops-5/6/8, whose XMM invariants all weigh their reads and
+leave the hot loop's own values to be spilled. Pricing every read as a
+reload overprices invariants whose reads cluster or fold; it stays an input
+to idea 7 rather than a cost of its own.
+
 ### 2. Rank victims by cost per distance
 
 Experiment `evict-density`.
@@ -169,6 +177,18 @@ better as far as can be seen there. Not a candidate on its own: it needs ideas
 3 and 4, or a bound on the division.
 
 **Measure.** The ledger; the test suite with the experiment as default.
+
+**Result.** The largest gains of the ledger: the zstd sequence decoder keeps
+its table bases and spills the decoded fields, as llc does, and libquantum,
+the Huffman decoders and P7Viterbi lose most of their repeated reloads. Its
+losses fall into two classes. A value that only waits for the return, the
+caller's value in a callee-saved register, has a distant next use and
+becomes the first victim, which costs a save and a restore on paths that
+need no register (gobmk's `trymove`); `evict-density-body` keeps the plain
+cost for such values, `evict-density-loop` divides by distance only inside
+loops. And a loop argument that the body evicts is stored at the eviction
+on every round, a cost the division by distance spreads thin
+(sphereflake's running best hit, `regalloc_loop_dormant_exchange.mi`).
 
 ### 3. Folded reloads cost no instruction
 
@@ -276,6 +296,41 @@ excludes are free; the pointer is then reloaded on the insertion paths
 store pricing as instruction-level eviction, instead of next use alone.
 
 **Risk and measurement.** As idea 1.
+
+### 7. A store paid once, restores spread over the reuse distance
+
+**Evidence.** Ideas 1 and 2 each fix one half of the problem and break the
+other. Ranking by cost alone turns out a value needed again a few
+instructions later, which then evicts another, and so on; dividing all of
+the cost by distance treats the store of a value without a stack copy as if
+it, too, were spread over the distance, when it is paid at the eviction,
+and on every round when the eviction is in a loop.
+
+**Mechanism.** Split the victim's cost: the store, when there is no valid
+stack copy, priced where `_emit_deferred_spills()` will put it (idea 4's
+placements included), counts in full; the restores count per instruction of
+the distance to the next use, since a nearer use means the register is
+wanted back sooner and another eviction follows. A value only waiting for
+the return counts its save and restore as a store. Separately, record
+where a slot already holds a block argument on every incoming edge: a
+running maximum or best hit that only a rare path changes, and stores on
+that path, needs no store when the body evicts it. That generalizes
+`ctx.filled_on_entry` from carried and demoted arguments to any argument
+whose incoming edges all leave its slot filled.
+
+**Expected effect.** The gains of `evict-density` without its two loss
+classes: the zstd table bases and the P7Viterbi row stay in registers,
+`trymove` keeps the caller's values where they are, and sphereflake's
+best hit is evicted only where its slot is valid.
+
+**Risk.** Two units in one key, store and restore per distance, need a
+scale; the one chosen decides how far a clean value's near use outweighs a
+dirty value's store. The slot-validity analysis must agree with edge
+reconciliation and slot sharing, where a coalesced slot may hold another
+value on some path.
+
+**Measure.** The ledger, against `evict-density` and its two variants, with
+`trymove`, sphereflake and `regalloc_loop_dormant_exchange.mi` as guards.
 
 ## Regression safety
 
