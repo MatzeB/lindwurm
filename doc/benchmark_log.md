@@ -35,6 +35,113 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-21: spill-choice experiments, second ledger
+
+The same experiments with full coverage and the two later variants, as
+llpc configurations of one snapshot, `47ca4135` on main `a44ca54f`:
+`base`, `rw` (`loop-read-weight`), `ed` (`evict-density`), `edl`
+(`evict-density-loop`), `edb` (`evict-density-body`), `edces`
+(`evict-density` with `carried-entry-store`), and llc. DynamoRIO
+instruction counts (`-e '' --profile-summary`), IR from clang 21.1.8 `-O3
+-march=native`, i5-1340P at a load average of about 2.5 on 16 CPUs.
+
+**Coverage.** All 15 SPEC/zstd workloads and all 39 function_bench
+workloads have a profile in every configuration. Of the 344 workloads of
+the LLVM `--code-size all` set, CLAMR does not build under any llpc
+configuration, base included (an `IndexError` in llpc), and unix-smail
+gives no DynamoRIO profile in any configuration, llc included. Four more
+are left out of every comparison below because their work is not fixed:
+7zip, RSBench and SimpleMOC (host, clock and `time(NULL)` seeds) and
+Misc/flops (work calibrated to `gettimeofday`); their raw counts stay in
+the report. TimberWolfMC passes, but its test only prints its usage, so
+its placement code is unexecuted. That leaves 338 LLVM workloads.
+
+**Totals**, executed instructions of the program's own code, ratio to base:
+
+| Workload | base | rw | ed | edl | edb | edces | llc |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 403.gcc `train.integrate` | 3.02G | 0.998 | 1.001 | 1.001 | 1.002 | 1.001 | 0.986 |
+| 445.gobmk `train.arb` | 17.64G | 0.999 | 0.996 | 0.999 | 1.000 | 0.996 | 0.971 |
+| 445.gobmk `train.arend` | 176.0G | 1.000 | 0.996 | 0.998 | 1.000 | 0.996 | 0.970 |
+| 445.gobmk `train.arion` | 25.86G | 1.000 | 0.996 | 0.998 | 1.000 | 0.996 | 0.970 |
+| 445.gobmk `train.atari_atari` | 4.76G | 0.999 | 0.996 | 0.999 | 1.000 | 0.996 | 0.971 |
+| 445.gobmk `train.blunder` | 3.23G | 0.999 | 0.998 | 1.000 | 1.000 | 0.998 | 0.962 |
+| 445.gobmk `train.buzco` | 39.45G | 1.000 | 0.995 | 0.998 | 1.000 | 0.996 | 0.973 |
+| 445.gobmk `train.nicklas2` | 12.94G | 0.999 | 0.996 | 0.999 | 1.000 | 0.996 | 0.976 |
+| 445.gobmk `train.nicklas4` | 35.49G | 1.000 | 0.996 | 0.999 | 1.001 | 0.997 | 0.973 |
+| 456.hmmer `train.leng100` | 264.6G | 0.924 | 0.923 | 0.923 | 0.923 | 0.907 | 0.917 |
+| 462.libquantum `train.143_25` | 7.29G | 0.961 | 0.955 | 0.955 | 0.955 | 0.955 | 0.928 |
+| zstd `test` | 6.12G | 1.014 | 0.988 | 1.006 | 0.995 | 0.983 | 0.969 |
+| zstd `train` | 18.68G | 1.020 | 0.983 | 0.997 | 0.992 | 0.981 | 0.950 |
+| zstd `ref` | 53.71G | 1.035 | 0.980 | 0.996 | 0.990 | 0.979 | 0.952 |
+| zstd `decompress` | 59.49G | 1.089 | 0.957 | 0.981 | 0.969 | 0.957 | 0.911 |
+| SPEC/zstd, 15 workloads | 728.3G | 0.982 | 0.964 | 0.969 | 0.968 | 0.959 | 0.944 |
+| function_bench, 39 workloads | 1159.5G | 1.0001 | 1.0000 | 1.0000 | 1.0040 | 0.9997 | 1.1410 |
+| LLVM `--code-size all`, 338 workloads | 2357.6G | 1.0018 | 0.9984 | 0.9992 | 1.0012 | 0.9981 | 0.9956 |
+
+**hmmer.** `P7Viterbi` executes 257.9G instructions in base, 237.5G under
+ed, 233.5G under edces and 236.2G with llc; its stack accesses fall from
+57.7G to 41.3G under ed and 37.4G under edces (llc 36.7G). The row
+pointer and the other values reloaded before each use are no longer the
+first victims, and with `carried-entry-store` the carried argument that
+the inner loop gives up is stored on the edges into the loop instead of
+in it: statically, the two innermost loops have one stack store and one
+reload fewer.
+
+**Where ed and edces lose** (functions worse by more than 5M on SPEC/zstd
+or 20M on the LLVM set, summed over a program's inputs; every one has a
+changed body):
+
+- gobmk `trymove` +439M (+13.3%), all `(%rsp)` traffic: the callee-saved
+  entry values are saved on the entry path, now measured with `arend`.
+  `komaster_trymove` +269M (+5.8%: 182M fewer stack accesses, 187M more
+  moves), `fastlib` +264M (+1.4%), `matchpat_loop` +47M,
+  `special_rescue_moves` +17M. `order_moves` gains (-0.35%).
+- zstd `ZSTD_compressBlock_opt2` +223M (+1.5%) under ed, +73M under edces;
+  `ZSTD_encodeSequences` +50M; `ZSTD_insertBt1` +12M.
+- Lua's `luaV_execute` +652M (+1.2%: 1.75G more stack accesses, 0.98G
+  fewer moves) and `luaD_precall` +84M, under both.
+- sphereflake's `main` +503M (+4.3%) as in the first ledger: its rare-path
+  header arguments are not carried, so `carried-entry-store` does not
+  apply. sim's `diff` +86M (+3.9%), linpack-pc `main` +30M under edces.
+- flops-5 `main` +104M (+2.7%) under ed only: edces turns it into a gain.
+
+**Where they gain:** `P7Viterbi` above; `ZSTD_decompressSequences` -7.0%
+under edces (-3.10G); enc-3des `des3_crypt` -16.2% (the table base stays
+in a register instead of an `lea` before every access, for six pushes);
+paq8p `ContextMap::mix1` -1.6%; SciMark2 `LU_factor` -3.2%; IRSmk
+`rmatmult3` -8.1%; perlin `main` -4.4%; gobmk `do_play_move` -2.5%;
+libquantum `quantum_toffoli` -5.2%.
+
+**Marginal ledgers.** Adding `carried-entry-store` to ed (edces against
+ed) saves 4.26G and costs 0.16G on SPEC/zstd, with four functions worse
+(gobmk `compute_connection_distances` +95M, zstd
+`ZSTD_RowFindBestMatch_noDict_5_4` +40M, gobmk `originate_eye` +15M,
+`do_find_defense` +7M), and on the LLVM set saves 0.97G against 0.11G
+(paq8p `contextModel2` +34M, linpack-pc `main` +32M). On function_bench
+it only gains (fannkuch -0.5%).
+
+edl, density inside loops only, leaves gobmk's `trymove`,
+`komaster_trymove` and `fastlib` and Lua as they are, but gives back
+1.81G of ed's `ZSTD_decompressSequences` gain and 0.80G of `do_play_move`,
+so it saves less than ed on every program but 403.gcc and hmmer, where
+the two are even.
+
+edb, plain cost for values that only wait for the return, also leaves
+`trymove` alone but loses where base and ed agree: function_bench's
+`nsieve` +1.8%, `salsa20` +1.1% and `fannkuch` +1.4%, gobmk's
+`incremental_order_moves` +2.4% and `assimilate_string` +2.3%. It ranks
+those values by their plain cost and all others by cost per distance,
+two scales that do not compare.
+
+**rw** alone again loses: `ZSTD_decompressSequences` +14.6%, FreeBench
+fourinarow's `value` +56.7% (1.16G more stack accesses), Lua
+`luaV_execute` +1.9%, flops-5/6/8 `main` +18% to +22%, sim's `small_pass`
++5.9%, miniGMG `smooth` +10.3%. Its 7.6% on hmmer is no more than ed's.
+
+Reports: `reports/ra2/{ext,func,llvm}.json` and the per-function rows
+`*_dyn.json` in the benchmark state.
+
 ## 2026-10-21: spill-choice experiments, first ledger
 
 The default-off allocator experiments of doc/regalloc_ideas.md, measured
