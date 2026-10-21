@@ -93,9 +93,8 @@ DEBUG = False
 #   needed again soon is reloaded on every round; elsewhere plain cost.
 # - evict-two-part: victims rank by their store in full plus their restores
 #   per instruction of distance to their next use, one scale for values
-#   with and without a stack copy; a constant recreated in every round of a
-#   loop pays in full, and a value waiting for the return pays its store
-#   where the entry pays it (_two_part_cost()).
+#   with and without a stack copy; a value waiting for the return pays its
+#   store where the entry pays it (_two_part_cost()).
 # - carried-entry-store: a carried header argument that is evicted inside
 #   its loop is stored on the edges into the loop, once per entry, rather
 #   than at the header or the eviction, once per round
@@ -1085,16 +1084,7 @@ def _reads_in_place(value: Value, members: set[Block]) -> bool:
 
 
 def _rematerialization_cost(state: RegAllocState, value: Value) -> float:
-    return max(
-        state.next_uses.lookahead(value).use_weight,
-        _loop_rematerialization_weight(state, value),
-    )
-
-
-def _loop_rematerialization_weight(state: RegAllocState, value: Value) -> float:
-    """What recreating `value` costs per round of the loops around here that
-    read it in place, or 0.0."""
-    cost = 0.0
+    cost = state.next_uses.lookahead(value).use_weight
     for loop, weight in state.ctx.loop_rematerialization.get(value, {}).items():
         if (
             state.block is value_block(value)
@@ -1235,8 +1225,10 @@ def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
 
     A value with a valid stack copy thus costs only its restores' density,
     and a value without one cannot become cheaper than its store by waiting
-    long. Recreating a constant in every round of a loop that reads it in
-    place is not spread over the distance either. A value that only waits
+    long. A constant's rematerialization, its loop weight included, is
+    divided like a restore: pricing a loop's recreation in full turns out
+    other values of that loop instead, which cost more (gobmk's
+    `do_dfa_matchpat` and `order_moves`). A value that only waits
     for the return, the caller's value in a callee-saved register, pays its
     store at its definition, the entry, even where the evicting block is
     colder: every path to a return needs its slot, so the save lands on the
@@ -1244,12 +1236,9 @@ def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
     `trymove`). Its restores stay spread like any other value's; counting
     them in full, too, ranks it on another scale than the values it
     competes with (gobmk's `do_play_move`, fannkuch)."""
-    ahead = state.next_uses.lookahead(value)
     if _is_rematerializable(value):
-        return max(
-            ahead.use_weight / max(distance, 1),
-            _loop_rematerialization_weight(state, value),
-        )
+        return _rematerialization_cost(state, value) / max(distance, 1)
+    ahead = state.next_uses.lookahead(value)
     if value not in state.in_memory and _waits_for_return(value):
         store = _weight(state.ctx, value_block(value))
     else:

@@ -367,25 +367,28 @@ that was missing). Its restores stay spread over the distance. Counting
 them in full as well puts such values on the plain scale and all others
 on the density scale, the flaw of `evict-density-body`: the caller's
 values then stay in place while loop values are turned out instead
-(gobmk's `do_play_move`, fannkuch). A constant that a loop around the
-eviction reads in place is recreated every round, so its loop weight is
-not spread over the distance (gobmk's `do_dfa_matchpat` recreated a
-global address in its innermost loop).
+(gobmk's `do_play_move`, fannkuch). A constant's rematerialization is
+divided by the distance as well, its loop weight included, although a
+loop that reads the constant in place recreates it every round.
 
 **Result.** On SPEC and zstd the cost split alone beats `evict-density`
 and its variants: their gains in the zstd decoder and P7Viterbi, while
 `trymove` and `komaster_trymove` execute what the baseline does, and
 nothing on function_bench gets worse.
-Left is `do_dfa_matchpat`. With the global address priced by its loop,
-its first argument, the pattern automaton, becomes the victim: it is
-evicted in the innermost loop, which does not read it and where it is
-dormant, and reloaded on every round of the loop around that one, which
-does. Pricing a value that lives through a loop by the reads of every
-loop around the eviction keeps that pointer, but adds far more stack
-traffic elsewhere than it saves, the Huffman decoders' above all, as
-`loop-read-weight` did. The next attempt would count only the rounds the
-eviction adds a reload to: the loops between the eviction and the next
-use, not every loop the value lives through.
+Left is `do_dfa_matchpat`, which recreates a global address in its
+innermost loop. Pricing the recreation by its loop weight in full stops
+that, but its first argument, the pattern automaton, becomes the victim
+instead: it is evicted in the innermost loop, which does not read it and
+where it is dormant, and reloaded on every round of the loop around that
+one, which does. That costs more than the address, and the full price
+turns out costlier values in other loops too (gobmk's `order_moves`,
+zstd's fast compressors), so it was dropped again. Pricing a value that
+lives through a loop by the reads of every loop around the eviction
+keeps that pointer, but adds far more stack traffic elsewhere than it
+saves, the Huffman decoders' above all, as `loop-read-weight` did. The
+next attempt would count only the rounds the eviction adds a reload or a
+recreation to: the loops between the eviction and the next use, not
+every loop the value lives through.
 
 ## Regression safety
 
