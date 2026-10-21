@@ -418,7 +418,9 @@ combined, check:
   opened callee-saved register costs its save and restore and maybe a
   frame realignment (tak under `call-preserve-exchange`: a folded
   comparison against a stack copy became a register in RBX, with more
-  frame work and no instruction fewer in the loop), and an edge
+  frame work and no instruction fewer in the loop; Lua's `luaV_settable`
+  under it opens RBP for a call result kept on conditional paths only,
+  and every epilogue pays for it), and an edge
   reconciliation copy runs as often as its edge. A restore or copy that
   lands in a split edge block also keeps that block from being forwarded,
   so it costs a jump to the shared continuation as well: Spirit under
