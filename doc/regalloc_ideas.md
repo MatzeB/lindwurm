@@ -415,7 +415,11 @@ combined, check:
   frame realignment (tak under `call-preserve-exchange`: a folded
   comparison against a stack copy became a register in RBX, with more
   frame work and no instruction fewer in the loop), and an edge
-  reconciliation copy runs as often as its edge.
+  reconciliation copy runs as often as its edge. A restore or copy that
+  lands in a split edge block also keeps that block from being forwarded,
+  so it costs a jump to the shared continuation as well: Spirit under
+  `join-bundle-cost` executes more jumps and no more stack traffic, and
+  `evict-density` adds direct jumps across the SPEC and zstd programs.
 - The read weights count potential reloads, not certain ones: once a
   restored value is in a register, several reads can share it until
   pressure or a call turns it out again, and a folded read adds no
