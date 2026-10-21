@@ -352,9 +352,16 @@ value on some path.
 `trymove`, sphereflake and `regalloc_loop_dormant_exchange.mi` as guards.
 `evict-two-part` prices a value without a stack copy at
 `_spill_store_cost()`, the store `_spill_restore_cost()` also uses, plus
-its restores per instruction of distance; a value waiting for the return
-gets no exception, since its store alone keeps it from becoming the
-cheapest victim.
+its restores per instruction of distance. Two costs it takes in full.
+A value waiting for the return pays its store at the entry's frequency
+and its restores undivided: `_spill_store_cost()` puts the store at the
+evicting block when that is colder, but every path to a return needs the
+slot, so the store lands on the hot paths (gobmk's `trymove` saved a
+third callee-saved register on its common path when that was missing).
+And a constant that a loop around the eviction reads in place is
+recreated every round, so its loop weight is not spread over the
+distance either (gobmk's `do_dfa_matchpat` recreated a global address in
+its innermost loop).
 
 ## Regression safety
 
