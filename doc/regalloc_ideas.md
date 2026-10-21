@@ -349,6 +349,18 @@ combined, check:
   reconciliation copies its choice causes; a combined cost has to.
   `regalloc_carry_fixed.mi` and `regalloc_loop_restore_uncarried.mi` change
   under the exchange as well, and all three serve as guards.
+- The boundary experiments (`join-bundle-cost`,
+  `call-preserve-exchange`, `call-region-residency`) and these are measured
+  in combination as configurations of their own. `call-region-residency`
+  and idea 5 both decide at a loop entry which values stay in registers and
+  should rank by the same read weights.
+- Every cost model in either set prices three things the local models
+  miss: a read folded into its instruction costs no instruction, a newly
+  opened callee-saved register costs its save and restore and maybe a
+  frame realignment (tak under `call-preserve-exchange`: a folded
+  comparison against a stack copy became a register in RBX, with more
+  frame work and no instruction fewer in the loop), and an edge
+  reconciliation copy runs as often as its edge.
 - The loop weights of ideas 1 and 6 say nothing about call regions: whether
   a value lost across calls should take a callee-saved register from the
   caller's entry value depends on the save and restore on every return
