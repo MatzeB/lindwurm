@@ -295,7 +295,13 @@ back-edge restores.
 a rare path. Restricting the demand to hot blocks addresses that one, but the
 pressure estimate is bank-wide and ignores fixed registers and subclasses.
 `regalloc_loop_bound_residency.mi`, `regalloc_loop_dormant_exchange.mi` and
-`regalloc_loop_room.mi` pin the current admission.
+`regalloc_loop_room.mi` pin the current admission. Admitting a value at
+the entry is worth nothing if the header's own demand turns it out before
+its first read: under `call-region-residency`, zstd's
+`ZSTD_decompressSequencesSplitLitBuffer` admits a pointer that a load in
+the loop header evicts before any call, and the function's stack traffic
+grows. Whatever is kept at the entry has to fit the demand of the blocks
+before its first read, not only the loop's peak or its call crossings.
 
 **Measure.** The ledger; per-loop static spills of the hot loops it touches.
 
