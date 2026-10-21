@@ -690,6 +690,12 @@ with perf. Collect a summary alongside the usual checks and measurements:
   --a base --b new --llc llc --top 20 --exact --json classes.json
 ```
 
+A configuration `LABEL=llpc[:PATH]@ARG@ARG...` passes options to cg_test.py,
+part of the assembly key, so a default-off heuristic compares against the same
+checkout without a second worktree:
+`-c base=llpc -c exp=llpc@--regalloc-experiment=NAME`
+(doc/regalloc.md, "Experiments").
+
 `--profile-summary` implies `--profile`. The legacy `--callgrind-summary` and
 `--callgrind` spellings remain aliases and use the selected profiler too.
 Each benchmark/configuration gets

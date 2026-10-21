@@ -73,6 +73,11 @@ from .nextuse import LOOP_EXIT_PENALTY
 
 DEBUG = False
 
+# Default-off heuristics under evaluation, by the name that
+# `cg_test.py --regalloc-experiment NAME` enables them with. Each reads
+# `RegAllocContext.experiments`; doc/regalloc.md, "Experiments".
+REGALLOC_EXPERIMENTS: frozenset[str] = frozenset()
+
 type InsertionPoint = Operation
 
 
@@ -326,6 +331,8 @@ class RegAllocContext:
     # Arguments defined in memory by incoming transfers, or carried arguments
     # whose shared slot was filled before the loop. No definition store needed.
     filled_on_entry: ValueSet = field(default_factory=set, repr=False)
+    # Names from REGALLOC_EXPERIMENTS that are enabled.
+    experiments: frozenset[str] = frozenset()
 
 
 def get_register(value: Value) -> Register:

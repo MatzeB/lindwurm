@@ -1021,6 +1021,17 @@ goes when unread, a spill store or an ordinary load does not.
 `regalloc/check.py` accepts the removal of an operation without an effect:
 had something needed it, a read would find the wrong value.
 
+## Experiments
+
+A heuristic under evaluation goes in behind a name in `REGALLOC_EXPERIMENTS`
+(`regalloc/regalloc.py`), off by default, and reads
+`RegAllocContext.experiments`; `cg_test.py --regalloc-experiment NAME`, which
+may be repeated, turns it on, and so does a `.mi` test's RUN line. bench.py
+compares such variants from one checkout as configurations like
+`-c base=llpc -c exp=llpc@--regalloc-experiment=NAME`, whose options are part
+of the assembly key (doc/bench.md). An experiment becomes the default, or
+goes, once its measurements say which.
+
 ## Measurements
 
 Slot sharing, not the lookahead alone, is what reduces the spill cost of

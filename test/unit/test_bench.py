@@ -186,6 +186,20 @@ def test_configurations() -> None:
         bench.parse_config("gcc")
     with pytest.raises(SystemExit):
         bench.parse_config("llc:/tmp")
+    config = bench.parse_config("llpc@--regalloc-experiment=x@--no-cmov-conversion")
+    assert (config.label, config.kind, config.args) == (
+        "llpc",
+        "llpc",
+        ("--regalloc-experiment=x", "--no-cmov-conversion"),
+    )
+    config = bench.parse_config(f"exp=llpc:{ROOT}@--no-cmov-conversion")
+    assert (config.label, config.root, config.args) == (
+        "exp",
+        ROOT,
+        ("--no-cmov-conversion",),
+    )
+    with pytest.raises(SystemExit):
+        bench.parse_config("llc@-O3")
 
 
 def test_code_sizes_select(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1540,6 +1554,18 @@ def test_llpc_key_ignores_shell_checkout_labels(
     assert bench.assembly_key(config, ll) == first
     bench.CLANG_ENV["PYTHONHASHSEED"] = "2"
     assert bench.assembly_key(config, ll) != first
+
+
+def test_llpc_key_includes_options(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ll = tmp_path / "input.ll"
+    ll.write_text("IR")
+    monkeypatch.setattr(bench, "compiler_identity", lambda _root: {"source": "same"})
+    plain = bench.assembly_key(bench.Config("llpc", "llpc"), ll)
+    option = bench.assembly_key(bench.Config("exp", "llpc", args=("--x",)), ll)
+    assert plain != option
+    assert plain["flags"] == [] and option["flags"] == ["--x"]
 
 
 @pytest.mark.skipif(

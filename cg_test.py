@@ -89,6 +89,7 @@ from regalloc.check import (
     check_value_flow,
     snapshot_value_flow,
 )
+from regalloc.regalloc import REGALLOC_EXPERIMENTS
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
 from x86.cmov_conversion import x86_convert_cmovs
@@ -158,6 +159,8 @@ class CGContext:
     demand_placement: bool = False
     regalloc: Literal["current", "two-phase"] = "current"
     carry_loop_invariants: bool = True
+    # Default-off allocator heuristics under evaluation (doc/regalloc.md).
+    regalloc_experiments: frozenset[str] = frozenset()
     scheduler: Literal["current", "pressure"] = "pressure"
     count_clobbers: bool = False
     parallel_loads: bool = True
@@ -637,6 +640,7 @@ def _stage_x86_allocate_registers(state: StageContext) -> None:
         state.policy,
         state.codegen.regalloc,
         state.codegen.carry_loop_invariants,
+        state.codegen.regalloc_experiments,
     )
 
 
@@ -1454,6 +1458,16 @@ def main(argv: list[str] | None = None) -> None:
         "own through it (regalloc/loop_invariants.py; default: on)",
     )
     parser.add_argument(
+        "--regalloc-experiment",
+        action="append",
+        choices=sorted(REGALLOC_EXPERIMENTS),
+        default=[],
+        metavar="NAME",
+        help="enable a default-off allocator heuristic under evaluation; "
+        'repeatable (doc/regalloc.md, "Experiments"): '
+        + ", ".join(sorted(REGALLOC_EXPERIMENTS)),
+    )
+    parser.add_argument(
         "--stack-coloring",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -1703,6 +1717,7 @@ def main(argv: list[str] | None = None) -> None:
             demand_placement=args.demand_placement,
             regalloc=args.regalloc,
             carry_loop_invariants=args.carry_loop_invariants,
+            regalloc_experiments=frozenset(args.regalloc_experiment),
             scheduler=args.scheduler,
             count_clobbers=args.sethi_ullman_clobbers,
             parallel_loads=args.parallel_loads,

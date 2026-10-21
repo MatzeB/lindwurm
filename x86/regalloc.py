@@ -136,6 +136,7 @@ def x86_allocate_registers(
     policy: X86Policy | None = None,
     allocator: Literal["current", "two-phase"] = "current",
     carry_loop_invariants: bool = True,
+    experiments: frozenset[str] = frozenset(),
 ) -> None:
     unallocatable_units = 0
     for register in RESERVED:
@@ -172,6 +173,7 @@ def x86_allocate_registers(
         copy_register_class=copy_register_class,
         pressure_banks=pressure_banks,
         carry_loop_invariants=carry_loop_invariants,
+        experiments=experiments,
     )
     if allocator == "two-phase":
         allocate_two_phase(ctx, function, make_jump)
