@@ -358,16 +358,34 @@ value on some path.
 `trymove`, sphereflake and `regalloc_loop_dormant_exchange.mi` as guards.
 `evict-two-part` prices a value without a stack copy at
 `_spill_store_cost()`, the store `_spill_restore_cost()` also uses, plus
-its restores per instruction of distance. Two costs it takes in full.
-A value waiting for the return pays its store at the entry's frequency
-and its restores undivided: `_spill_store_cost()` puts the store at the
-evicting block when that is colder, but every path to a return needs the
-slot, so the store lands on the hot paths (gobmk's `trymove` saved a
-third callee-saved register on its common path when that was missing).
-And a constant that a loop around the eviction reads in place is
-recreated every round, so its loop weight is not spread over the
-distance either (gobmk's `do_dfa_matchpat` recreated a global address in
-its innermost loop).
+its restores per instruction of distance. A value waiting for the return
+pays its store at the entry's frequency: `_spill_store_cost()` puts the
+store at the evicting block when that is colder, but every path to a
+return needs the slot, so the store lands on the hot paths (gobmk's
+`trymove` saved a third callee-saved register on its common path when
+that was missing). Its restores stay spread over the distance. Counting
+them in full as well puts such values on the plain scale and all others
+on the density scale, the flaw of `evict-density-body`: the caller's
+values then stay in place while loop values are turned out instead
+(gobmk's `do_play_move`, fannkuch). A constant that a loop around the
+eviction reads in place is recreated every round, so its loop weight is
+not spread over the distance (gobmk's `do_dfa_matchpat` recreated a
+global address in its innermost loop).
+
+**Result.** On SPEC and zstd the cost split alone beats `evict-density`
+and its variants: their gains in the zstd decoder and P7Viterbi, while
+`trymove` and `komaster_trymove` execute what the baseline does, and
+nothing on function_bench gets worse.
+Left is `do_dfa_matchpat`. With the global address priced by its loop,
+its first argument, the pattern automaton, becomes the victim: it is
+evicted in the innermost loop, which does not read it and where it is
+dormant, and reloaded on every round of the loop around that one, which
+does. Pricing a value that lives through a loop by the reads of every
+loop around the eviction keeps that pointer, but adds far more stack
+traffic elsewhere than it saves, the Huffman decoders' above all, as
+`loop-read-weight` did. The next attempt would count only the rounds the
+eviction adds a reload to: the loops between the eviction and the next
+use, not every loop the value lives through.
 
 ## Regression safety
 

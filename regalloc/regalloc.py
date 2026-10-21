@@ -94,7 +94,8 @@ DEBUG = False
 # - evict-two-part: victims rank by their store in full plus their restores
 #   per instruction of distance to their next use, one scale for values
 #   with and without a stack copy; a constant recreated in every round of a
-#   loop and a value waiting for the return pay in full (_two_part_cost()).
+#   loop pays in full, and a value waiting for the return pays its store
+#   where the entry pays it (_two_part_cost()).
 # - carried-entry-store: a carried header argument that is evicted inside
 #   its loop is stored on the edges into the loop, once per entry, rather
 #   than at the header or the eviction, once per round
@@ -1234,12 +1235,15 @@ def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
 
     A value with a valid stack copy thus costs only its restores' density,
     and a value without one cannot become cheaper than its store by waiting
-    long. Two costs are not spread over the distance either: recreating a
-    constant in every round of a loop that reads it in place, and the save
-    and restore of a value that only waits for the return, the caller's
-    value in a callee-saved register. Every path to a return needs that
-    value's slot, so the store lands on the hot paths into the function
-    whatever block evicts it (gobmk's `trymove`)."""
+    long. Recreating a constant in every round of a loop that reads it in
+    place is not spread over the distance either. A value that only waits
+    for the return, the caller's value in a callee-saved register, pays its
+    store at its definition, the entry, even where the evicting block is
+    colder: every path to a return needs its slot, so the save lands on the
+    hot paths into the function whatever block evicts it (gobmk's
+    `trymove`). Its restores stay spread like any other value's; counting
+    them in full, too, ranks it on another scale than the values it
+    competes with (gobmk's `do_play_move`, fannkuch)."""
     ahead = state.next_uses.lookahead(value)
     if _is_rematerializable(value):
         return max(
@@ -1247,8 +1251,9 @@ def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
             _loop_rematerialization_weight(state, value),
         )
     if value not in state.in_memory and _waits_for_return(value):
-        return 2.0 * (_weight(state.ctx, value_block(value)) + ahead.use_weight)
-    store = _spill_store_cost(state, value)
+        store = _weight(state.ctx, value_block(value))
+    else:
+        store = _spill_store_cost(state, value)
     return 2.0 * (store + ahead.use_weight / max(distance, 1))
 
 
