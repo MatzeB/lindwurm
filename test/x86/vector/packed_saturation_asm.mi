@@ -631,13 +631,10 @@ func @sadd_sat_3i16_0 {
 // sadd_sat_3i16_0:
 // 	.cfi_startproc
 // 	movss	(%rdi), %xmm0
-// 	xorps	%xmm1, %xmm1
-// 	punpckldq	%xmm1, %xmm0
 // 	pinsrw	$2, 4(%rdi), %xmm0
-// 	movss	(%rsi), %xmm2
-// 	punpckldq	%xmm1, %xmm2
-// 	pinsrw	$2, 4(%rsi), %xmm2
-// 	paddsw	%xmm2, %xmm0
+// 	movss	(%rsi), %xmm1
+// 	pinsrw	$2, 4(%rsi), %xmm1
+// 	paddsw	%xmm1, %xmm0
 // 	movss	%xmm0, (%rdx)
 // 	pextrw	$2, %xmm0, %eax
 // 	movw	%ax, 4(%rdx)
@@ -661,13 +658,10 @@ func @ssub_sat_3i16_0 {
 // ssub_sat_3i16_0:
 // 	.cfi_startproc
 // 	movss	(%rdi), %xmm0
-// 	xorps	%xmm1, %xmm1
-// 	punpckldq	%xmm1, %xmm0
 // 	pinsrw	$2, 4(%rdi), %xmm0
-// 	movss	(%rsi), %xmm2
-// 	punpckldq	%xmm1, %xmm2
-// 	pinsrw	$2, 4(%rsi), %xmm2
-// 	psubsw	%xmm2, %xmm0
+// 	movss	(%rsi), %xmm1
+// 	pinsrw	$2, 4(%rsi), %xmm1
+// 	psubsw	%xmm1, %xmm0
 // 	movss	%xmm0, (%rdx)
 // 	pextrw	$2, %xmm0, %eax
 // 	movw	%ax, 4(%rdx)
@@ -691,13 +685,10 @@ func @uadd_sat_3i16_0 {
 // uadd_sat_3i16_0:
 // 	.cfi_startproc
 // 	movss	(%rdi), %xmm0
-// 	xorps	%xmm1, %xmm1
-// 	punpckldq	%xmm1, %xmm0
 // 	pinsrw	$2, 4(%rdi), %xmm0
-// 	movss	(%rsi), %xmm2
-// 	punpckldq	%xmm1, %xmm2
-// 	pinsrw	$2, 4(%rsi), %xmm2
-// 	paddusw	%xmm2, %xmm0
+// 	movss	(%rsi), %xmm1
+// 	pinsrw	$2, 4(%rsi), %xmm1
+// 	paddusw	%xmm1, %xmm0
 // 	movss	%xmm0, (%rdx)
 // 	pextrw	$2, %xmm0, %eax
 // 	movw	%ax, 4(%rdx)
@@ -721,13 +712,10 @@ func @usub_sat_3i16_0 {
 // usub_sat_3i16_0:
 // 	.cfi_startproc
 // 	movss	(%rdi), %xmm0
-// 	xorps	%xmm1, %xmm1
-// 	punpckldq	%xmm1, %xmm0
 // 	pinsrw	$2, 4(%rdi), %xmm0
-// 	movss	(%rsi), %xmm2
-// 	punpckldq	%xmm1, %xmm2
-// 	pinsrw	$2, 4(%rsi), %xmm2
-// 	psubusw	%xmm2, %xmm0
+// 	movss	(%rsi), %xmm1
+// 	pinsrw	$2, 4(%rsi), %xmm1
+// 	psubusw	%xmm1, %xmm0
 // 	movss	%xmm0, (%rdx)
 // 	pextrw	$2, %xmm0, %eax
 // 	movw	%ax, 4(%rdx)
