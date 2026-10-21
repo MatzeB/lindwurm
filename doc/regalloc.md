@@ -1032,6 +1032,14 @@ compares such variants from one checkout as configurations like
 of the assembly key (doc/bench.md). An experiment becomes the default, or
 goes, once its measurements say which.
 
+Spill-cost heuristics that need to know how much a loop reads a value share
+`RegAllocContext.loop_read_weights`, recorded for every loop before
+allocation changes anything (`regalloc/loop_reads.py`). A read is what a
+reload would serve: one per operation reading the value, however many of its
+operands name it, and one per edge passing it to block arguments, however
+many; a back edge passing a header argument to itself does not read it, and
+state operands are no reads. Each read weighs its block's frequency.
+
 ## Measurements
 
 Slot sharing, not the lookahead alone, is what reduces the spill cost of

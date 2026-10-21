@@ -15,6 +15,7 @@ import math
 from collections.abc import Callable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
+from functools import partial
 from itertools import chain, groupby
 
 from analysis.block_frequency import (
@@ -69,6 +70,7 @@ from .liveness import (
     print_liveness,
 )
 from .loop_invariants import CarriedValue, carry_loop_invariants
+from .loop_reads import loop_read_weights
 from .nextuse import LOOP_EXIT_PENALTY
 
 DEBUG = False
@@ -333,6 +335,12 @@ class RegAllocContext:
     filled_on_entry: ValueSet = field(default_factory=set, repr=False)
     # Names from REGALLOC_EXPERIMENTS that are enabled.
     experiments: frozenset[str] = frozenset()
+    # Per loop, the block-frequency weighted reads of each value inside it
+    # (regalloc/loop_reads.py): what keeping the value in memory throughout
+    # the loop costs in reloads. From the MIR before allocation.
+    loop_read_weights: dict[Loop[Block], dict[Value, float]] = field(
+        default_factory=dict, repr=False
+    )
 
 
 def get_register(value: Value) -> Register:
@@ -950,6 +958,9 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
         ctx.loop_clobbers[loop] = clobbers
         if loop.depth == 0:
             continue
+        ctx.loop_read_weights[loop] = loop_read_weights(
+            _ordered_members(loop), partial(_weight, ctx)
+        )
         header = loop.members[0]
         assert isinstance(header, Block)
         for value in ctx.liveness[header].live_in:
@@ -959,6 +970,19 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
                 ctx.loop_rematerialization.setdefault(value, {})[loop] = _weight(
                     ctx, header
                 )
+
+
+def _ordered_members(loop: Loop[Block]) -> list[Block]:
+    """The blocks of `loop` and its nested loops in the loop tree's order."""
+    blocks: list[Block] = []
+    pending: list[Loop[Block] | Block] = [loop]
+    while pending:
+        member = pending.pop()
+        if isinstance(member, Loop):
+            pending.extend(reversed(member.members))
+        else:
+            blocks.append(member)
+    return blocks
 
 
 def _measure_loop_pressure(ctx: RegAllocContext, function: MIFunction) -> None:
