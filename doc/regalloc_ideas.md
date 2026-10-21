@@ -424,6 +424,13 @@ combined, check:
   so it costs a jump to the shared continuation as well: Spirit under
   `join-bundle-cost` executes more jumps and no more stack traffic, and
   `evict-density` adds direct jumps across the SPEC and zstd programs.
+  The copies count wherever they land: a preserved value that a call
+  then takes as a fixed-register argument goes through one more register
+  on its way there, and its neighbours' home copies follow (zstd's
+  `ZSTD_compressBlock_doubleFast_extDict_generic` under
+  `call-preserve-exchange`, across `ZSTD_count_2segments`: fewer stack
+  accesses, more moves). Both values have reads in the loop there, so
+  rejecting values without loop reads does not catch it.
 - The read weights count potential reloads, not certain ones: once a
   restored value is in a register, several reads can share it until
   pressure or a call turns it out again, and a folded read adds no
