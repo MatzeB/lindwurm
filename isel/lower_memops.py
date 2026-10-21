@@ -121,10 +121,17 @@ def _chunks(
     policy: MemoryLoweringPolicy,
     limit: int,
 ) -> list[tuple[int, MemOpAccess]] | None:
-    """Plan every access before mutation, including any overlapping last chunk."""
+    """Plan every access before mutation, including any overlapping last
+    chunk: one that replaces several smaller accesses, or a vector whose
+    rest no integer access covers, as LLVM's findOptimalMemOpLowering does
+    (a memset then needs no second splat)."""
     chunks: list[tuple[int, MemOpAccess]] = []
     offset = 0
     first = 0
+    widest_integer = max(
+        (a.size for a in policy.accesses if isinstance(a.type, IntegerType)),
+        default=1,
+    )
 
     while offset < size:
         remaining = size - offset
@@ -143,7 +150,13 @@ def _chunks(
                 and chunks
                 and width > remaining
                 and index + 1 < len(policy.accesses)
-                and policy.accesses[index + 1].size < remaining
+                and (
+                    policy.accesses[index + 1].size < remaining
+                    or (
+                        isinstance(access.type, VectorType)
+                        and remaining > widest_integer
+                    )
+                )
                 and _aligned(
                     access, size - width, source_alignment, destination_alignment
                 )
@@ -164,7 +177,19 @@ def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
     Shared by MIR expansion and the libcall fallback. Unsupported overloads,
     bundles and calling conventions need their own lowering; malformed types
     on a recognized overload are errors. Operands come from the current MIR.
+    The `.inline` variants, which must not call the library, are
+    `inline_memory_intrinsic_routine()`'s.
     """
+    return _memory_intrinsic(value, size_bits, inline=False)
+
+
+def inline_memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
+    """`memory_intrinsic_routine()` for `llvm.memcpy.inline` and
+    `llvm.memset.inline`, which expand at every constant size."""
+    return _memory_intrinsic(value, size_bits, inline=True)
+
+
+def _memory_intrinsic(value: Operation, size_bits: int, *, inline: bool) -> str | None:
     if value.name is not ops.I_Call:
         return None
     target = g.payload(value.operands[0].value)
@@ -183,10 +208,13 @@ def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
     if len(parts) < 3 or parts[0] != "llvm":
         return None
     routine = parts[1]
-    if routine not in ("memcpy", "memmove", "memset"):
+    if routine not in (
+        ("memcpy", "memset") if inline else ("memcpy", "memmove", "memset")
+    ):
         return None
     pointer_suffix = "p0" if routine == "memset" else "p0.p0"
-    prefix = f"llvm.{routine}.{pointer_suffix}.i"
+    variant = f"{routine}.inline" if inline else routine
+    prefix = f"llvm.{variant}.{pointer_suffix}.i"
     if not name.startswith(prefix) or not name[len(prefix) :].isdigit():
         return None
     length_type = IntegerType(int(name[len(prefix) :]))
@@ -318,7 +346,7 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
     return value
 
 
-def _constant_source(
+def constant_source(
     source: Value, layout: DataLayout, depth: int = 0
 ) -> tuple[GlobalVariable, int] | None:
     """The constant global and offset a copy reads from, if known."""
@@ -332,7 +360,7 @@ def _constant_source(
         offset = g.int_constant(amount)
         if offset is None:
             return None
-        address = _constant_source(base, layout, depth + 1)
+        address = constant_source(base, layout, depth + 1)
         if address is not None:
             return address[0], address[1] + offset
     return None
@@ -347,7 +375,7 @@ def _source_constants(
     from a constant pool instead, which is no better than reading the source,
     so only zeros replace a vector load, as in LLVM's getMemcpyLoadsAndStores.
     """
-    address = _constant_source(source, layout)
+    address = constant_source(source, layout)
     if address is None:
         return {}
     variable, base = address
@@ -454,13 +482,14 @@ def lower_memory_intrinsics(
     """Expand bounded memory calls using current MIR data and state operands.
 
     Run before vector and scalar legalization. No access extends past the
-    requested length. Zero bytes forward incoming state without touching either
-    pointer. Non-integral-pointer modules keep copies: integer accesses cannot
+    requested length. The `.inline` variants expand at every constant size,
+    whatever the policy's limits, as LLVM's `AlwaysInline`. Zero bytes
+    forward incoming state without touching either pointer.
+    Non-integral-pointer modules keep copies: integer accesses cannot
     preserve external pointer state. All eligibility/budget checks precede
-    mutation of a call; unsupported calls remain available to libcall lowering.
+    mutation of a call; unsupported calls remain available to libcall
+    lowering.
     """
-    if policy.max_bytes == 0:
-        return False
     specification = data_layout.specification
     if isinstance(specification, bytes):
         specification = specification.decode("ascii")
@@ -469,7 +498,11 @@ def lower_memory_intrinsics(
     changed = False
     for block in function:
         for call in tuple(block.operations):
-            routine = memory_intrinsic_routine(call, data_layout.pointer_size_bits())
+            pointer_bits = data_layout.pointer_size_bits()
+            routine = memory_intrinsic_routine(call, pointer_bits)
+            inline = routine is None
+            if inline:
+                routine = inline_memory_intrinsic_routine(call, pointer_bits)
             if routine is None:
                 continue
             length = g.call_arguments(call)[2]
@@ -479,7 +512,9 @@ def lower_memory_intrinsics(
             if constant is None:
                 continue
             size = constant & ((1 << length_type.bits) - 1)
-            if size > policy.max_bytes or size >= 1 << (index_type.bits - 1):
+            if size >= 1 << (index_type.bits - 1) or (
+                not inline and (policy.max_bytes == 0 or size > policy.max_bytes)
+            ):
                 continue
             if non_integral and routine != "memset":
                 continue
@@ -487,14 +522,14 @@ def lower_memory_intrinsics(
             source_alignment = (
                 destination_alignment if routine == "memset" else _alignment(call, 1)
             )
+            if inline:
+                limit = size
+            elif routine == "memset":
+                limit = policy.max_set_stores
+            else:
+                limit = policy.max_copy_stores
             chunks = _chunks(
-                size,
-                source_alignment,
-                destination_alignment,
-                policy,
-                policy.max_set_stores
-                if routine == "memset"
-                else policy.max_copy_stores,
+                size, source_alignment, destination_alignment, policy, limit
             )
             if chunks is None:
                 continue

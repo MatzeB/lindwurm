@@ -1,8 +1,7 @@
 """Choose memory expansion types from implemented x86 features and tuning.
 
-LLVM's getOptimalMemOpType and store budgets guide this policy. Our selector
-currently supports one XMM per vector, so AVX features do not enable wider
-types yet. See doc/x86_isel.md for the comparison with LLVM.
+LLVM's getOptimalMemOpType and store budgets guide this policy. See
+doc/x86_isel.md for the comparison with LLVM.
 
 `masked_memory_legality()` is the hook of `expand_masked_memory()`: the
 masked loads, stores, gathers and scatters that x86 selects as they are,
@@ -21,13 +20,32 @@ from x86.policy import X86Policy
 
 
 def memory_lowering_policy(policy: X86Policy) -> MemoryLoweringPolicy:
+    """As LLVM's `getOptimalMemOpType()`: 32-byte vectors with AVX unless
+    the CPU prefers 128-bit ones, 16-byte vectors with SSE2, at any
+    alignment unless unaligned 16-byte accesses are slow."""
     accesses = SCALAR_ACCESSES
+    features = policy.features
     required = X86Feature.FeatureSSE1 | X86Feature.FeatureSSE2
-    if required in policy.features:
-        alignment = 16 if X86Feature.TuningSlowUAMem16 in policy.features else 1
-        # Dword splats use the SSE2 shuffle supported by our selector; byte
-        # shuffles currently expand into masks/shifts per lane.
-        accesses = (MemOpAccess(VectorType(IntegerType(32), 4), alignment), *accesses)
+    if required in features:
+        alignment = 16 if X86Feature.TuningSlowUAMem16 in features else 1
+        # A memset splats its byte: with SSSE3 one `pshufb` (`vpbroadcastb`
+        # with AVX2), as byte lanes, as LLVM's v16i8 and v32i8. With SSE2
+        # alone the byte would take a shift per lane, the dword one
+        # `pshufd`.
+        element = IntegerType(8 if X86Feature.FeatureSSSE3 in features else 32)
+        widths = [16]
+        if X86Feature.FeatureAVX in features and (
+            X86Feature.TuningPrefer128Bit not in features
+            or X86Feature.TuningAllowLight256Bit in features
+        ):
+            widths.insert(0, 32)
+        accesses = (
+            *(
+                MemOpAccess(VectorType(element, width * 8 // element.bits), alignment)
+                for width in widths
+            ),
+            *accesses,
+        )
     return MemoryLoweringPolicy(
         max_bytes=policy.memory_inline_max_bytes,
         accesses=accesses,

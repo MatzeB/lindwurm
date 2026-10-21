@@ -148,7 +148,7 @@ def test_replacement_call_is_planned_in_generic_mir() -> None:
     [
         (
             "memcpy.inline.p0.p0.i64",
-            "ptr null, ptr null, i64 0, i1 false",
+            "ptr null, ptr null, i64 %n, i1 false",
             "ptr, ptr, i64, i1",
         ),
         ("memcpy.p0.p0.i64", "ptr null, ptr null, i64 0, i1 true", "ptr, ptr, i64, i1"),
@@ -174,7 +174,7 @@ def test_ineligible_intrinsics_are_rejected(
 ) -> None:
     module = _parse(f"""
         declare void @llvm.{name}({types})
-        define void @test() {{
+        define void @test(i64 %n) {{
             call void @llvm.{name}({arguments})
             ret void
         }}

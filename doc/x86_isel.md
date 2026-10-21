@@ -1443,20 +1443,23 @@ this hook.
   so that their computation sinks below the branch.
 - **Small memory intrinsics**: generic MIR expansion handles constant-size,
   nonvolatile `llvm.memcpy`/`memmove`/`memset` in address space zero before
-  vector and scalar legalization. `X86Policy.memory_inline_max_bytes` defaults to 64;
-  set it to zero to keep the libcall path for every size. Chunks use ordinary
-  16-byte vectors where SSE2 and tuning permit, plus 8/4/2/1-byte integers.
-  Store budgets and overlapping tails are described below.
-  Memcpy uses parallel load/store pairs, joined at the end. Memmove joins all
-  parallel reads before a serial store sequence; memset joins parallel stores.
-  See [memory expansion](isel.md#small-memory-intrinsics).
+  vector and scalar legalization, and `llvm.memcpy.inline`/`memset.inline`
+  at every constant size. The store budgets decide what expands;
+  `X86Policy.memory_inline_max_bytes` (512) only admits what they cover,
+  and zero keeps the libcall path for every size. Chunks use 32-byte
+  vectors with AVX, 16-byte vectors where SSE2 and tuning permit, plus
+  8/4/2/1-byte integers. Store budgets and overlapping tails are described
+  below. Memcpy uses parallel load/store pairs, joined at the end. Memmove
+  joins all parallel reads before a serial store sequence; memset joins
+  parallel stores. See [memory expansion](isel.md#small-memory-intrinsics).
 - **Library calls**: `expand_memory_intrinsic()` builds ordinary calls for
   memory intrinsics left after MIR expansion, including large and variable
   lengths. Lengths narrower than the 64-bit `size_t` are zero-extended, as is memset's byte to
   the 32-bit C `int`. The ordinary call selector handles ABI constraints,
   clobbers and frame setup, using the intrinsic's original state position.
-  The unused pointer return is discarded. Volatile, inline and atomic variants
-  and lengths wider than `size_t` require other lowering and are rejected.
+  The unused pointer return is discarded. Volatile and atomic variants,
+  the `.inline` ones of a size not known, and lengths wider than `size_t`
+  require other lowering and are rejected.
   The elementary functions such as `llvm.pow` call the libm function of
   the same name (with `f` for `float`) the same way, and so do
   `llvm.floor`, `ceil`, `trunc`, `rint`, `nearbyint` and `round` without
@@ -1526,16 +1529,25 @@ this hook.
 ## Memory intrinsic policy
 
 `x86/isel/memops.py` translates `X86Policy` into the generic MIR expansion policy.
-The byte limit defaults to 64 and remains independently configurable.
 `memory_inline_max_stores` defaults to 8 for memcpy/memmove;
 `memset_inline_max_stores` defaults to 16. Function `optsize`/`minsize` attributes
 reduce these budgets to 4 and 8. The copy budget also bounds the number of
-simultaneously live source chunks in memmove; the byte cap applies independently.
-These match LLVM's
-[x86 store budgets](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Target/X86/X86ISelLowering.cpp#L2858).
+simultaneously live source chunks in memmove. These match LLVM's
+[x86 store budgets](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Target/X86/X86ISelLowering.cpp#L2858),
+which alone decide in LLVM: the byte limit, 512 by default, is what 16
+stores of 32 bytes cover, so it decides nothing unless set lower.
 
-With SSE/SSE2 the first type is `<4 x i32>` (16 bytes), followed by i64/i32/i16/i8.
-The dword lanes suit the selector's existing SSE2 splat patterns. Targets with
+With AVX the first type is a 32-byte vector, unless the CPU prefers 128-bit
+vectors (`TuningPrefer128Bit` without `TuningAllowLight256Bit`, as LLVM's
+`useLight256BitInstructions()`); with SSE2 a 16-byte one; then
+i64/i32/i16/i8. The vectors have byte lanes with SSSE3, so that a memset
+splats its byte with one `pshufb` (`vpbroadcastb` with AVX2), as LLVM's
+`v16i8` and `v32i8` do; with SSE2 alone they have dword lanes, splatted by
+`pshufd` from the byte multiplied by 0x01010101, as a byte splat would take
+a shift per lane. A last vector overlaps the one before where no integer
+access covers the rest in one, as in LLVM's `findOptimalMemOpLowering()`:
+80 bytes are three 32-byte stores from one splat, not two and a 16-byte
+one from a second. Targets with
 `TuningSlowUAMem16` require both ends to have 16-byte alignment before using a
 vector; final overlapping accesses must satisfy that alignment too. With SSE2
 disabled, only integer accesses are offered. All accesses fit within the
@@ -1552,9 +1564,11 @@ chooses 64-byte vectors with AVX-512 and a suitable preferred vector width,
 It checks size, slow unaligned accesses and `noimplicitfloat`; x86-64's scalar
 fallback is i64 for at least eight bytes, otherwise i32. Its current SSE2
 preference is `<16 x i8>`, letting later legalization pick a splat sequence.
-Our selector currently expands arbitrary byte shuffles per lane, which is why
-our policy chooses dword lanes. We retain an additional byte cap and decline
-unsupported intrinsic variants; this is not a port of all LLVM memory lowering.
+Where the store budget does not cover a constant size up to 128 bytes, LLVM
+uses `rep movsb` (with ERMSB) or `rep movsq`/`movsl` and `rep stos` for
+4-byte aligned ranges, and with `minsize` always `rep movsb`/`stosb`; with
+32-byte vectors no such size is left on AVX targets, and we call the
+library instead (TODO.md, "Library calls LLVM's backend expands").
 
 ## Late combining
 

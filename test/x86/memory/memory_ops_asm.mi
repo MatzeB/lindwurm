@@ -1,0 +1,295 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @memset_80(ptr, i8) #0
+declare void @memset_zero_400(ptr) #0
+declare void @memset_136(ptr, i8) #0
+declare void @memset_31_ssse3(ptr, i8) #1
+declare void @memset_31_sse2(ptr, i8) #2
+declare void @memcpy_100(ptr, ptr) #0
+declare void @memcpy_48(ptr, ptr) #0
+declare void @memmove_200(ptr, ptr) #0
+declare void @memcpy_288(ptr, ptr) #0
+declare void @memcpy_inline_288(ptr, ptr) #0
+declare void @memset_inline_minsize(ptr, i8) #3
+declare void @llvm.memcpy.inline.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memset.inline.p0.i64(ptr, i8, i64, i1)
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+attributes #0 = { nounwind "target-cpu"="x86-64-v3" }
+attributes #1 = { nounwind "target-cpu"="x86-64-v2" }
+attributes #2 = { nounwind "target-cpu"="x86-64" }
+attributes #3 = { minsize nounwind optsize "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @memset_80 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 80"]
+    %llvm.memset.p0.i64:llvm<ptr> = g.global [@llvm.memset.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, i8, i64, i1)">] %llvm.memset.p0.i64, %d, %v, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memset_80:
+// 	vmovd	%esi, %xmm0
+// 	vpbroadcastb	%xmm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	%ymm0, 48(%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @memset_zero_400 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %d:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 400"]
+    %3:llvm<i8> = g.constant [constant="i8 0"]
+    %llvm.memset.p0.i64:llvm<ptr> = g.global [@llvm.memset.p0.i64]
+    %4:state = g.call [function_type=llvm<"void (ptr, i8, i64, i1)">] %llvm.memset.p0.i64, %d, %3, %2, %1, %0
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// memset_zero_400:
+// 	vxorps	%ymm0, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	%ymm0, 64(%rdi)
+// 	vmovups	%ymm0, 96(%rdi)
+// 	vmovups	%ymm0, 128(%rdi)
+// 	vmovups	%ymm0, 160(%rdi)
+// 	vmovups	%ymm0, 192(%rdi)
+// 	vmovups	%ymm0, 224(%rdi)
+// 	vmovups	%ymm0, 256(%rdi)
+// 	vmovups	%ymm0, 288(%rdi)
+// 	vmovups	%ymm0, 320(%rdi)
+// 	vmovups	%ymm0, 352(%rdi)
+// 	vmovups	%ymm0, 368(%rdi)
+// 	retq
+// ```
+func @memset_136 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 136"]
+    %llvm.memset.p0.i64:llvm<ptr> = g.global [@llvm.memset.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, i8, i64, i1)">] %llvm.memset.p0.i64, %d, %v, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memset_136:
+// 	vmovd	%esi, %xmm0
+// 	movzbl	%sil, %esi
+// 	movabsq	$72340172838076673, %rax
+// 	imulq	%rax, %rsi
+// 	movq	%rsi, 128(%rdi)
+// 	vpbroadcastb	%xmm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	%ymm0, 64(%rdi)
+// 	vmovups	%ymm0, 96(%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @memset_31_ssse3 {
+  attributes nounwind "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 31"]
+    %llvm.memset.p0.i64:llvm<ptr> = g.global [@llvm.memset.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, i8, i64, i1)">] %llvm.memset.p0.i64, %d, %v, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memset_31_ssse3:
+// 	movd	%esi, %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	pshufb	%xmm1, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	movups	%xmm0, 15(%rdi)
+// 	retq
+// ```
+func @memset_31_sse2 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 31"]
+    %llvm.memset.p0.i64:llvm<ptr> = g.global [@llvm.memset.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, i8, i64, i1)">] %llvm.memset.p0.i64, %d, %v, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memset_31_sse2:
+// 	movzbl	%sil, %esi
+// 	imull	$16843009, %esi, %esi
+// 	movd	%esi, %xmm0
+// 	pshufd	$0, %xmm0, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	movups	%xmm0, 15(%rdi)
+// 	retq
+// ```
+func @memcpy_100 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 100"]
+    %llvm.memcpy.p0.p0.i64:llvm<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memcpy.p0.p0.i64, %d, %s, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memcpy_100:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	32(%rsi), %ymm0
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	64(%rsi), %ymm0
+// 	vmovups	%ymm0, 64(%rdi)
+// 	movl	96(%rsi), %esi
+// 	movl	%esi, 96(%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @memcpy_48 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 48"]
+    %llvm.memcpy.p0.p0.i64:llvm<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memcpy.p0.p0.i64, %d, %s, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memcpy_48:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	16(%rsi), %ymm0
+// 	vmovups	%ymm0, 16(%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @memmove_200 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 200"]
+    %llvm.memmove.p0.p0.i64:llvm<ptr> = g.global [@llvm.memmove.p0.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memmove.p0.p0.i64, %d, %s, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memmove_200:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	160(%rsi), %ymm1
+// 	vmovups	128(%rsi), %ymm2
+// 	vmovups	96(%rsi), %ymm3
+// 	vmovups	64(%rsi), %ymm4
+// 	vmovups	32(%rsi), %ymm5
+// 	movq	192(%rsi), %rsi
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm5, 32(%rdi)
+// 	vmovups	%ymm4, 64(%rdi)
+// 	vmovups	%ymm3, 96(%rdi)
+// 	vmovups	%ymm2, 128(%rdi)
+// 	vmovups	%ymm1, 160(%rdi)
+// 	movq	%rsi, 192(%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @memcpy_288 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 288"]
+    %llvm.memcpy.p0.p0.i64:llvm<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memcpy.p0.p0.i64, %d, %s, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memcpy_288:
+// 	pushq	%rax
+// 	movl	$288, %edx
+// 	callq	memcpy@PLT
+// 	popq	%rax
+// 	retq
+// ```
+func @memcpy_inline_288 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %d:llvm<ptr>, %s:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 288"]
+    %llvm.memcpy.inline.p0.p0.i64:llvm<ptr> = g.global [@llvm.memcpy.inline.p0.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memcpy.inline.p0.p0.i64, %d, %s, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memcpy_inline_288:
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	32(%rsi), %ymm0
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	64(%rsi), %ymm0
+// 	vmovups	%ymm0, 64(%rdi)
+// 	vmovups	96(%rsi), %ymm0
+// 	vmovups	%ymm0, 96(%rdi)
+// 	vmovups	128(%rsi), %ymm0
+// 	vmovups	%ymm0, 128(%rdi)
+// 	vmovups	160(%rsi), %ymm0
+// 	vmovups	%ymm0, 160(%rdi)
+// 	vmovups	192(%rsi), %ymm0
+// 	vmovups	%ymm0, 192(%rdi)
+// 	vmovups	224(%rsi), %ymm0
+// 	vmovups	%ymm0, 224(%rdi)
+// 	vmovups	256(%rsi), %ymm0
+// 	vmovups	%ymm0, 256(%rdi)
+// 	vzeroupper
+// 	retq
+// ```
+func @memset_inline_minsize {
+  attributes minsize nounwind optsize "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %d:llvm<ptr>, %v:llvm<i8>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 100"]
+    %llvm.memset.inline.p0.i64:llvm<ptr> = g.global [@llvm.memset.inline.p0.i64]
+    %3:state = g.call [function_type=llvm<"void (ptr, i8, i64, i1)">] %llvm.memset.inline.p0.i64, %d, %v, %2, %1, %0
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// memset_inline_minsize:
+// 	vmovd	%esi, %xmm0
+// 	movzbl	%sil, %esi
+// 	imull	$16843009, %esi, %esi
+// 	movl	%esi, 96(%rdi)
+// 	vpbroadcastb	%xmm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vmovups	%ymm0, 32(%rdi)
+// 	vmovups	%ymm0, 64(%rdi)
+// 	vzeroupper
+// 	retq
+// ```

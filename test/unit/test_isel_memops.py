@@ -210,7 +210,6 @@ def test_constant_fill_and_unsigned_length(bits: int, fill: int) -> None:
     "variant",
     [
         "volatile",
-        "inline",
         "atomic",
         "wide",
         "bundle",
@@ -223,8 +222,6 @@ def test_unsupported_forms_stay_unchanged(variant: str) -> None:
     source = _source("memcpy", "0")
     if variant == "volatile":
         source = source.replace("i1 false", "i1 true")
-    elif variant == "inline":
-        source = source.replace("memcpy.p0", "memcpy.inline.p0")
     elif variant == "atomic":
         source = (
             source.replace("memcpy.p0", "memcpy.element.unordered.atomic.p0")

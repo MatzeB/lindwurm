@@ -855,10 +855,13 @@ before any mutation, so a rejected expansion leaves no partial work.
 
 The planner walks the types from large to small, checking both source and
 destination alignment at each offset. `allow_overlap` permits a final access
-ending exactly at the range end if it replaces multiple smaller accesses.
-It rechecks alignment at that adjusted offset. For example, with 16/8/4/2/1-byte
+ending exactly at the range end if it replaces multiple smaller accesses, or
+if it is a vector and no integer access covers the rest in one, as LLVM
+leaves the rest after a vector to integers. It rechecks alignment at that
+adjusted offset. For example, with 16/8/4/2/1-byte
 types, 31 bytes become two 16-byte accesses at offsets 0 and 15; 23 bytes become
 16 at offset 0 and 8 at offset 15; 24 bytes use 16 plus 8 without overlap.
+With a 32-byte type first, 80 bytes are 32-byte accesses at 0, 32 and 48.
 Without overlap, the planner partitions the range exactly. Neither mode
 accesses bytes outside the range. Source and destination alignments are taken
 independently from call operands; absent alignment means one byte. `PtrAdd`
@@ -899,8 +902,13 @@ scheduling and selection machinery. Only debug locations are copied: whole-copy
 metadata such as `tbaa.struct` cannot describe arbitrary slices unchanged.
 Use lists are maintained, and a second invocation does nothing.
 
-The intrinsic recognizer is shared with the libcall fallback. Inline and
-atomic variants, volatile accesses, other address spaces, operand bundles,
+`llvm.memcpy.inline` and `llvm.memset.inline` must not call the library;
+like LLVM's `AlwaysInline` lowering they expand at every constant size,
+whatever the byte limit and store budgets. A size not known has no
+lowering yet.
+
+The intrinsic recognizer is shared with the libcall fallback. Atomic
+variants, volatile accesses, other address spaces, operand bundles,
 non-default calling conventions, musttail calls and lengths wider than the
 target pointer require other lowering. Copies also remain intact in modules
 whose layout declares non-integral pointers: integer accesses may lose

@@ -71,13 +71,15 @@ class X86Policy:
     loop_alignment: int = 16
     # Inline ordinary constant-size memory intrinsics before MIR legalization.
     # Zero keeps the libcall path for every size. The store budgets below are
-    # LLVM's for x86 (a copy also needs one load per store); with 16-byte
-    # vector accesses they cover a 128-byte copy and a 256-byte set, which
-    # this limit admits. llc inlines every constant memset up to that size in
-    # SQLite, where 64 bytes left 34 sites zeroing 119 bytes to libc.
-    memory_inline_max_bytes: int = 256
+    # LLVM's for x86 (a copy also needs one load per store), and decide
+    # alone, as LLVM has no byte limit: with 32-byte vector accesses they
+    # cover a 256-byte copy and a 512-byte set, which this limit admits.
+    memory_inline_max_bytes: int = 512
     memory_inline_max_stores: int = 8
     memset_inline_max_stores: int = 16
+    # Expand constant-size memcmp/bcmp calls (isel/memcmp.py); off with
+    # `minsize`, as LLVM's ExpandMemCmp.
+    expand_memcmp: bool = True
     # Turn expensive integer-conditioned FP selects into conditional work.
     select_diamonds: bool = True
     # Protect pointer computations needed as values from address-mode folding.
