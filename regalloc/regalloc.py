@@ -85,12 +85,24 @@ DEBUG = False
 #   their next use, as LLVM normalizes spill weights by live range size,
 #   rather than by cost first and distance only among equal costs
 #   (_evict_register()).
+# - evict-density-body: evict-density for values read again in the body, but
+#   plain cost for a value that only waits for the return, as the caller's
+#   value in a callee-saved register does: its distance is no measure of
+#   what freeing its register costs (_waits_for_return()).
+# - evict-density-loop: evict-density inside loops only, where a victim
+#   needed again soon is reloaded on every round; elsewhere plain cost.
 # - carried-entry-store: a carried header argument that is evicted inside
 #   its loop is stored on the edges into the loop, once per entry, rather
 #   than at the header or the eviction, once per round
 #   (_carried_entry_edges()).
 REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
-    {"loop-read-weight", "evict-density", "carried-entry-store"}
+    {
+        "loop-read-weight",
+        "evict-density",
+        "evict-density-body",
+        "evict-density-loop",
+        "carried-entry-store",
+    }
 )
 
 type InsertionPoint = Operation
@@ -1169,7 +1181,16 @@ def _evict_register(
             and occupant not in state.ctx.demoted_arguments
             and value_block(occupant) not in state.ctx.loop_members[loop]
         )
-        if "evict-density" in state.ctx.experiments:
+        experiments = state.ctx.experiments
+        if (
+            "evict-density" in experiments
+            or ("evict-density-body" in experiments and not _waits_for_return(occupant))
+            or (
+                "evict-density-loop" in experiments
+                and loop is not None
+                and loop.depth > 0
+            )
+        ):
             cost /= max(distance, 1)
         key = (doomed, dormant, -cost, distance)
         if victim_key is None or key > victim_key:
@@ -1181,6 +1202,24 @@ def _evict_register(
     assert victim_register is not None
     _spill_value(state, victim, before, " (evicted)")
     return victim_register
+
+
+def _waits_for_return(value: Value) -> bool:
+    """Whether `value` is an argument of the entry block that nothing reads
+    but the edges into the exit: the caller's value in a callee-saved
+    register, which the function keeps or restores for its return.
+
+    Turning it out costs a store on the way in and a restore on every way
+    out, a push and a pop once frame layout is done, however far away the
+    return is: gobmk's trymove saved two callee-saved registers on the entry
+    path of every call, most of which return early, under evict-density.
+    """
+    if not isinstance(value.owner, Block) or value.owner.ins:
+        return False
+    return all(
+        isinstance(use, BlockEdgeOperand) and not use.owner.dest.outs
+        for use in value.uses
+    )
 
 
 def _take_register(
