@@ -210,3 +210,58 @@ def test_unvalidated_spawn_not_cached(
         bench.cached_dynamorio(benchmark, exe, tmp_path / "state")
     assert not exe.with_suffix(".dynamorio").exists()
     assert not list((tmp_path / "state/data").glob("*/profile.dynamorio"))
+
+
+@pytest.mark.parametrize("args", [(), ("child",)])
+def test_redirected_popen_rejection(
+    tmp_path: Path, _tools: dynamorio.Tools, args: tuple[str, ...]
+) -> None:
+    exe, benchmark = compile_fixture(tmp_path, "bench_popen")
+    benchmark.args = args
+    native = bench.run_with_input(benchmark, [str(exe), *args], True)
+    assert native.returncode == 0, native.stderr
+    parts = tmp_path / "segments"
+    parts.mkdir()
+    result = bench.run_with_input(
+        benchmark,
+        [
+            str(_tools.runner),
+            *dynamorio.OPTIONS,
+            "-c",
+            str(_tools.client),
+            "--output",
+            str(parts / "counts"),
+            "--",
+            str(exe),
+            *args,
+        ],
+        True,
+    )
+    assert result.stderr == ""
+    assert result.returncode == (0 if args else 255)
+    pattern = (
+        r"vfork/posix_spawn is unvalidated.*pid=\d+ tid=\d+ "
+        r"image=.*syscall=clone3?\(\d+\) flags=0x[0-9a-f]+"
+    )
+    with pytest.raises(RuntimeError, match=pattern):
+        dynamorio.manifest(parts, exe, tmp_path / "manifest", _tools)
+    assert not (tmp_path / "manifest").exists()
+    with pytest.raises(RuntimeError, match=pattern):
+        bench.cached_dynamorio(benchmark, exe, tmp_path / "state")
+    assert not exe.with_suffix(".dynamorio").exists()
+    assert not list((tmp_path / "state/data").glob("*/profile.dynamorio"))
+
+
+def test_rejection_without_stderr_or_profiles(tmp_path: Path) -> None:
+    # An abort need not execute the profile's exit callback. This protocol
+    # check also runs on hosts where the live Nix/DR tests are unavailable.
+    error = tmp_path / "counts.123.123.error"
+    error.write_text(
+        "instruction_counts: vfork/posix_spawn is unvalidated; "
+        "pid=123 tid=123 image=/program syscall=clone(56) flags=0x4111\n"
+    )
+    with pytest.raises(RuntimeError, match=r"pid=123.*syscall=clone\(56\)"):
+        dynamorio.check_rejections(tmp_path)
+    error.write_text("")
+    with pytest.raises(RuntimeError, match="empty rejection record"):
+        dynamorio.check_rejections(tmp_path)

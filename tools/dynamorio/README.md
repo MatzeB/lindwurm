@@ -94,5 +94,11 @@ is available. Ordinary exec-family libc wrappers that reach execve work.
 
 Policy failures report DYNAMORIO with a `--profiler callgrind` alternative;
 setup failures report SETUP with the same hint. No partial profile is cached.
+The client also saves failures as `counts.PID.TID.error` alongside segments,
+with the PID, TID, image, syscall and clone flags. The reader checks these
+before accepting any root exit status: redirected/closed application stderr
+and an ignored child failure cannot hide a rejection. In particular, `popen`
+may use the rejected CLONE_VFORK path even when ordinary fork works. Callgrind
+may reject that workload too if libc bypasses its `pthread_atfork` probe.
 Nix with flakes enabled is required for the default; a suite dev shell need
 not include DynamoRIO because this locked flake supplies it independently.

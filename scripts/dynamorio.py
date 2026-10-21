@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 OPTIONS = ("-max_elide_jmp", "0", "-max_elide_call", "0")
-FORMAT = 2
+FORMAT = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,7 +110,24 @@ def metadata(path: Path) -> dict[str, Any]:
     return values
 
 
+def check_rejections(directory: Path) -> None:
+    """Reject even a successful root if any process wrote a client error.
+
+    The application owns stderr and may redirect or close it. Error sidecars
+    use the client's output path instead and survive a child's ignored exit.
+    """
+    errors = sorted(directory.glob("counts.*.error"))
+    if errors:
+        details = "\n".join(
+            path.read_text(encoding="utf-8", errors="replace").strip()
+            or f"empty rejection record: {path.name}"
+            for path in errors
+        )
+        raise RuntimeError(f"DynamoRIO rejected workload: {details}")
+
+
 def manifest(directory: Path, exe: Path, out: Path, tools: Tools) -> float:
+    check_rejections(directory)
     paths = sorted(directory.glob("counts.*.csv"))
     if not paths:
         raise RuntimeError("DynamoRIO wrote no profiles")

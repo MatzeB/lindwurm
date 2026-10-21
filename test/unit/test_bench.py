@@ -1994,6 +1994,7 @@ def test_untimed_inputs_are_instruction_profiled(
         result = json.loads(args.json.read_text(encoding="utf-8"))["results"][0]
         assert result["status"] == ("SETUP" if profiler == "setup" else "DYNAMORIO")
         assert "--profiler callgrind" in result["detail"]
+        assert "syscall=clone3(435) flags=0x4100" in result["detail"]
         assert "Ir" not in result["counters"]
         assert not (tmp_path / "p.profile").exists()
         return
@@ -2012,7 +2013,11 @@ def test_untimed_inputs_are_instruction_profiled(
 
 
 def _rejected_dynamorio(*_args: object) -> None:
-    raise RuntimeError("DynamoRIO: unsupported process policy")
+    raise RuntimeError(
+        "DynamoRIO: unsupported process policy; pid=123 image=/"
+        + "long-runtime-directory/" * 12
+        + "program syscall=clone3(435) flags=0x4100"
+    )
 
 
 def test_exec_announcement_does_not_hide_a_missing_fork_reset(

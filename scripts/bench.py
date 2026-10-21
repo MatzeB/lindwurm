@@ -3050,6 +3050,7 @@ def cached_dynamorio(
                 *benchmark.args,
             ]
             result = run_with_input(benchmark, command, False, CALLGRIND_TIMEOUT)
+            dynamorio.check_rejections(parts)
             if (
                 result.returncode < 0
                 or result.returncode != expected_returncode
@@ -4407,7 +4408,9 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     result.status = profiler.upper()
                     result.detail = str(error)[:200]
                     if profiler == "dynamorio":
-                        result.detail = "try --profiler callgrind: " + result.detail
+                        # The client identifies the rejected process/image and
+                        # syscall; long executable paths must not cut those off.
+                        result.detail = f"try --profiler callgrind: {error}"
 
         by_label = {config.label: config for config in configs}
         recorded: list[ProfiledProgram] = []

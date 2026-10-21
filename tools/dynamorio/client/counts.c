@@ -31,20 +31,53 @@ static uint serial;
 static char image_path[MAXIMUM_PATH];
 static void dump_segment(const char *reason);
 
+static const char *syscall_name(int number)
+{
+    switch (number) {
+    case SYS_vfork: return "vfork";
+    case SYS_clone: return "clone";
+    case SYS_clone3: return "clone3";
+    case SYS_execve: return "execve";
+    case SYS_execveat: return "execveat";
+    default: return "none";
+    }
+}
+
+static void reject(const char *reason, int number, uint64 flags)
+{
+    char message[MAXIMUM_PATH + 512], filename[MAXIMUM_PATH];
+    dr_snprintf(message, sizeof(message),
+                "instruction_counts: %s; pid=%d tid=%d image=%s "
+                "syscall=%s(%d) flags=0x%llx\n",
+                reason, dr_get_process_id(), dr_get_thread_id(dr_get_current_drcontext()),
+                image_path, syscall_name(number), number, flags);
+    /* Application stderr may have been closed or redirected (e.g. smail).
+     * Keep failures alongside the segments, including failures in a child
+     * whose exit status the parent ignores. Close before aborting: no exit
+     * callback or completed profile is needed to deliver this diagnostic.
+     * DR protects client-opened descriptors from application close calls. */
+    dr_snprintf(filename, sizeof(filename), "%s.%d.%d.error", output_prefix,
+                dr_get_process_id(), dr_get_thread_id(dr_get_current_drcontext()));
+    file_t output = dr_open_file(filename, DR_FILE_WRITE_APPEND);
+    if (output != INVALID_FILE) {
+        dr_fprintf(output, "%s", message);
+        dr_close_file(output);
+    }
+    dr_fprintf(STDERR, "%s", message);
+    dr_abort();
+}
+
 static void require(bool ok)
 {
-    if (!ok) {
-        dr_fprintf(STDERR, "instruction_counts: unsupported instrumentation\n");
-        dr_abort();
-    }
+    if (!ok)
+        reject("unsupported instrumentation", -1, 0);
 }
 
 static void thread_init(void *ctx)
 {
     (void)ctx;
     if (dr_atomic_add32_return_sum(&threads, 1) > 1 && single_thread) {
-        dr_fprintf(STDERR, "instruction_counts: --single-thread saw a second thread\n");
-        dr_abort();
+        reject("--single-thread saw a second thread", -1, 0);
     }
 }
 
@@ -85,12 +118,10 @@ static bool pre_syscall(void *ctx, int number)
     if (number == SYS_clone3 &&
         !dr_safe_read((void *)dr_syscall_get_param(ctx, 0), sizeof(flags),
                       &flags, NULL)) {
-        dr_fprintf(STDERR, "instruction_counts: unreadable clone3 flags\n");
-        dr_abort();
+        reject("unreadable clone3 flags", number, 0);
     }
     if (number == SYS_vfork || (flags & CLONE_VFORK)) {
-        dr_fprintf(STDERR, "instruction_counts: vfork/posix_spawn is unvalidated\n");
-        dr_abort();
+        reject("vfork/posix_spawn is unvalidated (shared-memory child)", number, flags);
     }
     if (number != SYS_execve && number != SYS_execveat)
         return true;
@@ -98,8 +129,7 @@ static bool pre_syscall(void *ctx, int number)
      * other threads stopped across exec is unsupported by DR, so reject this
      * case rather than silently losing the concurrently executing suffix. */
     if (threads != 1) {
-        dr_fprintf(STDERR, "instruction_counts: exec with live sibling threads is unsupported\n");
-        dr_abort();
+        reject("exec with live sibling threads is unsupported", number, 0);
     }
     dump_segment("pre-exec");
     return true;

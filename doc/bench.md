@@ -756,6 +756,22 @@ The validated process protocol is libc fork followed by execve. vfork and
 posix_spawn paths using CLONE_VFORK are rejected before the syscall. Other
 raw clone-based process creation is outside this supported protocol.
 Background children must not outlive the benchmark.
+
+Policy rejections are written both to stderr and to per-process/thread
+`counts.PID.TID.error` sidecars beside the raw segments. The driver checks
+these before checking the root exit status or publishing any profile. Each
+diagnostic names the reason, PID, TID, executable image, syscall name/number
+and clone flags (where applicable). This remains visible when the program
+closes or redirects stderr, or a parent ignores a rejected child's status.
+For example, unix-smail redirects stderr before `popen`; libc's shared-memory
+`vfork`/`posix_spawn` path is deliberately rejected, not counted as an
+ordinary fork. Resetting a shared child's inherited counters would also
+modify the parent's counters, so accepting that path needs a separately
+validated protocol. `--profiler callgrind` is an alternative to try, not a
+guarantee of support: its process probe can also reject libc-internal forks
+that bypass `pthread_atfork`. Such workloads remain profiling coverage gaps
+even when their native correctness checks pass. No partial counts are cached.
+
 REP is counted as one machine instruction, whereas Callgrind counts its VEX
 loop iterations. Whole-process totals also reflect profiler-dependent loader
 and library paths, so use executable function rows for compiler comparisons.
