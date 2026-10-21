@@ -1,0 +1,357 @@
+# Register allocation ideas
+
+Where llpc executes more instructions than llc, register allocation choices
+are the largest single cause left (doc/benchmark_log.md, the SPEC and zstd
+entries). This document collects proposals for those choices: for each the
+evidence of its root cause, the mechanism, the expected effect, the risk and
+how to measure it. It is research: the mechanisms that have a prototype sit
+behind `cg_test.py --regalloc-experiment NAME`, off by default, and nothing
+here changes what the allocator does unless asked to. The measurements are in
+doc/benchmark_log.md.
+
+Allocation is a web of heuristics, each added for a program it helped
+(doc/regalloc.md names many of them). So the main constraint on any change is
+proof that it does not make other code worse; "Regression safety" below says
+what that proof consists of. "Combining proposals" lists what a second set of
+proposals, worked on independently (gobmk's arguments on its hot path, GCC's
+`bitmap_operation`), has to be checked against before the two are merged.
+
+## How the allocator chooses what to spill
+
+`regalloc/regalloc.py` allocates in one forward pass over the blocks in
+reverse postorder (doc/regalloc.md). When an instruction needs a register and
+none is free, `_evict_register()` turns out one occupant. It ranks them by
+
+```
+(doomed, dormant, -cost, distance)
+```
+
+- `doomed`: a clobber evicts the value before its next use anyway.
+- `dormant`: the value lives through the current loop without being read in
+  it.
+- `cost` (`_spill_restore_cost()`): `2 * (store + use_weight)`, in
+  block-frequency weighted instructions. `store` is zero when the value has a
+  valid stack copy already, and otherwise the frequency of the cheaper of its
+  definition and the current block. `use_weight` is the frequency of the
+  hottest first use on the paths ahead: one restore.
+- `distance`: instructions to the next use, from the lookahead of
+  `regalloc/flow.py`. It only breaks ties between equal costs.
+
+Two consequences follow, and both show in the benchmarks:
+
+- A value that has a stack copy costs half as much to evict as one that does
+  not, however soon it is needed again. Once a value has been spilled and
+  reloaded, it is the cheapest victim for the next register anyone needs, then
+  reloaded at its next use and turned out again: the same slot is loaded
+  before every read.
+- The cost counts one restore. A value the loop reads six times per round,
+  and that is the victim each time, pays six restores per round, against one
+  for a value read once.
+
+At a loop header, `_entry_state()` first lets every live-through value that
+arrives in a register keep it, whatever the loop's pressure budget says
+(doc/regalloc.md, "Choosing loop-entry values": siod's `leval` paid a
+store and a reload per call for a peak on a rare path). Values the loop
+computes itself then have to evict on every round. `carry_loop_invariants()`
+chooses the invariants a loop reads most often for header arguments, within
+the room that its pressure leaves, but that choice is not consulted again
+when the body evicts. At a boundary, `_displaced_live_in()` picks its victim
+by the nearest next use alone.
+
+## How LLVM and libfirm decide
+
+LLVM's greedy allocator gives each live range a spill weight: the sum, over
+the instructions that read or write it, of their block frequency, with a
+bonus for copy hints and half the weight for a rematerializable value,
+divided by the range's size (`VirtRegAuxInfo::weightCalcHelper()`,
+`normalizeSpillWeight()`). Ranges are assigned in priority order, a range may
+only evict ranges of lower weight, and before spilling one it tries to split
+it: around the region where it is needed in a register
+(`SpillPlacement` solves for the edge bundles that are best in a register or
+in memory, by frequency), within a block, or per instruction. The inline
+spiller then folds reloads into their instructions where it can, rematerializes
+where it can, and hoists stores to colder blocks that dominate them. The
+decisions are per live range and global: a pointer read six times per round
+weighs six times one read once, and a value that is in memory stays in memory
+for the region it was split off for, with one reload per use.
+
+libfirm spills before it colours. Its Belady spiller works through each
+block with a working set of the values in registers, and when it needs room
+turns out the value whose next use is farthest away, loop exits penalized
+(`belady.c`). The working set at a loop header comes from the loop's
+measured pressure (`beloopana`). Where the stores go is decided afterwards, by
+frequency (`bespillutil.c`). Store costs do not enter the victim choice at
+all. That keeps Belady's guarantee: it never turns out a value needed three
+instructions ahead while another is not needed until the next round.
+
+Our allocator took Belady's distance from libfirm and frequencies from LLVM,
+but put the store/restore cost ahead of the distance. That loses Belady's
+guarantee without gaining LLVM's per-range weight.
+
+## Ideas
+
+### 1. A loop's reads price the victims that live through it
+
+Experiment `loop-read-weight`.
+
+**Evidence.** 456.hmmer's `P7Viterbi` executes most of its gap to llc in one
+inner loop. The loop reads about twenty values
+that are invariant in it, which with the induction variable and two
+temporaries make 23 against 15 registers. `carry_loop_invariants()` makes
+header arguments of the eleven read most often, among them `mc`, the row the
+loop stores to six times per round. `mc` enters the loop restored from its
+stack slot (`R8+mem` in `-d regalloc.regalloc`), and with all fifteen
+registers taken at the header, the first temporary of the round evicts it: it
+costs no store, while each pointer read once per round has no stack copy and
+would cost one. Each later temporary does the same, so `mc` is reloaded before
+four of its stores and copied into the register it was just turned out of.
+llc keeps the stored-to rows in registers and reloads read-only pointers
+instead.
+
+zstd's `HUF_decompress4X1_usingDTable_internal` shows the same pattern in its
+four-stream loops, where the same slots are loaded up to five times in one
+pass over the loop body, and `ZSTD_decompressSequences` loads each of its
+three table bases into R12 before every one of their eight accesses. llc
+loads each base once per round there and spills decoded fields instead.
+
+**Mechanism.** The allocator records, before it changes anything, the
+weighted reads of every value in every loop (`RegAllocContext.loop_read_weights`,
+`regalloc/loop_reads.py`, shared with the boundary experiments). A read is
+what a reload would serve: each operation that reads the value counts once,
+however many of its operands name it (an address's base and index,
+`xor %x, %x`), and so does each edge passing it to block arguments, however
+many, except a back edge that passes a header argument to itself, as a
+carried value's does. State operands are not reads. Inside a loop, a victim
+that lives through it (defined outside it, or an argument of its header)
+costs `2 * (store + max(reads, use_weight))`: what keeping it in memory for
+the rest of the loop costs, rather than one restore. Values defined in the
+loop keep the old cost.
+
+**Expected effect.** Values read often in a loop keep their registers; the
+victims become values read once per round, which pay one reload per round
+either way. In `P7Viterbi` the hot path of the inner loop loses most of its
+reloads of `mc`; the repeated reloads of the zstd Huffman loops mostly go away.
+It does not help `ZSTD_decompressSequences`, where the fields decoded in the
+round are evicted instead and the code grows.
+
+**Risk.** The weight counts a read that the target can fold into its
+instruction (`RELOAD_FOLDS`) as a reload, so it overprices values read only
+by foldable operands (idea 3). It looks at the innermost loop of the current
+block only. It also changes `_try_preserve()`, which compares a copy against
+the same cost: preservation becomes more willing for values a loop reads
+often. With the experiment on, the test suite's expected output is unchanged.
+
+**Measure.** The ledger below, against `base` and against `evict-density`.
+
+### 2. Rank victims by cost per distance
+
+Experiment `evict-density`.
+
+**Evidence.** As idea 1. In `ZSTD_decompressSequences` it is the distance,
+not the loop weight, that tells the table bases (needed again a few
+instructions later) from the decoded fields (needed at the end of the round).
+
+**Mechanism.** The victim key divides the cost by the distance to the next
+use, as LLVM divides a range's weight by its size: the cost of freeing a
+register per instruction it stays free.
+
+**Expected effect.** Fewer reloads wherever a value with a stack copy has
+been the victim right before its next use; the static size of
+`ZSTD_decompressSequences` comes closer to llc's.
+
+**Risk.** It undervalues an eviction whose store and reload both run every
+round. In `test/x86/regalloc_loops/regalloc_loop_dormant_exchange.mi` it turns
+out two header arguments, the array base and the bound, which are then stored
+at the top of the loop and reloaded on the back edge every round, where the
+baseline evicted two values whose reads fold into `xor` from the stack. It
+also changes `test/x86/frame_layout/dynamic_stack_arguments_asm.mi`, for the
+better as far as can be seen there. Not a candidate on its own: it needs ideas
+3 and 4, or a bound on the division.
+
+**Measure.** The ledger; the test suite with the experiment as default.
+
+### 3. Folded reloads cost no instruction
+
+**Evidence.** `regalloc_loop_dormant_exchange.mi` above: the baseline's
+victims were read by `XOR64rm` from their slots. `_fold_reload()` turns such a
+read into the memory form whenever nothing later in the block reads the value,
+yet `_spill_restore_cost()` charges two units for the restore all the same.
+
+**Mechanism.** Let the lookahead of `regalloc/flow.py` record, per value,
+whether its next use (or each read counted by idea 1) is an operand the target
+can fold: a `can_fold_reload(operation, index)` query that the x86 hook answers
+from `RELOAD_FOLDS` without building the memory form. Such a use costs a load
+micro-operation but no instruction; count it at a fraction of a restore.
+
+**Expected effect.** Victims whose next reads fold are preferred, which is
+what llc's inline spiller arrives at by folding at every use.
+
+**Risk.** The fold must still happen: `_fold_reload()` declines when a later
+read in the block needs the value in a register, or when the value lives out
+on an edge, so the lookahead's answer has to make the same distinction, or
+the cost is underestimated. Memory operands are not free in cycles, only in
+instructions. Needs a change to the flow summaries, which all lookahead
+consumers share.
+
+**Measure.** Static `(%rsp)` loads per function from `bench_diff.py run`, since
+a folded load stays a stack access; the instruction counts of the ledger.
+
+### 4. Store a header argument on the way into the loop
+
+Experiment `carried-entry-store`.
+
+**Evidence.** When a loop body evicts one of its header arguments that has no
+stack copy, `_emit_deferred_spills()` stores it at its definition, the header,
+or at the eviction point: once per round, inside the loop
+(`regalloc_loop_dormant_exchange.mi` under `evict-density`). For a carried
+invariant the back edge passes the argument to itself and the argument
+shares its slot with the value entering the loop (doc/regalloc.md, "Carrying
+invariants through loops"), so one store on the entry edge would fill the slot
+for every round.
+
+**Mechanism.** In `_emit_deferred_spills()`, a carried header argument gets
+one more placement: a store, on each edge into the loop, of the value that
+edge passes, which after reconciliation is in its register in front of the
+branch (`_carried_entry_edges()`). Its back edges pass the argument itself,
+by construction, and the slot is shared, so the store fills the slot for
+every round and for the reads after the loop. `_spill_restore_cost()` prices
+`store` by the entry edges' frequency. With `evict-density`,
+`regalloc_loop_dormant_exchange.mi` keeps the base and the bound in memory
+through the loop with their stores in front of it: one reload per round
+remains, against the two stores and two reloads without this placement.
+
+**Expected effect.** Evicting a carried invariant costs one store per entry of
+the loop and a reload per round, as for a value defined before the loop.
+Ideas 1 and 2 then choose among invariants by their reads alone.
+
+**Risk.** The entering value must still be in its register at the end of
+each entry edge, or the store has to read the slot it came from; a
+non-carried argument (an induction variable) changes on the back edge and
+keeps the current placements. Stores move out of the loop onto paths that
+previously had none, where the loop is entered and immediately left.
+
+**Measure.** Static stores per function; dynamic `(%rsp)` stores in the
+ledger's class tables.
+
+### 5. Reserve the loop's own demand at its entry
+
+This is TODO.md item 24, which saw the same thing in flops-5/6/8 for XMM.
+
+**Evidence.** `P7Viterbi`'s inner loop starts with all fifteen general
+registers holding live-ins, so every temporary of the body evicts one. In
+flops-5/6/8 the loop-used invariants fill the XMM bank and a tied FMA's copy
+evicts one inside the body.
+
+**Mechanism.** At a loop entry, after the residents have kept their
+registers, compare what is left with the loop's own demand on its hot path
+(the pressure peak of blocks running at least half as often as the header,
+less the values live through), and turn out at the entry the residents with
+the least weighted reads in the loop (idea 1's weights) until the demand
+fits. They are stored once on entry, if they have no stack copy, and reloaded
+or folded at their reads.
+
+**Expected effect.** The evictions the body makes on every round move to the
+entry; the body's own choice of victims matters less. With ideas 1 and 2 the
+victims are mostly right already, so the gain over those is in stores and in
+back-edge restores.
+
+**Risk.** siod's `leval` is why residents ignore the budget: the peak was on
+a rare path. Restricting the demand to hot blocks addresses that one, but the
+pressure estimate is bank-wide and ignores fixed registers and subclasses.
+`regalloc_loop_bound_residency.mi`, `regalloc_loop_dormant_exchange.mi` and
+`regalloc_loop_room.mi` pin the current admission.
+
+**Measure.** The ledger; per-loop static spills of the hot loops it touches.
+
+### 6. One cost for boundary victims
+
+**Evidence.** In 403.gcc's `bitmap_operation`, `_displaced_live_in()` turns
+the destination pointer out at a loop header for an argument, by the nearest
+next use, although registers that the argument's call-survival preference
+excludes are free; the pointer is then reloaded on the insertion paths
+(investigated with the other proposals).
+
+**Mechanism.** Boundary victim choices (`_displaced_live_in()`,
+`_exchange_dormant_live_in()`) use the same per-loop read weights and the same
+store pricing as instruction-level eviction, instead of next use alone.
+
+**Risk and measurement.** As idea 1.
+
+## Regression safety
+
+A proposal is ready for a default when its ledger lists every function that
+gets worse and each of them is explained. The ledger:
+
+- **Configurations from one snapshot.** `scripts/bench.py` takes cg_test.py
+  options as `@ARG` suffixes of an llpc configuration, part of the assembly
+  key, so `base=llpc` and `exp=llpc@--regalloc-experiment=NAME` compile from
+  the same commit; a combination is its own configuration. llc runs beside
+  them for the remaining gap.
+- **Corpus.** SPEC CPU2006's 403.gcc, 445.gobmk, 456.hmmer and
+  462.libquantum train workloads (`bench_suites/spec2006redist`), zstd
+  (`~/dev/zstd_bench`), the function kernels (`~/dev/function_bench`) and the
+  LLVM test suite, each with its output check. The test suite's default set is
+  a smoke test; a change of default needs its SingleSource and MultiSource
+  programs of every size (`--code-size all`).
+- **Inputs.** A function that improves on one workload is checked on the
+  program's other inputs too (SPEC test and ref, zstd's four), since block
+  frequencies are static and the loop that a spill choice favours need not be
+  the hot one for every input.
+- **Dynamic counts.** DynamoRIO instruction counts (`-e '' --profile`),
+  deterministic and independent of machine load, per function
+  (`bench_diff.py dynamic RUN --a base --b exp`). List every function whose
+  count rises, ranked by the absolute change, with the class deltas (stack
+  loads and stores, moves) that explain it.
+- **Static counts.** Per function, instructions and `(%rsp)` loads and stores
+  (`bench_diff.py run`), which cover code that the workloads do not run.
+- **Tests.** The test suite with the experiment as the default (a scratch
+  worktree that flips it), listing each changed expectation and whether the
+  change is better or worse; then a fixture for each mechanism that fails
+  without it.
+- **Cycles.** For the programs whose counts move by more than noise, perf on a
+  quiet machine, since instruction counts do not see the latency of the loads
+  that replace registers.
+- **Compile time** of the largest units (403.gcc), since idea 1 adds a pass
+  over each loop and idea 3 adds lookahead state.
+
+## Combining proposals
+
+Both sets of proposals change the same few functions. Before they are
+combined, check:
+
+- Every experiment is a name in `REGALLOC_EXPERIMENTS`; combinations are
+  measured as their own configuration, not inferred from the parts.
+- `_spill_restore_cost()` is shared by `_evict_register()`, `_try_preserve()`
+  (whether a copy beats a spill) and, through its units, by
+  `_argument_memory_cost()` and `_dormant_eviction_cost()` at loop entries. A
+  change made for one consumer reaches the others; say which ones it is meant
+  for.
+- Store pricing has to match where `_emit_deferred_spills()` actually puts
+  the store: the definition, a single eviction point, the recorded edges, or a
+  dominating block top. Idea 4 adds a placement; a proposal that prices
+  stores at call boundaries has to agree with it.
+- Carried invariants (`ctx.carried`, `ctx.filled_on_entry`) arrive with a
+  filled slot; anything that ranks by "has a stack copy" sees them as cheap.
+- Join residency (`_join_model_edge()`) and loop-entry admission
+  (`_entry_state()`) decide which values are in registers before any eviction
+  ranking runs; a change there moves which victims the body sees.
+- The tests that pin current choices: `test/x86/regalloc_loops/` (in
+  particular `regalloc_loop_dormant_exchange.mi`,
+  `regalloc_loop_bound_residency.mi`, `regalloc_loop_room.mi`,
+  `regalloc_loop_constants.mi`, `regalloc_loop_cold_pressure.mi`), and
+  `test/x86/regalloc/` (`spill.mi`, `spill_branch.mi`, `regalloc_preserve*.mi`,
+  `regalloc_fold_reload.mi`).
+- The loop weights of ideas 1 and 6 say nothing about call regions: whether
+  a value lost across calls should take a callee-saved register from the
+  caller's entry value depends on the save and restore on every return
+  path, not on reads in a loop (403.gcc's `recog_16`). Call-region and join
+  costs stay a separate mechanism, and static push/pop counts rank them
+  poorly where shared and duplicated epilogues differ: judge them by dynamic
+  paths.
+- Functions where llpc already executes less than llc despite more static
+  stack traffic, 403.gcc's `recog_16` among them, are kept in the ledger
+  as ones a change must not make worse. 403.gcc's `htab_traverse` has no
+  spill in its loop; its gap is address updates and is no evidence for
+  spill weights (doc/regalloc_boundary_ideas.md).
+- One ledger for the combination, with each function that either proposal
+  alone made better and the combination makes worse.

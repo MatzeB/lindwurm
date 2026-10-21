@@ -51,6 +51,7 @@ shaped the way they are, and what is left:
 | `doc/stack_coloring.md` | Stack-object coverage guarantees, contents SSA reconstruction, and interference-based coloring |
 | `doc/x86_stack_coloring.md` | Stack access modeling, frame offset sharing, callee-save exclusions, and coloring switches |
 | `doc/regalloc_check.md` | Checking that register allocation preserved value flow (`--check-regalloc`) |
+| `doc/regalloc_ideas.md` | Proposals for the allocator's spill choices, with root-cause evidence, the default-off experiments (`--regalloc-experiment`), and the regression ledger a change needs |
 | `doc/x86_isel.md` | x86 instruction selection: operand forms, addresses, arithmetic, comparisons, flag reuse, calls, thread-local variables per TLS model |
 | `doc/x86_vectors.md` | Fixed SSE2 vectors, wide memory legalization, benchmark priorities, and the remaining vector work |
 | `doc/vector_legalization.md` | Vector legalization by type and operation actions after LLVM's LegalizeTypes: the design, the unrolling decision, the steps that replaced the per-graph scalar fallback, what is left |
