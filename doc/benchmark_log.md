@@ -35,6 +35,99 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-21: evict-two-part, revisions
+
+Four revisions of `evict-two-part` after the first version, on SPEC
+train/zstd and function_bench, setup as in the second ledger below (`ces`:
+with `carried-entry-store`); the load average was 6 to 18, which DynamoRIO
+counts do not see. Every workload has a profile in every configuration,
+and each run's `base` matches the second ledger's within 260 instructions
+per workload.
+
+- **tp2**, `82cc84ba`: a rematerializable value read in a loop around the
+  eviction pays its loop weight in full, and a value waiting for the
+  return pays its save and its restores in full.
+- **tp3**, `2011f498`: as tp2, but the value waiting for the return pays
+  only its store, at the entry's weight, in full, and its restores per
+  instruction of distance.
+- **tp4**: tp3, and a value living through any loop around the eviction
+  pays at least that loop's reads (`loop_read_weights`) in full. A
+  scratch commit only.
+- **tp5**, `c4568d13`: tp3 with the first version's rematerialization
+  price, the loop weight divided by distance again.
+
+tp3, tp4 and tp5 ran as options of a scratch commit; its assembly for
+fannkuch and the gobmk, hmmer and zstd modules looked at matches that of
+the commits named.
+
+| Workload | base | tp | tp2 | tp2ces | tp3 | tp3ces | tp4 | tp5 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 403.gcc `train.integrate` | 3.02G | 0.996 | 1.001 | 1.001 | 1.001 | 1.001 | 1.000 | 0.997 |
+| 445.gobmk, 8 train inputs | 315.4G | 0.992 | 0.999 | 1.000 | 0.995 | 0.996 | 0.996 | 0.993 |
+| 456.hmmer `train.leng100` | 264.6G | 0.908 | 0.908 | 0.908 | 0.908 | 0.908 | 0.954 | 0.908 |
+| 462.libquantum `train.143_25` | 7.29G | 0.957 | 0.957 | 0.957 | 0.957 | 0.957 | 0.956 | 0.957 |
+| zstd `test` | 6.12G | 0.973 | 0.964 | 0.994 | 0.965 | 0.996 | 0.986 | 0.971 |
+| zstd `train` | 18.68G | 0.976 | 0.976 | 0.993 | 0.970 | 0.986 | 0.995 | 0.972 |
+| zstd `ref` | 53.71G | 0.982 | 0.979 | 0.989 | 0.971 | 0.980 | 1.009 | 0.973 |
+| zstd `decompress` | 59.49G | 0.989 | 0.977 | 0.977 | 0.959 | 0.960 | 1.032 | 0.958 |
+| SPEC/zstd, 15 workloads | 728.3G | 0.960 | 0.961 | 0.963 | 0.957 | 0.959 | 0.984 | 0.957 |
+| function_bench, 39 workloads | 1159.5G | 1.0000 | 1.0010 | 1.0009 | 1.0000 | 0.9998 | 1.0001 | 1.0000 |
+
+The SPEC/zstd totals to four places: tp 0.9598, tp2 0.9614, tp3 0.9573,
+tp4 0.9840, tp5 0.9568.
+
+**tp2**, each part switched off in turn on gobmk, hmmer and zstd.
+Pricing the loop's rematerialization in full is a net loss of 0.71G
+against tp2 without it (+1.14G of rises, -0.43G of falls): it gains in
+zstd `ZSTD_compressBlock_opt2` (-192M),
+`ZSTD_compressBlock_doubleFast_extDict_generic` (-122M) and
+`HUF_decompress4X2_usingDTable_internal` (-65M), and loses in
+`ZSTD_decompressSequences` (+292M), gobmk `order_moves` (+289M),
+`ZSTD_compressBlock_fast_extDict_generic` (+183M) and `do_dfa_matchpat`
+itself (+70M), where the global address is no longer recreated in the
+innermost loop but the automaton pointer, the first argument, is evicted
+there instead and reloaded 582M times on the back edge of the loop
+around it. Pricing the return-waiting value's restores in full returns
+`trymove` (-219M) and `DigitizeSequence` to the baseline, but costs gobmk
+`do_play_move` +979M, zstd `ZSTD_RowFindBestMatch_noDict_5_4` +304M,
+`assimilate_string` +285M, `propose_edge_moves` +220M, P7Viterbi +121M,
+and fannkuch 1.4% and salsa20 0.2% on function_bench: such values then
+rank on the plain scale, all others per instruction of distance, as
+under `evict-density-body`.
+
+**tp3** keeps `trymove` at the baseline without tp2's losses; against tp5 it
+gains 0.49G in `opt2`, `doubleFast_extDict`, `HUF_decompress4X2` and
+`lazy2_row` and loses 0.88G in `order_moves`, `fast_extDict`,
+`doubleFast`, `do_dfa_matchpat`, `compute_connection_distances` and
+`make_domains`.
+
+**tp4** keeps the automaton pointer, but loses most of tp3's gain: zstd
+`HUF_decompress4X2_usingDTable_internal` +1.47G (+18.7%),
+`HUF_decompress4X1_usingDTable_internal` +433M,
+`ZSTD_compressBlock_fast_extDict_generic` +497M, `ZSTD_encodeSequences`
++249M, and hmmer at 0.954 of base. Not a candidate.
+
+**tp5** is the best variant measured: better than base on all 15
+SPEC/zstd workloads and than `edces`'s 0.959 in the second ledger, and
+nothing on function_bench gets worse. P7Viterbi executes 233.6G (base
+257.9G, llc 236.2G), `ZSTD_decompressSequences` 0.935 of base, gobmk
+`do_play_move` 0.976; `trymove` and `komaster_trymove` execute exactly
+the baseline's instructions. Its rises total 0.88G against 32.3G of
+falls; the functions worse by more than 20M:
+
+| Function | Change | Stack accesses | Moves |
+|---|---:|---:|---:|
+| gobmk `do_dfa_matchpat` | +437M (+2.4%) | -132M | -74M |
+| gobmk `propose_edge_moves` | +122M (+2.2%) | -78M | +148M |
+| gobmk `do_find_defense` | +73M (+1.1%) | -13M | +70M |
+| gobmk `approxlib` | +63M (+0.6%) | +76M | +19M |
+| gobmk `matchpat_loop` | +52M (+0.9%) | +52M | -42M |
+| zstd `ZSTD_compressBlock_opt2` | +42M (+0.3%) | -28M | +8M |
+| zstd `ZSTD_buildSequencesStatistics` | +27M (+3.4%) | 0 | +27M |
+
+`do_dfa_matchpat` is the first version's loss: the global address
+recreated in the innermost loop.
+
 ## 2026-10-21: evict-two-part, first version
 
 `evict-two-part` as first committed (`d27423b1`, on main `a44ca54f`):
@@ -75,7 +168,8 @@ every path to the return needs its slot. `matchpat_loop` +52M, zstd
 `ZSTD_buildSequencesStatistics` +27M. On function_bench tpces costs
 `nsieve` and `spectral_multiply` 0.1%.
 
-The revision `82cc84ba` prices both in full; its ledger follows.
+The revision `82cc84ba` prices both in full; the entry above measures
+it and what followed.
 
 ## 2026-10-21: spill-choice experiments, second ledger
 
