@@ -1,8 +1,10 @@
 ; Whole-vector zero tests in the forms clang emits, as 403.gcc has them:
 ; or-reductions of the lanes by shuffles or by llvm.vector.reduce.or, the
 ; vector bitcast to one wide integer, and the lanes of a compare reduced
-; to "any lane differs" or "all lanes are equal". With SSE4.1 each is one
-; ptest; the *_sse2 copies keep the lane-wise code.
+; to "any lane differs" or "all lanes are equal", and masks of several
+; compares reduced to "any lane set". With SSE4.1 each is one ptest; the
+; *_sse2 copies keep the lane-wise code, but for bitcasts, which become
+; byte equality masks (pcmpeqb, pmovmskb).
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 
@@ -176,6 +178,54 @@ define i32 @reduce_zero_v4i64_sse41(ptr %p) #0 {
   ret i32 %r
 }
 
+; Masks of several compares, any lane set: the masks sign-extended to
+; their lanes, one ptest (403.gcc's dependence.c, reload.c, rtlanal.c).
+define i32 @mask_or_any(ptr %p, ptr %q) #0 {
+  %a = load <4 x i32>, ptr %p, align 4
+  %b = load <4 x i32>, ptr %q, align 4
+  %p16 = getelementptr i8, ptr %p, i64 16
+  %q16 = getelementptr i8, ptr %q, i64 16
+  %c = load <4 x i32>, ptr %p16, align 4
+  %d = load <4 x i32>, ptr %q16, align 4
+  %x = icmp ne <4 x i32> %a, %b
+  %y = icmp ne <4 x i32> %c, %d
+  %o = or <4 x i1> %x, %y
+  %f = freeze <4 x i1> %o
+  %m = bitcast <4 x i1> %f to i4
+  %any = icmp ne i4 %m, 0
+  %r = zext i1 %any to i32
+  ret i32 %r
+}
+
+; No lane whose both halves are equal, by a select of masks.
+define i32 @mask_select_none(ptr %p, ptr %q) #0 {
+  %a = load <2 x i64>, ptr %p, align 8
+  %b = load <2 x i64>, ptr %q, align 8
+  %p16 = getelementptr i8, ptr %p, i64 16
+  %q16 = getelementptr i8, ptr %q, i64 16
+  %c = load <2 x i64>, ptr %p16, align 8
+  %d = load <2 x i64>, ptr %q16, align 8
+  %x = icmp eq <2 x i64> %a, %b
+  %y = icmp eq <2 x i64> %c, %d
+  %both = select <2 x i1> %x, <2 x i1> %y, <2 x i1> zeroinitializer
+  %m = bitcast <2 x i1> %both to i2
+  %none = icmp eq i2 %m, 0
+  %r = zext i1 %none to i32
+  ret i32 %r
+}
+
+; Unsigned less or greater in a lane: whether one differs, 256 bits.
+define i32 @reduce_or_masks_v4i64(ptr %p, ptr %q) #1 {
+  %a = load <4 x i64>, ptr %p, align 8
+  %b = load <4 x i64>, ptr %q, align 8
+  %x = icmp ult <4 x i64> %a, %b
+  %y = icmp ugt <4 x i64> %a, %b
+  %o = or <4 x i1> %x, %y
+  %any = call i1 @llvm.vector.reduce.or.v4i1(<4 x i1> %o)
+  %r = zext i1 %any to i32
+  ret i32 %r
+}
+
 define i32 @shuffle_zero_sse2(ptr %p) #2 {
   %v = load <2 x i64>, ptr %p, align 8
   %s = shufflevector <2 x i64> %v, <2 x i64> poison, <2 x i32> <i32 1, i32 poison>
@@ -193,6 +243,31 @@ define i32 @mask_all_eq_sse2(ptr %p, ptr %q) #2 {
   %m = bitcast <4 x i1> %c to i4
   %all = icmp eq i4 %m, -1
   %r = zext i1 %all to i32
+  ret i32 %r
+}
+
+; Without SSE4.1: the and of byte equality masks, pcmpeqb and pmovmskb.
+define i32 @bitcast_or_xor_sse2(ptr %p, ptr %q) #2 {
+  %a = load <2 x i64>, ptr %p, align 8
+  %b = load <2 x i64>, ptr %q, align 8
+  %p16 = getelementptr i8, ptr %p, i64 16
+  %q16 = getelementptr i8, ptr %q, i64 16
+  %c = load <2 x i64>, ptr %p16, align 8
+  %d = load <2 x i64>, ptr %q16, align 8
+  %x = xor <2 x i64> %a, %b
+  %y = xor <2 x i64> %c, %d
+  %o = or <2 x i64> %x, %y
+  %w = bitcast <2 x i64> %o to i128
+  %z = icmp eq i128 %w, 0
+  %r = zext i1 %z to i32
+  ret i32 %r
+}
+
+define i32 @bitcast_zero_sse2(ptr %p) #2 {
+  %v = load <4 x i32>, ptr %p, align 4
+  %w = bitcast <4 x i32> %v to i128
+  %z = icmp ne i128 %w, 0
+  %r = zext i1 %z to i32
   ret i32 %r
 }
 

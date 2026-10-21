@@ -1053,18 +1053,35 @@ clang emits them and 403.gcc has them:
   from the old becomes `pxor` and `ptest` instead of `pcmpeqq`, an
   inversion and a `movmskpd`. Whether any lane is equal or all differ needs
   each lane's result; that keeps the mask and its `movmsk`.
+- Any other mask made of compares by `or`, `and`, `xor`, `select` and
+  `freeze`, as vectorized loops accumulate one across iterations (403.gcc's
+  `dependence.c`, `reload.c`, `rtlanal.c`), reduced to whether any lane is
+  set or none is. Mask lowering gives a mask the integer lanes of its
+  compare, each all ones or zero, so whether any is set is whether those
+  lanes are nonzero: X is the mask sign-extended to them, which costs
+  nothing. A `select` of two masks with zero becomes their `and`, which the
+  `ptest` takes as two operands. Whether all lanes are set would need the
+  carry flag of `ptest` against all ones; that keeps the mask.
 
 A reduction that legalization splits, of a 256-bit vector without AVX or a
 wider one, ors its pieces first and tests the last. Before the masks become
 integer lanes the compare and the shuffles are gone, so the mask lowering
-never sees them. Without SSE4.1 nothing is rewritten: `pcmpeqb` against
-zero and `pmovmskb`, LLVM's form there, are no better than the shuffles and
-`movq` the lanes take now.
+never sees them.
+
+Without SSE4.1 only the bitcasts change: a vector bitcast to one integer
+compared with zero, or two compared with each other, becomes the `and` of
+byte equality masks compared with all ones, `pcmpeqb` and `pmovmskb`, as
+LLVM selects it there. An `or` of `xor`s, as an expanded `bcmp` has it
+(doc/isel.md, "Comparing memory"), is the `and` of the pairs' masks, a
+`pcmpeqb` each, so the `xor`s go. Otherwise the two words of the vector
+would each be moved to a general register and tested. The reductions and
+the masks keep their lane-wise code, as good as the mask would be.
 
 LLVM matches these shapes in the DAG, in X86ISelLowering's
 `MatchVectorAllEqualTest()` (reductions and mask bitcasts) and
-`combineVectorSizedSetCCEquality()` (wide integer compares). It also tests
-masks of other compares, a `ptest` against a constant of the lanes' sign
-bits, and expands `bcmp` and `memcmp` of 16 and 32 bytes into vector
-loads, `pxor` and `ptest` (`ExpandMemCmp`), which llpc leaves as calls;
-`ptest` with a memory operand is not used either.
+`combineVectorSizedSetCCEquality()` (wide integer compares), and tests
+masks with `ptest` or `vtestps` against their sign bits where we test the
+whole lanes. Not yet: `ptest` with a memory operand, and the carry flag,
+which would test an `or` of inverted compares (`icmp ne` lowers to
+`pcmpeq` and an inversion) as the `and` of the compares against all ones
+without the inversions.

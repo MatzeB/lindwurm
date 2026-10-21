@@ -20,10 +20,19 @@ changed the function. The forms, as clang emits them:
   bitcast to an integer and compared with zero or all ones. X is `A ^ B`,
   or A where B is zero. Whether any lane is equal or all differ needs each
   lane's result, and keeps the mask.
+- any other mask made of compares by `or`, `and`, `xor`, `select` and
+  `freeze`, as vectorized loops accumulate them, reduced to whether any
+  lane is set: X is the mask sign-extended to the compare's lanes, which
+  mask lowering gives it anyway. Whether all lanes are set would need the
+  carry flag of `ptest` and keeps the mask.
 
-Without SSE4.1 nothing changes: the lane-wise code is as good as what
-`pcmpeqb` and `pmovmskb` would make of the vector. LLVM matches the same
-shapes in X86ISelLowering's `MatchVectorAllEqualTest()` and
+With SSE2 but not SSE4.1, a vector bitcast to one wide integer and
+compared with zero or another such bitcast becomes the lanes' equality
+mask compared with all ones, which mask lowering selects as `pcmpeqb` and
+`pmovmskb`: an `or` of `xor`s is the `and` of the pairs' masks, as
+expanded `bcmp` calls have it (isel/memcmp.py). The other forms keep their
+lane-wise code, which is as good as the mask would be. LLVM matches the
+same shapes in X86ISelLowering's `MatchVectorAllEqualTest()` and
 `combineVectorSizedSetCCEquality()`; doc/x86_vectors.md has the reasoning.
 """
 
@@ -172,10 +181,50 @@ _MASK_TESTS = {
 }
 
 
+def _mask_bits(mask: Value, depth: int = 0) -> int | None:
+    """The lane width of a compare that `mask` is made of through `or`,
+    `and`, `xor`, `select` and `freeze`: the width of the integer lanes
+    mask lowering gives it, each all ones or zero."""
+    operation = g.defining_op(mask)
+    if operation is None or depth > 8:
+        return None
+    if operation.name is ops.I_ICmp:
+        typ = g.value_type(g.data_inputs(operation)[0])
+        if not isinstance(typ, VectorType):
+            return None
+        try:
+            return element_bits(typ)
+        except ValueError:
+            return None
+    if operation.name not in (
+        ops.I_Or,
+        ops.I_And,
+        ops.I_Xor,
+        ops.I_Select,
+        ops.I_Freeze,
+    ):
+        return None
+    for value in g.data_inputs(operation):
+        if g.value_type(value) == g.value_type(mask):
+            bits = _mask_bits(value, depth + 1)
+            if bits is not None:
+                return bits
+    return None
+
+
 def _mask_test(mask: Value, question: int) -> tuple[Value, Value | None, bool] | None:
     compare = _compare(mask)
     if compare is None:
-        return None
+        # Any other mask whose lanes are a compare's: whether any lane is
+        # set is whether its integer lanes are nonzero.
+        if question not in (_ANY, _NONE):
+            return None
+        typ = g.value_type(mask)
+        assert isinstance(typ, VectorType)
+        bits = _mask_bits(mask)
+        if bits is None or bits * typ.num_elements % 128:
+            return None
+        return mask, None, question == _NONE
     a, b, differs = compare
     zero = _MASK_TESTS.get((question, differs))
     if zero is None:
@@ -216,13 +265,7 @@ def _zero_test(operation: Operation) -> tuple[Value, Value | None, bool] | None:
             else:
                 return None
             return _mask_test(source, question)
-        if not _whole(typ, integer=False):
-            return None
-        if constant == 0:
-            return source, None, equal
-        if g.matches(rhs, ops.I_BitCast) and g.value_type(g.input_value(rhs, 0)) == typ:
-            return source, g.input_value(rhs, 0), equal
-        return None
+        return _bitcast_test(operation)
     if (
         operation.name not in (ops.I_Call, ops.I_ExtractElement)
         or not operation.results
@@ -237,11 +280,112 @@ def _zero_test(operation: Operation) -> tuple[Value, Value | None, bool] | None:
     return _mask_test(mask, _ANY if kind == "or" else _ALL)
 
 
-def _integer_lanes(anchor: Operation, value: Value) -> Value:
-    """`value` as a vector of integer lanes, bitcast to i64 lanes if it
-    has others."""
+def _bitcast_test(operation: Operation) -> tuple[Value, Value | None, bool] | None:
+    """`(a, b, zero)` as `_zero_test()` if `operation` compares a vector
+    of whole registers bitcast to one integer with zero or with another
+    vector of its type bitcast alike."""
+    if operation.name is not ops.I_ICmp:
+        return None
+    predicate = g.attr(operation, "pred")
+    if predicate not in (Predicate.EQ, Predicate.NE):
+        return None
+    lhs, rhs = g.data_inputs(operation)
+    if g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+    if not g.matches(lhs, ops.I_BitCast):
+        return None
+    source = g.input_value(lhs, 0)
+    typ = g.value_type(source)
+    if (
+        not isinstance(typ, VectorType)
+        or typ.element_type == IntegerType(1)
+        or not _whole(typ, integer=False)
+    ):
+        return None
+    equal = predicate is Predicate.EQ
+    if g.int_constant(rhs) == 0:
+        return source, None, equal
+    if g.matches(rhs, ops.I_BitCast) and g.value_type(g.input_value(rhs, 0)) == typ:
+        return source, g.input_value(rhs, 0), equal
+    return None
+
+
+def _xor_leaves(value: Value) -> list[tuple[Value, Value | None]]:
+    """The pairs whose `xor`s `value` ors together, a leaf that is no
+    `xor` paired with None (zero)."""
+    if g.matches(value, ops.I_Or):
+        first, second = g.data_inputs(g.operation(value))
+        return [*_xor_leaves(first), *_xor_leaves(second)]
+    if g.matches(value, ops.I_Xor):
+        first, second = g.data_inputs(g.operation(value))
+        return [(first, second)]
+    return [(value, None)]
+
+
+def _byte_lanes(anchor: Operation, value: Value) -> Value:
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
+    lanes = VectorType(IntegerType(8), element_bits(typ) * typ.num_elements // 8)
+    if typ == lanes:
+        return value
+    return g.result_value(emit_before(anchor, ops.I_BitCast, lanes, (value,)))
+
+
+def _rewrite_as_mask(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
+    """Test whether all lanes are equal, by the `and` of the pairs' byte
+    equality masks bitcast to an integer and compared with all ones."""
+    pairs = [(a, b)] if b is not None else _xor_leaves(a)
+    masks = []
+    for first, second in pairs:
+        first = _byte_lanes(anchor, first)
+        typ = g.value_type(first)
+        assert isinstance(typ, VectorType)
+        second = (
+            _byte_lanes(anchor, second)
+            if second is not None
+            else ConstantAggregateZero(typ)
+        )
+        mask_type = VectorType(IntegerType(1), typ.num_elements)
+        masks.append(
+            g.result_value(
+                emit_before(
+                    anchor, ops.I_ICmp, mask_type, (first, second), pred=Predicate.EQ
+                )
+            )
+        )
+    mask = masks[0]
+    for other in masks[1:]:
+        mask = g.result_value(
+            emit_before(anchor, ops.I_And, g.value_type(mask), (mask, other))
+        )
+    mask_type = g.value_type(mask)
+    assert isinstance(mask_type, VectorType)
+    bits = IntegerType(mask_type.num_elements)
+    test = emit_before(
+        anchor,
+        ops.I_ICmp,
+        IntegerType(1),
+        (
+            emit_before(anchor, ops.I_BitCast, bits, (mask,)),
+            ConstantInt(bits, -1),
+        ),
+        pred=Predicate.EQ if zero else Predicate.NE,
+    )
+    inputs = list(g.data_inputs(anchor))
+    replace_pure(anchor, test)
+    _remove_unused(inputs)
+
+
+def _integer_lanes(anchor: Operation, value: Value) -> Value:
+    """`value` as a vector of integer lanes, bitcast to i64 lanes if it
+    has others; a mask sign-extended to its compare's lanes."""
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType)
+    if typ.element_type == IntegerType(1):
+        bits = _mask_bits(value)
+        assert bits is not None
+        lanes = VectorType(IntegerType(bits), typ.num_elements)
+        return g.result_value(emit_before(anchor, ops.I_SExt, lanes, (value,)))
     if isinstance(typ.element_type, IntegerType):
         return value
     lanes = VectorType(IntegerType(64), element_bits(typ) * typ.num_elements // 64)
@@ -301,16 +445,22 @@ def _remove_unused(pending: list[Value]) -> None:
 
 def rewrite_zero_tests(function: MIFunction, features: X86Feature) -> bool:
     """Rewrite the function's whole-vector zero tests into
-    `icmp eq/ne (llvm.vector.reduce.or X), 0` with SSE4.1."""
-    if X86Feature.FeatureSSE41 not in features:
+    `icmp eq/ne (llvm.vector.reduce.or X), 0` with SSE4.1, the bitcast
+    ones into equality masks with SSE2 alone."""
+    ptest = X86Feature.FeatureSSE41 in features
+    if not ptest and X86Feature.FeatureSSE2 not in features:
         return False
     changed = False
     for block in function:
         for operation in tuple(block.operations):
             if operation.block is not block:
                 continue  # Removed with an earlier test's inputs.
-            test = _zero_test(operation)
-            if test is not None:
-                _rewrite(operation, *test)
+            if ptest:
+                test = _zero_test(operation)
+                if test is not None:
+                    _rewrite(operation, *test)
+                    changed = True
+            elif (test := _bitcast_test(operation)) is not None:
+                _rewrite_as_mask(operation, *test)
                 changed = True
     return changed

@@ -28,6 +28,11 @@ target triple = "x86_64-unknown-linux-gnu"
 @n.reduce_zero_v4i64_sse41 = private constant [24 x i8] c"reduce_zero_v4i64_sse41\00"
 @n.shuffle_zero_sse2 = private constant [18 x i8] c"shuffle_zero_sse2\00"
 @n.mask_all_eq_sse2 = private constant [17 x i8] c"mask_all_eq_sse2\00"
+@n.mask_or_any = private constant [12 x i8] c"mask_or_any\00"
+@n.bitcast_or_xor_sse2 = private constant [20 x i8] c"bitcast_or_xor_sse2\00"
+@n.bitcast_zero_sse2 = private constant [18 x i8] c"bitcast_zero_sse2\00"
+@n.mask_select_none = private constant [17 x i8] c"mask_select_none\00"
+@n.reduce_or_masks_v4i64 = private constant [22 x i8] c"reduce_or_masks_v4i64\00"
 
 declare i32 @puts(ptr)
 declare i32 @shuffle_zero(ptr)
@@ -48,6 +53,11 @@ declare i32 @reduce_zero_v4i64(ptr)
 declare i32 @reduce_zero_v4i64_sse41(ptr)
 declare i32 @shuffle_zero_sse2(ptr)
 declare i32 @mask_all_eq_sse2(ptr, ptr)
+declare i32 @mask_or_any(ptr, ptr)
+declare i32 @bitcast_or_xor_sse2(ptr, ptr)
+declare i32 @bitcast_zero_sse2(ptr)
+declare i32 @mask_select_none(ptr, ptr)
+declare i32 @reduce_or_masks_v4i64(ptr, ptr)
 
 define internal void @check(i32 %actual, i32 %expected, ptr %name) {
 entry:
@@ -245,6 +255,28 @@ entry:
   call void @check(i32 %r16, i32 %z16, ptr @n.shuffle_zero_sse2)
   %r17 = call i32 @mask_all_eq_sse2(ptr @a, ptr @b)
   call void @check(i32 %r17, i32 %e16, ptr @n.mask_all_eq_sse2)
+  %r18 = call i32 @mask_or_any(ptr @a, ptr @b)
+  call void @check(i32 %r18, i32 %ne32, ptr @n.mask_or_any)
+  %a8 = getelementptr i8, ptr @a, i64 8
+  %b8 = getelementptr i8, ptr @b, i64 8
+  %a16 = getelementptr i8, ptr @a, i64 16
+  %b16 = getelementptr i8, ptr @b, i64 16
+  %a24 = getelementptr i8, ptr @a, i64 24
+  %b24 = getelementptr i8, ptr @b, i64 24
+  %lo0 = call i32 @equal(ptr @a, ptr @b, i64 8)
+  %hi0 = call i32 @equal(ptr %a16, ptr %b16, i64 8)
+  %lo1 = call i32 @equal(ptr %a8, ptr %b8, i64 8)
+  %hi1 = call i32 @equal(ptr %a24, ptr %b24, i64 8)
+  %lane0 = and i32 %lo0, %hi0
+  %lane1 = and i32 %lo1, %hi1
+  %some = or i32 %lane0, %lane1
+  %none = xor i32 %some, 1
+  %r19 = call i32 @mask_select_none(ptr @a, ptr @b)
+  call void @check(i32 %r19, i32 %none, ptr @n.mask_select_none)
+  %r21 = call i32 @bitcast_or_xor_sse2(ptr @a, ptr @b)
+  call void @check(i32 %r21, i32 %e32, ptr @n.bitcast_or_xor_sse2)
+  %r22 = call i32 @bitcast_zero_sse2(ptr @a)
+  call void @check(i32 %r22, i32 %nz16, ptr @n.bitcast_zero_sse2)
   %avx2 = load i1, ptr @avx2
   br i1 %avx2, label %wide, label %done
 wide:
@@ -252,6 +284,8 @@ wide:
   call void @check(i32 %r13, i32 %ne32, ptr @n.mask_any_ne_v32i8)
   %r14 = call i32 @reduce_zero_v4i64(ptr @a)
   call void @check(i32 %r14, i32 %z32, ptr @n.reduce_zero_v4i64)
+  %r20 = call i32 @reduce_or_masks_v4i64(ptr @a, ptr @b)
+  call void @check(i32 %r20, i32 %ne32, ptr @n.reduce_or_masks_v4i64)
   br label %done
 done:
   ret void
