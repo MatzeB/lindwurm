@@ -456,4 +456,7 @@ combined, check:
 - gobmk's `trymove` (a save and restore on the entry and early-return
   paths under `evict-density`) and tak (under `call-preserve-exchange`)
   guard against opening callee-saved registers on paths that do not
-  pay for them.
+  pay for them. FixAndPrintObject (under `call-preserve-exchange`) is a guard
+  of its own: its exchanges displace ordinary block arguments and local
+  results, neither carried nor filled on entry, so keeping the caller's
+  entry values in place does not cover it.
