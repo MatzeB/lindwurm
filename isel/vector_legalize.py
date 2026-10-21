@@ -1244,7 +1244,15 @@ def _chunked(
             ctx.layout,
             [
                 result_type,
-                *(t for v in vectors if isinstance(t := g.value_type(v), VectorType)),
+                # A compare's mask takes the chunks of its reader, made for
+                # it (`_subvector()`): its own lanes may be fewer than a
+                # padded piece of the reader's.
+                *(
+                    t
+                    for v in vectors
+                    if isinstance(t := g.value_type(v), VectorType)
+                    and t.element_type != IntegerType(1)
+                ),
             ],
         ),
         ctx.policy.narrow_lanes(anchor, ctx.layout) or part_type.num_elements,

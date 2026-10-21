@@ -1,0 +1,299 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @slt_3xi16(ptr, ptr, ptr) #0
+declare void @slt_3xi32(ptr, ptr, ptr) #0
+declare void @ugt_5xi8(ptr, ptr, ptr) #0
+declare void @slt_6xi16(ptr, ptr, ptr) #1
+declare void @ugt_7xi16(ptr, ptr, ptr) #1
+declare void @slt_12xi8(ptr, ptr, ptr) #2
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+attributes #1 = { nounwind "target-cpu"="x86-64-v2" }
+attributes #2 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @slt_3xi16 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<3 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<3 x i16>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<3 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %s:llvm<<3 x i16>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// slt_3xi16:
+// 	movss	(%rdi), %xmm0
+// 	pinsrw	$2, 4(%rdi), %xmm0
+// 	movss	(%rsi), %xmm1
+// 	pinsrw	$2, 4(%rsi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	pcmpgtw	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movss	%xmm3, (%rdx)
+// 	pextrw	$2, %xmm3, %eax
+// 	movw	%ax, 4(%rdx)
+// 	retq
+// ```
+func @slt_3xi32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<3 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %s:llvm<<3 x i32>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// slt_3xi32:
+// 	movsd	(%rdi), %xmm0
+// 	movl	8(%rdi), %edi
+// 	movd	%edi, %xmm1
+// 	movups	.Lconst.slt_3xi32.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	pslldq	$8, %xmm1
+// 	movups	.Lconst.slt_3xi32.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm3
+// 	andps	%xmm3, %xmm0
+// 	orps	%xmm1, %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	andps	%xmm3, %xmm1
+// 	movl	8(%rsi), %esi
+// 	movd	%esi, %xmm3
+// 	andps	%xmm2, %xmm3
+// 	pslldq	$8, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	pcmpgtd	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	psrldq	$8, %xmm3
+// 	movd	%xmm3, %eax
+// 	movl	%eax, 8(%rdx)
+// 	retq
+// .section	.rodata
+// .Lconst.slt_3xi32.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// .section	.rodata
+// .Lconst.slt_3xi32.v128.ffffffff00000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	18446744069414584320
+// ```
+func @ugt_5xi8 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<5 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<5 x i8>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<5 x i1>> = g.icmp [pred=$g.ugt] %a, %b
+    %s:llvm<<5 x i8>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// ugt_5xi8:
+// 	movss	(%rdi), %xmm0
+// 	movzbl	4(%rdi), %edi
+// 	movd	%edi, %xmm1
+// 	movups	.Lconst.ugt_5xi8.v128.000000000000000000000000000000ff(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	pslldq	$4, %xmm1
+// 	movups	.Lconst.ugt_5xi8.v128.ffffffffffffffffffffff00ffffffff(%rip), %xmm3
+// 	andps	%xmm3, %xmm0
+// 	orps	%xmm1, %xmm0
+// 	movss	(%rsi), %xmm1
+// 	andps	%xmm3, %xmm1
+// 	movzbl	4(%rsi), %esi
+// 	movd	%esi, %xmm3
+// 	andps	%xmm2, %xmm3
+// 	pslldq	$4, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	movups	.Lconst.ugt_5xi8.v128.00000000000000008080808080808080(%rip), %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	xorps	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm4
+// 	xorps	%xmm2, %xmm4
+// 	pcmpgtb	%xmm4, %xmm3
+// 	movaps	%xmm3, %xmm2
+// 	andps	%xmm0, %xmm2
+// 	andnps	%xmm1, %xmm3
+// 	orps	%xmm3, %xmm2
+// 	movss	%xmm2, (%rdx)
+// 	psrldq	$4, %xmm2
+// 	movd	%xmm2, %eax
+// 	movb	%al, 4(%rdx)
+// 	retq
+// .section	.rodata
+// .Lconst.ugt_5xi8.v128.00000000000000008080808080808080:
+// 	.quad	9259542123273814144
+// 	.zero	8
+// .section	.rodata
+// .Lconst.ugt_5xi8.v128.000000000000000000000000000000ff:
+// 	.quad	255
+// 	.zero	8
+// .section	.rodata
+// .Lconst.ugt_5xi8.v128.ffffffffffffffffffffff00ffffffff:
+// 	.quad	18446742978492891135
+// 	.quad	18446744073709551615
+// ```
+func @slt_6xi16 {
+  attributes nounwind "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<6 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<6 x i16>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<6 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %s:llvm<<6 x i16>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// slt_6xi16:
+// 	movsd	(%rsi), %xmm0
+// 	movss	8(%rsi), %xmm1
+// 	movups	.Lconst.slt_6xi16.v128.0f0e0d0c808080800706050403020100(%rip), %xmm2
+// 	pshufb	%xmm2, %xmm0
+// 	movups	.Lconst.slt_6xi16.v128.80808080030201008080808080808080(%rip), %xmm3
+// 	pshufb	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm4
+// 	orps	%xmm1, %xmm4
+// 	movsd	(%rdi), %xmm0
+// 	pshufb	%xmm2, %xmm0
+// 	movss	8(%rdi), %xmm1
+// 	pshufb	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	orps	%xmm1, %xmm2
+// 	movaps	%xmm4, %xmm0
+// 	pcmpgtw	%xmm2, %xmm0
+// 	pblendvb	%xmm0, %xmm2, %xmm4
+// 	movsd	%xmm4, (%rdx)
+// 	psrldq	$8, %xmm4
+// 	movss	%xmm4, 8(%rdx)
+// 	retq
+// .section	.rodata
+// .Lconst.slt_6xi16.v128.0f0e0d0c808080800706050403020100:
+// 	.quad	506097522914230528
+// 	.quad	1084818907589542016
+// .section	.rodata
+// .Lconst.slt_6xi16.v128.80808080030201008080808080808080:
+// 	.quad	9259542123273814144
+// 	.quad	9259542121168371968
+// ```
+func @ugt_7xi16 {
+  attributes nounwind "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<7 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<7 x i16>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<7 x i1>> = g.icmp [pred=$g.ugt] %a, %b
+    %s:llvm<<7 x i16>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// ugt_7xi16:
+// 	movups	.Lconst.ugt_7xi16.v128.0f0e0d0c808080800706050403020100(%rip), %xmm0
+// 	movsd	(%rdi), %xmm1
+// 	pshufb	%xmm0, %xmm1
+// 	movups	.Lconst.ugt_7xi16.v128.80808080030201008080808080808080(%rip), %xmm2
+// 	movss	8(%rdi), %xmm3
+// 	pshufb	%xmm2, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	pinsrw	$6, 12(%rdi), %xmm1
+// 	movsd	(%rsi), %xmm3
+// 	pshufb	%xmm0, %xmm3
+// 	movss	8(%rsi), %xmm0
+// 	pshufb	%xmm2, %xmm0
+// 	orps	%xmm0, %xmm3
+// 	pinsrw	$6, 12(%rsi), %xmm3
+// 	movups	.Lconst.ugt_7xi16.v128.80008000800080008000800080008000(%rip), %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	xorps	%xmm0, %xmm2
+// 	movaps	%xmm3, %xmm4
+// 	xorps	%xmm0, %xmm4
+// 	movaps	%xmm2, %xmm0
+// 	pcmpgtw	%xmm4, %xmm0
+// 	pblendvb	%xmm0, %xmm1, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	movaps	%xmm3, %xmm0
+// 	psrldq	$8, %xmm0
+// 	movss	%xmm0, 8(%rdx)
+// 	pextrw	$6, %xmm3, %eax
+// 	movw	%ax, 12(%rdx)
+// 	retq
+// .section	.rodata
+// .Lconst.ugt_7xi16.v128.80008000800080008000800080008000:
+// 	.quad	9223512776490647552
+// 	.quad	9223512776490647552
+// .section	.rodata
+// .Lconst.ugt_7xi16.v128.0f0e0d0c808080800706050403020100:
+// 	.quad	506097522914230528
+// 	.quad	1084818907589542016
+// .section	.rodata
+// .Lconst.ugt_7xi16.v128.80808080030201008080808080808080:
+// 	.quad	9259542123273814144
+// 	.quad	9259542121168371968
+// ```
+func @slt_12xi8 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %a:llvm<<12 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<12 x i8>>, %2:state = g.load [align=1] %q, %0
+    %c:llvm<<12 x i1>> = g.icmp [pred=$g.slt] %a, %b
+    %s:llvm<<12 x i8>> = g.select %c, %a, %b
+    %3:state = g.store [align=1] %s, %o, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// slt_12xi8:
+// 	vmovsd	(%rsi), %xmm0
+// 	vmovss	8(%rsi), %xmm1
+// 	vmovups	.Lconst.slt_12xi8.v128.0f0e0d0c808080800706050403020100(%rip), %xmm2
+// 	vpshufb	%xmm2, %xmm0, %xmm0
+// 	vmovups	.Lconst.slt_12xi8.v128.80808080030201008080808080808080(%rip), %xmm3
+// 	vpshufb	%xmm3, %xmm1, %xmm1
+// 	vorps	%xmm1, %xmm0, %xmm0
+// 	vmovsd	(%rdi), %xmm1
+// 	vpshufb	%xmm2, %xmm1, %xmm1
+// 	vmovss	8(%rdi), %xmm2
+// 	vpshufb	%xmm3, %xmm2, %xmm2
+// 	vorps	%xmm2, %xmm1, %xmm1
+// 	vpcmpgtb	%xmm1, %xmm0, %xmm2
+// 	vpblendvb	%xmm2, %xmm1, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdx)
+// 	vpsrldq	$8, %xmm0, %xmm0
+// 	vmovss	%xmm0, 8(%rdx)
+// 	retq
+// .section	.rodata
+// .Lconst.slt_12xi8.v128.0f0e0d0c808080800706050403020100:
+// 	.quad	506097522914230528
+// 	.quad	1084818907589542016
+// .section	.rodata
+// .Lconst.slt_12xi8.v128.80808080030201008080808080808080:
+// 	.quad	9259542123273814144
+// 	.quad	9259542121168371968
+// ```

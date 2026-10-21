@@ -189,11 +189,13 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   benchmark IR has none.
 - Lanes of odd integer widths (`<4 x i24>`) go lane by lane rather than
   promoted.
-- A compare of odd lane count whose select or `sext` reads its mask fails
-  an assertion in `_chunked()` ("chunk crosses a piece"): the `<3 x i1>`
-  mask stays one piece (`X86VectorLegalization.pieces()`) while its data
-  widens to `<4 x i32>`. Min/max of odd lane counts therefore still
-  unroll rather than expand to a compare and a select (`_expanded_minmax()`).
+- Min/max of odd lane counts still unroll rather than expand to a compare
+  and a select (`_expanded_minmax()`), now that the masks of odd compares
+  split along their data.
+- A widened load of an odd lane count on SSE2 puts its last lanes in with
+  constant masks, a shift and an `or` (`<3 x i32>`: `movsd`, `movd`, two
+  `andps`, `pslldq`, `orps`; test/x86/vector/odd_masks_asm.mi) where LLVM
+  takes `movq`, `movd` and `punpcklqdq`.
 - Qword min/max without SSE4.2 unroll; LLVM emulates `pcmpgtq` with dword
   compares. AVX-512's `vpminsq` and the rest are not selected.
 - Runtime shared-count word/dword/logical-qword shifts now stay packed on

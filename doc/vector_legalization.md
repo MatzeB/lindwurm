@@ -165,6 +165,16 @@ legalization unrolls what makes or reads such a mask, which gives scalar
 compares and selects, as LLVM's DAG combiner makes the lane of a compare
 the compare of the operands' lanes.
 
+A mask that stays `<N x i1>` because only the compare's sign extension
+reads it is legal as one piece, whatever its lane count, and has no
+pieces of its own: the extension takes it chunk by chunk, each chunk the
+compare of the operands' chunks (`_subvector()`), so its chunks are those
+of the extension's pieces. The mask's type does not count where
+`_chunked()` sizes the chunks: the mask of a `<3 x i32>` compare goes in
+the one `<4 x i32>` piece its extension widens to, as LLVM makes the mask
+at the widened compare result type, rather than in chunks of three lanes
+that no piece of the data has.
+
 ### Operation actions
 
 After the types, `VectorLegalizationPolicy.operation_action(operation)`
