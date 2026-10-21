@@ -361,6 +361,16 @@ combined, check:
   comparison against a stack copy became a register in RBX, with more
   frame work and no instruction fewer in the loop), and an edge
   reconciliation copy runs as often as its edge.
+- The read weights count potential reloads, not certain ones: once a
+  restored value is in a register, several reads can share it until
+  pressure or a call turns it out again, and a folded read adds no
+  instruction. A consumer that charges every read as a reload overprices
+  keeping a value in memory; that is a property of the consumer's cost,
+  not of the counting, which stays as agreed.
+- Evicting a cheap rematerializable value, such as a GOT address, can
+  still cost copies into its successors' homes (seen under
+  `call-preserve-exchange`); the rematerialization cost alone does not
+  show that.
 - The loop weights of ideas 1 and 6 say nothing about call regions: whether
   a value lost across calls should take a callee-saved register from the
   caller's entry value depends on the save and restore on every return
