@@ -77,8 +77,21 @@ DEBUG = False
 
 # Default-off heuristics under evaluation, by the name that
 # `cg_test.py --regalloc-experiment NAME` enables them with. Each reads
-# `RegAllocContext.experiments`; doc/regalloc.md, "Experiments".
-REGALLOC_EXPERIMENTS: frozenset[str] = frozenset()
+# `RegAllocContext.experiments`; doc/regalloc.md, "Experiments", and the
+# proposals in doc/regalloc_ideas.md:
+# - loop-read-weight: inside a loop, a victim that lives through it costs its
+#   weighted reads in the loop, not just its next one (_spill_restore_cost()).
+# - evict-density: victims rank by their cost per instruction of distance to
+#   their next use, as LLVM normalizes spill weights by live range size,
+#   rather than by cost first and distance only among equal costs
+#   (_evict_register()).
+# - carried-entry-store: a carried header argument that is evicted inside
+#   its loop is stored on the edges into the loop, once per entry, rather
+#   than at the header or the eviction, once per round
+#   (_carried_entry_edges()).
+REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
+    {"loop-read-weight", "evict-density", "carried-entry-store"}
+)
 
 type InsertionPoint = Operation
 
@@ -985,6 +998,35 @@ def _ordered_members(loop: Loop[Block]) -> list[Block]:
     return blocks
 
 
+def _loop_through_reads(state: RegAllocState, value: Value) -> float | None:
+    """What keeping `value` in memory throughout the current loop costs in
+    weighted reloads, for a value that lives through it: defined outside it
+    or an argument of its header. None for anything else, and with the
+    loop-read-weight experiment off.
+
+    The next use alone prices one restore, which makes a value that has a
+    stack copy already the cheapest victim on every eviction, however often
+    the loop reads it: P7Viterbi's inner loop reloaded the row it stores to
+    before each of its six stores (doc/regalloc_ideas.md).
+    """
+    ctx = state.ctx
+    if "loop-read-weight" not in ctx.experiments or ctx.flow is None:
+        return None
+    loop = ctx.flow.loops.node2loop[state.block]
+    if loop is None or loop.depth == 0:
+        return None
+    weights = ctx.loop_read_weights.get(loop)
+    if weights is None:
+        return None
+    definition = value_block(value)
+    header = loop.members[0]
+    if definition in ctx.loop_members[loop] and not (
+        definition is header and isinstance(value.owner, Block)
+    ):
+        return None
+    return weights.get(value, 0.0)
+
+
 def _measure_loop_pressure(ctx: RegAllocContext, function: MIFunction) -> None:
     """Record each loop's peak register demand per bank: the highest of its
     blocks', those of nested loops included, as libfirm's beloopana does."""
@@ -1035,6 +1077,22 @@ def _rematerialization_cost(state: RegAllocState, value: Value) -> float:
     return cost
 
 
+def _carried_entry_edges(ctx: RegAllocContext, value: Value) -> list[BlockEdge] | None:
+    """The edges into the loop of a carried header argument, where one store
+    fills its slot for every round: the back edges pass the argument itself,
+    and the value entering shares its slot. None for any other value, and
+    with the carried-entry-store experiment off."""
+    if "carried-entry-store" not in ctx.experiments:
+        return None
+    carried = ctx.carried.get(value)
+    if carried is None or not isinstance(value.owner, Block):
+        return None
+    members = ctx.loop_members.get(carried.loop)
+    if members is None:
+        return None
+    return [edge for edge in value.owner.ins if edge.source not in members]
+
+
 def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
     """Additional work until the next restore, in weighted instruction units.
 
@@ -1054,6 +1112,12 @@ def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
             _weight(state.ctx, state.block),
         )
     )
+    entries = _carried_entry_edges(state.ctx, value)
+    if entries and value not in state.in_memory:
+        store = min(store, sum(_weight(state.ctx, edge.source) for edge in entries))
+    reads = _loop_through_reads(state, value)
+    if reads is not None:
+        return 2.0 * (store + max(reads, ahead.use_weight))
     return 2.0 * (store + ahead.use_weight)
 
 
@@ -1105,6 +1169,8 @@ def _evict_register(
             and occupant not in state.ctx.demoted_arguments
             and value_block(occupant) not in state.ctx.loop_members[loop]
         )
+        if "evict-density" in state.ctx.experiments:
+            cost /= max(distance, 1)
         key = (doomed, dormant, -cost, distance)
         if victim_key is None or key > victim_key:
             victim = occupant
@@ -3959,6 +4025,22 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
             top = _dominating_top(ctx, dominators, value, needs)
             if top is not None:
                 choices.append((top[1], 2, [(top[0], top[2])]))
+        entries = _carried_entry_edges(ctx, value)
+        if entries:
+            # The value each entry edge passes, after reconciliation the
+            # definition holding it in its register before the branch.
+            incoming = [edge.operands[value.number].value for edge in entries]
+            if all(assigned_register(passed) is not None for passed in incoming):
+                choices.append(
+                    (
+                        sum(_weight(ctx, edge.source) for edge in entries),
+                        1,
+                        [
+                            (edge.source.terminator(), passed)
+                            for edge, passed in zip(entries, incoming, strict=True)
+                        ],
+                    )
+                )
         _, _, positions = min(choices, key=lambda choice: choice[:2])
         for at, representative in positions:
             ctx.spill(at, representative, ctx.spill_infos[value])
