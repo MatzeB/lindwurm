@@ -1,17 +1,16 @@
 ; Runs the functions of odd_masks_lanes.ll on every pair of 256 values per
 ; lane (all of them for i8, the extremes and a spread for i16 and i32),
 ; each lane shifted through the table differently, against a scalar
-; compare and select; and checks that the result's store leaves the
-; byte after it alone. The x86-64-v2 and -v3 functions run when the
-; first argument is "sse41" or "avx2".
+; compare and select. The operands and the result end right in front of
+; a page without access, so that a load or store past them faults. The
+; x86-64-v2 and -v3 functions run when the first argument is "sse41"
+; or "avx2".
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 
 %case = type { ptr, i64, i32, i32, i32, ptr }
 
-@a = internal global [64 x i8] zeroinitializer, align 16
-@b = internal global [64 x i8] zeroinitializer, align 16
-@o = internal global [64 x i8] zeroinitializer, align 16
+@pages = internal global [3 x ptr] zeroinitializer
 @failures = internal global i32 0
 @s.sse41 = private constant [6 x i8] c"sse41\00"
 @s.avx2 = private constant [5 x i8] c"avx2\00"
@@ -75,6 +74,8 @@ target triple = "x86_64-unknown-linux-gnu"
 
 declare i32 @puts(ptr)
 declare i32 @strcmp(ptr, ptr)
+declare ptr @mmap(ptr, i64, i32, i32, i32, i64)
+declare i32 @mprotect(ptr, i64, i32)
 declare void @slt_3xi16_sse2(ptr, ptr, ptr)
 declare void @ugt_3xi16_sse2(ptr, ptr, ptr)
 declare void @slt_3xi32_sse2(ptr, ptr, ptr)
@@ -286,20 +287,20 @@ compare:
   ret i1 %ok
 }
 
-define internal i1 @lane(i32 %bits, i64 %k, i64 %x, i64 %y, i32 %pred, i1 %write) {
+define internal i1 @lane(ptr %a, ptr %b, ptr %o, i32 %bits, i64 %k, i64 %x, i64 %y, i32 %pred, i1 %write) {
 entry:
   switch i32 %bits, label %b32 [
     i32 8, label %b8
     i32 16, label %b16
   ]
 b8:
-  %r8 = call i1 @lane8(ptr @a, ptr @b, ptr @o, i64 %k, i64 %x, i64 %y, i32 %pred, i1 %write)
+  %r8 = call i1 @lane8(ptr %a, ptr %b, ptr %o, i64 %k, i64 %x, i64 %y, i32 %pred, i1 %write)
   ret i1 %r8
 b16:
-  %r16 = call i1 @lane16(ptr @a, ptr @b, ptr @o, i64 %k, i64 %x, i64 %y, i32 %pred, i1 %write)
+  %r16 = call i1 @lane16(ptr %a, ptr %b, ptr %o, i64 %k, i64 %x, i64 %y, i32 %pred, i1 %write)
   ret i1 %r16
 b32:
-  %r32 = call i1 @lane32(ptr @a, ptr @b, ptr @o, i64 %k, i64 %x, i64 %y, i32 %pred, i1 %write)
+  %r32 = call i1 @lane32(ptr %a, ptr %b, ptr %o, i64 %k, i64 %x, i64 %y, i32 %pred, i1 %write)
   ret i1 %r32
 }
 
@@ -319,7 +320,15 @@ entry:
   %bits64 = zext i32 %bits to i64
   %bytes = lshr i64 %bits64, 3
   %size = mul i64 %n, %bytes
-  %guard = getelementptr i8, ptr @o, i64 %size
+  %start = sub i64 0, %size
+  %pa.page = load ptr, ptr @pages
+  %pb.slot = getelementptr ptr, ptr @pages, i64 1
+  %pb.page = load ptr, ptr %pb.slot
+  %po.slot = getelementptr ptr, ptr @pages, i64 2
+  %po.page = load ptr, ptr %po.slot
+  %a = getelementptr i8, ptr %pa.page, i64 %start
+  %b = getelementptr i8, ptr %pb.page, i64 %start
+  %o = getelementptr i8, ptr %po.page, i64 %start
   br label %xloop
 xloop:
   %x = phi i64 [ 0, %entry ], [ %x.next, %xnext ]
@@ -329,20 +338,17 @@ yloop:
   br label %fill
 fill:
   %kf = phi i64 [ 0, %yloop ], [ %kf.next, %fill ]
-  %ignored = call i1 @lane(i32 %bits, i64 %kf, i64 %x, i64 %y, i32 %pred, i1 true)
+  %ignored = call i1 @lane(ptr %a, ptr %b, ptr %o, i32 %bits, i64 %kf, i64 %x, i64 %y, i32 %pred, i1 true)
   %kf.next = add i64 %kf, 1
   %kf.done = icmp eq i64 %kf.next, %n
   br i1 %kf.done, label %call, label %fill
 call:
-  store i8 90, ptr %guard
-  call void %f(ptr @a, ptr @b, ptr @o)
-  %g = load i8, ptr %guard
-  %g.ok = icmp eq i8 %g, 90
+  call void %f(ptr %a, ptr %b, ptr %o)
   br label %verify
 verify:
   %kv = phi i64 [ 0, %call ], [ %kv.next, %verify ]
-  %all = phi i1 [ %g.ok, %call ], [ %all.next, %verify ]
-  %ok = call i1 @lane(i32 %bits, i64 %kv, i64 %x, i64 %y, i32 %pred, i1 false)
+  %all = phi i1 [ true, %call ], [ %all.next, %verify ]
+  %ok = call i1 @lane(ptr %a, ptr %b, ptr %o, i32 %bits, i64 %kv, i64 %x, i64 %y, i32 %pred, i1 false)
   %all.next = and i1 %all, %ok
   %kv.next = add i64 %kv, 1
   %kv.done = icmp eq i64 %kv.next, %n
@@ -367,8 +373,25 @@ exit:
   ret void
 }
 
+; Two pages, the second without access: the end of the first.
+define internal ptr @guarded() {
+entry:
+  %p = call ptr @mmap(ptr null, i64 8192, i32 3, i32 34, i32 -1, i64 0)
+  %second = getelementptr i8, ptr %p, i64 4096
+  %ignored = call i32 @mprotect(ptr %second, i64 4096, i32 0)
+  ret ptr %second
+}
+
 define i32 @main(i32 %argc, ptr %argv) {
 entry:
+  %g0 = call ptr @guarded()
+  %g1 = call ptr @guarded()
+  %g2 = call ptr @guarded()
+  store ptr %g0, ptr @pages
+  %s1 = getelementptr ptr, ptr @pages, i64 1
+  store ptr %g1, ptr %s1
+  %s2 = getelementptr ptr, ptr @pages, i64 2
+  store ptr %g2, ptr %s2
   %has = icmp sgt i32 %argc, 1
   br i1 %has, label %argument, label %start
 argument:

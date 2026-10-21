@@ -1,0 +1,179 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @trunc_5xi32_i16(ptr, ptr) #0
+declare void @trunc_9xi16_i8(ptr, ptr) #0
+declare void @trunc_7xi64_i32(ptr, ptr) #1
+declare void @sext_3xi8_i32(ptr, ptr) #0
+declare void @zext_6xi16_i32(ptr, ptr) #1
+declare void @zext_2xi16_i32(ptr, ptr) #1
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+attributes #1 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @trunc_5xi32_i16 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<5 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<5 x i16>> = g.trunc %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// trunc_5xi32_i16:
+// 	movups	(%rdi), %xmm0
+// 	pslld	$16, %xmm0
+// 	psrad	$16, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packssdw	%xmm0, %xmm1
+// 	movss	16(%rdi), %xmm0
+// 	pslld	$16, %xmm0
+// 	psrad	$16, %xmm0
+// 	movaps	%xmm0, %xmm2
+// 	packssdw	%xmm0, %xmm2
+// 	punpcklqdq	%xmm2, %xmm1
+// 	movsd	%xmm1, (%rsi)
+// 	pextrw	$4, %xmm1, %eax
+// 	movw	%ax, 8(%rsi)
+// 	retq
+// ```
+func @trunc_9xi16_i8 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<9 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<9 x i8>> = g.trunc %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// trunc_9xi16_i8:
+// 	movups	(%rdi), %xmm0
+// 	psllw	$8, %xmm0
+// 	psraw	$8, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packsswb	%xmm0, %xmm1
+// 	movzwl	16(%rdi), %edi
+// 	movd	%edi, %xmm0
+// 	psllw	$8, %xmm0
+// 	psraw	$8, %xmm0
+// 	movaps	%xmm0, %xmm2
+// 	packsswb	%xmm0, %xmm2
+// 	punpcklqdq	%xmm2, %xmm1
+// 	movsd	%xmm1, (%rsi)
+// 	psrldq	$8, %xmm1
+// 	movd	%xmm1, %eax
+// 	movb	%al, 8(%rsi)
+// 	retq
+// ```
+func @trunc_7xi64_i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<7 x i64>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<7 x i32>> = g.trunc %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// trunc_7xi64_i32:
+// 	vmovups	32(%rdi), %xmm0
+// 	vpshufd	$136, %xmm0, %xmm0
+// 	vmovsd	48(%rdi), %xmm1
+// 	vpshufd	$136, %xmm1, %xmm1
+// 	vpunpcklqdq	%xmm1, %xmm0, %xmm0
+// 	vmovups	(%rdi), %xmm1
+// 	vpshufd	$136, %xmm1, %xmm1
+// 	vmovups	16(%rdi), %xmm2
+// 	vpshufd	$136, %xmm2, %xmm2
+// 	vpunpcklqdq	%xmm2, %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	vmovsd	%xmm0, 16(%rsi)
+// 	vpextrd	$2, %xmm0, %eax
+// 	movl	%eax, 24(%rsi)
+// 	retq
+// ```
+func @sext_3xi8_i32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<3 x i8>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<3 x i32>> = g.sext %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// sext_3xi8_i32:
+// 	movzbl	2(%rdi), %eax
+// 	movd	%eax, %xmm0
+// 	movzbl	(%rdi), %eax
+// 	movzbl	1(%rdi), %edi
+// 	shll	$8, %edi
+// 	orl	%edi, %eax
+// 	movd	%eax, %xmm1
+// 	andps	.Lconst.sext_3xi8_i32.v128.ffffffffffffffffffffffffff00ffff(%rip), %xmm1
+// 	andps	.Lconst.sext_3xi8_i32.v128.000000000000000000000000000000ff(%rip), %xmm0
+// 	pslldq	$2, %xmm0
+// 	orps	%xmm0, %xmm1
+// 	xorps	%xmm0, %xmm0
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtb	%xmm1, %xmm2
+// 	punpcklbw	%xmm2, %xmm1
+// 	pcmpgtw	%xmm1, %xmm0
+// 	punpcklwd	%xmm0, %xmm1
+// 	movsd	%xmm1, (%rsi)
+// 	psrldq	$8, %xmm1
+// 	movd	%xmm1, %eax
+// 	movl	%eax, 8(%rsi)
+// 	retq
+// .section	.rodata
+// .Lconst.sext_3xi8_i32.v128.000000000000000000000000000000ff:
+// 	.quad	255
+// 	.zero	8
+// .section	.rodata
+// .Lconst.sext_3xi8_i32.v128.ffffffffffffffffffffffffff00ffff:
+// 	.quad	18446744073692839935
+// 	.quad	18446744073709551615
+// ```
+func @zext_6xi16_i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<6 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<6 x i32>> = g.zext %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// zext_6xi16_i32:
+// 	vpmovzxwd	(%rdi), %xmm0
+// 	vmovss	8(%rdi), %xmm1
+// 	vmovups	%xmm0, (%rsi)
+// 	vpmovzxwd	%xmm1, %xmm1
+// 	vmovsd	%xmm1, 16(%rsi)
+// 	retq
+// ```
+func @zext_2xi16_i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<2 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<2 x i32>> = g.zext %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// zext_2xi16_i32:
+// 	vmovss	(%rdi), %xmm0
+// 	vpmovzxwd	%xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// ```

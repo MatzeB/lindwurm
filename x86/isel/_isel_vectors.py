@@ -1725,7 +1725,12 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             None
             if in_register
             else _extend_load(
-                ctx, instruction, block, getattr(ins, f"I_{stem}{pair}rm")
+                ctx,
+                instruction,
+                block,
+                getattr(ins, f"I_{stem}{pair}rm"),
+                width,
+                target_width,
             )
         )
         if folded is not None:
@@ -1745,12 +1750,26 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
 
 
 def _extend_load(
-    ctx: X86ISel, instruction: Operation, block: Block, op: MIOperationName
+    ctx: X86ISel,
+    instruction: Operation,
+    block: Block,
+    op: MIOperationName,
+    width: int,
+    target_width: int,
 ) -> Value | None:
     """`pmovsx`/`pmovzx` reading the lanes it extends from memory, where they
     are a load only it reads, as LLVM folds them. The memory operand is as
-    wide as those lanes, without an alignment requirement."""
+    wide as the lanes of the whole register, without an alignment
+    requirement: a load of fewer, as of a `<2 x i16>` that `pmovzxwd`
+    extends into an XMM register (eight bytes), stays a load of its own, as
+    the instruction would read past it."""
     (source,) = g.data_inputs(instruction)
+    result_type = g.value_type(instruction.results[0])
+    source_type = g.value_type(source)
+    assert isinstance(result_type, VectorType) and isinstance(source_type, VectorType)
+    register_bits = max(128, vector_bits(result_type))
+    if source_type.num_elements * width < register_bits // target_width * width:
+        return None
     match = isel._match_load_address_operand(ctx, source, hoist_consumer=instruction)
     if match is None:
         return None

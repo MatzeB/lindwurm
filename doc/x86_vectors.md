@@ -424,7 +424,11 @@ whose chunks then share each unpack; with SSE4.1 one `pmovsx`/`pmovzx`
 per chunk extends the low lanes of its source chunk at once, also where
 that chunk would be narrower than a register (`zext_in_reg`,
 `sext_in_reg`, selected as the extensions they are). A load's lanes still
-load one by one extended there.
+load one by one extended there. A `pmovsx`/`pmovzx` takes its source
+from memory only where the load covers what the instruction reads, the
+register's lanes at the source width: `pmovzxwd` into an XMM register
+reads eight bytes, so the four of a `<2 x i16>` load stay a `movd` of
+their own, as in LLVM, rather than a read past the vector.
 
 Load pieces are created on demand and shared among users. No retained piece
 reads outside the original access; an unused piece can be discarded. Wide

@@ -1,0 +1,246 @@
+// RUN: --run-pass=x86.isel.vector_legalize.legalize_x86_vectors
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @trunc_5xi32_i16(ptr, ptr) #0
+declare void @trunc_9xi16_i8(ptr, ptr) #0
+declare void @trunc_7xi64_i32(ptr, ptr) #1
+declare void @sext_3xi8_i32(ptr, ptr) #0
+declare void @zext_6xi16_i32(ptr, ptr) #1
+declare void @zext_2xi16_i32(ptr, ptr) #1
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+attributes #1 = { nounwind "target-cpu"="x86-64-v3" }
+}
+g = import generic
+func @trunc_5xi32_i16 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<5 x i32>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<5 x i16>> = g.trunc %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @trunc_5xi32_i16 {
+//   attributes nounwind "target-cpu"="x86-64"
+//   ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+//     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %p, %0
+//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<<1 x i32>>, %6:state = g.load [align=1] %4, %0
+//     %7:llvm<<4 x i16>> = g.trunc %1
+//     %8:llvm<<1 x i32>> = g.poison
+//     %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 undef, i32 undef, i32 undef>"]
+//     %10:llvm<<4 x i32>> = g.shuffle_vector %5, %8, %9
+//     %11:llvm<<4 x i16>> = g.trunc %10
+//     %12:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+//     %13:llvm<<8 x i16>> = g.shuffle_vector %7, %11, %12
+//     %14:llvm<<8 x i16>> = g.poison
+//     %15:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %16:llvm<<4 x i16>> = g.shuffle_vector %13, %14, %15
+//     %17:llvm<i32> = g.constant [constant="i32 4"]
+//     %18:llvm<i16> = g.extract_element %13, %17
+//     %19:state = g.store [align=1] %16, %o, %23
+//     %20:llvm<i64> = g.constant [constant="i64 8"]
+//     %21:llvm<ptr> = g.ptr_add %o, %20
+//     %22:state = g.store [align=1] %18, %21, %19
+//     %23:state = g.state_join %2:state, %6:state
+//     g.return
+//     > ^exit %22
+//   ^exit(%24:state):
+// }
+// ```
+func @trunc_9xi16_i8 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<9 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<9 x i8>> = g.trunc %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @trunc_9xi16_i8 {
+//   attributes nounwind "target-cpu"="x86-64"
+//   ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+//     %1:llvm<<8 x i16>>, %2:state = g.load [align=1] %p, %0
+//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<i16>, %6:state = g.load [align=1] %4, %0
+//     %7:llvm<<2 x i16>> = g.poison
+//     %8:llvm<i32> = g.constant [constant="i32 0"]
+//     %9:llvm<<2 x i16>> = g.insert_element %7, %5, %8
+//     %10:llvm<<8 x i8>> = g.trunc %1
+//     %11:llvm<<2 x i16>> = g.poison
+//     %12:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
+//     %13:llvm<<8 x i16>> = g.shuffle_vector %9, %11, %12
+//     %14:llvm<<8 x i8>> = g.trunc %13
+//     %15:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+//     %16:llvm<<16 x i8>> = g.shuffle_vector %10, %14, %15
+//     %17:llvm<<16 x i8>> = g.poison
+//     %18:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7>"]
+//     %19:llvm<<8 x i8>> = g.shuffle_vector %16, %17, %18
+//     %20:llvm<i32> = g.constant [constant="i32 8"]
+//     %21:llvm<i8> = g.extract_element %16, %20
+//     %22:state = g.store [align=1] %19, %o, %26
+//     %23:llvm<i64> = g.constant [constant="i64 8"]
+//     %24:llvm<ptr> = g.ptr_add %o, %23
+//     %25:state = g.store [align=1] %21, %24, %22
+//     %26:state = g.state_join %2:state, %6:state
+//     g.return
+//     > ^exit %25
+//   ^exit(%27:state):
+// }
+// ```
+func @trunc_7xi64_i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<7 x i64>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<7 x i32>> = g.trunc %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @trunc_7xi64_i32 {
+//   attributes nounwind "target-cpu"="x86-64-v3"
+//   ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+//     %1:llvm<<2 x i64>>, %2:state = g.load [align=1] %p, %0
+//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<<2 x i64>>, %6:state = g.load [align=1] %4, %0
+//     %7:llvm<i64> = g.constant [constant="i64 32"]
+//     %8:llvm<ptr> = g.ptr_add %p, %7
+//     %9:llvm<<2 x i64>>, %10:state = g.load [align=1] %8, %0
+//     %11:llvm<i64> = g.constant [constant="i64 48"]
+//     %12:llvm<ptr> = g.ptr_add %p, %11
+//     %13:llvm<<1 x i64>>, %14:state = g.load [align=1] %12, %0
+//     %15:llvm<<2 x i32>> = g.trunc %1
+//     %16:llvm<<2 x i32>> = g.trunc %5
+//     %17:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %18:llvm<<4 x i32>> = g.shuffle_vector %15, %16, %17
+//     %19:llvm<<2 x i32>> = g.trunc %9
+//     %20:llvm<<1 x i64>> = g.poison
+//     %21:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 undef>"]
+//     %22:llvm<<2 x i64>> = g.shuffle_vector %13, %20, %21
+//     %23:llvm<<2 x i32>> = g.trunc %22
+//     %24:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
+//     %25:llvm<<4 x i32>> = g.shuffle_vector %19, %23, %24
+//     %26:state = g.store [align=1] %18, %o, %38
+//     %27:llvm<<4 x i32>> = g.poison
+//     %28:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %29:llvm<<2 x i32>> = g.shuffle_vector %25, %27, %28
+//     %30:llvm<i32> = g.constant [constant="i32 2"]
+//     %31:llvm<i32> = g.extract_element %25, %30
+//     %32:llvm<i64> = g.constant [constant="i64 16"]
+//     %33:llvm<ptr> = g.ptr_add %o, %32
+//     %34:state = g.store [align=1] %29, %33, %26
+//     %35:llvm<i64> = g.constant [constant="i64 24"]
+//     %36:llvm<ptr> = g.ptr_add %o, %35
+//     %37:state = g.store [align=1] %31, %36, %34
+//     %38:state = g.state_join %2:state, %6:state, %10:state, %14:state
+//     g.return
+//     > ^exit %37
+//   ^exit(%39:state):
+// }
+// ```
+func @sext_3xi8_i32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<3 x i8>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<3 x i32>> = g.sext %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @sext_3xi8_i32 {
+//   attributes nounwind "target-cpu"="x86-64"
+//   ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+//     %1:llvm<i8>, %2:state = g.load [align=1] %p, %0
+//     %3:llvm<<4 x i8>> = g.poison
+//     %4:llvm<i32> = g.constant [constant="i32 0"]
+//     %5:llvm<<4 x i8>> = g.insert_element %3, %1, %4
+//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     %7:llvm<ptr> = g.ptr_add %p, %6
+//     %8:llvm<i8>, %9:state = g.load [align=1] %7, %0
+//     %10:llvm<i32> = g.constant [constant="i32 1"]
+//     %11:llvm<<4 x i8>> = g.insert_element %5, %8, %10
+//     %12:llvm<i64> = g.constant [constant="i64 2"]
+//     %13:llvm<ptr> = g.ptr_add %p, %12
+//     %14:llvm<i8>, %15:state = g.load [align=1] %13, %0
+//     %16:llvm<i32> = g.constant [constant="i32 2"]
+//     %17:llvm<<4 x i8>> = g.insert_element %11, %14, %16
+//     %18:llvm<<4 x i32>> = g.sext %17
+//     %19:llvm<<4 x i32>> = g.poison
+//     %20:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %21:llvm<<2 x i32>> = g.shuffle_vector %18, %19, %20
+//     %22:llvm<i32> = g.constant [constant="i32 2"]
+//     %23:llvm<i32> = g.extract_element %18, %22
+//     %24:state = g.store [align=1] %21, %o, %28
+//     %25:llvm<i64> = g.constant [constant="i64 8"]
+//     %26:llvm<ptr> = g.ptr_add %o, %25
+//     %27:state = g.store [align=1] %23, %26, %24
+//     %28:state = g.state_join %2:state, %9:state, %15:state
+//     g.return
+//     > ^exit %27
+//   ^exit(%29:state):
+// }
+// ```
+func @zext_6xi16_i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<6 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<6 x i32>> = g.zext %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @zext_6xi16_i32 {
+//   attributes nounwind "target-cpu"="x86-64-v3"
+//   ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+//     %1:llvm<<4 x i16>>, %2:state = g.load [align=1] %p, %0
+//     %3:llvm<i64> = g.constant [constant="i64 8"]
+//     %4:llvm<ptr> = g.ptr_add %p, %3
+//     %5:llvm<<2 x i16>>, %6:state = g.load [align=1] %4, %0
+//     %7:llvm<<4 x i32>> = g.zext %1
+//     %8:llvm<<2 x i32>> = g.zext %5
+//     %9:state = g.store [align=1] %7, %o, %13
+//     %10:llvm<i64> = g.constant [constant="i64 16"]
+//     %11:llvm<ptr> = g.ptr_add %o, %10
+//     %12:state = g.store [align=1] %8, %11, %9
+//     %13:state = g.state_join %2:state, %6:state
+//     g.return
+//     > ^exit %12
+//   ^exit(%14:state):
+// }
+// ```
+func @zext_2xi16_i32 {
+  attributes nounwind "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+    %x:llvm<<2 x i16>>, %1:state = g.load [align=1] %p, %0
+    %r:llvm<<2 x i32>> = g.zext %x
+    %2:state = g.store [align=1] %r, %o, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// func @zext_2xi16_i32 {
+//   attributes nounwind "target-cpu"="x86-64-v3"
+//   ^entry(%0:state, %p:llvm<ptr>, %o:llvm<ptr>):
+//     %x:llvm<<2 x i16>>, %1:state = g.load [align=1] %p, %0
+//     %r:llvm<<2 x i32>> = g.zext %x
+//     %2:state = g.store [align=1] %r, %o, %1
+//     g.return
+//     > ^exit %2
+//   ^exit(%3:state):
+// }
+// ```

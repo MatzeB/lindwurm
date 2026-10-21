@@ -175,6 +175,17 @@ the one `<4 x i32>` piece its extension widens to, as LLVM makes the mask
 at the widened compare result type, rather than in chunks of three lanes
 that no piece of the data has.
 
+Chunks are as wide as the narrowest first piece of the operation's values,
+and only the last piece of a split vector may be shorter, so a chunk never
+spans two pieces but may reach past a short last one: a `<5 x i32>` splits
+into four lanes and one, while its truncation to `<5 x i16>` widens to one
+`<8 x i16>` piece, whose second chunk asks for lanes 4 to 7. Lanes 5 to 7
+are beyond the vector's end, in the reader's padding, and the chunk leaves
+them undefined (`_subvector()`). A load that only extensions read loads
+each chunk on its own at its offset, but only a chunk that ends within the
+vector: one that reaches into the padding takes the widened load's piece,
+whose own legalization reads none of the bytes beyond.
+
 ### Operation actions
 
 After the types, `VectorLegalizationPolicy.operation_action(operation)`

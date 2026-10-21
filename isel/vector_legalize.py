@@ -1151,11 +1151,13 @@ def _subvector(
     if _lanes(ctx, value):
         return _reassemble(ctx, value, start, lanes)
     owner = value.owner
-    if _narrowable_load(value):
+    if _narrowable_load(value) and start + lanes <= typ.num_elements:
         # A load that only extensions widen loads each chunk they take on
         # its own, as LLVM narrows a load feeding an extension: one
         # `pmovsx`/`pmovzx` from memory each instead of a vector load and
-        # a shift per chunk.
+        # a shift per chunk. A chunk that reaches past the vector's end,
+        # into the padding of its widened reader, takes the widened load's
+        # piece instead, which reads none of the bytes beyond.
         return _narrowed_load(ctx, value, start, part)
     if isinstance(owner, Operation) and _mask_compare(owner):
         # A compare's mask, made chunk by chunk where its extension reads it.
@@ -1177,13 +1179,22 @@ def _subvector(
     piece, index = _lane(ctx, anchor, value, start)
     piece_type = g.value_type(piece)
     assert isinstance(piece_type, VectorType)
-    assert index + lanes <= piece_type.num_elements, "chunk crosses a piece"
+    # A chunk may reach past the short last piece of a split vector into
+    # lanes that no piece holds: those beyond the vector's end, which the
+    # chunk's widened reader leaves undefined.
+    available = min(lanes, piece_type.num_elements - index)
+    assert available == lanes or start + available >= typ.num_elements, (
+        "chunk crosses a piece"
+    )
     if index == 0 and lanes == piece_type.num_elements:
         return piece
     key = (value, start, lanes, anchor)
     if key in ctx.chunks:
         return ctx.chunks[key]
-    mask = [ConstantInt(IntegerType(32), index + i) for i in range(lanes)]
+    mask: list[Constant] = [
+        ConstantInt(IntegerType(32), index + i) for i in range(available)
+    ]
+    mask += [UndefValue(IntegerType(32))] * (lanes - available)
     chunk = _emit(
         ctx,
         anchor,
