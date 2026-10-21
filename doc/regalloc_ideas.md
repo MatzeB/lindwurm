@@ -444,7 +444,9 @@ combined, check:
   comparison against a stack copy became a register in RBX, with more
   frame work and no instruction fewer in the loop; Lua's `luaV_settable`
   under it opens RBP for a call result kept on conditional paths only,
-  and every epilogue pays for it), and an edge
+  and every epilogue pays for it; Lambda's `var_node::bind` pays the same
+  as stack moves of RBX rather than pushes and pops, so counting pushes
+  alone misses it), and an edge
   reconciliation copy runs as often as its edge. A restore or copy that
   lands in a split edge block also keeps that block from being forwarded,
   so it costs a jump to the shared continuation as well: Spirit under
