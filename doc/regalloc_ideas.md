@@ -388,6 +388,11 @@ combined, check:
   combination with each of its parts, not only with the base.
 - A workload that timed out or lost its profile in a configuration is
   listed as uncovered; it certifies nothing about that configuration.
+- Instruction counts are deterministic only where the program is: 7zip's
+  benchmark takes its thread count and dictionary from the host and
+  branches on elapsed time when it rates and prints, so its counts can
+  move without a code change. A change there needs repeats of the same
+  executable before it counts (doc/regalloc_boundary_ideas.md).
 - gobmk's `trymove` (a save and restore on the entry and early-return
   paths under `evict-density`) and tak (under `call-preserve-exchange`)
   guard against opening callee-saved registers on paths that do not
