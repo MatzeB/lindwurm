@@ -35,6 +35,104 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-21: spill-choice experiments, first ledger
+
+The default-off allocator experiments of doc/regalloc_ideas.md, measured
+with DynamoRIO instruction counts (`-e '' --profile-summary`), each as an
+llpc configuration of one snapshot: `f81fd37d` on main `4e15b959`, before
+the read counting was settled and before `carried-entry-store`,
+`evict-density-body` and `evict-density-loop` existed. Configurations:
+`base` (no experiment), `rw` (`loop-read-weight`), `ed` (`evict-density`),
+`both` (the two), and llc. IR from clang 21.1.8 `-O3 -march=native`;
+i5-1340P under other agents' load (load average 10 to 50 on 16 CPUs).
+
+**Coverage.** Every workload passed its output check where it ran. Ten
+SPEC/zstd runs gave no profile, nine at DynamoRIO's one-hour limit under
+load and one (gobmk `arend` for base) at the native time limit before
+profiling: hmmer `leng100` for base and rw; gobmk `arend` for base, rw and
+ed; gobmk `buzco` for both and `nicklas4` for ed; zstd `train` for both,
+`ref` and `decompress` for rw. These certify nothing for their
+configuration; the totals below leave each such workload out of the
+comparisons it is missing from. function_bench (39 workloads) and the LLVM
+default set (145) are complete.
+
+**Totals**, executed instructions of the program's own code, ratio to base:
+
+| Workload | base | rw | ed | both | llc |
+|---|---:|---:|---:|---:|---:|
+| 403.gcc `train.integrate` | 3.020G | 0.998 | 1.001 | 0.999 | 0.986 |
+| 445.gobmk `train.arb` | 17.61G | 1.001 | 0.997 | 0.997 | 0.972 |
+| 445.gobmk `train.arion` | 25.84G | 1.001 | 0.996 | 0.997 | 0.971 |
+| 445.gobmk `train.atari_atari` | 4.751G | 1.001 | 0.997 | 0.997 | 0.972 |
+| 445.gobmk `train.blunder` | 3.227G | 1.001 | 0.999 | 0.999 | 0.963 |
+| 445.gobmk `train.buzco` | 39.43G | 1.001 | 0.996 | - | 0.973 |
+| 445.gobmk `train.nicklas2` | 12.92G | 1.001 | 0.997 | 0.997 | 0.977 |
+| 445.gobmk `train.nicklas4` | 35.47G | 1.001 | - | 0.998 | 0.974 |
+| 456.hmmer `train.leng100` | - | - | 244.1G | 244.3G | 242.5G |
+| 462.libquantum `train.143_25` | 7.291G | 0.961 | 0.955 | 0.955 | 0.927 |
+| zstd `test` | 6.124G | 1.014 | 0.988 | 0.986 | 0.969 |
+| zstd `train` | 18.68G | 1.021 | 0.983 | - | 0.950 |
+| zstd `ref` | 53.71G | - | 0.979 | 0.981 | 0.952 |
+| zstd `decompress` | 59.49G | - | 0.957 | 0.968 | 0.911 |
+| function_bench, 39 workloads | 1159.5G | 1.0001 | 1.0000 | 1.0001 | 1.1410 |
+| LLVM default set, 145 workloads | 1127.1G | 1.0021 | 1.0001 | 1.0002 | 1.0158 |
+
+Over the twelve SPEC/zstd programs both base and ed profiled, ed executes
+4.75G fewer instructions (-1.9%): 3.59G fewer `(%rsp)` loads, 0.49G fewer
+`(%rsp)` stores and 1.25G fewer moves, against 0.34G more direct jumps.
+The function kernels compile to the same code under ed: none has the
+pressure. On the LLVM set ed is neutral (27 workloads better, 24 worse).
+
+**Where ed loses** (functions over 1M instructions worse, summed over a
+program's inputs; 20 on SPEC/zstd, together +0.65G against -5.40G of
+gains):
+
+- zstd `ZSTD_compressBlock_opt2` +223M (+1.5%), more moves and stack
+  traffic; `ZSTD_encodeSequences` +50M; `ZSTD_insertBt1` +12M.
+- gobmk `trymove` +117M (+13%), all of it `(%rsp)` traffic: two
+  callee-saved registers saved on the entry path and restored on the early
+  returns. The caller's values in them wait only for the return, so their
+  cost per distance is tiny and they are evicted first.
+  `komaster_trymove` +83M (+5.8%), `fastlib` +92M (+1.5%, with 173M fewer
+  stack accesses but more other work), `matchpat_loop` +30M.
+- 403.gcc `reload_cse_simplify_operands`, `mark_used_regs`, `ggc_alloc`,
+  1.1-1.5M each; their code changes under ed, so these are no layout
+  effect.
+- LLVM set: sphereflake's `main` +503M (+4.3%, +725M stack accesses). Two
+  arguments of an inner loop header, a running best hit that a rare path
+  updates and stores, become victims for their distant next use; their
+  slots hold their values on every path, but the allocator does not know
+  it and stores them at the eviction, every round. flops-5 `main` +104M
+  (+2.7%), flops `main` +63M.
+
+**Where ed gains:** `ZSTD_decompressSequences` -6.5% to -6.8% on every
+zstd input (-2.28G on `decompress`, -1.74G `(%rsp)`): the three table
+bases stay in registers and the decoded fields are spilled, as llc does.
+`HUF_decompress4X1_usingDTable_internal` -3.2%, `ZSTD_btGetAllMatches`
+-4.0% to -4.5%, libquantum `quantum_toffoli` -4.9% and `quantum_cnot`
+-8.3%, gobmk `do_play_move` -2.4% and `accumulate_influence` -5.0%.
+Statically, ed takes P7Viterbi from 103 to 93 `(%rsp)` accesses and its
+inner loop's hot path from about ten stack reloads per round to four.
+
+**rw** loses on its own: `ZSTD_decompressSequences` +335M (+14.8%), whose
+loop fields lose their registers to invariants weighted by all their reads,
+`ZSTD_compressBlock_opt2` +195M, gobmk `do_dfa_matchpat` +94M, and on the
+LLVM set flops-5/6/8 `main` +18% to +22% (TODO.md item 24's loops: every
+XMM invariant is priced at all of its reads, and the values the hot loop
+computes become the victims). Combined with ed (`both`) it saves 1.6% on
+the programs both profiled, less than ed alone.
+
+**Tests.** With rw as the default the test suite's expectations are
+unchanged. With ed, `regalloc_loop_dormant_exchange.mi` gets worse (two
+header arguments stored and reloaded every round where the baseline folded
+two reads into `xor`) and `dynamic_stack_arguments_asm.mi` changes, neutral
+to better.
+
+**Value-flow check.** All 57 hmmer units pass `--check-regalloc` under
+base, rw, ed, `carried-entry-store` and all three, with codex_2's checker
+fixes `69f3d136` and `f6c4bca9` cherry-picked onto `46c51b3c` for this check
+only.
+
 ## 2026-10-21: compile-time flow propagation, bounded investigation
 
 Branch `codex_3_compile_time`: `853240f8` initializes backward flow in CFG
@@ -326,6 +424,7 @@ on retry with bench.py's normal 1,800-second limit. No other program in this
 selection had a compiler failure on main. The retry-adjusted audit is
 `/tmp/codex2-clamr/audit-final.json`.
 
+||||||| parent of 2d6f753c (Benchmark log: spill-choice experiments, first ledger)
 ## 2026-10-20: odd lane counts, and the chunks commits measured
 
 Branch `claude_3_odd_masks`, measured over main `63233663` and rebased
