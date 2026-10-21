@@ -190,6 +190,15 @@ loops. And a loop argument that the body evicts is stored at the eviction
 on every round, a cost the division by distance spreads thin
 (sphereflake's running best hit, `regalloc_loop_dormant_exchange.mi`).
 
+The second ledger measured the two variants. `evict-density-loop` avoids
+the first class, which lies outside loops, but gives back much of the
+decoder's gain, whose victims are chosen in a loop. `evict-density-body`
+avoids it too, but makes new losses where the baseline and
+`evict-density` agree: it ranks values waiting for the return by their
+plain cost and all others by cost per distance, two scales that do not
+compare, so whole classes of victims swap places. Neither is a
+candidate; idea 7 keeps one scale.
+
 ### 3. Folded reloads cost no instruction
 
 **Evidence.** `regalloc_loop_dormant_exchange.mi` above: the baseline's
@@ -253,6 +262,13 @@ previously had none, where the loop is entered and immediately left.
 **Measure.** Static stores per function; dynamic `(%rsp)` stores in the
 ledger's class tables.
 
+**Result.** With `evict-density` (the second ledger's `edces`), it saves
+markedly more than `evict-density` alone and loses in few functions: in
+P7Viterbi the inner loop's carried argument is stored in front of the
+loop, which takes the function below llc's count, and flops-5's
+`evict-density` loss turns into a gain. It does nothing for sphereflake,
+whose best hit is no carried argument; that needs idea 7's slot validity.
+
 ### 5. Reserve the loop's own demand at its entry
 
 This is TODO.md item 24, which saw the same thing in flops-5/6/8 for XMM.
@@ -299,6 +315,9 @@ store pricing as instruction-level eviction, instead of next use alone.
 
 ### 7. A store paid once, restores spread over the reuse distance
 
+Experiment `evict-two-part`, for the cost split; the slot-validity
+analysis is not part of it.
+
 **Evidence.** Ideas 1 and 2 each fix one half of the problem and break the
 other. Ranking by cost alone turns out a value needed again a few
 instructions later, which then evicts another, and so on; dividing all of
@@ -331,6 +350,11 @@ value on some path.
 
 **Measure.** The ledger, against `evict-density` and its two variants, with
 `trymove`, sphereflake and `regalloc_loop_dormant_exchange.mi` as guards.
+`evict-two-part` prices a value without a stack copy at
+`_spill_store_cost()`, the store `_spill_restore_cost()` also uses, plus
+its restores per instruction of distance; a value waiting for the return
+gets no exception, since its store alone keeps it from becoming the
+cheapest victim.
 
 ## Regression safety
 
