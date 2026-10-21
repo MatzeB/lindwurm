@@ -869,9 +869,19 @@ def replacement_operands(
             for spec in memory.operands_results
             if isinstance(spec, ReadRegister) and spec.name is not None
         }
+        implicit_reads = {
+            spec.constraint: spec.operand_index
+            for spec in memory.operands_results
+            if isinstance(spec, ReadRegister) and spec.name is None
+        }
         mapping: list[OperandSource] = [None] * count
         for spec in original.operands_results:
-            if isinstance(spec, ReadRegister) and spec.name is not None:
+            if isinstance(spec, ReadRegister) and spec.name is None:
+                # Some generated FMA forms keep an explicit MXCSR input.
+                # It is not one of the three arithmetic inputs and must
+                # survive a fold unchanged, like other implicit registers.
+                mapping[spec.operand_index] = implicit_reads.get(spec.constraint)
+            elif isinstance(spec, ReadRegister):
                 mapping[spec.operand_index] = (
                     SlotRead(slot) if spec.name == folded else reads.get(spec.name)
                 )

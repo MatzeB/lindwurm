@@ -100,7 +100,8 @@ FMSUB, FNMADD, FNMSUB and the packed alternating add/sub families, SS/SD/PS/PD
 and the available wider forms. Masked and broadcast variants do not enter
 these unmasked mappings; scalar intrinsic variants remain distinct and may
 not change the source of preserved upper lanes. Unsupported generated forms
-are never invented.
+are never invented. Implicit register inputs such as MXCSR map to the same
+register in the replacement, separately from the arithmetic inputs.
 
 These maps only teach the checker how an allocation can preserve values;
 they do not enable new allocator transformations. The memory operand must
