@@ -35,6 +35,40 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-20: odd lane counts, and the chunks commits measured
+
+Branch `claude_3_odd_masks`, measured over main `63233663` and rebased
+onto `9dcde361`: `223373f9` (masks of odd compares split along their
+data), `087c1f3a` (no chunk or folded load past an odd vector's end) and
+`76a33d51` (min/max of odd lane counts as compare and select), with the dynamic counts of the `claude_3_chunks` commits on
+main (`aab427ba`, `90adc4a4`, `6d0d4d53`) that were not measured before.
+DynamoRIO, whole process, `-e '' --core any`, IR of
+`~/llparse_bench_state` (clang `-O3`), the programs where the static
+comparison of the chunks commits moved most; `before` is `4e15b959`,
+`chunks` `63233663`:
+
+| Program | before | chunks | chunks - before | odd - chunks | llc |
+|---|---:|---:|---:|---:|---:|
+| JM lencod | 21,894,691,139 | 21,712,009,105 | -182,682,034 (-0.83%) | +24,420 | 20,874,247,103 |
+| jpeg-6a cjpeg | 11,715,673 | 11,661,209 | -54,464 (-0.46%) | -7 | 11,482,971 |
+| MiBench consumer-jpeg | 15,413,401 | 15,413,396 | -5 | +5 | 14,785,188 |
+| MiBench consumer-lame | 655,765,083 | 655,765,083 | 0 | 0 | 611,675,788 |
+| SMG2000 | 5,058,130,106 | 5,058,138,599 | +8,493 | 0 | 4,642,460,952 |
+
+The odd branch's 24,420 in lencod are mostly `intrapred_luma8x8` (+16,380),
+`LowPassForIntra8x8Pred` (+5,610) and `BlockMotionSearch` (+1,386): a
+`pmovzx` that read eight bytes of a four-byte load now loads them with a
+`movd` first, as llc does. Statically, over the 334 benchmark IR files of
+the chunks comparison (sqlite3 timed out on both sides under load, CLAMR
+fails on main as well), the branch changes 17 functions, each by 1 to 28
+instructions, 91 in all, every one a four-byte load, `<2 x i16>` or
+`<4 x i8>`, that `pmov{s,z}xwd` or `pmov{s,z}xbw` had read eight bytes of
+(JM's
+`ercWriteMBMODEandMV` +28, `main` of `top` +10). No odd-lane compare,
+select, min/max or cast of these kinds runs in SPEC, zstd or
+function_bench; in the llvm-test-suite IR only `sps_is_equal` of JM
+ldecod compares a `<9 x i32>`.
+
 ## 2026-10-20: memcmp/bcmp expanded, 32-byte memcpy/memset, compare-mask zero tests
 
 Three commits of `claude_3_mem_expand`, measured over main `4e15b959` as
@@ -76,6 +110,7 @@ loads and compares; `insn_extract` executes 1.67M more instructions for
 0.21M fewer calls. zstd makes 435 fewer calls, the HUF table memsets.
 hmmer and libquantum hardly change (-12,703 and -21).
 
+||||||| parent of a176164f (Benchmark log: odd lane counts, and the chunks commits measured)
 ## 2026-10-20: gobmk without speculative CSE, with peeled index offsets
 
 Two of the gobmk gaps of the SPEC timings entry below, measured on branch
