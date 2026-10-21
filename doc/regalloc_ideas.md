@@ -393,6 +393,11 @@ combined, check:
   branches on elapsed time when it rates and prints, so its counts can
   move without a code change. A change there needs repeats of the same
   executable before it counts (doc/regalloc_boundary_ideas.md).
+- A function whose code a variant leaves unchanged can still execute a
+  different count: 403.gcc hashes pointers (`hash_pointer`), so a change in
+  text size that moves the data segment changes its hash tables' paths.
+  Before a function counts as worse, compare its assembly between the two
+  configurations; an unchanged body points to such a layout effect.
 - gobmk's `trymove` (a save and restore on the entry and early-return
   paths under `evict-density`) and tak (under `call-preserve-exchange`)
   guard against opening callee-saved registers on paths that do not
