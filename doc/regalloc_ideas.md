@@ -451,6 +451,10 @@ combined, check:
   combination with each of its parts, not only with the base.
 - A workload that timed out or lost its profile in a configuration is
   listed as uncovered; it certifies nothing about that configuration.
+  The same holds for code a passing workload never reaches:
+  TimberWolfMC's test runs without a circuit, prints its usage and
+  exits, so its placement functions stay unexecuted and a change to them
+  is covered only statically.
 - Instruction counts are deterministic only where the program is: 7zip's
   benchmark takes its thread count and dictionary from the host and
   branches on elapsed time when it rates and prints, so its counts can
