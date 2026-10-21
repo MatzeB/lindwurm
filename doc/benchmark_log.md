@@ -35,6 +35,48 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-21: evict-two-part, first version
+
+`evict-two-part` as first committed (`d27423b1`, on main `a44ca54f`):
+victims rank by their store in full plus their restores per instruction
+of distance, rematerialization divided by distance like the restores.
+Configurations `base`, `tp` and `tpces` (with `carried-entry-store`),
+SPEC train/zstd and function_bench, setup and load as in the second
+ledger below. All workloads have a profile in every configuration, and
+`base` reproduces the second ledger's base counts exactly on every
+workload, so the two ledgers compare directly.
+
+| Workload | base | ed | edces | tp | tpces | llc |
+|---|---:|---:|---:|---:|---:|---:|
+| 403.gcc `train.integrate` | 3.02G | 1.001 | 1.001 | 0.996 | 0.997 | 0.986 |
+| 445.gobmk, 8 train inputs | 315.4G | 0.996 | 0.996 | 0.992 | 0.993 | 0.971 |
+| 456.hmmer `train.leng100` | 264.6G | 0.923 | 0.907 | 0.908 | 0.907 | 0.917 |
+| 462.libquantum `train.143_25` | 7.29G | 0.955 | 0.955 | 0.957 | 0.957 | 0.928 |
+| zstd `test` | 6.12G | 0.988 | 0.983 | 0.973 | 0.987 | 0.969 |
+| zstd `train` | 18.68G | 0.983 | 0.981 | 0.976 | 0.984 | 0.950 |
+| zstd `ref` | 53.71G | 0.980 | 0.979 | 0.982 | 0.986 | 0.952 |
+| zstd `decompress` | 59.49G | 0.957 | 0.957 | 0.989 | 0.989 | 0.911 |
+| SPEC/zstd, 15 workloads | 728.3G | 0.964 | 0.959 | 0.960 | 0.960 | 0.944 |
+| function_bench, 39 workloads | 1159.5G | 1.0000 | 0.9997 | 1.0000 | 0.9998 | 1.1410 |
+
+tp is better than base on all 15 SPEC/zstd workloads, and on gobmk and
+403.gcc better than ed: `komaster_trymove` and `fastlib` lose nothing.
+Its rises total 0.84G against ed's 1.40G. It keeps less of ed's zstd
+decoder gain, and `carried-entry-store` adds nothing to it.
+
+Its losses: gobmk `do_dfa_matchpat` +437M (+2.4%), with fewer stack
+accesses and moves but 578M more `lea`: a global address is recreated in
+the innermost loop, because its loop rematerialization weight was divided
+by the distance as well. `trymove` +219M (+6.6%, half of ed's): a third
+callee-saved register saved and restored on the path through
+`do_trymove`'s success, priced at the cold block that evicted it although
+every path to the return needs its slot. `matchpat_loop` +52M, zstd
+`ZSTD_compressBlock_opt2` +42M (+507M under tpces),
+`ZSTD_buildSequencesStatistics` +27M. On function_bench tpces costs
+`nsieve` and `spectral_multiply` 0.1%.
+
+The revision `82cc84ba` prices both in full; its ledger follows.
+
 ## 2026-10-21: spill-choice experiments, second ledger
 
 The same experiments with full coverage and the two later variants, as
