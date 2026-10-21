@@ -341,6 +341,14 @@ combined, check:
   `regalloc_loop_constants.mi`, `regalloc_loop_cold_pressure.mi`), and
   `test/x86/regalloc/` (`spill.mi`, `spill_branch.mi`, `regalloc_preserve*.mi`,
   `regalloc_fold_reload.mi`).
+- `regalloc_loop_dormant_exchange.mi` reacts to both sets: `evict-density`
+  stores two header arguments every round, and the boundary proposals'
+  call-preservation exchange replaces those stores with preservation copies
+  but restores the displaced invariants on the back edge and adds a copy
+  on the way back to the header. Neither local cost model sees the edge
+  reconciliation copies its choice causes; a combined cost has to.
+  `regalloc_carry_fixed.mi` and `regalloc_loop_restore_uncarried.mi` change
+  under the exchange as well, and all three serve as guards.
 - The loop weights of ideas 1 and 6 say nothing about call regions: whether
   a value lost across calls should take a callee-saved register from the
   caller's entry value depends on the save and restore on every return
