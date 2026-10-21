@@ -93,7 +93,8 @@ DEBUG = False
 #   needed again soon is reloaded on every round; elsewhere plain cost.
 # - evict-two-part: victims rank by their store in full plus their restores
 #   per instruction of distance to their next use, one scale for values
-#   with and without a stack copy (_two_part_cost()).
+#   with and without a stack copy; a constant recreated in every round of a
+#   loop and a value waiting for the return pay in full (_two_part_cost()).
 # - carried-entry-store: a carried header argument that is evicted inside
 #   its loop is stored on the edges into the loop, once per entry, rather
 #   than at the header or the eviction, once per round
@@ -1083,7 +1084,16 @@ def _reads_in_place(value: Value, members: set[Block]) -> bool:
 
 
 def _rematerialization_cost(state: RegAllocState, value: Value) -> float:
-    cost = state.next_uses.lookahead(value).use_weight
+    return max(
+        state.next_uses.lookahead(value).use_weight,
+        _loop_rematerialization_weight(state, value),
+    )
+
+
+def _loop_rematerialization_weight(state: RegAllocState, value: Value) -> float:
+    """What recreating `value` costs per round of the loops around here that
+    read it in place, or 0.0."""
+    cost = 0.0
     for loop, weight in state.ctx.loop_rematerialization.get(value, {}).items():
         if (
             state.block is value_block(value)
@@ -1224,13 +1234,22 @@ def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
 
     A value with a valid stack copy thus costs only its restores' density,
     and a value without one cannot become cheaper than its store by waiting
-    long, the caller's value in a callee-saved register included."""
+    long. Two costs are not spread over the distance either: recreating a
+    constant in every round of a loop that reads it in place, and the save
+    and restore of a value that only waits for the return, the caller's
+    value in a callee-saved register. Every path to a return needs that
+    value's slot, so the store lands on the hot paths into the function
+    whatever block evicts it (gobmk's `trymove`)."""
+    ahead = state.next_uses.lookahead(value)
     if _is_rematerializable(value):
-        return _rematerialization_cost(state, value) / max(distance, 1)
+        return max(
+            ahead.use_weight / max(distance, 1),
+            _loop_rematerialization_weight(state, value),
+        )
+    if value not in state.in_memory and _waits_for_return(value):
+        return 2.0 * (_weight(state.ctx, value_block(value)) + ahead.use_weight)
     store = _spill_store_cost(state, value)
-    return 2.0 * (
-        store + state.next_uses.lookahead(value).use_weight / max(distance, 1)
-    )
+    return 2.0 * (store + ahead.use_weight / max(distance, 1))
 
 
 def _waits_for_return(value: Value) -> bool:
