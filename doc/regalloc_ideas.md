@@ -458,7 +458,13 @@ combined, check:
   executable before it counts (doc/regalloc_boundary_ideas.md). RSBench
   seeds its random lookups with `time(NULL)`, and SimpleMOC its generated
   tracks, so their counts are evidence of nothing unless a fixed seed is a
-  separately labelled input.
+  separately labelled input. Misc/flops doubles its work until
+  `gettimeofday` reports `TLimit` seconds, so its count measures how much
+  work fit, not the cost of equal work; flops-1 to flops-8 set `TLimit`
+  but never read the clock and do fixed work. nbench in this suite does
+  fixed work too: its stopwatch functions have constant bodies and its
+  loops are bounded by `BASE_ITERATIONS`, whatever its comments say about
+  calibrating to time.
 - A function whose code a variant leaves unchanged can still execute a
   different count: 403.gcc hashes pointers (`hash_pointer`), so a change in
   text size that moves the data segment changes its hash tables' paths.

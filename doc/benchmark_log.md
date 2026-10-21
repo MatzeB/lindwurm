@@ -103,7 +103,9 @@ gains):
   updates and stores, become victims for their distant next use; their
   slots hold their values on every path, but the allocator does not know
   it and stores them at the eviction, every round. flops-5 `main` +104M
-  (+2.7%), flops `main` +63M.
+  (+2.7%). flops `main` +63M is no evidence: Misc/flops doubles its work
+  until `gettimeofday` reports its time limit, so its count measures how
+  much work fit; flops-1 to flops-8 do fixed work.
 
 **Where ed gains:** `ZSTD_decompressSequences` -6.5% to -6.8% on every
 zstd input (-2.28G on `decompress`, -1.74G `(%rsp)`): the three table
