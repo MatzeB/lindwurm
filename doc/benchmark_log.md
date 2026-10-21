@@ -35,6 +35,47 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-20: memcmp/bcmp expanded, 32-byte memcpy/memset, compare-mask zero tests
+
+Three commits of `claude_3_mem_expand`, measured over main `4e15b959` as
+`481e271e`, `d4f31797` and `c2919211`, rebased onto `63233663` as
+`a21fa363` (zero tests of compare masks, byte masks without SSE4.1),
+`c208e875` (memory intrinsics with 32-byte vectors, byte splats, LLVM's
+store budgets alone, the `.inline` variants) and `9f32fbf8` (`memcmp`/`bcmp`
+expansion, doc/isel.md "Comparing memory"). DynamoRIO instruction counts
+(`--profiler dynamorio -e '' --core any`), `-c base=llpc:<4e15b959>
+-c new=llpc -c llc`, IR as bench.py builds it with `--march native` (host
+clang 21.1.8): SPEC from `bench_suites/spec2006redist` (all train inputs of
+the four programs), zstd from `~/dev/zstd_bench`, function_bench. Other
+agents' jobs were running; counts need no quiet machine.
+
+Whole process, libc included (the inlined calls' instructions were libc's):
+
+| Workload | base | new | new - base | llc |
+|---|---:|---:|---:|---:|
+| 403.gcc train.integrate | 3,099,238,101 | 3,091,000,028 | -8,238,073 (-0.27%) | 3,047,088,607 |
+| 445.gobmk train.arend | 176,459,325,338 | 176,334,438,323 | -124,887,015 (-0.07%) | 171,115,853,149 |
+| 445.gobmk train.buzco | 39,584,489,134 | 39,548,700,020 | -35,789,114 (-0.09%) | 38,466,087,547 |
+| 445.gobmk train.nicklas4 | 35,603,960,929 | 35,572,746,234 | -31,214,695 (-0.09%) | 34,617,789,186 |
+| 445.gobmk, other 5 inputs | 64,649,316,551 | 64,611,269,034 | -38,047,517 (-0.06%) | 62,737,951,512 |
+| 456.hmmer train.leng100 | 265,461,925,627 | 265,461,912,924 | -12,703 | 243,405,177,326 |
+| 462.libquantum train | 7,291,712,152 | 7,291,712,131 | -21 | 6,762,883,836 |
+| SPEC total | 592,149,967,832 | 591,911,778,694 | -238,189,138 (-0.04%) | 560,152,831,163 |
+| zstd, 4 workloads | 139,085,903,083 | 139,076,180,294 | -9,722,789 (-0.007%) | 130,059,879,070 |
+
+function_bench executes exactly the same instructions (39 programs).
+
+In the executables alone SPEC executes 215.8M more (10.6M calls fewer), as
+the stores of an inlined `memset` now count there: gobmk's
+`do_find_superstring` clears three 400-byte local arrays per call, 39
+32-byte stores instead of three `memset` calls (+75.7M in `arend`, all of
+them stack stores; llc inlines them alike), and `attack`/`find_defense`
+13 stores per former call (+19.0M and +5.0M). In gcc the `bcmp` calls of 4,
+8 and 24 bytes (`expr.c`, `fold-const.c`, `tree.c`, `varasm.c`) are now
+loads and compares; `insn_extract` executes 1.67M more instructions for
+0.21M fewer calls. zstd makes 435 fewer calls, the HUF table memsets.
+hmmer and libquantum hardly change (-12,703 and -21).
+
 ## 2026-10-20: gobmk without speculative CSE, with peeled index offsets
 
 Two of the gobmk gaps of the SPEC timings entry below, measured on branch
