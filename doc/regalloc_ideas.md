@@ -456,8 +456,9 @@ combined, check:
   branches on elapsed time when it rates and prints, so its counts can
   move without a code change. A change there needs repeats of the same
   executable before it counts (doc/regalloc_boundary_ideas.md). RSBench
-  seeds its random lookups with `time(NULL)`, so its counts are evidence of
-  nothing unless a fixed seed is a separately labelled input.
+  seeds its random lookups with `time(NULL)`, and SimpleMOC its generated
+  tracks, so their counts are evidence of nothing unless a fixed seed is a
+  separately labelled input.
 - A function whose code a variant leaves unchanged can still execute a
   different count: 403.gcc hashes pointers (`hash_pointer`), so a change in
   text size that moves the data segment changes its hash tables' paths.
