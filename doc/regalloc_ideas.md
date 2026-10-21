@@ -429,7 +429,16 @@ combined, check:
   pressure or a call turns it out again, and a folded read adds no
   instruction. A consumer that charges every read as a reload overprices
   keeping a value in memory; that is a property of the consumer's cost,
-  not of the counting, which stays as agreed.
+  not of the counting, which stays as agreed. The reverse holds as well: a
+  value a loop never reads has nothing to gain from a register inside it,
+  and keeping it there costs whatever moves it around the loop's own
+  values. 403.gcc's `mark_set_1` under `call-preserve-exchange` keeps an
+  outer argument across the `bitmap_bit_p` calls of two inner loops,
+  neither of which reads it, by copying it between two registers every
+  round, evicting carried arguments whose slots were filled on entry,
+  where a stack copy until the loop exit would cost nothing per round. A
+  residency or preservation benefit needs the same loop reads as a victim
+  cost.
 - Evicting a cheap rematerializable value, such as a GOT address, can
   still cost copies into its successors' homes (seen under
   `call-preserve-exchange`); the rematerialization cost alone does not
