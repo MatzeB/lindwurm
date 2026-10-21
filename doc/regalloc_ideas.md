@@ -384,4 +384,11 @@ combined, check:
   spill in its loop; its gap is address updates and is no evidence for
   spill weights (doc/regalloc_boundary_ideas.md).
 - One ledger for the combination, with each function that either proposal
-  alone made better and the combination makes worse.
+  alone made better and the combination makes worse: compare the
+  combination with each of its parts, not only with the base.
+- A workload that timed out or lost its profile in a configuration is
+  listed as uncovered; it certifies nothing about that configuration.
+- gobmk's `trymove` (a save and restore on the entry and early-return
+  paths under `evict-density`) and tak (under `call-preserve-exchange`)
+  guard against opening callee-saved registers on paths that do not
+  pay for them.
