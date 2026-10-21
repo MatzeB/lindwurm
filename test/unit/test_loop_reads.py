@@ -23,8 +23,9 @@ LOOP = """func @reads scheduled {
     > ^loop_loop
     > ^exit
   ^loop_loop:
+    %st:state = x.MOV64mr [(#2)] %ls:state, %c:x.gr64, %p:x.gr64
     x.JMP_1
-    > ^loop %ls, %c, %q, %c
+    > ^loop %st, %c, %q, %c
   ^exit:
     x.RET64
     > ^return %ls, %a
@@ -48,9 +49,11 @@ def test_one_read_per_operation_and_edge() -> None:
         get_value_name(value): weight
         for value, weight in loop_read_weights(members, _weight).items()
     }
-    # %p is base and index of one address, one read. %c is compared in the
-    # header and passed to two arguments on the back edge: two reads, of
-    # weights 1 and 2. The back edge passes %q to itself, which is no read,
-    # and the state is never one. The flags count like any value, though
+    # %p is base and index of one address, one read, and stored through in
+    # the latch, another. %c is compared in the header, stored in the latch
+    # and passed to two arguments on the back edge: three reads, of weights
+    # 1, 2 and 2. The back edge passes %q to itself, which is no read. A
+    # state is never one, neither as an operand nor passed on an edge to
+    # another argument, as %st is. The flags count like any value, though
     # nothing ever spills them.
-    assert weights == {"p": 1.0, "i": 1.0, "c": 3.0, "n": 1.0, "f": 1.0}
+    assert weights == {"p": 3.0, "i": 1.0, "c": 5.0, "n": 1.0, "f": 1.0}

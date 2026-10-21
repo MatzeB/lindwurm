@@ -39,6 +39,7 @@ def loop_read_weights(
                 operand.value
                 for operand in edge.operands
                 if operand.value is not edge.dest.arguments[operand.number]
+                and not isinstance(operand.value.type, StateType)
             }
             for value in passed:
                 weights[value] = weights.get(value, 0.0) + block_weight
