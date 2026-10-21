@@ -93,14 +93,13 @@ oversized vectors split before selecting these operations.
 SSE2 has signed word and unsigned byte min/max; SSE4.1 adds signed bytes,
 unsigned words, and signed/unsigned dwords. AVX2 uses the corresponding
 YMM forms; without it, wide integer operations split into XMM pieces.
-Without its own instruction, a min/max of a power of two lanes becomes a
+Without its own instruction, a min/max becomes a
 compare and a select before the masks become integer lanes, as LLVM's
 `expandIntMINMAX()` (`expands_minmax()` in x86/isel/integer_minmax.py):
 `pcmpgt` and a blend for every lane width on SSE2, unsigned lanes with
 their sign bits flipped first, qwords with SSE4.2's `pcmpgtq`. The blend is
-`pblendvb` with SSE4.1 and `pand`/`pandn`/`por` before. Qwords without SSE4.2 stay scalar,
-and so do odd lane counts, whose widened masks legalization cannot split
-yet (TODO.md). Scalar min/max expansion leaves supported vector calls
+`pblendvb` with SSE4.1 and `pand`/`pandn`/`por` before. Qwords without
+SSE4.2 stay scalar. Scalar min/max expansion leaves supported vector calls
 intact for selection. Other element-wise calls unroll.
 The rewrites that run later read such calls through their MIR attributes
 rather than the LLVM call they came from (`_rewrite_abs()`). With FMA, a lane's `llvm.fmuladd` is `vfmadd213sd`/`ss`, and

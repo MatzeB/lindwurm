@@ -189,9 +189,6 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   benchmark IR has none.
 - Lanes of odd integer widths (`<4 x i24>`) go lane by lane rather than
   promoted.
-- Min/max of odd lane counts still unroll rather than expand to a compare
-  and a select (`_expanded_minmax()`), now that the masks of odd compares
-  split along their data.
 - A widened load of an odd lane count on SSE2 puts its last lanes in with
   constant masks, a shift and an `or` (`<3 x i32>`: `movsd`, `movd`, two
   `andps`, `pslldq`, `orps`; test/x86/vector/odd_masks_asm.mi) where LLVM

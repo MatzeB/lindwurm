@@ -103,10 +103,8 @@ def _shuffle_reduction(operation: Operation, features: X86Feature) -> bool:
 def _expanded_minmax(operation: Operation, features: X86Feature) -> bool:
     """Whether a lane-wise integer min/max becomes a compare and a select
     (`expands_minmax()`), for vectors of at least 32 bits, which the
-    compare takes (`compare_width()`), and of a power of two lanes: the
-    mask of a widened compare does not split with its data (TODO.md). A
-    clamp that selection folds into a saturating pack stays
-    (`folded_saturation_only()`)."""
+    compare takes (`compare_width()`). A clamp that selection folds into a
+    saturating pack stays (`folded_saturation_only()`)."""
     if operation.name is not ops.I_Call:
         return False
     typ = g.value_type(operation.results[0])
@@ -117,7 +115,6 @@ def _expanded_minmax(operation: Operation, features: X86Feature) -> bool:
     return (
         _call_target(operation) == f"llvm.{kind}.v{typ.num_elements}i{width}"
         and width * typ.num_elements >= 32
-        and typ.num_elements & (typ.num_elements - 1) == 0
         and expands_minmax(kind, width, features)
         and not folded_saturation_only(operation)
     )

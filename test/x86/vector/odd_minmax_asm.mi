@@ -1,0 +1,273 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <3 x i32> @llvm.smin.v3i32(<3 x i32>, <3 x i32>)
+declare <5 x i16> @llvm.umax.v5i16(<5 x i16>, <5 x i16>)
+declare <7 x i8> @llvm.smax.v7i8(<7 x i8>, <7 x i8>)
+declare <3 x i32> @llvm.umin.v3i32(<3 x i32>, <3 x i32>)
+declare <6 x i32> @llvm.smin.v6i32(<6 x i32>, <6 x i32>)
+declare <5 x i32> @llvm.smax.v5i32(<5 x i32>, <5 x i32>)
+declare void @smin_3xi32(ptr, ptr, ptr) #0
+declare void @umax_5xi16(ptr, ptr, ptr) #0
+declare void @smax_7xi8(ptr, ptr, ptr) #0
+declare void @umin_3xi32_sse41(ptr, ptr, ptr) #1
+declare void @smin_6xi32(ptr, ptr, ptr) #0
+declare void @smax_5xi32(ptr, ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="x86-64" }
+attributes #1 = { nounwind "target-cpu"="x86-64-v2" }
+}
+g = import generic
+func @smin_3xi32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %llvm.smin.v3i32:llvm<ptr> = g.global [@llvm.smin.v3i32]
+    %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<3 x i32>>, %3:state = g.call [function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %llvm.smin.v3i32, %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// smin_3xi32:
+// 	movsd	(%rdi), %xmm0
+// 	movl	8(%rdi), %edi
+// 	movd	%edi, %xmm1
+// 	movups	.Lconst.smin_3xi32.v128.000000000000000000000000ffffffff(%rip), %xmm2
+// 	andps	%xmm2, %xmm1
+// 	pslldq	$8, %xmm1
+// 	movups	.Lconst.smin_3xi32.v128.ffffffff00000000ffffffffffffffff(%rip), %xmm3
+// 	andps	%xmm3, %xmm0
+// 	orps	%xmm1, %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	andps	%xmm3, %xmm1
+// 	movl	8(%rsi), %esi
+// 	movd	%esi, %xmm3
+// 	andps	%xmm2, %xmm3
+// 	pslldq	$8, %xmm3
+// 	orps	%xmm3, %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	pcmpgtd	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movsd	%xmm3, (%rdx)
+// 	psrldq	$8, %xmm3
+// 	movd	%xmm3, %eax
+// 	movl	%eax, 8(%rdx)
+// 	retq
+// .section	.rodata
+// .Lconst.smin_3xi32.v128.000000000000000000000000ffffffff:
+// 	.quad	4294967295
+// 	.zero	8
+// .section	.rodata
+// .Lconst.smin_3xi32.v128.ffffffff00000000ffffffffffffffff:
+// 	.quad	18446744073709551615
+// 	.quad	18446744069414584320
+// ```
+func @umax_5xi16 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %llvm.umax.v5i16:llvm<ptr> = g.global [@llvm.umax.v5i16]
+    %a:llvm<<5 x i16>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<5 x i16>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<5 x i16>>, %3:state = g.call [function_type=llvm<"<5 x i16> (<5 x i16>, <5 x i16>)">] %llvm.umax.v5i16, %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// umax_5xi16:
+// 	movsd	(%rdi), %xmm0
+// 	pinsrw	$4, 8(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	pinsrw	$4, 8(%rsi), %xmm1
+// 	movups	.Lconst.umax_5xi16.v128.80008000800080008000800080008000(%rip), %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	xorps	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm4
+// 	xorps	%xmm2, %xmm4
+// 	pcmpgtw	%xmm4, %xmm3
+// 	movaps	%xmm3, %xmm2
+// 	andps	%xmm0, %xmm2
+// 	andnps	%xmm1, %xmm3
+// 	orps	%xmm3, %xmm2
+// 	movsd	%xmm2, (%rdx)
+// 	pextrw	$4, %xmm2, %eax
+// 	movw	%ax, 8(%rdx)
+// 	retq
+// .section	.rodata
+// .Lconst.umax_5xi16.v128.80008000800080008000800080008000:
+// 	.quad	9223512776490647552
+// 	.quad	9223512776490647552
+// ```
+func @smax_7xi8 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %llvm.smax.v7i8:llvm<ptr> = g.global [@llvm.smax.v7i8]
+    %a:llvm<<7 x i8>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<7 x i8>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<7 x i8>>, %3:state = g.call [function_type=llvm<"<7 x i8> (<7 x i8>, <7 x i8>)">] %llvm.smax.v7i8, %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// smax_7xi8:
+// 	movzbl	6(%rdi), %eax
+// 	movd	%eax, %xmm0
+// 	movzbl	5(%rdi), %eax
+// 	shll	$8, %eax
+// 	movss	(%rdi), %xmm1
+// 	movzbl	4(%rdi), %edi
+// 	orl	%eax, %edi
+// 	pinsrw	$2, %edi, %xmm1
+// 	movzbl	5(%rsi), %eax
+// 	shll	$8, %eax
+// 	movzbl	4(%rsi), %ecx
+// 	orl	%eax, %ecx
+// 	movss	(%rsi), %xmm2
+// 	pinsrw	$2, %ecx, %xmm2
+// 	movups	.Lconst.smax_7xi8.v128.ffffffffffffffffff00ffffffffffff(%rip), %xmm3
+// 	andps	%xmm3, %xmm1
+// 	andps	%xmm3, %xmm2
+// 	movups	.Lconst.smax_7xi8.v128.000000000000000000000000000000ff(%rip), %xmm3
+// 	andps	%xmm3, %xmm0
+// 	pslldq	$6, %xmm0
+// 	orps	%xmm0, %xmm1
+// 	movzbl	6(%rsi), %esi
+// 	movd	%esi, %xmm0
+// 	andps	%xmm3, %xmm0
+// 	pslldq	$6, %xmm0
+// 	orps	%xmm0, %xmm2
+// 	movaps	%xmm1, %xmm0
+// 	pcmpgtb	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm3
+// 	andps	%xmm1, %xmm3
+// 	andnps	%xmm2, %xmm0
+// 	orps	%xmm0, %xmm3
+// 	movaps	%xmm3, %xmm0
+// 	psrldq	$4, %xmm0
+// 	movd	%xmm0, %eax
+// 	movaps	%xmm3, %xmm0
+// 	psrldq	$5, %xmm0
+// 	movss	%xmm3, (%rdx)
+// 	movb	%al, 4(%rdx)
+// 	movd	%xmm0, %eax
+// 	movb	%al, 5(%rdx)
+// 	psrldq	$6, %xmm3
+// 	movd	%xmm3, %eax
+// 	movb	%al, 6(%rdx)
+// 	retq
+// .section	.rodata
+// .Lconst.smax_7xi8.v128.000000000000000000000000000000ff:
+// 	.quad	255
+// 	.zero	8
+// .section	.rodata
+// .Lconst.smax_7xi8.v128.ffffffffffffffffff00ffffffffffff:
+// 	.quad	18374967954648334335
+// 	.quad	18446744073709551615
+// ```
+func @umin_3xi32_sse41 {
+  attributes nounwind "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %llvm.umin.v3i32:llvm<ptr> = g.global [@llvm.umin.v3i32]
+    %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<3 x i32>>, %3:state = g.call [function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %llvm.umin.v3i32, %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// umin_3xi32_sse41:
+// 	movsd	(%rdi), %xmm0
+// 	pinsrd	$2, 8(%rdi), %xmm0
+// 	movsd	(%rsi), %xmm1
+// 	pinsrd	$2, 8(%rsi), %xmm1
+// 	pminud	%xmm1, %xmm0
+// 	movsd	%xmm0, (%rdx)
+// 	pextrd	$2, %xmm0, %eax
+// 	movl	%eax, 8(%rdx)
+// 	retq
+// ```
+func @smin_6xi32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %llvm.smin.v6i32:llvm<ptr> = g.global [@llvm.smin.v6i32]
+    %a:llvm<<6 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<6 x i32>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<6 x i32>>, %3:state = g.call [function_type=llvm<"<6 x i32> (<6 x i32>, <6 x i32>)">] %llvm.smin.v6i32, %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// smin_6xi32:
+// 	movsd	16(%rdi), %xmm0
+// 	movsd	16(%rsi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	pcmpgtd	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	pcmpgtd	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm4
+// 	andps	%xmm0, %xmm4
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm4
+// 	movups	%xmm4, (%rdx)
+// 	movsd	%xmm3, 16(%rdx)
+// 	retq
+// ```
+func @smax_5xi32 {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
+    %llvm.smax.v5i32:llvm<ptr> = g.global [@llvm.smax.v5i32]
+    %a:llvm<<5 x i32>>, %1:state = g.load [align=1] %p, %0
+    %b:llvm<<5 x i32>>, %2:state = g.load [align=1] %q, %0
+    %s:llvm<<5 x i32>>, %3:state = g.call [function_type=llvm<"<5 x i32> (<5 x i32>, <5 x i32>)">] %llvm.smax.v5i32, %a, %b, %5
+    %4:state = g.store [align=1] %s, %o, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// smax_5xi32:
+// 	movss	16(%rdi), %xmm0
+// 	movss	16(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pcmpgtd	%xmm1, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm3
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pcmpgtd	%xmm1, %xmm2
+// 	movaps	%xmm2, %xmm4
+// 	andps	%xmm0, %xmm4
+// 	andnps	%xmm1, %xmm2
+// 	orps	%xmm2, %xmm4
+// 	movups	%xmm4, (%rdx)
+// 	movss	%xmm3, 16(%rdx)
+// 	retq
+// ```

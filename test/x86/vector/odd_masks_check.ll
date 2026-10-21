@@ -19,58 +19,112 @@ target triple = "x86_64-unknown-linux-gnu"
 @t32 = private constant [256 x i32] [i32 0, i32 1, i32 -1, i32 -2147483648, i32 2147483647, i32 -2147483647, i32 2147483646, i32 2, i32 175866575, i32 81822971, i32 181183365, i32 28660446, i32 138666897, i32 131443807, i32 161724899, i32 99308974, i32 68898538, i32 100443770, i32 221616280, i32 46364149, i32 79943260, i32 172746446, i32 211971366, i32 265163573, i32 214901605, i32 124623065, i32 144686347, i32 167904492, i32 67106695, i32 188948509, i32 192275913, i32 262937244, i32 88321088, i32 119576600, i32 190160094, i32 198613955, i32 46379794, i32 4215884, i32 210071500, i32 11061219, i32 160372091, i32 65953847, i32 149373969, i32 138303098, i32 106689789, i32 49020763, i32 173397807, i32 192345866, i32 81857302, i32 260779318, i32 224018084, i32 104714513, i32 189213000, i32 33693002, i32 163145714, i32 147391505, i32 187873553, i32 242662165, i32 106535063, i32 223422344, i32 166018035, i32 4336153, i32 100658709, i32 29412088, i32 150391660, i32 99370452, i32 40230378, i32 215741919, i32 19372286, i32 23011784, i32 52868504, i32 241149887, i32 147418663, i32 131238259, i32 100997789, i32 26826774, i32 121711721, i32 82804823, i32 101223035, i32 32929382, i32 253775170, i32 212582898, i32 116578992, i32 151775789, i32 5661236, i32 257769926, i32 42842302, i32 93688557, i32 200971453, i32 193309521, i32 223357475, i32 49137700, i32 187508319, i32 14017045, i32 266079329, i32 8182100, i32 43053208, i32 266961296, i32 181638390, i32 10522107, i32 64808170, i32 171597124, i32 42389860, i32 244032923, i32 117804243, i32 231473327, i32 133769001, i32 43866034, i32 209619413, i32 995155, i32 213832647, i32 78697410, i32 34870638, i32 58549422, i32 120745148, i32 65323337, i32 199000352, i32 191648834, i32 75653002, i32 56278985, i32 180467305, i32 161048973, i32 236351919, i32 57599680, i32 35829451, i32 149768209, i32 265109677, i32 115819952, i32 101522372, i32 16206668, i32 76661250, i32 194733079, i32 59676374, i32 94439104, i32 113820464, i32 101958007, i32 211710335, i32 244958699, i32 169241013, i32 128013646, i32 153029953, i32 167382095, i32 201044755, i32 242028318, i32 108487578, i32 94311786, i32 13366472, i32 117397093, i32 121931276, i32 46027966, i32 175791190, i32 247433893, i32 212016661, i32 254866889, i32 247426875, i32 250315612, i32 177270071, i32 133651469, i32 169249529, i32 260509708, i32 15092976, i32 7643912, i32 85157134, i32 163805235, i32 174567106, i32 31596092, i32 160402172, i32 157219667, i32 191831083, i32 242932007, i32 221241921, i32 75256042, i32 28161709, i32 199169867, i32 247605343, i32 158476410, i32 243611590, i32 3134502, i32 200438484, i32 168995201, i32 226062584, i32 90325818, i32 215527202, i32 65729409, i32 3787713, i32 239816709, i32 182330055, i32 217751032, i32 29542819, i32 14884361, i32 8055621, i32 73611368, i32 169313308, i32 21006532, i32 122387994, i32 244304463, i32 68365486, i32 13411256, i32 33433800, i32 206852911, i32 248679639, i32 221133411, i32 127439053, i32 75844230, i32 204834329, i32 40718407, i32 227881899, i32 260513750, i32 100176370, i32 198090978, i32 106489568, i32 206944925, i32 182862308, i32 115810230, i32 25188334, i32 243530333, i32 228638573, i32 73889857, i32 59083859, i32 213071508, i32 109267983, i32 169840133, i32 37577105, i32 251838148, i32 35373384, i32 28966016, i32 195890470, i32 83319403, i32 230428826, i32 128948020, i32 79142036, i32 39504139, i32 195281795, i32 99805599, i32 86209881, i32 177422882, i32 4291461, i32 231978819, i32 242734327, i32 166917426, i32 34370078, i32 211450782, i32 53629164, i32 75467193, i32 225835216, i32 240904754, i32 198465210, i32 162635577, i32 108198169, i32 176451197, i32 256420831, i32 78400816, i32 152925307, i32 228305921, i32 203484637, i32 141337376]
 @n.slt_3xi16_sse2 = private constant [15 x i8] c"slt_3xi16_sse2\00"
 @n.ugt_3xi16_sse2 = private constant [15 x i8] c"ugt_3xi16_sse2\00"
+@n.smin_3xi16_sse2 = private constant [16 x i8] c"smin_3xi16_sse2\00"
+@n.umax_3xi16_sse2 = private constant [16 x i8] c"umax_3xi16_sse2\00"
 @n.slt_3xi32_sse2 = private constant [15 x i8] c"slt_3xi32_sse2\00"
 @n.ugt_3xi32_sse2 = private constant [15 x i8] c"ugt_3xi32_sse2\00"
+@n.smin_3xi32_sse2 = private constant [16 x i8] c"smin_3xi32_sse2\00"
+@n.umax_3xi32_sse2 = private constant [16 x i8] c"umax_3xi32_sse2\00"
 @n.slt_5xi8_sse2 = private constant [14 x i8] c"slt_5xi8_sse2\00"
 @n.ugt_5xi8_sse2 = private constant [14 x i8] c"ugt_5xi8_sse2\00"
+@n.smin_5xi8_sse2 = private constant [15 x i8] c"smin_5xi8_sse2\00"
+@n.umax_5xi8_sse2 = private constant [15 x i8] c"umax_5xi8_sse2\00"
 @n.slt_5xi16_sse2 = private constant [15 x i8] c"slt_5xi16_sse2\00"
 @n.ugt_5xi16_sse2 = private constant [15 x i8] c"ugt_5xi16_sse2\00"
+@n.smin_5xi16_sse2 = private constant [16 x i8] c"smin_5xi16_sse2\00"
+@n.umax_5xi16_sse2 = private constant [16 x i8] c"umax_5xi16_sse2\00"
 @n.slt_6xi8_sse2 = private constant [14 x i8] c"slt_6xi8_sse2\00"
 @n.ugt_6xi8_sse2 = private constant [14 x i8] c"ugt_6xi8_sse2\00"
+@n.smin_6xi8_sse2 = private constant [15 x i8] c"smin_6xi8_sse2\00"
+@n.umax_6xi8_sse2 = private constant [15 x i8] c"umax_6xi8_sse2\00"
 @n.slt_6xi16_sse2 = private constant [15 x i8] c"slt_6xi16_sse2\00"
 @n.ugt_6xi16_sse2 = private constant [15 x i8] c"ugt_6xi16_sse2\00"
+@n.smin_6xi16_sse2 = private constant [16 x i8] c"smin_6xi16_sse2\00"
+@n.umax_6xi16_sse2 = private constant [16 x i8] c"umax_6xi16_sse2\00"
 @n.slt_7xi8_sse2 = private constant [14 x i8] c"slt_7xi8_sse2\00"
 @n.ugt_7xi8_sse2 = private constant [14 x i8] c"ugt_7xi8_sse2\00"
+@n.smin_7xi8_sse2 = private constant [15 x i8] c"smin_7xi8_sse2\00"
+@n.umax_7xi8_sse2 = private constant [15 x i8] c"umax_7xi8_sse2\00"
 @n.slt_7xi16_sse2 = private constant [15 x i8] c"slt_7xi16_sse2\00"
 @n.ugt_7xi16_sse2 = private constant [15 x i8] c"ugt_7xi16_sse2\00"
+@n.smin_7xi16_sse2 = private constant [16 x i8] c"smin_7xi16_sse2\00"
+@n.umax_7xi16_sse2 = private constant [16 x i8] c"umax_7xi16_sse2\00"
 @n.slt_12xi8_sse2 = private constant [15 x i8] c"slt_12xi8_sse2\00"
 @n.ugt_12xi8_sse2 = private constant [15 x i8] c"ugt_12xi8_sse2\00"
+@n.smin_12xi8_sse2 = private constant [16 x i8] c"smin_12xi8_sse2\00"
+@n.umax_12xi8_sse2 = private constant [16 x i8] c"umax_12xi8_sse2\00"
 @n.slt_3xi16_sse41 = private constant [16 x i8] c"slt_3xi16_sse41\00"
 @n.ugt_3xi16_sse41 = private constant [16 x i8] c"ugt_3xi16_sse41\00"
+@n.smin_3xi16_sse41 = private constant [17 x i8] c"smin_3xi16_sse41\00"
+@n.umax_3xi16_sse41 = private constant [17 x i8] c"umax_3xi16_sse41\00"
 @n.slt_3xi32_sse41 = private constant [16 x i8] c"slt_3xi32_sse41\00"
 @n.ugt_3xi32_sse41 = private constant [16 x i8] c"ugt_3xi32_sse41\00"
+@n.smin_3xi32_sse41 = private constant [17 x i8] c"smin_3xi32_sse41\00"
+@n.umax_3xi32_sse41 = private constant [17 x i8] c"umax_3xi32_sse41\00"
 @n.slt_5xi8_sse41 = private constant [15 x i8] c"slt_5xi8_sse41\00"
 @n.ugt_5xi8_sse41 = private constant [15 x i8] c"ugt_5xi8_sse41\00"
+@n.smin_5xi8_sse41 = private constant [16 x i8] c"smin_5xi8_sse41\00"
+@n.umax_5xi8_sse41 = private constant [16 x i8] c"umax_5xi8_sse41\00"
 @n.slt_5xi16_sse41 = private constant [16 x i8] c"slt_5xi16_sse41\00"
 @n.ugt_5xi16_sse41 = private constant [16 x i8] c"ugt_5xi16_sse41\00"
+@n.smin_5xi16_sse41 = private constant [17 x i8] c"smin_5xi16_sse41\00"
+@n.umax_5xi16_sse41 = private constant [17 x i8] c"umax_5xi16_sse41\00"
 @n.slt_6xi8_sse41 = private constant [15 x i8] c"slt_6xi8_sse41\00"
 @n.ugt_6xi8_sse41 = private constant [15 x i8] c"ugt_6xi8_sse41\00"
+@n.smin_6xi8_sse41 = private constant [16 x i8] c"smin_6xi8_sse41\00"
+@n.umax_6xi8_sse41 = private constant [16 x i8] c"umax_6xi8_sse41\00"
 @n.slt_6xi16_sse41 = private constant [16 x i8] c"slt_6xi16_sse41\00"
 @n.ugt_6xi16_sse41 = private constant [16 x i8] c"ugt_6xi16_sse41\00"
+@n.smin_6xi16_sse41 = private constant [17 x i8] c"smin_6xi16_sse41\00"
+@n.umax_6xi16_sse41 = private constant [17 x i8] c"umax_6xi16_sse41\00"
 @n.slt_7xi8_sse41 = private constant [15 x i8] c"slt_7xi8_sse41\00"
 @n.ugt_7xi8_sse41 = private constant [15 x i8] c"ugt_7xi8_sse41\00"
+@n.smin_7xi8_sse41 = private constant [16 x i8] c"smin_7xi8_sse41\00"
+@n.umax_7xi8_sse41 = private constant [16 x i8] c"umax_7xi8_sse41\00"
 @n.slt_7xi16_sse41 = private constant [16 x i8] c"slt_7xi16_sse41\00"
 @n.ugt_7xi16_sse41 = private constant [16 x i8] c"ugt_7xi16_sse41\00"
+@n.smin_7xi16_sse41 = private constant [17 x i8] c"smin_7xi16_sse41\00"
+@n.umax_7xi16_sse41 = private constant [17 x i8] c"umax_7xi16_sse41\00"
 @n.slt_12xi8_sse41 = private constant [16 x i8] c"slt_12xi8_sse41\00"
 @n.ugt_12xi8_sse41 = private constant [16 x i8] c"ugt_12xi8_sse41\00"
+@n.smin_12xi8_sse41 = private constant [17 x i8] c"smin_12xi8_sse41\00"
+@n.umax_12xi8_sse41 = private constant [17 x i8] c"umax_12xi8_sse41\00"
 @n.slt_3xi16_avx2 = private constant [15 x i8] c"slt_3xi16_avx2\00"
 @n.ugt_3xi16_avx2 = private constant [15 x i8] c"ugt_3xi16_avx2\00"
+@n.smin_3xi16_avx2 = private constant [16 x i8] c"smin_3xi16_avx2\00"
+@n.umax_3xi16_avx2 = private constant [16 x i8] c"umax_3xi16_avx2\00"
 @n.slt_3xi32_avx2 = private constant [15 x i8] c"slt_3xi32_avx2\00"
 @n.ugt_3xi32_avx2 = private constant [15 x i8] c"ugt_3xi32_avx2\00"
+@n.smin_3xi32_avx2 = private constant [16 x i8] c"smin_3xi32_avx2\00"
+@n.umax_3xi32_avx2 = private constant [16 x i8] c"umax_3xi32_avx2\00"
 @n.slt_5xi8_avx2 = private constant [14 x i8] c"slt_5xi8_avx2\00"
 @n.ugt_5xi8_avx2 = private constant [14 x i8] c"ugt_5xi8_avx2\00"
+@n.smin_5xi8_avx2 = private constant [15 x i8] c"smin_5xi8_avx2\00"
+@n.umax_5xi8_avx2 = private constant [15 x i8] c"umax_5xi8_avx2\00"
 @n.slt_5xi16_avx2 = private constant [15 x i8] c"slt_5xi16_avx2\00"
 @n.ugt_5xi16_avx2 = private constant [15 x i8] c"ugt_5xi16_avx2\00"
+@n.smin_5xi16_avx2 = private constant [16 x i8] c"smin_5xi16_avx2\00"
+@n.umax_5xi16_avx2 = private constant [16 x i8] c"umax_5xi16_avx2\00"
 @n.slt_6xi8_avx2 = private constant [14 x i8] c"slt_6xi8_avx2\00"
 @n.ugt_6xi8_avx2 = private constant [14 x i8] c"ugt_6xi8_avx2\00"
+@n.smin_6xi8_avx2 = private constant [15 x i8] c"smin_6xi8_avx2\00"
+@n.umax_6xi8_avx2 = private constant [15 x i8] c"umax_6xi8_avx2\00"
 @n.slt_6xi16_avx2 = private constant [15 x i8] c"slt_6xi16_avx2\00"
 @n.ugt_6xi16_avx2 = private constant [15 x i8] c"ugt_6xi16_avx2\00"
+@n.smin_6xi16_avx2 = private constant [16 x i8] c"smin_6xi16_avx2\00"
+@n.umax_6xi16_avx2 = private constant [16 x i8] c"umax_6xi16_avx2\00"
 @n.slt_7xi8_avx2 = private constant [14 x i8] c"slt_7xi8_avx2\00"
 @n.ugt_7xi8_avx2 = private constant [14 x i8] c"ugt_7xi8_avx2\00"
+@n.smin_7xi8_avx2 = private constant [15 x i8] c"smin_7xi8_avx2\00"
+@n.umax_7xi8_avx2 = private constant [15 x i8] c"umax_7xi8_avx2\00"
 @n.slt_7xi16_avx2 = private constant [15 x i8] c"slt_7xi16_avx2\00"
 @n.ugt_7xi16_avx2 = private constant [15 x i8] c"ugt_7xi16_avx2\00"
+@n.smin_7xi16_avx2 = private constant [16 x i8] c"smin_7xi16_avx2\00"
+@n.umax_7xi16_avx2 = private constant [16 x i8] c"umax_7xi16_avx2\00"
 @n.slt_12xi8_avx2 = private constant [15 x i8] c"slt_12xi8_avx2\00"
 @n.ugt_12xi8_avx2 = private constant [15 x i8] c"ugt_12xi8_avx2\00"
+@n.smin_12xi8_avx2 = private constant [16 x i8] c"smin_12xi8_avx2\00"
+@n.umax_12xi8_avx2 = private constant [16 x i8] c"umax_12xi8_avx2\00"
 
 declare i32 @puts(ptr)
 declare i32 @strcmp(ptr, ptr)
@@ -78,114 +132,222 @@ declare ptr @mmap(ptr, i64, i32, i32, i32, i64)
 declare i32 @mprotect(ptr, i64, i32)
 declare void @slt_3xi16_sse2(ptr, ptr, ptr)
 declare void @ugt_3xi16_sse2(ptr, ptr, ptr)
+declare void @smin_3xi16_sse2(ptr, ptr, ptr)
+declare void @umax_3xi16_sse2(ptr, ptr, ptr)
 declare void @slt_3xi32_sse2(ptr, ptr, ptr)
 declare void @ugt_3xi32_sse2(ptr, ptr, ptr)
+declare void @smin_3xi32_sse2(ptr, ptr, ptr)
+declare void @umax_3xi32_sse2(ptr, ptr, ptr)
 declare void @slt_5xi8_sse2(ptr, ptr, ptr)
 declare void @ugt_5xi8_sse2(ptr, ptr, ptr)
+declare void @smin_5xi8_sse2(ptr, ptr, ptr)
+declare void @umax_5xi8_sse2(ptr, ptr, ptr)
 declare void @slt_5xi16_sse2(ptr, ptr, ptr)
 declare void @ugt_5xi16_sse2(ptr, ptr, ptr)
+declare void @smin_5xi16_sse2(ptr, ptr, ptr)
+declare void @umax_5xi16_sse2(ptr, ptr, ptr)
 declare void @slt_6xi8_sse2(ptr, ptr, ptr)
 declare void @ugt_6xi8_sse2(ptr, ptr, ptr)
+declare void @smin_6xi8_sse2(ptr, ptr, ptr)
+declare void @umax_6xi8_sse2(ptr, ptr, ptr)
 declare void @slt_6xi16_sse2(ptr, ptr, ptr)
 declare void @ugt_6xi16_sse2(ptr, ptr, ptr)
+declare void @smin_6xi16_sse2(ptr, ptr, ptr)
+declare void @umax_6xi16_sse2(ptr, ptr, ptr)
 declare void @slt_7xi8_sse2(ptr, ptr, ptr)
 declare void @ugt_7xi8_sse2(ptr, ptr, ptr)
+declare void @smin_7xi8_sse2(ptr, ptr, ptr)
+declare void @umax_7xi8_sse2(ptr, ptr, ptr)
 declare void @slt_7xi16_sse2(ptr, ptr, ptr)
 declare void @ugt_7xi16_sse2(ptr, ptr, ptr)
+declare void @smin_7xi16_sse2(ptr, ptr, ptr)
+declare void @umax_7xi16_sse2(ptr, ptr, ptr)
 declare void @slt_12xi8_sse2(ptr, ptr, ptr)
 declare void @ugt_12xi8_sse2(ptr, ptr, ptr)
+declare void @smin_12xi8_sse2(ptr, ptr, ptr)
+declare void @umax_12xi8_sse2(ptr, ptr, ptr)
 declare void @slt_3xi16_sse41(ptr, ptr, ptr)
 declare void @ugt_3xi16_sse41(ptr, ptr, ptr)
+declare void @smin_3xi16_sse41(ptr, ptr, ptr)
+declare void @umax_3xi16_sse41(ptr, ptr, ptr)
 declare void @slt_3xi32_sse41(ptr, ptr, ptr)
 declare void @ugt_3xi32_sse41(ptr, ptr, ptr)
+declare void @smin_3xi32_sse41(ptr, ptr, ptr)
+declare void @umax_3xi32_sse41(ptr, ptr, ptr)
 declare void @slt_5xi8_sse41(ptr, ptr, ptr)
 declare void @ugt_5xi8_sse41(ptr, ptr, ptr)
+declare void @smin_5xi8_sse41(ptr, ptr, ptr)
+declare void @umax_5xi8_sse41(ptr, ptr, ptr)
 declare void @slt_5xi16_sse41(ptr, ptr, ptr)
 declare void @ugt_5xi16_sse41(ptr, ptr, ptr)
+declare void @smin_5xi16_sse41(ptr, ptr, ptr)
+declare void @umax_5xi16_sse41(ptr, ptr, ptr)
 declare void @slt_6xi8_sse41(ptr, ptr, ptr)
 declare void @ugt_6xi8_sse41(ptr, ptr, ptr)
+declare void @smin_6xi8_sse41(ptr, ptr, ptr)
+declare void @umax_6xi8_sse41(ptr, ptr, ptr)
 declare void @slt_6xi16_sse41(ptr, ptr, ptr)
 declare void @ugt_6xi16_sse41(ptr, ptr, ptr)
+declare void @smin_6xi16_sse41(ptr, ptr, ptr)
+declare void @umax_6xi16_sse41(ptr, ptr, ptr)
 declare void @slt_7xi8_sse41(ptr, ptr, ptr)
 declare void @ugt_7xi8_sse41(ptr, ptr, ptr)
+declare void @smin_7xi8_sse41(ptr, ptr, ptr)
+declare void @umax_7xi8_sse41(ptr, ptr, ptr)
 declare void @slt_7xi16_sse41(ptr, ptr, ptr)
 declare void @ugt_7xi16_sse41(ptr, ptr, ptr)
+declare void @smin_7xi16_sse41(ptr, ptr, ptr)
+declare void @umax_7xi16_sse41(ptr, ptr, ptr)
 declare void @slt_12xi8_sse41(ptr, ptr, ptr)
 declare void @ugt_12xi8_sse41(ptr, ptr, ptr)
+declare void @smin_12xi8_sse41(ptr, ptr, ptr)
+declare void @umax_12xi8_sse41(ptr, ptr, ptr)
 declare void @slt_3xi16_avx2(ptr, ptr, ptr)
 declare void @ugt_3xi16_avx2(ptr, ptr, ptr)
+declare void @smin_3xi16_avx2(ptr, ptr, ptr)
+declare void @umax_3xi16_avx2(ptr, ptr, ptr)
 declare void @slt_3xi32_avx2(ptr, ptr, ptr)
 declare void @ugt_3xi32_avx2(ptr, ptr, ptr)
+declare void @smin_3xi32_avx2(ptr, ptr, ptr)
+declare void @umax_3xi32_avx2(ptr, ptr, ptr)
 declare void @slt_5xi8_avx2(ptr, ptr, ptr)
 declare void @ugt_5xi8_avx2(ptr, ptr, ptr)
+declare void @smin_5xi8_avx2(ptr, ptr, ptr)
+declare void @umax_5xi8_avx2(ptr, ptr, ptr)
 declare void @slt_5xi16_avx2(ptr, ptr, ptr)
 declare void @ugt_5xi16_avx2(ptr, ptr, ptr)
+declare void @smin_5xi16_avx2(ptr, ptr, ptr)
+declare void @umax_5xi16_avx2(ptr, ptr, ptr)
 declare void @slt_6xi8_avx2(ptr, ptr, ptr)
 declare void @ugt_6xi8_avx2(ptr, ptr, ptr)
+declare void @smin_6xi8_avx2(ptr, ptr, ptr)
+declare void @umax_6xi8_avx2(ptr, ptr, ptr)
 declare void @slt_6xi16_avx2(ptr, ptr, ptr)
 declare void @ugt_6xi16_avx2(ptr, ptr, ptr)
+declare void @smin_6xi16_avx2(ptr, ptr, ptr)
+declare void @umax_6xi16_avx2(ptr, ptr, ptr)
 declare void @slt_7xi8_avx2(ptr, ptr, ptr)
 declare void @ugt_7xi8_avx2(ptr, ptr, ptr)
+declare void @smin_7xi8_avx2(ptr, ptr, ptr)
+declare void @umax_7xi8_avx2(ptr, ptr, ptr)
 declare void @slt_7xi16_avx2(ptr, ptr, ptr)
 declare void @ugt_7xi16_avx2(ptr, ptr, ptr)
+declare void @smin_7xi16_avx2(ptr, ptr, ptr)
+declare void @umax_7xi16_avx2(ptr, ptr, ptr)
 declare void @slt_12xi8_avx2(ptr, ptr, ptr)
 declare void @ugt_12xi8_avx2(ptr, ptr, ptr)
+declare void @smin_12xi8_avx2(ptr, ptr, ptr)
+declare void @umax_12xi8_avx2(ptr, ptr, ptr)
 
-@cases = private constant [54 x %case] [
+@cases = private constant [108 x %case] [
   %case { ptr @slt_3xi16_sse2, i64 3, i32 16, i32 0, i32 0, ptr @n.slt_3xi16_sse2 },
   %case { ptr @ugt_3xi16_sse2, i64 3, i32 16, i32 1, i32 0, ptr @n.ugt_3xi16_sse2 },
+  %case { ptr @smin_3xi16_sse2, i64 3, i32 16, i32 0, i32 0, ptr @n.smin_3xi16_sse2 },
+  %case { ptr @umax_3xi16_sse2, i64 3, i32 16, i32 1, i32 0, ptr @n.umax_3xi16_sse2 },
   %case { ptr @slt_3xi32_sse2, i64 3, i32 32, i32 0, i32 0, ptr @n.slt_3xi32_sse2 },
   %case { ptr @ugt_3xi32_sse2, i64 3, i32 32, i32 1, i32 0, ptr @n.ugt_3xi32_sse2 },
+  %case { ptr @smin_3xi32_sse2, i64 3, i32 32, i32 0, i32 0, ptr @n.smin_3xi32_sse2 },
+  %case { ptr @umax_3xi32_sse2, i64 3, i32 32, i32 1, i32 0, ptr @n.umax_3xi32_sse2 },
   %case { ptr @slt_5xi8_sse2, i64 5, i32 8, i32 0, i32 0, ptr @n.slt_5xi8_sse2 },
   %case { ptr @ugt_5xi8_sse2, i64 5, i32 8, i32 1, i32 0, ptr @n.ugt_5xi8_sse2 },
+  %case { ptr @smin_5xi8_sse2, i64 5, i32 8, i32 0, i32 0, ptr @n.smin_5xi8_sse2 },
+  %case { ptr @umax_5xi8_sse2, i64 5, i32 8, i32 1, i32 0, ptr @n.umax_5xi8_sse2 },
   %case { ptr @slt_5xi16_sse2, i64 5, i32 16, i32 0, i32 0, ptr @n.slt_5xi16_sse2 },
   %case { ptr @ugt_5xi16_sse2, i64 5, i32 16, i32 1, i32 0, ptr @n.ugt_5xi16_sse2 },
+  %case { ptr @smin_5xi16_sse2, i64 5, i32 16, i32 0, i32 0, ptr @n.smin_5xi16_sse2 },
+  %case { ptr @umax_5xi16_sse2, i64 5, i32 16, i32 1, i32 0, ptr @n.umax_5xi16_sse2 },
   %case { ptr @slt_6xi8_sse2, i64 6, i32 8, i32 0, i32 0, ptr @n.slt_6xi8_sse2 },
   %case { ptr @ugt_6xi8_sse2, i64 6, i32 8, i32 1, i32 0, ptr @n.ugt_6xi8_sse2 },
+  %case { ptr @smin_6xi8_sse2, i64 6, i32 8, i32 0, i32 0, ptr @n.smin_6xi8_sse2 },
+  %case { ptr @umax_6xi8_sse2, i64 6, i32 8, i32 1, i32 0, ptr @n.umax_6xi8_sse2 },
   %case { ptr @slt_6xi16_sse2, i64 6, i32 16, i32 0, i32 0, ptr @n.slt_6xi16_sse2 },
   %case { ptr @ugt_6xi16_sse2, i64 6, i32 16, i32 1, i32 0, ptr @n.ugt_6xi16_sse2 },
+  %case { ptr @smin_6xi16_sse2, i64 6, i32 16, i32 0, i32 0, ptr @n.smin_6xi16_sse2 },
+  %case { ptr @umax_6xi16_sse2, i64 6, i32 16, i32 1, i32 0, ptr @n.umax_6xi16_sse2 },
   %case { ptr @slt_7xi8_sse2, i64 7, i32 8, i32 0, i32 0, ptr @n.slt_7xi8_sse2 },
   %case { ptr @ugt_7xi8_sse2, i64 7, i32 8, i32 1, i32 0, ptr @n.ugt_7xi8_sse2 },
+  %case { ptr @smin_7xi8_sse2, i64 7, i32 8, i32 0, i32 0, ptr @n.smin_7xi8_sse2 },
+  %case { ptr @umax_7xi8_sse2, i64 7, i32 8, i32 1, i32 0, ptr @n.umax_7xi8_sse2 },
   %case { ptr @slt_7xi16_sse2, i64 7, i32 16, i32 0, i32 0, ptr @n.slt_7xi16_sse2 },
   %case { ptr @ugt_7xi16_sse2, i64 7, i32 16, i32 1, i32 0, ptr @n.ugt_7xi16_sse2 },
+  %case { ptr @smin_7xi16_sse2, i64 7, i32 16, i32 0, i32 0, ptr @n.smin_7xi16_sse2 },
+  %case { ptr @umax_7xi16_sse2, i64 7, i32 16, i32 1, i32 0, ptr @n.umax_7xi16_sse2 },
   %case { ptr @slt_12xi8_sse2, i64 12, i32 8, i32 0, i32 0, ptr @n.slt_12xi8_sse2 },
   %case { ptr @ugt_12xi8_sse2, i64 12, i32 8, i32 1, i32 0, ptr @n.ugt_12xi8_sse2 },
+  %case { ptr @smin_12xi8_sse2, i64 12, i32 8, i32 0, i32 0, ptr @n.smin_12xi8_sse2 },
+  %case { ptr @umax_12xi8_sse2, i64 12, i32 8, i32 1, i32 0, ptr @n.umax_12xi8_sse2 },
   %case { ptr @slt_3xi16_sse41, i64 3, i32 16, i32 0, i32 1, ptr @n.slt_3xi16_sse41 },
   %case { ptr @ugt_3xi16_sse41, i64 3, i32 16, i32 1, i32 1, ptr @n.ugt_3xi16_sse41 },
+  %case { ptr @smin_3xi16_sse41, i64 3, i32 16, i32 0, i32 1, ptr @n.smin_3xi16_sse41 },
+  %case { ptr @umax_3xi16_sse41, i64 3, i32 16, i32 1, i32 1, ptr @n.umax_3xi16_sse41 },
   %case { ptr @slt_3xi32_sse41, i64 3, i32 32, i32 0, i32 1, ptr @n.slt_3xi32_sse41 },
   %case { ptr @ugt_3xi32_sse41, i64 3, i32 32, i32 1, i32 1, ptr @n.ugt_3xi32_sse41 },
+  %case { ptr @smin_3xi32_sse41, i64 3, i32 32, i32 0, i32 1, ptr @n.smin_3xi32_sse41 },
+  %case { ptr @umax_3xi32_sse41, i64 3, i32 32, i32 1, i32 1, ptr @n.umax_3xi32_sse41 },
   %case { ptr @slt_5xi8_sse41, i64 5, i32 8, i32 0, i32 1, ptr @n.slt_5xi8_sse41 },
   %case { ptr @ugt_5xi8_sse41, i64 5, i32 8, i32 1, i32 1, ptr @n.ugt_5xi8_sse41 },
+  %case { ptr @smin_5xi8_sse41, i64 5, i32 8, i32 0, i32 1, ptr @n.smin_5xi8_sse41 },
+  %case { ptr @umax_5xi8_sse41, i64 5, i32 8, i32 1, i32 1, ptr @n.umax_5xi8_sse41 },
   %case { ptr @slt_5xi16_sse41, i64 5, i32 16, i32 0, i32 1, ptr @n.slt_5xi16_sse41 },
   %case { ptr @ugt_5xi16_sse41, i64 5, i32 16, i32 1, i32 1, ptr @n.ugt_5xi16_sse41 },
+  %case { ptr @smin_5xi16_sse41, i64 5, i32 16, i32 0, i32 1, ptr @n.smin_5xi16_sse41 },
+  %case { ptr @umax_5xi16_sse41, i64 5, i32 16, i32 1, i32 1, ptr @n.umax_5xi16_sse41 },
   %case { ptr @slt_6xi8_sse41, i64 6, i32 8, i32 0, i32 1, ptr @n.slt_6xi8_sse41 },
   %case { ptr @ugt_6xi8_sse41, i64 6, i32 8, i32 1, i32 1, ptr @n.ugt_6xi8_sse41 },
+  %case { ptr @smin_6xi8_sse41, i64 6, i32 8, i32 0, i32 1, ptr @n.smin_6xi8_sse41 },
+  %case { ptr @umax_6xi8_sse41, i64 6, i32 8, i32 1, i32 1, ptr @n.umax_6xi8_sse41 },
   %case { ptr @slt_6xi16_sse41, i64 6, i32 16, i32 0, i32 1, ptr @n.slt_6xi16_sse41 },
   %case { ptr @ugt_6xi16_sse41, i64 6, i32 16, i32 1, i32 1, ptr @n.ugt_6xi16_sse41 },
+  %case { ptr @smin_6xi16_sse41, i64 6, i32 16, i32 0, i32 1, ptr @n.smin_6xi16_sse41 },
+  %case { ptr @umax_6xi16_sse41, i64 6, i32 16, i32 1, i32 1, ptr @n.umax_6xi16_sse41 },
   %case { ptr @slt_7xi8_sse41, i64 7, i32 8, i32 0, i32 1, ptr @n.slt_7xi8_sse41 },
   %case { ptr @ugt_7xi8_sse41, i64 7, i32 8, i32 1, i32 1, ptr @n.ugt_7xi8_sse41 },
+  %case { ptr @smin_7xi8_sse41, i64 7, i32 8, i32 0, i32 1, ptr @n.smin_7xi8_sse41 },
+  %case { ptr @umax_7xi8_sse41, i64 7, i32 8, i32 1, i32 1, ptr @n.umax_7xi8_sse41 },
   %case { ptr @slt_7xi16_sse41, i64 7, i32 16, i32 0, i32 1, ptr @n.slt_7xi16_sse41 },
   %case { ptr @ugt_7xi16_sse41, i64 7, i32 16, i32 1, i32 1, ptr @n.ugt_7xi16_sse41 },
+  %case { ptr @smin_7xi16_sse41, i64 7, i32 16, i32 0, i32 1, ptr @n.smin_7xi16_sse41 },
+  %case { ptr @umax_7xi16_sse41, i64 7, i32 16, i32 1, i32 1, ptr @n.umax_7xi16_sse41 },
   %case { ptr @slt_12xi8_sse41, i64 12, i32 8, i32 0, i32 1, ptr @n.slt_12xi8_sse41 },
   %case { ptr @ugt_12xi8_sse41, i64 12, i32 8, i32 1, i32 1, ptr @n.ugt_12xi8_sse41 },
+  %case { ptr @smin_12xi8_sse41, i64 12, i32 8, i32 0, i32 1, ptr @n.smin_12xi8_sse41 },
+  %case { ptr @umax_12xi8_sse41, i64 12, i32 8, i32 1, i32 1, ptr @n.umax_12xi8_sse41 },
   %case { ptr @slt_3xi16_avx2, i64 3, i32 16, i32 0, i32 2, ptr @n.slt_3xi16_avx2 },
   %case { ptr @ugt_3xi16_avx2, i64 3, i32 16, i32 1, i32 2, ptr @n.ugt_3xi16_avx2 },
+  %case { ptr @smin_3xi16_avx2, i64 3, i32 16, i32 0, i32 2, ptr @n.smin_3xi16_avx2 },
+  %case { ptr @umax_3xi16_avx2, i64 3, i32 16, i32 1, i32 2, ptr @n.umax_3xi16_avx2 },
   %case { ptr @slt_3xi32_avx2, i64 3, i32 32, i32 0, i32 2, ptr @n.slt_3xi32_avx2 },
   %case { ptr @ugt_3xi32_avx2, i64 3, i32 32, i32 1, i32 2, ptr @n.ugt_3xi32_avx2 },
+  %case { ptr @smin_3xi32_avx2, i64 3, i32 32, i32 0, i32 2, ptr @n.smin_3xi32_avx2 },
+  %case { ptr @umax_3xi32_avx2, i64 3, i32 32, i32 1, i32 2, ptr @n.umax_3xi32_avx2 },
   %case { ptr @slt_5xi8_avx2, i64 5, i32 8, i32 0, i32 2, ptr @n.slt_5xi8_avx2 },
   %case { ptr @ugt_5xi8_avx2, i64 5, i32 8, i32 1, i32 2, ptr @n.ugt_5xi8_avx2 },
+  %case { ptr @smin_5xi8_avx2, i64 5, i32 8, i32 0, i32 2, ptr @n.smin_5xi8_avx2 },
+  %case { ptr @umax_5xi8_avx2, i64 5, i32 8, i32 1, i32 2, ptr @n.umax_5xi8_avx2 },
   %case { ptr @slt_5xi16_avx2, i64 5, i32 16, i32 0, i32 2, ptr @n.slt_5xi16_avx2 },
   %case { ptr @ugt_5xi16_avx2, i64 5, i32 16, i32 1, i32 2, ptr @n.ugt_5xi16_avx2 },
+  %case { ptr @smin_5xi16_avx2, i64 5, i32 16, i32 0, i32 2, ptr @n.smin_5xi16_avx2 },
+  %case { ptr @umax_5xi16_avx2, i64 5, i32 16, i32 1, i32 2, ptr @n.umax_5xi16_avx2 },
   %case { ptr @slt_6xi8_avx2, i64 6, i32 8, i32 0, i32 2, ptr @n.slt_6xi8_avx2 },
   %case { ptr @ugt_6xi8_avx2, i64 6, i32 8, i32 1, i32 2, ptr @n.ugt_6xi8_avx2 },
+  %case { ptr @smin_6xi8_avx2, i64 6, i32 8, i32 0, i32 2, ptr @n.smin_6xi8_avx2 },
+  %case { ptr @umax_6xi8_avx2, i64 6, i32 8, i32 1, i32 2, ptr @n.umax_6xi8_avx2 },
   %case { ptr @slt_6xi16_avx2, i64 6, i32 16, i32 0, i32 2, ptr @n.slt_6xi16_avx2 },
   %case { ptr @ugt_6xi16_avx2, i64 6, i32 16, i32 1, i32 2, ptr @n.ugt_6xi16_avx2 },
+  %case { ptr @smin_6xi16_avx2, i64 6, i32 16, i32 0, i32 2, ptr @n.smin_6xi16_avx2 },
+  %case { ptr @umax_6xi16_avx2, i64 6, i32 16, i32 1, i32 2, ptr @n.umax_6xi16_avx2 },
   %case { ptr @slt_7xi8_avx2, i64 7, i32 8, i32 0, i32 2, ptr @n.slt_7xi8_avx2 },
   %case { ptr @ugt_7xi8_avx2, i64 7, i32 8, i32 1, i32 2, ptr @n.ugt_7xi8_avx2 },
+  %case { ptr @smin_7xi8_avx2, i64 7, i32 8, i32 0, i32 2, ptr @n.smin_7xi8_avx2 },
+  %case { ptr @umax_7xi8_avx2, i64 7, i32 8, i32 1, i32 2, ptr @n.umax_7xi8_avx2 },
   %case { ptr @slt_7xi16_avx2, i64 7, i32 16, i32 0, i32 2, ptr @n.slt_7xi16_avx2 },
   %case { ptr @ugt_7xi16_avx2, i64 7, i32 16, i32 1, i32 2, ptr @n.ugt_7xi16_avx2 },
+  %case { ptr @smin_7xi16_avx2, i64 7, i32 16, i32 0, i32 2, ptr @n.smin_7xi16_avx2 },
+  %case { ptr @umax_7xi16_avx2, i64 7, i32 16, i32 1, i32 2, ptr @n.umax_7xi16_avx2 },
   %case { ptr @slt_12xi8_avx2, i64 12, i32 8, i32 0, i32 2, ptr @n.slt_12xi8_avx2 },
-  %case { ptr @ugt_12xi8_avx2, i64 12, i32 8, i32 1, i32 2, ptr @n.ugt_12xi8_avx2 }
+  %case { ptr @ugt_12xi8_avx2, i64 12, i32 8, i32 1, i32 2, ptr @n.ugt_12xi8_avx2 },
+  %case { ptr @smin_12xi8_avx2, i64 12, i32 8, i32 0, i32 2, ptr @n.smin_12xi8_avx2 },
+  %case { ptr @umax_12xi8_avx2, i64 12, i32 8, i32 1, i32 2, ptr @n.umax_12xi8_avx2 }
 ]
 
 ; Lane %k of a trial with %x and %y: the values from @t8, the select by
@@ -419,7 +581,7 @@ go:
   br label %loop.next
 loop.next:
   %i.next = add i64 %i, 1
-  %i.done = icmp eq i64 %i.next, 54
+  %i.done = icmp eq i64 %i.next, 108
   br i1 %i.done, label %end, label %loop
 end:
   %f = load i32, ptr @failures
