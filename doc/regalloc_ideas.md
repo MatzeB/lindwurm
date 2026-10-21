@@ -389,7 +389,11 @@ combined, check:
   filled slot; anything that ranks by "has a stack copy" sees them as cheap.
 - Join residency (`_join_model_edge()`) and loop-entry admission
   (`_entry_state()`) decide which values are in registers before any eviction
-  ranking runs; a change there moves which victims the body sees.
+  ranking runs; a change there moves which victims the body sees. Join
+  bundles also couple banks: a vector value kept or dropped on one edge
+  changes which edges count as the same bundle, and so where the
+  general-purpose values live after the join (lemon under
+  `join-bundle-cost`).
 - The tests that pin current choices: `test/x86/regalloc_loops/` (in
   particular `regalloc_loop_dormant_exchange.mi`,
   `regalloc_loop_bound_residency.mi`, `regalloc_loop_room.mi`,
