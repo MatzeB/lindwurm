@@ -110,7 +110,6 @@ loads and compares; `insn_extract` executes 1.67M more instructions for
 0.21M fewer calls. zstd makes 435 fewer calls, the HUF table memsets.
 hmmer and libquantum hardly change (-12,703 and -21).
 
-||||||| parent of a176164f (Benchmark log: odd lane counts, and the chunks commits measured)
 ## 2026-10-20: gobmk without speculative CSE, with peeled index offsets
 
 Two of the gobmk gaps of the SPEC timings entry below, measured on branch
