@@ -35,6 +35,107 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-22: stores at eviction points and displaced edges together
+
+The follow-ups to the entry below. `base` is main at `65662c8a`. Each
+variant is a toggle of one scratch commit on it: `pm` offers a store at
+each eviction point and displaced edge together (`598577b9` makes it the
+default), `xc` restores clean or rematerializable victims behind a loop
+exit at full weight, `pmxc` combines them. A first ledger on an earlier
+scratch commit measured `df` (dormant victims' restores at full weight),
+`xf` (every victim behind a loop exit at full weight), `rs` (the store of
+a value waiting for the return divided by the distance) and a first
+`pm`, which stored a callee-saved register on two branches that are not
+exclusive in gobmk's `order_moves` (+44.6M). The final `pm` leaves out
+needs that another need dominates and loses ties with the definition.
+The branch compiles every module of the three sets to the same assembly
+as the `pm` toggle. DynamoRIO counts with `-e ''`; sets as in the entry
+below. The LLVM set now has 290 workloads after the exclusions: main's
+selection changed, and CLAMR builds. Every workload has a profile in
+every configuration.
+
+| Set | base | df | xf | rs | pm | xc | pmxc |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| SPEC/zstd, 15 workloads | 695.55G | 1.0012 | 1.0020 | 1.0046 | 1.0000 | 1.0019 | 1.0018 |
+| function_bench, 39 workloads | 1159.52G | 1.0000 | 1.0018 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| LLVM `--code-size all`, 290 workloads | 2343.16G | 0.9994 | 1.0000 | 0.9985 | 0.9994 | 0.9995 | 0.9988 |
+
+`df`, `xf` and `rs` lose on SPEC/zstd. Their largest rises: `df`
+`ZSTD_decompressSequences` +580M, `do_dfa_matchpat` +129M,
+`order_moves` +78M; `xf` `ZSTD_compressBlock_opt2` +507M, `approxlib`
++432M, `assimilate_string` +188M, `do_dfa_matchpat` +146M; `rs`
+`ZSTD_decompressSequences` +2.11G, `trymove` +439M, `fastlib` +429M.
+`xc` loses on every SPEC/zstd workload (zstd `test` 1.0224, gobmk
+1.0012), most in `ZSTD_compressBlock_opt2` (+688M), `approxlib` (+296M)
+and `order_moves` (+155M), though it settles `s343` and
+`hypre_BoomerAMGSeqRelax`; on the LLVM set 323 functions rise under it,
+lua's `match` (+62M) the most.
+
+`pm` per SPEC/zstd workload:
+
+| Workload | base | pm |
+|---|---:|---:|
+| 403.gcc `train.integrate` | 3.01G | 0.9989 |
+| 445.gobmk, 8 train inputs | 312.68G | 1.0000 |
+| 456.hmmer `train.leng100` | 240.24G | 1.0000 |
+| 462.libquantum `train.143_25` | 6.12G | 1.0000 |
+| zstd `test` | 5.95G | 0.9999 |
+| zstd `train` | 18.16G | 1.0000 |
+| zstd `ref` | 52.31G | 1.0000 |
+| zstd `decompress` | 57.07G | 1.0000 |
+
+On SPEC/zstd 6 workloads are better and 8 worse, the worst gobmk's
+`buzco` by 183k. 17 functions rise, by 2.19M together, against 4.68M of
+falls. The 11 that rise by more than 1k:
+
+| Program | Function | Change |
+|---|---|---:|
+| gobmk | `do_find_defense` | +882k |
+| gobmk | `influence_callback` | +629k |
+| gcc | `mark_set_1` | +628k |
+| gcc | `invalidate` | +16k |
+| gcc | `can_combine_p` | +12k |
+| gcc | `calculate_dominance_info` | +6.6k |
+| gcc | `find_reloads` | +3.7k |
+| gcc | `find_dummy_reload` | +3.2k |
+| zstd | `ZSTD_decompressSequencesSplitLitBuffer` | +2.7k |
+| gcc | `record_address_regs` | +2.7k |
+| gcc | `expand_call` | +1.7k |
+
+In `do_find_defense` one store moves from a join onto two paths into it,
+which changes the block layout; `influence_callback` stores a value on
+two paths that both run more often than the static weights say. The gcc
+rises are not diagnosed.
+
+On function_bench no function changes.
+
+On the LLVM set 16 workloads are better and 19 worse; lua gains 1.34%
+(`luaV_execute` -1.22G, `luaD_precall` -83.6M, all of the latter's rise
+in the entry below), Misc-C++ `ray` 1.22% (`Group::intersect` -112M),
+sqlite3 0.44% (`sqlite3VdbeExec` -62M). 57 functions rise, by 8.8M
+together, against 1.52G of falls. The 14 that rise by more than 20k:
+
+| Program | Function | Change |
+|---|---|---:|
+| SciMark2 | `LU_factor` | +3.03M |
+| fhourstones | `ab` | +2.44M |
+| CrystalMk | `Crystal_Cholesky` | +2.00M |
+| JM lencod | `BlockMotionSearch` | +273k |
+| Obsequi | `score_and_get_first` | +273k |
+| distray | `TraceLine` | +175k |
+| SPASS | `st_EntryDeleteHelp` | +149k |
+| sqlite3 | `balance_nonroot` | +83k |
+| JM lencod | `writeMotionInfo2NAL` | +70k |
+| miniGMG | `DoBufferCopy` | +56k |
+| JM lencod | `computeBiPredSATD1` | +47k |
+| sqlite3 | `sqlite3Insert` | +29k |
+| JM lencod | `writeMBLayer` | +28k |
+| JM lencod | `submacroblock_mode_decision` | +24k |
+
+The complete lists, at a threshold of 0, are in the bench state under
+`reports/fu2/{ext,func,llvm}_{pm,xc,pmxc}_worse_all.txt` and
+`reports/fu/ext_{df,rs,xf}_worse_all.txt`.
+
 ## 2026-10-22: the two-part eviction cost as the default
 
 `a1d17c43` makes tp6 of the entry below the allocator's default; the
