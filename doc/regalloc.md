@@ -411,9 +411,36 @@ dispatch needs for one call and reloaded `db` on every back edge.
 
 Victims that face an inevitable clobber are preferred. Within a loop, values
 defined outside it and never read in it yield before values the loop uses.
-Other choices are ranked by estimated additional store and restore work until
-their next use, with next-use distance breaking ties. An existing valid stack copy
-removes the store cost. Rematerializable constants need only recreation.
+Other choices are ranked by a cost in two parts: the store in full, since it
+is paid once whatever comes next, and the restores divided by the number of
+instructions to the next use, as LLVM divides a live range's spill weight by
+its size. A nearer use wants the register back sooner and makes another
+eviction follow; a store, by contrast, is paid at the eviction, on every
+round when that is in a loop, however far off the next use is. An existing
+valid stack copy removes the store cost. The distance counts instructions
+only, not the penalty the lookahead adds for each loop exit on the way:
+divided by that, every value read next in a hot loop behind an exit looks
+free to restore, and the choice among them in a cold block in front of the
+loop becomes arbitrary.
+
+Ranking by the whole cost, with the distance only breaking ties, is what the
+allocator did before and what `legacy-evict` restores. It makes a value that
+has been reloaded once, and so has a stack copy, the cheapest victim of
+every later eviction, however soon it is needed: it is turned out, reloaded
+at its next read and turned out again. Dividing all of the cost by the
+distance instead spreads the store thin and turns out values whose store
+runs every round. doc/regalloc_ideas.md has the evidence and the variants
+that were measured.
+
+A value that only waits for the return, the caller's value in a
+callee-saved register, pays its store at the entry's frequency even where
+the evicting block is colder: every path to a return needs its slot, so the
+save lands on the hot paths into the function. Its restores are spread like
+any other value's; counted in full they would put it on another scale than
+the values it competes with.
+
+Rematerializable constants need only recreation, and their recreation is
+divided by the distance like a restore, its loop weight included.
 They are instructions with one register result and no operand but the
 ARBITRARY state, whose other results are states nobody reads: immediates,
 constant addresses, and loads from the constant pool.
@@ -1030,14 +1057,15 @@ may be repeated, turns it on, and so does a `.mi` test's RUN line. bench.py
 compares such variants from one checkout as configurations like
 `-c base=llpc -c exp=llpc@--regalloc-experiment=NAME`, whose options are part
 of the assembly key (doc/bench.md). An experiment becomes the default, or
-goes, once its measurements say which.
+goes, once its measurements say which. A heuristic the default replaced can
+stay selectable for comparison: `legacy-evict` ranks victims by their whole
+store and restore cost, as the allocator did before the two-part cost.
 
-Spill-cost heuristics that need to know how much a loop reads a value share
-`RegAllocContext.loop_read_weights`, recorded for every loop before
-allocation changes anything (`regalloc/loop_reads.py`). A read is what a
-reload would serve: one per operation reading the value, however many of its
-operands name it, and one per edge passing it to block arguments, however
-many; a back edge passing a header argument to itself does not read it, and
+`regalloc/loop_reads.py` measures how much a loop reads each value, for
+spill-cost heuristics that need it; the default allocator does not consult
+it. A read is what a reload would serve: one per operation reading the
+value, however many of its operands name it, and one per edge passing it to
+block arguments, however many; a back edge passing a header argument to itself does not read it, and
 state operands are no reads. Each read weighs its block's frequency.
 
 ## Measurements

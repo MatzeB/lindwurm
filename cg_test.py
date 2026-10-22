@@ -159,7 +159,7 @@ class CGContext:
     demand_placement: bool = False
     regalloc: Literal["current", "two-phase"] = "current"
     carry_loop_invariants: bool = True
-    # Default-off allocator heuristics under evaluation (doc/regalloc.md).
+    # Default-off allocator alternatives (doc/regalloc.md, "Experiments").
     regalloc_experiments: frozenset[str] = frozenset()
     scheduler: Literal["current", "pressure"] = "pressure"
     count_clobbers: bool = False
@@ -1463,7 +1463,7 @@ def main(argv: list[str] | None = None) -> None:
         choices=sorted(REGALLOC_EXPERIMENTS),
         default=[],
         metavar="NAME",
-        help="enable a default-off allocator heuristic under evaluation; "
+        help="enable a default-off allocator alternative; "
         'repeatable (doc/regalloc.md, "Experiments"): '
         + ", ".join(sorted(REGALLOC_EXPERIMENTS)),
     )

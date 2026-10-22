@@ -15,7 +15,6 @@ import math
 from collections.abc import Callable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
-from functools import partial
 from itertools import chain, groupby
 
 from analysis.block_frequency import (
@@ -70,46 +69,19 @@ from .liveness import (
     print_liveness,
 )
 from .loop_invariants import CarriedValue, carry_loop_invariants
-from .loop_reads import loop_read_weights
 from .nextuse import LOOP_EXIT_PENALTY, NO_NEXT_USE
 
 DEBUG = False
 
-# Default-off heuristics under evaluation, by the name that
+# Default-off alternatives to the allocator's heuristics, by the name that
 # `cg_test.py --regalloc-experiment NAME` enables them with. Each reads
 # `RegAllocContext.experiments`; doc/regalloc.md, "Experiments", and the
 # proposals in doc/regalloc_ideas.md:
-# - loop-read-weight: inside a loop, a victim that lives through it costs its
-#   weighted reads in the loop, not just its next one (_spill_restore_cost()).
-# - evict-density: victims rank by their cost per instruction of distance to
-#   their next use, as LLVM normalizes spill weights by live range size,
-#   rather than by cost first and distance only among equal costs
-#   (_evict_register()).
-# - evict-density-body: evict-density for values read again in the body, but
-#   plain cost for a value that only waits for the return, as the caller's
-#   value in a callee-saved register does: its distance is no measure of
-#   what freeing its register costs (_waits_for_return()).
-# - evict-density-loop: evict-density inside loops only, where a victim
-#   needed again soon is reloaded on every round; elsewhere plain cost.
-# - evict-two-part: victims rank by their store in full plus their restores
-#   per instruction of distance to their next use, one scale for values
-#   with and without a stack copy; a value waiting for the return pays its
-#   store where the entry pays it; the distance counts instructions, not
-#   loop exit penalties (_two_part_cost()).
-# - carried-entry-store: a carried header argument that is evicted inside
-#   its loop is stored on the edges into the loop, once per entry, rather
-#   than at the header or the eviction, once per round
-#   (_carried_entry_edges()).
-REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
-    {
-        "loop-read-weight",
-        "evict-density",
-        "evict-density-body",
-        "evict-density-loop",
-        "evict-two-part",
-        "carried-entry-store",
-    }
-)
+# - legacy-evict: victims rank by their whole store and restore cost, with
+#   the distance to their next use only breaking ties (_evict_register()),
+#   rather than by their store plus their restores per instruction of that
+#   distance (_two_part_cost()).
+REGALLOC_EXPERIMENTS: frozenset[str] = frozenset({"legacy-evict"})
 
 type InsertionPoint = Operation
 
@@ -366,12 +338,6 @@ class RegAllocContext:
     filled_on_entry: ValueSet = field(default_factory=set, repr=False)
     # Names from REGALLOC_EXPERIMENTS that are enabled.
     experiments: frozenset[str] = frozenset()
-    # Per loop, the block-frequency weighted reads of each value inside it
-    # (regalloc/loop_reads.py): what keeping the value in memory throughout
-    # the loop costs in reloads. From the MIR before allocation.
-    loop_read_weights: dict[Loop[Block], dict[Value, float]] = field(
-        default_factory=dict, repr=False
-    )
 
 
 def get_register(value: Value) -> Register:
@@ -989,9 +955,6 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
         ctx.loop_clobbers[loop] = clobbers
         if loop.depth == 0:
             continue
-        ctx.loop_read_weights[loop] = loop_read_weights(
-            _ordered_members(loop), partial(_weight, ctx)
-        )
         header = loop.members[0]
         assert isinstance(header, Block)
         for value in ctx.liveness[header].live_in:
@@ -1001,48 +964,6 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
                 ctx.loop_rematerialization.setdefault(value, {})[loop] = _weight(
                     ctx, header
                 )
-
-
-def _ordered_members(loop: Loop[Block]) -> list[Block]:
-    """The blocks of `loop` and its nested loops in the loop tree's order."""
-    blocks: list[Block] = []
-    pending: list[Loop[Block] | Block] = [loop]
-    while pending:
-        member = pending.pop()
-        if isinstance(member, Loop):
-            pending.extend(reversed(member.members))
-        else:
-            blocks.append(member)
-    return blocks
-
-
-def _loop_through_reads(state: RegAllocState, value: Value) -> float | None:
-    """What keeping `value` in memory throughout the current loop costs in
-    weighted reloads, for a value that lives through it: defined outside it
-    or an argument of its header. None for anything else, and with the
-    loop-read-weight experiment off.
-
-    The next use alone prices one restore, which makes a value that has a
-    stack copy already the cheapest victim on every eviction, however often
-    the loop reads it: P7Viterbi's inner loop reloaded the row it stores to
-    before each of its six stores (doc/regalloc_ideas.md).
-    """
-    ctx = state.ctx
-    if "loop-read-weight" not in ctx.experiments or ctx.flow is None:
-        return None
-    loop = ctx.flow.loops.node2loop[state.block]
-    if loop is None or loop.depth == 0:
-        return None
-    weights = ctx.loop_read_weights.get(loop)
-    if weights is None:
-        return None
-    definition = value_block(value)
-    header = loop.members[0]
-    if definition in ctx.loop_members[loop] and not (
-        definition is header and isinstance(value.owner, Block)
-    ):
-        return None
-    return weights.get(value, 0.0)
 
 
 def _measure_loop_pressure(ctx: RegAllocContext, function: MIFunction) -> None:
@@ -1095,37 +1016,16 @@ def _rematerialization_cost(state: RegAllocState, value: Value) -> float:
     return cost
 
 
-def _carried_entry_edges(ctx: RegAllocContext, value: Value) -> list[BlockEdge] | None:
-    """The edges into the loop of a carried header argument, where one store
-    fills its slot for every round: the back edges pass the argument itself,
-    and the value entering shares its slot. None for any other value, and
-    with the carried-entry-store experiment off."""
-    if "carried-entry-store" not in ctx.experiments:
-        return None
-    carried = ctx.carried.get(value)
-    if carried is None or not isinstance(value.owner, Block):
-        return None
-    members = ctx.loop_members.get(carried.loop)
-    if members is None:
-        return None
-    return [edge for edge in value.owner.ins if edge.source not in members]
-
-
 def _spill_store_cost(state: RegAllocState, value: Value) -> float:
     """The weighted store that spilling `value` adds: none for a value with a
     valid stack copy, otherwise one at its definition or here, whichever is
-    colder, or on the edges into its loop for a carried argument under
-    carried-entry-store. Not for rematerializable values."""
+    colder. Not for rematerializable values."""
     if value in state.in_memory:
         return 0.0
-    store = min(
+    return min(
         _weight(state.ctx, value_block(value)),
         _weight(state.ctx, state.block),
     )
-    entries = _carried_entry_edges(state.ctx, value)
-    if entries:
-        store = min(store, sum(_weight(state.ctx, edge.source) for edge in entries))
-    return store
 
 
 def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
@@ -1139,17 +1039,7 @@ def _spill_restore_cost(state: RegAllocState, value: Value) -> float:
     ahead = state.next_uses.lookahead(value)
     if _is_rematerializable(value):
         return _rematerialization_cost(state, value)
-    store = _spill_store_cost(state, value)
-    reads = _loop_through_reads(state, value)
-    if reads is not None:
-        return 2.0 * (store + max(reads, ahead.use_weight))
-    return 2.0 * (store + ahead.use_weight)
-
-
-def _eviction_cost(state: RegAllocState, value: Value) -> float:
-    # An inevitable clobber makes *early eviction* free, but preservation can
-    # avoid that expense entirely, so it compares against the actual cost.
-    return 0.0 if _doomed(state, value) else _spill_restore_cost(state, value)
+    return 2.0 * (_spill_store_cost(state, value) + ahead.use_weight)
 
 
 def _evict_register(
@@ -1164,9 +1054,13 @@ def _evict_register(
     """Free a register in `register_class` by spilling whoever holds it.
 
     Prefer an inevitable eviction, then values defined outside the loop and
-    unused in it. Rank the remaining choices by additional store/restore cost
-    and next-use distance. `loop` can describe an invariant's future loop
-    while its definition is being allocated in a preheader.
+    unused in it. Rank the remaining choices by their store plus their
+    restores per instruction of next-use distance (_two_part_cost()), or under
+    legacy-evict by their whole store and restore cost with the distance
+    breaking ties. An inevitable eviction is free to make early, although a
+    preservation copy may avoid it altogether. `loop` can describe an
+    invariant's future loop while its definition is being allocated in a
+    preheader.
     `farther_than` narrows that to values used further away than the one asking,
     for callers that would rather not evict at all than evict something needed
     sooner than what they are placing.
@@ -1184,7 +1078,6 @@ def _evict_register(
             continue
         distance = _next_use_distance(state.next_uses, occupant)
         doomed = _doomed(state, occupant)
-        cost = _eviction_cost(state, occupant)
         if not doomed and distance <= farther_than:
             continue
         dormant = (
@@ -1194,19 +1087,12 @@ def _evict_register(
             and occupant not in state.ctx.demoted_arguments
             and value_block(occupant) not in state.ctx.loop_members[loop]
         )
-        experiments = state.ctx.experiments
-        if "evict-two-part" in experiments and not doomed:
+        if doomed:
+            cost = 0.0
+        elif "legacy-evict" in state.ctx.experiments:
+            cost = _spill_restore_cost(state, occupant)
+        else:
             cost = _two_part_cost(state, occupant, distance)
-        elif (
-            "evict-density" in experiments
-            or ("evict-density-body" in experiments and not _waits_for_return(occupant))
-            or (
-                "evict-density-loop" in experiments
-                and loop is not None
-                and loop.depth > 0
-            )
-        ):
-            cost /= max(distance, 1)
         key = (doomed, dormant, -cost, distance)
         if victim_key is None or key > victim_key:
             victim = occupant
@@ -1220,29 +1106,32 @@ def _evict_register(
 
 
 def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
-    """Eviction cost under evict-two-part: the store in full, since it is paid
-    once whatever comes next, and the restores per instruction of distance to
-    the next use, as evict-density ranks the whole cost.
+    """Eviction cost: the store in full, since it is paid once whatever
+    comes next, and the restores per instruction of distance to the next use,
+    as LLVM divides a live range's spill weight by its size: a nearer use
+    wants the register back sooner, and another eviction follows.
 
     A value with a valid stack copy thus costs only its restores' density,
     and a value without one cannot become cheaper than its store by waiting
-    long. A constant's rematerialization, its loop weight included, is
-    divided like a restore: pricing a loop's recreation in full turns out
-    other values of that loop instead, which cost more (gobmk's
-    `do_dfa_matchpat` and `order_moves`). A value that only waits
+    long. Ranking by the whole cost instead makes a value that was reloaded
+    once the cheapest victim of every later eviction, reloaded before each
+    of its reads (doc/regalloc_ideas.md); dividing all of it by the distance
+    spreads a store that is paid at the eviction, every round in a loop.
+
+    A constant's rematerialization, its loop weight included, is divided
+    like a restore: pricing a loop's recreation in full turns out other
+    values of that loop instead, which cost more. A value that only waits
     for the return, the caller's value in a callee-saved register, pays its
     store at its definition, the entry, even where the evicting block is
     colder: every path to a return needs its slot, so the save lands on the
-    hot paths into the function whatever block evicts it (gobmk's
-    `trymove`). Its restores stay spread like any other value's; counting
-    them in full, too, ranks it on another scale than the values it
-    competes with (gobmk's `do_play_move`, fannkuch).
+    hot paths into the function whatever block evicts it. Its restores stay
+    spread like any other value's; counting them in full, too, ranks it on
+    another scale than the values it competes with.
 
     The distance divides without its loop exit penalties, the instructions
     alone: a use beyond a loop exit is otherwise a million instructions off,
     and every value read next in the hot loop after a cold block looks free
-    to restore there (AMGmk's `hypre_CSRMatrixMatvec` spilled its row start
-    around the inner loop)."""
+    to restore there."""
     if distance < NO_NEXT_USE:
         distance %= LOOP_EXIT_PENALTY
     if _is_rematerializable(value):
@@ -1262,8 +1151,8 @@ def _waits_for_return(value: Value) -> bool:
 
     Turning it out costs a store on the way in and a restore on every way
     out, a push and a pop once frame layout is done, however far away the
-    return is: gobmk's trymove saved two callee-saved registers on the entry
-    path of every call, most of which return early, under evict-density.
+    return is, also on the paths that return early without needing the
+    register.
     """
     if not isinstance(value.owner, Block) or value.owner.ins:
         return False
@@ -4115,22 +4004,6 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
             top = _dominating_top(ctx, dominators, value, needs)
             if top is not None:
                 choices.append((top[1], 2, [(top[0], top[2])]))
-        entries = _carried_entry_edges(ctx, value)
-        if entries:
-            # The value each entry edge passes, after reconciliation the
-            # definition holding it in its register before the branch.
-            incoming = [edge.operands[value.number].value for edge in entries]
-            if all(assigned_register(passed) is not None for passed in incoming):
-                choices.append(
-                    (
-                        sum(_weight(ctx, edge.source) for edge in entries),
-                        1,
-                        [
-                            (edge.source.terminator(), passed)
-                            for edge, passed in zip(entries, incoming, strict=True)
-                        ],
-                    )
-                )
         _, _, positions = min(choices, key=lambda choice: choice[:2])
         for at, representative in positions:
             ctx.spill(at, representative, ctx.spill_infos[value])

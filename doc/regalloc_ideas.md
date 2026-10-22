@@ -4,10 +4,12 @@ Where llpc executes more instructions than llc, register allocation choices
 are the largest single cause left (doc/benchmark_log.md, the SPEC and zstd
 entries). This document collects proposals for those choices: for each the
 evidence of its root cause, the mechanism, the expected effect, the risk and
-how to measure it. It is research: the mechanisms that have a prototype sit
-behind `cg_test.py --regalloc-experiment NAME`, off by default, and nothing
-here changes what the allocator does unless asked to. The measurements are in
-doc/benchmark_log.md.
+how to measure it. The mechanisms that got a prototype were measured behind
+`cg_test.py --regalloc-experiment NAME`, off by default. Idea 7's cost split
+(`evict-two-part`) became the default; the others were removed from the
+code after their ledgers, and what they showed stays here. The ranking that
+the default replaced remains selectable as `legacy-evict`. The measurements
+are in doc/benchmark_log.md.
 
 Allocation is a web of heuristics, each added for a program it helped
 (doc/regalloc.md names many of them). So the main constraint on any change is
@@ -16,8 +18,10 @@ what that proof consists of. "Combining proposals" lists what a second set of
 proposals, worked on independently (gobmk's arguments on its hot path, GCC's
 `bitmap_operation`), has to be checked against before the two are merged.
 
-## How the allocator chooses what to spill
+## How the allocator chose what to spill
 
+This is the ranking before idea 7 became the default, still selectable as
+`legacy-evict`; its consequences are what the ideas below address.
 `regalloc/regalloc.py` allocates in one forward pass over the blocks in
 reverse postorder (doc/regalloc.md). When an instruction needs a register and
 none is free, `_evict_register()` turns out one occupant. It ranks them by
@@ -92,7 +96,7 @@ guarantee without gaining LLVM's per-range weight.
 
 ### 1. A loop's reads price the victims that live through it
 
-Experiment `loop-read-weight`.
+Experiment `loop-read-weight`, removed after the ledgers.
 
 **Evidence.** 456.hmmer's `P7Viterbi` executes most of its gap to llc in one
 inner loop. The loop reads about twenty values
@@ -153,7 +157,8 @@ to idea 7 rather than a cost of its own.
 
 ### 2. Rank victims by cost per distance
 
-Experiment `evict-density`.
+Experiment `evict-density`, with the variants `evict-density-body` and
+`evict-density-loop`; all three removed after the ledgers.
 
 **Evidence.** As idea 1. In `ZSTD_decompressSequences` it is the distance,
 not the loop weight, that tells the table bases (needed again a few
@@ -227,7 +232,7 @@ a folded load stays a stack access; the instruction counts of the ledger.
 
 ### 4. Store a header argument on the way into the loop
 
-Experiment `carried-entry-store`.
+Experiment `carried-entry-store`, removed after the ledgers.
 
 **Evidence.** When a loop body evicts one of its header arguments that has no
 stack copy, `_emit_deferred_spills()` stores it at its definition, the header,
@@ -321,8 +326,8 @@ store pricing as instruction-level eviction, instead of next use alone.
 
 ### 7. A store paid once, restores spread over the reuse distance
 
-Experiment `evict-two-part`, for the cost split; the slot-validity
-analysis is not part of it.
+Experiment `evict-two-part`, for the cost split, now the default; the
+slot-validity analysis is not part of it.
 
 **Evidence.** Ideas 1 and 2 each fix one half of the problem and break the
 other. Ranking by cost alone turns out a value needed again a few
@@ -461,8 +466,11 @@ combined, check:
 
 - Every experiment is a name in `REGALLOC_EXPERIMENTS`; combinations are
   measured as their own configuration, not inferred from the parts.
-- `_spill_restore_cost()` is shared by `_evict_register()`, `_try_preserve()`
-  (whether a copy beats a spill) and, through its units, by
+- Eviction ranks victims by `_two_part_cost()`, not by
+  `_spill_restore_cost()`; a proposal written against the old ranking is
+  measured against `legacy-evict` as well as the default.
+- `_spill_restore_cost()` is shared by `_evict_register()` under
+  `legacy-evict`, `_try_preserve()` (whether a copy beats a spill) and, through its units, by
   `_argument_memory_cost()` and `_dormant_eviction_cost()` at loop entries. A
   change made for one consumer reaches the others; say which ones it is meant
   for.
