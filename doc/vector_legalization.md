@@ -328,6 +328,27 @@ one; `lower_vector_masks()` emits them on 128-bit chunks, which are legal by
 construction. As an operation without lanes it stays whole in the cut, and
 an operation next to it that unrolls hands it its lanes put together.
 
+### Unread pieces
+
+A split load becomes a load per piece, or per lane where its readers
+unroll, whatever the readers take of it. LLVM's DAG combiner deletes the
+pieces nobody reads, as it deletes any load whose value is unused
+(visitLOAD). Here that is `remove_unread_loads()` (`isel/unread_loads.py`),
+the pass after vector legalization: dead code removal (`mir/dead_code.py`)
+in which a load that is neither volatile nor atomic lives only if its value
+is needed. Where only its state is, that stands for the state the load
+read, and the state users of a load that goes take that state instead; a
+join left with an input twice, or with one the producer of another input
+reads, loses it. The interleaved loads of the loop vectorizer need this
+most: the even lanes of `<8 x i64>`, a field of 16-byte records, unroll
+into scalar compares, and the odd lanes' loads have no reader.
+
+The pass removes what has no reader after legalization. It does not ask
+which lanes a reader needs: a vector `add` of a shuffle whose result is
+extracted at one lane still takes all the pieces the shuffle names, where
+LLVM's `SimplifyDemandedVectorElts()` follows the demanded lanes back
+through the operations and the shuffle to the one piece a lane comes from.
+
 ### What went away, and what stayed
 
 The scalar `Context` mode, `_pieces_suffice()` and x86's
@@ -479,7 +500,8 @@ code shows in the existing captures and is checked there.
     stayed" above says what of the graph machinery is left and why.
 
 What is left, beyond the notes of the steps: aggregates with members that
-split (step 5), lanes of odd integer widths (step 8), 256-bit types with
+split (step 5), lanes of odd integer widths (step 8), demanded lanes
+through vector operations ("Unread pieces"), 256-bit types with
 AVX alone and the outliers of the YMM cost estimate (step 9), and what the
 operation table of doc/x86_vectors.md lists as unrolled for want of a
 packed form in selection: qword min/max without SSE4.2, unsupported

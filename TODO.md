@@ -193,6 +193,13 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
   constant masks, a shift and an `or` (`<3 x i32>`: `movsd`, `movd`, two
   `andps`, `pslldq`, `orps`; test/x86/vector/odd_masks_asm.mi) where LLVM
   takes `movq`, `movd` and `punpcklqdq`.
+- Demanded lanes: `remove_unread_loads()` drops the pieces of a split load
+  that nothing reads, but not those a vector operation reads only for lanes
+  nobody wants. `extractelement (add (shufflevector <4 x i64> load, <0,
+  2>), 1), 0` loads both halves and builds `punpcklqdq`; llc loads one
+  qword. `extractelement (mul (shufflevector <16 x i32> load, <0, 4, 8,
+  12>)), 1` loads four registers, llc one (`SimplifyDemandedVectorElts()`
+  through the operation and the shuffle).
 - Qword min/max without SSE4.2 unroll; LLVM emulates `pcmpgtq` with dword
   compares. AVX-512's `vpminsq` and the rest are not selected.
 - Runtime shared-count word/dword/logical-qword shifts now stay packed on

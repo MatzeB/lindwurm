@@ -14,6 +14,7 @@ from isel.masked_memory import expand_masked_memory
 from isel.memcmp import expand_memcmp
 from isel.partial_libcalls import partially_inline_libcalls
 from isel.tail_returns import duplicate_returns_for_tail_calls
+from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
@@ -36,8 +37,14 @@ from x86.strength_reduction import x86_strength_reduce
 
 
 def lower_to_x86(
-    source: Function, policy: X86Policy, *, parallel_loads: bool = True
+    source: Function,
+    policy: X86Policy,
+    *,
+    parallel_loads: bool = True,
+    remove_unread: bool = True,
 ) -> MIFunction:
+    """Select `source`; `remove_unread=False` keeps unread loads, for tests
+    of what selection makes of them."""
     layout = DataLayout(
         source.parent.data_layout
         or b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -52,6 +59,8 @@ def lower_to_x86(
     )
     expand_masked_memory(function, layout, masked_memory_legality(policy))
     legalize_x86_vectors(function, layout, policy, parallel_loads=parallel_loads)
+    if remove_unread:
+        remove_unread_loads(function)
     lower_x86_switches(function, layout, policy)
     lower_x86_mir(function, layout, policy)
     rewrite_generic_mir(

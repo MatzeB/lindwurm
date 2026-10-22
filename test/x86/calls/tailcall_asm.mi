@@ -257,7 +257,7 @@ func @ordinary_load {
   ^entry(%0:state, %a:llvm<i64>, %p:llvm<ptr>):
     %integer_sink:llvm<ptr> = g.global [@integer_sink]
     %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a, %0
-    %unused:llvm<i64>, %2:state = g.load %p, %1
+    %unused:llvm<i64>, %2:state = g.load [volatile=true] %p, %1
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<i64>):
@@ -279,18 +279,21 @@ func @ordinary_load {
 func @ordinary_alloca {
   ^entry(%0:state):
     %touch:llvm<ptr> = g.global [@touch]
-    %1:llvm<i32> = g.constant [constant="i32 1"]
-    %unused:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %1
-    %2:state = g.call [function_type=llvm<"void ()">] %touch, %0
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i32> = g.constant [constant="i32 1"]
+    %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %2
+    %3:state = g.store [volatile=true] %1, %slot, %0
+    %4:state = g.call [function_type=llvm<"void ()">] %touch, %3
     g.return
-    > ^exit %2
-  ^exit(%3:state):
+    > ^exit %4
+  ^exit(%5:state):
 }
 // ```output
 // ordinary_alloca:
 // 	.cfi_startproc
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
+// 	movq	$0, (%rsp)
 // 	callq	touch@PLT
 // 	popq	%rax
 // 	.cfi_def_cfa_offset 8

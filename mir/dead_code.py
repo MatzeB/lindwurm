@@ -17,17 +17,30 @@ not. That is close to what code placement pins (ir_transform/placement.py), less
 the reads of unspillable registers, which order nothing once nobody needs
 the result. Entry and exit arguments
 are the function's interface and state arguments order blocks; they stay.
+
+A caller that knows which loads order nothing by themselves -- in LLVM
+terms neither volatile nor atomic -- passes `unordered`. Such a load is no
+root: it lives only if its data is needed, and where only its state result
+is, that state stands for the load's state input instead. A load that goes
+hands its state users that input, as LLVM's DAGCombiner deletes a load
+whose value is unused (visitLOAD); a state join that then has an input
+twice, or one that another input's producer reads, drops it. The loads
+must have one state operand and one state result. isel/unread_loads.py
+removes so the unread pieces of a legalized wide load.
 """
 
 from __future__ import annotations
 
-from ir.ir import KEEP, TERMINATOR, Block, Operation, Value
-from ir.mutate import invalidate_operation, remove_block_argument
+from collections.abc import Callable
+
+from ir.ir import KEEP, TERMINATOR, Block, Operation, OpOperand, Value
+from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
-from mir.mioperation import MI_CLOBBERS
+from mir.mioperation import MI_CLOBBERS, remove_mi_operands
 from mir.mistack import is_frame_ready
 from mir.mistate import AntiDependencyType, StateType
+from mir.state_join import STATE_JOIN
 from mir.traits import UNSCHEDULED
 
 
@@ -56,12 +69,58 @@ def has_effect(operation: Operation) -> bool:
     )
 
 
-def remove_dead_code(function: MIFunction) -> bool:
-    """Remove what nothing with an effect needs; return whether MIR changed."""
+def _state_input(operation: Operation) -> Value:
+    """The one state operand of a load that has one state result."""
+    states = [
+        operand.value
+        for operand in operation.operands
+        if isinstance(operand.value.type, StateType)
+    ]
+    results = [result for result in operation.results if _ordering(result)]
+    assert len(states) == 1 and len(results) == 1, "unordered load needs one state"
+    return states[0]
+
+
+def _merge_join_inputs(join: Operation) -> None:
+    """Drop the inputs of a state join that repeat or that another input's
+    producer reads; one left replaces the join."""
+    implied: set[Value] = set()
+    for operand in join.operands:
+        owner = operand.value.owner
+        if isinstance(owner, Operation):
+            implied.update(
+                read.value for read in owner.operands if _ordering(read.value)
+            )
+    seen: set[Value] = set()
+    index = 0
+    while index < len(join.operands):
+        value = join.operands[index].value
+        if value in seen or value in implied:
+            remove_mi_operands(join, index, 1)
+        else:
+            seen.add(value)
+            index += 1
+    if len(join.operands) == 1:
+        replace_uses_with(join.results[0], join.operands[0].value)
+        join.operands[0].clear()
+        invalidate_operation(join)
+
+
+def remove_dead_code(
+    function: MIFunction,
+    *,
+    unordered: Callable[[Operation], bool] | None = None,
+) -> bool:
+    """Remove what nothing with an effect needs; return whether MIR changed.
+
+    `unordered` says which loads may go when their data is unread.
+    """
     entry, exit_block = function.entry(), function.exit()
     live_operations: set[Operation] = set()
     live_arguments: set[Value] = set()
     pending: list[Value] = []
+    # The loads that `unordered` accepts, and their state inputs.
+    forwarded: dict[Operation, Value] = {}
 
     def mark_operation(operation: Operation) -> None:
         if operation in live_operations:
@@ -74,12 +133,18 @@ def remove_dead_code(function: MIFunction) -> bool:
             if block is entry or block is exit_block or _ordering(argument):
                 pending.append(argument)
         for operation in block.operations:
-            if has_effect(operation):
+            if unordered is not None and unordered(operation):
+                forwarded[operation] = _state_input(operation)
+            elif has_effect(operation):
                 mark_operation(operation)
     while pending:
         value = pending.pop()
         if isinstance(value.owner, Operation):
-            mark_operation(value.owner)
+            state_input = forwarded.get(value.owner)
+            if state_input is not None and isinstance(value.type, StateType):
+                pending.append(state_input)
+            else:
+                mark_operation(value.owner)
         elif isinstance(value.owner, Block) and value not in live_arguments:
             live_arguments.add(value)
             pending.extend(
@@ -102,6 +167,20 @@ def remove_dead_code(function: MIFunction) -> bool:
     for argument in sorted(dead_arguments, key=lambda a: -a.number):
         remove_block_argument(argument)
         function.value_names.pop(argument, None)
+    # A dead load's state users that live take its state input instead,
+    # which a join may now have twice.
+    joins: dict[Operation, None] = {}
+    for operation in dead_operations:
+        if operation in forwarded:
+            state_result = next(r for r in operation.results if _ordering(r))
+            for use in state_result.uses:
+                if (
+                    isinstance(use, OpOperand)
+                    and use.owner.name is STATE_JOIN
+                    and use.owner in live_operations
+                ):
+                    joins[use.owner] = None
+            replace_uses_with(state_result, _state_input(operation))
     # Their users are dead too; let go of every operand before any goes.
     for operation in dead_operations:
         for operand in operation.operands:
@@ -110,4 +189,6 @@ def remove_dead_code(function: MIFunction) -> bool:
         for result in operation.results:
             function.value_names.pop(result, None)
         invalidate_operation(operation)
+    for join in joins:
+        _merge_join_inputs(join)
     return bool(dead_arguments or dead_operations)

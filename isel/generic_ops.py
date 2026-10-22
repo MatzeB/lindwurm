@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ir.ir import TERMINATOR, OperationName
+from ir.ir import KEEP, TERMINATOR, OperationName
 from llvm_ir.constants import Constant, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
@@ -70,6 +70,10 @@ I_IndirectBr.traits.add(BLOCK_ADDRESS_BRANCH)
 I_CatchSwitch = _name("catch_switch", terminator=True)
 I_CatchPad = _name("catch_pad")
 I_CleanupPad = _name("cleanup_pad")
+# The pads describe their block to the unwinder, read or not; they take no
+# state, so dead code removal (mir/dead_code.py) needs to be told.
+for _pad in (I_LandingPad, I_CatchPad, I_CleanupPad):
+    _pad.traits.add(KEEP)
 I_CatchRet = _name("catch_ret", terminator=True)
 I_CleanupRet = _name("cleanup_ret", terminator=True)
 I_GetElementPtr = _name("gep")

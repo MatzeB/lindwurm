@@ -263,8 +263,9 @@ def test_divide_selected_once_and_threads_state(
 def test_unsupported_wide_division(opcode: str) -> None:
     module = parse(
         StringIO(f"""
-        define void @wide() {{
+        define void @wide(ptr %p) {{
             %r = {opcode} i256 42, 13
+            store i256 %r, ptr %p
             ret void
         }}
     """)

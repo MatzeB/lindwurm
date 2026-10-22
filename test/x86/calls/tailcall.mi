@@ -218,7 +218,7 @@ func @ordinary_load {
   ^entry(%0:state, %a:i64[x.rdi], %p:i64<ptr>[x.rsi]):
     %integer_sink:i64<ptr> = g.global [@integer_sink]
     %r:i64[x.rax], %1:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a:x.rdi, %0
-    %unused:i64, %2:state = g.load %p, %1
+    %unused:i64, %2:state = g.load [volatile=true] %p, %1
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:i64[x.rax]):
@@ -237,21 +237,27 @@ func @ordinary_load {
 func @ordinary_alloca {
   ^entry(%0:state):
     %touch:i64<ptr> = g.global [@touch]
-    %1:i32 = g.iconst [1]
-    %unused:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %1
-    %2:state = g.call [function_type=llvm<"void ()">] %touch, %0
+    %1:i64 = g.iconst [0]
+    %2:i32 = g.iconst [1]
+    %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %2
+    %3:state = g.store [volatile=true] %1, %slot, %0
+    %4:state = g.call [function_type=llvm<"void ()">] %touch, %3
     g.return
-    > ^exit %2
-  ^exit(%3:state):
+    > ^exit %4
+  ^exit(%5:state):
 }
 // ```output
 // func @ordinary_alloca {
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
 //     %8:state = g.frame_setup %0:state
-//     %9:state = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %0:state, %8:state
+//     %9:state = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %10:state, %8:state
+//     %10:state = x.MOV64mi32 [slot, 0] %0:state, %8:state
 //     x.RET64
 //     > ^exit %9, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%10:state, %11:x.rsp, %12:x.rbx, %13:x.rbp, %14:x.r12, %15:x.r13, %16:x.r14, %17:x.r15):
+//   ^exit(%11:state, %12:x.rsp, %13:x.rbx, %14:x.rbp, %15:x.r12, %16:x.r13, %17:x.r14, %18:x.r15):
+//   frame {
+//     slot: size=8, align=8
+//   }
 // }
 // ```
 func @ordinary_byval {

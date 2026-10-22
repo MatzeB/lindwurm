@@ -44,6 +44,7 @@ from isel.masked_memory import expand_masked_memory
 from isel.memcmp import expand_memcmp
 from isel.partial_libcalls import partially_inline_libcalls
 from isel.tail_returns import duplicate_returns_for_tail_calls
+from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
@@ -487,6 +488,10 @@ def _stage_legalize_x86_vectors(state: StageContext) -> None:
     )
 
 
+def _stage_remove_unread_loads(state: StageContext) -> None:
+    run_pass(state.codegen.pass_context, remove_unread_loads, state.mir())
+
+
 def _stage_cse_constants(state: StageContext) -> None:
     run_pass(state.codegen.pass_context, cse_constants, state.mir())
 
@@ -714,6 +719,7 @@ def pipeline_stages() -> tuple[Stage, ...]:
         Stage(pass_name(lower_memory_intrinsics), _stage_lower_memory_intrinsics),
         Stage(pass_name(expand_masked_memory), _stage_expand_masked_memory),
         Stage(pass_name(legalize_x86_vectors), _stage_legalize_x86_vectors),
+        Stage(pass_name(remove_unread_loads), _stage_remove_unread_loads),
         Stage(pass_name(cse_constants), _stage_cse_constants),
         Stage(pass_name(lower_x86_switches), _stage_lower_x86_switches),
         Stage(pass_name(lower_x86_mir), _stage_lower_x86_mir),

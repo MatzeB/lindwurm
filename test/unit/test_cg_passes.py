@@ -23,6 +23,7 @@ from isel.masked_memory import expand_masked_memory
 from isel.memcmp import expand_memcmp
 from isel.partial_libcalls import partially_inline_libcalls
 from isel.tail_returns import duplicate_returns_for_tail_calls
+from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
 from llvm_ir.function import Function
 from llvm_parse.parser import parse
@@ -126,6 +127,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         lower_memory_intrinsics,
         expand_masked_memory,
         legalize_x86_vectors,
+        remove_unread_loads,
         cse_constants,
         lower_x86_switches,
         lower_x86_mir,

@@ -46,7 +46,10 @@ def _llvm(source: str) -> Function:
 
 def _select(source: str, *, parallel: bool = True) -> MIFunction:
     function = _llvm(source)
-    result = lower_to_x86(function, x86_policy(function), parallel_loads=parallel)
+    # Unread loads stand for independent memory accesses here.
+    result = lower_to_x86(
+        function, x86_policy(function), parallel_loads=parallel, remove_unread=False
+    )
     context = MIVerifyContext()
     check_function(context, result)
     assert not context.errors, "\n".join(context.errors)

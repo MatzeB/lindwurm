@@ -67,12 +67,13 @@ define i64 @ordinary_store(i64 %a, ptr %p) {
 
 define i64 @ordinary_load(i64 %a, ptr %p) {
   %r = call i64 @integer_sink(i64 %a)
-  %unused = load i64, ptr %p
+  %unused = load volatile i64, ptr %p
   ret i64 %r
 }
 
 define void @ordinary_alloca() {
-  %unused = alloca i64
+  %slot = alloca i64
+  store volatile i64 0, ptr %slot
   call void @touch()
   ret void
 }
