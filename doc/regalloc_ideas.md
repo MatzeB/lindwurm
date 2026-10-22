@@ -400,9 +400,22 @@ recreation to: the loops between the eviction and the next use, not
 every loop the value lives through.
 Counting the distance without its loop exit penalties, the
 last change, settles `do_dfa_matchpat` as well, now below the baseline,
-and AMGmk's matrix-vector product. The largest losses left on the LLVM
-test suite, AMGmk's `hypre_BoomerAMGSeqRelax` and TSVC's `s343`, are not
-diagnosed yet, and the slot-validity part has not been prototyped.
+and AMGmk's matrix-vector product. The largest loss left on the LLVM
+test suite shows the remaining asymmetry of the split. In AMGmk's
+`hypre_BoomerAMGSeqRelax` the inner loop needs two more registers. The
+baseline saves two more of the caller's callee-saved values, once, in
+front of the row loop; `evict-two-part` turns out two pointers the row
+loop reads, which have a valid stack copy from an earlier call, and
+reloads them after the inner loop on every row. Their restores, once per
+row, are divided by the inner loop's length and come to less than the
+caller's values' store at the entry's weight, counted in full although
+evicting such a value frees its register up to the return. TSVC's
+`s343` repeats `do_dfa_matchpat`'s pattern: a global address that its
+inner loop carries in a register but reads only after the exit is turned
+out by the index temporary of each of the loop's four stores and
+recreated before the back edge, once per store, a cost divided by the
+distance like any restore. The slot-validity part has not been
+prototyped.
 
 ## Regression safety
 
