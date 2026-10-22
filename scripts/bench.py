@@ -14,8 +14,11 @@ its directory (`MultiSource/Benchmarks/Olden/bh`), or local `.ll` files with
 optional arguments after a colon. Without names, the set in
 scripts/benchmarks.toml runs, less the entries it marks `skipped`, and of
 those only the SingleSource ones, `code_size = "small"`, unless --code-size
-asks for the MultiSource ones ("medium") or all; naming one runs it all the
-same. Explicit source paths use matching TOML entries, including their
+asks for the MultiSource ones ("medium") or all. LLVM workloads must also
+belong to upstream TEST_SUITE_BENCHMARKING_ONLY. --include-unsuitable opts
+into upstream exclusions and skipped entries, even when naming one explicitly.
+The upstream inventory needs CMake on first use, including for SingleSource.
+Explicit source paths use matching TOML entries, including their
 compiler flags and run settings; a path absent from the list uses suite defaults.
 SingleSource entries with `suite_settings = true` also use CMake's compile
 flags, run command and lit check, including floating-point tolerances and
@@ -381,7 +384,7 @@ class Benchmark:
     timed: bool = True
     # Skip the uninstrumented probe for programs known to fork or exec.
     profile_processes: bool = False
-    # Why the default set leaves it out; it still runs when named.
+    # Why the default set leaves it out; LLVM opt-ins need --include-unsuitable.
     skipped: str | None = None
     # Whether its cycles move with the position of its code, so that --offsets
     # applies; None where that was never measured, which counts as moving.
@@ -808,7 +811,9 @@ def suite_build(suite: Path) -> Path:
         return _configure_suite(suite)
 
 
-def _configure_suite(suite: Path, build: Path | None = None) -> Path:
+def _configure_suite(
+    suite: Path, build: Path | None = None, *, benchmarking_only: bool = False
+) -> Path:
     """The test suite configured with CMake in build, with its `fpcmp`
     built: configuring writes the compilation database and a lit test per
     program, including SingleSource entries using `suite_settings`."""
@@ -825,6 +830,8 @@ def _configure_suite(suite: Path, build: Path | None = None) -> Path:
                 "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                 "-DTEST_SUITE_SUBDIRS=SingleSource/Benchmarks;MultiSource",
                 "-DTEST_SUITE_COLLECT_CODE_SIZE=OFF",
+                "-DTEST_SUITE_BENCHMARKING_ONLY="
+                + ("ON" if benchmarking_only else "OFF"),
                 # sqlite3 generates its input with Tcl.
                 *([f"-DTCL_TCLSH={tclsh}"] if (tclsh := shutil.which("tclsh")) else []),
                 "-C",
@@ -1578,9 +1585,14 @@ def select(
     suite: Path,
     listing: Path | None = None,
     code_sizes: tuple[str, ...] = ("small",),
+    include_skipped: bool = False,
 ) -> list[Benchmark]:
     if not specs:
-        return [b for b in default_set(suite, listing, code_sizes) if b.skipped is None]
+        return [
+            b
+            for b in default_set(suite, listing, code_sizes)
+            if include_skipped or b.skipped is None
+        ]
     known: list[Benchmark] | None = None
     result = []
     for spec in specs:
@@ -1632,6 +1644,86 @@ def select(
             )
         result.extend(match for match in matches if match not in result)
     return result
+
+
+@functools.cache
+def benchmarking_inventory(suite: Path, build: Path) -> tuple[set[Path], set[Path]]:
+    """Let upstream CMake decide suitability, including conditional targets.
+
+    The ordinary build remains available for explicit opt-ins. This sibling
+    configuration is only an inventory; no benchmark executable is built.
+    Both paths inherit the suite/compiler identity in SUITE_BUILD's key.
+    """
+    with file_lock(build.with_suffix(".suite_build.lock")):
+        _configure_suite(suite, build, benchmarking_only=True)
+    commands = json.loads((build / "compile_commands.json").read_text())
+    sources = {
+        (build / entry["directory"] / entry["file"]).resolve() for entry in commands
+    }
+    tests = {test.relative_to(build) for test in build.rglob("*.test")}
+    return sources, tests
+
+
+def suitable_benchmarks(
+    benchmarks: list[Benchmark],
+    suite: Path,
+    *,
+    include_unsuitable: bool,
+    explicit: bool,
+) -> list[Benchmark]:
+    """Filter LLVM workloads by upstream membership and TOML skip reasons.
+
+    Local IR and external suites keep their own selection contracts. A short
+    workload marked timed=false can still be useful for instruction analysis;
+    duration alone is not an additional automatic exclusion here.
+    """
+    if include_unsuitable:
+        return benchmarks
+    suite = suite.resolve()
+    inventory = None
+    kept = []
+    excluded = []
+    for benchmark in benchmarks:
+        source = benchmark.source.resolve()
+        if (
+            benchmark.external_build is not None
+            or benchmark.is_ll
+            or not source.is_relative_to(suite)
+            or source.relative_to(suite).parts[:1]
+            not in (("SingleSource",), ("MultiSource",))
+        ):
+            kept.append(benchmark)
+            continue
+        reason = benchmark.skipped
+        if reason is None:
+            if inventory is None:
+                inventory = benchmarking_inventory(
+                    suite, SUITE_BUILD.with_name(SUITE_BUILD.name + ".benchmarking")
+                )
+            sources, tests = inventory
+            if source.is_file():
+                included = source in sources
+            else:
+                test = source.relative_to(suite) / (
+                    benchmark.name.rsplit("/", 1)[-1] + ".test"
+                )
+                included = test in tests
+            if not included:
+                reason = "excluded by upstream TEST_SUITE_BENCHMARKING_ONLY"
+        if reason:
+            excluded.append(f"{benchmark.name}: {reason}")
+        else:
+            kept.append(benchmark)
+    if excluded:
+        details = "\n  ".join(excluded)
+        if explicit:
+            fail(
+                f"unsuitable LLVM benchmark(s):\n  {details}\nuse --include-unsuitable"
+            )
+        print(f"Skipping unsuitable LLVM benchmarks:\n  {details}", file=sys.stderr)
+    if benchmarks and not kept:
+        fail("no suitable benchmarks selected; use --include-unsuitable to opt in")
+    return kept
 
 
 def parse_config(spec: str) -> Config:
@@ -3926,6 +4018,12 @@ def main() -> None:
         "SingleSource programs (default), medium, the MultiSource ones, or all",
     )
     parser.add_argument(
+        "--include-unsuitable",
+        action="store_true",
+        help="include LLVM programs excluded by upstream benchmarking-only mode "
+        "or marked skipped in the set; for explicit coverage/debugging runs",
+    )
+    parser.add_argument(
         "--state",
         "--build",
         dest="build",
@@ -4191,7 +4289,19 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     benchmarks = (
         []
         if external_only
-        else select(args.benchmarks, args.suite, args.set, code_sizes)
+        else select(
+            args.benchmarks,
+            args.suite,
+            args.set,
+            code_sizes,
+            getattr(args, "include_unsuitable", False),
+        )
+    )
+    benchmarks = suitable_benchmarks(
+        benchmarks,
+        args.suite,
+        include_unsuitable=getattr(args, "include_unsuitable", False),
+        explicit=bool(args.benchmarks),
     )
     benchmarks += selected_external
     if len({b.name for b in benchmarks}) != len(benchmarks):

@@ -2,6 +2,8 @@
 # backend compiles completely, by path under SingleSource/Benchmarks, or for a
 # MultiSource program the path of its directory under the suite.
 #
+# Upstream TEST_SUITE_BENCHMARKING_ONLY membership also filters LLVM workloads.
+# --include-unsuitable opts into both upstream exclusions and skipped entries.
 # Each [[benchmark]] may set
 #   code_size = "small"         "small" (SingleSource) or "medium"
 #                               (MultiSource); bench.py runs the small ones
@@ -10,7 +12,7 @@
 #   stdin = { numbers = N }     N generated lines of numbers as input
 #   timed = false               build and check only
 #   flags = ["-std=c17"]        extra compile flags
-#   skipped = "why"             left out unless named on the command line
+#   skipped = "why"             requires --include-unsuitable for LLVM workloads
 #   layout_sensitive = true     cycles move with the position of the code:
 #                               --offsets applies (the others take one)
 #   suite_settings = true       SingleSource sources, flags, run and checks
@@ -128,6 +130,7 @@ code_size = "small"
 
 [[benchmark]]
 path = "Misc/flops.c"
+skipped = "calibrates its work to elapsed time; compiler configurations execute different loop counts"
 code_size = "small"
 flags = ["-Wno-implicit-int"]
 
@@ -296,10 +299,11 @@ stdin = { numbers = 20000000 }
 layout_sensitive = true
 
 # Start-up only, or folded to a constant by clang (lowercase, nestedloop,
-# objinst): checked only.
+# objinst): coverage-only; opt in with --include-unsuitable.
 
 [[benchmark]]
 path = "Misc/lowercase.c"
+skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
 timed = false
 
@@ -310,11 +314,13 @@ timed = false
 
 [[benchmark]]
 path = "Shootout-C++/nestedloop.cpp"
+skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout-C++/objinst.cpp"
+skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
 timed = false
 
@@ -325,11 +331,13 @@ timed = false
 
 [[benchmark]]
 path = "Shootout/nestedloop.c"
+skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
 timed = false
 
 [[benchmark]]
 path = "Shootout/objinst.c"
+skipped = "clang folds away the intended workload; only startup and output remain"
 code_size = "small"
 flags = ["-std=gnu17"]
 timed = false
@@ -1457,6 +1465,7 @@ timed = false
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench"
+skipped = "time(NULL)-seeded inputs and sampling; configurations do not execute fixed work"
 code_size = "medium"
 timed = false
 
@@ -1829,10 +1838,12 @@ timed = false
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/7zip"
+skipped = "benchmark mode uses host-dependent thread/dictionary defaults and elapsed-time calibration"
 code_size = "medium"
 timed = false
 
 [[benchmark]]
 path = "MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC"
+skipped = "time(NULL)-seeded tracking and solver work; configurations do not execute fixed work"
 code_size = "medium"
 timed = false

@@ -28,6 +28,86 @@ nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
 Use a quiet machine for perf. Instruction counts do not predict the latency
 of gathers, masked memory or dependency chains; measure cycles separately.
 
+## LLVM workload selection
+
+The default sets, including `--code-size all`, require membership in upstream
+`TEST_SUITE_BENCHMARKING_ONLY`. The harness configures a companion CMake build
+with that option enabled and reads its compilation database and generated
+`.test` inventory. This follows the checked-out suite's conditional targets;
+there is no copied exclusion list in the driver. SingleSource argument variants
+inherit their source's membership; MultiSource membership is per executable,
+not merely per directory. The companion build needs CMake, Ninja and the suite's
+configuration dependencies on first use; it does not build benchmark programs.
+The ordinary build keeps the option disabled so excluded programs remain
+available for coverage investigations.
+
+`skipped` reasons in `scripts/benchmarks.toml` additionally mark unsuitable
+workloads that upstream still includes. Naming an excluded LLVM workload
+reports its reason and asks for `--include-unsuitable`; that flag also admits
+skipped entries when running an unnamed set. For example:
+
+```sh
+python scripts/bench.py --code-size all --no-run -c llpc
+python scripts/bench.py --include-unsuitable Shootout/hello.c -c clang
+```
+
+The opt-in is for coverage/debugging, not comparable benchmark measurements.
+External suites keep their own `.test`/TOML selection contract, and local LLVM
+IR files are unaffected.
+
+The following previously selected programs are excluded by the upstream
+option. Their common reason is upstream's benchmarking-only policy, rather
+than a new inference about each program's runtime:
+
+| Suite group | Excluded programs |
+| --- | --- |
+| SingleSource McGill | exptree |
+| SingleSource Stanford | IntMM |
+| SingleSource Shootout | hello |
+| SingleSource Shootout-C++ | hello, reversefile, spellcheck, sumcol, wc (including its generated-input variant), wordfreq |
+| SingleSource Polybench linear algebra | blas/gemm, kernels/2mm, kernels/3mm |
+| MultiSource Applications | Burg, lemon, treecc |
+| MultiSource McCat | trie |
+| MultiSource MiBench | office-ispell, office-stringsearch, security-blowfish, telecomm-adpcm |
+| MultiSource Prolangs-C | TimberWolfMC, allroots, archie-client, assembler, cdecl, compiler, fixoutput, football, loader, plot2fig, simulator, unix-smail, unix-tbl |
+| MultiSource Prolangs-C++ | NP, deriv1, deriv2, family, fsm, garage, objects, office, shapes, trees, vcirc |
+
+Upstream also gates SingleSource UnitTests/Regression and MultiSource UnitTests;
+these were already outside our catalog. Its External smoke/sollve/HeCBench and
+MicroBenchmarks exclusions are outside the directories this harness configures.
+
+The additional TOML exclusions are:
+
+| Workload | Reason |
+| --- | --- |
+| RSBench, SimpleMOC | `time(NULL)` seeds inputs/sampling or tracking/solver work; configurations do not execute fixed work. |
+| 7zip benchmark mode | Host-dependent thread/dictionary defaults and elapsed-time calibration; its output is a performance report with only an exit-status check. |
+| Misc/flops | Calibrates loop counts to elapsed time, changing the work with compiler speed. |
+| Misc/lowercase, Shootout and Shootout-C++ nestedloop/objinst | Clang eliminates the intended work; the remaining program mostly starts up and prints. |
+
+Existing skip reasons for the large strcat variants and generated-input sumcol
+remain: library/input overhead dominates their useful compiler comparison.
+`timed = false` alone still means build/check and optional instruction profiling,
+without perf timing. In particular, gesummv, hbd and employ remain short-workload
+review candidates, not automatic exclusions: they still perform real work.
+XSBench remains eligible because its CMake `VERIFICATION` define selects a
+fixed seed. The suite replaces nbench's stopwatch with constants and uses fixed
+iteration counts; its original calibration comments do not describe timed work.
+Duration or a low main-image instruction count alone does not establish that a
+workload is useless; no arbitrary threshold silently removes programs.
+
+The upstream option is not a general ban on filesystem or process operations.
+Deterministic file writers such as JPEG, ALAC, JM and sqlite3 remain eligible
+and run in private writable data snapshots. PAQ8p's fork compresses in a child,
+waits, then decompresses/checks in the parent: this is fixed work covered by the
+profiler's fork counting policy. The unix-smail shell/mail pipeline is excluded
+upstream. Dormant interpreter facilities (such as siod's exec operations) do not
+by themselves disqualify a fixed input that never invokes them. A profiler's
+process-policy rejection still fails explicitly; eligibility is not a promise
+that every tool supports every workload.
+
+Selection sizes and review measurements belong in `doc/benchmark_log.md`.
+
 ## External suites
 
 `--external-flake [SUITE=]DIR[#PACKAGE]` (repeatable) builds a local locked

@@ -203,6 +203,101 @@ def test_code_sizes_select(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         bench.select([], suite, listing, ("medium",))
 
 
+def test_benchmarking_inventory_uses_upstream_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = tmp_path / "build.benchmarking"
+    source = tmp_path / "input.ll"
+
+    def configure(suite: Path, directory: Path, *, benchmarking_only: bool) -> Path:
+        assert suite == tmp_path and benchmarking_only
+        with (
+            directory.with_suffix(".suite_build.lock").open("a") as lock,
+            pytest.raises(BlockingIOError),
+        ):
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        directory.mkdir()
+        (directory / "compile_commands.json").write_text(
+            json.dumps([{"directory": "..", "file": source.name}])
+        )
+        tests = directory / "MultiSource" / "group"
+        tests.mkdir(parents=True)
+        (tests / "kept.test").write_text("")
+        return directory
+
+    monkeypatch.setattr(bench, "_configure_suite", configure)
+    assert bench.benchmarking_inventory(tmp_path, build) == (
+        {source},
+        {Path("MultiSource/group/kept.test")},
+    )
+
+
+def test_suitability_filters_targets_and_argument_variants(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = tmp_path / "SingleSource" / "program"
+    source.parent.mkdir()
+    source.touch()
+    missing = source.with_name("excluded")
+    missing.touch()
+    excluded_source = bench.Benchmark("excluded", missing)
+    directory = tmp_path / "MultiSource" / "group"
+    directory.mkdir(parents=True)
+    kept = bench.Benchmark("input", source, timed=False)
+    variant = bench.Benchmark("input@2", source, args=("2",))
+    target = bench.Benchmark("MultiSource/group/kept", directory)
+    removed = bench.Benchmark("MultiSource/group/removed", directory)
+    skipped = bench.Benchmark("input@clock", source, skipped="clock-seeded")
+    monkeypatch.setattr(
+        bench,
+        "benchmarking_inventory",
+        lambda *_: ({source}, {Path("MultiSource/group/kept.test")}),
+    )
+    assert bench.suitable_benchmarks(
+        [kept, variant, target, removed, skipped, excluded_source],
+        tmp_path,
+        include_unsuitable=False,
+        explicit=False,
+    ) == [kept, variant, target]
+    assert "TEST_SUITE_BENCHMARKING_ONLY" in capsys.readouterr().err
+    for item in (removed, skipped, excluded_source):
+        with pytest.raises(SystemExit, match="--include-unsuitable"):
+            bench.suitable_benchmarks(
+                [item],
+                tmp_path,
+                include_unsuitable=False,
+                explicit=True,
+            )
+    monkeypatch.setattr(
+        bench, "benchmarking_inventory", lambda *_: pytest.fail("inventory")
+    )
+    assert bench.suitable_benchmarks(
+        [removed, skipped],
+        tmp_path,
+        include_unsuitable=True,
+        explicit=False,
+    ) == [removed, skipped]
+    local = bench.Benchmark("local", source.with_name("local.ll"))
+    external = bench.Benchmark("external", source, external_build=tmp_path)
+    assert bench.suitable_benchmarks(
+        [local, external],
+        tmp_path,
+        include_unsuitable=False,
+        explicit=True,
+    ) == [local, external]
+
+
+def test_default_selection_can_include_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skipped = bench.Benchmark("skipped", tmp_path / "input.ll", skipped="coverage")
+    monkeypatch.setattr(bench, "default_set", lambda *_: [skipped])
+    assert bench.select([], tmp_path) == []
+    assert bench.select([], tmp_path, include_skipped=True) == [skipped]
+
+
 def test_multisource_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     suite = tmp_path / "suite"
     build = tmp_path / "build"
