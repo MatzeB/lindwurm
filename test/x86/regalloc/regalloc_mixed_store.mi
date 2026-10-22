@@ -1,0 +1,190 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// Reduced from Lua's luaD_precall (regalloc_mixed_store.ll). %18, the
+// second stack argument, is read only in ^read, after the loop. The call in
+// ^grow evicts it, and the header of ^loop displaces it. Neither need
+// dominates the other, so it takes a store in front of the call and one in
+// ^loop.preheader, rather than one in ^entry, which every call executes.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @grow()
+declare i64 @mixed(ptr, i32, i64, i64, i1, ptr, i64, ptr)
+}
+g = import generic
+x = import x86
+func @mixed scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+    %14:state = g.frame_setup %0:state
+    %15:state, %16:x.gr64 = x.MOV64rm [stack] %0:state, %14:state
+    %17:state, %18:x.gr64 = x.MOV64rm [stack.0] %15:state, %14:state
+    %19:x.eflags = x.TEST8ri [1] %5:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %19:x.eflags
+    > ^entry_grown
+    > ^grow %17
+  ^entry_grown:
+    x.JMP_1
+    > ^grown %17
+  ^read(%20:state):
+    %21:x.gr64 = x.LEA64r [(#0,#1)] %6:x.gr64, %16:x.gr64
+    %22:x.gr64, %23:x.eflags = x.OR64rr %35:x.gr64, %21:x.gr64
+    %24:x.gr64, %25:x.eflags = x.SHR64ri [4] %22:x.gr64
+    %26:x.gr64, %27:x.eflags = x.SHL64ri [4] %24:x.gr64
+    %28:state, %29:x.gr64 = x.MOV64rm [(#1,#2)] %20:state, %18:x.gr64, %26:x.gr64
+    x.RET64
+    > ^exit %28, %29, %7, %8, %9, %10, %11, %12, %13
+  ^done(%30:state):
+    x.RET64
+    > ^exit %30, %35, %7, %8, %9, %10, %11, %12, %13
+  ^record(%31:state):
+    %32:state = x.MOV64mr [()] %31:state, %1:x.gr64
+    %33:state = x.MOV32mr [()] %32:state, %2:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %33, %35, %7, %8, %9, %10, %11, %12, %13
+  ^grown(%34:state):
+    %35:x.gr64<sub_32bit> = x.MOV32ri [0]
+    %36:x.eflags = x.TEST8ri [1] %5:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %36:x.eflags
+    > ^done %34
+    > ^find %34
+  ^find(%37:state):
+    %38:x.eflags = x.TEST8ri [1] %5:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %38:x.eflags
+    > ^find_record
+    > ^loop.preheader %37
+  ^find_record:
+    x.JMP_1
+    > ^record %37
+  ^exit.0(%39:state):
+    %40:x.eflags = x.TEST8ri [1] %5:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %40:x.eflags
+    > ^exit.0_record
+    > ^read %39
+  ^exit.0_record:
+    x.JMP_1
+    > ^record %39
+  ^grow(%41:state):
+    %42:state = x.CALL64pcrel32 [@grow@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %41:state, %14:state
+    x.JMP_1
+    > ^grown %42
+  ^loop(%43:state, %44:x.gr64):
+    %45:x.eflags = x.CMP64rr %44:x.gr64, %4:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %45:x.eflags
+    > ^exit.0 %43
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %43, %3
+  ^loop.preheader(%46:state):
+    x.JMP_1
+    > ^loop %46, %35
+  ^exit(%47:state, %48:x.rax, %49:x.rsp, %50:x.rbx, %51:x.rbp, %52:x.r12, %53:x.r13, %54:x.r14, %55:x.r15):
+  frame {
+    stack: size=8, align=8, incoming=8
+    stack.0: size=8, align=8, incoming=16
+  }
+}
+// ```output
+// func @mixed scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+//     %14:state = g.frame_setup %0:state
+//     %15:state, %16:x.gr64[x.rax] = x.MOV64rm [stack] %0:state, %14:state
+//     %17:state, %18:x.gr64[x.r10] = x.MOV64rm [stack.0] %15:state, %14:state
+//     %19:x.eflags = x.TEST8ri [1] %5:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %19:x.eflags
+//     > ^entry_grown
+//     > ^grow %17
+//   ^entry_grown:
+//     x.JMP_1
+//     > ^grown %17, %4, %3, %5, %2, %1, %18, %6, %16
+//   ^read(%20:state):
+//     %21:x.gr64[x.r9] = x.LEA64r [(#0,#1)] %45:x.gr64, %46:x.gr64
+//     %22:x.gr64[x.r11], %23:x.eflags = x.OR64rr %47:x.gr64, %21:x.gr64
+//     %24:x.gr64[x.r11], %25:x.eflags = x.SHR64ri [4] %22:x.gr64
+//     %26:x.gr64[x.r11], %27:x.eflags = x.SHL64ri [4] %24:x.gr64
+//     %28:state, %29:x.gr64[x.rax] = x.MOV64rm [stack.1] %14:state
+//     %30:state, %31:x.gr64[x.rax] = x.MOV64rm [(#1,#2)] %20:state, %29:x.gr64, %26:x.gr64
+//     x.RET64
+//     > ^exit %30, %31, %7, %8, %9, %10, %11, %12, %13
+//   ^done(%32:state):
+//     %33:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %32, %33, %7, %8, %9, %10, %11, %12, %13
+//   ^record(%34:state):
+//     %35:state = x.MOV64mr [()] %34:state, %43:x.gr64
+//     %36:state = x.MOV32mr [()] %35:state, %42:x.gr64<sub_32bit>
+//     %37:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     x.RET64
+//     > ^exit %36, %37, %7, %8, %9, %10, %11, %12, %13
+//   ^grown(%38:state, %39:x.gr64[x.rcx], %40:x.gr64[x.rdx], %41:x.gr64[x.r8], %42:x.gr64[x.rsi], %43:x.gr64[x.rdi], %44:x.gr64[x.r10], %45:x.gr64[x.r9], %46:x.gr64[x.rax]):
+//     %47:x.gr64<sub_32bit>[x.r11] = x.MOV32ri [0]
+//     %48:x.eflags = x.TEST8ri [1] %41:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %48:x.eflags
+//     > ^done %38
+//     > ^find %38
+//   ^find(%49:state):
+//     %50:x.eflags = x.TEST8ri [1] %41:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %50:x.eflags
+//     > ^find_record
+//     > ^loop.preheader %49
+//   ^find_record:
+//     x.JMP_1
+//     > ^record %49
+//   ^exit.0(%51:state):
+//     %52:x.eflags = x.TEST8ri [1] %41:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %52:x.eflags
+//     > ^exit.0_record
+//     > ^read %51
+//   ^exit.0_record:
+//     x.JMP_1
+//     > ^record %51
+//   ^grow(%53:state):
+//     %54:state = x.MOV64mr [stack.2] %14:state, %16:x.gr64
+//     %55:state = x.MOV64mr [stack.3] %14:state, %6:x.gr64
+//     %56:state = x.MOV64mr [stack.1] %14:state, %18:x.gr64
+//     %57:state = x.MOV64mr [stack.4] %14:state, %1:x.gr64
+//     %58:state = x.MOV64mr [stack.5] %14:state, %2:x.gr64
+//     %59:state = x.MOV64mr [stack.6] %14:state, %5:x.gr64
+//     %60:state = x.MOV64mr [stack.7] %14:state, %3:x.gr64
+//     %61:state = x.MOV64mr [stack.8] %14:state, %4:x.gr64
+//     %62:state = x.CALL64pcrel32 [@grow@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %53:state, %14:state
+//     %63:state, %64:x.gr64[x.rcx] = x.MOV64rm [stack.8] %14:state
+//     %65:state, %66:x.gr64[x.rdx] = x.MOV64rm [stack.7] %14:state
+//     %67:state, %68:x.gr64[x.r8] = x.MOV64rm [stack.6] %14:state
+//     %69:state, %70:x.gr64[x.rsi] = x.MOV64rm [stack.5] %14:state
+//     %71:state, %72:x.gr64[x.rdi] = x.MOV64rm [stack.4] %14:state
+//     %73:state, %74:x.gr64[x.r10] = x.MOV64rm [stack.1] %14:state
+//     %75:state, %76:x.gr64[x.r9] = x.MOV64rm [stack.3] %14:state
+//     %77:state, %78:x.gr64[x.rax] = x.MOV64rm [stack.2] %14:state
+//     x.JMP_1
+//     > ^grown %62, %64, %66, %68, %70, %72, %74, %76, %78
+//   ^loop(%79:state, %80:x.gr64[x.rcx], %81:x.gr64[x.rdx], %82:x.gr64[x.r10]):
+//     %83:x.eflags = x.CMP64rr %80:x.gr64, %81:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %83:x.eflags
+//     > ^exit.0 %79
+//     > ^loop_loop
+//   ^loop_loop:
+//     %84:x.gr64[x.rcx] = x.MOV64rr %82:x.gr64
+//     x.JMP_1
+//     > ^loop %79, %84, %81, %82
+//   ^loop.preheader(%85:state):
+//     %86:state = x.MOV64mr [stack.1] %14:state, %44:x.gr64
+//     %87:x.gr64[x.r10] = x.MOV64rr %40:x.gr64
+//     %88:x.gr64[x.rdx] = x.MOV64rr %39:x.gr64
+//     %89:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^loop %85, %89, %88, %87
+//   ^exit(%90:state, %91:x.rax, %92:x.rsp, %93:x.rbx, %94:x.rbp, %95:x.r12, %96:x.r13, %97:x.r14, %98:x.r15):
+//   frame {
+//     stack: size=8, align=8, incoming=8
+//     stack.0: size=8, align=8, incoming=16
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct
+//     stack.3: size=8, align=8, does_not_escape=true, model=direct
+//     stack.4: size=8, align=8, does_not_escape=true, model=direct
+//     stack.5: size=8, align=8, does_not_escape=true, model=direct
+//     stack.6: size=8, align=8, does_not_escape=true, model=direct
+//     stack.7: size=8, align=8, does_not_escape=true, model=direct
+//     stack.8: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
