@@ -871,6 +871,10 @@ lane. A shared mask with a packed reader still promotes: a cold `cttz.elts`
 expansion must not scalarize the compare and bitcast used to test for a match
 in a hot search loop (`cttz_shared_mask.mi`).
 Each group is decided on its own (doc/vector_legalization.md, step 8).
+This analysis also queries scalar readers of extracted lanes, including
+void calls such as `llvm.assume`. Call legality uses the declared return
+type to recognize vector min/max intrinsics; a call can have no data result,
+or no results at all, so inspecting its first MIR result is not sufficient.
 With SSE4.1 selection makes a blend one `pblendvb`, whose mask goes in XMM0,
 and with AVX one `vpblendvb`, where it sees that the mask's lanes are all
 ones or all zeros (`_is_mask()`: compares, their logic and integer casts,

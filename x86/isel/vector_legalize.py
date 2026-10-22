@@ -107,7 +107,9 @@ def _expanded_minmax(operation: Operation, features: X86Feature) -> bool:
     saturating pack stays (`folded_saturation_only()`)."""
     if operation.name is not ops.I_Call:
         return False
-    typ = g.value_type(operation.results[0])
+    # Mask users include void calls such as llvm.assume, which have no
+    # data result (and may have no state result either).
+    typ = g.attr(operation, "function_type").return_type
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return False
     width = typ.element_type.bits
