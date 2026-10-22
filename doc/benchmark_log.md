@@ -35,6 +35,92 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-22: the two-part eviction cost as the default
+
+`a1d17c43` makes tp6 of the entry below the allocator's default; the
+old victim ranking stays as `--regalloc-experiment legacy-evict`.
+`base` is main at `fd028740`, the base it was measured on; rebased onto
+`9091ddee`, the commit is `4f90e66e`. The configurations are `base` and `new`
+with `-e ''` and DynamoRIO counts, and the sets are those of the entry
+below. Every SPEC/zstd and function_bench workload has a profile in
+both configurations. The LLVM set again leaves out CLAMR (it does not
+build), unix-smail (no profile), 7zip, RSBench, SimpleMOC and
+`Misc/flops`. Per workload, `new` matches the entry's tp6 within 1000
+instructions on all three sets, apart from RSBench and SimpleMOC (left
+out, about 2M either way) and siod (2.1k).
+
+| Workload | base | new |
+|---|---:|---:|
+| 403.gcc `train.integrate` | 3.02G | 0.997 |
+| 445.gobmk, 8 train inputs | 315.4G | 0.991 |
+| 456.hmmer `train.leng100` | 264.6G | 0.908 |
+| 462.libquantum `train.143_25` | 7.29G | 0.957 |
+| zstd `test` | 6.12G | 0.972 |
+| zstd `train` | 18.68G | 0.973 |
+| zstd `ref` | 53.71G | 0.974 |
+| zstd `decompress` | 59.49G | 0.959 |
+| SPEC/zstd, 15 workloads | 728.3G | 0.9562 |
+| function_bench, 39 workloads | 1159.5G | 1.0000 |
+| LLVM `--code-size all`, 338 workloads | 2357.6G | 0.9993 |
+
+On SPEC/zstd every workload is better. 190 functions rise, by 0.45G
+together, against 32.3G of falls. The 21 that rise by more than 1M:
+
+| Program | Function | Change |
+|---|---|---:|
+| gobmk | `propose_edge_moves` | +122.3M (+2.2%) |
+| gobmk | `do_find_defense` | +73.2M (+1.1%) |
+| gobmk | `approxlib` | +63.3M (+0.6%) |
+| gobmk | `matchpat_loop` | +51.6M (+0.9%) |
+| zstd | `ZSTD_compressBlock_opt2` | +41.8M (+0.3%) |
+| zstd | `ZSTD_buildSequencesStatistics` | +27.0M (+3.4%) |
+| gobmk | `simple_ladder_defend` | +12.4M (+0.7%) |
+| gobmk | `gg_sort` | +8.3M (+14.4%) |
+| gobmk | `simple_ladder_attack` | +6.3M (+0.4%) |
+| gobmk | `recognize_eye` | +5.9M (+0.6%) |
+| gobmk | `edge_clamp_moves` | +5.8M (+0.5%) |
+| zstd | `ZSTD_insertBt1` | +3.7M (+0.9%) |
+| zstd | `ZSTD_compressBlock_fast` | +3.3M (+0.1%) |
+| gobmk | `get_next_move_from_list` | +3.0M (+0.1%) |
+| gobmk | `edge_block_moves` | +3.0M (+0.2%) |
+| zstd | `FSE_readNCount_bmi2` | +2.5M (+1.2%) |
+| gobmk | `originate_eye` | +2.2M (+0.4%) |
+| gobmk | `compute_eyes_pessimistic` | +2.2M (+0.4%) |
+| gobmk | `find_eye_dragons` | +1.9M (+8.6%) |
+| gcc | `ggc_alloc` | +1.1M (+1.4%) |
+| gcc | `cse_end_of_basic_block` | +1.1M (+11.5%) |
+
+On function_bench no function rises; 36 workloads fall, by 7.3k
+instructions in all.
+
+On the LLVM set 108 workloads are better and 74 worse. 550 functions
+rise, by 2.24G together, against 3.95G of falls. The 16 that rise by
+more than 10M:
+
+| Program | Function | Change |
+|---|---|---:|
+| AMGmk | `hypre_BoomerAMGSeqRelax` | +1000.0M (+4.3%) |
+| huffbench | `compdecomp` | +300.0M (+0.4%) |
+| TSVC Packing-dbl | `s343` | +135.3M (+13.1%) |
+| TSVC Packing-flt | `s343` | +135.3M (+13.1%) |
+| lua | `luaD_precall` | +83.6M (+1.3%) |
+| paq8p | `contextModel2` | +75.5M (+0.3%) |
+| minisat | `Solver::propagate` | +66.7M (+0.8%) |
+| sim | `diff` | +50.2M (+2.3%) |
+| sqlite3 | `patternCompare` | +43.7M (+1.6%) |
+| sphereflake | `main` | +42.2M (+0.4%) |
+| TSVC LinearDependence-flt | `s115` | +35.3M (+7.3%) |
+| TSVC LinearDependence-dbl | `s115` | +33.7M (+5.3%) |
+| spiff | `G_do_miller` | +22.1M (+1.3%) |
+| nbench | `DoNumSortIteration` | +16.4M (+2.3%) |
+| JM lencod | `computeSATD` | +16.4M (+2.7%) |
+| nbench | `DoEmFloatIteration` | +13.2M (+4.9%) |
+
+The complete lists, at a threshold of 0, are in the bench state under
+`reports/rd/{ext,llvm}_worse_all.txt`. `SeqRelax` and `s343` are
+explained in the entry below. lua, paq8p and minisat are not diagnosed
+yet.
+
 ## 2026-10-21: evict-two-part, loop exits and the LLVM test suite
 
 `evict-two-part` at `c4568d13` (tp5 of the entry below) on the LLVM test
