@@ -141,7 +141,9 @@ def _split_predecessors(
     new.name = fresh_name(name)
     new._parent = function
     function.basic_blocks.insert(position, new)
-    moved = set(predecessors)
+    # Rewiring appends uses to the new block. LCSSA takes its predecessor
+    # order from those uses, so preserve edge order instead of identity hashes.
+    moved = dict.fromkeys(predecessors)
     for predecessor in moved:
         terminator = predecessor.terminator()
         for index, operand in enumerate(terminator.operands):

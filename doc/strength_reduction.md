@@ -27,6 +27,13 @@ replace phi handling with block arguments and explicit edge operands throughout
 those components. The target cost policy and formula search can be reused; this
 is a separate migration from the local generic MIR rewrite framework.
 
+LoopSimplify preserves the caller's predecessor order when it redirects edges
+through a preheader, latch or dedicated exit. Rewiring appends uses to the new
+block, and LCSSA takes phi incoming order from that use list. Iterating an
+identity-hashed set at this boundary would let object addresses choose the
+order of later phi rewrites and critical-edge splits. Ordered deduplication
+keeps parallel edges from processing a predecessor more than once.
+
 ## What LLVM's LSR consists of
 
 `llvm/lib/Transforms/Scalar/LoopStrengthReduce.cpp` is 7300 lines, and it

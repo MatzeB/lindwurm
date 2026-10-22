@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from io import StringIO
+from pathlib import Path
+
+import pytest
 
 from isel.loop_simplify import form_lcssa, simplify_loop
 from isel.strength_reduction import dominator_tree
 from llvm_analysis.loops import LoopBlocks, function_loops
+from llvm_ir.basic_block import BasicBlock
 from llvm_ir.function import Function
 from llvm_ir.names import Namer
 from llvm_parse.parser import parse
@@ -28,6 +32,30 @@ def _print(function: Function) -> str:
     assert module is not None
     print_module(print_context(output, module), module)
     return output.getvalue()
+
+
+def _reversed_split_hash(block: BasicBlock) -> int:
+    # Make a set visit the right edge before the header, independently of
+    # allocator addresses. Equality stays object identity throughout the test.
+    return {"loop": 2, "right": 1}.get(block.name, 0)
+
+
+def test_split_exit_preserves_predecessor_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = (
+        Path(__file__).parents[1] / "x86/loops/loop_split_predecessor_order.ll"
+    ).read_text()
+    monkeypatch.setattr(BasicBlock, "__hash__", _reversed_split_hash)
+    function, loop = _loop(source, "loop")
+    assert simplify_loop(loop, Namer(function))
+    exit_block = next(
+        block for block in function.basic_blocks if block.name == "loop.loopexit"
+    )
+    assert [block.name for block in exit_block.predecessors()] == ["loop", "right"]
+    phis = form_lcssa(loop, dominator_tree(function), Namer(function))
+    assert phis is not None and len(phis) == 1
+    assert [block.name for block in phis[0].operands[1::2]] == ["loop", "right"]
 
 
 def test_parallel_edges_get_a_preheader_and_a_latch() -> None:
