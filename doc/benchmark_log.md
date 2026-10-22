@@ -35,6 +35,49 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-21: unread loads removed after vector legalization
+
+Branch `claude_3_dead_lanes`, measured as `7dff0686` over main `fd028740`
+and rebased onto `aed81121` as `f0b92a40` (`remove_unread_loads()`,
+doc/vector_legalization.md "Unread pieces").
+DynamoRIO, whole process, `--profiler dynamorio -e '' --core any`,
+462.libquantum train from `bench_suites/spec2006redist` with
+`--march native` (host clang 21.1.8), `-c base=llpc:<fd028740> -c
+new=llpc:<7dff0686> -c llc`:
+
+| Function | base | new | new - base | llc |
+|---|---:|---:|---:|---:|
+| quantum_toffoli | 4,846,814,473 | 4,176,921,729 | -669,892,744 (-13.8%) | 3,949,375,400 |
+| quantum_cnot | 1,040,162,058 | 866,659,034 | -173,503,024 (-16.7%) | 1,473,429,295 |
+| quantum_swaptheleads_omuln_controlled | 88,926,955 | 77,131,915 | -11,795,040 (-13.3%) | 72,890,089 |
+| libquantum train, all | 7,291,496,559 | 6,436,305,751 | -855,190,808 (-11.7%) | 6,762,668,264 |
+
+All of the difference is loads, none of them stack accesses
+(`bench_diff.py dynamic`: `other_load`). The loop vectorizer's interleaved loads read the state field of
+16-byte records as the even lanes of `<8 x i64>`; their compares unroll,
+and the odd lanes' scalar loads, 16 per iteration of `quantum_toffoli`,
+had no reader. llpc now executes 4.8% fewer instructions than llc in
+libquantum; `quantum_toffoli` still runs 5.8% more, as all its 16 loads go
+to the top of the loop, with four spills. No wall time was measured (load
+average 16 to 25 from other agents' jobs).
+
+Statically, over the 334 benchmark IR files of the entry below (CLAMR's
+`PowerParser` fails on main as well), 38 functions change, 161
+instructions fewer in all, and only `Reference_IDCT` grows (+1, a
+`vxorps` of another schedule):
+
+- 19 functions, 15 of them JM's (`read_one_macroblock` -6,
+  `SetModesAndRefframeForBlocks` -5, ...): a load whose other reader was
+  dead now folds into its extension, `movslq (mem)` instead of `movl` and
+  `movslq`.
+- `printPerformanceResults` (CoMD) -14 and Bullet's
+  `btQuantizedBvh::calcSplittingAxis` -12 and `sortAndCalcSplittingIndex`
+  -6: unread scalar loads of split vector loads.
+- sqlite3's `checkList` -12: four byte loads, unread in part, now combine
+  into one `movbe`.
+- JM's `computeBiPredSATD1` -14, `update_offset_params` -11 and others:
+  unread loads with the address arithmetic and moves that only they used.
+
 ## 2026-10-21: LLVM benchmarking-only selection audit
 
 Selection policy `0530c310` on main `f8f4da6b`, audited using
