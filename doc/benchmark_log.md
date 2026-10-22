@@ -35,6 +35,170 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-21: compile-time flow propagation, bounded investigation
+
+Branch `codex_3_compile_time`: `853240f8` initializes backward flow in CFG
+postorder; `dba20887` separately fixes identity-order dependence in LLVM
+LoopSimplify. Both are based on main `6bb13e1f`. Initial profiling measured
+`fd028740` against the original flow candidate `2c485f5c`; those frozen
+artifacts are retained. The final gate applies the determinism fix to both
+sides, as described below. No allocator cost or victim heuristic changed.
+
+The performance investigation stopped after this small fix. Validation then
+exposed an independent identity-order defect, diagnosed and fixed during the
+separately authorized bounded follow-up below.
+
+Cached IR and original manifests are listed in
+`~/llparse_compile_time_codex3/evidence/units.json`: GCC 155 units, HMMER 57,
+gobmk 67, zstd 27, plus the LLVM tramp3d unit. GCC's ordered `inputs.json`
+and each IR `source_filename` identify `insn-recog.c` as `85.ll`, `reload1.c`
+as `116.ll`, and `calls.c` as `21.ll`. No input was regenerated or edited.
+
+Per-pass hooks around normal `cg_test.py` compilation record process CPU
+seconds and wall seconds, separately from the after-pass hooks. The latter
+are mostly the default MIR verification. Whole-unit totals include parsing
+and output, but exclude Python imports; pass logging adds a little overhead.
+The machine is an Intel Core i5-1340P with 16 logical CPUs, Linux
+7.3.0-rc2; Python is CPython 3.14.2. Each side has one complete run per unit,
+with two compiler workers per side. Other agents ran builds and tests, and this task's
+full tests overlapped the queues too. Bounded sampling overlapped the initial
+queues only. Load was high and variable (the final receipt range is recorded
+below). These are loaded-machine CPU observations, not quiet wall-time
+speedup claims. Changing contention/frequency also moves unchanged passes. Deterministic
+propagation counts are the strongest evidence for the algorithmic improvement.
+
+The timing and final assembly gate compare `0107a0c4` (main `6bb13e1f`
+plus the predecessor-order fix) with `dba20887` (the same tree plus the
+postorder flow change). Their compiler difference is only `regalloc/flow.py`.
+The five slowest baseline units and the requested `calls.c` follow; seconds:
+
+| Unit | Before CPU | After CPU | Before wall | After wall |
+|---|---:|---:|---:|---:|
+| llvm `tramp3d-v4.cpp` | 586.76 | 521.35 | 588.82 | 523.30 |
+| gcc `insn-recog.c` | 236.62 | 172.59 | 237.72 | 173.33 |
+| gcc `reload1.c` | 171.44 | 89.56 | 171.99 | 89.93 |
+| zstd `zstd_lazy.c` | 152.18 | 127.73 | 152.77 | 128.17 |
+| gcc `insn-attrtab.c` | 96.38 | 59.07 | 96.73 | 59.27 |
+| gcc `calls.c` | 30.96 | 15.45 | 31.03 | 15.49 |
+
+Selected pass CPU seconds; each cell is before / after. Complete per-pass
+and per-function records are in `baseline_stable/*.passes.jsonl` and
+`after_stable/*.passes.jsonl` under the artifact directory:
+
+| Unit | Allocation | Verification hooks | Scheduling | Strength reduction |
+|---|---:|---:|---:|---:|
+| llvm `tramp3d-v4.cpp` | 255.44 / 106.12 | 175.67 / 218.85 | 43.50 / 59.12 | 36.90 / 45.52 |
+| gcc `insn-recog.c` | 104.84 / 35.59 | 89.60 / 92.01 | 16.25 / 18.91 | 0.05 / 0.05 |
+| gcc `reload1.c` | 137.52 / 35.21 | 17.01 / 28.44 | 5.09 / 7.86 | 3.28 / 4.77 |
+| zstd `zstd_lazy.c` | 73.73 / 33.35 | 42.56 / 50.09 | 10.61 / 13.07 | 9.58 / 11.36 |
+| gcc `insn-attrtab.c` | 22.70 / 9.70 | 49.32 / 33.17 | 9.87 / 5.97 | 0.04 / 0.03 |
+| gcc `calls.c` | 25.37 / 5.55 | 3.23 / 5.82 | 0.73 / 1.43 | 0.28 / 0.47 |
+
+Receipt load averages ranged from 3.33 to 11.45.
+Unchanged passes also vary; use the raw CPU tables and deterministic block
+visit counts, not wall-time ratios, to assess this change.
+
+The initial `fd028740` scoped cProfile of GCC `recog_16` makes the cause explicit:
+5,914 blocks required 75,099 `_summarize` calls with the old initial order.
+The postorder version needs 5,914, one per block. Its final assembly is
+byte-identical. In the full recognizer unit's unprofiled pass logs,
+`recog_16` allocation took 35.37 CPU seconds before and 10.24 in the first
+candidate trial. These scoped numbers are distinct from the frozen complete
+unit runs above. The cProfile run itself took 372.53 profiler seconds and
+recorded 444,850,411 calls; its overhead makes it unsuitable as a normal
+compile-time measurement. `compute_flow` accounted for 140.61 cumulative
+seconds, including 75,099 `_exit` calls and repeated summary/dataclass
+replacement. No memoization or changed summary representation was needed.
+
+Bounded py-spy windows sampled the expensive functions of tramp3d,
+`reload1.c`, `calls.c`, `zstd_lazy.c`, and `insn-attrtab.c`, in addition to
+the recognizer profile. Once the whole-unit ranking exposed gobmk's
+`readconnect.c`, a further bounded window sampled
+`compute_connection_distances`, completing hotspot sampling of the slowest
+units. They corroborate repeated `compute_flow`
+propagation in `reload`, the early calls-unit functions, a zstd lazy match
+finder and `CanonicalCentering<3>`. The attrtab window is more dominated by
+verification. Each window is at most 90 seconds at 10 Hz, so it is hotspot
+evidence, not a whole-unit time distribution. An initial short reload
+helper sample was replaced by a `reload` sample. A first recognizer
+cProfile attempt stopped profiling after its first emitted function because
+`dump_stats` disables profiling; it was interrupted and preserved as
+incomplete, then the helper was corrected before the valid `recog_16` run.
+
+Other costs were deliberately left alone:
+
+- Gobmk `compute_connection_distances` spends 154.34 baseline CPU seconds
+  in strength reduction on `fd028740`. Its sample has 876 of 892 valid stacks
+  there (7 sampling errors), mostly recurrence description, `_warm_up`, phi
+  merges and `linear` expression normalization, before formula selection.
+  `_merge` invalidates provisional descriptions after analysing a phi:
+  retaining these cache entries without proving cycle handling could change
+  answers. No recurrence-cache or canonicalization change was attempted.
+- `ir.verify.check_op_operand` and MIR's operand check scan `value.uses`
+  lists for membership. Repeating this over high-fanout values is quadratic
+  in their use count, and both layers do work. Verification is enabled on
+  the normal driver path; it was not disabled or weakened for this change.
+  A reusable membership index would need explicit mutation/lifetime rules.
+- Register-pressure matching (`analysis/register_pressure.py::_match_count`)
+  and repeated verifier contexts are visible in samples. Neither was shown
+  to admit an equally small, obviously safe fix in this timebox.
+- Parsing, scheduling and strength reduction remain material for some
+  units. Sparse SSA liveness was not the dominant finding, and the old
+  tramp3d edge-hoisting diagnosis was not assumed to describe current code.
+
+The first byte gate exposed a separate determinism defect:
+
+- The original gate compiled every unit successfully: 306 of 307 assemblies
+  matched, and `zstd-19` (`zstd_ldm.c`) differed in `ZSTD_ldm_gear_feed`.
+  This was a failed strict gate, not an accepted exception.
+- Three whole-unit repeats per compiler reproduced the respective variants;
+  three isolated-function repeats per compiler all matched. Comparing both
+  flow orders in one process found equal entry, exit and suffix summaries
+  throughout all 9 functions of the unit. The candidate then emitted the
+  baseline variant, pointing to Python allocation-history sensitivity.
+- Allocation traces showed different CFGs at allocator entry. Per-pass
+  captures placed the first difference immediately after LLVM strength
+  reduction. `isel.loop_simplify._split_predecessors` converted an ordered
+  predecessor list to `set`, then rewired terminators by iterating it.
+  `BasicBlock.predecessors()` follows the resulting use-list order; LCSSA
+  inherits that order for phi operands, and LSR splits a different incoming
+  critical edge. This is upstream of MIR and register allocation.
+- `dba20887` uses ordered deduplication (`dict.fromkeys`). The reduced LLVM
+  shared-exit fixture forces adversarial block hashes and checks predecessor
+  and LCSSA input order. It fails with the original set iteration and passes
+  with the fix. The full zstd unit then matches for both flow traversals.
+  The original mismatch, repeats, pass captures and split-order traces remain
+  under `~/llparse_compile_time_codex3/{profiles,reports}/ldm-*`.
+
+Validation and reproducibility:
+
+- The fresh gate on `0107a0c4` versus `dba20887` compiles all 307 units and
+  matches every assembly byte: GCC 155, HMMER 57, gobmk 67, zstd 27 and
+  tramp3d 1. No assembly differences or compilation failures remain in this
+  comparison. It compares full files without normalization.
+- `reports/assembly-gate-stable.json` is the authoritative final report.
+  `evidence/compare_results.py` validates source hashes, successful final
+  receipts, ordinary driver flags, absence of cProfile overhead and assembly
+  hashes. Run it on `baseline_stable/`, `after_stable/`, `evidence/units.json`
+  and the report path, under `~/llparse_compile_time_codex3`; its README
+  gives the artifact layout. Opportunistic queue comparisons made before the
+  other side completed a unit are provisional, not final failures or passes.
+- Existing flow fixtures produced equal entry, exit and suffix summaries
+  under both orders: 13 direct comparisons across 23 passing tests. The
+  focused allocation tests passed (96). No expectation was changed for the
+  flow optimization. LoopSimplify/strength-reduction tests passed (31), and
+  the new order test was separately confirmed to fail against the old code.
+- `scripts/lint.sh` passed on the rebased branch. The full
+  `scripts/test.sh` run passed: 8,450 passed and 327 skipped. Both fixes
+  were present, and the full run required the prysk tests to execute.
+
+Recommendation: integrate the separate predecessor-order fix and the small
+flow traversal correction together. The latter reaches the same summaries
+with fewer revisits; the former prevents a pre-existing address-order choice
+from changing generated code. Verification stays enabled. Recurrence
+construction, verifier membership scans and pressure matching are deferred;
+no further optimization was attempted in this bounded investigation.
+
 ## 2026-10-21: unread loads removed after vector legalization
 
 Branch `claude_3_dead_lanes`, measured as `7dff0686` over main `fd028740`
