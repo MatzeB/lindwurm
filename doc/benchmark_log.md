@@ -35,6 +35,56 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-21: LLVM benchmarking-only selection audit
+
+Selection policy `0530c310` on main `f8f4da6b`, audited using
+llvm-test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617` and the full
+`SingleSource/Benchmarks;MultiSource` CMake configuration. A second configuration
+with `TEST_SUITE_BENCHMARKING_ONLY=ON` supplied the eligible source/target
+inventory; no manually copied upstream exclusion list drives selection.
+
+| Set | Previous default | Suitable default |
+| --- | ---: | ---: |
+| small | 145 | 126 |
+| medium | 199 | 164 |
+| all | 344 | 290 |
+
+Upstream excludes 45 previously selected workloads, including both wc inputs.
+An additional 9 are marked with TOML reasons: RSBench and SimpleMOC seed work
+from the clock; 7zip's benchmark mode depends on host defaults and time
+calibration; Misc/flops calibrates its iteration count; lowercase and both
+nestedloop/objinst versions lose their intended workload under clang.
+`--include-unsuitable --code-size all` restores all 347 catalog entries,
+including the 3 previously skipped library/input-dominated variants.
+The complete program groups and policy are in `doc/bench.md`.
+
+Short-workload review retained gesummv, hbd and employ as untimed workloads.
+The saved `base` executable summaries from claude_2's allocator ledger report
+158,524, 443,336 and 507,777 main-image executed instructions respectively;
+these are useful work, not merely process startup. Three cheap native runs of
+each saved executable, with private copies of its saved runtime data, all
+exited zero. Median launch-to-exit wall times were approximately 4 ms, 7 ms
+and 16 ms respectively. These unpinned observations ran alongside tests and
+include process/pipe overhead: they identify timing-review candidates, not
+compiler speed comparisons. The five folded-workload main-image counts were
+only 74–570 instructions. None of these checks changed the preserved ledger.
+
+XSBench's configured `VERIFICATION` uses a fixed seed, and nbench's suite
+stopwatch is stubbed with fixed iteration counts, so neither was excluded
+based on its original source comments. PAQ8p's fork does fixed compression
+work before its waiting parent decompresses/checks. Deterministic file writers
+remain eligible with private runtime data; unix-smail is excluded upstream.
+The companion inventory and opt-in CLI were checked with Shootout/hello:
+normal selection rejects it with the flag hint; the explicit opt-in builds
+with clang and passes the reference check.
+
+Artifacts: `/tmp/codex2-selection/{selection-final.json,short-runs.json,hello.json}`.
+Saved executables/runtime data came from
+`~/llparse_bench_state_claude2/ra2_llvm/run-3gqxh0av`; saved summaries from
+`~/llparse_bench_state_claude2/reports/ra2/llvm.json`. Larger fixed inputs for
+short-but-real workloads remain a possible follow-up; no duration threshold
+silently removes them.
+
 ## 2026-10-21: CLAMR void-call legalization and build coverage
 
 `a4957605` on main `fd028740` fixes CLAMR's baseline `IndexError` in
