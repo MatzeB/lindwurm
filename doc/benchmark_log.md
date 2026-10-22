@@ -35,6 +35,89 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-21: evict-two-part, loop exits and the LLVM test suite
+
+`evict-two-part` at `c4568d13` (tp5 of the entry below) on the LLVM test
+suite, and **tp6**, the commit that adds this entry: the restores divide
+by the distance in instructions, without the `LOOP_EXIT_PENALTY` that the
+lookahead adds for each loop exit on the way to the next use. Setup as
+in the second ledger below; tp6 ran as an option of a scratch commit
+whose assembly for AMGmk's `hypre_CSRMatrixMatvec` and the gobmk, hmmer
+and zstd modules matches the commit's. Every SPEC/zstd and function_bench workload has a
+profile in every configuration; the LLVM set leaves out the same six
+workloads as the second ledger. Each run's `base` matches the second
+ledger's within 810 instructions per workload.
+
+| Workload | base | tp5 | tp6 |
+|---|---:|---:|---:|
+| 403.gcc `train.integrate` | 3.02G | 0.997 | 0.997 |
+| 445.gobmk, 8 train inputs | 315.4G | 0.993 | 0.991 |
+| 456.hmmer `train.leng100` | 264.6G | 0.908 | 0.908 |
+| 462.libquantum `train.143_25` | 7.29G | 0.957 | 0.957 |
+| zstd `test` | 6.12G | 0.971 | 0.972 |
+| zstd `train` | 18.68G | 0.972 | 0.973 |
+| zstd `ref` | 53.71G | 0.973 | 0.974 |
+| zstd `decompress` | 59.49G | 0.958 | 0.959 |
+| SPEC/zstd, 15 workloads | 728.3G | 0.9568 | 0.9562 |
+| function_bench, 39 workloads | 1159.5G | 1.0000 | 1.0000 |
+| LLVM `--code-size all`, 338 workloads | 2357.6G | 0.9996 | 0.9993 |
+
+tp5 with `carried-entry-store` comes to 1.0004 on the LLVM set; the
+second ledger had `ed` at 0.9984, `edces` at 0.9981 and llc at 0.9956.
+tp6 is better than base on 108 of the 338 workloads and worse on 74.
+
+**tp5 on the LLVM set.** Rises of 3.27G against 4.25G of falls; the
+largest are AMGmk's `hypre_CSRMatrixMatvec` (+1.0G, +6.3%) and
+`hypre_BoomerAMGSeqRelax` (+1.0G, +4.3%), huffbench `compdecomp` (+300M,
++0.4%, with no change in stack accesses or moves), TSVC `s343` (+135M,
++13.1%, in both the float and the double build), lua `luaD_precall`
+(+84M), paq8p `contextModel2` (+75M) and minisat `propagate` (+67M).
+`edb` of the second ledger lost `s343` and `SeqRelax` alike.
+
+In `hypre_CSRMatrixMatvec` the row start is stored and reloaded around
+the remainder loop, 250M times each. The eviction that causes it is in
+a cold block in front of the loop (weight 0.018), and every candidate's
+next use is in the hot loop behind a loop exit: the lookahead puts each
+exit at a million instructions, so the restores divide to nothing and
+the candidates tie at their stores. The baseline turned out another
+value there; tp5 picked the row start, read in the inner loop.
+
+**tp6.** `hypre_CSRMatrixMatvec` executes exactly the baseline's
+instructions. On SPEC/zstd, gobmk `do_dfa_matchpat`, the first version's
+loss of +437M, falls to 143M below base, and the rises total 0.45G
+against 32.3G of falls; `trymove` and `komaster_trymove` stay at the
+baseline, P7Viterbi at 233.6G. The functions worse than base by more
+than 20M:
+
+| Function | Change | Stack accesses | Moves |
+|---|---:|---:|---:|
+| gobmk `propose_edge_moves` | +122M (+2.2%) | -78M | +148M |
+| gobmk `do_find_defense` | +73M (+1.1%) | -13M | +70M |
+| gobmk `approxlib` | +63M (+0.6%) | +76M | +19M |
+| gobmk `matchpat_loop` | +52M (+0.9%) | +52M | -42M |
+| zstd `ZSTD_compressBlock_opt2` | +42M (+0.3%) | -27M | +8M |
+| zstd `ZSTD_buildSequencesStatistics` | +27M (+3.4%) | 0 | +27M |
+
+On the LLVM set the rises total 2.24G against 3.95G of falls; those
+worse than base by more than 30M:
+
+| Function | Change | Stack accesses | Moves |
+|---|---:|---:|---:|
+| AMGmk `hypre_BoomerAMGSeqRelax` | +1.0G (+4.3%) | +500M | 0 |
+| huffbench `compdecomp` | +300M (+0.4%) | 0 | 0 |
+| TSVC `s343`, float and double each | +135M (+13.1%) | 0 | +7M |
+| lua `luaD_precall` | +84M (+1.3%) | +139M | 0 |
+| paq8p `contextModel2` | +75M (+0.3%) | +101M | -25M |
+| minisat `Solver::propagate` | +67M (+0.8%) | +52M | +15M |
+| sim `diff` | +50M (+2.3%) | +50M | 0 |
+| sqlite3 `patternCompare` | +44M (+1.6%) | +21M | +15M |
+| sphereflake `main` | +42M (+0.4%) | -9M | 0 |
+| TSVC `s115`, float / double | +35M / +34M (+7.3% / +5.3%) | +6M / +5M | +20M / +21M |
+
+Against tp5 the largest workload changes are Stanford Oscar (-3.1%),
+AMGmk (-2.6%), sgefa (-1.4%), CrystalMk (+1.4%, still 0.8% below base)
+and miniAMR (+0.9%).
+
 ## 2026-10-21: evict-two-part, revisions
 
 Four revisions of `evict-two-part` after the first version, on SPEC
@@ -127,6 +210,7 @@ falls; the functions worse by more than 20M:
 
 `do_dfa_matchpat` is the first version's loss: the global address
 recreated in the innermost loop.
+tp5 on the LLVM test suite, and its revision tp6: the entry above.
 
 ## 2026-10-21: evict-two-part, first version
 

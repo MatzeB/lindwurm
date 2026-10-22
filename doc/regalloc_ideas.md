@@ -369,13 +369,22 @@ on the density scale, the flaw of `evict-density-body`: the caller's
 values then stay in place while loop values are turned out instead
 (gobmk's `do_play_move`, fannkuch). A constant's rematerialization is
 divided by the distance as well, its loop weight included, although a
-loop that reads the constant in place recreates it every round.
+loop that reads the constant in place recreates it every round. The
+distance that divides counts instructions only. The lookahead adds
+`LOOP_EXIT_PENALTY`, a million instructions, for every loop exit on the
+way to the next use, so that the nearest-use ranking prefers values the
+current loop still reads; dividing by it makes the restores of every value
+read next behind a loop exit look free, and those candidates tie at their
+stores. In a cold block in front of a hot loop, where every store is
+cheap, the victim among the values the loop reads is then all but
+arbitrary (AMGmk's `hypre_CSRMatrixMatvec` stored and reloaded its row
+start around the inner loop).
 
 **Result.** On SPEC and zstd the cost split alone beats `evict-density`
 and its variants: their gains in the zstd decoder and P7Viterbi, while
 `trymove` and `komaster_trymove` execute what the baseline does, and
 nothing on function_bench gets worse.
-Left is `do_dfa_matchpat`, which recreates a global address in its
+Left was `do_dfa_matchpat`, which recreates a global address in its
 innermost loop. Pricing the recreation by its loop weight in full stops
 that, but its first argument, the pattern automaton, becomes the victim
 instead: it is evicted in the innermost loop, which does not read it and
@@ -389,6 +398,11 @@ saves, the Huffman decoders' above all, as `loop-read-weight` did. The
 next attempt would count only the rounds the eviction adds a reload or a
 recreation to: the loops between the eviction and the next use, not
 every loop the value lives through.
+Counting the distance without its loop exit penalties, the
+last change, settles `do_dfa_matchpat` as well, now below the baseline,
+and AMGmk's matrix-vector product. The largest losses left on the LLVM
+test suite, AMGmk's `hypre_BoomerAMGSeqRelax` and TSVC's `s343`, are not
+diagnosed yet, and the slot-validity part has not been prototyped.
 
 ## Regression safety
 

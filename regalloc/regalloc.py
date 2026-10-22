@@ -71,7 +71,7 @@ from .liveness import (
 )
 from .loop_invariants import CarriedValue, carry_loop_invariants
 from .loop_reads import loop_read_weights
-from .nextuse import LOOP_EXIT_PENALTY
+from .nextuse import LOOP_EXIT_PENALTY, NO_NEXT_USE
 
 DEBUG = False
 
@@ -94,7 +94,8 @@ DEBUG = False
 # - evict-two-part: victims rank by their store in full plus their restores
 #   per instruction of distance to their next use, one scale for values
 #   with and without a stack copy; a value waiting for the return pays its
-#   store where the entry pays it (_two_part_cost()).
+#   store where the entry pays it; the distance counts instructions, not
+#   loop exit penalties (_two_part_cost()).
 # - carried-entry-store: a carried header argument that is evicted inside
 #   its loop is stored on the edges into the loop, once per entry, rather
 #   than at the header or the eviction, once per round
@@ -1235,7 +1236,15 @@ def _two_part_cost(state: RegAllocState, value: Value, distance: int) -> float:
     hot paths into the function whatever block evicts it (gobmk's
     `trymove`). Its restores stay spread like any other value's; counting
     them in full, too, ranks it on another scale than the values it
-    competes with (gobmk's `do_play_move`, fannkuch)."""
+    competes with (gobmk's `do_play_move`, fannkuch).
+
+    The distance divides without its loop exit penalties, the instructions
+    alone: a use beyond a loop exit is otherwise a million instructions off,
+    and every value read next in the hot loop after a cold block looks free
+    to restore there (AMGmk's `hypre_CSRMatrixMatvec` spilled its row start
+    around the inner loop)."""
+    if distance < NO_NEXT_USE:
+        distance %= LOOP_EXIT_PENALTY
     if _is_rematerializable(value):
         return _rematerialization_cost(state, value) / max(distance, 1)
     ahead = state.next_uses.lookahead(value)
