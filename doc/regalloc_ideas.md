@@ -414,7 +414,10 @@ loop reads, which have a valid stack copy from an earlier call, and
 reloads them after the inner loop on every row. Their restores, once per
 row, are divided by the inner loop's length and come to less than the
 caller's values' store at the entry's weight, counted in full although
-evicting such a value frees its register up to the return. TSVC's
+evicting such a value frees its register up to the return.
+`test/x86/regalloc_loops/regalloc_loop_room.mi` shows the same in small: a
+constant only the outer loop reads is recreated on every outer trip so that
+the caller's r12 needs no save. TSVC's
 `s343` repeats `do_dfa_matchpat`'s pattern: a global address that its
 inner loop carries in a register but reads only after the exit is turned
 out by the index temporary of each of the loop's four stores and

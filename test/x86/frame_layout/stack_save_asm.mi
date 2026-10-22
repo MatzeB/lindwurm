@@ -258,16 +258,14 @@ func @elsewhere {
 // 	subq	%rdi, %rax
 // 	movq	%rax, %rsp
 // 	.cfi_def_cfa %rbp, 16
-// 	movq	%r14, -8(%rbp)
-// 	.cfi_offset %r14, -24
-// 	movq	%rsp, %r14
-// 	movq	%r14, %rdi
+// 	movq	%rbx, -8(%rbp)
+// 	movq	%rsp, %rbx
+// 	movq	%rbx, %rdi
 // 	callq	use@PLT
-// 	movl	(%r14), %r14d
-// 	movq	%r14, %rax
-// 	movq	-8(%rbp), %r14
+// 	movl	(%rbx), %ebx
+// 	movq	%rbx, %rax
+// 	movq	-8(%rbp), %rbx
 // .LBB3_2:
-// 	.cfi_restore %r14
 // 	movq	%rbx, %rsp
 // 	movq	%rax, %rbx
 // 	callq	other@PLT
