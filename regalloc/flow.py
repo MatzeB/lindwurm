@@ -28,8 +28,9 @@ from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 
 from analysis.block_frequency import BlockFrequencyInfo
+from graph.dfs import postorder
 from graph.loops import LoopInfo
-from ir.ir import Block, Operation, Value, predecessor_blocks
+from ir.ir import Block, Operation, Value, predecessor_blocks, successor_blocks
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -435,7 +436,10 @@ def compute_flow(
         loops,
         frequencies,
     )
-    worklist = deque(reversed(function.blocks))
+    # This is a backward analysis: visit successors before predecessors on
+    # the first sweep, independently of the function's storage order. Include
+    # disconnected blocks too, just as the original all-block worklist did.
+    worklist = deque(postorder(function.blocks, successor_blocks))
     pending = set(function.blocks)
     while worklist:
         block = worklist.popleft()

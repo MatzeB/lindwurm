@@ -32,6 +32,13 @@ are iterative, including for long tied chains and cyclic control flow. Queries
 binary-search cached suffixes rather than traversing the remaining program.
 Liveness considers every block, including closed cycles and paths ending in traps.
 
+The backward flow worklist starts in CFG postorder, with every function block
+as a root so disconnected components are included. This puts successors before
+predecessors on acyclic paths instead of depending on the block list's storage
+order. Changed entries still requeue predecessors until the same summary
+equations converge; the initial traversal changes neither the transfer
+functions nor allocation costs.
+
 Summaries distinguish:
 
 - Distance to an instruction use, with a penalty for leaving a loop.
