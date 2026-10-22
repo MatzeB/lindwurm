@@ -35,6 +35,40 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-21: CLAMR void-call legalization and build coverage
+
+`a4957605` on main `fd028740` fixes CLAMR's baseline `IndexError` in
+`PowerParser::get_rb_satsize`. The vector mask-reader analysis queries the
+legality of scalar consumers of extracted lanes, including `llvm.assume`.
+The integer min/max classifier had indexed the call's first MIR result,
+which a void assume does not have. It now reads the declared return type.
+`llvm-extract` isolated the function and `llvm-reduce` reduced its crash to
+13 lines; the checked-in LLVM/MIR regressions retain a defined input path
+and cover stateful and state-free void readers as well as assume.
+
+The input is the exact cached clang 21.1.8 `-O3 -march=native` IR from the
+second spill-choice ledger (`~/llparse_bench_state_claude2/reports/ra2/llvm.json`),
+whose `--code-size all` selection contains 344 workloads and 2,198 translation
+units. A fresh compile audit used a detached `fd028740` checkout, with no
+allocator experiments. CLAMR's `8_PowerParser.ll` was its only compiler
+exception. The audit artifacts are `/tmp/codex2-clamr/audit.json`; the reduced
+input and original traceback are in the same directory.
+
+For native validation, all 31 CLAMR translation units were assembled and
+linked: the 30 successful main audit outputs plus PowerParser rebuilt with
+the fix. Separate fresh clang and llc builds used the same IR. All three
+executables, run with the suite's `-n 64 -t 1000`, exit zero and produce
+byte-identical stdout, matching the suite reference exactly when the
+`exit 0` trailer is appended. Stderr is empty. The outputs and comparison
+record are under `/tmp/codex2-clamr/{llpc,clang,llc}` and
+`/tmp/codex2-clamr/validation.json`. No profiler or timing comparison was run;
+the frozen allocator-ledger artifacts were not changed.
+
+SQLite exceeded the initial 600-second audit budget but compiled successfully
+on retry with bench.py's normal 1,800-second limit. No other program in this
+selection had a compiler failure on main. The retry-adjusted audit is
+`/tmp/codex2-clamr/audit-final.json`.
+
 ## 2026-10-20: odd lane counts, and the chunks commits measured
 
 Branch `claude_3_odd_masks`, measured over main `63233663` and rebased
