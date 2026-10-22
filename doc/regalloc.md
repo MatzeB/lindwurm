@@ -481,6 +481,15 @@ the later one on ties:
   points qualify, where the value is in its own register; a recorded edge
   can be followed by moves that take that register over;
 - the recorded edges, for a value only boundaries displaced;
+- each eviction point and recorded edge together, for a value that has both,
+  leaving out the needs whose block another need's block strictly dominates
+  (`_first_needs()`): the store there has filled the slot on every path to
+  them. Without this choice a value evicted on a rare path and displaced at
+  a boundary elsewhere had nothing between the definition and a dominating
+  block top, and when no block top qualified, it paid for a store on every
+  path through the definition. This choice loses ties with the definition.
+  Stores on two branches that are not exclusive can both run, and the
+  callee-saved register that one store would save on entry then takes two;
 - the top of a block below the definition that dominates all needs and has
   the value in its register on entry (`_dominating_top()`). It walks the
   dominator tree from the needs' nearest common dominator up to the

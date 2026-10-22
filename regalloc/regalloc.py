@@ -3910,6 +3910,20 @@ def _dominating_top(
     return best
 
 
+def _first_needs(
+    dominators: DominatorTree[Block], needs: list[SpillPoint]
+) -> list[SpillPoint]:
+    """The needs whose block no other need's block strictly dominates: a store
+    at the dominating one has filled the slot on every path to the others."""
+    return [
+        need
+        for need in needs
+        if not any(
+            dominators.strictly_dominates(other.block, need.block) for other in needs
+        )
+    ]
+
+
 def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
     """Fill the slot of every value that was evicted, now that all points known.
 
@@ -3933,6 +3947,12 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
       edges have it in memory already. A store on each of them serves when
       together they run less often than the other choices -- the entry of a
       loop only some calls reach, for a callee-saved register the loop needs.
+    - A store at each eviction point and recorded edge together, when a
+      value has both, leaving out those another of them dominates
+      (_first_needs()). A value evicted on a rare path that boundaries also
+      displace elsewhere otherwise has only the definition left, a store on
+      every path; this choice loses ties against the definition, though,
+      since stores on branches that are not exclusive could each run.
     - The top of a block below the definition that dominates all of them,
       where the value is still in its register (_dominating_top()). Early
       exits then need no store, and so no frame: the entry keeps a value that
@@ -3983,6 +4003,17 @@ def _emit_deferred_spills(ctx: RegAllocContext, function: MIFunction) -> None:
                     sum(_weight(ctx, edge.block) for edge in edges),
                     1,
                     [(edge.insertion_point(), edge.value) for edge in edges],
+                )
+            )
+        elif available_points and points and edges:
+            # Below the definition only when strictly less frequent: the
+            # factor keeps sums of rounded weights from beating it on a tie.
+            first = _first_needs(dominators, [*points, *edges])
+            choices.append(
+                (
+                    sum(_weight(ctx, need.block) for need in first) * (1 + 1e-9),
+                    4,
+                    [(need.insertion_point(), need.value) for need in first],
                 )
             )
         elif available_points and len(points) > 1 and not edges:

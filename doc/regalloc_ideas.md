@@ -425,6 +425,47 @@ recreated before the back edge, once per store, a cost divided by the
 distance like any restore. The slot-validity part has not been
 prototyped.
 
+**Follow-ups.** The rises left under the default, diagnosed:
+
+- Lua's `luaD_precall` stored its stack offset on every call, though it is
+  reloaded on two rare paths only. The value had one eviction point and
+  also edges that displaced it at boundaries, and `_emit_deferred_spills()`
+  offered no choice for that mix: no block top qualified, so the store went
+  to the definition. The eviction's cost had assumed the store at the
+  eviction point. A store at each eviction point and edge together, leaving
+  out those another dominates, is now offered as well; it loses ties with
+  the definition, since gobmk's `order_moves` otherwise stored a
+  callee-saved register on two branches that are not exclusive instead of
+  once. Lua's interpreter loop and sqlite3's `sqlite3VdbeExec` gain from it
+  most.
+- minisat's `Solver::propagate` evicts, in its innermost loop where every
+  candidate is dormant, a literal defined in the outermost loop and read
+  after both inner loops exit. Its restores at the middle loop's exits run
+  every round, but the loop exits on the way to the next use make the
+  distance large and the restores look free; the old ranking turned out
+  the conflict's block argument instead.
+- paq8p's `contextModel2` stores and restores a value the outer loop carries
+  around two vector loops that the static weights take for hot but that
+  rarely iterate: more stack traffic per outer round, fewer moves per call.
+  Static block frequencies mislead here, not the cost split.
+- `s343` and `hypre_BoomerAMGSeqRelax` are the two cases above.
+
+Tried and rejected, each measured on the full ledger:
+
+- Restores at full weight for every dormant victim (`dormant-full`), or for
+  every victim whose next use lies behind a loop exit (`exit-full`): both
+  lose on SPEC and zstd. The first reshuffles the registers of the zstd
+  decoder's hot loop, the second adds stack traffic to the optimal parser
+  and gobmk's `approxlib`, and both to gobmk's pattern matcher.
+- The same for clean or rematerializable victims only (`exit-full-clean`):
+  it settles `s343` and `hypre_BoomerAMGSeqRelax` and gains on the LLVM
+  test suite, but loses on every SPEC and zstd workload, the optimal
+  parser and gobmk's `approxlib` most, with more stack traffic and
+  moves.
+- The store of a value waiting for the return divided by the distance as
+  well (`ret-spread`): `trymove` again saves the caller's values on its
+  common path, and the zstd decoder and gobmk lose more.
+
 ## Regression safety
 
 A proposal is ready for a default when its ledger lists every function that
@@ -478,8 +519,8 @@ combined, check:
   change made for one consumer reaches the others; say which ones it is meant
   for.
 - Store pricing has to match where `_emit_deferred_spills()` actually puts
-  the store: the definition, a single eviction point, the recorded edges, or a
-  dominating block top. Idea 4 adds a placement; a proposal that prices
+  the store: the definition, a single eviction point, the recorded edges,
+  the eviction points and edges together, or a dominating block top. Idea 4 adds a placement; a proposal that prices
   stores at call boundaries has to agree with it.
 - Carried invariants (`ctx.carried`, `ctx.filled_on_entry`) arrive with a
   filled slot; anything that ranks by "has a stack copy" sees them as cheap.
