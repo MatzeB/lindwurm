@@ -488,7 +488,8 @@ def _ymm_conversion(operation: Operation) -> bool:
 def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
     """Whether `operation` has a selection for YMM pieces (`_YMM_LANEWISE`,
     mask compares and their extensions, bitcasts between vectors, native
-    lane-wise intrinsics, masked loads and stores)."""
+    lane-wise intrinsics, masked loads and stores, lane inserts and
+    extracts)."""
     name = operation.name
     if name in _YMM_LANEWISE or name is ops.I_Gather:
         return True
@@ -539,11 +540,12 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         )
     if name is ops.I_ShuffleVector:
         return _broadcast(operation) or _shuffle_plans(operation) is not None
-    if name in (ops.I_InsertElement, ops.I_ExtractElement):
-        # In the 128-bit half that holds the lane, which vextracti128 takes
-        # out (and vinserti128 puts back); the scalar a broadcast repeats.
-        return g.int_constant(operation.operands[-1].value) is not None
-    return False
+    # Lane inserts and extracts: at a constant index in the 128-bit half that
+    # holds the lane, which vextracti128 takes out (and vinserti128 puts
+    # back); the scalar a broadcast repeats. At a variable index through a
+    # stack slot, which takes the pieces whatever their width
+    # (OperationAction.STACK).
+    return name in (ops.I_InsertElement, ops.I_ExtractElement)
 
 
 def _shuffle_plans(operation: Operation) -> list[Plan] | None:
@@ -1082,11 +1084,16 @@ def _cost(
     policy narrows (`narrow_lanes()`) one per 128-bit chunk and one for
     each 256-bit piece it takes apart or puts together. A shuffle that has
     plans for YMM pieces costs their instructions, others by their result
-    and the pieces their mask reads (`_shuffle_cost()`).
+    and the pieces their mask reads (`_shuffle_cost()`). With YMM pieces,
+    the `movmsk` of both halves of a vector that `join_movmsk_pairs()`
+    makes one costs one instruction for both.
     Operations that unroll cost the same with either policy."""
     total = 0
+    joined = _joined_movmsk_halves(component) if policy.ymm else set()
     for operation in component:
         if operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
+            continue
+        if operation in joined:
             continue
         types = _vector_types(operation)
         if not types or rejects(policy, operation, layout):
@@ -1119,6 +1126,48 @@ def _cost(
         )
         total += chunks + wide
     return total
+
+
+def _joined_movmsk_halves(component: list[Operation]) -> set[Operation]:
+    """The operations of `component` that a 256-bit `movmsk` replaces in
+    `join_movmsk_pairs()`, once its vector stays 256 bits: the shuffles
+    taking the halves, the bitcasts between them and the `movmsk` of each
+    half but the low one's, which the new `movmsk` stands for."""
+    members = set(component)
+    joined: set[Operation] = set()
+    for operation in component:
+        if operation.name is not ops.I_Call:
+            continue
+        user = _only_reader(operation.results[0])
+        if user is not None and user.name is ops.I_Shl:
+            user = _only_reader(user.results[0])
+        if (
+            user is None
+            or user.name is not ops.I_Or
+            or _movmsk_pair(*g.data_inputs(user)) is None
+        ):
+            continue
+        if operation is not g.defining_op(g.data_inputs(user)[0]):
+            joined.add(operation)
+        # The bitcast and the shuffles from the call's operand to the half.
+        value = g.call_arguments(operation)[0]
+        while (producer := g.defining_op(value)) is not None and producer in members:
+            if producer.name not in (ops.I_BitCast, ops.I_ShuffleVector):
+                break
+            joined.add(producer)
+            if producer.name is ops.I_ShuffleVector and g.value_type(
+                g.data_inputs(producer)[0]
+            ) != g.value_type(value):
+                break
+            value = g.data_inputs(producer)[0]
+    return joined
+
+
+def _only_reader(value: Value) -> Operation | None:
+    """The one operation reading `value`, if that is its only use."""
+    if len(value.uses) != 1 or not isinstance(value.uses[0], OpOperand):
+        return None
+    return value.uses[0].owner
 
 
 def _shuffle_cost(
@@ -1390,9 +1439,10 @@ def _lane_bound_masks(
 ) -> set[Value]:
     """Keep a mask scalar only when all its readers feed operations that
     unroll and read no mask. A select or extension with only such users
-    costs less lane by lane, as the select for `cttz.elts` does. Another
-    reader, such as a bitcast testing whether any lane matches, needs the
-    packed compare even when the first-set-lane reader is cold."""
+    costs less lane by lane, as the select for a `cttz.elts` of more than
+    32 lanes does. Another reader, such as a bitcast testing whether any
+    lane matches, needs the packed compare even when the first-set-lane
+    reader is cold."""
     excluded: set[Value] = set()
     lane_bound: set[Operation] = set()
     for block in function:

@@ -224,22 +224,21 @@ func @bits_v16i8 {
 //     @const.bits_v16i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2 = private unnamed_addr constant <2 x i64> <i64 -5570193308531903822, i64 -5570193308531903822>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.MOV64mr [(#2)] %12:state, %15:x.gr64, %3:x.gr64
-//     %12:state = g.state_join %24:state, %26:state
-//     %13:x.gr64<sub_32bit> = x.PMOVMSKBrr %16:x.vr128
+//     %11:state = x.MOV64mr [(#2)] %12:state, %13:x.gr64, %3:x.gr64
+//     %12:state = g.state_join %23:state, %25:state
+//     %13:x.gr64<sub_32bit> = x.PMOVMSKBrr %15:x.vr128
 //     %14:state = g.arbitrary [state]
-//     %15:x.gr64<sub_32bit> = x.MOVZX32rr16 %13:x.gr64<sub_16bit>
-//     %16:x.vr128 = x.ORPSrr %17:x.vr128, %23:x.vr128
-//     %17:x.vr128 = x.PCMPGTBrr %25:x.vr128, %27:x.vr128
-//     %18:state, %19:x.vr128 = x.MOVUPSrm [@const.bits_v16i8.v128.80808080808080808080808080808080@RIPREL] %14:state
-//     %20:x.vr128 = x.XORPSrr %25:x.vr128, %19:x.vr128
-//     %21:state, %22:x.vr128 = x.MOVUPSrm [@const.bits_v16i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %14:state
-//     %23:x.vr128 = x.PCMPGTBrr %22:x.vr128, %20:x.vr128
-//     %24:state, %25:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %26:state, %27:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %15:x.vr128 = x.ORPSrr %16:x.vr128, %22:x.vr128
+//     %16:x.vr128 = x.PCMPGTBrr %24:x.vr128, %26:x.vr128
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [@const.bits_v16i8.v128.80808080808080808080808080808080@RIPREL] %14:state
+//     %19:x.vr128 = x.XORPSrr %24:x.vr128, %18:x.vr128
+//     %20:state, %21:x.vr128 = x.MOVUPSrm [@const.bits_v16i8.v128.b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2@RIPREL] %14:state
+//     %22:x.vr128 = x.PCMPGTBrr %21:x.vr128, %19:x.vr128
+//     %23:state, %24:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %25:state, %26:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%28:state, %29:x.rsp, %30:x.rbx, %31:x.rbp, %32:x.r12, %33:x.r13, %34:x.r14, %35:x.r15):
+//   ^exit(%27:state, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
 // }
 // ```
 // Guard loop_mask_v8i32: icmp ugt <8 x i32> %v, splat (i32 3000000000);

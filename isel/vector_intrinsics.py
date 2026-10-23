@@ -10,10 +10,16 @@ LLVM expands them before type legalization:
   preceding result, in increasing lane order, starting from the fallback.
   The highest active lane wins; an all-false mask returns the fallback.
 - `llvm.experimental.cttz.elts`, the number of the first set lane of a mask
-  or the number of lanes if none is, becomes SelectionDAGBuilder's
-  expansion: the lanes' numbers counted down from the number of lanes,
-  selected under the mask, their unsigned maximum taken from the number of
-  lanes.
+  or the number of lanes if none is, becomes `llvm.cttz` of the mask
+  bitcast to an integer of one bit per lane, zero-extended or truncated to
+  the result: the count of a zero mask is the number of lanes, as the
+  intrinsic's is. Fewer than 32 bits count as `i32` with the bit above the
+  lanes set, unless a zero mask is poison. A mask that a compare makes
+  reads its sign bits for that with one `movmsk`, which a test whether any
+  lane is set shares. Masks of more than 32 lanes, other than 64, take
+  SelectionDAGBuilder's expansion instead, as LLVM does for every mask:
+  the lanes' numbers counted down from the number of lanes, selected under
+  the mask, their unsigned maximum taken from the number of lanes.
 
 The caller replaces nothing else; `expand_vector_intrinsics()` returns
 whether it changed the function.
@@ -76,6 +82,8 @@ def _first_set_lane(operation: Operation) -> Operation:
     ):
         raise ValueError(f"Invalid {name}")
     lanes = mask_type.num_elements
+    if lanes <= 32 or lanes == 64:
+        return _count_mask_bits(operation, arguments[0], arguments[1], typ)
     counts_type = VectorType(typ, lanes)
     counts = ConstantVector(
         counts_type, [ConstantInt(typ, lanes - n) for n in range(lanes)]
@@ -100,6 +108,47 @@ def _first_set_lane(operation: Operation) -> Operation:
         argument_attributes=(),
     )
     return emit_before(operation, ops.I_Sub, typ, (ConstantInt(typ, lanes), maximum))
+
+
+def _count_mask_bits(
+    operation: Operation, mask: Value, zero_is_poison: Value, typ: IntegerType
+) -> Operation:
+    """`llvm.cttz` of `mask`'s bits, extended or truncated to `typ`. Fewer
+    than 32 bits count as `i32`, with the bit above them set unless a zero
+    mask is poison."""
+    mask_type = g.value_type(mask)
+    assert isinstance(mask_type, VectorType)
+    lanes = mask_type.num_elements
+    bits: Operation = emit_before(operation, ops.I_BitCast, IntegerType(lanes), (mask,))
+    count_type = IntegerType(max(lanes, 32))
+    flag: Value | ConstantInt = zero_is_poison
+    if lanes < 32:
+        bits = emit_before(operation, ops.I_ZExt, count_type, (bits,))
+        if g.int_constant(zero_is_poison) != 1:
+            bits = emit_before(
+                operation,
+                ops.I_Or,
+                count_type,
+                (bits, ConstantInt(count_type, 1 << lanes)),
+            )
+        flag = ConstantInt(IntegerType(1), 1)
+    function_type = FunctionType(count_type, (count_type, IntegerType(1)), False)
+    function = declare_function(
+        operation, f"llvm.cttz.i{count_type.bits}", function_type
+    )
+    count = emit_before(
+        operation,
+        ops.I_Call,
+        count_type,
+        (function, bits, flag),
+        function_type=function_type,
+        num_arguments=2,
+        argument_attributes=(),
+    )
+    if typ.bits == count_type.bits:
+        return count
+    extend = ops.I_ZExt if typ.bits > count_type.bits else ops.I_Trunc
+    return emit_before(operation, extend, typ, (count,))
 
 
 def _last_active_lane(operation: Operation) -> Operation:

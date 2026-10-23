@@ -772,6 +772,12 @@ class _Instance:
             condition = branch.operands[0]
             if not isinstance(condition, Instruction):
                 continue
+            # The compare goes next to what reads it: the branch, or the `or`
+            # or `and` joining it with other exit tests.
+            reader: Instruction = branch
+            joined = self._joined_exit_test(condition, block)
+            if joined is not None:
+                reader, condition = condition, joined
             condition_use = next(
                 (use for use in self.counter_uses if use.user is condition), None
             )
@@ -785,12 +791,12 @@ class _Instance:
                 continue
             if isinstance(condition, ICmp):
                 instructions = block.instructions
-                position = instructions.index(branch)
+                position = instructions.index(reader)
                 if position == 0 or instructions[position - 1] is not condition:
                     if len(condition.uses) == 1:
                         condition.parent.instructions.remove(condition)
                         condition._parent = None
-                        insert_before(branch, condition)
+                        insert_before(reader, condition)
                     else:
                         clone = ICmp(
                             None,
@@ -801,8 +807,8 @@ class _Instance:
                         clone.name = self.fresh_name(
                             f"{self.loop.header.name or ''}.termcond"
                         )
-                        insert_before(branch, clone)
-                        set_operand(branch, 0, clone)
+                        insert_before(reader, clone)
+                        set_operand(reader, reader.operands.index(condition), clone)
                         condition_use = CounterUse(
                             clone, condition_use.operand, condition_use.expression
                         )
@@ -814,6 +820,29 @@ class _Instance:
         for instruction in post_incs:
             position = self._nearest_common_dominator(position, instruction)
         self.increment_position = position
+
+    def _joined_exit_test(
+        self, condition: Instruction, block: BasicBlock
+    ) -> ICmp | None:
+        """The compare of a counter that `condition`, an `or` or `and` of
+        `block` alone, joins with another exit test, as the vectorizer's
+        early exits do: `or (icmp ne mask, 0), (icmp eq i.next, n)`. LLVM
+        sees only a compare that is the branch condition itself."""
+        if (
+            not isinstance(condition, (Or, And))
+            or condition.parent is not block
+            or condition.type != IntegerType(1)
+            or len(condition.uses) != 1
+        ):
+            return None
+        compares = [
+            operand
+            for operand in condition.operands
+            if isinstance(operand, ICmp)
+            and operand.parent is block
+            and any(use.user is operand for use in self.counter_uses)
+        ]
+        return compares[0] if len(compares) == 1 else None
 
     def _optimize_max(
         self, condition: ICmp, condition_use: CounterUse

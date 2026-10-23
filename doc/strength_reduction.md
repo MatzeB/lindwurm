@@ -270,6 +270,17 @@ What remains different:
   tie-breaker of the cost.
 - **GEPs.** LSR runs on GEPs, we on their lowering, which occasionally
   splits a use differently.
+- **Joined exit tests.** `OptimizeLoopTermCond` takes an exit test only
+  where the compare is the branch condition. The vectorizer's early exits
+  branch on `or (icmp ne mask, 0), (icmp eq i.next, n)`, and LLVM leaves
+  the counter's compare a use before the increment, normalized to the old
+  value; where the exit block reads the counter too, the old and the
+  incremented value are then live together, which costs a copy on the
+  back edge and a jump around it once branch conditions split the `or`.
+  `_joined_exit_test()` looks through an `or` or `and` of the exiting block
+  that only the branch reads to the one counter compare it joins, and
+  makes that the post-increment use (test/x86/loops/lsr_joined_exit.ll,
+  TSVC's `s332`).
 - **Chains across a loop nest.** `_profitable_chain()` rates a chain by its
   own loop's cost alone (`isProfitableChain`'s register count), with no
   notion that a loop nests inside another: hoisting an address into a

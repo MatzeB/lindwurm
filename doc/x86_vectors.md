@@ -621,9 +621,12 @@ go lane by lane do not hold a graph back either. A graph takes YMM
 registers where that is cheaper by an estimate of the instructions
 (`_cost()`): one per piece, a shuffle its plan's or, without one, what
 `_shuffle_cost()` counts, a narrowed operation one per half and one per
-256-bit vector it takes apart or puts together. Other reductions, `movmsk`
-of masks wider than 128 bits and conversions over a factor of two from a
-256-bit vector keep a graph on 128-bit pieces.
+256-bit vector it takes apart or puts together; the `movmsk` of both halves
+of a 256-bit mask, which `join_movmsk_pairs()` makes one, counts once.
+Lane inserts and extracts at a variable index go through a stack slot,
+whatever the width of the pieces stored there. Other reductions and
+conversions over a factor of two from a 256-bit vector keep a graph on
+128-bit pieces.
 
 YMM registers share their units with the XMM registers inside, so a value
 in either takes the register from the other: evicting the one value on any
@@ -871,9 +874,11 @@ lane is cheaper than a packed one and a shift and move per lane, unless
 another mask of their graph becomes integer lanes. Masks whose every reader
 is a select or extension feeding only operations that unroll stay `<N x i1>`
 too (`_lane_bound_masks()`): a select per lane beats an integer blend per
-lane. A shared mask with a packed reader still promotes: a cold `cttz.elts`
-expansion must not scalarize the compare and bitcast used to test for a match
-in a hot search loop (`cttz_shared_mask.mi`).
+lane. A shared mask with a packed reader still promotes: a first-set-lane
+reader must not scalarize the compare and bitcast used to test for a match
+in a hot search loop (`cttz_shared_mask.mi`). `cttz.elts` itself reads the
+mask's bits like such a bitcast, so the `movmsk` of a search loop's test
+serves its count as well (`first_match_loop_asm.mi`).
 Each group is decided on its own (doc/vector_legalization.md, step 8).
 This analysis also queries scalar readers of extracted lanes, including
 void calls such as `llvm.assume`. Call legality uses the declared return
@@ -911,9 +916,16 @@ lane in lane order, as ExpandReductions' ordered reduction does, right
 whatever their fast-math flags allow (with `reassoc`, a tree over the halves
 would take fewer dependent steps); and `llvm.experimental.cttz.elts`, the
 vectorizer's search for the first lane of a compare that holds
-(Stanford/Puzzle, TSVC's Searching), as SelectionDAGBuilder expands it: the
-lanes' numbers counted down from the number of lanes, selected under the
-mask, and their unsigned maximum subtracted from the number of lanes.
+(Stanford/Puzzle, TSVC's Searching), into `llvm.cttz` of the mask's bits:
+the mask bitcast to one bit per lane, zero-extended to 32 bits with the bit
+above the lanes set, unless a zero mask is poison, then counted with
+`tzcnt` or `bsf`. The bitcast takes the sign bits with `movmsk` as above,
+which the loop's test for any matching lane shares, and the compare and its
+mask stay packed. LLVM expands it as SelectionDAGBuilder does, a select of
+the lanes' numbers counted down from the number of lanes under the mask, an
+unsigned maximum reduction and a subtraction, which we keep only for masks
+of more than 32 lanes other than 64: after the loop, LLVM's x86 code packs
+the compare down to bytes and takes the maximum with a `cmov` per lane.
 
 Beyond these, quality work on what is packed: SSSE3 `pshufb` and the
 unpack/pack idioms for shuffles, SSE4.1 `pmovsx`/`pmovzx` for extensions,

@@ -1,9 +1,9 @@
 // RUN: --start-before=isel.infinite_loops.end_infinite_loops
 // `llvm.experimental.cttz.elts` is the number of the first set lane of a
 // mask, or the number of lanes if none is set. It expands before vector
-// legalization as SelectionDAGBuilder expands it (isel/vector_intrinsics.py):
-// the lanes' numbers counted down from four, selected under the mask, and
-// their unsigned maximum subtracted from four.
+// legalization into `llvm.cttz` of the mask's bits (isel/vector_intrinsics.py):
+// one `movmskps` of the packed compare, and without BMI a `bsf`, since a
+// zero mask is poison here.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -31,29 +31,13 @@ func @find {
 // ```output
 // find:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
-// 	cmpl	%esi, (%rdi)
-// 	sete	%al
-// 	shlq	$2, %rax
-// 	xorl	%ecx, %ecx
-// 	cmpl	%esi, 4(%rdi)
-// 	sete	%cl
-// 	leaq	(%rcx,%rcx,2), %rcx
-// 	cmpq	%rcx, %rax
-// 	cmovaq	%rax, %rcx
-// 	xorl	%eax, %eax
-// 	cmpl	%esi, 8(%rdi)
-// 	sete	%al
-// 	xorl	%edx, %edx
-// 	cmpl	%esi, 12(%rdi)
-// 	leaq	(%rax,%rax), %rax
-// 	sete	%dl
-// 	cmpq	%rax, %rcx
-// 	cmovaq	%rcx, %rax
-// 	cmpq	%rdx, %rax
-// 	cmovaq	%rax, %rdx
-// 	movl	$4, %eax
-// 	subq	%rdx, %rax
+// 	movups	(%rdi), %xmm0
+// 	movd	%esi, %xmm1
+// 	pshufd	$0, %xmm1, %xmm1
+// 	pcmpeqd	%xmm1, %xmm0
+// 	movmskps	%xmm0, %eax
+// 	bsfl	%eax, %ecx
+// 	movq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
 // ```

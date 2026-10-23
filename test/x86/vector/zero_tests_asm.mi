@@ -363,7 +363,6 @@ func @mask_any_eq {
 // 	movups	(%rsi), %xmm1
 // 	pcmpeqd	%xmm1, %xmm0
 // 	movmskps	%xmm0, %eax
-// 	andl	$15, %eax
 // 	testl	%eax, %eax
 // 	setne	%al
 // 	movzbl	%al, %eax
@@ -605,7 +604,6 @@ func @mask_all_eq_sse2 {
 // 	movups	(%rsi), %xmm1
 // 	pcmpeqd	%xmm1, %xmm0
 // 	movmskps	%xmm0, %eax
-// 	andl	$15, %eax
 // 	movq	$-1, %rcx
 // 	andl	$15, %ecx
 // 	cmpl	%ecx, %eax

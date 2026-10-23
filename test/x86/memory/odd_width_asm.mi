@@ -46,7 +46,6 @@ func @load24 {
 // 	movzbl	2(%rdi), %edi
 // 	shll	$16, %edi
 // 	orl	%edi, %eax
-// 	andl	$16777215, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

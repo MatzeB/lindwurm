@@ -11,7 +11,10 @@ The rules of `x86_extension_rule()` for `isel/extension.py`:
 - `and` with a mask of low bits clears everything above the mask.
 - A constant is extended from as few bits as it needs.
 - A right shift by a constant clears (`shr`) or copies the sign into (`sar`)
-  the bits it shifts in from the top.
+  the bits it shifts in from the top; a left shift by a constant, or an
+  `lea` of just a scaled index, moves a zero extension of its operand up by
+  as many bits.
+- `movmsk` writes one bit per lane, zero above them.
 - `setcc` writes 0 or 1 into the low byte, which is zero from bit 1 on
   within that byte; the rest of the register stays as it was.
 - An extension also passes on a narrower fact of its operand: `movzx` of a
@@ -28,17 +31,30 @@ from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from .gen.instructions import (
     I_AND32ri,
     I_AND64ri32,
+    I_LEA64_32r,
+    I_LEA64r,
     I_MOV32ri,
     I_MOV64ri,
     I_MOV64ri32,
+    I_MOVMSKPDrr,
+    I_MOVMSKPSrr,
+    I_PMOVMSKBrr,
     I_SAR32ri,
     I_SAR64ri,
     I_SETCCr,
+    I_SHL32ri,
+    I_SHL64ri,
     I_SHR32ri,
     I_SHR64ri,
+    I_VMOVMSKPDrr,
+    I_VMOVMSKPDYrr,
+    I_VMOVMSKPSrr,
+    I_VMOVMSKPSYrr,
+    I_VPMOVMSKBrr,
 )
 from .gen.registers import X86SubReg
 from .instruction_lists import BITWISE, EXTENSIONS, REGISTER_EXTENSIONS
+from .operands import AddressProperties
 
 ZERO = ExtensionKind.ZERO
 SIGN = ExtensionKind.SIGN
@@ -50,6 +66,19 @@ _EXTENSION_FACTS: dict[object, Extensions] = {
 }
 
 _WRITES_32 = Extension(32, ZERO)
+
+# The lanes of each `movmsk`, the bits it writes; the 32 of `vpmovmskb`
+# with YMM are those of any 32-bit write.
+_MOVMSK_LANES: dict[object, int] = {
+    I_MOVMSKPDrr: 2,
+    I_VMOVMSKPDrr: 2,
+    I_MOVMSKPSrr: 4,
+    I_VMOVMSKPSrr: 4,
+    I_VMOVMSKPDYrr: 4,
+    I_VMOVMSKPSYrr: 8,
+    I_PMOVMSKBrr: 16,
+    I_VPMOVMSKBrr: 16,
+}
 
 
 def _constant(value: int, width: int) -> Extension:
@@ -88,6 +117,20 @@ def _operand(result: Value, index: int) -> Value | None:
     assert isinstance(result.owner, Operation)
     value = result.owner.operands[index].value
     return value if isinstance(value.owner, Operation) else None
+
+
+def _scaled_index(address: AddressProperties) -> bool:
+    """Whether `address` is just a scaled index register."""
+    constant = address.address
+    return (
+        address.base < 0
+        and address.index >= 0
+        and address.segment is None
+        and (
+            constant is None
+            or (constant.offset == 0 and constant.symbol_or_stackaddress is None)
+        )
+    )
 
 
 def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
@@ -137,6 +180,20 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
         count = properties.src2 % width
         if count:
             facts.append(Extension(width - count, ZERO))
+    elif name in (I_SHL32ri, I_SHL64ri) and result is operation.results[0]:
+        width = 32 if name is I_SHL32ri else 64
+        count = properties.src2 % width
+        bits = _zero_bits(known, _operand(result, 0), width)
+        if bits is not None and bits + count < width:
+            facts.append(Extension(bits + count, ZERO))
+    elif name in (I_LEA64_32r, I_LEA64r) and _scaled_index(properties.src):
+        address = properties.src
+        width = 32 if name is I_LEA64_32r else 64
+        bits = _zero_bits(known, _operand(result, address.index), width)
+        if bits is not None and bits + address.scale < width:
+            facts.append(Extension(bits + address.scale, ZERO))
+    elif (lanes := _MOVMSK_LANES.get(name)) is not None:
+        facts.append(Extension(lanes, ZERO))
     elif name in (I_SAR32ri, I_SAR64ri) and result is operation.results[0]:
         width = 32 if name is I_SAR32ri else 64
         count = properties.src2 % width

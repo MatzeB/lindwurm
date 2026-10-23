@@ -434,8 +434,9 @@ code shows in the existing captures and is checked there.
    vectors (test/x86/vector/vector_mask_graphs.mi), and a mask whose every
    reader feeds only operations that unroll stays `<N x i1>`
    (`_lane_bound_masks()`), where a select or `cmov` per lane beats an
-   integer blend per lane: `llvm.experimental.cttz.elts` expands to a
-   select whose unsigned maximum goes lane by lane (cttz_elts_asm.mi).
+   integer blend per lane, as for the select whose unsigned maximum
+   `llvm.experimental.cttz.elts` of more than 32 lanes expands to; with
+   fewer it counts the mask's bits (cttz_elts_asm.mi).
    A shared mask read by a packed operation, such as a bitcast testing for
    any set lane, still promotes even when another reader goes lane by lane
    (cttz_shared_mask.mi).

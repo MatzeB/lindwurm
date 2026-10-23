@@ -140,8 +140,8 @@ func @insert_v8i16 {
 //   ^exit(%15:state):
 // }
 // data {
-// declare i64 @llvm.vector.reduce.umax.v4i64(<4 x i64>)
-// declare i64 @llvm.umax.i64(i64, i64)
+// declare i32 @llvm.cttz.i32(i32, i1)
+// declare i32 @llvm.x86.sse2.movmsk.pd(<2 x double>)
 // }
 // ```
 func @first_above {
@@ -168,67 +168,56 @@ func @first_above {
 //     %1:llvm<i32> = g.constant [constant="i32 1"]
 //     %2:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<<4 x double>>] %1
 //     %llvm.experimental.cttz.elts.i64.v4i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v4i1]
-//     %3:llvm<double> = g.poison
-//     %4:llvm<double> = g.poison
-//     %5:llvm<double> = g.poison
-//     %6:llvm<double>, %7:state = g.load [align=8] %p, %0
-//     %8:llvm<i64> = g.constant [constant="i64 8"]
-//     %9:llvm<ptr> = g.ptr_add %p, %8
-//     %10:llvm<double>, %11:state = g.load [align=8] %9, %0
-//     %12:llvm<i64> = g.constant [constant="i64 16"]
-//     %13:llvm<ptr> = g.ptr_add %p, %12
-//     %14:llvm<double>, %15:state = g.load [align=8] %13, %0
-//     %16:llvm<i64> = g.constant [constant="i64 24"]
-//     %17:llvm<ptr> = g.ptr_add %p, %16
-//     %18:llvm<double>, %19:state = g.load [align=8] %17, %0
-//     %20:llvm<<2 x double>> = g.poison
-//     %21:llvm<i32> = g.constant [constant="i32 0"]
-//     %22:llvm<<2 x double>> = g.insert_element %20, %6, %21
-//     %23:llvm<i32> = g.constant [constant="i32 1"]
-//     %24:llvm<<2 x double>> = g.insert_element %22, %10, %23
-//     %25:llvm<<2 x double>> = g.poison
-//     %26:llvm<i32> = g.constant [constant="i32 0"]
-//     %27:llvm<<2 x double>> = g.insert_element %25, %14, %26
-//     %28:llvm<i32> = g.constant [constant="i32 1"]
-//     %29:llvm<<2 x double>> = g.insert_element %27, %18, %28
-//     %30:llvm<i1> = g.fcmp [pred=$g.ogt] %6, %limit
-//     %31:llvm<i1> = g.fcmp [pred=$g.ogt] %10, %limit
-//     %32:llvm<i1> = g.fcmp [pred=$g.ogt] %14, %limit
-//     %33:llvm<i1> = g.fcmp [pred=$g.ogt] %18, %limit
-//     %34:llvm<i64> = g.select %30, %56, %60
-//     %35:llvm<i64> = g.select %31, %57, %61
-//     %36:llvm<i64> = g.select %32, %58, %62
-//     %37:llvm<i64> = g.select %33, %59, %63
-//     %38:llvm<ptr> = g.global [@llvm.umax.i64]
-//     %39:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %38, %34, %35
-//     %40:llvm<ptr> = g.global [@llvm.umax.i64]
-//     %41:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %40, %39, %36
-//     %42:llvm<ptr> = g.global [@llvm.umax.i64]
-//     %43:llvm<i64> = g.call [function_type=llvm<"i64 (i64, i64)">] %42, %41, %37
-//     %44:llvm<i64> = g.sub %65, %43
-//     %45:state = g.store [align=16] %24, %2, %0
-//     %46:llvm<i64> = g.constant [constant="i64 16"]
+//     %3:llvm<<2 x double>> = g.poison
+//     %4:llvm<<2 x double>>, %5:state = g.load [align=8] %p, %0
+//     %6:llvm<i64> = g.constant [constant="i64 16"]
+//     %7:llvm<ptr> = g.ptr_add %p, %6
+//     %8:llvm<<2 x double>>, %9:state = g.load [align=8] %7, %0
+//     %10:llvm<i32> = g.constant [constant="i32 0"]
+//     %11:llvm<<2 x double>> = g.insert_element %3, %limit, %10
+//     %12:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 0>"]
+//     %13:llvm<<2 x double>> = g.shuffle_vector %11, %11, %12
+//     %14:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 0>"]
+//     %15:llvm<<2 x double>> = g.shuffle_vector %11, %11, %14
+//     %16:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %4, %13
+//     %17:llvm<<2 x i64>> = g.sext %16
+//     %18:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %8, %15
+//     %19:llvm<<2 x i64>> = g.sext %18
+//     %20:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %21:llvm<<2 x i64>> = g.shuffle_vector %17, %17, %20
+//     %22:llvm<<2 x double>> = g.bitcast %21
+//     %23:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %24:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %23, %22
+//     %25:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+//     %26:llvm<<2 x i64>> = g.shuffle_vector %19, %19, %25
+//     %27:llvm<<2 x double>> = g.bitcast %26
+//     %28:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
+//     %29:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %28, %27
+//     %30:llvm<i32> = g.constant [constant="i32 2"]
+//     %31:llvm<i32> = g.shl %29, %30
+//     %32:llvm<i32> = g.or %24, %31
+//     %33:llvm<i8> = g.trunc %32
+//     %34:llvm<i4> = g.trunc %33
+//     %35:llvm<i32> = g.zext %34
+//     %36:llvm<i32> = g.or %35, %50
+//     %37:llvm<i32> = g.call [function_type=llvm<"i32 (i32, i1)">] %51, %36, %52
+//     %38:llvm<i64> = g.zext %37
+//     %39:state = g.store [align=16] %4, %2, %0
+//     %40:llvm<i64> = g.constant [constant="i64 16"]
+//     %41:llvm<ptr> = g.ptr_add %2, %40
+//     %42:state = g.store [align=16] %8, %41, %39
+//     %43:llvm<i64> = g.constant [constant="i64 3"]
+//     %44:llvm<i64> = g.and %38, %43
+//     %45:llvm<i64> = g.constant [constant="i64 8"]
+//     %46:llvm<i64> = g.mul %44, %45
 //     %47:llvm<ptr> = g.ptr_add %2, %46
-//     %48:state = g.store [align=16] %29, %47, %45
-//     %49:llvm<i64> = g.constant [constant="i64 3"]
-//     %50:llvm<i64> = g.and %44, %49
-//     %51:llvm<i64> = g.constant [constant="i64 8"]
-//     %52:llvm<i64> = g.mul %50, %51
-//     %53:llvm<ptr> = g.ptr_add %2, %52
-//     %54:llvm<double>, %55:state = g.load [align=8] %53, %48
-//     %56:llvm<i64> = g.constant [constant="i64 4"]
-//     %57:llvm<i64> = g.constant [constant="i64 3"]
-//     %58:llvm<i64> = g.constant [constant="i64 2"]
-//     %59:llvm<i64> = g.constant [constant="i64 1"]
-//     %60:llvm<i64> = g.constant [constant="i64 0"]
-//     %61:llvm<i64> = g.constant [constant="i64 0"]
-//     %62:llvm<i64> = g.constant [constant="i64 0"]
-//     %63:llvm<i64> = g.constant [constant="i64 0"]
-//     %64:llvm<ptr> = g.global [@llvm.vector.reduce.umax.v4i64]
-//     %65:llvm<i64> = g.constant [constant="i64 4"]
-//     %66:state = g.state_join %7:state, %11:state, %15:state, %19:state
+//     %48:llvm<double>, %49:state = g.load [align=8] %47, %42
+//     %50:llvm<i32> = g.constant [constant="i32 16"]
+//     %51:llvm<ptr> = g.global [@llvm.cttz.i32]
+//     %52:llvm<i1> = g.constant [constant="i1 true"]
+//     %53:state = g.state_join %5:state, %9:state
 //     g.return
-//     > ^exit %66, %54
-//   ^exit(%67:state, %68:llvm<double>):
+//     > ^exit %53, %48
+//   ^exit(%54:state, %55:llvm<double>):
 // }
 // ```
