@@ -733,6 +733,8 @@ def _load_splats(ctx: X86ISel, load: Operation) -> list[Operation]:
     a scalar materialization. Broadcasting changes neither access width nor
     state dependencies; scalar users still read the original low lane.
     The read dominates its users, including splats in successor blocks.
+    Widen to YMM only for a same-block demand: a wide splat in a different
+    path must not force low-half extracts on the original narrow paths.
     """
     typ = g.value_type(load.results[0])
     if (
@@ -766,6 +768,16 @@ def _load_splats(ctx: X86ISel, load: Operation) -> list[Operation]:
             )
             if feature in ctx.policy.features and shuffle not in splats:
                 splats.append(shuffle)
+    if not any(
+        shuffle.block is load.block
+        and vector_bits(g.value_type(shuffle.results[0])) == 256
+        for shuffle in splats
+    ):
+        splats = [
+            shuffle
+            for shuffle in splats
+            if vector_bits(g.value_type(shuffle.results[0])) <= 128
+        ]
     return splats
 
 

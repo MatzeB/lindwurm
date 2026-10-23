@@ -18,6 +18,7 @@ declare void @overwrite(ptr) #4
 declare double @mixed_widths(ptr, ptr, ptr, ptr) #0
 declare void @cross_block(ptr, ptr, i1) #0
 declare void @partial_mask(ptr, ptr) #0
+declare double @conditional_widths(ptr, ptr, ptr, i1) #0
 attributes #0 = { "target-cpu"="x86-64-v3" }
 attributes #1 = { "target-features"="+avx,-avx2" }
 attributes #2 = { "target-features"="+sse3,-avx,-avx2" }
@@ -427,14 +428,14 @@ func @cross_block {
 // ```output
 // cross_block:
 // 	.cfi_startproc
-// 	vbroadcastsd	(%rdi), %ymm0
+// 	vmovsd	(%rdi), %xmm0
 // 	testb	$1, %dl
 // 	jne	.LBB14_2
-// 	vzeroupper
 // 	retq
 // .LBB14_2:
 // 	vmovsd	.Lconst.cross_block.f64.4022000000000000(%rip), %xmm1
 // 	vmovsd	%xmm1, (%rdi)
+// 	vbroadcastsd	%xmm0, %ymm0
 // 	vmovups	%ymm0, (%rsi)
 // 	vzeroupper
 // 	retq
@@ -465,4 +466,55 @@ func @partial_mask {
 // 	vmovups	%xmm0, (%rsi)
 // 	retq
 // 	.cfi_endproc
+// ```
+func @conditional_widths {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %narrow:llvm<ptr>, %wide:llvm<ptr>, %condition:llvm<i1>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x double>> = g.poison
+    %5:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %6:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %7:llvm<<2 x double>> = g.poison
+    %8:llvm<i64> = g.constant [constant="i64 0"]
+    %9:llvm<<2 x double>> = g.poison
+    %v:llvm<double>, %10:state = g.load [align=1] %p, %0
+    %i:llvm<<2 x double>> = g.insert_element %9, %v, %8
+    %s:llvm<<2 x double>> = g.shuffle_vector %i, %7, %6
+    %11:state = g.store [align=1] %s, %narrow, %10
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^yes %11
+    > ^done %11
+  ^yes(%12:state):
+    %13:state = g.store [align=1] %5, %p, %12
+    %j:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %t:llvm<<4 x double>> = g.shuffle_vector %j, %2, %1
+    %14:state = g.store [align=1] %t, %wide, %13
+    g.br
+    > ^done %14
+  ^done(%15:state):
+    g.return
+    > ^exit %15, %v
+  ^exit(%16:state, %17:llvm<double>):
+}
+// ```output
+// conditional_widths:
+// 	.cfi_startproc
+// 	vmovddup	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	testb	$1, %cl
+// 	jne	.LBB16_2
+// 	retq
+// .LBB16_2:
+// 	vmovsd	.Lconst.conditional_widths.f64.4022000000000000(%rip), %xmm1
+// 	vmovsd	%xmm1, (%rdi)
+// 	vbroadcastsd	%xmm0, %ymm1
+// 	vmovups	%ymm1, (%rdx)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.conditional_widths.f64.4022000000000000:
+// 	.quad	4621256167635550208
 // ```

@@ -138,6 +138,22 @@ define void @partial_mask(ptr %p, ptr %out) #0 {
   ret void
 }
 
+define double @conditional_widths(ptr %p, ptr %narrow, ptr %wide, i1 %condition) #0 {
+  %v = load double, ptr %p, align 1
+  %i = insertelement <2 x double> poison, double %v, i64 0
+  %s = shufflevector <2 x double> %i, <2 x double> poison, <2 x i32> zeroinitializer
+  store <2 x double> %s, ptr %narrow, align 1
+  br i1 %condition, label %yes, label %done
+yes:
+  store double 9.0, ptr %p, align 1
+  %j = insertelement <4 x double> poison, double %v, i64 0
+  %t = shufflevector <4 x double> %j, <4 x double> poison, <4 x i32> zeroinitializer
+  store <4 x double> %t, ptr %wide, align 1
+  br label %done
+done:
+  ret double %v
+}
+
 attributes #0 = { "target-cpu"="x86-64-v3" }
 attributes #1 = { "target-features"="+avx,-avx2" }
 attributes #2 = { "target-features"="+sse3,-avx,-avx2" }

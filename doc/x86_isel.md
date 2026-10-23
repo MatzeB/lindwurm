@@ -447,8 +447,10 @@ Floating scalar loads with splat users can instead select a memory
 broadcast at the load itself (`_isel_vectors.select_splat_load()`,
 doc/x86_vectors.md). The load's state edges and access width are retained,
 and its scalar and vector users share the result. This lets a later splat
-reuse the original read even after aliasing stores or calls. It also
-avoids materializing a scalar load before selecting its vector user.
+reuse the original read even after aliasing stores or calls. A YMM
+broadcast requires a same-block demand to avoid widening the value only
+for another control-flow path. It also avoids materializing a scalar
+load before selecting its vector user.
 
 Scalar floating-point and packed binary selection share `_match_binary_load()`
 to choose between legal memory operands. For commutative operations, an

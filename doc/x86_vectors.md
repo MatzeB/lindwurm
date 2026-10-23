@@ -997,9 +997,12 @@ with the same scalar; its memory stores still use only the LLVM width.
 The broadcast reads exactly the original scalar bytes and retains the
 load's input and output state. This handles loads selected first through
 an intervening store or call, as well as shared scalar/splat readers.
-The load dominates its uses, so a successor-block splat can use the same
-value. The selector maps each splat to the vector result and scalar users
-to its low XMM half. Existing low-half combines let untied consumers read
+The load dominates its uses, so a successor-block narrow splat can use
+the same value. Widening to YMM requires a splat in the load's own block.
+A wide splat used only on another path stays at that use; otherwise a
+cold vector path can force low-half extracts in hot narrow paths.
+The selector maps each splat to the vector result and scalar users to
+its low XMM half. Existing low-half combines let untied consumers read
 that half in place; scalar users observe only their original low lane.
 The matched splats need no additional memory access, and aliasing writes
 remain after the original read. Atomic/volatile loads and unsupported feature

@@ -18,6 +18,7 @@ declare void @overwrite(ptr) #4
 declare double @mixed_widths(ptr, ptr, ptr, ptr) #0
 declare void @cross_block(ptr, ptr, i1) #0
 declare void @partial_mask(ptr, ptr) #0
+declare double @conditional_widths(ptr, ptr, ptr, i1) #0
 attributes #0 = { "target-cpu"="x86-64-v3" }
 attributes #1 = { "target-features"="+avx,-avx2" }
 attributes #2 = { "target-features"="+sse3,-avx,-avx2" }
@@ -488,21 +489,21 @@ func @cross_block {
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.eflags = x.TEST8ri [1] %3:x.gr64<sub_8bit>
-//     %12:state, %13:x.vr256 = x.VBROADCASTSDYrm [(#1)] %0:state, %1:x.gr64
-//     %14:x.vr128 = x.VEXTRACTI128rri [0] %13:x.vr256
-//     %15:state, %16:x.vr128 = x.VMOVSDrm [@const.cross_block.f64.4022000000000000@RIPREL] %17:state
-//     %17:state = g.arbitrary [state]
+//     %12:state, %13:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %14:state, %15:x.vr128 = x.VMOVSDrm [@const.cross_block.f64.4022000000000000@RIPREL] %16:state
+//     %16:state = g.arbitrary [state]
 //     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %11:x.eflags
 //     > ^yes %12
 //     > ^done %12
-//   ^done(%18:state):
+//   ^done(%17:state):
 //     x.RET64
-//     > ^exit %18, %4, %5, %6, %7, %8, %9, %10
-//   ^yes(%19:state):
-//     %20:state = x.VMOVUPSYmr [(#2)] %21:state, %13:x.vr256, %2:x.gr64
-//     %21:state = x.VMOVSDmr [(#2)] %19:state, %16:x.vr128, %1:x.gr64
+//     > ^exit %17, %4, %5, %6, %7, %8, %9, %10
+//   ^yes(%18:state):
+//     %19:state = x.VMOVUPSYmr [(#2)] %21:state, %20:x.vr256, %2:x.gr64
+//     %20:x.vr256 = x.VBROADCASTSDYrr %13:x.vr128
+//     %21:state = x.VMOVSDmr [(#2)] %18:state, %15:x.vr128, %1:x.gr64
 //     x.JMP_1
-//     > ^done %20
+//     > ^done %19
 //   ^exit(%22:state, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
@@ -530,5 +531,67 @@ func @partial_mask {
 //     x.RET64
 //     > ^exit %10, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%13:state, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @conditional_widths {
+  attributes "target-cpu"="x86-64-v3"
+  constant_pool {
+    @const.conditional_widths.f64.4022000000000000 = private unnamed_addr constant double 9.000000e+00, align 8
+  }
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %narrow:i64<ptr>[x.rsi], %wide:i64<ptr>[x.rdx], %condition:i32<i1>[x.rcx]):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<<4 x double>> = g.poison
+    %4:i64<ptr> = g.global [@const.conditional_widths.f64.4022000000000000]
+    %5:state = g.arbitrary [state]
+    %6:llvm<double>, %7:state = g.load [align=8] %4, %5
+    %8:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %9:llvm<<2 x double>> = g.poison
+    %10:i64 = g.iconst [0]
+    %11:llvm<<2 x double>> = g.poison
+    %v:llvm<double>, %12:state = g.load [align=1] %p, %0
+    %i:llvm<<2 x double>> = g.insert_element %11, %v, %10
+    %s:llvm<<2 x double>> = g.shuffle_vector %i, %9, %8
+    %13:state = g.store [align=1] %s, %narrow, %12
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^yes %13
+    > ^done %13
+  ^yes(%14:state):
+    %15:state = g.store [align=1] %6, %p, %14
+    %j:llvm<<4 x double>> = g.insert_element %3, %v, %10
+    %t:llvm<<4 x double>> = g.shuffle_vector %j, %2, %1
+    %16:state = g.store [align=1] %t, %wide, %15
+    g.br
+    > ^done %16
+  ^done(%17:state):
+    g.return
+    > ^exit %17, %v
+  ^exit(%18:state, %19:llvm<double>[x.xmm0]):
+}
+// ```output
+// func @conditional_widths {
+//   attributes "target-cpu"="x86-64-v3"
+//   constant_pool {
+//     @const.conditional_widths.f64.4022000000000000 = private unnamed_addr constant double 9.000000e+00, align 8
+//   }
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state, %13:x.vr128 = x.VMOVDDUPrm [(#1)] %0:state, %1:x.gr64
+//     %14:x.eflags = x.TEST8ri [1] %4:x.gr64<sub_8bit>
+//     %15:state = x.VMOVUPSmr [(#2)] %12:state, %13:x.vr128, %2:x.gr64
+//     %16:state, %17:x.vr128 = x.VMOVSDrm [@const.conditional_widths.f64.4022000000000000@RIPREL] %18:state
+//     %18:state = g.arbitrary [state]
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %14:x.eflags
+//     > ^yes %15
+//     > ^done %15
+//   ^done(%19:state):
+//     x.RET64
+//     > ^exit %19, %13, %5, %6, %7, %8, %9, %10, %11
+//   ^yes(%20:state):
+//     %21:state = x.VMOVUPSYmr [(#2)] %23:state, %22:x.vr256, %3:x.gr64
+//     %22:x.vr256 = x.VBROADCASTSDYrr %13:x.vr128
+//     %23:state = x.VMOVSDmr [(#2)] %20:state, %17:x.vr128, %1:x.gr64
+//     x.JMP_1
+//     > ^done %21
+//   ^exit(%24:state, %25:x.xmm0, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 // }
 // ```
