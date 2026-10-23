@@ -171,17 +171,34 @@ ExtendUsesToFormExtLoad): the target folds the load into the extension,
 block than the load's moves into the load's block first, as LLVM's
 CodeGenPrepare moves it (moveExtToFormExtLoad) for the selector to see
 both: the load runs there anyway, and the extended value then dominates
-every other user. Extensions of the same kind and width in several blocks
-become that one. A load extended both with and without the sign is left to
-selection. An extension of an extension is one: `sext(sext x)` and
-`zext(zext x)` of the inner kind, `sext(zext x)` a `zext`; `trunc(ext x)`
-is `x`, a narrower extension or a truncation, unless the extension has
-other users, which it may have taken a load for.
+every other user. A sparse row's bounds, `a[i] < a[i + 1]` compared narrow
+and extended only once the row is entered, are then loaded extended.
+Extensions of the same kind and width in several blocks become that one,
+such as strength reduction's copy in another block. A load extended both
+with and without the sign is left to selection. An extension of an
+extension is one: `sext(sext x)` and `zext(zext x)` of the inner kind,
+`sext(zext x)` a `zext`; `trunc(ext x)` is `x`, a narrower extension or a
+truncation, unless the extension has other users, which it may have taken a
+load for.
 
 `ashr (shl x, c), c` that leaves 8, 16 or 32 bits is `sext (trunc x)`, as
 DAGCombiner makes a sign_extend_inreg of it: one `movsx` instead of two
 shifts, and where `x` is a load, the narrowing of loads below lets the
 extension read the low bytes from memory (`movsbl (mem)`).
+
+The extension moves through an `add nsw` of a constant where `sext(x)` is
+already at hand, as CodeGenPrepare's type promotion does: `sext(x + c)` is
+`sext(x) + c`, and the narrow sum's other users read that truncated. A
+relaxation's first index after the diagonal, `a[i] + 1`, compared and
+extended, then needs one `leaq 1(%r8), %r9` and compares its low half.
+
+A block argument that every incoming edge passes the same value as another
+argument of the block, or undef or poison, which may become any value, is
+that other argument. The loop vectorizer's join after a remainder loop has
+two such sums: one for the exit, poison on the edge that cannot leave, and
+one for the unrolled loop, the start value on that edge. Apart, they get
+two registers and a copy on each way in, in front of a branch that mostly
+skips the unrolled loop.
 
 Ordinary integer loads whose data users all truncate or mask off high bits
 read only the demanded low bytes, rounded up to a native byte, word or
@@ -227,7 +244,11 @@ table indices (DES's S-box lookups `sp[(x >> c) & 63]`):
   bits the left shift puts back; an address then scales by `2**(s - c)` and
   no shift is left, as in LLVM's x86 `foldMaskedShiftToScaledMask`. The
   result is the same integer, so the flags stay. Both inner operations must
-  have no other use, or the rewrite would add work.
+  have no other use, or the rewrite would add work. A zero extension of a
+  truncation to an odd width, back to the original type, counts as the mask
+  it becomes in scalar legalization: strength reduction expands a vector
+  loop's trip count `n & -8` as `zext(trunc i61 (n >> 3)) << 3`, and that is
+  one `and` again.
 - `(x >> c) & (2**n - 1)` of an integer wider than the target's
   `free_narrow_bits`, with `c + n` equal to that width, is the narrow shift
   of the truncated `x`, zero-extended: it leaves just `n` bits, so the mask

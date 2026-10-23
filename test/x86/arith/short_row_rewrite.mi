@@ -1,0 +1,180 @@
+// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// Short sparse rows (AMGmk, HPCCG): bounds loaded where they are compared
+// and extended only once the row is entered, an extended `a[i] + 1`, a
+// vector loop's trip count expanded through an odd-width truncation, and an
+// epilogue join whose two sums differ only where one is poison
+// (isel/generic_rewrite.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @row_bounds(ptr)
+declare i64 @row_after_first(ptr)
+declare i64 @trip_count(i64)
+declare double @epilogue_join(i1, i1, double, double)
+}
+g = import generic
+// The extensions in ^row move up to their loads, which then load extended
+// for the compare too; strength reduction's second extension of %hi is the
+// same one.
+func @row_bounds {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %four:llvm<i64> = g.constant [constant="i64 4"]
+    %q:llvm<ptr> = g.ptr_add %p, %four
+    %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %hi:llvm<i32>, %2:state = g.load [align=4] %q, %0
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %lo, %hi
+    %3:state = g.state_join %1:state, %2:state
+    %zero:llvm<i64> = g.constant [constant="i64 0"]
+    g.br %c
+    > ^row %3
+    > ^exit %3, %zero
+  ^row(%4:state):
+    %wlo:llvm<i64> = g.sext %lo
+    %whi:llvm<i64> = g.sext %hi
+    %again:llvm<i64> = g.sext %hi
+    %n:llvm<i64> = g.sub [flags=("nsw")] %whi, %wlo
+    %m:llvm<i64> = g.add %n, %again
+    g.br
+    > ^exit %4, %m
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// func @row_bounds {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %four:llvm<i64> = g.constant [constant="i64 4"]
+//     %q:llvm<ptr> = g.ptr_add %p, %four
+//     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+//     %wlo:llvm<i64> = g.sext %lo
+//     %2:llvm<i32> = g.trunc %wlo
+//     %hi:llvm<i32>, %3:state = g.load [align=4] %q, %0
+//     %whi:llvm<i64> = g.sext %hi
+//     %4:llvm<i32> = g.trunc %whi
+//     %c:llvm<i1> = g.icmp [pred=$g.slt] %2, %4
+//     %5:state = g.state_join %1:state, %3:state
+//     %zero:llvm<i64> = g.constant [constant="i64 0"]
+//     g.br %c
+//     > ^row %5
+//     > ^exit %5, %zero
+//   ^row(%6:state):
+//     %n:llvm<i64> = g.sub [flags=("nsw")] %whi, %wlo
+//     %m:llvm<i64> = g.add %n, %whi
+//     g.br
+//     > ^exit %6, %m
+//   ^exit(%7:state, %8:llvm<i64>):
+// }
+// ```
+// `a[i] + 1` is compared narrow and extended as the row's first index: the
+// extended load plus one, compared through its low half.
+func @row_after_first {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %four:llvm<i64> = g.constant [constant="i64 4"]
+    %one:llvm<i32> = g.constant [constant="i32 1"]
+    %q:llvm<ptr> = g.ptr_add %p, %four
+    %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+    %wlo:llvm<i64> = g.sext %lo
+    %hi:llvm<i32>, %2:state = g.load [align=4] %q, %0
+    %next:llvm<i32> = g.add [flags=("nsw")] %lo, %one
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %next, %hi
+    %3:state = g.state_join %1:state, %2:state
+    g.br %c
+    > ^row %3
+    > ^exit %3, %wlo
+  ^row(%4:state):
+    %first:llvm<i64> = g.sext %next
+    g.br
+    > ^exit %4, %first
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// func @row_after_first {
+//   ^entry(%0:state, %p:llvm<ptr>):
+//     %four:llvm<i64> = g.constant [constant="i64 4"]
+//     %one:llvm<i32> = g.constant [constant="i32 1"]
+//     %q:llvm<ptr> = g.ptr_add %p, %four
+//     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
+//     %wlo:llvm<i64> = g.sext %lo
+//     %2:llvm<i32> = g.trunc %wlo
+//     %hi:llvm<i32>, %3:state = g.load [align=4] %q, %0
+//     %4:llvm<i64> = g.constant [constant="i64 1"]
+//     %5:llvm<i64> = g.add [flags=("nsw")] %wlo, %4
+//     %next:llvm<i32> = g.trunc %5
+//     %c:llvm<i1> = g.icmp [pred=$g.slt] %next, %hi
+//     %6:state = g.state_join %1:state, %3:state
+//     g.br %c
+//     > ^row %6
+//     > ^exit %6, %wlo
+//   ^row(%7:state):
+//     g.br
+//     > ^exit %7, %5
+//   ^exit(%8:state, %9:llvm<i64>):
+// }
+// ```
+// Strength reduction's `zext(trunc i61 (n >> 3)) << 3` is `n & -8` within
+// the low 64 bits.
+func @trip_count {
+  ^entry(%0:state, %n:llvm<i64>):
+    %three:llvm<i64> = g.constant [constant="i64 3"]
+    %d:llvm<i64> = g.lshr %n, %three
+    %t:llvm<i61> = g.trunc %d
+    %z:llvm<i64> = g.zext %t
+    %r:llvm<i64> = g.shl %z, %three
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// func @trip_count {
+//   ^entry(%0:state, %n:llvm<i64>):
+//     %three:llvm<i64> = g.constant [constant="i64 3"]
+//     %1:llvm<i64> = g.constant [constant="i64 2305843009213693951"]
+//     %2:llvm<i64> = g.constant [constant="i64 -8"]
+//     %r:llvm<i64> = g.and %n, %2
+//     g.return
+//     > ^exit %0, %r
+//   ^exit(%3:state, %4:llvm<i64>):
+// }
+// ```
+// ^join's %exit is poison where %unrolled is the start value, and the same
+// sum otherwise: one argument does for both.
+func @epilogue_join {
+  ^entry(%0:state, %c:llvm<i1>, %d:llvm<i1>, %start:llvm<double>, %x:llvm<double>):
+    %poison:llvm<double> = g.poison
+    g.br %c
+    > ^rest %0
+    > ^join %0, %poison, %start
+  ^rest(%1:state):
+    %sum:llvm<double> = g.fadd %start, %x
+    g.br
+    > ^join %1, %sum, %sum
+  ^join(%2:state, %exit:llvm<double>, %unrolled:llvm<double>):
+    %more:llvm<double> = g.fmul %unrolled, %x
+    g.br %d
+    > ^done %2, %exit
+    > ^done %2, %more
+  ^done(%3:state, %4:llvm<double>):
+    g.return
+    > ^exit %3, %4
+  ^exit(%5:state, %6:llvm<double>):
+}
+// ```output
+// func @epilogue_join {
+//   ^entry(%0:state, %c:llvm<i1>, %d:llvm<i1>, %start:llvm<double>, %x:llvm<double>):
+//     %poison:llvm<double> = g.poison
+//     g.br %c
+//     > ^rest %0
+//     > ^join %0, %start
+//   ^rest(%1:state):
+//     %sum:llvm<double> = g.fadd %start, %x
+//     g.br
+//     > ^join %1, %sum
+//   ^join(%2:state, %unrolled:llvm<double>):
+//     %more:llvm<double> = g.fmul %unrolled, %x
+//     g.br %d
+//     > ^done %2, %unrolled
+//     > ^done %2, %more
+//   ^done(%3:state, %4:llvm<double>):
+//     g.return
+//     > ^exit %3, %4
+//   ^exit(%5:state, %6:llvm<double>):
+// }
+// ```

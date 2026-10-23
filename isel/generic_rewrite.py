@@ -1258,6 +1258,110 @@ def _fold_extension_chain(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
+    """`sext(x + C)` of an `add nsw` is `sext(x) + C`, and the narrow sum
+    `trunc(sext(x) + C)`, where `sext(x)` is already computed in x's own
+    block: the sum then needs no extension and no narrow copy. A row's
+    `a[i] + 1` both compared and used as an index, where `a[i]` is loaded
+    extended (`_extend_load_for_its_users()`), becomes llc's
+    `leaq 1(%r8), %r9; cmpl %edi, %r9d`, as CodeGenPrepare's type
+    promotion moves the extension through the `add`."""
+    if operation.name is not ops.I_SExt:
+        return False
+    total = operation.operands[0].value
+    add = g.defining_op(total)
+    wide = g.value_type(operation.results[0])
+    if (
+        add is None
+        or add.name is not ops.I_Add
+        or not (g.attr(add, "flags") or 0) & FLAG_NSW
+        or not isinstance(wide, IntegerType)
+    ):
+        return False
+    source, addend = g.data_inputs(add)
+    constant = g.int_constant(addend)
+    narrow = g.value_type(total)
+    if constant is None or not isinstance(narrow, IntegerType):
+        return False
+    extended = _sign_extended(source, add, wide)
+    if extended is None:
+        return False
+    value = ctx.emit(
+        add,
+        ops.I_Add,
+        (
+            extended,
+            ctx.constant(add, wide, signed_low_bits(constant, narrow.bits)),
+        ),
+        LLVMValueType(wide),
+        flags=FLAG_NSW,
+    )
+    truncated = ctx.emit(add, ops.I_Trunc, (value,), LLVMValueType(narrow))
+    replace_uses_with(operation.results[0], value)
+    invalidate_operation(operation)
+    ctx.replace(add, truncated)
+    return True
+
+
+def _sign_extended(source: Value, user: Operation, wide: IntegerType) -> Value | None:
+    """`source` sign-extended to `wide`, if computed where it dominates
+    `user`: the truncation's operand where `source` truncates a sign
+    extension, or a `sext` of `source` in its own block."""
+    if g.matches(source, ops.I_Trunc):
+        inner = g.operation(source).operands[0].value
+        if g.matches(inner, ops.I_SExt) and g.value_type(inner) == wide:
+            return inner
+    owner = source.owner
+    home = owner if isinstance(owner, Block) else g.operation(source).block
+    for use in source.uses:
+        if not isinstance(use, OpOperand):
+            continue
+        extension = use.owner
+        if (
+            extension.name is ops.I_SExt
+            and extension.block is home
+            and g.value_type(extension.results[0]) == wide
+            and (
+                user.block is not home
+                or home.operations.index(extension) < home.operations.index(user)
+            )
+        ):
+            return extension.results[0]
+    return None
+
+
+def _mask_odd_truncation(ctx: RewriteContext, operation: Operation) -> bool:
+    """`zext(trunc x to iN)` back to x's width, N no register width, is
+    `x & (2**N - 1)`, which scalar legalization would make of it later.
+    Strength reduction expands a vector loop's trip count so,
+    `zext(trunc i28 (n >> 3)) << 3`, and as a mask the shifts fold
+    (`_fold_shifted_mask_scale()`) into one `and`, as DAGCombiner turns
+    the extension of a truncation into an `and`."""
+    if operation.name is not ops.I_ZExt:
+        return False
+    truncated = operation.operands[0].value
+    if not g.matches(truncated, ops.I_Trunc):
+        return False
+    source = g.operation(truncated).operands[0].value
+    narrow = g.value_type(truncated)
+    typ = g.value_type(operation.results[0])
+    if (
+        not isinstance(narrow, IntegerType)
+        or not isinstance(typ, IntegerType)
+        or g.value_type(source) != typ
+        or narrow.bits in (1, 8, 16, 32, 64)
+        or typ.bits > 64
+    ):
+        return False
+    mask = ctx.constant(operation, typ, (1 << narrow.bits) - 1)
+    ctx.replace(
+        operation, ctx.emit(operation, ops.I_And, (source, mask), LLVMValueType(typ))
+    )
+    if not truncated.uses:
+        invalidate_operation(g.operation(truncated))
+    return True
+
+
 def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
     return rewrite_relative_load(operation, ctx.layout)
 
@@ -1679,6 +1783,53 @@ def _merge_offset_arguments(ctx: RewriteContext) -> bool:
     return changed
 
 
+def _merge_congruent_arguments(ctx: RewriteContext) -> bool:
+    """Replace a block argument by an earlier one of the same block that
+    every incoming edge passes the same value, or passes where it passes
+    undef or poison, which may become any value. The loop vectorizer's
+    epilogue join has two: the sum for the exit, poison on the edge that
+    cannot leave, and the same sum for the unrolled loop, the row's start
+    value on that edge. Kept apart, they get two registers and a copy on
+    each way in."""
+    function = ctx.function
+    changed = False
+    for block in function:
+        if block is function.entry() or not block.ins:
+            continue
+        kept: list[Value] = []
+        for argument in list(block.arguments):
+            if not isinstance(argument.type, LLVMValueType):
+                continue
+            for index, first in enumerate(kept):
+                if first.type != argument.type:
+                    continue
+                if _covers(block, first, argument):
+                    replace_uses_with(argument, first)
+                    remove_block_argument(argument)
+                elif _covers(block, argument, first):
+                    replace_uses_with(first, argument)
+                    remove_block_argument(first)
+                    kept[index] = argument
+                else:
+                    continue
+                changed = True
+                break
+            else:
+                kept.append(argument)
+    return changed
+
+
+def _covers(block: Block, kept: Value, replaced: Value) -> bool:
+    """Whether every edge into `block` passes `replaced` what it passes
+    `kept`, or undef or poison."""
+    return all(
+        (value := edge.operands[replaced.number].value)
+        is edge.operands[kept.number].value
+        or g.is_undef_or_poison(value)
+        for edge in block.ins
+    )
+
+
 REWRITE_RULES = (
     _rewrite_double_fmul,
     _rewrite_gep,
@@ -1687,6 +1838,7 @@ REWRITE_RULES = (
     _rewrite_abs,
     _rewrite_freeze,
     _fold_constant_cast,
+    _mask_odd_truncation,
     _fold_shifted_mask_scale,
     _narrow_masked_shift,
     _merge_comparisons,
@@ -1698,6 +1850,7 @@ REWRITE_RULES = (
     _fold_masked_extension,
     _narrow_extended_comparison,
     _extend_load_for_its_users,
+    _extend_through_add,
     _fold_extension_chain,
     _combine_constant_adds,
     _distribute_multiply,
@@ -1746,6 +1899,7 @@ def rewrite_generic_mir(
         extend_loads,
     )
     changed = _merge_offset_arguments(ctx)
+    changed |= _merge_congruent_arguments(ctx)
     again = True
     while again:
         again = False
