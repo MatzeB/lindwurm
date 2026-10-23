@@ -3749,11 +3749,51 @@ def _isel_low_bit_mask(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     return None
 
 
+def _isel_clear_lowest_bit(ctx: X86ISel, llvm_and: Operation) -> Value | None:
+    """BMI's BLSR for full-width x & (x - 1), with a private decrement.
+
+    Zero wraps to all ones before the AND and still gives zero. Poison from
+    a flagged decrement permits the same refinement. Only ZF/SF of BLSR
+    describe its result like TEST; FLAG_PRODUCERS restricts flag reuse.
+    """
+    if X86Feature.FeatureBMI not in ctx.policy.features:
+        return None
+    bits = _gpr_bits(llvm_and.results[0])
+    if bits not in (32, 64):
+        return None
+    lhs, rhs = g.data_inputs(llvm_and)
+    for decremented, source in ((rhs, lhs), (lhs, rhs)):
+        if (
+            not g.matches(decremented, generic_ops.I_Add, generic_ops.I_Sub)
+            or _gpr_bits(decremented) != bits
+            or len(g.data_uses(decremented)) != 1
+        ):
+            continue
+        first, second = g.data_inputs(g.operation(decremented))
+        if g.matches(decremented, generic_ops.I_Add):
+            matches = (first is source and _is_all_ones(second, bits)) or (
+                second is source and _is_all_ones(first, bits)
+            )
+        else:
+            matches = first is source and _match_immediate_simple(second) == 1
+        if not matches:
+            continue
+        op = x86_instructions.I_BLSR64rr if bits == 64 else x86_instructions.I_BLSR32rr
+        operation = new_mi_operation(op, isel_parent(ctx, llvm_and))
+        _isel_reg_op(ctx, operation, op.OP_src1, source)
+        result = add_reg_res(operation, op.RES_dst)
+        add_reg_res(operation, op.RES_EFLAGS)
+        return result
+    return None
+
+
 def _isel_and(ctx: X86ISel, llvm_and: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_and)) is not None:
         assert isinstance(result, Value)
         return result
     if (result := _isel_low_bit_mask(ctx, llvm_and)) is not None:
+        return result
+    if (result := _isel_clear_lowest_bit(ctx, llvm_and)) is not None:
         return result
     if (result := _isel_and_not(ctx, llvm_and)) is not None:
         return result
@@ -3798,6 +3838,8 @@ def _isel_or(ctx: X86ISel, llvm_or: Operation) -> Value:
 def _isel_xor(ctx: X86ISel, llvm_xor: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_xor)) is not None:
         assert isinstance(result, Value)
+        return result
+    if (result := _isel_intrinsics.select_bit_scan_index(ctx, llvm_xor)) is not None:
         return result
     bits = g.attr(llvm_xor, "operation_bits") or _gpr_bits(llvm_xor.results[0])
     lhs, rhs = g.data_inputs(llvm_xor)

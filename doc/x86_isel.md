@@ -954,6 +954,32 @@ for one variable, which it does, where llc calls again.
   (`call_address_operand()` in isel/address_uses.py), so its sum folds into
   the memory operand. `llvm.x86.bmi.bzhi.32`/`.64`, which only code
   compiled for BMI2 calls, is `bzhi`.
+- **Clear-lowest-bit and highest-bit-index idioms**: for scalar i32/i64,
+  `x & (x - 1)` selects BMI's BLSR when the decrement has one use. Both
+  AND operand orders, `add x, -1` (either order) and `sub x, 1` match.
+  Zero still produces zero; overflow flags on the source decrement only
+  make additional inputs poison. Narrow logical widths, a shared decrement
+  and targets without BMI keep ordinary selection. A compare-only AND can
+  still select TEST through the earlier comparison folding path.
+
+  BLSR's ZF and SF describe the result, so zero/sign consumers may reuse
+  them and the scheduler may reconstruct them with TEST. CF instead tests
+  whether the input was zero, and PF is undefined: BLSR is deliberately
+  classified as a partial flag producer. Other conditions retain their
+  own comparison, including signed-greater even though BLSR clears OF.
+  See the [Intel instruction reference](https://cdrdv2-public.intel.com/835757/325383-sdm-vol-2abcd.pdf).
+
+  `ctlz(x, true) xor (width - 1)` selects BSR directly for i32/i64 when
+  the count has one use. Zero is already poison; `ctlz(x, false)` must keep
+  its defined zero result. An intervening freeze, a different XOR constant
+  or a shared count prevents the fold. As in
+  [LLVM's BSR combine](https://reviews.llvm.org/D141464), a target with both
+  LZCNT and `TuningFastLZCNT` keeps LZCNT/XOR. BSR uses the existing tied
+  ARBITRARY fallback operand; its destination dependency remains subject
+  to allocation, and fewer instructions alone do not establish lower
+  latency. This fold does not change allocation or false-dependency policy.
+  BSR's flags describe its input, so a comparison of the resulting index
+  needs a separate TEST. Loads remain separate in this register-form fold.
 - **Masked shift counts and low-bit extraction** (`x86/isel/__init__.py`):
   a full-width register shift or register `bt` reads only the low count bits.
   Selection bypasses zero extensions whose source defines every hardware

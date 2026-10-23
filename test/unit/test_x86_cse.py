@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from io import StringIO
 
+import pytest
+
 from ir_transform.cse import cse_function
 from mir.mifunction import MIFunction
 from scheduler.schedule import schedule_function
@@ -133,12 +135,19 @@ def test_scheduler_recomputes_flags_with_a_comparison() -> None:
     assert not entry.operations[0].results[1].uses
 
 
-def test_scheduler_recomputes_flags_of_an_addition_with_a_test() -> None:
+@pytest.mark.parametrize(
+    "producer",
+    [
+        "x.ADD32rr %a:x.gr64<sub_32bit>, %b:x.gr64<sub_32bit>",
+        "x.BLSR32rr %a:x.gr64<sub_32bit>",
+    ],
+)
+def test_scheduler_recomputes_result_flags_with_a_test(producer: str) -> None:
     function = _function(
         """
       func @f {
         ^entry(%s:state, %a:x.rdi, %b:x.rsi):
-          %x:x.gr64<sub_32bit>, %xf:x.eflags = x.ADD32rr %a:x.gr64<sub_32bit>, %b:x.gr64<sub_32bit>
+          %x:x.gr64<sub_32bit>, %xf:x.eflags = PRODUCER
           x.JMP_1
           > ^mid %s
         ^mid(%s0:state):
@@ -153,7 +162,7 @@ def test_scheduler_recomputes_flags_of_an_addition_with_a_test() -> None:
           > ^exit %s2, %a
         ^exit(%end:state, %result:x.rax):
       }
-        """
+        """.replace("PRODUCER", producer)
     )
     schedule_function(function, UNSPILLABLE_REGISTERS, recompute_flags)
     mid = function.blocks[1]
@@ -162,6 +171,24 @@ def test_scheduler_recomputes_flags_of_an_addition_with_a_test() -> None:
     total = function.entry().operations[0].results[0]
     assert [operand.value for operand in test.operands] == [total, total]
     assert branch.operands[0].value is test.results[0]
+
+
+@pytest.mark.parametrize("condition", ["below", "parity"])
+def test_blsr_input_or_undefined_flags_cannot_be_recomputed(condition: str) -> None:
+    function = _function(
+        """
+      func @f {
+        ^entry(%s:state, %a:x.rdi):
+          %x:x.gr64, %xf:x.eflags = x.BLSR64rr %a:x.gr64
+          %b:x.gr64<sub_8bit> = x.SETCCr [COND] %xf:x.eflags
+          x.RET64
+          > ^exit %s, %b
+        ^exit(%end:state, %result:x.gr64<sub_8bit>[x.rax]):
+      }
+        """.replace("COND", "$x." + condition)
+    )
+    producer, consumer, _ = function.entry().operations
+    assert recompute_flags(producer, consumer) is None
 
 
 """CSE fixtures for x86 MIR text."""

@@ -130,6 +130,9 @@ UNFOLD_READ_MODIFY_WRITE: dict[
 # the same flags, OF and CF cleared; after the arithmetic ones only ZF and SF
 # are, OF and CF being overflow and carry (x86/isel/__init__.py, x86/flags.py).
 FLAG_PRODUCERS: dict[MIOperationName, tuple[bool, int]] = {
+    # BLSR's CF tests the input, and PF is undefined. Only ZF/SF match TEST.
+    ins.I_BLSR32rr: (False, 32),
+    ins.I_BLSR64rr: (False, 64),
     ins.I_ADD32rr: (False, 32),
     ins.I_ADD32rm: (False, 32),
     ins.I_ADD32ri: (False, 32),

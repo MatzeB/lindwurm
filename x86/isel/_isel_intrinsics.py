@@ -10,6 +10,9 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
   zero source (the tied `fallback` operand), then XOR with width-1 turns the
   bit index into the count. A fallback of 2*width-1 makes that 64 for a zero
   i64. An i8 is zero-extended and counted in 32 bits.
+- A single-use, poison-on-zero i32/i64 `ctlz` XOR width-1 selects BSR
+  directly, unless the target has LZCNT with TuningFastLZCNT. The XOR's
+  flags cannot be replaced by BSR's flags, which describe its source.
 - `cttz` is TZCNT, or BSF with the width as fallback. For i8 and i16, a bit
   set just above the width ends the search there instead, in 32 bits.
 - `ctpop` is POPCNT, of i8 and i16 zero-extended to 32 bits. Without POPCNT
@@ -232,6 +235,43 @@ def _ctlz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     index = _bit_scan(ctx, _BSR[32 if bits == 8 else bits], block, source, fallback)
     xor = insn.I_XOR64ri32 if bits == 64 else insn.I_XOR32ri
     return _binary_immediate(xor, block, index, bits - 1)
+
+
+def select_bit_scan_index(ctx: X86ISel, xor: Operation) -> Value | None:
+    """Fold a private poison-on-zero ctlz XOR width-1 to a BSR index.
+
+    Keep LZCNT on targets that tune it faster than BSR, as LLVM does. BSR
+    uses the existing tied ARBITRARY fallback: zero has no defined result.
+    No flags of the XOR survive this fold; BSR's ZF describes its input.
+    """
+    bits = g.integer_bits(xor.results[0])
+    if bits not in (32, 64) or (
+        X86Feature.FeatureLZCNT in ctx.policy.features
+        and X86Feature.TuningFastLZCNT in ctx.policy.features
+    ):
+        return None
+    lhs, rhs = g.data_inputs(xor)
+    for count, mask in ((lhs, rhs), (rhs, lhs)):
+        if (
+            g.int_constant(mask) != bits - 1
+            or not g.matches(count, generic_ops.I_Call)
+            or g.integer_bits(count) != bits
+            or len(g.data_uses(count)) != 1
+        ):
+            continue
+        call = g.operation(count)
+        target = g.data_inputs(call)[0]
+        name = f"llvm.ctlz.i{bits}"
+        if (
+            g.attr(target, "name") != name
+            or g.attr(call, "bundles")
+            or not _zero_is_poison(call, name)
+        ):
+            continue
+        source = g.call_arguments(call)[0]
+        isel._isel_builtin_state(ctx, call)
+        return _bit_scan(ctx, _BSR[bits], isel_parent(ctx, xor), source, None)
+    return None
 
 
 def _cttz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
