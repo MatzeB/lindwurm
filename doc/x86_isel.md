@@ -950,6 +950,9 @@ for one variable, which it does, where llc calls again.
   Selection bypasses an AND preserving all those bits, including through
   zero extensions whose source defines every hardware count bit. It keeps
   narrower masks and does not apply this rule to narrow logical data widths.
+  Only one AND is bypassed: recursively removing nested masks can extend
+  the raw count's live range while a shared range test still needs the
+  intermediate masked count.
   This removes the count computation at target selection, not by introducing
   an unmasked generic shift: an explicitly masked, defined source stays
   defined even when the original input count exceeds the data width.

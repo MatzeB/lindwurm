@@ -2374,10 +2374,11 @@ def _strip_count_mask(count: Value, bits: int, register_bits: int) -> Value:
         for value, mask in ((first, second), (second, first)):
             constant = _match_immediate_simple(mask)
             if constant is not None and constant & (bits - 1) == bits - 1:
-                count = value
-                break
-        else:
-            break
+                # Keep the existing one-mask boundary: a nested mask may
+                # also feed a range test, and bypassing it extends the raw
+                # count's live range without removing that computation.
+                return value
+        break
     return count
 
 
