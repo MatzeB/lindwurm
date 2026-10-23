@@ -36,6 +36,266 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: shift-count masks and BZHI extraction
+
+Measured baseline **16b4a69c**, candidate **ef74ed9d** (implementation
+`4decb291` plus the shared nested-mask refinement). Both use the default
+allocator; no allocator experiments or BLSR/BSR changes are included. The
+selector bypasses safe zero extensions and one redundant count AND for
+full-width register shifts/BT, and selects single-use `x & ~(-1 << n)`
+as BMI2 BZHI for i32/i64. BZHI retains its original index. See
+[the selection contract](x86_isel.md) for definedness and sharing limits.
+
+State: `~/llparse_bench_state_codex3_shift_masks`. Source identities and
+compiler hashes are in `evidence/snapshots.json`; commands, raw reports,
+coverage audits and complete changed-function deltas are under `reports/`.
+The selected scope is all four zstd workloads, all 39 function_bench
+workloads, four SPEC train inputs, and 33 LLVM integer/decoder workloads.
+The exact LLVM selectors are in `evidence/llvm-programs.json`: the original
+25 neighbors plus eight candidates found by a textual IR scan. The scan
+identifies possible idioms, not proof that selection or execution changes.
+This is a targeted follow-up, not a rerun of the full integer corpus.
+
+Commands use `-j1 -e '' --core any --profiler dynamorio --profile-summary
+--summary-top 0 -c base=llpc:/home/matze/dev/llparse_codex_3_leads
+-c new=llpc:/home/matze/dev/llparse_codex_3_shift_masks`. The external batch
+adds `--external-flake zstd=/home/matze/dev/zstd_bench` and
+`--external-flake function=/home/matze/dev/function_bench`; SPEC selects
+`403.gcc/train.integrate`, `445.gobmk/train.nicklas4`,
+`456.hmmer/train.leng100`, and `462.libquantum/train.143_25` from the local
+SPEC flake. LLVM adds `--code-size all` with the explicit selector list.
+Only one heavy child runs at a time. All numbers below count executed
+**main-image instructions**, not whole-process `Ir`; there are no timing,
+cycle, or speed claims.
+
+Source revisions are zstd_bench `e71fb9c8`, function_bench `0cdf56fd`,
+and llvm-test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`. Both compiler
+configurations consume the same prepared IR. All 27 zstd IR units are
+byte-identical to the preceding lead investigation, checked in
+`reports/zstd-prior-ir-comparison.json`. Old profiles were not imported;
+within this run, the harness can reuse a profile for a byte-identical
+executable with matching input/tool/runtime identity. In particular, the
+function_bench assemblies are identical across the two configurations.
+
+### zstd: fewer instructions, with a sequence-loop stack tradeoff
+
+| Workload | Baseline | Candidate | Change |
+|---|---:|---:|---:|
+| test | 5,949,442,685 | 5,937,251,781 | -0.205% |
+| train | 18,161,835,044 | 18,030,557,648 | -0.723% |
+| ref | 52,311,658,219 | 51,685,914,342 | -1.196% |
+| decompress | 57,067,209,622 | 54,526,794,794 | -4.452% |
+
+All four baseline counts exactly reproduce the prior lead measurement.
+No function's executed instruction total increases in these workloads.
+The decompression workload includes its compression setup; its total is
+not an isolated decoder-call count. The largest reductions are:
+
+| Function in decompress | Baseline | Candidate | Change |
+|---|---:|---:|---:|
+| ZSTD_decompressSequences | 32,999,070,700 | 31,570,682,610 | -4.329% |
+| HUF_decompress4X2_usingDTable_internal | 6,790,520,560 | 6,232,346,440 | -8.220% |
+| HUF_decompress4X1_usingDTable_internal | 4,257,582,300 | 3,761,040,540 | -11.663% |
+| ZSTD_decompressSequencesSplitLitBuffer | 505,939,600 | 466,205,060 | -7.854% |
+| FSE_decompress_wksp_bmi2 | 132,023,940 | 114,663,760 | -13.149% |
+
+The main sequence decoder executes 648,486,180 BZHI instructions in place
+of that many SHLX/ANDN pairs and executes 1,033,533,800 fewer ANDs.
+However, its RSP loads increase by **218,787,160** and RSP stores by
+**218,788,750**; register moves increase by 32,423,690. Inspection of the
+paired assembly and instruction rows finds the same hottest loop count
+(216,162,060) and matching branch paths. The candidate loop backedge
+restores two carried values from stack slots where the baseline restores
+one, and the table-field setup saves an additional carried value. Changed
+selection/lifetimes affect the unchanged scheduler and allocator's choices.
+This accounts for most of the extra traffic and remains an explicit
+tradeoff; a lower instruction count does not establish lower cycle cost.
+
+The same decoder adds loads/stores in test, train and ref as well. In ref,
+loads rise by 62,819,701 and stores by 62,820,030 while instructions fall
+by 416,547,821. SplitLitBuffer adds stores but removes more loads in every
+workload; decompress adds 1,390,700 stores and removes 2,891,610 loads.
+The tiny Long path adds 110 loads in decompress while removing 2,780
+instructions. FSE initialization and HUF4X2 add some register moves but
+remove more mask computation. FSE decompression's RBP-load increase is a
+data-pointer reassignment, offset by fewer other-address loads, rather than
+additional stack traffic. Alignment NOP choices also affect totals, so the
+whole net reduction is not attributed solely to the removed idioms.
+
+Static review finds one instruction-count increase:
+`ZSTD_RowFindBestMatch_dictMatchState_4_6` grows from 821 to 822, with two
+extra register moves and one fewer AND. A rotate expansion still needs the
+masked count for another use while SHRX bypasses it; changed allocation
+adds a loop-back reconciliation move. This function, its `_5_6`/`_6_6`
+neighbors, and both changed long-distance-matching functions are unexecuted
+in all four workloads. Their static changes are a coverage limitation,
+not evidence of a measured dynamic regression. In `ZSTD_ldm_fillHashTable`,
+RSP loads/stores each rise by one while RBP loads/stores each fall by one
+and a push/pop pair disappears: the frame addressing changes. In
+`ZSTD_ldm_generateSequences`, RBP references replace other-address data
+accesses. The complete static ledger is `reports/zstd-initial-static.json`.
+
+### Neighbor results and coverage
+
+The external batch completed all **86 result rows / 43 pairs** with status
+OK. The audit found no missing profiles, main-total mismatches or unrecorded
+conditional branches. All **39 function_bench pairs have equal counts**,
+byte-identical assembly and byte-identical executables. Each candidate
+profile reuses its matching baseline artifact; these are not 78 independent
+profiling executions. `reports/function-binary-identities.json` records the
+byte comparisons, and `reports/external-audit.json` and
+`reports/external-dossier.json` retain every changed function and opcode
+count, including the adverse categories above.
+
+The SPEC batch has all eight rows OK and no audit coverage issues:
+
+| SPEC train input | Baseline | Candidate | Change |
+|---|---:|---:|---:|
+| gcc / integrate | 3,009,481,966 | 3,006,810,513 | -0.089% |
+| gobmk / nicklas4 | 35,210,214,245 | 35,210,214,245 | equal |
+| hmmer / leng100 | 240,239,235,661 | 240,239,235,661 | equal |
+| libquantum / 143_25 | 6,122,284,045 | 6,120,755,203 | -0.025% |
+
+Bitmap set/test/clear account for most of GCC's savings. This includes
+three local instruction regressions, all inspected:
+
+- `ggc_alloc`: 83,329,940 -> 84,900,101 (+1,570,161; +1.884%). The original
+  AND remains needed after the initial BT and now sinks to the free-bit
+  path. That path executes 1,017,329 times and gains a jump plus register
+  reconciliation. Net changes are +1,017,329 jumps, +668,771 moves,
+  -116,186 ANDs and +247 alignment NOPs, with unchanged stack traffic.
+  The bit-scanning loop keeps its execution count. This is a real local
+  regression that the aggregate result does not erase.
+- `simplify_set`: 959,272 -> 959,352 (+80), from +100 register moves and
+  -20 loads after changed count lifetimes across calls.
+- `synth_mult`: 103,059 -> 103,069 (+10), from +653 address LEAs and -643
+  moves. The `shiftadd_cost` address moves from a successful-candidate edge
+  to earlier paths after register/placement changes.
+
+`extract_left_shift` adds 12 RSP loads but removes 15 stores and 54
+instructions. No other GCC function adds moves or RSP traffic. Static GCC
+review covers 106 changed function records; 35 changed functions are not
+executed by this input, listed in `reports/spec-coverage-review.json`.
+These include the two `hybrid_search_*` functions and
+`expr_reaches_here_p_work`, whose extra static loads/stores must not be
+presented as executed costs. Two changed local names,
+`mark_set_regs` and `reg_becomes_live`, are duplicated across compilation
+units: their merged dynamic totals fall, but the named-function report
+cannot attribute that execution to an individual static copy.
+The other static instruction increases are
+`build_binary_op` and `fold`: a shared masked count still feeds comparisons
+while the shift uses its raw input, adding copies. Their dynamic totals
+are unchanged for this input; the altered paths are unexecuted.
+`mark_reg_store` and `reload_as_needed` also move spill operations among
+paths without increasing dynamic stack traffic.
+
+All gobmk and hmmer assemblies are byte-identical. Libquantum has no
+function-level instruction increase. `quantum_cnot` adds 5,296 loads and
+removes 5,296 stores, with 15,888 fewer instructions; the extra loads are
+on shorter-loop setup paths. `quantum_bmeasure` adds 26 stores and removes
+26 instructions. `quantum_state_collapse` falls from 127,984,613 to
+126,690,473 instructions, but adds 632,441 stores and 632,415 jumps while
+removing 1,294,426 loads. Its hot reduction transition executes 632,415
+times: it saves a partial index in a stack slot and jumps to the next
+reduction block, while other bounds remain in registers. Static code grows
+590 -> 609 instructions, illustrating why static and executed costs need
+separate review. `quantum_bmeasure_bitpreserve` grows 266 -> 279 but is
+unexecuted, along with eight other changed libquantum functions listed in
+`evidence/review-notes.md`. No allocator changes were made to tune these
+cases. The valid run is `spec/run-2by_zhdv`; `reports/spec-audit.json` and
+`reports/spec-dossier.json` retain the complete category/opcode deltas.
+
+### LLVM subset
+
+All **66 rows / 33 pairs** are OK in `llvm/run-9d49r56p`; the audit has no
+coverage issues. Five workload totals decrease and 28 are equal. No
+function's executed instruction total increases. The changing totals are:
+
+| Workload | Baseline | Candidate | Change |
+|---|---:|---:|---:|
+| Lua | 97,861,704,449 | 97,748,384,608 | -0.116% |
+| ClamAV | 301,878,813 | 301,387,020 | -0.163% |
+| SPASS | 13,767,467,891 | 13,767,467,084 | -807 instructions |
+| five11 | 1,980,930,138 | 1,970,260,138 | -0.539% |
+| Ghostscript | 141,311,927 | 141,305,243 | -0.00473% |
+
+Lua's five changed functions have exactly the expected BZHI-for-SHLX/ANDN
+substitutions, plus dead constant removal in `luaH_getstr` and
+`luaH_setstr`, without other dynamic path or stack changes. `luaH_get`
+accounts for 93,780,444 of the removed instructions. Ghostscript's
+`image_init` removes 6,684 count-extension moves.
+
+The paired static review covers 340 assembly units and 33 changed function
+records. ClamAV `inflate` grows 2945 -> 2957 instructions: two masks become
+BZHI, but a jump-table address LEA moves from the common dispatcher to 23
+predecessors, adding 22 static LEAs. On this input those LEAs execute
+**5,305 fewer** times, and total instructions fall 2,076,422 -> 2,055,473.
+`inflate_fast` falls 40,000,090 -> 39,529,246, with fewer moves and forwarding
+jumps. Its RBP loads/stores rise by 1,027,318/243 and other-address
+loads/stores fall by exactly those amounts: data pointers move to RBP,
+not additional stack accesses. Neither function adds RSP traffic.
+
+Other ClamAV static increases are `lzmaDecode` (+3), `huft_build` (+1),
+`decode_f` (+1), `getbits` (+4), `wwunpack` (+1), and `very_real_unpack`
+(+5). The first three add spills/reloads after changed count lifetimes;
+`decode_f` grows its frame by 16 bytes to preserve a count across `fill_buf`.
+`getbits` duplicates error-result constants after register reassignment;
+`wwunpack` gains an edge copy. `very_real_unpack` keeps original narrow
+indices for BZHI, adds moves and two net RSP loads, and spills an output
+bound previously held in a register. `inflateBack` removes 23 static
+instructions while redistributing stores/loads across decoding paths.
+These functions are all unexecuted: 15 of ClamAV's changed functions are
+unexecuted, and `ole2_get_next_block_number` executes only unchanged paths
+(72,000 instructions each). Its changed SHLX sites have zero execution
+counts. The audit therefore records two changed dynamic functions, one
+with equal dynamic counts, and 15 unexecuted functions, not blanket decoder
+coverage.
+
+SPASS `tab_SetSplitLevelsRec` grows 275 -> 277: removing one count AND
+adds three copies to reconcile the recursive level and bitset index. It
+and `clause_IsUnorderedClause` are unexecuted. Three other changed functions
+execute fewer instructions; `split_Backtrack` removes 573 instructions,
+33 RSP loads and 28 stores. Its increased RBP accesses are list-node
+pointer reassignment. Five11's inlined `main` removes 10,670,000 instructions
+but adds **one** final RSP load restoring RBP before the closing calls;
+its changed `five11` and `read_x_bits` helpers are unexecuted. The changed
+`bfread` helper in automotive-bitcount is also unexecuted, so that workload
+has equal counts. All adverse static and dynamic categories were reviewed;
+`reports/llvm-dossier.json`, `reports/llvm-coverage-review.json`, and
+`evidence/review-notes.md` retain the full accounting and assembly evidence.
+
+### Validation and excluded attempts
+
+The first implementation recursively removed nested count masks. Its full
+suite had two assembly expectation failures, `odd_wide_asm.mi` and
+`wide_integers_asm.mi`: a shared mask feeding a range test kept the masked
+value live while bypassing both masks extended the raw count's lifetime and
+added copies. The refinement keeps the existing one-AND boundary and both
+original expectations pass unchanged. Final-code lint passes; the full
+suite reports **8462 passed, 327 skipped**. New assembly captures and a
+separately compiled LLVM IR checker cover masked wrapping/negative counts,
+zero and width boundaries, sharing, narrower widths, and no-BMI2 selection.
+The oracle uses committed mask data, not the tested mask-building expression.
+
+An initial helper named `queue.py` shadowed Python's standard library module
+and recursively launched helpers before any valid profile was produced.
+Those attempts and their false completion notices are excluded. Recovery
+stopped the task's recursive processes, removed only empty/runtime-copy
+attempts, and retained diagnostics in `reports/recursive-helper-failure/`.
+The replacement helper has a distinct name, a main guard, an exclusive
+lock and no automatic prompts; its import path excludes the evidence
+folder. The valid external run is `external/run-nlwtwy0b`.
+
+The measurements above precede integration with newer main changes and
+must not be attributed to the combined, unmeasured compiler. The final
+branch was rebased onto **ce602ef6**, including main's signed-FMA, vector,
+strength-reduction, extension-folding and CSE changes. Implementation
+commits `df83e6f5` and `e876e11f` match the measured patches under
+`git range-diff`. Generated tables and lint pass; the full rebased suite
+reports **8481 passed, 329 skipped**. The final logs are
+`reports/generated-rebase.log`, `reports/lint-rebase.log`, and
+`reports/tests-rebase.log` in the state directory above.
+
 ## 2026-10-23: extensions read their loads from memory, one for all
 
 Branch `claude_2_sext_load` on 16b4a69c, TODO.md "Leads 2026-10-22 SPEC

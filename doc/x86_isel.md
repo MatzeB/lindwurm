@@ -947,9 +947,10 @@ for one variable, which it does, where llc calls again.
   compiled for BMI2 calls, is `bzhi`.
 - **Masked shift counts and low-bit extraction** (`x86/isel/__init__.py`):
   a full-width register shift or register `bt` reads only the low count bits.
-  Selection bypasses an AND preserving all those bits, including through
-  zero extensions whose source defines every hardware count bit. It keeps
-  narrower masks and does not apply this rule to narrow logical data widths.
+  Selection bypasses zero extensions whose source defines every hardware
+  count bit, even without an AND, and an AND preserving all those bits.
+  It keeps narrower masks and does not apply this rule to narrow logical
+  data widths. A sign extension, truncation or freeze stops this traversal.
   Only one AND is bypassed: recursively removing nested masks can extend
   the raw count's live range while a shared range test still needs the
   intermediate masked count.

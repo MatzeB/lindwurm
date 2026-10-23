@@ -1614,21 +1614,20 @@ selection; broader allocation changes rank behind those localized leads.
 Keep the largest relative vector expansions as a separate target
 legalization workstream.
 
-- **Sequence decoding: redundant shift masks and missing bit extraction
-  combines.** `ZSTD_decompressSequences`, especially the decompression
-  workload, retains `mov count,tmp; andl $63,tmp; shlxq tmp,...` where llc
-  passes the count directly to the hardware-masked shift. The extraction
-  sequence constructs a mask with `movq $-1; shlxq; andnq`; llc uses
-  `shrxq; bzhiq`. The shared IR contains explicit count masks and a mask
-  formed from a shifted all-ones value. A target combine is a small-to-medium
-  effort, with width, defined shift bounds and poison semantics as gates.
-  Removing a mask can also remove its temporary copy; do not estimate only
-  the AND instruction. The generic BZHI candidate needs its own legality
-  proof, beyond support for the explicit intrinsic. The same shift-count
-  masks occur in `HUF_decompress4X2_usingDTable_internal`, despite that
-  loop otherwise needing fewer copies than llc. The FSE decompressor also
-  retains the masks (`and $63; shlx; neg; and $63; shrx`) where llc uses
-  `shlx; negb; shrx`, with matching decoded-symbol paths.
+- **Sequence decoding: shift-count masks and BZHI extraction implemented.**
+  Full-width register shifts and BT now bypass safe zero extensions and one
+  redundant count AND. BMI2 selection recognizes single-use
+  `x & ~(-1 << n)` for i32/i64, retaining the original BZHI index and its
+  explicit masks. The legality and sharing boundaries are documented in
+  [x86 instruction selection](doc/x86_isel.md); the measured gains and stack
+  traffic tradeoffs are in the
+  [follow-up benchmark entry](doc/benchmark_log.md#2026-10-23-shift-count-masks-and-bzhi-extraction).
+  This covers the sequence, Huffman and FSE shift-mask lead at that exact
+  scope. Shared mask-building nodes, narrow data and other mask formulations
+  keep ordinary selection. Nested count masks retain the existing one-AND
+  boundary because a shared range test can still need the intermediate
+  value. Remaining decoder stack traffic and high-byte extraction are
+  separate follow-ups; BLSR/BSR remains queued for explicit authorization.
 
 - **Huffman and histogram high-byte extraction.**
   `HUF_decompress4X1_usingDTable_internal` shifts a loaded table entry in
