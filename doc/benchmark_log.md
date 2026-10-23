@@ -36,6 +36,203 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: floating memory broadcasts at the scalar read
+
+The missed-broadcast lead reproduces on main `4b699663`, after signed FMA
+selection. The measured implementation is `b66fd3be` plus the width-policy
+correction `f6a0b477` on `codex_2_memory_broadcasts`; there are no allocator
+changes. Both llpc
+configurations use `--check-regalloc`, with llc as the shared-IR comparison.
+The LLVM suite, tools, machine and native target match the signed-FMA entry
+below. Measurements use DynamoRIO instruction counts only: no wall-time,
+cycles or perf events. Heavy work is serial (`-j 1`, `-e ''`, `--core any`).
+
+Compiler content hashes, including generated tables:
+
+- Before (`4b699663`):
+  `ac7ee0389b9324b7d9af717ab378690739cfe3d6c4eb22abed5a936fb9d7afa6`.
+- After (`f6a0b477`):
+  `af7890a67dafd0d66e94652f27965bfb24d8d65d6d0b3364ac7cc1e15a9d3ed1`.
+
+Reports, exact `*.command.json` arguments, reduced inputs and paired
+assembly are in `~/llparse_bench_state_codex2_broadcast_20261023/reports`.
+The artifact store remains `~/llparse_bench_state_codex2_fp_cpp_20261022`;
+its content keys preserve the pinned before/after code. The primary run is
+`broadcast_primary/run-sk2g99of`. Counts below cover the benchmark
+executable, including PLT and executed padding, excluding shared libraries.
+Deltas are after minus before; percentages use before's same-scope total.
+They are not cycle estimates.
+
+### Primary workloads
+
+| Workload | Before | After | llc | Delta | Change |
+|---|---:|---:|---:|---:|---:|
+| matmul_f64_4x4 | 3,100,000,162 | 2,400,000,162 | 2,400,000,173 | -700,000,000 | -22.581% |
+| beamformer | 5,053,533,504 | 4,422,286,656 | 4,470,479,518 | -631,246,848 | -12.491% |
+
+All six configurations pass native/reference checks and profiling.
+Three functions change, all downward; executed stack accesses and jumps
+are unchanged. Static code decreases by 38 instructions across the two
+programs. The function changes are:
+
+| Function | Before | After | llc | Delta |
+|---|---:|---:|---:|---:|
+| `wrap_mul4` | 2,800,000,000 | 2,100,000,000 | 2,100,000,000 | -700,000,000 |
+| `begin` | 5,015,205,861 | 4,388,435,941 | 4,436,291,392 | -626,769,920 |
+| `begin_StrictFP` | 38,035,987 | 33,559,059 | 33,896,471 | -4,476,928 |
+
+Matmul's `wrap_mul4` changes from 56 instructions to 42, matching llc.
+Fourteen scalar loads were selected before their later broadcasts, often
+because output stores consumed their state. The old double-only shortcut
+loaded with `vmovddup`; the later YMM broadcast remained. Selection now
+forms the full broadcast at the original read, so the aliasing order is
+preserved and those register broadcasts disappear:
+
+```asm
+# before
+vmovddup     104(%rsi), %xmm0
+vbroadcastsd %xmm0, %ymm0
+# after
+vbroadcastsd 104(%rsi), %ymm1
+```
+
+The three hot complex FIR loops in beamformer's `begin` execute
+110,100,480, 55,050,240 and 146,800,640 times. Each saves two instructions:
+
+```asm
+# before, first FIR loop
+vmovss       0x4(%r8,%r10,4),%xmm10
+vpshufb      %xmm0,%xmm10,%xmm10
+vpshufb      %xmm3,%xmm9,%xmm11
+vmulps       %xmm10,%xmm11,%xmm11
+vmovss       (%r8,%r10,4),%xmm10
+vpshufb      %xmm0,%xmm10,%xmm10
+vfmadd213ps  %xmm11,%xmm10,%xmm9
+# after, corresponding calculation
+vpshufb      %xmm0,%xmm5,%xmm9
+vbroadcastss 0x4(%r8,%r10,4),%xmm10
+vmulps       %xmm10,%xmm9,%xmm9
+vbroadcastss (%r8,%r10,4),%xmm10
+vfmadd213ps  %xmm9,%xmm10,%xmm5
+```
+
+These loops remove 623,902,720 load/shuffle instructions. Eliminating the
+splat mask's extra loads accounts for the remaining 2,867,200 saved in
+`begin`. The strict-FP copy improves through the same load/splat mechanism;
+no floating arithmetic is reassociated. The remaining lane-swap byte
+shuffle is a separate opportunity.
+`intermediate-b66fd3be/primary-dynamic.{txt,json}` and
+`intermediate-b66fd3be/primary-static.txt` retain the function and opcode
+comparisons;
+`primary-policy-identities.json` confirms both final primary images are
+identical to those initial images. `begin-*-hot.txt` records the executed
+loop rows.
+
+### Neighboring corpus and validation
+
+The initial implementation widened a scalar read for a YMM splat in another
+block, even when the executed path used only narrow values. The first full
+neighbor run passed correctness but regressed Ooura by 35,100,351 (+0.182%)
+and eks by 8,408 (+0.084%). Paired rows identified low-half extracts in
+`cftmdl` and `Jacobi`. That version and its reports remain under
+`intermediate-b66fd3be/`; they are not the accepted final result.
+
+The correction requires same-block wide demand before selecting YMM at the
+read. Successor-only wide splats keep their original register-broadcast path;
+XMM broadcasts can still serve successor users. The targeted
+`broadcast_guard/run-2rc3hsyz` checks both programs against baseline and llc:
+all six results pass, and both corrected llpc totals exactly match baseline.
+The primary results above also repeat unchanged with the corrected policy.
+
+The final `broadcast_neighbors/run-46mggt0k` repeats 27 neighboring LLVM
+workloads with before/after checked llpc and llc: all 81 results pass native
+reference checking and DynamoRIO profiling. Six workload totals decrease,
+21 are unchanged, and none increases. Complete selection and per-function
+results are in `neighbors.command.json`, `neighbors.json` and
+`neighbors-deltas.txt`. Changed totals:
+
+| Workload | Before | After | Delta | Change |
+|---|---:|---:|---:|---:|
+| linpack-pc | 7,129,108,380 | 7,084,619,034 | -44,489,346 | -0.62405% |
+| bullet | 15,675,371,741 | 15,659,392,537 | -15,979,204 | -0.10194% |
+| pifft | 331,493,639 | 331,170,035 | -323,604 | -0.09762% |
+| Oscar | 3,956,540 | 3,910,040 | -46,500 | -1.17527% |
+| consumer-lame | 624,850,338 | 624,833,069 | -17,269 | -0.00276% |
+| pairlocalalign | 68,833,789,352 | 68,833,789,351 | -1 | -0.00000% |
+
+This is not a claim that every function decreases: Linpack's `dgefa` adds
+1,338 instructions, with changed stack traffic and copies, while its `main`
+saves 44,490,684. Ooura, eks, SciMark and PENNANT are unchanged under the
+accepted conservative width policy. The remaining coverage includes flops,
+HACC, CoMD, miniGMG, FFTs, ray tracers and scalar numeric kernels; no TSVC.
+The cross-block widening gate deliberately gives up some initial gains to
+avoid imposing wide values on narrow paths.
+
+The external suites use the same pinned store outputs listed in the
+signed-FMA entry below. function_bench compiles its 26 units with checking and passes
+all 39 workloads in both configurations (78 successful native checks), in
+`broadcast_function/run-_vbiss02`. All 39 before/after loadable-image
+identities match (`function-identities.json`), so no additional profiles
+are needed for those unchanged programs.
+
+zstd compiles all 27 units with checking and passes decompression plus
+test/train/ref in both configurations (eight native checks), in
+`broadcast_zstd/run-w_j8pd2x`. All four before/after loadable-image
+identities match (`zstd-identities.json`); no changed code needs profiling.
+
+SPEC compiles all 295 translation units with `--check-regalloc` (GCC 155,
+gobmk 67, hmmer 57, libquantum 16), and all 37 workloads match their
+committed references in `broadcast_spec/run-n6vq1z3i`. This includes all
+ref inputs. The invocation-local native watchdog is 3600 seconds for the
+known long libquantum ref case; the workload and verification are unchanged.
+
+The final image comparison against the checked signed-FMA baseline
+(`spec-identities.json`) finds 34 unchanged workload executables: all GCC,
+gobmk and libquantum inputs. Only hmmer's shared executable changes across
+its three inputs. The cheap `test.bombesin` input is also checked and
+profiled with DynamoRIO before/after in `broadcast_spec_profile/run-j_y3_ial`;
+its executed-instruction
+total is exactly unchanged at 13,813,716,118 (`spec-profile.json`,
+`spec-profile-deltas.txt`).
+No instruction-count claim is made for hmmer's train/ref inputs from their
+native checks alone.
+
+### Final integration checks
+
+After rebasing onto `ce602ef6`, `bash scripts/lint.sh` passes and the full
+`LLPARSE_PYTEST_JOBS=1 bash scripts/test.sh` run reports 8,482 passed and
+329 skipped, with the required prysk collection guard. Those logs are
+`lint-final.log` and `tests-final.log`.
+
+Main then gained the shift-mask/BZHI work. The final rebase onto `75d00328`
+produces code commits `91b42e65` and `2109726c`; lint passes again.
+The focused integration run covers `test/x86/vector`, shift-mask runtime
+and emission fixtures, extending-load emission, and YMM-shuffle unit tests:
+142 passed (`tests-rebased-focused.log`). `lint-rebased.log` records the
+final lint check. The full-suite result above precedes this last rebase;
+the focused run and primary recheck below validate the combined changes.
+
+The new LLVM runtime checker compares scalar/vector lane bits, signed zeros,
+NaN payloads, shared readers, aliasing writes and guarded memory widths.
+Both tested module and checker compile with `--check-regalloc`. MIR captures
+also guard feature fallbacks and conditional wide splats. No allocator
+algorithm changes are part of this work.
+
+The primary comparison is repeated against the pinned `75d00328` baseline
+in `broadcast_primary_rebased/run-xc436u34`. All six configurations pass
+native checks and DynamoRIO profiling, and both primary totals/deltas are
+exactly the same as the table above (`primary-rebased.json`,
+`primary-rebased-deltas.txt`). Compiler hashes for this final comparison:
+
+- Before (`75d00328`):
+  `84d175842f58e69ed77c09f42b729767d2d77a3eb753562da50fd7ecc3402c7e`.
+- After (`2109726c`):
+  `5b07170115ad2fed4acd21a52821478de13ab81a6f67a104cd5a411a3a8be746`.
+
+The broad corpus measurements above retain their original pre-rebase
+identities; the final rebase is covered by lint, focused integration tests
+and this primary comparison.
+
 ## 2026-10-23: shift-count masks and BZHI extraction
 
 Measured baseline **16b4a69c**, candidate **ef74ed9d** (implementation

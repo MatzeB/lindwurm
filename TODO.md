@@ -1090,15 +1090,19 @@ preference loses before changing the policy. Coverage:
 `test/x86/regalloc_loops/regalloc_loop_call_args.mi`; no minimized fixture
 covers this exact shifted-argument case.
 
-**21. Splats whose scalar load is shared or already materialized.**
-`x86/isel/_isel_vectors.py:_broadcast()` and `_lane_splat()` already fold
-single-reader loads. `_match_load_address_operand()` rejects shared or
-already-selected loads, while `splatted_load()` can select MOVDDUP for another
-reader. Reproduce the reported matmul_f64_4x4/McCat 08-main MOVDDUP followed
-by a broadcast to establish which restriction still applies. Coverage:
-`test/x86/vector/ymm_shuffle_asm.mi` and `test/unit/test_ymm_shuffle.py`
-protect direct memory splats; the shared-reader double-load case needs a
-minimized regression. See doc/x86_vectors.md.
+**21. Floating scalar load broadcasts: implemented.**
+The selector forms supported floating splats at the original scalar load,
+retaining its access width and state edges. A wide broadcast requires a
+same-block wide demand, so conditional wide uses do not widen narrow paths.
+Scalar and narrow readers use the low lane/half; aliasing stores and calls
+remain ordered around the original read. This resolves matmul and
+beamformer's missed memory broadcasts without allocator changes.
+`load_splats.ll`, selection
+and emission captures, and its LLVM runtime checker cover shared readers,
+feature gates, volatile fallbacks, aliasing and guarded memory widths.
+Integer broadcasts and splats of arbitrary shared whole-vector loads keep
+their existing matching restrictions. See doc/x86_vectors.md and the dated
+memory-broadcast entry in doc/benchmark_log.md.
 
 **22. Store-to-load forwarding.** `isel/simplify/load.py` folds constant
 globals; `isel/store_merging.py` merges stores. Neither provides general
@@ -1961,7 +1965,7 @@ that isolates a change; the final C++ application batch adds untriaged candidate
 |---|---|---|
 | First | Short-row/unroll-edge setup and carried-register copies: SciMark sparse/SOR, AMGmk, CrystalMk, Linpack and mafft | Medium/high across LSR, placement and allocation |
 | Done | Negative FMA addends: SciMark FFT, ffbench and miniGMG | Signed scalar/packed forms and safe load folding; see the follow-up log |
-| Next | Memory broadcasts: matmul and beamformer | Small/medium selection at the original read point |
+| Done | Memory broadcasts: matmul and beamformer | Floating splats selected at the original scalar read; see the follow-up log |
 | Next | Immutable loads and call preparation: almabench, fbench and Whetstone | Medium state/alias proofs and placement |
 | Next | C++ hot helper overhead: functionobjects comparator and Spirit shared-count/reference handling | Small/medium ABI, tail-call and RMW coverage |
 | Then | Wider shuffle retention and scalar-predicate masks: McCat matrix and Olden power | Medium/high legalization, smaller local select rules |
@@ -1978,14 +1982,12 @@ that isolates a change; the final C++ application batch adds untriaged candidate
   shifts and additional spills. Medium/high effort in strength-reduction
   formula reuse across related loops and its allocation pressure. Minimize
   the setup before blaming the spill policy alone.
-- **Load/splat fusion: `matmul_f64_4x4` `wrap_mul4`.** llpc uses
-  `vmovddup` followed by register `vbroadcastsd` where llc broadcasts from
-  memory directly. Form the full broadcast at the original scalar read,
-  rather than moving a load across possibly aliasing output stores. The
-  arithmetic and store counts agree. This confirms item 21: the load
-  selector recognizes a splat but materializes only the narrow MOVDDUP form.
-  Small/medium effort in selection or a load/splat combine, preserving the
-  memory-read position; coordinate with the vector review.
+- **Load/splat fusion: `matmul_f64_4x4` `wrap_mul4`: implemented.**
+  Floating scalar loads now supply full memory broadcasts at their
+  original read point. Shared scalar/narrow users read the same value,
+  including across aliasing output stores. The follow-up benchmark log
+  records the paired assembly and instruction counts. Integer and
+  whole-vector shared-load matching remain separate follow-ups.
 - **Immutable coefficient loads across libm calls: almabench `planetpv`.**
   llpc loads constant-table coefficients before `sin`, spills them across
   the call and reloads them into separate arithmetic instructions. llc
@@ -2077,11 +2079,11 @@ lead L10; the completed FMA-addend work also covers that review's miniGMG case.
   folding work with Perlin and the edge-placement/coalescing work with
   SciMark sparse multiply (vector review L9). Small/medium for extension
   folding; medium for preserving bases and avoiding unused edge setup.
-- **Beamformer, `begin`:** complex FIR loops load scalar coefficients then
-  splat them with byte shuffles; llc uses memory broadcasts. Share the
-  matmul broadcast-folding lead, preserving the original memory read point.
-  A lane swap also uses a constant-mask byte shuffle where llc uses an
-  immediate shuffle. Small/medium instruction-selection work.
+- **Beamformer, `begin`: memory broadcasts implemented.** Complex FIR
+  coefficient loads now use direct broadcasts, including short float
+  vectors. The lane swap still uses a constant-mask byte shuffle where
+  llc uses an immediate shuffle; that separate local selection opportunity
+  remains. The memory-broadcast log records the verified loop changes.
 - **SMG2000, `hypre_CyclicReduction`:** both compilers spill stencil address
   bases, but llpc also spills the hot trip counter and reloads a stride
   separately instead of folding it into the increment. Large row-entry
