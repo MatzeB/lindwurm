@@ -820,10 +820,13 @@ compiling its IR on `16709397`): each `llvm.abs.v4i64` becomes
 the sign (AVX2; SSE4.2 `pcmpgtq`/`pxor`/`psubq` otherwise). The vector path is
 cold in zstd's train input (about 0.2M), but the shape is common.
 
-**L14. FP negation not folded into FMA (selection, S).** miniGMG `smooth`: 24M
-`vxorps` with the sign mask before `vmulpd`/`vfmadd`, where llc emits
-`vfmsub231pd`/`vfnmadd` (24M of them). Fold `fneg` into the FMA forms and into
-a following multiply.
+**L14. FP negation folded into FMA (selection): implemented.**
+Signed FMA selection now absorbs negated addends as well as factors, after
+moving signs through products and splats whose uses all permit absorption.
+The shared forms cover FMSUB/FNMSUB, memory operands and packed widths;
+rounding points and independently used negations are preserved. See
+`doc/x86_isel.md` and `test/x86/arith/fma_addends*.mi`. Corpus validation and
+instruction-count results are recorded in `doc/benchmark_log.md`.
 
 **L15. Narrow integer loads before conversions (selection, S).** lame
 `window_subband`: 20M `movzwl mem; movswl %ax,%eax` before `vcvtsi2sd`, where

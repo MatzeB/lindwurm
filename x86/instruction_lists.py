@@ -604,53 +604,37 @@ PACKED_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
     ins.I_PSHUFBrr: ins.I_PSHUFBrm,
 }
 
-# Multiply-add forms by precision and whether the product is negated
-# (`vfnmadd`): the `213` register form, and the memory forms whose memory
-# operand is the addend (`213`) or a multiplicand (`132`) (x86/isel/__init__.py).
-FMA_FORMS: dict[
-    tuple[str, bool], tuple[MIOperationName, MIOperationName, MIOperationName]
-] = {
-    ("SS", False): (
-        ins.I_VFMADD213SSr,
-        ins.I_VFMADD213SSm,
-        ins.I_VFMADD132SSm,
-    ),
-    ("SS", True): (
-        ins.I_VFNMADD213SSr,
-        ins.I_VFNMADD213SSm,
-        ins.I_VFNMADD132SSm,
-    ),
-    ("SD", False): (
-        ins.I_VFMADD213SDr,
-        ins.I_VFMADD213SDm,
-        ins.I_VFMADD132SDm,
-    ),
-    ("SD", True): (
-        ins.I_VFNMADD213SDr,
-        ins.I_VFNMADD213SDm,
-        ins.I_VFNMADD132SDm,
-    ),
-    ("PS", False): (
-        ins.I_VFMADD213PSr,
-        ins.I_VFMADD213PSm,
-        ins.I_VFMADD132PSm,
-    ),
-    ("PS", True): (
-        ins.I_VFNMADD213PSr,
-        ins.I_VFNMADD213PSm,
-        ins.I_VFNMADD132PSm,
-    ),
-    ("PD", False): (
-        ins.I_VFMADD213PDr,
-        ins.I_VFMADD213PDm,
-        ins.I_VFMADD132PDm,
-    ),
-    ("PD", True): (
-        ins.I_VFNMADD213PDr,
-        ins.I_VFNMADD213PDm,
-        ins.I_VFNMADD132PDm,
-    ),
-}
+
+def _fma_forms() -> dict[
+    tuple[str, bool, bool], tuple[MIOperationName, MIOperationName, MIOperationName]
+]:
+    """Forms by precision, product sign and addend sign.
+
+    Return register 213, memory-addend 213 and memory-factor 132 forms.
+    Negating the product selects FNMADD; negating the addend selects FMSUB;
+    negating both selects FNMSUB. All preserve the original rounding tree.
+    """
+    result = {}
+    for precision in ("SS", "SD", "PS", "PD"):
+        for negative_product in (False, True):
+            for negative_addend in (False, True):
+                stem = "VFN" if negative_product else "VF"
+                stem += "MSUB" if negative_addend else "MADD"
+                register = getattr(ins, f"I_{stem}213{precision}r")
+                addend = getattr(ins, f"I_{stem}213{precision}m")
+                factor = getattr(ins, f"I_{stem}132{precision}m")
+                assert isinstance(register, MIOperationName)
+                assert isinstance(addend, MIOperationName)
+                assert isinstance(factor, MIOperationName)
+                result[precision, negative_product, negative_addend] = (
+                    register,
+                    addend,
+                    factor,
+                )
+    return result
+
+
+FMA_FORMS = _fma_forms()
 
 # Scalar and integer register forms and the form reading the second operand
 # from memory.
@@ -698,14 +682,10 @@ _FIRST_OPERAND_MEMORY_FORMS: list[tuple[MIOperationName, MIOperationName]] = [
 
 # The `231` multiply-adds and their form reading src3 from memory.
 _FMA_231_MEMORY_FORMS: dict[MIOperationName, MIOperationName] = {
-    ins.I_VFMADD231SSr: ins.I_VFMADD231SSm,
-    ins.I_VFMADD231SDr: ins.I_VFMADD231SDm,
-    ins.I_VFMADD231PSr: ins.I_VFMADD231PSm,
-    ins.I_VFMADD231PDr: ins.I_VFMADD231PDm,
-    ins.I_VFNMADD231SSr: ins.I_VFNMADD231SSm,
-    ins.I_VFNMADD231SDr: ins.I_VFNMADD231SDm,
-    ins.I_VFNMADD231PSr: ins.I_VFNMADD231PSm,
-    ins.I_VFNMADD231PDr: ins.I_VFNMADD231PDm,
+    getattr(ins, f"I_{register.name.replace('213', '231')}"): getattr(
+        ins, f"I_{addend.name.replace('213', '231')}"
+    )
+    for register, addend, _factor in FMA_FORMS.values()
 }
 
 

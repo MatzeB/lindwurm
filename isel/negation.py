@@ -1,6 +1,6 @@
-"""Move generic MIR negations to multiply-add factors that absorb them.
+"""Move generic MIR negations to multiply-add operands that absorb them.
 
-Targets with negative fused multiply-adds request this before lowering FNeg.
+Targets with signed fused multiply-add forms request this before lowering FNeg.
 Multiplication and lane splats commute with sign flips; other uses keep the
 original negation. No reassociation of floating-point arithmetic is involved.
 """
@@ -16,8 +16,8 @@ from llvm_ir.globals import GlobalValue
 from mir.mifunction import MIFunction
 
 
-def _is_fmuladd_factor(user: Operation, index: int) -> bool:
-    if user.name is not ops.I_Call or index not in (1, 2):
+def _is_fmuladd_operand(user: Operation, index: int) -> bool:
+    if user.name is not ops.I_Call or index not in (1, 2, 3):
         return False
     target = g.payload(user.operands[0].value)
     return isinstance(target, GlobalValue) and (target.name or "").startswith(
@@ -50,7 +50,7 @@ def _splat_of(insert: Operation, index: int) -> Operation | None:
 
 
 def _absorbed(value: Value) -> bool:
-    """Every use must lead to a fused multiply-add factor, without phi cycles."""
+    """Every use must lead to a fused multiply-add operand, without phi cycles."""
     pending = [value]
     visited: set[Value] = set()
     while pending:
@@ -62,7 +62,7 @@ def _absorbed(value: Value) -> bool:
             if not isinstance(use, OpOperand):
                 return False
             user, index = use.owner, use.number
-            if _is_fmuladd_factor(user, index):
+            if _is_fmuladd_operand(user, index):
                 continue
             if user.name is ops.I_FMul:
                 pending.append(user.results[0])

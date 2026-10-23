@@ -2788,15 +2788,19 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     # fmuladd permits separate rounding; Nativefma does not and is unsupported.
     a, b, c = g.call_arguments(call)
     if X86Feature.FeatureFMA in ctx.policy.features:
-        a, b, negated = isel.fmuladd_factors(call)
-        op, addend_form, factor_form = FMA_FORMS["PS" if width == 32 else "PD", negated]
+        a, b, c, negative_product, negative_addend = isel.fmuladd_operands(call)
+        op, addend_form, factor_form = FMA_FORMS[
+            "PS" if width == 32 else "PD", negative_product, negative_addend
+        ]
         if vector_bits(typ) >= 128:
             folded = isel.isel_fmuladd_load(
                 ctx,
                 block,
                 (_form(ctx, addend_form), _form(ctx, factor_form)),
                 (a, b, c),
-                lambda value: _foldable_load(ctx, value, hoist_consumer=call),
+                lambda value: _foldable_load(
+                    ctx, value, hoist_consumer=call, hoist_inputs=(a, b, c)
+                ),
             )
             if folded is not None:
                 return folded
@@ -2993,7 +2997,11 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
 
 
 def _foldable_load(
-    ctx: X86ISel, operand: Value, *, hoist_consumer: Operation | None = None
+    ctx: X86ISel,
+    operand: Value,
+    *,
+    hoist_consumer: Operation | None = None,
+    hoist_inputs: tuple[Value, ...] | None = None,
 ) -> tuple[Operation, AddressMatch] | None:
     """A load of a whole vector that the one instruction reading it can do.
 
@@ -3001,7 +3009,7 @@ def _foldable_load(
     functions get, do not.
     """
     match = isel._match_load_address_operand(
-        ctx, operand, hoist_consumer=hoist_consumer
+        ctx, operand, hoist_consumer=hoist_consumer, hoist_inputs=hoist_inputs
     )
     if match is None:
         return None

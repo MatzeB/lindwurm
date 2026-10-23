@@ -1,0 +1,28 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.fmuladd.f64(double, double, double)
+declare double @product_addend(double, double, double, double) #0
+attributes #0 = { "target-features"="+avx2,+fma" }
+}
+g = import generic
+func @product_addend {
+  attributes "target-features"="+avx2,+fma"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>):
+    %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
+    %negative:llvm<double> = g.fneg %c
+    %product:llvm<double> = g.fmul %negative, %d
+    %result:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %a, %b, %product, %0
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// product_addend:
+// 	.cfi_startproc
+// 	vmulsd	%xmm3, %xmm2, %xmm2
+// 	vfmsub213sd	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -265,21 +265,19 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
         "ROUNDSDri",
         "CVTSS2SDrr",
         "CVTSD2SSrr",
-        "VFMADD213SSr",
-        "VFMADD213SDr",
-        "VFMADD231SSr",
-        "VFMADD231SDr",
     ]
-    # The memory forms, for a constant or load folded, and the negated forms.
+    # Ordinary fmuladd and its signed product/addend variants all use the
+    # default FP environment, including folded loads and alternate ties.
     scalar_fp += [
-        f"VF{kind}{form}{precision}m"
-        for kind in ("MADD", "NMADD")
-        for form in ("132", "213", "231")
-        for precision in ("SS", "SD")
-    ]
-    scalar_fp += [
-        f"VFNMADD{form}{precision}r"
-        for form in ("213", "231")
+        f"VF{kind}{form}{precision}{suffix}"
+        for kind in ("MADD", "NMADD", "MSUB", "NMSUB")
+        for form, suffix in (
+            ("132", "m"),
+            ("213", "m"),
+            ("231", "m"),
+            ("213", "r"),
+            ("231", "r"),
+        )
         for precision in ("SS", "SD")
     ]
     scalar_fp += [
@@ -313,10 +311,10 @@ def adjust(data: dict[str, Instance], flags: dict[str, list[str]]) -> None:
             "CVTTPS2DQrr",
             "CVTTPD2DQrr",
         ]
-        # llvm.fmuladd of vectors, with a factor negated or not.
+        # llvm.fmuladd of vectors, with signed factors and addends.
         + [
             f"VF{kind}{form}{precision}{suffix}"
-            for kind in ("MADD", "NMADD")
+            for kind in ("MADD", "NMADD", "MSUB", "NMSUB")
             for form, suffix in (
                 ("132", "m"),
                 ("213", "m"),

@@ -59,23 +59,28 @@ def load_fold_crosses_barrier(
     return False
 
 
-def load_fold_would_cycle(load: Operation, consumer: Operation) -> bool:
+def load_fold_would_cycle(
+    load: Operation,
+    consumer: Operation,
+    *,
+    data_inputs: tuple[Value, ...] | None = None,
+) -> bool:
     """Check other data inputs against a load moved into its consumer.
 
     Generic MIR is unscheduled: list order cannot exclude a later definition
     which consumes the load's state. Folding across it would close a cycle.
     Consumer state is handled separately by state contraction.
+
+    A selector absorbing intermediate pure operations can supply the exact
+    replacement inputs. For example, a signed FMA reads the input of FNeg,
+    not its result; that direct loaded operand is the one being folded.
     """
+    if data_inputs is None:
+        data_inputs = tuple(operand.value for operand in consumer.operands)
     pending = [
-        operand.value
-        for operand in consumer.operands
-        if operand.value.type is not type_state
-        and (
-            not (
-                isinstance(operand.value.owner, Operation)
-                and operand.value.owner is load
-            )
-        )
+        value
+        for value in data_inputs
+        if value.type is not type_state and value.owner is not load
     ]
     seen: set[Value] = set()
     while pending:

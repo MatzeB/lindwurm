@@ -429,9 +429,17 @@ access stay at their original state position: mapping its outgoing state to
 the FMA's outgoing state keeps intervening stores and calls after the fused
 read, including when their addresses alias. The operation-list barrier is
 therefore unnecessary for this case. The load's sole user must be exactly
-the FMA, in the same block; its other operands must not transitively depend
-on the load's data or state outputs. A factor loaded after an intervening
-store fails that dependency check, since hoisting would create a cycle.
+the FMA to bypass the list-order barrier. When selection absorbs an
+intermediate negation, the block and dependency checks still examine the
+actual FMA receiving the memory operand, rather than that negation. The
+dependency walk uses the selected operands after sign absorption: a direct
+loaded operand is the read being folded, not a dependency cycle through its
+former negation. The FMA must be in the load's block; its other operands
+must not transitively
+depend on the load's data or state outputs. A factor loaded after an
+intervening store fails that dependency check, since hoisting would create
+a cycle. The aliasing cases in `fma_addends.ll` cover both scalar and packed
+addends, including a sign that also has an observable store outside the FMA.
 Atomic, volatile, shared and already-selected loads retain their restrictions.
 Other consumers keep the conservative list-order check.
 
@@ -966,9 +974,11 @@ for one variable, which it does, where llc calls again.
   and an `orps` of the two, `sqrtss`/`sqrtsd`, and
   `vfmadd213` for `llvm.fmuladd` only when the function's target features
   include FMA, using the shared subtarget model (including CPU defaults and
-  feature implications). A negated factor makes it `vfnmadd213`
-  (`fmuladd_factors()`, `FMA_FORMS`); with FMA, preparation moves negations
-  out to such factors. Selection folds the memory operand in a 213 form
+  feature implications). Product and addend signs select `vfmadd`,
+  `vfnmadd`, `vfmsub` or `vfnmsub` independently
+  (`fmuladd_operands()`, `FMA_FORMS`). With FMA, preparation moves negations
+  through products and lane splats to any of these absorbable operands.
+  Selection folds the memory operand in a 213 form
   (loaded addend) or a 132 form (loaded factor). Allocation chooses the tie
   using last uses: it can swap the two factors of 213 or retie 132/231 to
   the dying factor/addend while keeping the memory address and state in
@@ -2019,8 +2029,25 @@ benchmarks run into.
 Before lowering floating-point helpers, targets with FMA enable generic MIR
 negation propagation (`isel/negation.py`). Negations move through products and
 lane-zero splats only when all uses of the new negated result lead to
-`llvm.fmuladd` factors. Other uses retain their original sign flip. Product
-flags are preserved and multiplication is not reassociated.
+`llvm.fmuladd` factors or addends. Other uses retain their original sign
+flip. A negation on a factor of an ordinary multiply can move to that
+multiply's result, then be absorbed as the subtraction of an FMA addend:
+`fmuladd(a, b, (-c) * d)` becomes `fmsub(a, b, c * d)`. The intervening
+multiply still rounds at the same point; this does not combine two
+multiplies into one FMA or reassociate arithmetic. Product flags are
+preserved, and the new result negation receives no copied `nnan`/`ninf`
+promises: a product can become NaN or overflow even if its input did not.
+
+The shared FMA registry covers scalar SS/SD and packed PS/PD for both
+product signs and both addend signs. Its memory forms and generated YMM
+variants feed the existing load folds, tie permutations and value-flow
+checker; no allocator policy changes are needed. Table generation gives
+the subtract families the same default-FP-environment treatment as the
+add families, without an implicit physical MXCSR operand. Constrained
+intrinsics and dynamic rounding remain unsupported by this selection.
+`test/x86/arith/fma_addends*.mi` covers selection and propagation, and
+`cg.fma_addends.t` runs the LLVM checker for fused rounding, signed zero,
+NaNs, packed lanes, memory operands and independently used signs.
 
 After selection, unused internal block arguments are removed with their edge
 operands. This eliminates transfers of unused aggregate fields, including the

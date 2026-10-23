@@ -723,6 +723,7 @@ def _match_load_address_operand(
     source_value: Value,
     *,
     hoist_consumer: Operation | None = None,
+    hoist_inputs: tuple[Value, ...] | None = None,
 ) -> tuple[Operation, AddressMatch] | None:
     """Match a load, optionally moving its sole pure user to the load's state.
 
@@ -730,6 +731,8 @@ def _match_load_address_operand(
     other operands may not depend on the load's outputs. Mapping the folded
     load's state then keeps the new instruction before intervening effects,
     even if the user followed them in the unscheduled operation list.
+    `hoist_inputs` supplies the exact replacement inputs when selection
+    absorbs an intermediate operation, such as a negated FMA operand.
     """
     if not isinstance(source_value.owner, Operation):
         return None
@@ -751,6 +754,10 @@ def _match_load_address_operand(
     if not isinstance(use, OpOperand):
         return None
     user = use.owner
+    # FMA selection can absorb a negation between the load and its consumer.
+    # Check the instruction actually receiving the memory operand: its other
+    # inputs can depend on effects that the intermediate negation never sees.
+    consumer = hoist_consumer or user
     # Sibling loads with the same input state can be crossed. Other effects
     # block folding unless the caller permits hoisting this exact pure user.
     # Its data dependencies must never close a cycle through the load's output
@@ -758,12 +765,12 @@ def _match_load_address_operand(
     if (
         source_value in ctx.value_map
         or load in ctx.state_map
-        or load.block is not user.block
+        or load.block is not consumer.block
         or (
             user is not hoist_consumer
             and load_fold_crosses_barrier(ctx.previous_effect, load, user)
         )
-        or load_fold_would_cycle(load, user)
+        or load_fold_would_cycle(load, consumer, data_inputs=hoist_inputs)
     ):
         return None
     load_ptr = load.operands[0].value
@@ -1495,17 +1502,18 @@ def _isel_fmuladd(ctx: X86ISel, call: Operation) -> Value:
     assert X86Feature.FeatureFMA in ctx.policy.features
     width = _float_bits(g.attr(call, "function_type").return_type)
     block = isel_parent(ctx, call)
-    a, b, negated = fmuladd_factors(call)
-    c = g.call_arguments(call)[2]
+    a, b, c, negative_product, negative_addend = fmuladd_operands(call)
     register_form, addend_form, factor_form = FMA_FORMS[
-        "SS" if width == 32 else "SD", negated
+        "SS" if width == 32 else "SD", negative_product, negative_addend
     ]
     folded = isel_fmuladd_load(
         ctx,
         block,
         (addend_form, factor_form),
         (a, b, c),
-        lambda value: _match_load_address_operand(ctx, value, hoist_consumer=call),
+        lambda value: _match_load_address_operand(
+            ctx, value, hoist_consumer=call, hoist_inputs=(a, b, c)
+        ),
     )
     if folded is not None:
         return folded
@@ -1517,17 +1525,22 @@ def _isel_fmuladd(ctx: X86ISel, call: Operation) -> Value:
     return add_reg_res(operation, op.RES_dst)
 
 
-def fmuladd_factors(call: Operation) -> tuple[Value, Value, bool]:
-    """The factors of an `llvm.fmuladd` without their negations, and whether
-    the product is negated: `vfnmadd` computes -(a * b) + c
-    (isel/negation.py moves negations there)."""
-    a, b, _ = g.call_arguments(call)
-    negated = False
+def fmuladd_operands(call: Operation) -> tuple[Value, Value, Value, bool, bool]:
+    """Strip factor/addend negations and return the product and addend signs.
+
+    FMA selection absorbs these signs in FMADD/FNMADD/FMSUB/FNMSUB without
+    reassociation. isel/negation.py can first move signs through products.
+    """
+    a, b, c = g.call_arguments(call)
+    negative_product = False
     if g.matches(a, generic_ops.I_FNeg, I_FloatNeg):
-        a, negated = (g.input_value(a, 0), not negated)
+        a, negative_product = (g.input_value(a, 0), not negative_product)
     if g.matches(b, generic_ops.I_FNeg, I_FloatNeg):
-        b, negated = (g.input_value(b, 0), not negated)
-    return a, b, negated
+        b, negative_product = (g.input_value(b, 0), not negative_product)
+    negative_addend = g.matches(c, generic_ops.I_FNeg, I_FloatNeg)
+    if negative_addend:
+        c = g.input_value(c, 0)
+    return a, b, c, negative_product, negative_addend
 
 
 def isel_fmuladd_load(
