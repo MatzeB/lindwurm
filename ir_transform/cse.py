@@ -32,7 +32,7 @@ doc/<target>_cse.md.
 
 from __future__ import annotations
 
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -96,9 +96,12 @@ def cse_function(
     function: Region,
     policy: CSEPolicy | None = None,
     tree: DominatorTree[Block] | None = None,
+    reconsider: Callable[[Operation], bool] | None = None,
 ) -> None:
     """Merge the operations of `function` that `policy` finds equal; see the
-    module documentation. `tree` is the dominator tree, if already at hand."""
+    module documentation. `tree` is the dominator tree, if already at hand.
+    `reconsider(survivor)` says whether a merge has changed its survivor
+    enough to offer it to the operations `policy` declined before."""
     if policy is None:
         policy = StructuralCSE()
     if tree is None:
@@ -123,6 +126,44 @@ def cse_function(
                 survivor = policy.merge(existing, operation)
                 if survivor is not None:
                     candidates[index] = survivor
+                    if reconsider is not None and reconsider(survivor):
+                        _merge_declined(policy, tree, candidates, index)
                     break
             else:
                 candidates.append(operation)
+
+
+def _merge_declined(
+    policy: CSEPolicy,
+    tree: DominatorTree[Block],
+    candidates: list[Operation],
+    index: int,
+) -> None:
+    """Offer the survivor at `index` of a merge to the other candidates of its
+    class, which the policy declined to merge before: where the survivor goes
+    now can make it a partner to them. A sign extension that the entry block
+    needs absorbs those that branches need only once the entry's turns up;
+    two branches' extensions merged would run on paths needing neither.
+    The candidates stay in the order they were seen, and each is offered
+    once."""
+    position = 0
+    while position < len(candidates):
+        survivor = candidates[index]
+        other = candidates[position]
+        if position == index:
+            position += 1
+            continue
+        first, second = (other, survivor) if position < index else (survivor, other)
+        if first.block is not second.block and not tree.dominates(
+            first.block, second.block
+        ):
+            position += 1
+            continue
+        merged = policy.merge(first, second)
+        if merged is None:
+            position += 1
+            continue
+        low, high = min(position, index), max(position, index)
+        candidates[low] = merged
+        del candidates[high]
+        index = low

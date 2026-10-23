@@ -19,6 +19,21 @@ flags, and operations that thread state. Dead flags outputs may be copied
 along with an ordinary register result; the scheduler continues to order flags
 definitions and uses. Existing flag-rematerialization recovery is unchanged.
 
+## Merges offered again
+
+Placement's CSE offers a merged operation again to the copies it declined
+to merge with before only for register sign extensions (`movsx`, `movslq`;
+doc/cse.md). The generic rewrite turns `sext (add nsw pos, c)` into
+`add (sext pos), c`, one extension of the position for each neighbour in
+gobmk's `fastlib`, and most of them stayed in the neighbours' blocks, where
+llc extends the position once and keeps the result. Other operations stay out:
+fannkuch's zero extension of its argument (`mov %edi,%eax`), merged into
+the entry, lived across the vector loops and pushed other values to the
+stack; bc's `execute` merged a constant zero, a GOT load and a
+multiplication from many switch cases into one register each, live across
+the dispatch loop. Recomputing those where they are used costs no more
+than keeping them.
+
 ## Constants folded into their reader
 
 Scalar and vector constants come from the constant pool, a load with the ARBITRARY

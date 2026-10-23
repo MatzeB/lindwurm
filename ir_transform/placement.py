@@ -359,9 +359,25 @@ class _PlacementCSE:
     search_budget: list[int] = field(
         default_factory=lambda: [SPECULATION_SEARCH_BUDGET], repr=False
     )
+    # Which survivors `moved()` may offer to declined candidates again.
+    reconsider: Callable[[Operation], bool] | None = None
+    # Whether the last merge placed its survivor elsewhere than `existing`
+    # was predicted to go (`moved()`).
+    survivor_moved: bool = False
 
     def key(self, operation: Operation) -> Hashable | None:
         return self.policy.key(operation)
+
+    def moved(self, survivor: Operation) -> bool:
+        """Whether the last merge placed its survivor elsewhere than its
+        `existing` operation would have gone, and `reconsider` accepts the
+        survivor. Only then can merges declined with that operation succeed
+        with the survivor (`cse_function()`)."""
+        return (
+            self.survivor_moved
+            and self.reconsider is not None
+            and self.reconsider(survivor)
+        )
 
     def _demands(self, operation: Operation) -> tuple[list[Block], bool]:
         blocks: list[Block] = []
@@ -478,6 +494,7 @@ class _PlacementCSE:
         survivor = self.policy.merge(existing, new)
         if survivor is not None:
             self._invalidate([existing, new, *definitions])
+            self.survivor_moved = merged_block is not None and merged_block is not first
         return survivor
 
 
@@ -711,6 +728,7 @@ def place_operations(
     cse_frequency_factor: float = 1.0,
     placement_budget: PlacementBudget | None = None,
     clone_properties: CloneProperties = clone_scalar_properties,
+    reconsider: Callable[[Operation], bool] | None = None,
 ) -> None:
     """Put every operation that is free to move into the block that suits it.
 
@@ -725,6 +743,9 @@ def place_operations(
     The default is single-definition sinking; `demand_placement=True` enables
     experimental splitting into copies on alternative paths.
     A caller may supply a shared `placement_budget` to cap additional work.
+    `reconsider` says which operations CSE offers again to those it declined
+    to merge with before, once a merge has moved them (doc/cse.md); without
+    it, none.
     """
     if not isfinite(cse_frequency_factor) or cse_frequency_factor < 1.0:
         raise ValueError("cse_frequency_factor must be finite and at least 1.0")
@@ -735,16 +756,19 @@ def place_operations(
     loops = compute_loopinfo(entry, predecessor_blocks, successor_blocks)
     probabilities = mir_branch_probabilities(loops)
     frequencies = compute_block_frequencies(loops, probabilities)
+    placement_cse = _PlacementCSE(
+        cse_policy if cse_policy is not None else StructuralCSE(),
+        tree,
+        frequencies,
+        unspillable_registers,
+        cse_frequency_factor,
+        reconsider=reconsider,
+    )
     cse_function(
         function,
-        _PlacementCSE(
-            cse_policy if cse_policy is not None else StructuralCSE(),
-            tree,
-            frequencies,
-            unspillable_registers,
-            cse_frequency_factor,
-        ),
+        placement_cse,
         tree,
+        placement_cse.moved if reconsider is not None else None,
     )
     index = (
         DemandPlacementIndex.build(loops, successor_blocks)

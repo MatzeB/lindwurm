@@ -50,6 +50,30 @@ declines, in which case both stay in the table. The new operation may survive
 only when both are in the same block; only then does it dominate every use
 of the one it replaces.
 
+A declined pair can become mergeable once one of them has merged with a
+third: placement declines to merge computations on two separate cold paths
+(below), and once one of them has merged with one the entry block needs,
+the survivor is in the entry anyway and costs the other nothing. A merge
+whose survivor goes elsewhere than its `existing` operation would have
+gone (`cse_function()`'s `reconsider`, which placement answers) therefore
+offers the survivor to the other operations of its key again, each once,
+in the order they were seen (`_merge_declined()`). Visiting order alone
+would otherwise decide it. A merge that leaves the survivor's block as it
+was cannot change an earlier answer, and offering after every merge made
+placement of TSVC's `init`, whose constants merge thousands of times,
+twice as slow. In gobmk's `fastlib`, the generic rewrite gives every
+neighbour's square its own extension of the position, and the entry's
+turned up after most of the neighbours' copies had declined each other:
+most of them stayed, where one serves all.
+
+Placement offers again only the operations its caller's `reconsider`
+accepts, none by default. The frequency comparison does not see that the
+survivor now lives from the entry to its last use: a merged copy, constant
+or address that each branch used to compute for itself takes a register
+across everything between, and where that is a hot loop, the allocator
+spills for it. The target names the operations whose recomputation costs
+more than that (doc/x86_placement.md).
+
 ## Placement profitability
 
 Hoisting makes equivalent operations meet, but merging them can increase

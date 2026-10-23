@@ -16,6 +16,7 @@ from x86.cse import X86CSE
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.gen.instructions import I_CALL64pcrel32, I_CALL64pcrel32_INVOKE
 from x86.gen.registers import R_RBP, R_RSP
+from x86.instruction_lists import REGISTER_EXTENSIONS
 from x86.macro_fusion import X86MacroFusion
 from x86.mutate import fold_constant_loads, make_jump
 from x86.placement import clone_properties
@@ -73,6 +74,17 @@ def x86_duplicate_return_blocks(
     )
 
 
+# Register sign extensions: what placement's CSE offers again to the copies it
+# declined to merge with before (doc/x86_placement.md).
+_SIGN_EXTENSIONS = frozenset(
+    name for name, (_, signed, _) in REGISTER_EXTENSIONS.items() if signed
+)
+
+
+def _is_sign_extension(operation: Operation) -> bool:
+    return operation.name in _SIGN_EXTENSIONS
+
+
 def x86_place_operations(function: MIFunction, demand_placement: bool = False) -> None:
     """Place operations (ir_transform/placement.py), then fold the vector
     constants that ended up next to their only user into it
@@ -83,6 +95,7 @@ def x86_place_operations(function: MIFunction, demand_placement: bool = False) -
         X86CSE(),
         demand_placement=demand_placement,
         clone_properties=clone_properties,
+        reconsider=_is_sign_extension,
     )
     fold_constant_loads(function)
 
