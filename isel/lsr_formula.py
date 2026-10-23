@@ -206,12 +206,21 @@ class Registers:
         loop split into its start's operands and what remains of it."""
         bits = linear.bits
         parts: list[tuple[int, Register]] = []
+        # A sum of several operands is an add, whose operands are one level
+        # deeper; the pointer base belongs to a recurrence's start.
+        absorbed = any(isinstance(t, Rec) and f == 1 for t, f in linear.terms)
+        operands = (
+            bool(linear.constant)
+            + len(linear.terms)
+            + (base is not None and not absorbed)
+        )
+        inner_depth = depth + 1 if operands > 1 else depth
         if linear.constant:
             parts.append((0, self.constant(bits, linear.constant)))
         for term, factor in linear.terms:
             if isinstance(term, Rec) and factor == 1:
                 # The start, the pointer base with it, then the rest.
-                inner, rest = self._split_recurrence(term, base, depth)
+                inner, rest = self._split_recurrence(term, base, inner_depth)
                 base = None
                 parts.extend((3, part) for part in inner)
                 parts.append((3, self._single(bits, rest)))
@@ -237,7 +246,8 @@ class Registers:
     ) -> tuple[list[Register], Rec]:
         """`CollectSubexprs` of a recurrence of an enclosing loop: the parts
         split off its start, and the recurrence that remains. What remains
-        of a nested recurrence of yet another loop stays in its start."""
+        of a nested recurrence of yet another loop stays in its start, and
+        a start as deep as `depth` 3 stays whole, base included."""
         if depth >= 3:
             # Rec holds only the integer offset. Even when we stop splitting
             # its start, the separately represented pointer base must survive.
@@ -249,6 +259,21 @@ class Registers:
         start = term.start
         bits = start.bits
         nested = start.terms[0][0] if len(start.terms) == 1 else None
+        if depth >= 2 and not (
+            isinstance(nested, Rec)
+            and base is None
+            and not start.constant
+            and start.terms[0][1] == 1
+        ):
+            # The start, one level deeper, stays whole with the base:
+            # `{(4 + @a),+,804}` splits into `4 + @a` and `{0,+,804}`.
+            whole = Expression(
+                IntegerType(bits) if base is None else base.type,
+                start,
+                rec.linear(bits),
+                base,
+            )
+            return [whole], Rec(term.header, rec.linear(bits), term.step)
         if (
             isinstance(nested, Rec)
             and base is None

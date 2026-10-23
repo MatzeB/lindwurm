@@ -255,7 +255,17 @@ choice depends on:
   since its caller treats a base it passes as split off.
   McCat/05-eks' Jacobi addresses two rows through recurrences of three
   enclosing loops: without that, both became one address without either
-  row (test/x86/loops/lsr_nested_base.ll).
+  row (test/x86/loops/lsr_nested_base.ll). The depth counts SCEV's nodes:
+  a sum of several operands is an add one level above them, and a start
+  reached at depth three stays whole with its base and constant, while
+  `{0,+,step}` remains of the recurrence. A vector epilogue inside a loop
+  over columns (Linpack's daxpy) addresses `4*%s + {(4 + @a),+,804}<outer>`
+  from the index `%s` its main loop stopped at: LLVM keeps `4 + @a`
+  together, so the register `{(4 + @a),+,804}<outer>` that a phi of the
+  outer loop already holds for the main loop is one of its candidates, and
+  the epilogue counts on from `%s` with nothing to set up. Splitting the
+  start into `4` and `@a` lost that candidate and rebased both pointers
+  and the trip count on every entry (test/x86/loops/lsr_epilogue_resume.ll).
 
 What remains different:
 
