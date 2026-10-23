@@ -1778,7 +1778,6 @@ analysis remains outstanding. They finished after the earlier assembly
 review; the subsequent negative-FMA implementation assignment takes
 precedence. No cause is claimed for these gaps or wins from counts alone.
 
-||||||| parent of 1aafd747 (Record s332 counts and close TODO item 14)
 ## 2026-10-22: integer C, zstd and function kernel leads
 
 Measurement snapshot **16709397**, branch `codex_3_leads_20261022`.
@@ -2608,7 +2607,6 @@ TSVC `s122` −291M, `s128` dbl −255M, `s212`/`s241` −160M each, XSBench
 TSVC `s244` −480M, `s212`/`s241` −320M each, AMGmk `hypre_BoomerAMGSeqRelax`
 −502M; lencod `FastFullPelBlockMotionSearch` changes sides (+260M).
 
-||||||| parent of 3c16cbda (SPEC remeasured on main 16709397, with leads against llc)
 ## 2026-10-22: stores at eviction points and displaced edges together
 
 The follow-ups to the entry below. `base` is main at `65662c8a`. Each
@@ -3514,7 +3512,6 @@ on retry with bench.py's normal 1,800-second limit. No other program in this
 selection had a compiler failure on main. The retry-adjusted audit is
 `/tmp/codex2-clamr/audit-final.json`.
 
-||||||| parent of 2d6f753c (Benchmark log: spill-choice experiments, first ledger)
 ## 2026-10-20: odd lane counts, and the chunks commits measured
 
 Branch `claude_3_odd_masks`, measured over main `63233663` and rebased
