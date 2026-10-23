@@ -838,8 +838,10 @@ def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> boo
     for itself, and those users read the extension truncated, as LLVM's
     DAGCombiner (ExtendUsesToFormExtLoad) makes an extending load: the target
     folds the load into the extension (`movslq (mem)` instead of `movl` and
-    `movslq`), and the truncation costs nothing. Only an extension in the
-    load's own block, which so dominates the load's other users."""
+    `movslq`), and the truncation costs nothing. An extension in another
+    block moves into the load's, as CodeGenPrepare's moveExtToFormExtLoad
+    does, and so dominates the load's other users; equal extensions of the
+    load in other blocks become this one."""
     if not ctx.extend_loads or operation.name not in (ops.I_SExt, ops.I_ZExt):
         return False
     loaded = operation.operands[0].value
@@ -849,8 +851,7 @@ def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> boo
     if (
         load is None
         or load.name is not ops.I_Load
-        or load.block is not operation.block
-        or len(loaded.uses) < 2
+        or (load.block is operation.block and len(loaded.uses) < 2)
         or not isinstance(narrow, IntegerType)
         or not isinstance(wide, IntegerType)
         or narrow.bits not in (8, 16, 32)
@@ -866,22 +867,75 @@ def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> boo
         for use in loaded.uses
         if not (isinstance(use, OpOperand) and use.owner is operation)
     ]
+    equal = [
+        use.owner
+        for use in users
+        if isinstance(use, OpOperand)
+        and use.owner.name is operation.name
+        and g.value_type(use.owner.results[0]) == wide
+    ]
     if any(
-        isinstance(use, OpOperand) and use.owner.name in (ops.I_SExt, ops.I_ZExt)
+        isinstance(use, OpOperand)
+        and use.owner.name in (ops.I_SExt, ops.I_ZExt)
+        and use.owner not in equal
         for use in users
     ):
-        # Several extensions: leave the choice to selection.
+        # Different extensions: leave the choice to selection.
         return False
+    block = load.block
+    if operation.block is not block:
+        operation.block.operations.remove(operation)
+        operation.block = block
+        block.operations.insert(block.operations.index(load) + 1, operation)
+    for extension in equal:
+        replace_uses_with(extension.results[0], operation.results[0])
+        invalidate_operation(extension)
+    users = [
+        use
+        for use in loaded.uses
+        if not (isinstance(use, OpOperand) and use.owner is operation)
+    ]
+    if not users:
+        return True
     truncated = ctx.emit(
         operation, ops.I_Trunc, (operation.results[0],), LLVMValueType(narrow)
     )
     # Emitted in front of the extension it reads; it belongs behind it.
     truncation = g.operation(truncated)
-    block = operation.block
     block.operations.remove(truncation)
     block.operations.insert(block.operations.index(operation) + 1, truncation)
     for use in users:
         use.set(truncated)
+    return True
+
+
+def _sign_extend_in_register(ctx: RewriteContext, operation: Operation) -> bool:
+    """`ashr (shl x, c), c` keeps the low bits of `x` and extends their sign.
+    Where those are 8, 16 or 32 bits, it is `sext (trunc x)`, the
+    sign_extend_inreg DAGCombiner makes: one `movsx` for `shl` and `sar`, and
+    one that reads a load from memory (`movsbl (mem)`, _narrow_loaded_bits())."""
+    if operation.name is not ops.I_AShr:
+        return False
+    typ = g.value_type(operation.results[0])
+    if not isinstance(typ, IntegerType) or typ.bits not in (16, 32, 64):
+        return False
+    shifted, amount = g.data_inputs(operation)
+    count = g.int_constant(amount)
+    if count is None or not g.matches(shifted, ops.I_Shl):
+        return False
+    shift = g.operation(shifted)
+    source, inner_amount = g.data_inputs(shift)
+    bits = typ.bits - count
+    if g.int_constant(inner_amount) != count or bits not in (8, 16, 32):
+        return False
+    narrow = ctx.emit(
+        operation, ops.I_Trunc, (source,), LLVMValueType(IntegerType(bits))
+    )
+    ctx.replace(
+        operation, ctx.emit(operation, ops.I_SExt, (narrow,), LLVMValueType(typ))
+    )
+    if not shifted.uses:
+        invalidate_operation(shift)
     return True
 
 
@@ -1495,6 +1549,7 @@ REWRITE_RULES = (
     _fold_constant_select,
     _narrow_demanded_multiply,
     _fold_negation,
+    _sign_extend_in_register,
     _narrow_loaded_bits,
     _fold_masked_extension,
     _narrow_extended_comparison,

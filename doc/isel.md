@@ -164,14 +164,24 @@ since they spoke of the bits above. `x * -1` then becomes `0 - x` and
 `a + b` and `a - b`, so `x - q * 255` read as a byte is `x + q`.
 
 Two rules remove extensions, as DAGCombiner does. With `extend_loads` (on
-for x86), a `sext` or `zext` of a plain load with other users in the same
-block takes the load for itself, and those users read it truncated, which
-is free (LLVM's ExtendUsesToFormExtLoad): the target folds the load into
-the extension, `movslq (mem)` rather than `movl` and `movslq`. An extension
-of an extension is one: `sext(sext x)` and `zext(zext x)` of the inner
-kind, `sext(zext x)` a `zext`; `trunc(ext x)` is `x`, a narrower extension
-or a truncation, unless the extension has other users, which it may have
-taken a load for.
+for x86), a `sext` or `zext` of a plain load with other users takes the
+load for itself, and those users read it truncated, which is free (LLVM's
+ExtendUsesToFormExtLoad): the target folds the load into the extension,
+`movslq (mem)` rather than `movl` and `movslq`. An extension in another
+block than the load's moves into the load's block first, as LLVM's
+CodeGenPrepare moves it (moveExtToFormExtLoad) for the selector to see
+both: the load runs there anyway, and the extended value then dominates
+every other user. Extensions of the same kind and width in several blocks
+become that one. A load extended both with and without the sign is left to
+selection. An extension of an extension is one: `sext(sext x)` and
+`zext(zext x)` of the inner kind, `sext(zext x)` a `zext`; `trunc(ext x)`
+is `x`, a narrower extension or a truncation, unless the extension has
+other users, which it may have taken a load for.
+
+`ashr (shl x, c), c` that leaves 8, 16 or 32 bits is `sext (trunc x)`, as
+DAGCombiner makes a sign_extend_inreg of it: one `movsx` instead of two
+shifts, and where `x` is a load, the narrowing of loads below lets the
+extension read the low bytes from memory (`movsbl (mem)`).
 
 Ordinary integer loads whose data users all truncate or mask off high bits
 read only the demanded low bytes, rounded up to a native byte, word or
