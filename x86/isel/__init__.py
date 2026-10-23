@@ -3148,6 +3148,7 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
                     source_type.bits - 1,
                     source_type.bits,
                     ExtensionKind.ZERO,
+                    instruction,
                 )
             )
         ):
@@ -4191,7 +4192,13 @@ def _isel_ext_impl(
     source_value = llvm_cast.operands[0].value
     block = isel_parent(ctx, llvm_cast)
 
-    if (match := _match_load_address_operand(ctx, source_value)) is not None:
+    # The cast reads nothing but the load, so it can take the load's place
+    # in front of a store that follows it.
+    if (
+        match := _match_load_address_operand(
+            ctx, source_value, hoist_consumer=llvm_cast
+        )
+    ) is not None:
         llvm_load, address = match
         state_input = _state_input(ctx, llvm_load)
         operation = new_mi_operation(op_m, block)
@@ -4221,11 +4228,14 @@ def _already_extended(
     from_bits: int,
     to_bits: int,
     kind: ExtensionKind,
+    consumer: Operation,
 ) -> bool:
     """Whether `llvm_value` selects to a value whose register is extended from
     `from_bits` up to `to_bits` already, so that extending it is free. A load
-    that the extension could read from memory is left to do so."""
-    if ctx.extensions is None or _match_load_address_operand(ctx, source_value):
+    that `consumer`, the extension, could read from memory is left to do so."""
+    if ctx.extensions is None or _match_load_address_operand(
+        ctx, source_value, hoist_consumer=consumer
+    ):
         return False
     value = _isel_value_now(ctx, source_value)
     width = 64 if to_bits > 32 else 32
@@ -4246,7 +4256,9 @@ def _isel_sext(ctx: X86ISel, llvm_sext: Operation) -> Value | Forward:
     to_bits = to_type.bits
     assert from_bits < to_bits
     if (
-        _already_extended(ctx, source_value, from_bits, to_bits, ExtensionKind.SIGN)
+        _already_extended(
+            ctx, source_value, from_bits, to_bits, ExtensionKind.SIGN, llvm_sext
+        )
         or _demanded_low_bits(g.result_value(llvm_sext)) <= from_bits
     ):
         return Forward(source_value)
@@ -4308,7 +4320,9 @@ def _isel_zext(ctx: X86ISel, llvm_zext: Operation) -> Value | Forward:
     to_bits = to_type.bits
     assert from_bits < to_bits
     if (
-        _already_extended(ctx, source_value, from_bits, to_bits, ExtensionKind.ZERO)
+        _already_extended(
+            ctx, source_value, from_bits, to_bits, ExtensionKind.ZERO, llvm_zext
+        )
         or _demanded_low_bits(g.result_value(llvm_zext)) <= from_bits
     ):
         return Forward(source_value)

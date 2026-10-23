@@ -467,6 +467,11 @@ LEA -- and the right operand of `sub` and the SSE arithmetic; the divisor
 of 32/64-bit `div`/`idiv`;
 either factor of `imul`; the source of `movsx`/`movzx`;
 either side of `cmp` and `test`; an indirect call target (`call *mem`).
+An extension reads nothing but its load, so it takes the load's state and
+folds it even where a store follows the load in the block's unscheduled
+order (`hoist_consumer`, as for conversions to floating point): NPB's
+`rank` increments a count it also uses as an index, `movslq (mem)`, `lea
+1`, store.
 
 A store of `add`, `sub`, `and`, `or` or `xor` of a load from the same pointer
 becomes one instruction on memory, `orl $4, 24(%rdi)`
