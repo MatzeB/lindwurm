@@ -773,3 +773,46 @@ loop bookkeeping. Static sharing, favorable assignment and VM timing luck
 should not become permanent code-generation constraints. Instruction savings
 establish less work; controlled timing is needed to show that this work limits
 execution on a particular machine.
+
+## C++ instruction-count follow-up
+
+The [C++ paired-loop attribution](benchmark_log.md#2026-10-23-paired-loop-attribution-of-the-c-application-batch)
+uses the separately documented native-target snapshot `16709397` and
+DynamoRIO profiles, with shared optimized IR and LLVM 21.1.8 llc. It is
+independent of the older cycle-ranked audits above. It adds no wall-time or
+cycle claims; exact counts, versions and artifacts belong in the benchmark log.
+
+The strongest additional mechanisms are:
+
+- **Hexxagon `getBit`: cold default placement.** llc initializes the invalid
+  index result before the range check; llpc materializes it only on that
+  return path. llpc also retains redundant high-half shift arithmetic, so
+  the net win is smaller than the removed hot-path constant. A future
+  masked-shift combine should preserve the favorable default placement.
+- **Hexxagon `addMove`, Lambda `reduce_number`, city and hbd: preserve only
+  what the executed path needs.** llc's broad preserved-register prologue
+  supports a cold allocation or parsing path. llpc's common return carries
+  less preservation work. Alignment padding and unrelated copies also
+  contribute in Lambda, so the whole gap is not a pure frame-placement
+  estimate. Life demonstrates the opposite tradeoff: repeated reloads around
+  virtual calls can cost more than retaining inputs in preserved registers.
+- **PAQ8p `ContextMap::E::get`: early matches avoid preservation and
+  candidate-index setup.** This function wins inside an application that
+  loses overall. A multiply for the record stride also uses fewer instructions
+  than llc's address arithmetic, but its latency tradeoff needs separate
+  evaluation; the measured instruction win is not a general multiply policy.
+- **Simul `pop_around::cycle`: direct zero predicates.** llpc uses
+  `test; sete` where llc copies, negates and tests carry. The hot path also
+  needs fewer saved registers. This is an instruction-count advantage on the
+  observed path, not a prediction about branch or execution-port behavior.
+- **ALAC decode `dyn_decomp`: materialize only the selected constant.** llc's
+  threshold chain changes the candidate result before successive comparisons;
+  llpc puts each constant in its selected exit. The bit-load/shift work is
+  otherwise the same. Different taken-branch behavior makes cycle conclusions
+  inappropriate without a separate experiment.
+
+Whole-program wins still contain useful losses: Hexxagon's boolean conversion
+misses a load/OR/nonzero-test combine, Lambda's `reduce_vars` misses an indirect
+tail call, and Obsequi misses a BMI1 idiom. CLAMR's net win is mixed; floating
+payloads passed through GPR conditional moves remain a pressure lead. Keep
+function-level evidence separate from the direction of the aggregate result.

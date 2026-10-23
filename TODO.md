@@ -1959,7 +1959,8 @@ the separate vector review and is excluded here.
 
 The log ranks individual workloads by absolute and relative instruction
 excess. For experiments, group related mechanisms and prioritize evidence
-that isolates a change; the final C++ application batch adds untriaged candidates listed below:
+that isolates a change; the final C++ application batch is attributed in the
+follow-up below:
 
 | Priority | Mechanism and strongest cases | Effort |
 |---|---|---|
@@ -2250,15 +2251,72 @@ Candidates for `doc/llvm_comparison.md`, with the scope caveats retained:
   executed alignment padding also contributes, so do not attribute the
   whole difference to arithmetic or register allocation.
 
-### Final C++ application batch: measured, awaiting loop attribution
+### C++ application batch: paired-loop attribution complete
 
-All selected configurations completed native checks and profiling. The
-rankings include PAQ8p, Bullet, miniFE, HACC and Prolangs-C++ life losses,
-plus Lambda and Hexxagon wins. Their full dynamic/static reports are saved;
-these newly completed application results have not yet received the same
-paired-loop attribution as the leads above. Prioritize `ContextMap::mix1`
-and `Mixer::p`, Bullet contact conversion, miniFE symmetric element-matrix
-assembly, HACC gravity kernels and `living::sums`. Do not infer their cause
-from aggregate class counts alone. CLAMR and tramp3d also completed; their
-results are in the log and saved reports. This remaining analysis was
-deferred when the negative-FMA implementation task was assigned.
+The follow-up attribution is in the dated C++ loop entry of
+`doc/benchmark_log.md`, including exact deltas, paired snippets, addresses,
+coverage and artifact paths. It analyzes the original measurement snapshot,
+not current main; re-reduce each lead before implementation. Signed FMA and
+floating scalar memory broadcasts, load-extension folding and shift-count
+mask selection have since landed or been measured separately. No allocator
+changes were made in this review; allocator leads below remain paused. Both
+emitted hot paths were inspected, with class totals as supporting evidence.
+
+Largest application gaps first; the log separately ranks whole-program and
+function percentages. Effort is an initial estimate for a guarded reduction,
+not a commitment to replace an entire hot function.
+
+| Priority | Workload and function | Verified mechanism / next reduction | Effort |
+|---|---|---|---|
+| High | PAQ8p `ContextMap::mix1` | Recheck historical load/sign-extension and shift-count-extension cases against the newly landed folding and mask-selection work. Remaining addressing/control-flow costs need a reduction. | Small/medium |
+| High | PAQ8p `Mixer::p`, `contextModel2` | Main vector bodies match in instructions per iteration; repeated max/rounding setup, wide-factor multiplication and surrounding copies remain. | Medium |
+| High | Bullet support-point scan, stackless ray walk | Scalarized short vectors, eager FP blend chains and scalar predicates rebuilt as vector masks; packed compares/conversions survive in llc. Shares the vector/media legalization lead. | Medium/large |
+| High | miniFE symmetric element assembly | Binary-search next-pointer/count arithmetic speculated before its branch, plus an unfolded memory compare. | Medium |
+| High | miniFE `impose_dirichlet` | Tree-search key load then compare versus llc's folded memory compare; the local discrepancy nearly accounts for the function gap. | Small/medium |
+| High | Minisat `Solver::propagate` | Duplicate bit test and predicate materialization on the common watch path, consumed only on a less frequent path; end-pointer copies also differ. | Medium |
+| Paused | Life `living::sums` | Repeated input reloads around unrolled virtual calls versus callee-saved residency; exact path attribution is in the log. | Medium/large allocator work |
+| High | HACC gravity kernels | Explicit fast/contract/reciprocal permissions are not used for multiply/add contraction and reciprocal-square-root refinement; constants and accumulators add pressure. Keep strict-FP behavior separate. | Medium/large |
+| Medium | HPCCG `HPC_sparsemv` | Main multiply body matches; round-down shifts/masks, duplicate zeroing and tail/edge setup add work per row. | Small/medium |
+| Medium | tramp3d momentum/energy loops | Separate induction registers and repeated index extensions; boolean masks where predicate subtraction suffices. Preserve wrap and extension semantics. | Medium/large |
+| Medium | miniFE coordinate generation | Scalar compare/cmov/address chains versus packed predicate arithmetic. Coordinate with the vector/media lead. | Medium/large |
+| Medium | miniFE gradients/Jacobian | Shared whole-vector loads and lane splats leave many partial results live; llc uses scalar broadcasts and memory arithmetic. Outside the scalar-load broadcast fix. | Medium/large |
+
+Additional local leads include losses inside applications that win overall:
+
+- **Hexxagon boolean conversion:** two independent memory comparisons and
+  boolean results versus a load/OR/nonzero test. Preserve load ordering;
+  small/medium combine. Its `getBit` also subtracts the register width before
+  a shift whose hardware count already masks those bits; do not disturb the
+  beneficial cold-default placement while simplifying that arithmetic.
+- **Lambda `var_node::reduce_vars`:** an indirect call followed by return
+  versus an indirect tail jump. Prove ABI/unwind legality; medium.
+- **Obsequi `pack_safe`:** `x & -x` remains move/negate/and where llc uses
+  BMI1 `blsi`. Small feature-gated combine; other spills/control flow remain.
+- **PENNANT `calcVols`:** the historical negative-addend FMA mechanism is
+  addressed; FP predicate accumulation still uses boolean materialization
+  and addition versus flags-based accumulation. Medium, with NaN/condition
+  semantics checked independently.
+
+Additional coverage and limits:
+
+- ALAC encode has scalar predictor bodies on both sides with different
+  pointer/coefficient spills; `dyn_comp` offers a predicate-arithmetic
+  reduction. Start with the pointer/coefficient pressure and that idiom.
+- CLAMR wins overall, but FP-selected payloads move through GPR conditional
+  moves in the large finite-difference function. Reduce the cross-bank
+  pressure case; the net result mixes several other improvements.
+- Ocean's initialization has the same call-survivor issue as life, with
+  lower weight and allocation-library calls. Allocator changes remain paused.
+- Employ and hbd have very low executed weight in these inputs. Their local
+  percentages are supporting evidence, not high-priority timing targets.
+  Kimwitu's printer/switch gap is mixed and still needs a narrow reduction.
+- Primes' dominant filter body matches in instruction count. No new lead.
+- Preserve the verified wins: cold defaults and path-local register
+  preservation in Hexxagon/Lambda/city/hbd, direct zero predicates in simul,
+  and selected-exit constant materialization in ALAC decode. The mechanisms
+  and their limits are also recorded in `doc/llvm_comparison.md`.
+
+All application workloads received a paired assembly review; this does not
+claim exhaustive attribution of every function or every instruction. In
+particular, Bullet contact conversion and CLAMR retain mixed effects, and
+some historical FP differences are already addressed by subsequent work.

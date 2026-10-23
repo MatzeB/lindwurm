@@ -36,6 +36,332 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: paired-loop attribution of the C++ application batch
+
+This completes the outstanding analysis of the **16709397** measurement
+snapshot, not a new measurement of current main. All 22 workloads and 66
+llpc/llc/clang configurations in `work/run-fzxhipa3` passed the original
+native/reference checks and DynamoRIO profiling. They share optimized native
+LLVM IR; the setup, compiler versions and selection are recorded in the
+2026-10-22 FP/C++ entry below. TSVC is outside this workstream. No new
+profiles, timings, cycles or performance-counter measurements were taken for
+this attribution.
+
+Evidence is under `~/llparse_bench_state_codex2_fp_cpp_20261022/reports`:
+`cpp_apps.json`, `cpp_apps-dynamic.{txt,json}`, `cpp_apps-run.{txt,json}`, and
+`cpp_attribution/`. The latter contains `functions.json` (full symbol names
+and category totals), `function-index.txt`, and paired `*-rows.txt`,
+`*-hot.txt` and `*-loops.txt` with instruction addresses and execution counts.
+Both sides of the loops cited below were read. The automatic backedge windows
+are navigation aids: they can overlap or cross branches and are not disjoint
+loop totals. Class counts also overlap. The snippets omit unrelated operations;
+local opportunities do not explain or promise to remove an entire function gap.
+Role-named operands in snippets are schematic; the saved rows retain literal
+registers, addresses and instructions.
+
+Totals are main-executable instructions, including executed padding and PLT
+stubs, excluding shared-library bodies. Deltas are llpc minus llc, percentages
+relative to llc's total for the indicated scope. Counts are not cycle estimates.
+Signed-FMA selection, floating memory broadcasts and the subsequently
+integrated load-extension folding (`bbc85039` through `1a32c5fc`) and
+shift-count-mask selection (`df83e6f5`, `e876e11f`) postdate this snapshot;
+their entries record the effects separately. In particular,
+Bullet/PENNANT negative-addend sequences below are historical evidence, not
+claims that the same gaps remain unfixed.
+
+### All-workload coverage, ranked by extra instructions
+
+| Workload | llc | llpc | Delta | Change |
+|---|---:|---:|---:|---:|
+| PAQ8p | 87,669,260,233 | 89,867,158,936 | +2,197,898,703 | +2.51% |
+| Bullet | 14,760,231,643 | 15,780,609,410 | +1,020,377,767 | +6.91% |
+| miniFE | 14,689,462,444 | 15,564,901,372 | +875,438,928 | +5.96% |
+| minisat | 15,538,040,404 | 15,862,210,355 | +324,169,951 | +2.09% |
+| life | 2,318,603,051 | 2,634,726,430 | +316,123,379 | +13.63% |
+| HACCKernels | 1,325,325,751 | 1,535,714,536 | +210,388,785 | +15.87% |
+| HPCCG | 3,076,555,093 | 3,237,454,440 | +160,899,347 | +5.23% |
+| tramp3d-v4 | 711,448,827 | 755,715,794 | +44,266,967 | +6.22% |
+| ALAC encode | 178,775,221 | 188,806,267 | +10,031,046 | +5.61% |
+| PENNANT | 2,168,045,079 | 2,175,102,936 | +7,057,857 | +0.33% |
+| kimwitu++ | 19,588,355 | 20,792,507 | +1,204,152 | +6.15% |
+| ocean | 32,461,326 | 32,933,860 | +472,534 | +1.46% |
+| employ | 499,412 | 507,777 | +8,365 | +1.67% |
+| primes | 694,810,628 | 694,810,623 | -5 | -0.00% |
+| hbd | 461,442 | 439,219 | -22,223 | -4.82% |
+| city | 30,444,940 | 29,647,720 | -797,220 | -2.62% |
+| ALAC decode | 74,656,853 | 71,334,933 | -3,321,920 | -4.45% |
+| simul | 39,026,229 | 35,026,254 | -3,999,975 | -10.25% |
+| Obsequi | 7,824,896,726 | 7,758,778,126 | -66,118,600 | -0.84% |
+| CLAMR | 6,936,603,581 | 6,841,448,513 | -95,155,068 | -1.37% |
+| Lambda | 14,944,073,019 | 13,663,346,898 | -1,280,726,121 | -8.57% |
+| Hexxagon | 42,770,468,690 | 41,150,821,288 | -1,619,647,402 | -3.79% |
+
+The largest whole-program percentage losses are HACC, life, Bullet and
+tramp3d. The largest local percentage leads include miniFE coordinate
+generation, Hexxagon boolean conversion, Lambda indirect tail calls and
+Bullet support-point selection; their absolute weights differ substantially.
+
+### Largest losses: paired instruction evidence
+
+**PAQ8p — extensions, setup and control flow; small/medium reductions first.**
+`ContextMap::mix1` adds 1,042,528,644 instructions (+2.3%). At llpc `44b2`
+and llc `4742`, the same access executes 373,298,930 times:
+
+```asm
+# llpc                              # llc
+mov    0x60(%rsi),%r10d              movslq 0x60(%rbp),%rdx
+movslq %r10d,%r10
+```
+
+A second local lead is an unnecessary `movzbl` before `shlx` at llpc `43bd`
+(93,008,734 executions): both sides mask the shift amount, and the hardware
+shift itself ignores high count bits. These two local extra instructions
+account for 466,307,664 executions, not the whole function gap. llpc has
+*fewer* RSP-relative accesses in this function; aggregate spilling is not an
+adequate explanation. Load-extension folding has since landed on main.
+This saved shape identifies the historical cost; first recheck it against
+that implementation, including shared uses, before treating it as a remaining
+PAQ8p task. Shift-count
+selection has also since gained zero-extension bypassing; recheck that local
+case against `df83e6f5`/`e876e11f` before assigning new work.
+
+`Mixer::p` adds 989,872,770 (+10.6%), but its main `vpmaddwd` loop is identical
+in instruction count: 11 instructions per 499,130,030 iterations, at llpc
+`1fa90..1fac1` and llc `1b5f0..1b623`. llpc separately sign-extends factors
+before a wide multiply where llc multiplies narrow then sign-extends; it also
+repeats max/rounding setup. `contextModel2` adds 635,448,974 (+2.7%); its
+`15910..1596f` / `135a0..135ff` main loops both execute 20 instructions per
+998,259,682 iterations. Repeated rounding, copies and stack traffic outside
+those bodies need focused reductions. Prioritize the surrounding setup and
+control flow; the hot vector bodies already match in instruction count.
+
+**Bullet — short-vector selection and FP selects; medium/large.**
+`localGetSupportingVertexWithoutMargin` adds 120,466,363 (+41.0%). The
+4,954,400-iteration scan at llpc `49a50..49bd2` eagerly computes xyz masks
+and blends, with stack traffic; llc `40c70..40d6d` keeps xy packed and branches
+on the comparison before updating the result:
+
+```asm
+# llpc path                         # llc path
+vcmpltss %xmm13,%xmm7,%xmm15        vmovsd -0x38(%rdi),%xmm9
+vmaxss %xmm7,%xmm13,%xmm13          vmulps %xmm5,%xmm9,%xmm9
+vblendvps %xmm15,%xmm11,%xmm8,%xmm8 # ... dot product ...
+# ... repeated masks and spills ... vucomiss %xmm7,%xmm10
+                                    ja 40cc0 # update
+```
+
+This is a vector/select-placement lead. `convertContact` adds 184,823,090
+(+20.0%); paired hot paths run 1,997,879 times. llc retains packed xy
+subtraction/shuffles where llpc uses more scalar arithmetic. llpc's `9a720`
+path also contains
+`vxorps; vmulss; vfmadd231ss` negative-product sequences; signed-FMA work has
+since addressed that mechanism. Remaining contact conversion is mixed. A
+separate `walkStacklessQuantizedTreeAgainstRay` lead (+115,313,700) is concrete:
+llpc `90a92..90ac6` turns scalar comparisons into byte masks with
+`movzbl; shl; sar; vmovd; vpinsrb; vpmovmskb`; llc `7c2e6..7c2fd` keeps the
+comparison packed (`vpmaxuw; vpcmpeqw; vpxor; vpmovsxwq; vmovmskpd`). This
+path executes 3,534,000 times. The following 3,518,000-trip path also uses
+separate scalar integer-to-float conversions and inserts in llpc versus
+`vpmovzxwd; vcvtdq2ps` in llc. Short-vector legalization, not just allocation,
+is an actionable medium/large lead shared with the vector workstream.
+
+**miniFE — binary-search speculation and memory compares; medium.**
+`sum_in_symm_elem_matrix` adds 426,135,059 (+34.6%). In the unrolled searches,
+llpc `1f8a8..1f8c5` computes the next count and pointer before comparing;
+llc `16b08..16b0f` folds the load into the compare and computes those values
+only on the branch needing them. Corresponding searches execute 18,816,638
+and 20,820,793 times:
+
+```asm
+# llpc                              # llc
+shr    %mid                         shr    %mid
+not    %tmp                         cmp    %key,(%base,%mid,4)
+add    %tmp,%next_count              jge    upper
+lea    (%base,%mid,4),%ptr           # lower branch computes next base/count
+lea    4(%ptr),%next_ptr
+mov    (%ptr),%value
+cmp    %key,%value
+jge    upper
+```
+
+`generate_matrix_structure` is the large percentage lead: +86,305,033
+(+172.6%). In its 274,625-execution coordinate-generation body llpc uses
+repeated scalar compare/cmov/address arithmetic, while llc retains packed
+`vpcmpgtd`, `vpand`, `vpaddd`, `vblendvps` after broadcasts. This overlaps the
+vector-predicate legalization lead owned by the vector/media workstream;
+estimated effort medium/large. `impose_dirichlet` (+180,423,415) supplies an
+even tighter load-folding case: its two tree-search loops execute 90,276,766
+and 90,319,803 times. llpc `12db0`/`12e00` loads the key then compares;
+llc `d3c2`/`d372` uses a
+memory compare. The other operations in each search iteration match. These
+extra loads contribute 180,596,569 instructions, with small offsets elsewhere.
+`gradients_and_invJ_and_detJ` (+90,177,536) is an unrolled matrix calculation:
+shared whole-vector loads followed by lane splats and extensive live partial
+results differ from llc's scalar memory broadcasts/memory arithmetic. That
+shared whole-vector case is outside the scalar-load broadcast fix; schedule
+and pressure effects still need a reduction (medium/large).
+
+**Minisat — speculated predicates and duplicate tests; medium.**
+`Solver::propagate` adds 467,863,212 (+6.1%). llpc's common watch path repeats
+`test $1,%r8d` after `cmove`, then executes `sete %r9b` 146,138,200 times
+(`3d12..3d24`). Its materialized predicate is used on a path executed only
+41,061,480 times. llc `355c..3565` computes the needed sign on that path:
+
+```asm
+# llpc common path                  # llc only where needed
+ test $1,%r8d                       mov %r13d,%eax
+ cmove ...                          and $1,%al
+ test $1,%r8d                       neg %al
+ sete %r9b                          or  $1,%al
+# later movzbl/shl/dec
+```
+
+The remaining gap includes repeated end-pointer construction, copies, stack
+traffic and padding. Flag reuse/demand placement is a concrete reduction;
+it is not an attribution of all extra instructions to `sete`.
+
+**Life — call-survivor residency; allocator work remains paused.**
+`living::sums` adds exactly 303,240,000 (+20.6%), or 21 instructions per
+14,440,000 calls. This hot region is an unrolled sequence of virtual calls,
+not a backedge loop. llpc spills three inputs and repeatedly reloads them;
+llc keeps them in three callee-saved registers:
+
+```asm
+# llpc around virtual calls         # llc around virtual calls
+mov input,slot(%rsp)                push saved
+...                                 mov input,saved
+mov slot(%rsp),arg                  ... use saved around calls ...
+call *...                           call *...
+# repeat reloads                    ...
+                                    pop saved
+```
+
+There are 25 reloads and 3 stores on llpc's path versus 3 pushes, 3 pops and
+3 initial moves on llc's, plus 2 llpc frame-adjustment instructions: the net
+is exactly 21. This is a reproducible allocator-cost lead (medium/large),
+not part of the selector fixes. Ocean's `initCells` gives a smaller related
+case: object-pointer spill/reload across `operator new` versus a saved-register
+move, one extra instruction per 500,000 iterations, within a +501,496 gap.
+
+**HACC — permitted fast arithmetic and constant pressure; medium/large.**
+`GravityForceKernel6` adds 79,519,193 (+19.0%), with kernels 5 and 4 adding
+71,231,774 and 54,191,673. Kernel 6's main body executes 8,330,914 times:
+
+```asm
+# llpc 1b90..1cb8                   # llc 18f0..19fd
+vmulps ...                          vfmadd... # polynomial/dot products
+vaddps ...                          vrsqrtps ...
+vsqrtps ...                         # reciprocal refinement
+vmulps ...                          vfmadd...
+vdivps ...
+# accumulator stack traffic         # register accumulators
+```
+
+The cached `0_GravityForceKernel.ll` explicitly has `fmul fast`, `fadd fast`,
+`llvm.sqrt` with `fast`, and `fdiv fast`; the reduction additions carry
+`reassoc arcp contract afn`. Thus a guarded contraction/reciprocal-selection
+lead is justified by this input. It is not permission to change strict-FP
+semantics elsewhere. Constant reloads and accumulator spills are additional
+costs; their counts overlap the arithmetic path. Negative-addend intrinsic
+selection alone does not implement general fast multiply/add contraction.
+
+**HPCCG — loop setup, not the sparse multiply body; small/medium.**
+`HPC_sparsemv` adds 150,000,300 (+5.6%). Both unrolled main loops have 35
+instructions per 54,001,200 iterations. At 18,750,000 row entries, llpc's
+round-down expression uses `mov; shr $3; and; shl $3`; llc uses `mov; and`.
+Duplicate accumulator zeroing, edge copies and pointers spilled before the
+tail also differ. The total is eight extra instructions per row plus setup,
+but only part is explained by the round-down expression. Reduce that integer
+combine separately from allocation and loop-edge placement.
+
+**tramp3d — induction and predicate arithmetic; medium/large.**
+`MomentumfluxZ` adds 3,466,324 (+18.5%), with similarly ranked Y/energy
+kernels. At llpc `b8af0..b8c22` versus llc `9e82a..9e921`, the 307,200-trip
+body maintains eight separate incremented indices and repeatedly sign-extends
+addresses; llc advances a shared index. llpc also forms a boolean mask with
+`seta; shl $31; sar $31` where llc subtracts a zero/one predicate. Coalesce
+compatible recurrences only after preserving wrap/extension semantics.
+
+### Additional local leads, including in programs that win overall
+
+- **Hexxagon `BitBoard64::operator bool`:** +218,153,176 (+100.0%),
+  54,538,294 calls. llpc uses two `xor; cmpl $0,mem; setne` sequences plus
+  `or; ret`; llc uses `mov 4(%rdi),%eax; or (%rdi),%eax; setne %al; ret`.
+  A boolean-or-of-nonzero combine is small/medium, with load ordering checked.
+- **Lambda `var_node::reduce_vars`:** +93,382,296 (+66.7%), 46,691,148 calls.
+  llpc `push; mov vtable; call *offset; pop; ret` versus llc
+  `mov vtable; mov offset; jmp *reg`. An indirect-tail-call lead needs ABI and
+  unwind proof (medium); it does not invalidate Lambda's net win.
+- **Obsequi `pack_safe`:** +79,164,657 (+11.1%). At llpc `56a3` the
+  `mov; neg; and` idiom executes 10,826,555 times; llc `4b7e` uses `blsi`.
+  The local two-instruction opportunity is 21,653,110, not the whole gap.
+  BMI1 is enabled on both sides; a guarded combine is small.
+- **PENNANT `Mesh::calcVols`:** +15,193,920 (+5.6%) in the old snapshot.
+  Its main loop has 38 versus 36 instructions, 7,560,000 iterations.
+  Negative-addend FMA is now addressed. The separate predicate-accumulation
+  idiom is `xor; vucomisd; setae; add` versus `vucomisd; sbb $-1` (medium,
+  condition-code/NaN semantics need a reduction).
+
+### Wins and lower-priority coverage
+
+**Hexxagon** wins overall by 1,619,647,402. `getBit` saves 1,141,616,832:
+llc materializes the out-of-range default (`mov $-1,%eax`) on all
+2,169,921,317 entries; llpc keeps it in the cold return. llpc unnecessarily
+subtracts 32 on 1,028,304,485 high-half shifts, giving the exact net difference.
+Preserve cold-default placement while considering masked-shift simplification.
+`HexxagonMoveList::addMove` also favors llpc's cheap path: 17 versus 29 executed
+instructions per 61,260,197 calls. llc's cold allocation path requires a broad
+callee-save prologue on every entry; llpc saves only what the taken path needs.
+
+**PAQ8p**, despite losing overall, has a 585,253,784 (-12.0%) win in
+`ContextMap::E::get`. llpc keeps frame preservation off early matches and
+places match-index constants at selected exits; llc saves two registers on
+all 81,094,822 entries and materializes candidate indices before successive
+comparisons. llpc also uses `imul $7` where llc uses `lea`/`sub` for the
+record stride. The latter saves instructions but has a different latency
+tradeoff; this is not a cycle claim or a reason to force every multiply.
+
+**Lambda** wins overall by 1,280,726,121. `reduce_number` saves 612,554,692
+(-38.2%): llc saves/restores six preserved registers on all 47,119,670 calls
+for a cold path; llpc uses a small frame and local preservation. Executed llc
+alignment padding and other copies also contribute, so not all of the saving
+is due to callee saves. **Simul** `pop_around::cycle` executes 28 rather than
+32 instructions on each of 1,000,000 hot calls: `test; sete` replaces
+`mov; neg; setae` predicates and fewer preserved registers are needed.
+
+**ALAC decode** `dyn_decomp` saves 3,872,994 (-10.3%). llc's threshold chain
+sets a new candidate constant before each compare; llpc compares first and
+materializes only the selected exit constant. Corresponding bit-load/shift
+work is unchanged. More taken branches does not imply a cycle improvement.
+**ALAC encode** has scalar four-tap predictor bodies on both sides
+(338,864 matching body iterations), with different pointer/coefficient spills;
+no missing vector instruction is established. `dyn_comp` also exposes
+`sete; shl $31; sar $31` predicate arithmetic. Its +10,031,046 program gap
+needs a smaller pressure/idiom reduction before a single cause is assigned.
+
+**CLAMR** wins 95,155,068 overall; `calc_finite_difference` saves 84,542,372.
+This remains a mixed result in a large function. llpc's FP selections also
+move payloads through GPRs (`vmovq; cmovl; vmovq`, repeated hot sites at
+`dacb0`, `dacdf`, etc.). Those floating payloads create a remaining
+cross-bank-pressure lead despite fewer executed branches/stores
+elsewhere. **City** and **hbd** show path-local preservation versus llc's
+broad prologues in `vehicle::move` and `Exp::toString`; their small, call-heavy
+workloads make them secondary evidence. **Kimwitu++** mixes byte loads/tests
+versus folded memory compares and call-heavy printer/switch code; further
+reduction is needed. **Employ** has an 800-call earnings method with FP
+payload selection through GPRs versus an always-taken-in-this-input llc branch
+(+3,200 locally), but only 499,412 llc instructions in the whole workload.
+Its percentage is not a high-weight optimization priority. hbd is similarly
+small (461,442 llc instructions). **Primes** is effectively equal; no new
+optimization lead is claimed: the dominant `filter::out` body is identical
+in executed count (694,228,262), with only register/copy-width and padding
+encoding differences in the paired listings.
+
+This closes coverage of the 22-program batch, not every instruction of every
+function. Open leads and effort estimates are recorded qualitatively in
+TODO.md; reductions must rerun on current main before implementation. There
+are no allocator edits or speculative fixes in this attribution change.
+
 ## 2026-10-23: floating memory broadcasts at the scalar read
 
 The missed-broadcast lead reproduces on main `4b699663`, after signed FMA
@@ -2229,11 +2555,10 @@ Prolangs-C++ life 316,123,379 (+13.6%). Lambda saves 1,280,726,121 (-8.6%)
 and Hexxagon saves 1,619,647,402 (-3.8%). CLAMR is -95,155,068 (-1.4%);
 tramp3d is +44,266,967 (+6.2%).
 
-These final application results are measured observations with complete
-`cpp_apps-{dynamic,run}.{txt,json}` reports, but their paired-loop cause
-analysis remains outstanding. They finished after the earlier assembly
-review; the subsequent negative-FMA implementation assignment takes
-precedence. No cause is claimed for these gaps or wins from counts alone.
+The paired-loop attribution was outstanding when this batch finished and
+was deferred for the negative-FMA implementation. The dated C++ paired-loop
+entry above now completes that analysis from the saved profiles, with actual
+assembly evidence and explicit limits on each proposed cause.
 
 ## 2026-10-22: integer C, zstd and function kernel leads
 
