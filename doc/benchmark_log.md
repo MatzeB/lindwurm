@@ -35,6 +35,307 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+
+## 2026-10-22: integer C, zstd and function kernel leads
+
+Measurement snapshot **16709397**, branch `codex_3_leads_20261022`.
+This is a counts-only investigation, not an optimization change or a speed
+measurement. Fresh state:
+`~/llparse_bench_state_codex3_leads_20261022`; external run
+`external/run-0u7lkyg7`. The external batch is complete; the LLVM integer C
+batch is still running serially. This entry records the completed external evidence, not completion
+of the LLVM portion.
+
+All configurations consume the same cached `clang -O3 -march=native` IR:
+llpc at the revision above, llc 21.1.8 at `-O2`, and clang 21.1.8 at `-O3`
+(the latter reoptimizes that IR). No AVX2 retarget, performance counters or
+wall-time comparisons. Commands use `-j1 -e '' --core any --profiler dynamorio
+--profile-summary --summary-top 0 -c llpc -c llc -c clang`. There is only one
+heavy child at a time; a subprocess gate stops new work during the separately
+coordinated timing window, allowing the current child to finish. Source
+revisions: zstd_bench `e71fb9c`, function_bench `0cdf56f`, llvm-test-suite
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`.
+
+The upstream-filtered configured LLVM inventory has 290 workloads. This
+workstream selects 96 primarily integer C workloads, including integer
+MultiSource applications; floating-point/numeric, all C++, and vector/media
+programs belong to the other workstreams. `reports/selection.json` records
+a reason for every inventory entry, and `evidence/llvm-programs.json` is the
+exact selected list. CLI `--code-size all` materializes this configured
+inventory; it does not bypass upstream suitability. The checked-out nbench
+uses constant stopwatch stubs and fixed loop counts, so it is not discounted
+as time-calibrated work. Its integer subkernels are the relevant leads here.
+
+### zstd: gap narrowed in some workloads, not closed
+
+All four workloads passed native checking and completed DynamoRIO profiling
+for all three configurations. Counts below are **main-image instructions**,
+from the per-instruction rows, not whole-process `Ir`. Exact counts are in
+`reports/zstd-counts.json`.
+
+| Workload | llpc main image | llc main image | clang main image | llpc/llc |
+|---|---:|---:|---:|---:|
+| test | 5,949,442,685 | 5,931,253,877 | 5,948,291,849 | 1.0031 |
+| train | 18,161,835,044 | 17,743,287,305 | 17,686,376,523 | 1.0236 |
+| ref | 52,311,658,219 | 51,119,705,189 | 51,112,312,030 | 1.0233 |
+| decompress | 57,067,209,622 | 54,170,730,863 | 54,295,201,256 | 1.0535 |
+
+The decompression workload includes one level-1 compression pass to prepare
+each frame, then repeats decompression 20 times, alternating the one-shot
+and streaming APIs. Its profile therefore legitimately contains compression
+functions too; these totals are whole workload counts, not isolated decoder
+calls. The hot-function rows separate those contributions.
+
+Whole-process llpc/llc `Ir`, including libraries: test
+5,952,493,462 / 5,934,304,654; train 18,190,877,241 / 17,772,329,497;
+ref 52,517,856,956 / 51,325,903,926; decompress
+57,915,890,051 / 55,019,411,292. Main-image/library attribution therefore
+does not hide a reversal of these results. The older headline range used
+an AVX2-retargeted Callgrind setup; this native cross-compiler comparison
+is not an isolated estimate of the allocator changes' effect.
+
+Largest absolute positive function deltas in decompression, then additional
+compression-side leads from ref; functions repeated across inputs are not
+summed as independent applications:
+
+| Function / workload | llc | llpc | Extra instructions | Change |
+|---|---:|---:|---:|---:|
+| ZSTD_decompressSequences / decompress | 31,506,133,840 | 32,999,070,700 | +1,492,936,860 | +4.74% |
+| HUF_decompress4X1_usingDTable_internal / decompress | 3,205,405,120 | 4,257,582,300 | +1,052,177,180 | +32.83% |
+| HUF_decompress4X2_usingDTable_internal / decompress | 6,592,442,460 | 6,790,520,560 | +198,078,100 | +3.00% |
+| ZSTD_compressBlock_lazy2_row / ref | 1,318,739,430 | 1,662,652,196 | +343,912,766 | +26.08% |
+| ZSTD_compressBlock_opt2 / ref | 7,296,750,392 | 7,430,915,623 | +134,165,231 | +1.84% |
+| ZSTD_RowFindBestMatch_noDict_5_4 / ref | 7,919,317,290 | 8,049,409,836 | +130,092,546 | +1.64% |
+| ZSTD_XXH64 / ref | 824,613,716 | 946,775,804 | +122,162,088 | +14.81% |
+| HIST_count_parallel_wksp / ref | 688,230,371 | 797,539,002 | +109,308,631 | +15.88% |
+
+The strongest inspected causes, with actual paired loop snippets and effort
+estimates in TODO's matching lead section:
+
+- **Shift masking and extraction:** sequence decoding retains explicit
+  `and $63` count masks before BMI2 shifts and forms masks with shifts and
+  `andn` where llc uses `bzhi`. This is visible in the shared IR and both
+  emitted loops, not a frontend-source difference.
+- **Huffman byte extraction:** both hot loop latches execute 19,828,400
+  times. llpc copies/shifts table entries to extract their high byte;
+  llc stores AH directly using an encodable low-register address. The
+  instruction deltas include +396,432,040 SHR and +396,983,880 AND.
+  High-byte register constraints make this more involved than mask removal.
+- **Local table reloads survive, but aggregate spilling is not the cause
+  of the whole gap.** The sequence decoder executes 4,557,946,490 explicit
+  RSP loads and 5,506,964,800 stores under llpc, versus llc's 4,989,179,540
+  and 6,369,891,120. Huffman's corresponding counts are 180,087,700 and
+  40,555,940 versus 199,439,560 and 79,941,200. LLVM sometimes spills
+  decoded fields or output pointers while retaining bases; llpc's opposing
+  choices do not produce more total stack traffic in these functions.
+- **Row matcher clear-lowest-bit idiom:** the candidate walk executes
+  143,153,795 times. llpc's LEA/AND pair corresponds to one BLSR in llc,
+  followed by the same zero-result branch; this adds one instruction per
+  walk. Other copies/setup differ, so this local excess is larger than
+  the net function gap of 130,092,546.
+- **Huffman X2 repeats the shift-mask issue:** the matched hot loop runs
+  28,291,220 times. AND counts rise by 576,036,260 under llpc, while raw
+  MOV counts fall by 492,298,060. The smaller net function difference
+  should not obscure the contained mask-elision lead, or be attributed
+  wholesale to spills.
+- **FSE repeats the same mask lead:** `FSE_decompress_wksp_bmi2` in
+  decompress executes 132,023,940 instructions versus 104,376,420 (+26.49%).
+  The matched decoded-symbol path runs 1,135,560 times; llpc explicitly
+  masks both shift counts while llc uses the hardware count truncation.
+  Table/counter register placement also differs, so the masks alone are
+  not claimed to explain its entire delta.
+- **Optimal matcher bit-scan idiom and opposing address win:** both hot
+  loops execute 102,605,562 times. llpc uses two LZCNT/XOR pairs per round
+  where llc uses BSR, explaining 205,211,124 local extra instructions
+  before other effects. The selector prefers LZCNT despite the subsequent
+  XOR; the shared IR marks zero as poison. In the same loop, llpc's
+  immediate IMUL forms a stride of 28 in one instruction where llc uses
+  LEA/LEA/ADD, saving 200,087,740 instructions on that path. llpc also
+  stores loop values on the frequent no-update arm and reloads them on
+  the backedge. These opposing effects explain why neither isolated
+  instruction sequence is the complete function-level story.
+- **Lazy matcher calls:** both call the hot row matcher 11,357,637 times.
+  llpc saves/reloads more live caller state around those calls. Its selector
+  dispatch also uses materialized bit masks where llc compares constants.
+  The raw MOV rise exceeds the net function delta, so it cannot by itself
+  establish that all the difference is spill traffic.
+- **XXH64 rematerialization:** the hot loop executes 30,540,560 times on
+  both sides. llpc emits four multiplier `movabs` instructions per round
+  for destructive memory multiplies; llc keeps the constant and unfolds
+  the loads. MOVABS counts are 122,164,541 versus 1,485; IMUL counts match
+  at 244,327,550, and ordinary MOV counts are nearly equal. This explains
+  the dominant count gap without claiming a latency result.
+- **Histogram bytes:** both loops execute 13,670,981 times. Four high-byte
+  extractions per round each cost llpc a copy and shift beyond llc's
+  `movzbl %dh,index`. Those eight excess instructions per round account
+  for 109,367,848 instructions, close to the complete function delta;
+  other paths offset the difference slightly.
+
+Large relative expansions worth handing to the vector workstream:
+`ZSTD_splitBlock` in decompression rises from 1,638,065 to 5,762,822
+(+251.81%), with matching hot-loop counts of 26,832. llpc scalarizes packed
+qword absolute values; llc keeps packed subtract/blend operations.
+`HUF_compress_internal` rises from 1,130,777 to 2,101,435 (+85.84%);
+its paired loop executes 16,853 times. llpc uses a general packed-qword
+multiply expansion, while llc exploits zero upper dwords with one
+`vpmuludq`. These are legalization/known-bits leads, not allocator evidence.
+
+Verified wins, with both hot loops inspected:
+
+| Function / ref workload | llc | llpc | Delta | Change |
+|---|---:|---:|---:|---:|
+| ZSTD_btGetAllMatches_noDict_3 | 5,856,139,285 | 5,600,707,764 | -255,431,521 | -4.36% |
+| ZSTD_compressBlock_fast | 1,166,139,828 | 1,104,527,157 | -61,612,671 | -5.28% |
+
+The tree matcher's comparable hot path executes 55,512,172 times; llpc
+keeps a mask and table base where llc reloads them and needs additional
+setup copies. The fast matcher retains its shift count and table base
+where llc reloads them. Its hot comparison executes 13,901,920 times on
+both sides. The latter wins despite rematerializing its multiplier, so
+it is a necessary counterexample to a blanket policy inferred from XXH64.
+These are instruction wins, not wall-time claims. Saved paired excerpts
+and interpretation notes are under `evidence/` in the state directory.
+
+### Static footprint and relative-gap coverage
+
+The static comparison covers all external binaries, with repeated copies for
+run types: llpc 702,648 versus llc 592,251 instructions, and 136,779 versus
+76,975 explicit RSP accesses. Those aggregate figures are not unique-code
+sizes. The largest distinct static expansion is
+`ZSTD_compressBlock_doubleFast` (5,142 versus 4,142 instructions; +540 RSP
+accesses). Its ref dynamic difference is only +47,266,582 (+4.34%).
+`ZSTD_compressBlock_doubleFast_dictMatchState` grows by 731 instructions but
+is unexecuted in all four workloads. `ZSTD_decompressSequencesLong` grows by
+655 and executes only 87,110 llpc instructions in decompress and 14,806 in
+ref. These remain code-size leads; static expansion must not be mistaken for
+hot-path importance or claimed dynamic coverage.
+
+Relative rankings also include colder functions. The paired loops of
+`HUF_estimateCompressedSize` (train 203,737 to 459,229, +125.40%) and
+`HUF_optimalTableLog` (test 357,633 to 671,813, +87.85%) exhibit the same
+unnecessarily general packed-qword multiplication as `HUF_compress_internal`.
+Their hottest loops match at 8,635 and 9,698 iterations respectively.
+`HUF_compress4X_repeat` in ref is 49,470 versus 108,834 (+120%): llpc copies
+stack arguments through GPRs and opens three callee-saved registers, while
+llc copies four arguments with vector load/store and writes the constant
+argument directly. The 1X wrapper has the same percentage but only 204 extra
+instructions. `ZSTD_freeDDict` has a larger +150% ratio from a tiny llc base
+of 1,204 instructions (+1,806); it is retained in the full ranking, not a
+priority hot-loop lead. Tiny dispatch wrappers can double while adding only
+a handful of instructions. None are silently discarded as coverage failures.
+
+### Function kernels: complete external coverage and ranking
+
+All 43 external workloads (4 zstd and 39 function run types) have successful
+native checks and DynamoRIO profiles in llpc, llc and clang: **129/129 results,
+no failures**. `reports/external.json` retains the complete per-function rows,
+configuration command and shared-IR hashes. `external-dynamic.{txt,json}` and
+`external-static.{txt,json}` are the official `bench_diff.py` comparisons
+(`dynamic` and `run`, `--a llc --b llpc --top 30 --exact`).
+`external-ranks.json` ranks all program/function differences, with separate
+absolute and percentage program rankings.
+The three run types repeat the same kernel with different fixed N, so do not
+interpret their sum as independent application coverage. Train is shown below,
+sorted by extra executed instructions; all run types remain in the artifacts.
+
+| Kernel, train | llc main image | llpc main image | clang main image | llpc - llc | Change |
+|---|---:|---:|---:|---:|---:|
+| salsa20 | 39,648,000,196 | 41,056,000,207 | 40,672,000,192 | +1,408,000,011 | +3.551% |
+| puzzle | 17,115,507,239 | 17,115,928,362 | 13,167,652,620 | +421,123 | +0.002% |
+| fibFP | 25,905,647,797 | 25,905,647,461 | 25,905,647,794 | -336 | ≈0% |
+| n-body | 36,340,103,863 | 36,233,708,031 | 36,298,727,683 | -106,395,832 | -0.293% |
+| queens | 9,774,421,804 | 9,605,820,284 | 9,774,421,796 | -168,601,520 | -1.725% |
+| fannkuch | 25,536,266,193 | 24,989,029,187 | 25,670,529,938 | -547,237,006 | -2.143% |
+| takFP | 38,156,111,957 | 37,099,480,291 | 38,156,111,954 | -1,056,631,666 | -2.769% |
+| nsieve-bits | 43,536,246,226 | 41,691,901,447 | 43,442,049,824 | -1,844,344,779 | -4.236% |
+| spectral-norm | 29,424,573,254 | 27,437,480,478 | 29,429,834,534 | -1,987,092,776 | -6.753% |
+| ack | 40,577,020,233 | 38,194,654,515 | 40,577,020,230 | -2,382,365,718 | -5.871% |
+| nsieve-byte | 20,844,217,425 | 17,491,747,445 | 20,844,217,421 | -3,352,469,980 | -16.083% |
+| fib | 41,855,680,213 | 29,743,463,065 | 41,855,680,210 | -12,112,217,148 | -28.938% |
+| tak | 72,301,689,445 | 39,942,543,698 | 72,301,689,442 | -32,359,145,747 | -44.756% |
+
+**Salsa20 is the only material function-suite loss.** Its train kernel body
+executes 39,296,000,000 instructions versus llc's 37,856,000,000 (+3.80%).
+Both execute 320,000,000 rounds, with identical XOR and RORX counts. Explicit
+RSP loads/stores are 2,976,000,000 each under llpc versus 3,040,000,000 each
+under llc, so increased aggregate spilling is not the explanation. Register
+moves rise from 320,000,000 to 864,000,000; llpc reconciles three register
+values on the backedge, while llc's body finishes closer to its header homes.
+The whole body has +1,376,000,000 raw MOV, -640,000,000 LEA,
++672,000,000 ADD, +32,000,000 SUB, +32,000,000 JMP and -32,000,000 NOP,
+which sum to the exact +1,440,000,000 instruction delta. This decomposition
+separates actual instructions from memory-access categories, whose folded
+operations overlap other classes.
+
+A concrete cleanup candidate is visible at llpc `0x1508` then `0x1512`:
+`mov 0x10(%rsp),%rsi` followed by `mov %rsi,0x10(%rsp)`, with only a load
+from another slot between. The entry path also reloads that same slot before
+jumping to the store. The store executes 320,000,000 times in train. Prove
+identical stack contents across both incoming paths before removing it;
+this is evidence for a local post-allocation redundancy check, not a tested
+patch. Broader scheduling/reconciliation changes need both instruction and
+spill regressions checked across the corpus. No cycle conclusion is drawn.
+
+`puzzle` is effectively equal against llc: the main vector loop has the same
+instruction count and the small excess is setup/tail work. Clang's second
+optimization of the shared IR produces a narrower vector induction sequence
+without the per-round wide-index shuffles; its train kernel body is
+13,161,101,510 instructions versus llc's 17,108,956,120. This is a separate
+optimizer/legalization lead, not an isolated llpc-vs-llc backend failure.
+
+The largest verified wins have simple paired-loop explanations:
+
+- **tak:** llpc returns before frame setup on 2,275,295,936 of
+  3,171,540,352 train invocations. llc saves five registers before testing
+  the base case; llpc saves three only on the recursive path. This is a
+  real frame-placement win despite llpc's extra explicit stack traffic
+  inside recursion. It does not prove that the allocation choices inside
+  the recursive arm are optimal.
+- **fib:** 1,367,978,052 of 2,213,434,984 train invocations take llpc's
+  frameless base case. llc's pushes precede that test. llpc also folds the
+  result increment into LEA. The loop's call/iteration shape is shared.
+- **nsieve-byte:** llpc uses the zero-extended result of its 32-bit counter
+  update directly as the store index. llc adds `mov %r9d,%r10d` before
+  `movb $0,(base,%r10)`; the hottest marking loop executes 1,566,043,200
+  times. Retain the known-zero upper bits and register-index reuse guard.
+- **nsieve-bits:** llpc reuses the `and $30` result for both BT and SHLX;
+  llc repeats a MOV and mask before shifting. No hot spill difference is
+  needed to explain this local win.
+- **spectral-norm:** both hot loops execute 665,845,760 times and perform
+  the same scalar FP operations. llpc shares the integer base for adjacent
+  triangular-index products; llc repeats LEA plus increment/add for each
+  product. The train `spectral_multiply` counts are 27,383,140,560 versus
+  29,365,122,880. This is an integer address/index formation win inside an
+  FP kernel, not reassociation or removed floating-point work.
+
+`ack/ref` has llpc main-image count 57,291,981,668 versus llc
+60,865,530,251. In `ack` itself, the counts are 57,291,960,891 versus
+60,865,509,486, saving 3,573,548,595 (-5.87%). Both make 3,578,783,151
+recursive calls. llpc's `lea -1(%rax),%esi` saves one instruction against
+llc's `dec %eax; mov %eax,%esi` at each such call. The rare llpc zero-case
+jump adds 5,234,556 instructions, exactly leaving the measured function
+difference. The removed loop-entry jump is offset in instruction counts
+by one executed alignment NOP per entry (3,578,785,722); do not attribute
+an additional count saving to that layout change. Its taken-branch effects
+are separate, and this round measures no timing. The prior Ackermann
+explanation in `doc/llvm_comparison.md` remains a useful path-level guard,
+with this explicit alignment qualification for the current native profile.
+
+### Review validation and pending LLVM work
+
+The documentation branch was rebased onto main **7f060366**; the intervening
+main commits change documentation only. The compiler code/data hash remains
+`0d3f28aa70644aa9c1e6196e18e7583b7fdbc1109a7acc4dc34e3485af2691bf`, as checked
+against the external compiler snapshot before starting the LLVM batch.
+`--allow-dirty` there admits only these documentation edits; the local gate
+rejects any compiler change. `scripts/lint.sh` passed, and the full
+`scripts/test.sh` run with one worker passed **8,456 tests, 325 skipped**.
+Logs are `reports/external-lint.log` and `reports/external-tests.log`.
+
+The LLVM integer C batch, `llvm/run-fid_7_8j`, resumes serially after this
+validation hold. Its coverage, hot-loop audit and ranked leads are still
+pending and are not represented by the completed external tables above.
+
 ## 2026-10-22: SPEC timings on main 16709397
 
 The four SPEC CPU2006 programs again, two days after the entry "SPEC

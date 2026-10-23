@@ -1602,3 +1602,184 @@ function, no block runs more than 5.2M times.
 - libquantum `quantum_cnot` -714M (-48%) and `quantum_toffoli` (cycles):
   scalar `and`/`cmp`/`jne` lane tests instead of llc's
   `vpcmpeqq`/`vpextrb`/`test`.
+
+## Leads 2026-10-22 integer C programs and zstd
+
+This is a measurement-only investigation of the current default backend.
+The external review is complete; the companion LLVM integer C sweep is
+pending. The measured revision, ranked instruction deltas, coverage and
+artifact paths belong in
+[the benchmark log](doc/benchmark_log.md#2026-10-22-integer-c-zstd-and-function-kernel-leads).
+The snippets below are abbreviated AT&T assembly from
+both sides of the same shared IR. They explain candidates, not proven fixes
+or wall-time improvements. Recheck every candidate against the full corpus;
+do not enable the earlier boundary allocation experiments on this evidence.
+
+### zstd: remaining losses and counterexamples
+
+By absolute executed excess, prioritize Salsa20 reconciliation and the
+sequence/Huffman decoders, then call-heavy lazy matching. By relative
+expansion, prioritize the packed absolute-value and narrow multiply patterns.
+Contained integer follow-ups are shift masks, BLSR/BSR, and checksum/histogram
+selection; broader allocation changes rank behind those localized leads.
+Keep the largest relative vector expansions as a separate target
+legalization workstream.
+
+- **Sequence decoding: redundant shift masks and missing bit extraction
+  combines.** `ZSTD_decompressSequences`, especially the decompression
+  workload, retains `mov count,tmp; andl $63,tmp; shlxq tmp,...` where llc
+  passes the count directly to the hardware-masked shift. The extraction
+  sequence constructs a mask with `movq $-1; shlxq; andnq`; llc uses
+  `shrxq; bzhiq`. The shared IR contains explicit count masks and a mask
+  formed from a shifted all-ones value. A target combine is a small-to-medium
+  effort, with width, defined shift bounds and poison semantics as gates.
+  Removing a mask can also remove its temporary copy; do not estimate only
+  the AND instruction. The generic BZHI candidate needs its own legality
+  proof, beyond support for the explicit intrinsic. The same shift-count
+  masks occur in `HUF_decompress4X2_usingDTable_internal`, despite that
+  loop otherwise needing fewer copies than llc. The FSE decompressor also
+  retains the masks (`and $63; shlx; neg; and $63; shrx`) where llc uses
+  `shlx; negb; shrx`, with matching decoded-symbol paths.
+
+- **Huffman and histogram high-byte extraction.**
+  `HUF_decompress4X1_usingDTable_internal` shifts a loaded table entry in
+  llpc (`mov entry,tmp; shr $8,tmp; mov tmp.low,(out)`); llc stores
+  `%ah` directly. `HIST_count_parallel_wksp` uses
+  `mov word,tmp; shr $8,tmp; movzbl tmp.low,tmp` where llc uses
+  `movzbl %dh,index`. Huffman also retains variable-shift masks. High-byte
+  selection is medium-to-large effort: AH/BH/CH/DH cannot coexist with a
+  REX prefix, including one needed by an address register. LLVM's register
+  choices make the instructions encodable; replacing the final opcode
+  alone would be wrong. Separate this from the simpler shift-mask combine.
+
+- **Decode table residency is a local issue, not the whole remaining gap.**
+  The sequence loop reloads bases from stack slots after clobbering their
+  registers; llc groups more table-field reads before killing each base.
+  The Huffman loop reloads its table while llc keeps the table and spills
+  output pointers instead. Nevertheless, both llpc functions execute less
+  aggregate explicit stack traffic than llc in the measured decompression
+  run. Investigate scheduling and value lifetime alongside victim costs;
+  a broad allocator change justified only by a table reload is unsafe.
+  This is medium-to-large effort with a complete per-function regression
+  ledger, not a proposed default change.
+
+- **Clear-lowest-bit idiom in row matching.**
+  `ZSTD_RowFindBestMatch_noDict_5_4` uses `lea -1(mask),tmp; and tmp,mask`
+  in its candidate walk; llc uses `blsr mask,mask`. The branches following
+  the operation test whether the result is zero. A small target combine
+  for `x & (x - 1)` is a more contained lead than changing allocation.
+  Gate it on BMI support and the exact flags used by consumers; BLSR's
+  flags are not interchangeable with every flag produced by AND. Both
+  sides execute the same walk, but different surrounding copies and
+  setup costs partly offset the local instruction difference.
+
+- **Bit-scan idiom in optimal matching.** `ZSTD_compressBlock_opt2`
+  repeatedly computes `lzcnt value,index; xor $31,index`; llc uses
+  `bsr value,index`. The shared IR has `llvm.ctlz.i32(..., true)` followed
+  by XOR with the bit-width minus one, so zero is already poison in this
+  pattern. The current intrinsic selector chooses LZCNT whenever available
+  before considering the consuming XOR. A small-to-medium target combine
+  could recover BSR, with explicit zero semantics, multiple-use handling
+  and false-dependency checks. Counts alone do not decide its latency cost.
+  This loop also shows a useful llpc counterexample: one immediate IMUL
+  forms the record-stride product where llc uses LEA/LEA/ADD. Preserve that
+  win and separate it from repeated spill stores on the no-update path.
+
+- **Lazy matcher call-region residency and dispatch.**
+  `ZSTD_compressBlock_lazy2_row` stores and reloads several live loop values
+  around `ZSTD_RowFindBestMatch_noDict_5_4`. llpc's call setup includes
+  `mov %r8,slot; mov %r10,slot; mov %r9,slot`; llc carries corresponding
+  loop state through preserved registers and has fewer surrounding loads.
+  There is also an independent dispatch difference: llpc materializes
+  singleton bit masks for `bt`, while llc compares the invariant selector
+  against constants. Trace the victim/path decisions before separating the
+  causes. Medium-to-large effort for residency; medium effort for a
+  frequency-aware switch choice. Do not attribute the whole function's
+  excess to the call-site snippet.
+
+- **Checksum constant residency versus destructive memory folding.**
+  `ZSTD_XXH64` repeatedly emits `movabs multiplier,tmp; imul (input),tmp`.
+  llc holds the multiplier outside the loop and uses
+  `mov (input),tmp; imul multiplier,tmp`. Additional recurrence copies mean
+  the folded loads do not offset the repeated materializations in the
+  actual llpc loop. This is a medium-effort selection/rematerialization
+  interaction, not simply an unhoisted constant: the memory multiply
+  destroys its constant operand. Compare a preserved constant, a copy and
+  an unfolded load using their complete loop costs.
+
+- **Vector legalization inside this otherwise integer suite.**
+  `ZSTD_splitBlock` extracts packed qwords, applies scalar
+  `neg/test/cmovs`, then reinserts them for absolute values. llc retains
+  packed `vpsubq/vblendvpd`; its sign mask comes from a bounded difference
+  before a shift. `HUF_compress_internal` uses the general packed-qword
+  multiplication expansion where llc uses a single `vpmuludq`, because
+  the operands have known-zero upper dwords. The multiply pattern also occurs in `HUF_estimateCompressedSize` and
+  `HUF_optimalTableLog`, which have large relative but small absolute gaps.
+  These are medium-effort legalization/known-bits leads with range proofs. Hand them to the vector
+  workstream; this round does not alter legalization or retarget the suite.
+
+Preserve these verified llpc wins as counterexamples when changing the above:
+
+- `ZSTD_btGetAllMatches_noDict_3` keeps the mask and table base in registers
+  in its hot tree walk (`and %r15d,index; lea (base,index,4),ptr`), where
+  llc reads the mask from the stack and reloads the base. Its loop also
+  needs fewer setup copies. The paired branch counts identify the same
+  path; the snippet supports a residency lead, not attribution of every
+  saved instruction to that one sequence.
+- `ZSTD_compressBlock_fast` retains the hash shift count and table base
+  across its hot probes. llc reloads both, sometimes also the multiplier.
+  llpc wins here despite rematerializing the multiplier, the opposite
+  outcome from `ZSTD_XXH64`. A blanket rejection of rematerialization or
+  memory folding would miss this tradeoff.
+
+### Function kernels: loss and preservation leads
+
+The external run's material function-kernel loss is **Salsa20**. Treat its
+scheduling and loop-home copies separately from total spill traffic: llpc
+executes more instructions despite slightly fewer explicit stack accesses.
+Its backedge has `mov %rsi,%r9; mov %rcx,%rax; mov %rdx,%rcx`; llc's body
+finishes closer to the next iteration's register homes. There is also a
+localized redundancy: `mov slot,%rsi; load other_slot; mov %rsi,slot` on the
+backedge, with the entry path likewise loading the value before storing it
+back. A stack-content-based redundant-store cleanup is small-to-medium
+scope, provided every incoming path proves the same contents. Trace why
+reconstruction/late cleanup leaves it before choosing a pass. Changing the
+schedule or loop allocation is larger and needs the full regression ledger;
+no victim-cost change follows merely from the presence of a spill.
+
+Preservation cases from the paired profiles:
+
+- **tak and fib:** llpc's base cases return before saving registers, whereas
+  llc sets up the frame first. Keep cold-frame and early-return tests when
+  changing callee-save opening costs. tak's recursive arm has additional
+  explicit stack traffic; total instruction savings still favor llpc.
+- **Byte sieve:** llpc indexes the marking store with the register whose
+  low half was just updated. llc first copies that low half to another
+  register. Preserve zero-extension knowledge and address-operand reuse.
+- **Bit sieve:** llpc shares the masked bit index between BT and SHLX;
+  llc repeats the copy and mask. Keep this as a counterexample when
+  changing demanded-bit or mask placement rules.
+- **Spectral norm:** llpc shares the common integer base for adjacent
+  triangular-index products; llc recomputes it. Scalar FP operations match.
+  Preserve this integer-expression sharing without claiming a latency win.
+- **Puzzle:** llpc and llc have effectively equal hot vector-loop counts.
+  Clang's second IR optimization narrows the induction and avoids wide-index
+  shuffles. This is an optimizer/vector lead for that workstream, not
+  evidence of a large backend gap between llpc and llc.
+
+The current Ackermann loop retains the previously documented LEA argument
+formation win: `lea -1(%rax),%esi` replaces `dec %eax; mov %eax,%esi` on
+recursive calls. Preserve that case when changing ties or argument copies.
+The current profile also executes an alignment NOP where llc takes a loop
+entry jump; those cancel in instruction totals. Treat the layout advantage
+as a taken-branch observation, not an extra instruction saving or a new
+latency claim. The exact count decomposition is in the benchmark log;
+[the existing Ackermann discussion](doc/llvm_comparison.md#ackermann-avoid-rotating-a-frequently-entered-recursive-loop)
+describes the corresponding paths.
+
+Cold-code follow-up: the HUF repeat wrappers copy stack arguments through
+GPRs and open callee-saved registers where llc uses a vector copy and a direct
+constant store. This is a medium-effort ABI argument-copy/coalescing lead,
+with little executed work in these workloads. The largest static doubleFast
+variant expansions are separately recorded in the log; an unexecuted
+`dictMatchState` variant is a footprint observation, not hot-path evidence.
