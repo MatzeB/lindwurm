@@ -747,6 +747,149 @@ def _distribute_multiply(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+# Two comparisons of values with the same constant, joined by `and` or `or`,
+# as one comparison of the values joined bitwise (DAGCombiner's
+# foldLogicOfSetCCs): (whether `and`, predicate, constant) -> the join.
+_LOGIC_OF_COMPARISONS: dict[tuple[bool, Predicate, int], OperationName] = {
+    (True, Predicate.EQ, 0): ops.I_Or,  # every bit of both clear
+    (False, Predicate.NE, 0): ops.I_Or,  # some bit of either set
+    (True, Predicate.SGT, -1): ops.I_Or,  # both signs clear
+    (False, Predicate.SLT, 0): ops.I_Or,  # either sign set
+    (True, Predicate.EQ, -1): ops.I_And,  # every bit of both set
+    (False, Predicate.NE, -1): ops.I_And,  # some bit of either clear
+    (True, Predicate.SLT, 0): ops.I_And,  # both signs set
+    (False, Predicate.SGT, -1): ops.I_And,  # either sign clear
+}
+
+_SWAPPED_PREDICATES = {
+    Predicate.EQ: Predicate.EQ,
+    Predicate.NE: Predicate.NE,
+    Predicate.SLT: Predicate.SGT,
+    Predicate.SGT: Predicate.SLT,
+}
+
+
+def _constant_or_null(value: Value) -> int | None:
+    if isinstance(g.payload(value), ConstantPointerNull):
+        return 0
+    return g.int_constant(value)
+
+
+def _compared_with_constant(value: Value) -> tuple[Value, Predicate, int] | None:
+    """The value, predicate and constant of an `icmp` that only `value`'s one
+    user reads, with the constant second."""
+    if not g.matches(value, ops.I_ICmp) or len(value.uses) != 1:
+        return None
+    first, second = g.data_inputs(g.operation(value))
+    predicate = g.attr(value, "pred")
+    constant = _constant_or_null(second)
+    if constant is None:
+        constant = _constant_or_null(first)
+        predicate = _SWAPPED_PREDICATES.get(predicate)
+        first = second
+    if constant is None or predicate is None:
+        return None
+    return first, predicate, constant
+
+
+def _common_mask(x: Value, y: Value) -> tuple[Operation, Operation, Value] | None:
+    """The two `and`s defining `x` and `y`, when nothing else reads them, and
+    the operand they share."""
+    first = _single_use_of(x, ops.I_And)
+    second = _single_use_of(y, ops.I_And)
+    if first is None or second is None:
+        return None
+    for mask in g.data_inputs(first):
+        if mask in g.data_inputs(second):
+            return first, second, mask
+    return None
+
+
+def _other_input(operation: Operation, value: Value) -> Value:
+    """The data input of the two-input `operation` that is not `value`."""
+    first, second = g.data_inputs(operation)
+    return second if first is value else first
+
+
+def _logic_of_comparisons(operation: Operation) -> tuple[bool, Value, Value] | None:
+    """Whether `operation` is an `and` (or else an `or`) of two `i1` values,
+    and the two: bitwise, or as the `select` that keeps the second from
+    deciding when the first does."""
+    if operation.name not in (ops.I_And, ops.I_Or, ops.I_Select) or (
+        g.value_type(operation.results[0]) != typ_i1
+    ):
+        return None
+    if operation.name is not ops.I_Select:
+        first, second = g.data_inputs(operation)
+        return operation.name is ops.I_And, first, second
+    condition, if_true, if_false = g.data_inputs(operation)
+    if g.int_constant(if_true) == 1:
+        return False, condition, if_false
+    if g.int_constant(if_false) == 0:
+        return True, condition, if_true
+    return None
+
+
+def _merge_comparisons(ctx: RewriteContext, operation: Operation) -> bool:
+    """`x != 0 || y != 0` is `(x | y) != 0`, `x == 0 && y == 0` is
+    `(x | y) == 0`, and likewise for the signs and for -1
+    (`_LOGIC_OF_COMPARISONS`): one `or` and one test where each comparison
+    would otherwise set a flag of its own. Two `and`s with one mask join
+    before it: `(x & m) | (y & m)` is `(x | y) & m`. A `select` that is a
+    logical `and` or `or` becomes bitwise: it keeps a poison second operand
+    from mattering, and registers hold no poison. Pointers compare with null
+    as integers."""
+    logic = _logic_of_comparisons(operation)
+    if logic is None:
+        return False
+    is_and, first, second = logic
+    left = _compared_with_constant(first)
+    right = _compared_with_constant(second)
+    if left is None or right is None:
+        return False
+    x, predicate, constant = left
+    y, other_predicate, other_constant = right
+    typ = g.value_type(x)
+    if (
+        other_predicate is not predicate
+        or other_constant != constant
+        or g.value_type(y) != typ
+    ):
+        return False
+    join = _LOGIC_OF_COMPARISONS.get((is_and, predicate, constant))
+    if join is None:
+        return False
+    if isinstance(typ, PointerType):
+        if predicate not in (Predicate.EQ, Predicate.NE):
+            return False
+        typ = IntegerType(ctx.layout.pointer_size_bits(typ.address_space_id))
+        x = ctx.emit(operation, ops.I_PtrToInt, (x,), LLVMValueType(typ))
+        y = ctx.emit(operation, ops.I_PtrToInt, (y,), LLVMValueType(typ))
+    elif not isinstance(typ, IntegerType) or typ.bits > 64:
+        return False
+    masked = _common_mask(x, y)
+    if masked is not None:
+        x = _other_input(masked[0], masked[2])
+        y = _other_input(masked[1], masked[2])
+    joined = ctx.emit(operation, join, (x, y), LLVMValueType(typ))
+    if masked is not None:
+        joined = ctx.emit(operation, ops.I_And, (joined, masked[2]), LLVMValueType(typ))
+    compared = ctx.emit(
+        operation,
+        ops.I_ICmp,
+        (joined, ctx.constant(operation, typ, constant)),
+        LLVMValueType(typ_i1),
+        predicate=predicate,
+    )
+    ctx.replace(operation, compared)
+    for value in (first, second):
+        invalidate_operation(g.operation(value))
+    if masked is not None:
+        invalidate_operation(masked[0])
+        invalidate_operation(masked[1])
+    return True
+
+
 def _fold_constant_select(ctx: RewriteContext, operation: Operation) -> bool:
     return ctx.fold_constant_selects and fold_constant_select(
         ctx, operation, ctx.cheap_factors
@@ -1546,6 +1689,7 @@ REWRITE_RULES = (
     _fold_constant_cast,
     _fold_shifted_mask_scale,
     _narrow_masked_shift,
+    _merge_comparisons,
     _fold_constant_select,
     _narrow_demanded_multiply,
     _fold_negation,

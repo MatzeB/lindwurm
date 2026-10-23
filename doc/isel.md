@@ -194,6 +194,22 @@ input bits could make a previously defined `nsw` or `nuw` operation poison.
 Truncation users lose their wrap flags: restoring a negative loaded value's
 low bytes by zero extension must not introduce poison at a signed truncation.
 
+Two comparisons of scalars with the same constant, joined by `and` or `or`,
+become one comparison of the values joined bitwise, as DAGCombiner's
+foldLogicOfSetCCs does: `x != 0 || y != 0` is `(x | y) != 0`, `x == 0 &&
+y == 0` is `(x | y) == 0`, either sign set is the sign of `x | y`, and
+with -1 the join is an `and`. One `or` sets the flags a branch reads,
+where each comparison would materialize its own `setcc` and the join test
+them again. Pointers compare with null as integers. The `select` forms of
+`and` and `or` (`select a, true, b`), which keep a poison `b` from
+mattering when `a` decides, become bitwise too: registers hold no poison,
+and LLVM's DAG makes the same `or`. Each comparison must have no other
+user, or both would stay. `x == 0 || y == 0` has no such join and stays.
+Two `and`s with one mask, each read only by its comparison, join before
+it, `(x & m) | (y & m)` being `(x | y) & m`: gcc's register bit sets ask
+`!(a & bit) && !(b & bit)`, which stays one `bt` of `a | b` instead of a
+mask computed up front and a test of each `and`.
+
 A comparison of a zero extension with a constant in the source's unsigned
 range compares at the source width. Signed predicates become unsigned,
 since the extended value is nonnegative even when its source's sign bit is

@@ -1,0 +1,276 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Two comparisons with the same constant, joined by `and` or `or`, as one
+// comparison of the values joined bitwise (isel/generic_rewrite.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @either_list(ptr, ptr)
+declare i1 @any_set(i64, i64)
+declare i1 @both_clear(i32, i32)
+declare i1 @any_negative(i32, i32)
+declare i1 @both_ones(i16, i16)
+declare i1 @any_of_three(i64, i64, i64)
+declare i1 @kept(i32, i32, i32, i32, ptr)
+}
+g = import generic
+// gcc's bitmap_operation: `while (a_elt || b_elt)`, a logical `or` of two
+// pointers' null tests, is one `or` and a branch on its flags.
+func @either_list {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %3:llvm<ptr> = g.constant [constant="ptr null"]
+    %4:llvm<ptr> = g.constant [constant="ptr null"]
+    %5:llvm<i32> = g.constant [constant="i32 1"]
+    g.br
+    > ^loop %0, %a, %b, %1
+  ^loop(%6:state, %x:llvm<ptr>, %y:llvm<ptr>, %n:llvm<i32>):
+    %n.next:llvm<i32> = g.add %n, %5
+    %x.next:llvm<ptr>, %7:state = g.load [align=8] %x, %6
+    %y.next:llvm<ptr>, %8:state = g.load [align=8] %y, %6
+    %x.more:llvm<i1> = g.icmp [pred=$g.ne] %x.next, %4
+    %y.more:llvm<i1> = g.icmp [pred=$g.ne] %y.next, %3
+    %more:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %x.more, %2, %y.more
+    %9:state = g.state_join %7:state, %8:state
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^loop %9, %x.next, %y.next, %n.next
+    > ^exit %9
+  ^exit(%10:state):
+    g.return
+    > ^abi_exit %10, %n.next
+  ^abi_exit(%11:state, %12:llvm<i32>):
+}
+// ```output
+// either_list:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	.p2align	4
+// .LBB0_1:
+// 	incl	%eax
+// 	movq	(%rdi), %rdi
+// 	movq	(%rsi), %rsi
+// 	movq	%rdi, %rcx
+// 	orq	%rsi, %rcx
+// 	jne	.LBB0_1
+// 	retq
+// 	.cfi_endproc
+// ```
+// Bitwise, with the constant on the left of one comparison.
+func @any_set {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %2
+    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %1, %b
+    %set:llvm<i1> = g.or %a.set, %b.set
+    g.return
+    > ^exit %0, %set
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// any_set:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	orq	%rsi, %rdi
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+// A logical `and`: both zero.
+func @both_clear {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %3:llvm<i32> = g.constant [constant="i32 0"]
+    %a.clear:llvm<i1> = g.icmp [pred=$g.eq] %a, %3
+    %b.clear:llvm<i1> = g.icmp [pred=$g.eq] %b, %2
+    %clear:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a.clear, %b.clear, %1
+    g.return
+    > ^exit %0, %clear
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// both_clear:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	orl	%esi, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+// Either sign set: the sign of the `or`.
+func @any_negative {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %a.negative:llvm<i1> = g.icmp [pred=$g.slt] %a, %2
+    %b.negative:llvm<i1> = g.icmp [pred=$g.slt] %b, %1
+    %negative:llvm<i1> = g.or %a.negative, %b.negative
+    g.return
+    > ^exit %0, %negative
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// any_negative:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	orl	%esi, %edi
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+// Both all ones: the `and` is all ones.
+func @both_ones {
+  ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
+    %1:llvm<i16> = g.constant [constant="i16 -1"]
+    %2:llvm<i16> = g.constant [constant="i16 -1"]
+    %a.ones:llvm<i1> = g.icmp [pred=$g.eq] %a, %2
+    %b.ones:llvm<i1> = g.icmp [pred=$g.eq] %b, %1
+    %ones:llvm<i1> = g.and %a.ones, %b.ones
+    g.return
+    > ^exit %0, %ones
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// both_ones:
+// 	.cfi_startproc
+// 	andl	%esi, %edi
+// 	xorl	%eax, %eax
+// 	cmpw	$65535, %di
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+// Three tests become one.
+func @any_of_three {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %3
+    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %b, %2
+    %c.set:llvm<i1> = g.icmp [pred=$g.ne] %c, %1
+    %ab:llvm<i1> = g.or %a.set, %b.set
+    %abc:llvm<i1> = g.or %ab, %c.set
+    g.return
+    > ^exit %0, %abc
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// any_of_three:
+// 	.cfi_startproc
+// 	orq	%rsi, %rdi
+// 	xorl	%eax, %eax
+// 	orq	%rdx, %rdi
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+// One mask for both: `(x & m) == 0 && (y & m) == 0` is `((x | y) & m) == 0`,
+// one `bt` for a single bit.
+func @both_free {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %n:llvm<i64>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<i64> = g.constant [constant="i64 1"]
+    %m:llvm<i64> = g.shl %4, %n
+    %a.bit:llvm<i64> = g.and %a, %m
+    %b.bit:llvm<i64> = g.and %m, %b
+    %a.free:llvm<i1> = g.icmp [pred=$g.eq] %a.bit, %3
+    %b.free:llvm<i1> = g.icmp [pred=$g.eq] %b.bit, %2
+    %free:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a.free, %b.free, %1
+    g.return
+    > ^exit %0, %free
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// both_free:
+// 	.cfi_startproc
+// 	orq	%rsi, %rdi
+// 	xorl	%eax, %eax
+// 	btq	%rdx, %rdi
+// 	setae	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+// A constant mask: one `test`.
+func @any_low {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %3:llvm<i32> = g.constant [constant="i32 255"]
+    %4:llvm<i32> = g.constant [constant="i32 255"]
+    %a.low:llvm<i32> = g.and %a, %4
+    %b.low:llvm<i32> = g.and %b, %3
+    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a.low, %2
+    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %b.low, %1
+    %set:llvm<i1> = g.or %a.set, %b.set
+    g.return
+    > ^exit %0, %set
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// any_low:
+// 	.cfi_startproc
+// 	orl	%esi, %edi
+// 	xorl	%eax, %eax
+// 	testl	$255, %edi
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+// Not merged: different predicates, a comparison with another user, and
+// `x == 0 || y == 0`, which no bitwise join of the two decides.
+func @kept {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>, %d:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %3:llvm<i32> = g.constant [constant="i32 0"]
+    %4:llvm<i32> = g.constant [constant="i32 0"]
+    %5:llvm<i32> = g.constant [constant="i32 0"]
+    %6:llvm<i32> = g.constant [constant="i32 0"]
+    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %6
+    %b.clear:llvm<i1> = g.icmp [pred=$g.eq] %b, %5
+    %mixed:llvm<i1> = g.or %a.set, %b.clear
+    %c.set:llvm<i1> = g.icmp [pred=$g.ne] %c, %4
+    %d.set:llvm<i1> = g.icmp [pred=$g.ne] %d, %3
+    %7:state = g.store [align=1] %d.set, %out, %0
+    %shared:llvm<i1> = g.or %c.set, %d.set
+    %c.clear:llvm<i1> = g.icmp [pred=$g.eq] %c, %2
+    %d.clear:llvm<i1> = g.icmp [pred=$g.eq] %d, %1
+    %either.clear:llvm<i1> = g.or %c.clear, %d.clear
+    %first:llvm<i1> = g.xor %mixed, %shared
+    %all:llvm<i1> = g.xor %first, %either.clear
+    g.return
+    > ^exit %7, %all
+  ^exit(%8:state, %9:llvm<i1>):
+}
+// ```output
+// kept:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testl	%edi, %edi
+// 	setne	%al
+// 	xorl	%edi, %edi
+// 	testl	%esi, %esi
+// 	sete	%dil
+// 	orl	%edi, %eax
+// 	xorl	%esi, %esi
+// 	xorl	%edi, %edi
+// 	testl	%edx, %edx
+// 	setne	%sil
+// 	sete	%dil
+// 	xorl	%edx, %edx
+// 	testl	%ecx, %ecx
+// 	setne	%cl
+// 	movzbl	%cl, %r9d
+// 	sete	%dl
+// 	orl	%r9d, %esi
+// 	xorl	%esi, %eax
+// 	orl	%edx, %edi
+// 	xorl	%edi, %eax
+// 	movb	%cl, (%r8)
+// 	retq
+// 	.cfi_endproc
+// ```
