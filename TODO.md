@@ -1961,3 +1961,321 @@ are mostly unexecuted by the supplied input, and its biggest static function
 barely runs. Footprint evidence is real, but runtime coverage does not reach
 those inner loops. See the log's explicit cold-function list before ranking
 these ahead of the demonstrated hot paths.
+
+## Leads 2026-10-22 floating point and C++
+
+Measurement and assembly review on `16709397`, without compiler changes.
+The dated floating-point/C++ entry in `doc/benchmark_log.md` holds the
+instruction counts, paired assembly excerpts and reproduction commands.
+These are leads for experiments, not claims about cycles. TSVC belongs to
+the separate vector review and is excluded here.
+
+### Investigation order
+
+The log ranks individual workloads by absolute and relative instruction
+excess. For experiments, group related mechanisms and prioritize evidence
+that isolates a change; the final C++ application batch adds untriaged candidates listed below:
+
+| Priority | Mechanism and strongest cases | Effort |
+|---|---|---|
+| First | Short-row/unroll-edge setup and carried-register copies: SciMark sparse/SOR, AMGmk, CrystalMk, Linpack and mafft | Medium/high across LSR, placement and allocation |
+| Next | Negative FMA addends: SciMark FFT, ffbench and miniGMG | Small/medium selection and negation absorption |
+| Next | Memory broadcasts: matmul and beamformer | Small/medium selection at the original read point |
+| Next | Immutable loads and call preparation: almabench, fbench and Whetstone | Medium state/alias proofs and placement |
+| Next | C++ hot helper overhead: functionobjects comparator and Spirit shared-count/reference handling | Small/medium ABI, tail-call and RMW coverage |
+| Then | Wider shuffle retention and scalar-predicate masks: McCat matrix and Olden power | Medium/high legalization, smaller local select rules |
+| Separate integer case | Nussinov accumulated-maximum join preferences | Medium allocation/edge placement |
+| High relative cost, smaller budget | Basicmath fp80 and exception selector elimination | High x87 design; small/medium EH proof |
+
+### Floating-point leads
+
+- **Remainder-loop setup: Linpack `main`.** llpc rebuilds pointer bases,
+  resets an index to zero and computes a new trip count when passing from
+  wide-vector to narrow-vector and scalar cleanup loops. llc continues with
+  the existing element index and scaled addresses. The numerical loop
+  bodies have the same instruction counts; setup introduces copies,
+  shifts and additional spills. Medium/high effort in strength-reduction
+  formula reuse across related loops and its allocation pressure. Minimize
+  the setup before blaming the spill policy alone.
+- **Load/splat fusion: `matmul_f64_4x4` `wrap_mul4`.** llpc uses
+  `vmovddup` followed by register `vbroadcastsd` where llc broadcasts from
+  memory directly. Form the full broadcast at the original scalar read,
+  rather than moving a load across possibly aliasing output stores. The
+  arithmetic and store counts agree. This confirms item 21: the load
+  selector recognizes a splat but materializes only the narrow MOVDDUP form.
+  Small/medium effort in selection or a load/splat combine, preserving the
+  memory-read position; coordinate with the vector review.
+- **Immutable coefficient loads across libm calls: almabench `planetpv`.**
+  llpc loads constant-table coefficients before `sin`, spills them across
+  the call and reloads them into separate arithmetic instructions. llc
+  folds those table reads into arithmetic after the call. The IR tables
+  are constant globals. Investigate state-independent modeling of proven
+  immutable reads and address retention across calls; do not move arbitrary
+  mutable loads past a call. `x86/isel/__init__.py` currently requires an
+  independent load to cross such a barrier. Medium effort, with alias/state
+  proofs and focused call-boundary fixtures. Library instructions dominate
+  the whole program, so use the whole-process result alongside the client
+  assembly improvement.
+- **Lane construction and subtract-FMA selection: Ooura FFT `cftmdl`.**
+  The whole program executes fewer instructions with llpc, masking this
+  function's loss. llpc constructs paired lanes with duplicate-plus-shuffle
+  sequences where llc uses unpack, and negates a scalar product separately
+  where llc uses fused subtract. Minimize the lane-concatenation patterns
+  and share the negative-addend work with `fourn` below. Small/medium effort;
+  the much larger static function gap includes cold paths and should not
+  set the priority by itself.
+- **Forward a just-stored value: ADI's backward substitution in `main`.**
+  llpc reloads the result stored by the first unrolled step; llc retains it
+  and folds the next coefficient load into multiplication. The IR addresses
+  are differently written GEPs for the same array element. Prove equality
+  after affine-address normalization, then forward the stored scalar through
+  the state chain. This gives item 22 a non-TSVC case. Medium effort;
+  preserve alias and intervening-effect
+  checks rather than assuming arbitrary neighboring iterations are safe.
+- **Perlin hash loads:** separately sign-extended memory loads can fold
+  into `movslq` from memory. This is a small/medium selection lead shared
+  with AMGmk. The complete function uses fewer stack accesses despite
+  executing more instructions; do not diagnose this as a spill regression.
+- **Call preparation and scalar idioms: `Misc/mandel`, function `mandel`.**
+  llpc separately loads the volatile accumulator where llc folds that read
+  into `vaddsd`, materializes zero for an unordered comparison where llc
+  compares the value with itself, and copies/reloads arguments for `hypot`.
+  Start with the small NaN-test idiom. Volatile folding needs a separate
+  state-preserving change: retain exactly the original volatile access.
+  Call-operand scheduling and folded constants are medium-effort follow-ups.
+  The measured gap also includes layout, so it cannot all be assigned to
+  either idiom.
+- **FMA ties versus scheduling: `flops-7`, function `main`.** llpc copies
+  each factor before a tied FMA because the original is still needed for
+  packed-lane construction. llc constructs and consumes those lanes first,
+  then overwrites the dead factor directly. There is no hot stack traffic.
+  Medium effort: account for destructive ties when scheduling, but preserve
+  the option to start the divide early when its latency matters.
+- **Invariant eviction and reload folding: `flops-6` and `flops-8`.**
+  Reconfirms item 24 on the current allocator. llpc stores an unchanged
+  step inside the loop and uses standalone reloads where llc spills
+  constants before entry and folds reads into FMA operands. The aggregate
+  read-access counts are similar; instruction folding and repeated stores
+  explain the distinction. Medium/high effort in loop admission and peak
+  tie pressure. Keep `flops-5` as a counterexample: fewer stack stores can
+  still accompany more executed instructions.
+- **Scheduling across libm calls: fbench `trace_line`.** llpc prepares a
+  later `asin` argument before an earlier call, carries intermediates
+  through stack slots, and uses standalone reloads. llc prepares the later
+  argument afterward with folded arithmetic operands. Review placement and
+  folding together; the observed `asin`/`sin`/`tan` call counts agree.
+  Medium effort, with whole-process impact diluted by library work.
+- **Negative FMA addends: SciMark FFT and ffbench `fourn`.** llpc emits a sign-mask XOR,
+  multiply and fused add for a negated product in the addend. llc uses a
+  multiply and fused subtract. SciMark's two hot butterflies confirm this
+  at much higher executed weight, with nearly the whole function gap
+  attributable to the sign XORs. Extend negation absorption to FMA addends
+  and select the subtract families, including their memory forms and ties.
+  `isel/negation.py` currently recognizes only factor uses as absorption
+  sinks. Small/medium effort; preserve rounding, signed-zero and NaN
+  behavior instead of enabling reassociation.
+- **Narrow before vector multiplication: BiCG and GEMVER initialization.**
+  llpc expands a wide integer multiplication and then extracts the low
+  lanes; llc narrows first and uses `vpmulld`. The FP kernels themselves
+  have similar instruction counts. Medium effort in vector demanded bits
+  and truncation propagation, coordinated with the vector review. Keep
+  initialization separate from the numerical kernel when evaluating it.
+
+SciMark `LU_factor` independently repeats the Linpack cleanup/base-setup
+problem around otherwise matching vector bodies.
+
+The Linpack cleanup observation independently agrees with vector/media
+lead L10; the FMA-addend work also covers that review's miniGMG case.
+
+### Application leads
+
+- **AMGmk, sparse multiply and relaxation:** the inner sparse loops match
+  llc's instruction length, but every short row pays for separately
+  extended index loads, accumulator copies for an unrolled path that is
+  skipped, and base reloads on its skip edge. Share the extension-load
+  folding work with Perlin and the edge-placement/coalescing work with
+  SciMark sparse multiply (vector review L9). Small/medium for extension
+  folding; medium for preserving bases and avoiding unused edge setup.
+- **Beamformer, `begin`:** complex FIR loops load scalar coefficients then
+  splat them with byte shuffles; llc uses memory broadcasts. Share the
+  matmul broadcast-folding lead, preserving the original memory read point.
+  A lane swap also uses a constant-mask byte shuffle where llc uses an
+  immediate shuffle. Small/medium instruction-selection work.
+- **SMG2000, `hypre_CyclicReduction`:** both compilers spill stencil address
+  bases, but llpc also spills the hot trip counter and reloads a stride
+  separately instead of folding it into the increment. Large row-entry
+  base construction compounds the problem. Medium/high address-pressure
+  and allocation work; a local reload fold is a smaller independent lead.
+
+
+- **SciMark sparse rows: copies for a path that is not entered.**
+  `SparseCompRow_matmult` has matching multiply/accumulate bodies. llpc
+  copies the accumulator for the unrolled path before checking whether
+  that path runs; every measured row skips it. Count/index setup has an
+  additional transfer too. Medium effort in edge-copy placement and
+  counter coalescing, related to vector/media L9. There are no hot rsp
+  accesses here; rbp is an array index, not a frame pointer.
+- **SciMark SOR: loop-carried integer and FP copies.** The unrolled body
+  computes a new index in another register, then copies it into the header
+  register on every backedge; llc updates in place. Its scalar cleanup
+  likewise copies an FMA result into the carried accumulator instead of
+  selecting the tie/form that writes it directly. Medium-effort header
+  coalescing and FMA tie placement. Numerical arithmetic agrees.
+- **mafft `G__align11_noalign`: redundant IV and score copy.** The DP
+  arithmetic agrees, but llpc advances an extra input pointer beside its
+  shared byte index and copies the carried FP score on the backedge.
+  Its character-score conversion loop similarly has separate pointers
+  where llc uses one scaled index. Medium-effort LSR/redundant-IV and
+  header coalescing. The other alignment routine wins enough to hide this
+  function loss at program scope; no hot-spill diagnosis is justified.
+- **CrystalMk short rows: setup and spills around matching arithmetic.**
+  `Crystal_Cholesky`'s dominant remainder loops and `Crystal_div`'s main
+  unrolled loop have matching instruction counts; llpc spends more on
+  row setup, base reconstruction and state transfers. A common path saves
+  a live register, zeroes it, stores the zero index, then restores the
+  register, before later reloading the index. Minimize that spilled-constant
+  sequence separately from the medium/high-effort LSR/allocation-pressure
+  work. Related to Linpack and the existing short-row leads; the displayed
+  zero sequence does not explain the entire gap.
+- **Olden power: scalar predicate to vector select.** `optimize_node`
+  builds an all-bits mask through scalar sign extension, byte shuffle and
+  lane extension, then AND/ANDNOT/OR. llc broadcasts the predicate byte,
+  shifts only the lane sign bits and uses BLENDV. Small/medium effort for
+  a dedicated scalar-condition vector-select rule; preserve unordered FP
+  predicate behavior. Constant reloads, FMA ties and backedge copies also
+  contribute, so the mask rewrite is only part of this gap.
+- **McCat `MultMatrixHPoint`: width lost through a transpose.** A wide
+  load followed by strided column shuffles feeds legal YMM multiply/FMA
+  operations in the IR. llpc computes two XMM halves; llc retains YMM
+  arithmetic after permutes/unpacks and folds broadcasts from the byval
+  argument. Medium/high effort in shuffle legalization and width retention,
+  related to vector/media lead L1, plus the smaller memory-broadcast case.
+  This explains the largest function in a high-percentage program gap;
+  other object/traversal routines contribute too.
+- **Basicmath `SolveCubic`: fp80 scratch traffic.** Internal extended
+  precision uses the balanced x87 pseudos documented in `doc/x86_isel.md`:
+  each operation stores XMM operands to scratch, computes, then reloads its
+  result into XMM. llc keeps arithmetic on the x87 stack. High effort for
+  stack-aware region scheduling or safe pseudo fusion; preserve extended
+  precision rather than using double arithmetic. Sequence cost estimates
+  can be improved independently. High relative gap, smaller absolute budget.
+
+miniAMR repeats the vector seed-broadcast and short-row setup patterns;
+miniGMG `smooth` confirms negative-product FMA addends. Its `DoBufferCopy`
+address-pressure gap remains only partially attributed. Keep these as
+follow-ups after the larger, more isolated cases above.
+
+### C++ leads
+
+- **Spirit shared-count constructor: hot tail call and cold argument.**
+  `boost::detail::shared_count` from `weak_count` prepares the exception
+  allocation size on the successful path and calls mutex unlock followed
+  by a return. llc leaves the constant on failure paths and tail-jumps to
+  unlock. `_match_tail_call()` rejects both a discarded non-void result in
+  a void caller and any function with an alloca; this function has cold
+  exception-object allocas. Medium effort: prove ABI compatibility and
+  absence of live local-storage arguments, then extend eligibility. Keep
+  exception-only constants on their demanded paths. A hot case for item 26.
+- **Byte-return boolean materialization: functionobjects comparator.**
+  `_Z19less_than_function2dd` returns a `zeroext i1` comparison. llpc
+  pre-zeros the whole return register before SETCC; llc writes only the
+  low byte. Trace demanded ABI return width through boolean materialization
+  before SETCC fixup, preserving widening when a caller needs it. Small/
+  medium effort, with zeroext/signext and wider-consumer fixtures. The
+  surrounding quicksort wins overall, so program totals hide this lead.
+
+- **Spirit reference-count decrement across unlock.** `get_definition`
+  loads/copies/decrements/stores the count and retains the old integer
+  across the unlock call for a later test. llc uses memory DEC and carries
+  its boolean result across the call. Medium effort in RMW folding plus
+  predicate placement, preserving mutex and memory ordering. Pointer/result
+  spills also differ; do not attribute the entire function gap to the RMW.
+- **C++ random-number loop: carried-register mismatch.** The unrolled
+  remainder arithmetic agrees, but llpc copies its final state into the
+  header's register each iteration; llc keeps the carried state in one
+  register throughout. Medium-effort header/backedge coalescing around
+  implicit multiply constraints, with no hot spills. Lower priority than
+  the FP and hidden C++ function gaps; record only while allocator work is
+  paused.
+- **Exception microbenchmark: redundant single-catch selector test.**
+  `hi_function`/`lo_function` keep a selector comparison on entry to a
+  landing pad with one typed catch and no cleanup; llc enters the catch
+  directly. Small/medium effort to prove the selector from the personality
+  and LSDA contract, with cleanup, multiple catches and forced unwinding
+  kept distinct. High relative difference, small absolute instruction budget.
+
+### Integer workload in the Polybench selection
+
+**Nussinov `main`: choose the join register for the accumulated maximum.**
+Both compilers branch for the final maximum in the unrolled loop. llpc
+chooses the new candidate's register for the join, then copies the previous
+maximum on the dominant path; llc retains the accumulated maximum and
+copies only when the candidate wins. The extra move and jump account for
+most of the instruction gap. Investigate loop-carried result coalescing and
+edge preferences together, medium effort; it confirms the Nussinov lead in
+item 13. This is not missing cmov
+conversion, and the measured branch bias is workload evidence rather than
+a proof that every maximum reduction has that bias.
+
+### Leads where llpc executes fewer instructions
+
+Candidates for `doc/llvm_comparison.md`, with the scope caveats retained:
+
+- **SciMark `Random_nextDouble`:** llpc reuses SUB flags through LEA and
+  folds the vector decrement constant from memory; llc inserts a TEST and
+  materializes an all-ones vector. Extra index extraction partly offsets
+  those wins. Preserve this comparison beside SciMark's FP-kernel losses.
+- **SmallPT `radiance`:** llpc spills ray components on the unexecuted
+  library-square-root fallback; llc spills several on every entry. Preserve
+  this cold-spill placement while addressing the remaining FMSUB patterns.
+  Random, recursive and libm call counts match; this is not different path
+  sampling.
+- **C++ ray tracing, `Group::intersect`:** llpc delays callee-save stores
+  until the path that visits children and places VZEROUPPER before the
+  child loop. llc pushes more saved registers on every entry and executes
+  VZEROUPPER before each virtual call. Preserve both save placement and
+  upper-lane state handling when comparing these equivalent call paths.
+- **C++ loop-invariant division microbenchmarks:** llpc divides at full
+  width directly; llc checks for a narrow fast path before each division.
+  llpc executes fewer instructions, but llc may win divide latency. Keep
+  this as an explicit instruction-count-versus-latency comparison, not a
+  recommendation to remove the guard without timing.
+- **C++ recursive Fibonacci:** the base case returns before creating a
+  frame with llpc; llc saves/restores registers on every entry. Recursive
+  call counts and the hot recursive loop agree. Preserve this frame-placement
+  win when changing allocation and return handling.
+- **C++ functionobjects, function-pointer quicksort:** llpc reloads the pivot
+  directly into comparator argument registers, while llc reloads into an
+  intermediate register and copies it before each call. llpc also returns
+  from the base case before creating a frame and avoids maintaining an
+  extra distance induction variable. Comparator call counts agree; this is
+  an ABI placement, frame placement and loop-control comparison.
+- **SYR2K, SYRK, LU, Cholesky and Gram-Schmidt:** gather-address induction keeps scalar
+  bases and vector byte offsets instead of rebuilding full vector addresses
+  with expanded multiplication. LU and Cholesky wins chiefly occur in
+  initialization; SYR2K and SYRK demonstrate the same advantage in their
+  numerical update kernels.
+- **Spectral norm:** reuse of related index expressions and fewer induction
+  variables reduce instruction count, but llpc performs more integer
+  multiplication. This is a strength-reduction cost tradeoff to measure.
+- **Mandelbrot variants:** `mandel-2` avoids an induction-register copy by
+  placing a flag-preserving update after the comparison. This is separate
+  from the losses around libm calls in `mandel`.
+- **`flops-3`:** loop rotation avoids an unconditional backedge jump; the
+  floating-point arithmetic and copy counts are otherwise comparable.
+- **N-body:** fewer saved registers and simpler loop/index maintenance;
+  executed alignment padding also contributes, so do not attribute the
+  whole difference to arithmetic or register allocation.
+
+### Final C++ application batch: measured, awaiting loop attribution
+
+All selected configurations completed native checks and profiling. The
+rankings include PAQ8p, Bullet, miniFE, HACC and Prolangs-C++ life losses,
+plus Lambda and Hexxagon wins. Their full dynamic/static reports are saved;
+these newly completed application results have not yet received the same
+paired-loop attribution as the leads above. Prioritize `ContextMap::mix1`
+and `Mixer::p`, Bullet contact conversion, miniFE symmetric element-matrix
+assembly, HACC gravity kernels and `living::sums`. Do not infer their cause
+from aggregate class counts alone. CLAMR and tramp3d also completed; their
+results are in the log and saved reports. This remaining analysis was
+deferred when the negative-FMA implementation task was assigned.
