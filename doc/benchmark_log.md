@@ -35,6 +35,115 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-22: leads round, vector and media programs
+
+A measurement-only round on main `16709397`; the leads it found are in
+TODO.md, "Leads 2026-10-22 vector and media programs". There are two sets.
+The media/proxy set has 19 programs: JM lencod and ldecod, MiBench
+consumer-lame, consumer-jpeg, telecomm-gsm and automotive-susan, mediabench
+cjpeg, mpeg2decode, gsm toast and g721encode, SMG2000, AMGmk, miniGMG,
+miniFE, CoMD, HPCCG, PENNANT, XSBench and Linpack. TSVC has its 36
+programs. llpc, llc and clang 21.1.8 compile the same IR. DynamoRIO counts
+with `-e ''` cover the benchmark executable (`bench_diff.py dynamic`, llc
+as baseline). Every program built, checked and has a profile in every
+configuration. No cycles were measured: claude_2 had the machine's timing
+windows.
+
+Millions of executed instructions, at `-march=native` (i5-1340P) and at
+`--march x86-64-v3`:
+
+| Program | llc native | llpc native | Δ | llc v3 | llpc v3 | Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| AMGmk | 37,933.7 | 40,179.5 | +5.9% | 37,932.6 | 38,176.2 | +0.6% |
+| miniFE | 14,689.5 | 15,564.9 | +6.0% | 15,064.3 | 15,541.3 | +3.2% |
+| Linpack | 6,369.3 | 7,129.1 | +11.9% | 6,382.6 | 7,135.8 | +11.8% |
+| lencod | 20,645.0 | 21,338.8 | +3.4% | 23,218.3 | 25,087.8 | +8.1% |
+| SMG2000 | 4,582.9 | 4,998.7 | +9.1% | 4,119.3 | 4,546.6 | +10.4% |
+| HPCCG | 3,076.6 | 3,237.5 | +5.2% | 3,097.5 | 3,258.4 | +5.2% |
+| miniGMG | 1,496.2 | 1,654.0 | +10.5% | 1,505.3 | 1,629.2 | +8.2% |
+| telecomm-gsm | 478.0 | 592.8 | +24.0% | 479.2 | 592.8 | +23.7% |
+| CoMD | 6,507.4 | 6,610.8 | +1.6% | 6,506.8 | 6,610.4 | +1.6% |
+| consumer-lame | 588.8 | 628.4 | +6.7% | 592.8 | 641.9 | +8.3% |
+| automotive-susan | 242.2 | 277.6 | +14.6% | 258.9 | 287.5 | +11.1% |
+| gsm toast | 59.2 | 73.9 | +24.8% | 59.4 | 73.9 | +24.5% |
+| g721encode | 149.7 | 160.7 | +7.3% | 149.7 | 160.7 | +7.3% |
+| mpeg2decode | 20.6 | 29.9 | +45.1% | 20.8 | 29.9 | +43.8% |
+| PENNANT | 2,168.0 | 2,175.1 | +0.3% | 2,142.2 | 2,166.8 | +1.1% |
+| ldecod | 181.7 | 187.1 | +3.0% | 182.6 | 189.2 | +3.6% |
+| consumer-jpeg | 14.3 | 15.1 | +5.6% | 14.3 | 15.2 | +6.2% |
+| cjpeg | 11.3 | 11.4 | +1.4% | 11.3 | 11.5 | +1.3% |
+| XSBench | 2,525.0 | 2,397.9 | −5.0% | 2,542.1 | 2,407.1 | −5.3% |
+| total | 101,739.2 | 107,263.2 | +5.4% | 104,280.0 | 108,562.2 | +4.1% |
+
+Including shared libraries (bench.py's Ir), the native set is 118G for
+llpc, 112G for llc and 113G for clang. Statically llpc's code is 19.2%
+larger at native (673,088 against 564,693 instructions), with 75% more
+`(%rsp)` accesses, and 18.7% larger at x86-64-v3.
+
+TSVC, millions of executed instructions, programs off by more than 3% at
+either target:
+
+| Program | llc native | llpc native | Δ | llc v3 | llpc v3 | Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| Searching-dbl | 9,848.1 | 15,607.5 | +58.5% | 9,848.1 | 15,607.5 | +58.5% |
+| Searching-flt | 4,289.1 | 6,529.0 | +52.2% | 4,289.1 | 6,529.0 | +52.2% |
+| LoopRestructuring-dbl | 3,477.9 | 4,348.9 | +25.0% | 3,588.0 | 4,396.4 | +22.5% |
+| LoopRestructuring-flt | 3,435.8 | 4,294.6 | +25.0% | 3,539.8 | 4,348.1 | +22.8% |
+| LinearDependence-dbl | 6,176.8 | 6,809.2 | +10.2% | 6,080.6 | 6,867.5 | +12.9% |
+| LinearDependence-flt | 5,423.4 | 5,992.7 | +10.5% | 5,339.1 | 5,976.5 | +11.9% |
+| CrossingThresholds-flt | 5,702.7 | 6,214.6 | +9.0% | 6,042.7 | 6,502.5 | +7.6% |
+| CrossingThresholds-dbl | 6,627.2 | 7,139.0 | +7.7% | 7,138.8 | 7,504.6 | +5.1% |
+| IndirectAddressing-dbl | 14,878.7 | 15,278.7 | +2.7% | 14,248.7 | 15,148.8 | +6.3% |
+| IndirectAddressing-flt | 14,878.7 | 15,278.7 | +2.7% | 14,248.7 | 15,148.8 | +6.3% |
+| LoopRerolling-flt | 9,067.5 | 9,458.8 | +4.3% | 6,845.7 | 6,866.8 | +0.3% |
+| ControlFlow-dbl | 10,059.9 | 10,421.6 | +3.6% | 10,717.3 | 11,256.8 | +5.0% |
+| Symbolics-dbl | 6,569.5 | 6,916.3 | +5.3% | 6,570.1 | 6,916.5 | +5.3% |
+| ControlFlow-flt | 7,288.2 | 7,621.3 | +4.6% | 7,749.4 | 8,094.8 | +4.5% |
+| Symbolics-flt | 5,178.6 | 5,498.1 | +6.2% | 5,179.2 | 5,498.3 | +6.2% |
+| InductionVariable-flt | 9,067.6 | 9,341.5 | +3.0% | 8,708.1 | 9,063.1 | +4.1% |
+| Reductions-flt | 6,083.6 | 6,285.5 | +3.3% | 6,440.4 | 6,722.2 | +4.4% |
+| ControlLoops-flt | 3,571.8 | 3,684.2 | +3.1% | 3,692.6 | 3,837.8 | +3.9% |
+| GlobalDataFlow-flt | 2,439.0 | 2,538.3 | +4.1% | 2,478.7 | 2,560.8 | +3.3% |
+| ControlLoops-dbl | 4,721.5 | 4,808.5 | +1.8% | 4,809.5 | 4,981.9 | +3.6% |
+| NodeSplitting-flt | 13,010.2 | 12,824.3 | −1.4% | 14,770.3 | 13,784.3 | −6.7% |
+| NodeSplitting-dbl | 13,530.0 | 13,334.2 | −1.4% | 15,410.0 | 14,374.2 | −6.7% |
+| InductionVariable-dbl | 11,397.1 | 10,804.0 | −5.2% | 10,855.3 | 10,768.1 | −0.8% |
+| total (36) | 292,674.9 | 307,670.1 | +5.1% | 300,558.3 | 314,825.1 | +4.7% |
+
+Packing (`s343`) is now within 0.7% of llc (0.3% at x86-64-v3). Statically
+TSVC is 6.4% larger at native and 6.7% at x86-64-v3.
+
+The functions behind the largest gaps at native, llpc − llc:
+
+| Function | Δ | Cause (TODO lead) |
+|---|---:|---|
+| TSVC `s332` dbl / flt | +5,119M / +2,240M | YMM compare split into XMM halves, loop not rotated (item 14) |
+| AMGmk `hypre_BoomerAMGSeqRelax` | +1,500M | row prologue reloads, `jmp`, copies (L9) |
+| lencod `HadamardSAD8x8` | +876M | strided transposes scalarize `abs` and the sum (L1) |
+| Linpack `main` | +760M | `daxpy` remainder setup and spills (L10) |
+| AMGmk `hypre_CSRMatrixMatvec` | +750M | unfolded `movslq`, hoisted edge copies (L9) |
+| TSVC `s331` | +640M | qword-to-dword mask narrowing (L2) |
+| TSVC `s116` dbl | +457M | intervening store blocks load folding (item 8) |
+| miniFE `sum_in_symm_elem_matrix` | +426M | `lower_bound` edge work before the branch (L8) |
+| TSVC `s4114` | +400M | extra store pointer IV (L5) |
+| TSVC `s292` | +376M | loads repeated after stores to another global (L6) |
+| TSVC `s128` flt | +327M | lane-by-lane extract and store (L3) |
+| SMG2000 `hypre_CyclicReduction` | +309M | reloads stored back unchanged (L16) |
+| TSVC `s172` | +291M | exit test on an offset IV (L5) |
+| TSVC `s235` | +234M | one pointer per row, no forwarding (L4, L7) |
+| TSVC `s322` / `s211` | +213M each | store-to-load forwarding / count to zero (L7, L5) |
+| TSVC `s1232` | +169M (+80.7%) | 12 row pointers (L4) |
+| TSVC `s4117`, x86-64-v3 | +500M (+27.8%) | `i/2` recomputed, no recurrence (v3 lead) |
+| lencod `FastFullPelBlockMotionSearch`, x86-64-v3 | +260M | invariant stored and reloaded in the loop (item 24) |
+| mpeg2 `Reference_IDCT` | +7.7M (+134%) | strided `sitofp`, scalar FMAs (L1) |
+
+Where llpc executes fewer: lencod `FastFullPelBlockMotionSearch` −683M,
+TSVC `s122` −291M, `s128` dbl −255M, `s212`/`s241` −160M each, XSBench
+`hash` −147M, `s127` −146M, lencod `SetupFastFullPelSearch` −106M, miniFE
+`diffusionMatrix_symm` −103M, PENNANT `setCornerDiv` −54M. At x86-64-v3:
+TSVC `s244` −480M, `s212`/`s241` −320M each, AMGmk `hypre_BoomerAMGSeqRelax`
+−502M; lencod `FastFullPelBlockMotionSearch` changes sides (+260M).
+
 ## 2026-10-22: stores at eviction points and displaced edges together
 
 The follow-ups to the entry below. `base` is main at `65662c8a`. Each

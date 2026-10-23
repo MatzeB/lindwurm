@@ -686,6 +686,219 @@ Keep compiler/source variants separate from workload sizes and test/train/ref
 selection, and let variants share fetched inputs and committed references.
 Settle the naming before extending `--external-flake` selection.
 
+## Leads 2026-10-22 vector and media programs
+
+Measured on main `16709397`. The sets are 19 media and proxy programs (lencod,
+ldecod, consumer-lame, consumer-jpeg, cjpeg, mpeg2decode, telecomm-gsm, toast,
+susan, g721encode, SMG2000, AMGmk, miniGMG, miniFE, CoMD, HPCCG, PENNANT,
+XSBench, Linpack) and the 36 TSVC programs, at bench.py's default
+`-march=native` (i5-1340P) and at `--march x86-64-v3`. The counts are
+DynamoRIO executed instructions of the benchmark executable, compared with llc
+on the same IR; the totals are in doc/benchmark_log.md, "2026-10-22: leads
+round, vector and media programs". Each lead below was checked by reading both
+hot loops in the annotated profiles (`*.dynamorio.asm`). Deltas are llpc − llc
+at native unless marked otherwise. Effort is a guess: S is a local rule, M a
+pass change with tests, L a design change. Leads that existing items already
+cover say so; regalloc ones are recorded only, since regalloc is paused.
+
+**L1. Strided transposes of wide vectors scalarize their graph (vector
+legalization, L).** A `shufflevector` that takes every eighth lane of a
+`<64 x i32>` or `<32 x i16>` value is unrolled into lane extracts, and the
+elementwise operations behind it follow. lencod `HadamardSAD8x8`: +876M
+(+117%, 735 against 339 instructions per call). Its `llvm.abs.v64i32` and the
+add tree become 64 rounds of `mov`/`neg`/`test`/`cmovs`/`add` on scalars
+reloaded from `@m2`, where llc keeps 8 `vpabsd` and `vpaddd`. Its transposes
+use `vshufps`×2/`vpshufb`/`vorps` for every 4 lanes, where llc uses
+`vpunpck[lh]dq` and `vpblendd`. mpeg2 `Reference_IDCT`: +7.7M (+134%). There,
+`sitofp <4 x i16>` of the stride-8 lanes of a `<32 x i16>` load turns into
+`movzwl`/`movswl`/`vcvtsi2sd` per lane, and all 64 `llvm.fmuladd.v4f64` become
+`vfmadd231sd` with their splat coefficients reloaded from the stack. llc keeps
+`vfmadd231pd`. Split a strided shuffle of a multi-register value per source
+register (a transpose tree), and do not let a scalarized shuffle decide the
+width of its consumers. A reduction over a permutation of all lanes
+(HadamardSAD's sum) needs no permutation at all.
+
+**L2. Compare masks narrowed from qword to dword lanes (selection, S).** TSVC
+`s331`: +640M (+15.7%). Each `<4 x double>` compare that feeds a `<4 x i32>`
+select narrows its mask with `vpshufd $0x88`/`vextracti128`/`vpunpcklqdq`,
+eight times per iteration. llc uses `vextractf128`/`vpackssdw`. A signed
+saturating pack is exact on all-ones/all-zeros lanes.
+
+**L3. Extracted lanes stored one by one (selection, S).** TSVC `s128` (flt):
++327M (+25.7%); `s1111` (flt): +86M (+17.6%). llpc shifts each lane down with
+`vpsrldq` and stores it with `vmovss`, where llc stores it with
+`vextractps $k, %xmm, mem` (SSE4.1; `vpextrd`/`vpextrq` for integers). The
+double version (`vmovhps`) is already fine.
+
+**L4. Rows of one global at constant distances get one pointer each (LSR,
+M).** TSVC `s1232`: +169M (+80.7%), with 12 pointer IVs and 12 `add $0x2000`
+per iteration, where llc has one IV, displacements and `cmp`. Also `s231`
++109M (+39.8%) and `s235` +234M (+42.3%, partly L7), `s2233` +107M, and
+`s343`'s eight bases. llc's LSR shares one register among addresses that
+differ by an immediate, and counts the IV to zero (`add; jne`). Ours prices a
+separate pointer per row as cheaper. Check the formula costs in
+`x86_strength_reduce` against `scripts/lsr_compare.py`.
+
+**L5. An IV more than needed, or no count to zero (LSR, M).** TSVC `s4114`:
++400M (+10%), with a separate pointer for the store (`add $8,%rdx`) where llc
+uses `0x8(%r14,%rax,8)`. `s172`: +291M (+16.7%), with the exit test on
+`lea (%r14,%rax),%rcx; cmp`, where llc compares the IV itself. `s211`: +213M
+(+5%), with `add; cmp; jne` where llc has `add; jne` to zero. This overlaps
+L4; take the cases together in the LSR cost comparison.
+
+**L6. Loads repeated after stores to another global (memory state, M–L).**
+TSVC `s292`: +376M (+31.2%). Five unrolled statements reload `b[im1]` and
+`b[im2]` after each store to `a[]`, where llc reuses the registers: its DAG
+chains a load past a store that alias analysis separates, here two distinct
+globals at constant offsets. `s211` reloads `b[i+1]` the same way. The state
+chain orders every load after every store. A disjointness test for two
+global-plus-constant addresses would allow CSE across the store.
+
+**L7. Store-to-load forwarding (existing item 22).** TSVC `s322`: +213M
+(+13.8%), reloading `a[i-1]` and `a[i-2]` that the previous statements stored.
+`s235`'s rows and `s233` likewise. This confirms item 22's TSVC cases on
+current main.
+
+**L8. Work for one edge computed before the branch, address folding blocked
+(placement/selection, M).** miniFE `sum_in_symm_elem_matrix` (inlined
+`std::lower_bound`): +426M (+34.6%). Each probe computes `not`/`add`/`lea`/
+`lea` for the "go right" edge before `cmp`/`jge`, and loads into a register
+because the address is shared with that `lea`:
+`lea (%r12,%rdx,4),%r11; lea 0x4(%r11),%rbx; mov (%r11),%r11d; cmp %esi,%r11d`.
+llc has `shr $1,%r11; cmp %ebp,(%rax,%r11,4); jge` and does the update in the
+taken block. The values are used only on one edge, whose split block exists.
+Sink there, and keep the compare's address foldable.
+
+**L9. Row prologues of short CSR rows (copies, folding, M).** AMGmk
+`hypre_CSRMatrixMatvec`: +750M (+5%, 3 per row). llpc loads
+`mov (%rax,%rcx,4),%edx; mov 0x4(…),%r9d`, compares, then `movslq`s both,
+where llc folds `movslq (mem)` and compares the low halves. A copy into the
+unrolled loop's accumulator (`vmovaps %xmm1,%xmm2`) and `xor %esi,%esi` run in
+front of a `ja` that almost always leaves. `hypre_BoomerAMGSeqRelax`: +1.5G
+(+6.6%, 6 per row): two reloads (`mov 0x10(%rsp),%rsi`, `0x20(%rsp)`) of a
+base whose register the remainder setup reused, a `jmp` to the shared row
+tail, `movslq`, `mov`, `vmovaps`. HPCCG `HPC_sparsemv`: +150M (+5.6%, 8 per
+row): a spill/reload of the column pointer, three `mov`s and a `vmovaps`, and
+`shr $3; and $0xfffffff; shl $3` where llc has one `and $0x7ffffff8`. Three
+parts: (a) fold a sign-extending load whose narrow value is also compared, (b)
+do not hoist edge copies in front of a branch whose edge is cold
+(`hoist_edge_moves`), (c) combine `shl(srl(x, c), c)` into an `and`. Item 16
+covers AMGmk/miniGMG row guards; these are the other parts.
+
+**L10. Short remainder loops of vectorized code (LSR/regalloc, M).** Linpack
+`main` (inlined `daxpy`): +760M (+11.9%) with identical hot loops. Each of
+24.75M calls spends about 30 more instructions in the XMM and scalar epilogue
+setup. A resume index goes through `0x80(%rsp)` and `0x78(%rsp)`.
+`mov/sub/shl/lea/add` build fresh base pointers for the XMM loop, where llc
+keeps one index and displacements. Entering that loop takes 12 instructions
+against llc's 4 (`vbroadcastss` and the index copy).
+
+**L11. Saturating i16 add and i16 products widened to 64 bits (selection,
+S).** gsm `Short_term_analysis_filtering`: +82M (+37%); `Gsm_Preprocess` +9M.
+`llvm.sadd.sat.i16` becomes `add`/`xor`/`xor`/`test`/`cmovs` (sometimes with a
+branch), where llc has `add %r16; cmovo` with the saturation value from
+`sar`/`xor`. Products feeding `(x*y << 33 + c) >> 48` are computed as
+`movswq a; movswq b; shl $33; imul` in 64 bits, where llc multiplies in 32
+bits (`imul %ebp,%r10d; shl $0x21`): only the low 31 bits of the product are
+demanded.
+
+**L12. Vector qword multiplies from narrower values (selection with known
+bits, S).** gsm `Gsm_RPE_Encoding`: +11M (+45%). `mul <N x i64>` of
+sign-extended dwords uses the three-`vpmuludq` expansion, where llc uses
+`vpmuldq`. zstd `HUF_compress_internal` (codex_3's lead, verified): the
+operands are `and splat(255)` and `zext <4 x i32>`, so the upper dwords are
+zero and one `vpmuludq` would do. llpc emits 3 `vpmuludq`, 2 `vpsrlq`,
+`vpsllq` and 2 `vpaddq` per multiply, after a `vandps` and a `vpmovzxdq`
+(rechecked by compiling zstd's IR on `16709397`). llc's `combineMulToPMULDQ`/
+`PMULUDQ` checks sign and zero bits.
+
+**L13. `llvm.abs` on qword vectors scalarized (vector legalization, S).** zstd
+`ZSTD_splitBlock` (codex_3's lead, verified in the zstd train profile and by
+compiling its IR on `16709397`): each `llvm.abs.v4i64` becomes
+`vmovq`/`vpextrq`, `neg`/`test`/`cmovs` and `vpinsrq`/ `vinserti128`, 48
+`neg`/`cmovs` in the function. llc uses `vpsubq` from zero and `vblendvpd` on
+the sign (AVX2; SSE4.2 `pcmpgtq`/`pxor`/`psubq` otherwise). The vector path is
+cold in zstd's train input (about 0.2M), but the shape is common.
+
+**L14. FP negation not folded into FMA (selection, S).** miniGMG `smooth`: 24M
+`vxorps` with the sign mask before `vmulpd`/`vfmadd`, where llc emits
+`vfmsub231pd`/`vfnmadd` (24M of them). Fold `fneg` into the FMA forms and into
+a following multiply.
+
+**L15. Narrow integer loads before conversions (selection, S).** lame
+`window_subband`: 20M `movzwl mem; movswl %ax,%eax` before `vcvtsi2sd`, where
+llc has `movswl mem` (also in `Reference_IDCT`). lame `fft_long`/ `fft_short`:
++6.7M/+4.9M (+70%) for `sitofp <4 x i16>` of four loaded halves as
+`movswl`/`vcvtsi2ss`/`vinsertps` per lane, where llc uses `vpinsrw` and one
+packed conversion.
+
+**L16. Spills and stores of unchanged values (regalloc, paused).** SMG2000
+`hypre_CyclicReduction`: +309M (+11.8%). At each middle-loop iteration it
+reloads seven values and stores them back unchanged into their own slots
+(`mov 0x250(%rsp),%rsi` … `mov %rsi,0x250(%rsp)`). Also miniGMG `DoBufferCopy`
++44M (+48%), lencod `OneComponentChromaPrediction4x4_regenerate` +73M and
+`computeSATD` +71M (both `mov [rsp]`), miniFE
+`Hex8::gradients_and_invJ_and_detJ` +90M (+22%, YMM spills) and lame
+`window_subband` (ten YMM reloads per outer iteration). TSVC `s232` adds +109M
+(+79%) and `s343` +171M (+17%); `s343`'s loop rematerializes a global's `lea`
+in every taken branch, doc/regalloc_ideas.md. Storing back a value that was
+reloaded from the same slot and not changed is the cheapest of these to stop.
+
+**At x86-64-v3.** The media set is +4.1% over llc (native +5.4%). Clang
+unrolls and vectorizes differently with generic tuning, so some functions
+change sides. lencod `FastFullPelBlockMotionSearch` goes from −683M to +260M.
+llc's loop is no longer unrolled and keeps one invariant in memory
+(`imul 0x70(%rsp),%ecx`). llpc stores and reloads `%r14` around the taken
+block (`mov %r14,0x10(%rsp)` … `mov 0x10(%rsp),%r14`), 2 per taken iteration:
+item 24's case, outside floating point. lencod `SetupFastFullPelSearch`
+(+150M; no gathers with generic tuning) and `HadamardSAD4x4` (+55M) spill
+more. AMGmk `hypre_BoomerAMGSeqRelax` turns to −502M with the 4-way unrolled
+IR. TSVC is +4.7% (native +5.1%), and one new lead appears. TSVC `s4117`
+(IndirectAddressing): +500M (+27.8%). Each pair of statements recomputes
+`c[i/2]`'s index with `mov %rcx,%rdx; shr $1,%rdx` (or `lea 0x2(%rcx)`/`shr`),
+where llc's LSR finds that `i/2` of an IV with even start and step is itself
+an add recurrence. It addresses `0x9c440(%rax,%rbx,1)` and counts to zero.
+`llvm_analysis/recurrence.py` should describe an exact `lshr`/`udiv` of such
+an IV (LSR, M). `s128` flt grows to +364M (+49.9%, L3). The other leads repeat
+with the same deltas.
+
+**Static size, unexecuted.** The media set is 19.2% larger than llc's code,
+with 75% more `(%rsp)` accesses (TSVC: 6.4%). The largest functions are
+SMG2000's `hypre_StructMatvecCompute` (+85.6%, 2,600 more stack accesses) and
+`hypre_SMG*BuildRAP*` (+64% to +127%), all spills. lencod `calc_MAD` (+982%,
+never executed) has `llvm.masked.gather` with constant pointer vectors,
+columns of a global, and expands each gather into scalar loads and a
+scalarized `llvm.abs.v8i32`. A gather of constant addresses is a set of loads
+at known offsets, and its abs need not leave the vector.
+
+**Already listed elsewhere, rechecked.** TSVC `s332` (item 14): +5.12G dbl,
++2.24G flt (+89%/+78%), the largest gap of the round. The compare is two XMM
+`vcmpltpd`/`vmovmskpd` halves joined by `shl`/`or`/`and`, and the loop is not
+rotated (`lea`, `test`, `jne`, `cmp`, `je`, `add`, `mov`, `jmp`). `s116` (item
+8): +457M dbl, +228M flt. `s351` (+370M flt) still reloads its shuffle masks
+and permutes per piece. susan `susan_smoothing` (+35M) uses `vpmulld` where
+llc forms `vpmaddwd` (item 5).
+
+**Where llpc executes fewer instructions (for doc/llvm_comparison.md once
+verified in cycles).** lencod `FastFullPelBlockMotionSearch` at native: −683M
+(−14.4%). llc's unrolled loop reloads three invariants from the stack in the
+taken path and shuffles registers with six `mov`s; llpc keeps them in
+registers. This does not hold at x86-64-v3, see above. lencod
+`SetupFastFullPelSearch`: −106M. Its gathers use dword indices (`vpmovzxwd`,
+`vpgatherdd`) where llc widens to qwords (`vpmovzxwq`, `vpsubq`), and it
+spills less. XSBench `hash`: −147M (−32.5%) from `imul $0x21` against
+`shl`/`add`/`mov`; this is a count win only, since the loop-carried chain
+takes 3 cycles against 2. PENNANT `QCS::setCornerDiv`: −54M, where llc spills
+scalar doubles (115M `vmovsd` to and from the stack). miniFE
+`Hex8::diffusionMatrix_symm`: −103M, with fewer loop-control instructions.
+lame `BF_addEntry`: −4.2M (−28%), with no pushes or pops on the hot path. TSVC
+`s122`: −291M (−11%), with the scaled index in the address where llc adds a
+`lea`. `s128` dbl: −255M, and `s127`: −146M. `s212`/`s241`: −160M each, from a
+rotated loop without llc's `jmp`. At x86-64-v3, TSVC `s244` comes out −480M
+(−12.5%) and `s212`/`s241` −320M each. These have a rotated loop where llc's
+has `cmp; je` and a `jmp`, and an FMA form chosen to need no copy, where llc
+copies with `vmovapd %xmm2,%xmm3`.
+
 ## Where llc executes fewer instructions
 
 These stable item numbers refer to the rankings in doc/benchmark_log.md,
