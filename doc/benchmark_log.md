@@ -36,6 +36,203 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: signed FMA addends
+
+Negative FMA addends now select FMSUB/FNMSUB alongside FMADD/FNMADD.
+The compiler change is `c3de2467`, based on `16b4a69c` and rebased onto
+`9e1dfb9a` (documentation only). There are no allocator changes or
+experimental options. The comparison uses the same optimized IR for
+`before=llpc` at `16b4a69c`, `after=llpc@--check-regalloc`, and llc.
+
+The lead reproduces on the baseline with a reduced `fneg`/`fmul`/
+`llvm.fmuladd` chain (`reports/repro.ll`): llpc materializes a sign mask,
+XORs the addend factor and emits `vfmadd213sd`; llc emits a multiply and
+`vfmsub213sd`. The committed `fma_addends_asm.mi` captures the corrected
+sequence, with the broader scalar/vector cases in `fma_addends.mi`.
+
+The LLVM suite, frontend/backend versions, target CPU and machine are
+unchanged from the FP/C++ lead round below: llvm-test-suite
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`, clang/llc 21.1.8,
+DynamoRIO 11.3.0, native Raptor Lake AVX2/FMA on the i5-1340P. Only
+DynamoRIO instruction counts were measured; no wall-time, cycle or perf
+comparisons. Builds and profiles were serial (`-j 1`, `-e ''`, `--core any`).
+Native/reference verification gates each profile. TSVC remains excluded.
+
+Compiler content hashes, including generated instruction tables:
+
+- Before: `0d3f28aa70644aa9c1e6196e18e7583b7fdbc1109a7acc4dc34e3485af2691bf`.
+- After: `ac7ee0389b9324b7d9af717ab378690739cfe3d6c4eb22abed5a936fb9d7afa6`.
+
+Artifacts reuse `~/llparse_bench_state_codex2_fp_cpp_20261022`; the baseline
+compiler content matches that earlier measurement exactly. New commands,
+selections, JSON reports, dynamic/static comparisons and paired assembly
+are in `~/llparse_bench_state_codex2_fma_20261023/reports`. The
+`intermediate-45bfc156/` directory contains superseded exploratory results
+from an overly conservative load-fold guard; they are not the results below.
+The final primary run is `fma_primary/run-id_w3p4y` in the artifact state.
+The `*.command.json` files retain exact argument arrays. The central flags
+are:
+
+```sh
+-c before=llpc:$HOME/dev/llparse_codex_2_fma_base \
+-c after=llpc@--check-regalloc -c llc -j 1 -e '' --core any \
+--profile-summary --summary-top 0
+```
+
+Counts below are instructions executed in the benchmark executable,
+including PLT and executed alignment padding, excluding shared libraries.
+Delta means after minus before; percentages use before's instructions in
+the same scope. Whole-process deltas additionally include libraries and
+are retained in the report JSON. Counts are not cycle estimates.
+
+### Primary workloads
+
+| Workload | Before main | After main | Delta | Change | Whole-process delta | Status |
+|---|---:|---:|---:|---:|---:|---|
+| Misc/ffbench | 1,522,254,191 | 1,456,187,855 | -66,066,336 | -4.340% | -66,066,331 | before: ok, after: ok, llc: ok |
+| Misc/oourafft | 19,634,405,498 | 19,306,502,603 | -327,902,895 | -1.670% | -327,902,919 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/miniGMG | 1,653,999,123 | 1,616,487,531 | -37,511,592 | -2.268% | -37,511,581 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/SciMark2-C/scimark2 | 185,777,157,009 | 184,698,762,417 | -1,078,394,592 | -0.580% | -1,078,394,587 | before: ok, after: ok, llc: ok |
+
+All primary configurations pass their output checks. Nine functions change,
+all with fewer executed instructions; no primary function increases.
+The principal function changes are:
+
+| Function | Before | After | Delta | Change |
+|---|---:|---:|---:|---:|
+| SciMark `FFT_transform_internal` | 36,885,865,776 | 35,807,471,184 | -1,078,394,592 | -2.924% |
+| ffbench `fourn` | 1,520,863,092 | 1,454,796,756 | -66,066,336 | -4.344% |
+| Ooura `cftmdl` | 11,503,315,032 | 11,341,313,412 | -162,001,620 | -1.408% |
+| Ooura `cft1st` | 2,646,626,466 | 2,519,125,191 | -127,501,275 | -4.818% |
+| miniGMG `smooth` | 1,003,017,760 | 972,075,040 | -30,942,720 | -3.085% |
+| miniGMG `residual` | 212,085,660 | 206,340,660 | -5,745,000 | -2.709% |
+
+The inspected butterflies now multiply the unnegated addend term and use
+`vfmsub` where the old sequence negated it with a sign-mask XOR, multiplied
+and used `vfmadd`. Scalar and packed memory operands remain foldable;
+the dependency proof checks the selected FMA inputs after sign absorption.
+An aliasing store followed by a factor load still prevents a cyclic fold.
+The paired `fourn-*.s`, `FFT_transform_internal-*.s`, `cftmdl-*.s`,
+`smooth-*.s` and `residual-*.s` excerpts retain the actual loops.
+
+The final ffbench butterfly includes:
+
+```asm
+# before: sign-mask XOR, multiply, add to the other product
+vxorps       %xmm5, %xmm8, %xmm9
+vmulsd       %xmm9, %xmm6, %xmm9
+vmovsd       -8(%rcx,%rsi,8), %xmm10
+vfmadd231sd  %xmm7, %xmm10, %xmm9
+# after: multiply, then subtract that product (register allocation differs)
+vmulsd       %xmm6, %xmm3, %xmm6
+vfmsub213sd  %xmm6, %xmm4, %xmm5
+```
+
+SciMark's FFT now executes 133,161,024 fewer instructions than llc in that
+function; ffbench `fourn` is 8,274,798 below llc. Ooura's `cftmdl` still
+exceeds llc by 269,102,691 instructions, with lane construction and stack
+traffic left to investigate. Its `cft1st` remains ahead of llc. miniGMG's
+address-pressure and short-row gaps are separate from signed FMA selection.
+
+### Neighboring corpus
+
+The LLVM neighbor selection covers 25 additional FP/C++ workloads, chosen
+from the lead corpus for negations reaching FMA addends plus adjacent
+controls. With the primary batch this is 29 LLVM workloads and 87 checked
+configurations. All compile and match their references; every after unit
+uses `--check-regalloc`. Fourteen neighbor workloads decrease and eleven are
+unchanged in executable instructions. No matched function increases.
+Static neighbor code decreases by 2,000 instructions across 3,223 functions;
+dynamic totals include additional PLT/runtime symbols. The remaining
+mafft, Linpack, HACCKernels and basicmath gaps are unaffected by this change.
+
+| Workload | Before main | After main | Delta | Change | Whole-process delta | Status |
+|---|---:|---:|---:|---:|---:|---|
+| CoyoteBench/almabench | 4,949,468,825 | 4,926,092,825 | -23,376,000 | -0.472% | -23,376,000 | before: ok, after: ok, llc: ok |
+| Linpack/linpack-pc | 7,129,108,380 | 7,129,108,380 | +0 | +0.000% | +0 | before: ok, after: ok, llc: ok |
+| Misc-C++/Large/ray | 9,070,074,514 | 9,070,074,514 | +0 | +0.000% | +0 | before: ok, after: ok, llc: ok |
+| Misc/flops-3 | 3,671,875,127 | 3,671,875,124 | -3 | -<0.001% | -23 | before: ok, after: ok, llc: ok |
+| Misc/flops-4 | 1,979,166,802 | 1,979,166,802 | +0 | +0.000% | -14 | before: ok, after: ok, llc: ok |
+| Misc/flops-5 | 3,802,083,461 | 3,802,083,461 | +0 | +0.000% | +0 | before: ok, after: ok, llc: ok |
+| Misc/flops-6 | 3,645,833,462 | 3,645,833,462 | +0 | +0.000% | +0 | before: ok, after: ok, llc: ok |
+| Misc/flops-8 | 3,802,083,462 | 3,802,083,462 | +0 | +0.000% | +0 | before: ok, after: ok, llc: ok |
+| Misc/himenobmtxpa | 1,526,662,713 | 1,496,152,760 | -30,509,953 | -1.998% | -30,509,958 | before: ok, after: ok, llc: ok |
+| Misc/matmul_f64_4x4 | 3,100,000,162 | 3,100,000,162 | +0 | +0.000% | +0 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/Bullet/bullet | 15,780,609,410 | 15,675,371,741 | -105,237,669 | -0.667% | -105,237,734 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/HACCKernels | 1,535,714,536 | 1,535,714,536 | +0 | +0.000% | +0 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/DOE-ProxyApps-C++/PENNANT | 2,175,102,936 | 2,149,324,262 | -25,778,674 | -1.185% | -25,778,824 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/DOE-ProxyApps-C/CoMD | 6,610,796,716 | 6,610,796,716 | +0 | +0.000% | +60 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/FreeBench/distray | 260,826,653 | 256,860,061 | -3,966,592 | -1.521% | -3,966,597 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/FreeBench/pifft | 338,011,251 | 331,493,639 | -6,517,612 | -1.928% | -6,517,604 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/McCat/05-eks/eks | 10,432,573 | 10,046,978 | -385,595 | -3.696% | -385,590 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/MiBench/automotive-basicmath | 47,125,743 | 47,125,743 | +0 | +0.000% | +0 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/MiBench/consumer-lame | 628,356,717 | 624,850,338 | -3,506,379 | -0.558% | -3,506,377 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/MiBench/telecomm-FFT/telecomm-fft | 37,693,887 | 36,956,592 | -737,295 | -1.956% | -737,281 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/Olden/power | 1,289,988,088 | 1,289,797,282 | -190,806 | -0.015% | -190,806 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/VersaBench/beamformer | 5,054,286,144 | 5,053,533,504 | -752,640 | -0.015% | -752,658 | before: ok, after: ok, llc: ok |
+| MultiSource/Benchmarks/mafft/pairlocalalign | 68,833,789,352 | 68,833,789,352 | +0 | +0.000% | +0 | before: ok, after: ok, llc: ok |
+| SmallPT/smallpt | 13,907,668,240 | 13,493,360,567 | -414,307,673 | -2.979% | -414,307,692 | before: ok, after: ok, llc: ok |
+| Stanford/Oscar | 3,980,310 | 3,956,540 | -23,770 | -0.597% | -23,794 | before: ok, after: ok, llc: ok |
+
+The full LLVM-neighbor run is `fma_neighbors/run-km3oj5no` in the artifact
+state. `neighbors-{dynamic,static}.{txt,json}` retains function and opcode
+comparisons; `neighbor-function-increases.json` is empty. The matmul and
+beamformer memory-broadcast lead has not been implemented.
+
+The external suites use these already-built, pinned flake outputs:
+
+- function_bench: `/nix/store/5722rl5z4wklq2czqsfbazy1415jjf3n-function-bench`.
+- zstd: `/nix/store/whq6fxz0a628vf501r336kcxqgrkppry-zstd-bench-1.5.7`.
+- SPEC redist:
+  `/nix/store/5yyxn6gv1dwig08h7q65kllpd3r43zis-spec2006redist-benchmark-0-unstable-2015-06-21`.
+
+function_bench compiles all 26 units with checking and passes all 39 native
+workloads (`function.json`). The 39 before/after workload executables have
+identical loadable-image identities (`function-identities.json`), so there
+is no changed code to profile. The final checked run is
+`fma_function/run-_9pwen5i`; the paired identities come from
+`fma_function/run-8r3o9ji5`. An initial profiling attempt was stopped after
+establishing those identities; it contributes no performance claim here.
+
+zstd compiles all 27 units and passes decompression plus test/train/ref in
+both configurations (`zstd.json`, eight checks). All four workload
+executables likewise have identical before/after identities
+(`zstd-identities.json`); no additional count comparison is needed.
+Its run is `fma_zstd/run-0m_ua22_`.
+
+SPEC compiles all 295 translation units with `--check-regalloc`: GCC 155,
+gobmk 67, hmmer 57 and libquantum 16. In `fma_spec/run-qjc8rrg2`, 36 of
+the 37 workloads exit zero and match their committed references, including
+all GCC/gobmk inputs and hmmer's full ref input. Only libquantum's
+`ref.1397_8` reaches the normal 120-second watchdog (`spec.json`).
+
+The same libquantum executable passes its committed reference on retry
+with the documented invocation-local `bench.RUN_TIMEOUT = 3600`; no input,
+compiler or verification policy changes. `spec-retry.json` records the
+successful `fma_spec_retry/run-f4q596lx` run, and
+`spec-retry-identity.json` confirms the executable identities match. Thus
+all 37 SPEC workloads pass, including ref inputs; none has a compiler,
+allocator-checker or output-correctness failure. Exact retry arguments are
+in `spec-retry.command.json`.
+
+The first SPEC setup attempt encountered a transient ENOSPC error before
+producing a compiler result. The successful build used the same pinned
+inputs after removing only regenerable private runtime copies from this
+agent's completed FMA runs; `removed-runtime-copies.json` records those
+paths. Executables, IR, profiles and reports were retained. No external
+suite instruction-count claim is made from these native checks.
+
+### Validation
+
+`bash scripts/lint.sh` passes. The full `LLPARSE_PYTEST_JOBS=1 bash
+scripts/test.sh` run passes with 8,464 passed and 327 skipped; the required
+prysk collection guard is enabled. The new IR runtime checker is compiled
+with `--check-regalloc` and covers scalar/packed signs, fused rounding,
+signed zero, NaN classification, shared signs and aliasing stores. MIR
+captures cover sign propagation, selected register/memory forms, the
+non-FMA fallback and emitted butterfly code. No allocator algorithm was
+changed. `lint-final.log` and `tests-final.log` retain the complete checks.
+
 ## 2026-10-22: floating-point and C++ instruction-count leads
 
 Measurement and lead generation only, on main `16709397`; no backend

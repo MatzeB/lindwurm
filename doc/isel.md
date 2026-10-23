@@ -628,13 +628,14 @@ with, and loop counters whose exit test reads the old value get their update
 rotated to the top of the loop, and loops that exit at `i == n` and compute
 `n - i` count down to zero instead (`doc/induction.md`). A target can supply
 a policy for general loop strength reduction. Conditional computations are
-exposed by the generic MIR select-lowering pass. A target with negated multiply-adds can also have
-negations moved out of products and splats into the factors of
-`llvm.fmuladd` (`isel/negation.py`), as LLVM's instcombine does; only where
-every use ends in such a factor, since elsewhere a negation with two users
-would become two. Targets may run fixed-vector scalarization before this
-preparation so vector GEPs become ordinary scalar GEPs. Selection itself never
-changes the LLVM function.
+exposed by the generic MIR select-lowering pass. A target with signed
+multiply-add forms can also move negations through products and splats
+into factors or addends of `llvm.fmuladd` (`isel/negation.py`). Every use
+of the moved-through result must reach an absorbable operand; independently
+observed signed values retain their negation. The transform preserves the
+original rounding points without reassociating arithmetic. Targets may run
+fixed-vector scalarization before this preparation so vector GEPs become
+ordinary scalar GEPs. Selection itself never changes the LLVM function.
 
 
 After selection come the target's combine pass, critical edge splitting,

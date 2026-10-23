@@ -434,12 +434,12 @@ intermediate negation, the block and dependency checks still examine the
 actual FMA receiving the memory operand, rather than that negation. The
 dependency walk uses the selected operands after sign absorption: a direct
 loaded operand is the read being folded, not a dependency cycle through its
-former negation. The FMA must be in the load's block; its other operands
-must not transitively
-depend on the load's data or state outputs. A factor loaded after an
-intervening store fails that dependency check, since hoisting would create
-a cycle. The aliasing cases in `fma_addends.ll` cover both scalar and packed
-addends, including a sign that also has an observable store outside the FMA.
+former negation. The FMA must be in the load's block, and its other operands
+must not transitively depend on the load's data or state outputs. A factor
+loaded after an intervening store fails that dependency check, since
+hoisting would create a cycle. The aliasing cases in `fma_addends.ll` cover
+both scalar and packed addends, including a sign that also has an
+observable store outside the FMA.
 Atomic, volatile, shared and already-selected loads retain their restrictions.
 Other consumers keep the conservative list-order check.
 

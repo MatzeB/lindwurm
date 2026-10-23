@@ -102,9 +102,12 @@ their sign bits flipped first, qwords with SSE4.2's `pcmpgtq`. The blend is
 SSE4.2 stay scalar. Scalar min/max expansion leaves supported vector calls
 intact for selection. Other element-wise calls unroll.
 The rewrites that run later read such calls through their MIR attributes
-rather than the LLVM call they came from (`_rewrite_abs()`). With FMA, a lane's `llvm.fmuladd` is `vfmadd213sd`/`ss`, and
-a 128-bit one the policy leaves packed `vfmadd213pd`/`ps`; without FMA,
-they are `mulsd`/`addsd` or `mulpd`/`addpd` (test/x86/vector/vector_fmuladd_features.ll).
+rather than the LLVM call they came from (`_rewrite_abs()`). With FMA, a
+lane's `llvm.fmuladd` uses scalar `vfmadd`, and a retained vector uses its
+packed form. Signed factors and addends select `vfnmadd`, `vfmsub` or
+`vfnmsub`; propagation through products and splats retains rounding points
+(see `doc/x86_isel.md`). Without FMA, selection uses `mulsd`/`addsd` or
+`mulpd`/`addpd` (`test/x86/vector/vector_fmuladd_features.ll`).
 `llvm.fma` scalarizes to lanes of `llvm.fma` too, but scalar `llvm.fma`, which
 needs a single rounding, has no lowering yet: selection rejects it rather
 than expanding it like `llvm.fmuladd`.
@@ -246,10 +249,11 @@ Implemented operations:
   Undefined lanes choose zero; `freeze` forwards this stable materialization.
 - Packed floating add/subtract/multiply/divide, bitwise fneg/fabs, sqrt, the
   roundings with SSE4.1 (`roundps`/`roundpd` with the immediate of the
-  scalar `roundsd`, doc/x86_isel.md), and `llvm.fmuladd`. The latter is `vfmadd213ps/pd` with FMA, which the
-  allocator turns into the `231` form to tie a dying addend, and a separate
-  multiply/add without, which its contract allows; `llvm.fma` is not treated
-  as fmuladd.
+  scalar `roundsd`, doc/x86_isel.md), and `llvm.fmuladd`. With FMA, the
+  latter selects the signed product/addend form, using `vfmadd213ps/pd`
+  when no operand negation is absorbed. The allocator can use `231` to tie
+  a dying addend. Without FMA it uses separate multiply/add, which the
+  intrinsic's contract allows; `llvm.fma` is not treated as fmuladd.
   The same allocation choices cover YMM forms and folded loads: memory
   `132`/`231` forms retie the dying factor or addend, and memory `213`
   forms can swap their register factors. Both-live inputs retain the

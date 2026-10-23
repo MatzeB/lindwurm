@@ -1982,7 +1982,7 @@ that isolates a change; the final C++ application batch adds untriaged candidate
 | Priority | Mechanism and strongest cases | Effort |
 |---|---|---|
 | First | Short-row/unroll-edge setup and carried-register copies: SciMark sparse/SOR, AMGmk, CrystalMk, Linpack and mafft | Medium/high across LSR, placement and allocation |
-| Next | Negative FMA addends: SciMark FFT, ffbench and miniGMG | Small/medium selection and negation absorption |
+| Done | Negative FMA addends: SciMark FFT, ffbench and miniGMG | Signed scalar/packed forms and safe load folding; see the follow-up log |
 | Next | Memory broadcasts: matmul and beamformer | Small/medium selection at the original read point |
 | Next | Immutable loads and call preparation: almabench, fbench and Whetstone | Medium state/alias proofs and placement |
 | Next | C++ hot helper overhead: functionobjects comparator and Spirit shared-count/reference handling | Small/medium ABI, tail-call and RMW coverage |
@@ -2019,14 +2019,13 @@ that isolates a change; the final C++ application batch adds untriaged candidate
   proofs and focused call-boundary fixtures. Library instructions dominate
   the whole program, so use the whole-process result alongside the client
   assembly improvement.
-- **Lane construction and subtract-FMA selection: Ooura FFT `cftmdl`.**
-  The whole program executes fewer instructions with llpc, masking this
-  function's loss. llpc constructs paired lanes with duplicate-plus-shuffle
-  sequences where llc uses unpack, and negates a scalar product separately
-  where llc uses fused subtract. Minimize the lane-concatenation patterns
-  and share the negative-addend work with `fourn` below. Small/medium effort;
-  the much larger static function gap includes cold paths and should not
-  set the priority by itself.
+- **Lane construction: Ooura FFT `cftmdl`.** The whole program executes
+  fewer instructions with llpc, masking this function's remaining loss.
+  llpc constructs paired lanes with duplicate-plus-shuffle sequences where
+  llc uses unpack. The separate scalar-product negations now fold into
+  signed FMA forms, with `fourn` below. Lane concatenation remains a
+  small/medium follow-up; the larger static function gap includes cold
+  paths and should not set the priority by itself.
 - **Forward a just-stored value: ADI's backward substitution in `main`.**
   llpc reloads the result stored by the first unrolled step; llc retains it
   and folds the next coefficient load into multiplication. The IR addresses
@@ -2068,15 +2067,16 @@ that isolates a change; the final C++ application batch adds untriaged candidate
   argument afterward with folded arithmetic operands. Review placement and
   folding together; the observed `asin`/`sin`/`tan` call counts agree.
   Medium effort, with whole-process impact diluted by library work.
-- **Negative FMA addends: SciMark FFT and ffbench `fourn`.** llpc emits a sign-mask XOR,
-  multiply and fused add for a negated product in the addend. llc uses a
-  multiply and fused subtract. SciMark's two hot butterflies confirm this
-  at much higher executed weight, with nearly the whole function gap
-  attributable to the sign XORs. Extend negation absorption to FMA addends
-  and select the subtract families, including their memory forms and ties.
-  `isel/negation.py` currently recognizes only factor uses as absorption
-  sinks. Small/medium effort; preserve rounding, signed-zero and NaN
-  behavior instead of enabling reassociation.
+- **Negative FMA addends: SciMark FFT and ffbench `fourn`: implemented.**
+  Selection now absorbs product and addend signs into scalar and packed
+  FMADD/FNMADD/FMSUB/FNMSUB, including memory forms and existing tie rules.
+  Propagation through products and splats retains rounding points and
+  shared signs. Load folding checks the actual FMA's dependencies when
+  an intermediate negation disappears. MIR captures and an LLVM runtime
+  checker cover signed zero, NaNs, fused rounding and aliasing stores.
+  The follow-up measurement in `doc/benchmark_log.md` records the corpus
+  results and remaining gaps. Allocation remains unchanged. Ooura's lane
+  construction and miniGMG's address-pressure gaps remain separate leads.
 - **Narrow before vector multiplication: BiCG and GEMVER initialization.**
   llpc expands a wide integer multiplication and then extracts the low
   lanes; llc narrows first and uses `vpmulld`. The FP kernels themselves
@@ -2088,7 +2088,7 @@ SciMark `LU_factor` independently repeats the Linpack cleanup/base-setup
 problem around otherwise matching vector bodies.
 
 The Linpack cleanup observation independently agrees with vector/media
-lead L10; the FMA-addend work also covers that review's miniGMG case.
+lead L10; the completed FMA-addend work also covers that review's miniGMG case.
 
 ### Application leads
 
@@ -2164,9 +2164,9 @@ lead L10; the FMA-addend work also covers that review's miniGMG case.
   can be improved independently. High relative gap, smaller absolute budget.
 
 miniAMR repeats the vector seed-broadcast and short-row setup patterns;
-miniGMG `smooth` confirms negative-product FMA addends. Its `DoBufferCopy`
-address-pressure gap remains only partially attributed. Keep these as
-follow-ups after the larger, more isolated cases above.
+miniGMG `smooth` now uses the signed FMA forms. Its `DoBufferCopy`
+address-pressure gap remains only partially attributed. Keep that and
+miniAMR as follow-ups after the larger, more isolated cases above.
 
 ### C++ leads
 
