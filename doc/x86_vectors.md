@@ -986,9 +986,30 @@ folds, and without AVX only an access aligned to 16, since SSE memory operands
 fault otherwise; the VEX forms of AVX functions take any alignment.
 
 With SSE3, a splat of lane 0 of 64-bit lanes is `movddup`, which unlike
-`shufpd` is not tied to an input that may live on. A double load that is also
-splatted that way is itself a `movddup` from memory (`splatted_load()`): its
-scalar users read lane 0, and the splat is the load.
+`shufpd` is not tied to an input that may live on. Floating scalar loads
+with lane-zero splat users are selected together with those users
+(`select_splat_load()` in `_isel_vectors.py`). The widest supported splat
+determines the memory instruction: `movddup` for XMM doubles, AVX
+`vbroadcastss` for short/XMM floats, and `vbroadcastss` or `vbroadcastsd`
+for YMM values. A short vector may leave the unused register lanes filled
+with the same scalar; its memory stores still use only the LLVM width.
+
+The broadcast reads exactly the original scalar bytes and retains the
+load's input and output state. This handles loads selected first through
+an intervening store or call, as well as shared scalar/splat readers.
+The load dominates its uses, so a successor-block splat can use the same
+value. The selector maps each splat to the vector result and scalar users
+to its low XMM half. Existing low-half combines let untied consumers read
+that half in place; scalar users observe only their original low lane.
+The matched splats need no additional memory access, and aliasing writes
+remain after the original read. Atomic/volatile loads and unsupported feature
+sets retain their ordinary selection paths. Integer broadcasts and lane
+splats of whole vector loads retain their existing matching rules.
+
+`load_splats.ll` and its selection/emission MIR captures cover shared
+widths, successor blocks, intervening writes/calls, feature gates and
+volatile fallbacks. The LLVM runtime checker compares lane bits and
+uses a protected page to check scalar read widths.
 
 A pool constant that placement leaves next to its only reader is that
 reader's memory operand (doc/x86_placement.md, "Constants folded into their

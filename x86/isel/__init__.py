@@ -245,7 +245,6 @@ from ..gen.instructions import (
     I_MOV64ri32,
     I_MOV64rm,
     I_MOV64toPQIrr,
-    I_MOVDDUPrm,
     I_MOVDI2PDIrr,
     I_MOVPDI2DIrr,
     I_MOVPQIto64rr,
@@ -5052,47 +5051,6 @@ def _isel_parameter(ctx: X86ISel, llvm_phi: Value) -> Value:
     return value
 
 
-def lane_zero_splat(insert: Operation, index: int) -> Operation | None:
-    """The shuffle repeating lane 0 of `insert`, if that is an insert of the
-    element at operand `index` into an undefined vector."""
-    if insert.name is not generic_ops.I_InsertElement or index != 1:
-        return None
-    vector, _, position = g.data_inputs(insert)
-    if (
-        not g.is_undef_or_poison(vector)
-        or g.int_constant(position) is None
-        or g.attr(position, "value") != 0
-    ):
-        return None
-    for use in g.data_uses(insert):
-        if not isinstance(use, OpOperand):
-            continue
-        shuffle = use.owner
-        if (
-            shuffle.name is generic_ops.I_ShuffleVector
-            and use.number == 0
-            and ((mask := g.vector_mask(shuffle.results[0])) is not None)
-            and all(lane in (0, None) for lane in mask)
-        ):
-            return shuffle
-    return None
-
-
-def splatted_load(ctx: X86ISel, llvm_load: Operation) -> bool:
-    """Whether a double load is also repeated in both lanes of a vector,
-    which `movddup` does with the load (SSE3)."""
-    return (
-        X86Feature.FeatureSSE3 in ctx.policy.features
-        and g.value_type(llvm_load.results[0]) is typ_double
-        and (g.attr(llvm_load, "ordering") is None)
-        and (not g.attr(llvm_load, "volatile"))
-        and any(
-            isinstance(use, OpOperand) and lane_zero_splat(use.owner, use.number)
-            for use in g.data_uses(llvm_load)
-        )
-    )
-
-
 def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     llvm_ptr = llvm_load.operands[0].value
     source_type = g.value_type(llvm_load.results[0])
@@ -5117,6 +5075,11 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     else:
         raise Exception("TODO: load non-integer type")
 
+    if source_type in (typ_float, typ_double):
+        splat = _isel_vectors.select_splat_load(ctx, llvm_load, address)
+        if splat is not None:
+            return splat
+
     if isinstance(source_type, LLVMVectorType):
         op = {
             32: I_MOVSSrm,
@@ -5127,9 +5090,7 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     elif source_type is typ_float:
         op = I_MOVSSrm
     elif source_type is typ_double:
-        # A load whose lane-0 splat is also needed reads both lanes at once;
-        # the scalar users read lane 0 of it.
-        op = I_MOVDDUPrm if splatted_load(ctx, llvm_load) else I_MOVSDrm
+        op = I_MOVSDrm
     elif bits == 64:
         op = I_MOV64rm
     elif bits == 32:

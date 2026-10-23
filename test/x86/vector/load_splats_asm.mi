@@ -1,0 +1,468 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare float @short_float(ptr, ptr) #0
+declare float @xmm_float(ptr, ptr) #1
+declare float @ymm_float(ptr, ptr) #0
+declare double @xmm_double(ptr, ptr) #2
+declare double @ymm_double(ptr, ptr) #0
+declare float @alias_float(ptr, ptr, ptr) #0
+declare double @alias_double(ptr, ptr, ptr) #0
+declare double @call_double(ptr, ptr) #0
+declare float @volatile_float(ptr, ptr) #0
+declare double @volatile_double(ptr, ptr) #0
+declare float @sse2_float(ptr, ptr) #3
+declare double @sse2_double(ptr, ptr) #3
+declare void @overwrite(ptr) #4
+declare double @mixed_widths(ptr, ptr, ptr, ptr) #0
+declare void @cross_block(ptr, ptr, i1) #0
+declare void @partial_mask(ptr, ptr) #0
+attributes #0 = { "target-cpu"="x86-64-v3" }
+attributes #1 = { "target-features"="+avx,-avx2" }
+attributes #2 = { "target-features"="+sse3,-avx,-avx2" }
+attributes #3 = { "target-features"="+sse2,-sse3,-avx,-avx2" }
+attributes #4 = { noinline }
+}
+g = import generic
+func @short_float {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x float>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<2 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<2 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<2 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+// ```output
+// short_float:
+// 	.cfi_startproc
+// 	vbroadcastss	(%rdi), %xmm0
+// 	vmovsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xmm_float {
+  attributes "target-features"="+avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+// ```output
+// xmm_float:
+// 	.cfi_startproc
+// 	vbroadcastss	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ymm_float {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
+    %2:llvm<<8 x float>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<8 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<8 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<8 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+// ```output
+// ymm_float:
+// 	.cfi_startproc
+// 	vbroadcastss	(%rdi), %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vextracti128	$0, %ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @xmm_double {
+  attributes "target-features"="+sse3,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x double>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<2 x double>> = g.poison
+    %v:llvm<double>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<2 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<2 x double>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<double>):
+}
+// ```output
+// xmm_double:
+// 	.cfi_startproc
+// 	movddup	(%rdi), %xmm0
+// 	movups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ymm_double {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x double>> = g.poison
+    %v:llvm<double>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<double>):
+}
+// ```output
+// ymm_double:
+// 	.cfi_startproc
+// 	vbroadcastsd	(%rdi), %ymm0
+// 	vmovups	%ymm0, (%rsi)
+// 	vextracti128	$0, %ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @alias_float {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %alias:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x float>> = g.poison
+    %5:llvm<float> = g.constant [constant="float 9.000000e+00"]
+    %v:llvm<float>, %6:state = g.load [align=1] %p, %0
+    %7:state = g.store [align=1] %5, %alias, %6
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %8:state = g.store [align=1] %s, %out, %7
+    g.return
+    > ^exit %8, %v
+  ^exit(%9:state, %10:llvm<float>):
+}
+// ```output
+// alias_float:
+// 	.cfi_startproc
+// 	vbroadcastss	(%rdi), %xmm0
+// 	vmovss	.Lconst.alias_float.f32.41100000(%rip), %xmm1
+// 	vmovss	%xmm1, (%rdx)
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.alias_float.f32.41100000:
+// 	.long	1091567616
+// ```
+func @alias_double {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %alias:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x double>> = g.poison
+    %5:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %v:llvm<double>, %6:state = g.load [align=1] %p, %0
+    %7:state = g.store [align=1] %5, %alias, %6
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %8:state = g.store [align=1] %s, %out, %7
+    g.return
+    > ^exit %8, %v
+  ^exit(%9:state, %10:llvm<double>):
+}
+// ```output
+// alias_double:
+// 	.cfi_startproc
+// 	vbroadcastsd	(%rdi), %ymm0
+// 	vmovsd	.Lconst.alias_double.f64.4022000000000000(%rip), %xmm1
+// 	vmovsd	%xmm1, (%rdx)
+// 	vmovups	%ymm0, (%rsi)
+// 	vextracti128	$0, %ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.alias_double.f64.4022000000000000:
+// 	.quad	4621256167635550208
+// ```
+func @call_double {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x double>> = g.poison
+    %overwrite:llvm<ptr> = g.global [@overwrite]
+    %v:llvm<double>, %5:state = g.load [align=1] %p, %0
+    %6:state = g.call [function_type=llvm<"void (ptr)">] %overwrite, %p, %5
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %7:state = g.store [align=1] %s, %out, %6
+    g.return
+    > ^exit %7, %v
+  ^exit(%8:state, %9:llvm<double>):
+}
+// ```output
+// call_double:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	vbroadcastsd	(%rdi), %ymm0
+// 	vmovups	%ymm0, (%rsp)
+// 	movq	%rsi, 32(%rsp)
+// 	vzeroupper
+// 	callq	overwrite@PLT
+// 	vmovups	(%rsp), %ymm0
+// 	movq	32(%rsp), %rax
+// 	vmovups	%ymm0, (%rax)
+// 	vextracti128	$0, %ymm0, %xmm0
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_float {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1, volatile=true] %p, %0
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+// ```output
+// volatile_float:
+// 	.cfi_startproc
+// 	vmovss	(%rdi), %xmm0
+// 	vpshufd	$0, %xmm0, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_double {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x double>> = g.poison
+    %v:llvm<double>, %5:state = g.load [align=1, volatile=true] %p, %0
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<double>):
+}
+// ```output
+// volatile_double:
+// 	.cfi_startproc
+// 	vmovsd	(%rdi), %xmm0
+// 	vbroadcastsd	%xmm0, %ymm1
+// 	vmovups	%ymm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_float {
+  attributes "target-features"="+sse2,-sse3,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<float>):
+}
+// ```output
+// sse2_float:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm0
+// 	pshufd	$0, %xmm0, %xmm1
+// 	movups	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sse2_double {
+  attributes "target-features"="+sse2,-sse3,-avx,-avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x double>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<2 x double>> = g.poison
+    %v:llvm<double>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<2 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<2 x double>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6, %v
+  ^exit(%7:state, %8:llvm<double>):
+}
+// ```output
+// sse2_double:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movups	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @overwrite {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %2:state = g.store [align=1] %1, %p, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// overwrite:
+// 	.cfi_startproc
+// 	movsd	.Lconst.overwrite.f64.4022000000000000(%rip), %xmm0
+// 	movsd	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.overwrite.f64.4022000000000000:
+// 	.quad	4621256167635550208
+// ```
+func @mixed_widths {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %wide:llvm<ptr>, %narrow:llvm<ptr>, %alias:llvm<ptr>):
+    %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
+    %2:llvm<<2 x double>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<2 x double>> = g.poison
+    %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %6:llvm<<4 x double>> = g.poison
+    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %8:llvm<<4 x double>> = g.poison
+    %9:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %v:llvm<double>, %10:state = g.load [align=1] %p, %0
+    %11:state = g.store [align=1] %9, %alias, %10
+    %i:llvm<<4 x double>> = g.insert_element %8, %v, %7
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %6, %5
+    %12:state = g.store [align=1] %s, %wide, %11
+    %j:llvm<<2 x double>> = g.insert_element %4, %v, %3
+    %t:llvm<<2 x double>> = g.shuffle_vector %j, %2, %1
+    %13:state = g.store [align=1] %t, %narrow, %12
+    g.return
+    > ^exit %13, %v
+  ^exit(%14:state, %15:llvm<double>):
+}
+// ```output
+// mixed_widths:
+// 	.cfi_startproc
+// 	vbroadcastsd	(%rdi), %ymm0
+// 	vmovsd	.Lconst.mixed_widths.f64.4022000000000000(%rip), %xmm1
+// 	vmovsd	%xmm1, (%rcx)
+// 	vmovups	%ymm0, (%rsi)
+// 	vmovups	%xmm0, (%rdx)
+// 	vextracti128	$0, %ymm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.mixed_widths.f64.4022000000000000:
+// 	.quad	4621256167635550208
+// ```
+func @cross_block {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %condition:llvm<i1>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x double>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x double>> = g.poison
+    %5:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %v:llvm<double>, %6:state = g.load [align=1] %p, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^yes %6
+    > ^done %6
+  ^yes(%7:state):
+    %8:state = g.store [align=1] %5, %p, %7
+    %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x double>> = g.shuffle_vector %i, %2, %1
+    %9:state = g.store [align=1] %s, %out, %8
+    g.br
+    > ^done %9
+  ^done(%10:state):
+    g.return
+    > ^exit %10
+  ^exit(%11:state):
+}
+// ```output
+// cross_block:
+// 	.cfi_startproc
+// 	vbroadcastsd	(%rdi), %ymm0
+// 	testb	$1, %dl
+// 	jne	.LBB14_2
+// 	vzeroupper
+// 	retq
+// .LBB14_2:
+// 	vmovsd	.Lconst.cross_block.f64.4022000000000000(%rip), %xmm1
+// 	vmovsd	%xmm1, (%rdi)
+// 	vmovups	%ymm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.cross_block.f64.4022000000000000:
+// 	.quad	4621256167635550208
+// ```
+func @partial_mask {
+  attributes "target-cpu"="x86-64-v3"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 poison, i32 0, i32 poison>"]
+    %2:llvm<<4 x float>> = g.poison
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<<4 x float>> = g.poison
+    %v:llvm<float>, %5:state = g.load [align=1] %p, %0
+    %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
+    %s:llvm<<4 x float>> = g.shuffle_vector %i, %2, %1
+    %6:state = g.store [align=1] %s, %out, %5
+    g.return
+    > ^exit %6
+  ^exit(%7:state):
+}
+// ```output
+// partial_mask:
+// 	.cfi_startproc
+// 	vbroadcastss	(%rdi), %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```

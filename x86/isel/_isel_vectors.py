@@ -10,11 +10,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ir.ir import Block, Operation, OperationName, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import LLVMValueType
-from isel.isel import Forward, isel_map_state, isel_parent
+from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.masked_memory import masked_parts
 from llvm_ir.constants import (
@@ -705,7 +705,108 @@ def _insert_memory_lane(
     return _shift(ctx, block, result, index * width // 8, left=True)
 
 
+def _splat_load(shuffle: Operation) -> Operation | None:
+    """A scalar load inserted into lane zero and repeated by this shuffle."""
+    if shuffle.name is not generic_ops.I_ShuffleVector:
+        return None
+    insert = shuffle.operands[0].value
+    if not g.matches(insert, generic_ops.I_InsertElement):
+        return None
+    vector, scalar, position = g.data_inputs(g.operation(insert))
+    mask = g.vector_mask(shuffle.results[0])
+    if (
+        not g.is_undef_or_poison(vector)
+        or g.int_constant(position) != 0
+        or mask is None
+        or not any(lane == 0 for lane in mask)
+        or any(lane not in (0, None) for lane in mask)
+        or not g.matches(scalar, generic_ops.I_Load)
+    ):
+        return None
+    return g.operation(scalar)
+
+
+def _load_splats(ctx: X86ISel, load: Operation) -> list[Operation]:
+    """Supported floating splats of one ordinary scalar read.
+
+    Select them together at the load, before its state consumers can force
+    a scalar materialization. Broadcasting changes neither access width nor
+    state dependencies; scalar users still read the original low lane.
+    The read dominates its users, including splats in successor blocks.
+    """
+    typ = g.value_type(load.results[0])
+    if (
+        typ not in (typ_float, typ_double)
+        or g.attr(load, "volatile")
+        or g.attr(load, "ordering") is not None
+    ):
+        return []
+    splats = []
+    for use in g.data_uses(load):
+        if (
+            not isinstance(use, OpOperand)
+            or use.owner.name is not generic_ops.I_InsertElement
+        ):
+            continue
+        for reader in g.data_uses(use.owner):
+            if not isinstance(reader, OpOperand):
+                continue
+            shuffle = reader.owner
+            if _splat_load(shuffle) is not load or not shuffle.results[0].uses:
+                continue
+            result_type = g.value_type(shuffle.results[0])
+            assert isinstance(result_type, VectorType)
+            bits = vector_bits(result_type)
+            if bits <= element_bits(result_type) or bits not in (64, 128, 256):
+                continue
+            feature = (
+                X86Feature.FeatureSSE3
+                if typ is typ_double and bits <= 128
+                else X86Feature.FeatureAVX
+            )
+            if feature in ctx.policy.features and shuffle not in splats:
+                splats.append(shuffle)
+    return splats
+
+
+def select_splat_load(
+    ctx: X86ISel, load: Operation, address: AddressMatch
+) -> tuple[Value, Value] | None:
+    """Select the widest demanded splat at the scalar load's state position."""
+    splats = _load_splats(ctx, load)
+    if not splats:
+        return None
+    wide = any(vector_bits(g.value_type(s.results[0])) == 256 for s in splats)
+    double = g.value_type(load.results[0]) is typ_double
+    op = (
+        (ins.I_VBROADCASTSDYrm if double else ins.I_VBROADCASTSSYrm)
+        if wide
+        else (ins.I_MOVDDUPrm if double else ins.I_VBROADCASTSSrm)
+    )
+    block = isel_parent(ctx, load)
+    operation = new_mi_operation(op, block)
+    isel._isel_state_op(ctx, operation, op.OP_state, isel._state_input(ctx, load))
+    isel._isel_address_op(ctx, operation, op.OP_src, address)
+    state = add_state_res(operation, op.RES_state)
+    value = add_reg_res(operation, op.RES_dst)
+    low = _extract_half(ctx, block, value, False) if wide else value
+    isel_map_state(ctx, load, state)
+    isel_map_value(ctx, load, low)
+    for shuffle in splats:
+        bits = vector_bits(g.value_type(shuffle.results[0]))
+        isel_map_value(ctx, shuffle, value if bits == 256 else low)
+    return state, low
+
+
 def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
+    if (load := _splat_load(instruction)) is not None and instruction in _load_splats(
+        ctx, load
+    ):
+        if load.results[0] not in ctx.value_map:
+            isel._isel_load(ctx, load)
+        selected = ctx.value_map.get(instruction.results[0])
+        if isinstance(selected, Value):
+            return selected
     a, b = g.data_inputs(instruction)[:2]
     typ = g.value_type(a)
     assert isinstance(typ, VectorType)
@@ -768,13 +869,6 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             and i == j == 0
             and X86Feature.FeatureSSE3 in ctx.policy.features
         ):
-            # A double loaded with movddup is repeated in both lanes already.
-            if g.matches(first, generic_ops.I_InsertElement):
-                element = g.input_value(first, 1)
-                if g.matches(element, generic_ops.I_Load) and isel.splatted_load(
-                    ctx, g.operation(element)
-                ):
-                    return Forward(element)
             # Unlike SHUFPD, not tied to an input that may live on.
             return _unary(ctx, block, ins.I_MOVDDUPrr, first)
         return _binary(ctx, block, ins.I_SHUFPDrri, first, second, i | j << 1)
