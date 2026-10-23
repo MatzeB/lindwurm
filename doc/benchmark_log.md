@@ -35,6 +35,121 @@ of the pinned core was busy. Unless an entry says otherwise:
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
 
+## 2026-10-22: SPEC timings on main 16709397
+
+The four SPEC CPU2006 programs again, two days after the entry "SPEC
+timings with all four programs" below. Since then main has the two-part
+eviction cost and the mixed store placement as defaults, removes unread
+loads, expands `memcmp`, narrows loads, guards speculative CSE, and
+filters the LLVM selection by `TEST_SUITE_BENCHMARKING_ONLY`. llparse
+`16709397`; IR from clang 21.1.8 `-O3 -march=native`, llc and clang
+21.1.8, all three from the same IR; i5-1340P, perf on P-core CPU 2, `-r 3`,
+one code position, a fresh state directory. Each workload started at a
+load average below 2. While `ref.166` ran the load rose to 4.9, so it and
+`train.integrate` were measured again at a load below 1, and those are
+the numbers here. `ref.166` took 4% more cycles the second time, in all
+three configurations alike. At most 2.6% of the samples saw the SMT sibling
+busy. The table gives llc and clang as ratios to llpc, perf's user-space
+cycles and instructions.
+
+| Workload | llpc cycles | llc | clang | llpc instructions | llc | clang |
+|---|---:|---:|---:|---:|---:|---:|
+| 403.gcc/train.integrate | 1.30G | 0.96 | 0.96 | 3.08G | 0.99 | 0.99 |
+| 403.gcc/ref.166 | 37.8G | 0.99 | 0.99 | 60.6G | 1.00 | 1.00 |
+| 403.gcc/ref.c-typeck | 52.6G | 0.99 | 1.00 | 84.8G | 1.00 | 1.00 |
+| 403.gcc/ref.scilab | 26.0G | 0.97 | 0.97 | 53.8G | 0.99 | 0.99 |
+| 445.gobmk/train.arb | 11.7G | 0.97 | 0.97 | 17.6G | 0.98 | 0.97 |
+| 445.gobmk/train.arend | 107G | 0.97 | 0.97 | 175G | 0.98 | 0.97 |
+| 445.gobmk/train.arion | 16.8G | 0.97 | 0.97 | 25.7G | 0.98 | 0.97 |
+| 445.gobmk/train.atari_atari | 3.20G | 0.97 | 0.97 | 4.74G | 0.98 | 0.97 |
+| 445.gobmk/train.blunder | 2.25G | 0.97 | 0.97 | 3.23G | 0.97 | 0.96 |
+| 445.gobmk/train.buzco | 25.1G | 0.98 | 0.97 | 39.2G | 0.98 | 0.98 |
+| 445.gobmk/train.nicklas2 | 9.08G | 0.97 | 0.97 | 12.9G | 0.98 | 0.98 |
+| 445.gobmk/train.nicklas4 | 23.3G | 0.98 | 0.97 | 35.3G | 0.98 | 0.98 |
+| 456.hmmer/train.leng100 | 56.3G | 1.03 | 0.99 | 241G | 1.01 | 1.03 |
+| 462.libquantum/train.143_25 | 1.31G | 1.53 | 1.53 | 6.13G | 1.10 | 1.10 |
+| total | 374G | 0.99 | 0.98 | 763G | 0.99 | 1.00 |
+
+Against the entry below, llc/llpc cycles stayed at 0.96-0.99 on gcc and
+went from 0.95 to 0.97 on gobmk, 0.91 to 1.03 on hmmer (llpc now 3%
+faster than llc, 1% slower than clang) and 1.34 to 1.53 on libquantum;
+over everything from 0.96 to 0.99. llpc's own cycles fell by 3.1% (386G
+to 374G), its instructions by 6.8% (819G to 763G); llc and clang executed
+the same instructions as then within 1%. Branch misses are within 2.5% of
+llc's everywhere but libquantum, where llc has 5% fewer and clang 12%
+fewer; on gcc `ref.166` clang has 4.5% fewer. Static code
+(instructions / `jmp` / `(%rsp)` accesses), llpc against llc: gcc
+766,993/30,688/88,787 against 619,499/23,935/26,437, gobmk
+204,864/6,037/29,786 against 184,828/5,203/14,460, hmmer
+77,831/2,921/11,064 against 67,411/2,191/5,111, libquantum
+10,964/374/2,015 against 10,264/343/704.
+
+**Executed instructions**, DynamoRIO for all three compilers on every
+workload (`bench_diff.py dynamic --a llc --b llpc`):
+
+| Program | llpc | llc | clang | llpc - llc |
+|---|---:|---:|---:|---:|
+| 403.gcc, 4 workloads | 198.78G | 0.997 | 0.996 | +0.52G |
+| 445.gobmk, 8 workloads | 312.69G | 0.980 | 0.975 | +6.42G |
+| 456.hmmer | 240.24G | 1.010 | 1.026 | -2.29G |
+| 462.libquantum | 6.12G | 1.105 | 1.097 | -0.64G |
+
+gobmk by class: +20.0G `(%rsp)` accesses against 17.9G fewer pushes and
+pops, -6.1G moves, +5.66G extensions, +4.35G `lea`, +1.41G direct jumps.
+
+The largest functions where llpc executes more, summed over a program's
+workloads:
+
+| Program | Function | llpc - llc |
+|---|---|---:|
+| gcc | `bitmap_operation` | +3.15G (+14.8%) |
+| gobmk | `incremental_order_moves` | +2.37G (+22.2%) |
+| gobmk | `compute_connection_distances` | +1.92G (+15.0%) |
+| gcc | `htab_traverse` | +1.73G (+19.9%) |
+| gobmk | `fastlib` | +1.66G (+10.1%) |
+| gcc | `sbitmap_union_of_diff` | +787M (+28.0%) |
+| gobmk | `order_moves` | +735M (+3.9%) |
+| gobmk | `matchpat_loop` | +535M (+10.4%) |
+| gcc | `cse_insn` | +521M (+15.8%) |
+| gobmk | `do_play_move` | +514M (+1.6%) |
+| gcc | `constrain_operands` | +452M (+17.3%) |
+| gobmk | `compute_primary_domains` | +442M (+8.6%) |
+| gobmk | `accumulate_influence` | +419M (+7.3%) |
+| gobmk | `is_self_atari` | +407M (+5.7%) |
+| gobmk | `do_find_superstring` | +310M (+14.9%) |
+| gcc | `compute_use_by_pseudos` | +297M (+51.6%) |
+| hmmer | `sre_random` | +283M (+12.7%) |
+| gcc | `mark_used_regs` | +281M (+15.6%) |
+| gcc | `ggc_mark_rtx_children_1` | +242M (+5.7%) |
+| hmmer | `DigitizeSequence` | +81M (+11.7%) |
+| libquantum | `quantum_swaptheleads` | +28M (+5.5%) |
+| libquantum | `quantum_objcode_put` | +14M (+11.1%) |
+
+And where it executes less:
+
+| Program | Function | llpc - llc |
+|---|---|---:|
+| hmmer | `P7Viterbi` | -2.58G (-1.1%) |
+| gcc | `canon_rtx` | -1.32G (-18.1%) |
+| gcc | `compute_dominance_frontiers_1` | -995M (-15.4%) |
+| gobmk | `trymove` | -983M (-23.0%) |
+| gobmk | `findlib` | -836M (-10.4%) |
+| gcc | `splay_tree_splay_helper` | -749M (-20.3%) |
+| gcc | `side_effects_p` | -732M (-29.8%) |
+| libquantum | `quantum_cnot` | -714M (-48.5%) |
+| gcc | `note_stores` | -709M (-23.7%) |
+| gcc | `rtx_equal_p` | -498M (-44.7%) |
+| gobmk | `approxlib` | -447M (-3.8%) |
+| gobmk | `komaster_trymove` | -419M (-8.3%) |
+| gcc | `scan_loop` | -381M (-23.8%) |
+
+The causes, with the loops of both compilers, are in TODO.md, "Leads
+2026-10-22 SPEC (claude_2)". Of the losses diagnosed in the entry below,
+gcc's `GET_CODE` load, its `<2 x i64>` zero test, fastlib's division in the
+entry and unfolded `board[pos + 20]`, P7Viterbi's five reloads of the
+stored-to row and libquantum's dead lane loads are gone; htab_traverse's
+second pointer and the argument stores on gobmk's hot paths remain.
+
 ## 2026-10-22: leads round, vector and media programs
 
 A measurement-only round on main `16709397`; the leads it found are in
@@ -144,6 +259,7 @@ TSVC `s122` −291M, `s128` dbl −255M, `s212`/`s241` −160M each, XSBench
 TSVC `s244` −480M, `s212`/`s241` −320M each, AMGmk `hypre_BoomerAMGSeqRelax`
 −502M; lencod `FastFullPelBlockMotionSearch` changes sides (+260M).
 
+||||||| parent of 3c16cbda (SPEC remeasured on main 16709397, with leads against llc)
 ## 2026-10-22: stores at eviction points and displaced edges together
 
 The follow-ups to the entry below. `base` is main at `65662c8a`. Each

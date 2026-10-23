@@ -1411,3 +1411,194 @@ What else is left:
 Beyond parsing: nearly everything the parser accepts is more than instruction
 selection compiles; `scripts/backend_inventory.py` ranks what is missing
 there. Calling conventions other than C are recorded but not honoured.
+
+## Leads 2026-10-22 SPEC (claude_2)
+
+From the SPEC CPU2006 remeasurement on main `16709397` (doc/benchmark_log.md,
+2026-10-22). Executed instructions are DynamoRIO counts summed over the
+measured workloads: gcc train.integrate, ref.166, ref.scilab and
+ref.c-typeck; gobmk's eight train inputs; hmmer and libquantum train.
+"+" means llpc executes more than llc. Each lead was verified by reading the
+hot loop in both binaries with per-instruction counts
+(`RUN/<config>/<bench>/*.instructions.csv`); the bench state is
+`~/llparse_bench_state_claude2_spec`, run `spec_prof/run-cq_hbkdo`. Ranked by
+the executed instructions a fix would remove.
+
+Status of the 2026-10-20 diagnoses: the `GET_CODE` narrow load
+(`cmpw $0x3d,(%rsi)`), the `<2 x i64>` zero test (`vptest`), fastlib's
+abortgo division in the entry, `board[pos + 20]` folding, P7Viterbi's
+stored-to row reloads and libquantum's dead lane loads are fixed.
+htab_traverse's two pointers and the argument stores on gobmk's hot paths
+remain (leads 1 and 3).
+
+1. **Values stored on every call or every round although their slot is
+   valid, or stored where a register would do** (spills; register
+   allocation, paused since 2026-10-22). About 5G over gobmk, gcc, hmmer
+   and libquantum together.
+   - gobmk `incremental_order_moves` +2.37G (+22%): 11 arguments, five on
+     the stack. On every call llpc copies the incoming stack arguments into
+     new frame slots and stores the register arguments
+     (`mov 0x70(%rsp),%r11; mov %r11,0x10(%rsp)`, ...); later code reloads
+     the copy, not the caller's slot. Each of the four neighbour cases then
+     stores the same value again (`mov %rcx,0x48(%rsp)` three times on one
+     path). llc pushes six callee-saved registers and loads the two stack
+     arguments it needs. Fixes: use an incoming stack argument's own slot as
+     its spill home (LLVM's fixed stack objects); drop a store when an
+     earlier store of the same SSA value reaches it on every path.
+   - gobmk `compute_connection_distances` +1.92G (+15%): the queue loop's
+     round around the `countlib` call is 88 instructions against llc's 67,
+     with 22 stack stores against 13; the inner four-direction loop keeps
+     its counter in memory (`mov 0x5e0(%rsp),%r13 ... mov %r13,0x5e0(%rsp)
+     ... cmpq $0x4,0x5e0(%rsp)`).
+   - gobmk `order_moves` +735M: the argmax index's initial 0 goes through
+     a slot every round (`xor %r11d,%r11d; mov %r11,0x50(%rsp)` then
+     `mov 0x50(%rsp),%r13`); a constant block argument input should be
+     rematerialized, not stored. All six register arguments are stored at
+     the entry.
+   - gobmk `fastlib` (part of +1.66G): `mov %rsi,(%rsp); mov %rdi,0x8(%rsp);
+     mov %rdx,0x10(%rsp)` on all calls, reloaded at once.
+   - gcc `compute_use_by_pseudos` +297M (+52%): the bit-scan loop stores
+     and reloads two values every iteration (`mov %r14,0x8(%rsp)` ...
+     `mov 0x8(%rsp),%r14; mov (%rsp),%r15; bt %rcx,%rbx`), although only the
+     rare set-bit path with calls needs them in memory.
+   - hmmer `DigitizeSequence` +81M: the loop bound is reloaded and stored
+     back on every one of 40M iterations (`mov (%rsp),%rax ... mov
+     %rax,(%rsp) ... cmp (%rsp),%r14`), while rbx holds a global address
+     that llc recreates with `lea` inside the loop.
+   - libquantum `quantum_swaptheleads` +28M: two loop-invariant ymm values
+     are stored to the stack before the call in every round
+     (`vmovups %ymm1,(%rsp); vmovups %ymm0,0x20(%rsp)`) and a zero is stored
+     and reloaded (`mov %rsi,0x48(%rsp) ... mov 0x48(%rsp),%rsi`).
+   Effort: medium to large.
+
+2. **`or` of two `setcc ne 0` not combined** (missing idiom; instruction
+   selection or generic simplify). gcc `bitmap_operation` +3.15G (+15%):
+   `while (a_elt || b_elt)`, 384M iterations:
+   ```
+   llpc: xor %eax,%eax; test %r12,%r12; setne %al; xor %edi,%edi;
+         test %rdx,%rdx; setne %dil; or %edi,%eax; test %al,%al; jne
+   llc:  mov %r11,%rcx; or %r10,%rcx; je
+   ```
+   +6 per iteration, about +2.3G; the rest is back-edge copies of the
+   element pointers (lead 5). Fix: fold `or (icmp ne a, 0), (icmp ne b, 0)`
+   into `icmp ne (or a, b), 0` (LLVM's DAGCombiner does), pointers through
+   `ptrtoint`. Effort: small.
+
+3. **Pointer induction kept twice** (strength reduction). gcc
+   `htab_traverse` +1.73G (+20%), 1.73G iterations:
+   ```
+   llpc: lea 0x8(%rbx),%rax; cmp %r12,%rax; jae; add $0x8,%rbx;
+         cmp %r15,(%rbx); jb                                     (6)
+   llc:  add $0x8,%r15; cmp %r12,%r15; jae; cmpq $0x2,(%r15); jb  (5)
+   ```
+   The exit test uses the incremented pointer in a temporary and the
+   pointer is incremented again; the load after the increment should take
+   the post-incremented value. Effort: small to medium.
+
+4. **Sign extensions not folded into loads, or repeated** (instruction
+   selection, placement). gobmk executes +5.66G extensions against llc in
+   all; `do_play_move` +514M (register `movslq` 806M times against llc's
+   133M on arend; llc extends from memory 837M times against 431M):
+   ```
+   llpc: mov 0x3c8dec(%rip),%r9d; movslq %r9d,%r9; ...; mov %r9d,0x8(%rsi)
+   llc:  movslq <mem>,%r9; ...; mov %r9d,0x8(%rsi)
+   ```
+   `sext (load)` is not formed when the `i32` load has another use; llc
+   selects `movslq` from memory and uses the low half for the other use.
+   `fastlib`, `compute_primary_domains` (+442M), `accumulate_influence`
+   (+419M) and `is_self_atari` (+407M) extend the same 32-bit position
+   again in most neighbour blocks (`movslq %edx,%rX`, 510M against 129M in
+   fastlib), where llc extends once and keeps it; whether that is
+   rematerialization or placement is not verified. Related: hmmer
+   `DigitizeSequence` selects `mov (%rdx,%rcx,4),%esi; shl $0x18,%esi; sar
+   $0x18,%esi` for `sext (trunc (load i32) to i8)`, llc `movsbl
+   (%rcx,%rax,4),%esi`. Effort: small to medium.
+
+5. **Loop-carried values permuted on back edges** (register assignment,
+   edge copies; paused with register allocation). gobmk `matchpat_loop`
+   +535M (+10%; the innermost loop is equal at 7 instructions, the pattern
+   loop around it rotates three values through a temporary,
+   `mov %rbx,%rsi; mov %r15,%rbx; ...; mov %rsi,%rbx`); gcc
+   `mark_used_regs` +281M (seven copies per round on the `goto retry`
+   back edge, llc four); gcc `constrain_operands` +452M (three global
+   addresses, a constant and a stack reload recreated on the switch loop's
+   shared back edge every iteration: `lea ...(%rip),%rcx; lea
+   ...(%rip),%r9; mov 0x318(%rsp),%rdi; mov $0x6017,%esi`); the back edges of
+   `bitmap_operation` (5-6 copies against 2-3). Fix: assign loop-carried
+   block arguments their incoming registers, and rematerialize at the cases
+   that need a value rather than on the shared back edge. Effort: medium.
+
+6. **`andn` with a memory operand, and four pointer IVs** (folding,
+   strength reduction). gcc `sbitmap_union_of_diff` +787M (+28%),
+   `dst = a | (b & ~c)` unrolled by 4, 101M iterations:
+   ```
+   llpc: mov 0x8(%r9),%rax; mov 0x8(%r10),%r14; andn %r14,%rax,%rax;
+         or 0x8(%r11),%rax; cmp %rax,0x18(%rdi,%r8,1); je       (6/word)
+         add $0x20,%r11; add $0x20,%r10; add $0x20,%r9; add $0x20,%r8
+   llc:  mov (%rcx,%r9,1),%r11; andn (%rdx,%r9,1),%r11,%r11;
+         or (%rsi,%r9,1),%r11; cmp %r11,(%rdi,%r9,1); je         (5/word)
+         add $0x20,%r9; add $-4,%r10d; je
+   ```
+   About 30 instructions per iteration against 23. Fixes: the memory form
+   of ANDN for its second source (small); a strength-reduction cost for
+   the number of IV increments (medium).
+
+7. **Callee-saved pushes in the entry for a loop on a cold path**
+   (shrink-wrapping). hmmer `sre_random` +283M (+13%): 40M calls; the
+   seeding loop runs once, but `push %r15; push %r14; push %rax` and the
+   pops run on every call, and the fast path copies two values
+   (`mov %rax,%r11; mov %rdx,%r10`) for the shared tail. llc's loop uses
+   only caller-saved registers (one index register for the table store
+   where llpc keeps a pointer and a down counter). Effort: medium.
+
+8. **Bit-test switch cluster against compares on the hot cases** (switch
+   lowering). gcc `ggc_mark_rtx_children_1` +242M, 197M iterations of the
+   format-string loop: llpc `cmp $0x56; jl; sub $0x56; cmp $0x1f; ja; bt;
+   jae`, llc tests the hot 'e' and 'u' cases with two compares first. A
+   constant 1 is also set on every back edge (`mov $0x1,%r14d`, 147.5M;
+   which block argument it feeds is not verified). Fix: weigh bit tests
+   against compare trees by case probability. Effort: small to medium.
+
+9. **Lane loads of a split vector load all scheduled up front**
+   (scheduling, register pressure). libquantum `quantum_toffoli`: the 16
+   live lanes are loaded at the top of each 16-element round (`mov
+   0x30(%r8),%rax; mov 0x20(%r8),%rsi; ...`), so three lanes, the mask and
+   the counter go to the stack: about 8 stack accesses per round, 41.9M
+   rounds (rsp loads +338M, stores +168M against llc). Loading each lane
+   next to its test needs no spill. libquantum as a whole is still 9%
+   under llc in instructions and 35% in cycles (scalar lane tests instead
+   of `vpcmpeqq`/`vpextrb`). Effort: medium.
+
+10. **Variadic prologue saves all XMM registers** (calling convention).
+    libquantum `quantum_objcode_put` +14M: on every call llpc stores
+    `%xmm0`-`%xmm7` to the register save area, llc skips them with
+    `test %al,%al; je` (AL holds the number of vector registers used).
+    Effort: small.
+
+Not localized: gcc `cse_insn` +521M (+16%) is spread over a 5.5k-instruction
+function, no block runs more than 5.2M times.
+
+**Where llpc beats llc** (for doc/llvm_comparison.md):
+
+- Callee-saved values are ordinary SSA values, so a value live across a
+  call on some paths goes to a slot there and the common path saves no
+  register: gcc `canon_rtx` -1.32G (-18%; llc pushes r14, rbx and a pad on
+  all 307M calls, llpc's fast path `movzwl (%rax),%esi; cmp $0x3d,%si;
+  jne` saves nothing), `splay_tree_splay_helper` -749M, `side_effects_p`
+  -732M, `note_stores` -709M, `rtx_equal_p` -498M; gobmk `trymove` -983M
+  (-23%; llc pushes six and copies six arguments, llpc stores six),
+  `findlib` -836M, `approxlib` -447M, `komaster_trymove` -419M,
+  `chainlinks2` -315M, `common_vulnerability` -207M (-47%).
+- gcc `compute_dominance_frontiers_1` -995M (-15%): llc reloads an array
+  base (`mov (%rsp),%rcx`) in both inner search loops, 490M iterations
+  each; llpc keeps it in r13.
+- gcc `scan_loop` -381M (-24%): llc vectorizes the addresses of stride-24
+  loads as a ymm vector of pointers (`vpsllq`, `vpaddq`, `vmovq`
+  extracts); llpc computes one scalar base and loads at constant offsets.
+- hmmer `P7Viterbi` -2.58G (-1.1%): both reload nine array pointers per
+  iteration of the inner loop, which runs 4.0G times; the stored-to row
+  that llpc reloaded five times per iteration on 2026-10-20 is reloaded
+  once.
+- libquantum `quantum_cnot` -714M (-48%) and `quantum_toffoli` (cycles):
+  scalar `and`/`cmp`/`jne` lane tests instead of llc's
+  `vpcmpeqq`/`vpextrb`/`test`.
