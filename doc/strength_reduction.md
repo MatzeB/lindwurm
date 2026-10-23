@@ -280,7 +280,13 @@ What remains different:
   `_joined_exit_test()` looks through an `or` or `and` of the exiting block
   that only the branch reads to the one counter compare it joins, and
   makes that the post-increment use (test/x86/loops/lsr_joined_exit.ll,
-  TSVC's `s332`).
+  TSVC's `s332`). Only where the compare already reads the incremented
+  counter: a compare of the header's phi would make the counter start a
+  step early, an instruction before the loop and an increment ahead of
+  the first test, more than the jump it saves in the short searches,
+  `while (i < n && a[i] == x) i++`, that mostly leave on the first test
+  (SPASS's `subs_PartnerTest`, cfrac's `pcmp`). llc keeps those compares
+  before the increment.
 - **Chains across a loop nest.** `_profitable_chain()` rates a chain by its
   own loop's cost alone (`isProfitableChain`'s register count), with no
   notion that a loop nests inside another: hoisting an address into a

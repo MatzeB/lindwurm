@@ -3,7 +3,8 @@
 ; makes the counter's compare a post-increment use all the same, as LLVM's
 ; OptimizeLoopTermCond() does for a compare that is the branch condition, so
 ; the old and the incremented counter are not live together. The exit
-; block reads the counter too.
+; block reads the counter too. A compare of the counter before its
+; increment stays one, as with llc.
 
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -98,9 +99,30 @@ exit:
   ret i64 %r
 }
 
+; The first index from %from on below %to whose element is not %x, or %to:
+; the joined compare reads the counter before the increment.
+define i64 @skip_equal(i64 %from, i64 %to, double %x) #0 {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i64 [ %from, %entry ], [ %i.next, %loop ]
+  %p = getelementptr inbounds double, ptr @data, i64 %i
+  %v = load double, ptr %p, align 8
+  %same = fcmp oeq double %v, %x
+  %inside = icmp slt i64 %i, %to
+  %keep = and i1 %inside, %same
+  %i.next = add nsw i64 %i, 1
+  br i1 %keep, label %loop, label %exit
+
+exit:
+  ret i64 %i
+}
+
 @name.vector = private constant [12 x i8] c"first_above\00"
 @name.scalar = private constant [19 x i8] c"first_above_scalar\00"
 @name.value = private constant [12 x i8] c"value_above\00"
+@name.skip = private constant [11 x i8] c"skip_equal\00"
 
 define i32 @check(i1 %ok, ptr %name) {
   br i1 %ok, label %pass, label %fail
@@ -152,7 +174,15 @@ search:
   br i1 %searched, label %exit, label %search
 
 exit:
-  ret i32 %failures.next
+  %skipped = call i64 @skip_equal(i64 5, i64 9, double 5.000000e+00)
+  %skipped.ok = icmp eq i64 %skipped, 6
+  %f3 = call i32 @check(i1 %skipped.ok, ptr @name.skip)
+  %empty = call i64 @skip_equal(i64 7, i64 7, double 7.000000e+00)
+  %empty.ok = icmp eq i64 %empty, 7
+  %f4 = call i32 @check(i1 %empty.ok, ptr @name.skip)
+  %f34 = add i32 %f3, %f4
+  %failures.all = add i32 %failures.next, %f34
+  ret i32 %failures.all
 }
 
 attributes #0 = { "target-cpu"="haswell" }

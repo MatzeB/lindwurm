@@ -1,8 +1,9 @@
 An exit test joined with another by `or` or `and` reads the incremented
-counter, which the exit blocks read as well.
+counter, which the exit blocks read as well; `skip_equal`'s compare of the
+counter before its increment stays one.
 
   $ PATH=${TESTDIR}/../../..:$PATH
-  $ cg_test.py --stop-after x86_strength_reduce ${TESTDIR}/lsr_joined_exit.ll | grep -E 'lsr\.iv\.next|%(end|more|stop|go|index|r) ='
+  $ cg_test.py --stop-after x86_strength_reduce ${TESTDIR}/lsr_joined_exit.ll | grep -E 'lsr\.iv\.next|%(end|more|stop|go|index|r|inside|keep) ='
     %lsr.iv = phi i64 [%lsr.iv.next, %loop], [-4, %entry]
     %lsr.iv.next = add i64 %lsr.iv, 4
     %end = icmp eq i64 %lsr.iv.next, 60
@@ -17,6 +18,8 @@ counter, which the exit blocks read as well.
     %more = icmp ne i64 %lsr.iv.next, 63
     %go = and i1 %below, %more
     %r = select i1 %below, i64 -1, i64 %lsr.iv.next
+    %inside = icmp slt i64 %i, %to
+    %keep = and i1 %inside, %same
     %lsr.iv = phi i64 [%lsr.iv.next, %search], [0, %fill.loopexit]
     %lsr.iv.next = add i64 %lsr.iv, 1
     %searched = icmp eq i64 %lsr.iv.next, 66

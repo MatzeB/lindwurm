@@ -827,7 +827,11 @@ class _Instance:
         """The compare of a counter that `condition`, an `or` or `and` of
         `block` alone, joins with another exit test, as the vectorizer's
         early exits do: `or (icmp ne mask, 0), (icmp eq i.next, n)`. LLVM
-        sees only a compare that is the branch condition itself."""
+        sees only a compare that is the branch condition itself.
+
+        Only a compare of the incremented counter: one of the header's phi
+        would start the counter a step early, which costs more than it
+        saves in the short searches that usually leave on the first test."""
         if (
             not isinstance(condition, (Or, And))
             or condition.parent is not block
@@ -835,12 +839,17 @@ class _Instance:
             or len(condition.uses) != 1
         ):
             return None
+        header = self.loop.header
         compares = [
             operand
             for operand in condition.operands
             if isinstance(operand, ICmp)
             and operand.parent is block
-            and any(use.user is operand for use in self.counter_uses)
+            and any(
+                use.user is operand
+                and not (isinstance(use.operand, Phi) and use.operand.parent is header)
+                for use in self.counter_uses
+            )
         ]
         return compares[0] if len(compares) == 1 else None
 
