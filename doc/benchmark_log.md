@@ -36,6 +36,102 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: s332: one YMM compare and a post-increment exit
+
+Branch `claude_3_s332` on main `16b4a69c`: `9bd76586` (first-match search
+loops keep one YMM compare, `cttz.elts` of the mask bits, `movmsk`/shift
+extension facts, post-increment joined exit tests) and `1ebd69ff` (joined
+exit tests only of the incremented counter). The lead was TODO item 14 and
+the largest gap of the vector round: TSVC `s332` executed +5.12G dbl and
++2.24G flt over llc. On main its inner loop was 17 instructions to llc's 9:
+two XMM `vcmpltpd`/`vmovmskpd` halves joined by `shl`/`or`, an `and $15`,
+and an unrotated loop that kept the old and the incremented counter live,
+which cost a `mov` and a `jmp`. Now it is llc's 9 instructions, one
+`vcmpltpd` on YMM and `tzcnt` of its `vmovmskpd` in the exit block.
+
+DynamoRIO counts of the benchmark executable (`-e ''`, `bench_diff.py
+dynamic`), `-march=native` (i5-1340P), base = main `16b4a69c`, new = the
+branch, llc 21.1.8 `-O2`, each from its own worktree. No cycles were
+measured. A scan of 2432 cached IR modules of the agents' bench states
+(LLVM programs, SPEC, zstd, function_bench) for the shapes the change
+touches picked the programs: the 36 TSVC, the 19 media/proxy programs of
+the vector round, and 19 more LLVM programs with joined exits, joined
+`movmsk` pairs or `cttz.elts` (agrep, SPASS, Bullet, ClamAV, sqlite3,
+gnugo, cfrac, ReedSolomon, lua, pifft, gs, PAQ8p, Puzzle, Queens,
+kimwitu++, nbench, CLAMR, Olden bh, FreeBench neural). Every program
+built, passed its check and has a profile in all three configurations.
+
+The 74 programs with `9bd76586` executed 7,386,099,964 fewer instructions
+(−1.1% of 682.9G) in 28 changed functions, but SPASS `subs_PartnerTest`
+ran +6,819,525 (+2.2%) and cfrac `pcmp` +183,150 longer. Both are short
+searches, `while (i < n && a[i] == x) i++`, whose joined compare reads the
+counter before its increment; as post-increment uses their counter started
+a step early, one instruction before the loop and an increment ahead of
+the first test, against one jump saved per iteration, and they mostly
+leave on the first test. llc keeps those compares before the increment,
+and `1ebd69ff` does too. The 18 programs with changed functions, rerun
+with it:
+
+| Program | base | new | llc |
+|---|---:|---:|---:|
+| TSVC Searching-dbl | 15,607,485,906 | 10,486,445,906 | 9,848,110,325 |
+| TSVC Searching-flt | 6,529,026,597 | 4,286,546,597 | 4,289,095,013 |
+| 18 programs | 213,618,198,531 | 206,225,672,872 | 204,614,737,599 |
+
+That is −7,392,525,659 (−3.5%) in 19 changed functions, 17 shorter:
+
+| Function | base | new | llc |
+|---|---:|---:|---:|
+| Searching-dbl `s332` | 10,883,120,030 | 5,762,080,030 | 5,763,840,042 |
+| Searching-flt `s332` | 5,124,560,031 | 2,882,080,031 | 2,884,720,043 |
+| PAQ8p `dmcModel` | 664,205,298 | 645,304,728 | 596,946,510 |
+| Queens `Try` | 86,450,000 | 82,025,000 | 73,930,000 |
+| nbench `DoAssignIteration` | 528,716,772 | 525,805,722 | 520,693,281 |
+| sqlite3 `sqlite3BtreeInitPage` | 236,608,665 | 234,672,916 | 208,705,422 |
+| SPASS `clause_SetMaxLitFlags` | 11,071,152 | 11,096,438 | 10,083,059 |
+
+The other 56 programs executed the same counts with `9bd76586` as with base,
+and `1ebd69ff` only narrows it. Outside `s332` the gains are mostly the
+`movmsk` and shift facts dropping masks: PAQ8p's `dmcModel` drops `and
+$16777215` masks after `shl` of zero-extended bytes, nbench, sqlite3, cjpeg
+and lencod `movzx`/`and`. Queens's `Try` gets the joined exit test: its
+counter's new start frees a register and saves spill moves.
+`clause_SetMaxLitFlags` (+25,286, +0.2%) is the one longer function: its
+outer loop's `and` exit now increments next to the compare, and the
+allocator assigns the loop's registers differently, with a few more spills
+on the outer path.
+
+zstd (zstd_bench `e71fb9c`) and SPEC 2006 redist, all 25 workloads,
+`--core any`:
+
+| Suite | base | new | llc |
+|---|---:|---:|---:|
+| zstd (4) | 133,490,145,570 | 133,490,760,449 | 128,964,977,234 |
+| 403.gcc (2) | 7,089,028,232 | 7,088,915,035 | 7,052,712,250 |
+| 445.gobmk (15) | 367,080,597,424 | 367,008,713,853 | 359,549,138,811 |
+| 456.hmmer (2) | 254,052,951,782 | 254,052,951,782 | 255,828,346,622 |
+| 462.libquantum (2) | 6,281,710,175 | 6,281,710,175 | 6,938,417,789 |
+
+105 functions changed, 102 shorter. gobmk's `matchpat_loop`, `attack2`,
+`do_find_break_chain2_efficient_moves` and `find_cap2` (−3.6%) lose the
+`and $15` after `movmskps`. The one longer function is zstd's
+`ZSTD_RowFindBestMatch_noDict_4_5`, +614,879 (+0.2%) in `zstd/test` only:
+its two 16-lane compare masks are now joined by `vinserti128` and one YMM
+`vpmovmskb` instead of two `vpmovmskb` and `shl`/`or`, two instructions
+fewer, but the allocator then spills two more values around it
+(+364,438 stack accesses) and zeroes `ecx` for the rotate count. Static
+size: zstd 172,446 → 172,362 instructions, gcc 766,993 → 766,562, gobmk
+204,864 → 204,853, hmmer 77,831 → 77,825.
+
+function_bench (`0cdf56f`), all 39 workloads: no function changed,
+1,159,522,213,413 instructions in base and new (llc 1,323,046,457,535).
+
+What remains of the Searching gap to llc is `s331` (+640M dbl, TODO.md
+"Leads 2026-10-22 vector and media programs"), not `s332`, which now
+executes slightly fewer instructions than llc's in both precisions. The
+branch was rebased onto main `4b699663` (signed FMA addends) after these
+measurements.
+
 ## 2026-10-23: signed FMA addends
 
 Negative FMA addends now select FMSUB/FNMSUB alongside FMADD/FNMADD.
@@ -1622,6 +1718,7 @@ analysis remains outstanding. They finished after the earlier assembly
 review; the subsequent negative-FMA implementation assignment takes
 precedence. No cause is claimed for these gaps or wins from counts alone.
 
+||||||| parent of 1aafd747 (Record s332 counts and close TODO item 14)
 ## 2026-10-22: integer C, zstd and function kernel leads
 
 Measurement snapshot **16709397**, branch `codex_3_leads_20261022`.

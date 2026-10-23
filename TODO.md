@@ -874,10 +874,10 @@ columns of a global, and expands each gather into scalar loads and a
 scalarized `llvm.abs.v8i32`. A gather of constant addresses is a set of loads
 at known offsets, and its abs need not leave the vector.
 
-**Already listed elsewhere, rechecked.** TSVC `s332` (item 14): +5.12G dbl,
-+2.24G flt (+89%/+78%), the largest gap of the round. The compare is two XMM
-`vcmpltpd`/`vmovmskpd` halves joined by `shl`/`or`/`and`, and the loop is not
-rotated (`lea`, `test`, `jne`, `cmp`, `je`, `add`, `mov`, `jmp`). `s116` (item
+**Already listed elsewhere, rechecked.** TSVC `s332` (then item 14): +5.12G
+dbl, +2.24G flt (+89%/+78%), the largest gap of the round, is done: one YMM
+compare, `tzcnt` of its `movmsk` for the found lane, and a post-increment
+exit test (doc/benchmark_log.md, "s332: one YMM compare"). `s116` (item
 8): +457M dbl, +228M flt. `s351` (+370M flt) still reloads its shuffle masks
 and permutes per piece. susan `susan_smoothing` (+35M) uses `vpmulld` where
 llc forms `vpmaddwd` (item 5).
@@ -1019,18 +1019,6 @@ before assigning their residual cost to this mechanism. See doc/regalloc.md
 for the implemented commutation preference and
 [Moves on control-flow edges](#moves-on-control-flow-edges-cost-a-jump-each).
 
-**14. Shared first-match masks and vector width.**
-`isel/vector_intrinsics.py:_first_set_lane()` expands `cttz.elts` as a
-select/reduction even when a bitcast user already needs the mask bits.
-`x86/isel/vector_legalize.py:join_movmsk_pairs()` only rejoins masks whose
-source stayed YMM; it cannot recover a vector already split by another
-consumer. Coverage: `test/x86/vector/cttz_shared_mask.mi` (`mixed_f32`,
-`mixed_f64`) and `mask_bits_asm.mi` (the already-supported YMM-only mask
-case). `mask_bits_calls_asm.mi` also guards against treating unrelated calls
-as movmsk pairs; that rejection fix does not broaden mask sharing. Recheck
-TSVC Searching's `s332` against these distinct cases.
-See doc/x86_vectors.md, "Masks".
-
 **15. Values across calls and repeated reloads — shelved.**
 `regalloc/regalloc.py:_try_preserve()` only considers free surviving
 registers. Preserving a value by evicting a surviving register's occupant
@@ -1169,10 +1157,8 @@ Portable uuencode `encode_line` uses separate byte-shuffle/mask/OR sequences
 where llc uses wider unpack/interleave operations. HACC's reassociable
 floating reductions use ordered scalar steps in `isel/vector_intrinsics.py`;
 keep ordered behavior by default, but use a packed tree when flags allow it.
-Movemask-only joins are implemented; the znver2 `s332` shape still splits
-because the compare also feeds the first-matching-lane value. These are
-distinct from AVX-512 legalization; see the portable static-gap investigation
-in doc/benchmark_log.md.
+These are distinct from AVX-512 legalization; see the portable static-gap
+investigation in doc/benchmark_log.md.
 
 ## Smaller items
 
