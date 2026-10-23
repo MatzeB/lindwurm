@@ -780,9 +780,11 @@ base whose register the remainder setup reused, a `jmp` to the shared row
 tail, `movslq`, `mov`, `vmovaps`. HPCCG `HPC_sparsemv`: +150M (+5.6%, 8 per
 row): a spill/reload of the column pointer, three `mov`s and a `vmovaps`, and
 `shr $3; and $0xfffffff; shl $3` where llc has one `and $0x7ffffff8`. Three
-parts: (a) fold a sign-extending load whose narrow value is also compared, (b)
-do not hoist edge copies in front of a branch whose edge is cold
-(`hoist_edge_moves`), (c) combine `shl(srl(x, c), c)` into an `and`. Item 16
+parts: (a) fold a sign-extending load whose narrow value is also compared
+(done 2026-10-23: `movslq (%rax,%rcx,4),%r9` and a compare of the low
+halves, as in llc), (b) do not hoist edge copies in front of a branch whose
+edge is cold (`hoist_edge_moves`), (c) combine `shl(srl(x, c), c)` into an
+`and`. Item 16
 covers AMGmk/miniGMG row guards; these are the other parts.
 
 **L10. Short remainder loops of vectorized code (LSR/regalloc, M).** Linpack
@@ -1484,24 +1486,23 @@ remain (leads 1 and 3).
    pointer is incremented again; the load after the increment should take
    the post-incremented value. Effort: small to medium.
 
-4. **Sign extensions not folded into loads, or repeated** (instruction
-   selection, placement). gobmk executes +5.66G extensions against llc in
-   all; `do_play_move` +514M (register `movslq` 806M times against llc's
-   133M on arend; llc extends from memory 837M times against 431M):
+4. **Sign extension of a sum of two values** (generic rewrite). What is
+   left of the 2026-10-22 lead: the extensions that read their load from
+   memory, also where the load has other users or the extension is in
+   another block, one extension of a position for all neighbours, and
+   hmmer's `sext (trunc (load) to i8)` as `movsbl` are done
+   (doc/benchmark_log.md, 2026-10-23). gobmk `accumulate_influence`
+   extends each neighbour's square on its own, eight times a round:
    ```
-   llpc: mov 0x3c8dec(%rip),%r9d; movslq %r9d,%r9; ...; mov %r9d,0x8(%rsi)
-   llc:  movslq <mem>,%r9; ...; mov %r9d,0x8(%rsi)
+   llpc: lea (%r10,%r12,1),%r11d; movslq %r11d,%r10; cmpb $0x3,(%r14,%r10,1)
+   llc:  mov 0xf8(%rsp),%rcx; lea (%rcx,%rbp,1),%r9; cmpb $0x3,(%r11,%r9,1)
    ```
-   `sext (load)` is not formed when the `i32` load has another use; llc
-   selects `movslq` from memory and uses the low half for the other use.
-   `fastlib`, `compute_primary_domains` (+442M), `accumulate_influence`
-   (+419M) and `is_self_atari` (+407M) extend the same 32-bit position
-   again in most neighbour blocks (`movslq %edx,%rX`, 510M against 129M in
-   fastlib), where llc extends once and keeps it; whether that is
-   rematerialization or placement is not verified. Related: hmmer
-   `DigitizeSequence` selects `mov (%rdx,%rcx,4),%esi; shl $0x18,%esi; sar
-   $0x18,%esi` for `sext (trunc (load i32) to i8)`, llc `movsbl
-   (%rcx,%rax,4),%esi`. Effort: small to medium.
+   llc extends the loop-invariant offset once and adds in 64 bits. The
+   rewrite distributes `sext` over `add nsw` only when one operand is a
+   constant; LLVM's CodeGenPrepare (TypePromotionHelper) promotes it
+   through an `add nsw` of two values when the sum forms an address. Also
+   left: a load that both a sign and a zero extension read is folded into
+   neither (`_extend_load_for_its_users`). Effort: small.
 
 5. **Loop-carried values permuted on back edges** (register assignment,
    edge copies; paused with register allocation). gobmk `matchpat_loop`
@@ -1854,14 +1855,6 @@ integer mechanisms; do not claim their FP/vector work as scalar coverage.
   are repeatedly recomputed, and avoiding callee-save setup is a countercost.
   Include the XXH constant-materialization and fast-compression countercases
   from the external review in the regression gate.
-
-- **NPB integer sort `rank`: fold a sign-extending load.** The scatter
-  uses `mov (counts,index,4),%r10d; movslq %r10d,%r10; lea 1(%r10),...`;
-  llc uses `movslq (counts,index,4),%r8` directly. Both feed the incremented
-  value back to the count array and use the old value as an index. Small-to-
-  medium effort: reduce the shared narrow/wide-use case and inspect why
-  folding loses to the separate narrow load. Memory INC versus ADD is
-  instruction-count neutral here and does not explain the excess.
 
 - **Anagram `FindAnagram` and spiff `G_do_miller`: path-sensitive residency.**
   The anagram reject loop reloads a carried stack value and loads a second

@@ -36,6 +36,66 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: extensions read their loads from memory, one for all
+
+Branch `claude_2_sext_load` on 16b4a69c, TODO.md "Leads 2026-10-22 SPEC
+(claude_2)" lead 4 and the NPB `rank` lead. Three checkouts:
+**base** 16b4a69c; **ext** c98fc485, the x86 fold past a following store
+(f70d5437) and the generic rewrite that moves an extension from another
+block to its load, merges the extensions of one load and turns `ashr (shl
+x, c), c` into `sext (trunc x)`; **new** 15f5cd5f, with placement's CSE
+offering a merged sign extension again to the copies it declined. Counts
+only: DynamoRIO main-image instructions, `-j 8 -e '' --profile-summary`,
+state `~/llparse_bench_state_claude2`, runs `sy_ext/run-2goa9x5e`,
+`sy_func/run-41k8l7ei`, `sy_llvm/run-jf187w52`.
+
+| Workload | base | ext | new |
+|---|---:|---:|---:|
+| gcc train.integrate | 3,009,481,966 | -0.04% | -0.04% |
+| gcc ref.166 | 59,732,276,605 | -0.03% | -0.03% |
+| gcc ref.scilab | 52,650,151,723 | -0.06% | -0.06% |
+| gcc ref.c-typeck | 83,385,074,045 | -0.02% | -0.02% |
+| gobmk train.arb | 17,514,270,462 | -0.75% | -1.95% |
+| gobmk train.arend | 174,436,989,522 | -0.83% | -2.09% |
+| gobmk train.arion | 25,620,922,067 | -0.82% | -2.01% |
+| gobmk train.atari_atari | 4,725,418,654 | -0.74% | -1.85% |
+| gobmk train.blunder | 3,213,054,464 | -0.62% | -1.56% |
+| gobmk train.buzco | 39,099,406,027 | -0.88% | -2.12% |
+| gobmk train.nicklas2 | 12,866,158,090 | -0.78% | -2.07% |
+| gobmk train.nicklas4 | 35,210,214,245 | -0.82% | -1.90% |
+| hmmer train.leng100 | 240,239,235,661 | -0.03% | -0.03% |
+| libquantum train.143_25 | 6,122,284,045 | -0.00% | -0.00% |
+| zstd test | 5,949,442,685 | -0.04% | -0.04% |
+| zstd train | 18,161,835,044 | -0.15% | -0.15% |
+| zstd ref | 52,311,658,219 | -0.24% | -0.24% |
+| zstd decompress | 57,067,209,622 | -0.08% | -0.08% |
+
+gobmk over its eight inputs: -2.58G (-0.82%) with ext, -6.41G (-2.05%)
+with new; executed extensions 13.30G at base, 10.82G with ext, 8.64G with
+new. `do_play_move` -1.20G (extensions 1.26G to 0.30G; static register
+`movslq` 86 to 8), `fastlib` -1.00G (static `movslq` 31 to 3),
+`is_self_atari` -522M, `compute_primary_domains` -382M, `findlib` -152M.
+`accumulate_influence` is unchanged: its extensions are of sums of two
+registers (TODO.md lead 4). All 18 SPEC and zstd workloads improve.
+
+function_bench: no change in any of 39 workloads. LLVM test suite (290
+workloads, `--code-size all`): -3.27G (-0.140%), 75 better, 9 worse. NPB
+`is` -4.33% (`movslq (%rcx,%r9,4),%r10` in `rank`), perlin -2.65%, gsm
+-3.14%, AMGmk -0.62% (`hypre_CSRMatrixMatvec` reads both row bounds with
+`movslq` and compares the low halves, TODO.md L9(a)), scimark2 -0.57%,
+paq8p -0.64%, aha -1.44%. The only worsening above 0.02%: smg2000
++13.9M (+0.28%), from ext: `hypre_CyclicReduction` and `hypre_SMGResidual`
+execute fewer extensions but more moves and stack loads, the wide values
+living from their loads on.
+
+A first version of the CSE retry offered every merged operation again.
+On top of ext it gave gobmk -6.54G, but cost fannkuch +0.76% (its
+argument's zero extension, merged into the entry, lived across the vector
+loops), bc +1.03% (constants, GOT loads and multiplications of many
+switch cases in `execute`), miniAMR +0.83% (`stencil_calc`'s `lea`),
+CrystalMk +0.20% and zstd ref +0.06 points. Limiting it to sign
+extensions removes all of these and keeps all but 0.14G of gobmk's gain.
+
 ## 2026-10-23: s332: one YMM compare and a post-increment exit
 
 Branch `claude_3_s332` on main `16b4a69c`: `9bd76586` (first-match search
