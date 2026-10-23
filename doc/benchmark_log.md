@@ -42,9 +42,9 @@ Measurement snapshot **16709397**, branch `codex_3_leads_20261022`.
 This is a counts-only investigation, not an optimization change or a speed
 measurement. Fresh state:
 `~/llparse_bench_state_codex3_leads_20261022`; external run
-`external/run-0u7lkyg7`. The external batch is complete; the LLVM integer C
-batch is still running serially. This entry records the completed external evidence, not completion
-of the LLVM portion.
+`external/run-0u7lkyg7` and LLVM run `llvm/run-fid_7_8j`. Both batches
+and their hot-path/coverage reviews are complete. The LLVM scope correction
+for the accidentally included numeric `bmm` is recorded below.
 
 All configurations consume the same cached `clang -O3 -march=native` IR:
 llpc at the revision above, llc 21.1.8 at `-O2`, and clang 21.1.8 at `-O3`
@@ -57,8 +57,8 @@ revisions: zstd_bench `e71fb9c`, function_bench `0cdf56f`, llvm-test-suite
 `4eee8855ad0dcf5683cb11822314401ea7ea1617`.
 
 The upstream-filtered configured LLVM inventory has 290 workloads. This
-workstream selects 96 primarily integer C workloads, including integer
-MultiSource applications; floating-point/numeric, all C++, and vector/media
+workstream initially selected 96 workloads, including integer MultiSource
+applications (95 primary after the scope correction below); floating-point/numeric, all C++, and vector/media
 programs belong to the other workstreams. `reports/selection.json` records
 a reason for every inventory entry, and `evidence/llvm-programs.json` is the
 exact selected list. CLI `--code-size all` materializes this configured
@@ -321,7 +321,310 @@ are separate, and this round measures no timing. The prior Ackermann
 explanation in `doc/llvm_comparison.md` remains a useful path-level guard,
 with this explicit alignment qualification for the current native profile.
 
-### Review validation and pending LLVM work
+### LLVM integer C: completed coverage and ranking
+
+The serial queue and both official comparisons completed successfully in
+`llvm/run-fid_7_8j`, measuring the same **16709397** compiler snapshot.
+`reports/llvm.json`, `llvm-dynamic.{json,txt}`, `llvm-static.{json,txt}`,
+`llvm-ranks.{json,txt}` and `llvm-coverage.json` are the final artifacts.
+The dynamic command is `bench_diff.py dynamic RUN --a llc --b llpc --top 40
+--exact`; the static command is `bench_diff.py run RUN --a llc --b llpc
+--top 40 --exact`. Each also writes JSON. The full ranked lists remain in
+those artifacts; the tables below prioritize reviewable leads.
+
+Coverage: **96 workloads, 288/288 configuration results `ok`**, all using
+DynamoRIO, with no missing profiles or summaries, no compilation/checking/
+profiling failures, and no unrecorded conditional-branch counts. A separate
+serial CSV audit matched all 288 instruction totals to both their summary
+rows and summed profile `main` counts. Every selected workload appears once
+per configuration. There is no callgrind fallback. Passing the supplied
+workload does not establish coverage of all functions in its executable.
+
+**Scope correction:** VersaBench `bmm` was inadvertently selected as integer
+C. Its source declares float matrices and the hot loop performs scalar FMA.
+Keep its completed result as ancillary numeric evidence for codex_2; exclude
+it from the primary **95-workload** integer-program total. The original
+selection and raw reports are retained, and `llvm-coverage.json` records the
+correction. Mixed applications such as Lua, nbench, fasta and fourinarow
+remain in the partition, but the leads here distinguish integer mechanisms
+from their FP/vector operations. nbench's fixed stopwatch stubs were checked
+in the source; its work counts are not time-calibrated. This is the assigned
+partition of the filtered default inventory, not the whole test suite.
+
+| Main-image totals | llc | llpc | clang | llpc - llc |
+|---|---:|---:|---:|---:|
+| Raw selected 96 workloads | 590,644,319,405 | 589,366,407,001 | 590,474,595,530 | -1,277,912,404 (-0.216%) |
+| Primary 95, excluding bmm | 581,857,864,905 | 581,670,214,360 | 581,688,141,030 | -187,650,545 (-0.032%) |
+
+These are sums of workload counts, not a geometric mean or timing result.
+A near-equal sum hides substantial opposing gaps. In the raw 96-program
+static comparison, llpc emits **981,779** instructions versus **848,861**,
++15.7%; explicit RSP accesses are **134,049** versus **59,960**. Dynamically,
+RSP accesses are **39,512,671,284** versus **35,228,646,959** (+12.2%), while
+llpc executes fewer push/pop instructions. These classes are evidence to
+inspect, not spill attribution: RBP can be a general program pointer and
+stack-indexed arrays are not allocator spill slots. Static assembly omits
+CRT/PLT code present in the dynamic main-image rows.
+
+Largest whole-program excesses, in descending absolute order (instructions;
+MultiSource prefixes abbreviated):
+
+| Workload | llc | llpc | clang | llpc - llc | Change |
+|---|---:|---:|---:|---:|---:|
+| `CoyoteBench/huffbench` | 73,823,078,775 | 76,705,590,474 | 73,823,078,295 | +2,882,511,699 | +3.90% |
+| `Trimaran/netbench-url` | 7,449,075,347 | 9,674,556,308 | 7,449,526,291 | +2,225,480,961 | +29.88% |
+| `VersaBench/8b10b` | 17,983,921,569 | 19,781,041,570 | 17,500,441,569 | +1,797,120,001 | +9.99% |
+| `Misc/evalloop` | 1,837,403,244 | 3,224,302,461 | 1,837,403,244 | +1,386,899,217 | +75.48% |
+| `Misc/salsa20` | 43,773,199,626 | 44,714,558,767 | 44,849,038,634 | +941,359,141 | +2.15% |
+| `Trimaran/enc-3des` | 9,506,493,889 | 10,399,104,629 | 9,506,487,899 | +892,610,740 | +9.39% |
+| `NPB-serial/is` | 8,715,199,914 | 9,301,878,258 | 8,711,900,551 | +586,678,344 | +6.73% |
+| `SIBsim4` | 13,677,205,869 | 14,179,180,096 | 13,084,421,328 | +501,974,227 | +3.67% |
+| `Ptrdist/anagram` | 4,528,538,721 | 4,952,765,959 | 4,552,898,482 | +424,227,238 | +9.37% |
+| `FreeBench/fourinarow` | 1,649,253,461 | 2,059,651,134 | 1,595,229,292 | +410,397,673 | +24.88% |
+| `Fhourstones-3.1/fhourstones3.1` | 3,844,435,805 | 4,056,109,145 | 3,844,412,093 | +211,673,340 | +5.51% |
+| `BenchmarkGame/Large/fasta` | 992,734,520 | 1,142,590,409 | 952,734,520 | +149,855,889 | +15.10% |
+
+Additional percentage leaders not already above:
+
+| Workload | llc | llpc | clang | llpc - llc | Change |
+|---|---:|---:|---:|---:|---:|
+| `Stanford/Perm` | 92,417,262 | 112,257,762 | 92,417,262 | +19,840,500 | +21.47% |
+| `Stanford/Treesort` | 68,581,869 | 81,593,869 | 68,335,369 | +13,012,000 | +18.97% |
+| `Stanford/Queens` | 74,041,283 | 86,561,068 | 73,641,283 | +12,519,785 | +16.91% |
+| `MiBench/security-rijndael` | 153,446,849 | 174,961,909 | 153,446,753 | +21,515,060 | +14.02% |
+
+### LLVM: paired hot-path evidence
+
+Both sides' address/count/assembly rows are saved under
+`evidence/llvm-loops/`, with `-hot.txt` indexes as well as full function rows.
+The corresponding executables and `.s` files remain in the run directory.
+The common IR is under data key
+`e4893fa579b2da2e5ad71474953e1b68dcbcc334abd7c69bf31d538baa04c75a.ll_files/ir/`.
+The TODO section carries the abbreviated paired snippets, estimated effort
+and safety gates; no compiler hypothesis below was implemented.
+
+- **Huffbench `compdecomp`:** 73,593,078,360 llc instructions versus
+  76,480,590,060 llpc, **+2,887,511,700 (+3.92%)**. Both table-search loops
+  execute 6,154,048,650 comparisons. llpc additionally repeats the same
+  CMP after the search's JB on 1,500,000,000 exits; llc uses its flags for
+  JNE directly. The encoder's zero-extend-via-XOR plus SETNE and full-width
+  ADD contrasts with byte SETNE/OR, and the decoder adds a separate node
+  doubling/copy before its child-address LEAs. These are selection/width/
+  flags leads, not a spill explanation: explicit RSP access difference is
+  only 360. Alignment matters: llc executes an additional NOP at each of
+  those 1,500,000,000 search entries, largely cancelling the duplicated-CMP
+  count in this binary. Do not add that local CMP saving to the net gap
+  without recomputing layout. The raw opcode deltas also include
+  +1,687,504,800 XOR and +299,992,800 MOV executions.
+- **Lua `luaV_execute`:** 50,662,506,965 to 53,094,498,047,
+  **+2,431,991,082 (+4.80%)**. Both dispatch 1,222,889,661 bytecodes.
+  llpc's dispatch stores the bytecode pointer and decoded field at RSP+0x20
+  and RSP+0x58, versus llc's next-pointer store at RSP+0x8 with the field
+  kept in EBP. In the matched 152,240,783-entry arithmetic handler, llpc
+  shifts an extracted index back left after zero-extension; llc shifts
+  directly to the scaled position and masks with 0xff0. The full function
+  has +1,304,543,447 RSP stores but -445,475,401 RSP loads. RBP-based loads
+  here include Lua state accesses, not just stack. Dispatch residency and
+  field-address combines are separate leads; neither is a complete causal
+  decomposition. The program nevertheless wins overall, as below.
+- **Netbench URL `find_destination`:** 7,430,427,666 to 9,654,890,652,
+  **+2,224,462,986 (+29.94%)**. Both examine 741,764,020 characters in the
+  matched search. llpc's common continuation has two home copies plus a
+  JMP, then another copy at the header. llc has one header copy and a JLE
+  backedge. llpc executes +1,483,463,724 MOV and +741,366,462 direct JMP
+  instructions, despite 743,230,177 fewer explicit RSP reads: llc folds
+  the limit's stack read into CMP. Allocation/reconciliation and layout,
+  not table lookup work, account for the visible structural difference.
+- **8b10b:** `runTestbench` rises from 3,200,121,300 to 4,000,121,305
+  (**+800,000,005**). Its 400,000,000 calls each have two avoidable-looking
+  moves around a shift: ESI to RAX and back, versus extracting DIL first
+  and shifting ESI in place. `calc` separately adds **997,120,000 (+6.74%)**;
+  both execute 483,480,000 bit-comparison paths in total, where llpc's
+  SHR/AND/CMP contrasts with llc's BT/SBB. The latter is a boolean/flags
+  selection lead, not another instance of the caller's argument tie.
+- **Evalloop `eval`:** 1,427,500,000 to 2,814,500,000,
+  **+1,387,000,000 (+97.16%)**. The execute call count is identical:
+  204,700,000. llpc's address-taken handlers copy the table and bytecode
+  pointer into homes that the shared block immediately copies back, then
+  pass the opcode through R14 before RDI. llc sets EDI and jumps to the
+  common call, with its bytecode pointer stable in RBX. llpc also separates
+  the target load from the indirect jump. Exact opcode differences:
+  +1,399,700,000 MOV, -204,600,000 LEA, +191,500,000 JMP,
+  +200,000 PUSH and +200,000 POP. This is the strongest percentage lead
+  for address-taken join coalescing, not increased useful evaluation work.
+- **Salsa20:** the LLVM `salsa20` function rises from 39,772,423,327 to
+  41,285,321,932, **+1,512,898,605 (+3.80%)**, with the same copy-heavy
+  round pattern as the external suite. Its driver saves 571,539,464
+  instructions, leaving the smaller program loss in the table. Explicit
+  RSP loads and stores each decrease by 67,239,938 in the kernel. Preserve
+  the distinction between the driver, reconciliation copies and spills.
+- **3DES `des3_crypt`:** 7,980,000,000 to 8,764,000,000,
+  **+784,000,000 (+9.82%)**, across the same 4,000,000 calls to unrolled
+  rounds. llpc repeatedly materializes S-box bases with RIP-relative LEA;
+  llc reuses several bases across rounds, though it still rematerializes
+  some. llpc has +948,000,000 LEA, -132,000,000 MOV and 24,000,000 fewer
+  each PUSH and POP. Wider masked arithmetic and missed narrow rotates
+  also differ. This is table-address rematerialization plus selection,
+  not evidence of repeated spilled-table loads in a loop.
+- **NPB integer sort `rank`:** 5,915,501,560 to 6,330,737,734,
+  **+415,236,174 (+7.02%)**. The matched scatter runs 92,274,688 rounds
+  with four count updates. Each llpc count load is MOV followed by MOVSLQ;
+  llc uses a sign-extending memory load directly. These account for
+  369,098,752 candidate removable instructions before other changes.
+  In the histogram loop, ADD-to-memory versus INC is count-neutral.
+  The program's `create_seq` also adds 134,217,725 instructions; its FP
+  random generator is not assigned a scalar-selection cause here.
+- **SIBsim4 `link_msps`:** 11,839,523,885 to 12,430,842,006,
+  **+591,318,121 (+4.99%)**. Both traverse 613,984,973 candidate steps.
+  llc loads adjacent fields as one qword and on 21,548,107 accepted paths
+  uses packed SUB/ABS; llpc loads them separately and expands ABS to
+  NEG/TEST/CMOV. It also calculates a second difference before knowing
+  whether the reject branch needs it. Hand the narrow-vector part to the
+  vector workstream; scalar demand placement is a distinct lead.
+- **Anagram `FindAnagram`:** 3,390,631,867 to 3,921,603,344,
+  **+530,971,477 (+15.66%)**. Both test the first word 235,082,872 times.
+  llpc loads the second global mask on that path; llc delays it until the
+  first test passes (7,452,297). llpc also reloads a carried value at
+  RSP+0x30 on 231,325,082 backedges. Both implementations store the
+  evolving result state on their reject paths. This supports separate
+  demand-placement and carried-residency questions, not a claim that every
+  stack access in this loop is avoidable.
+- **Four-in-a-row `value`:** 1,623,460,932 to 2,035,577,940,
+  **+412,117,008 (+25.39%)**. Repeated mask-subset tests become
+  MOV/AND/CMP/CMOVE in llpc versus ANDN/CMOVNE in llc. llpc has
+  225,063,900 additional CMP and 204,057,936 fewer ANDN executions,
+  with additional mask loads; surrounding scalar FP scoring is shared.
+  Test the integer predicate combine separately from allocation and FP.
+- **Spiff `G_do_miller`:** **+376,002,533 (+26.98%)** despite a much
+  smaller whole-program loss. `_Z_myalloc` executes 22,200,740 times
+  on each side. llpc saves three values before the call and reloads them
+  in the following arms; llc's corresponding save sequence is narrower.
+  The `X_com` call count and rejection counts match. Call-region residency
+  is an observed lead; the allocator's exact victim decision is untraced.
+- **Fhourstones `ab`:** **+212,328,451 (+5.76%)**. On the matched
+  57,098,364 candidate path llpc uses SHLX/OR versus llc's MOV/BTS
+  (count-neutral as a pair), but also carries a separate pointer increment
+  and a stack reload on 48,330,036 backedges, with a compensating store on
+  other paths. Prioritize induction/residency tracing, not a count-saving
+  claim for replacing that two-instruction bit-set pair alone.
+
+### LLVM: relative outliers and coverage limits
+
+- **Stanford Perm:** `Permute` adds 19,840,000 instructions. llpc sets
+  up a frame before the base test; llc avoids it on 2,520,000 of 4,330,000
+  calls. Remaining recursive paths also differ in preservation copies.
+- **Treesort:** `Trees` adds 11,751,800. llpc performs a separate field load
+  and repeats CMP after JG, while llc folds the load and reuses flags for
+  JGE. The first comparison executes 7,066,200 times and its non-greater
+  arm 3,280,000 times. More malloc preservation contributes too.
+- **Stanford Queens:** `Try` adds 12,520,000. The backedge executes
+  3,415,000 times and reloads two invariant homes in llpc, while llc keeps
+  them; llpc also rematerializes the true boolean at successive tests.
+- **Large fasta:** `main` adds 149,855,889. In four paired table searches,
+  llpc advances an integer index as well as a pointer; llc uses the final
+  pointer to load the selected character. Those extra increments execute
+  124,689,221 times. Both search loops perform the same FP comparisons;
+  do not attribute the remaining whole-function difference to this alone.
+- **Rijndael:** `decrypt` adds 20,905,807 (+14.11%), across 202,969 calls.
+  Its rounds show the same table-base rematerialization/high-byte extraction
+  issues as DES and the external Huffman code. `encrypt` is statically
+  present but executes zero instructions; it is not runtime evidence.
+- **nbench `MoveMemory`:** 1,072,478 to 4,289,912 (+300%). Every invocation
+  has PUSH/CALL/POP/RET versus JMP to memmove. Shared IR has a tail
+  `llvm.memmove` followed by return. This is a small wrapper tail-call
+  propagation lead; libc's copy work is outside these function counts.
+- **dbms `penalty`:** 38,866,932 to 73,415,316 (+88.89%). Each of 2,159,274
+  calls makes two by-value argument copies with scalar loads/stores versus
+  llc's YMM pair and VZEROUPPER, plus extra address formation and saving
+  RBX. The FP volume calculation is not the claimed mechanism.
+- **Lua `luaL_addlstring`:** 20,241,281 to 36,532,142 (+80.48%). llpc
+  pushes/pops five registers before the empty-length check; llc does not.
+  The empty case occurs on 1,605,834 of 1,838,355 calls. This opposes
+  llpc's frame-placement wins elsewhere and must be a regression guard.
+- **SQLite:** the program wins by 212,562,688 (-1.46%), but
+  `sqlite3VdbeExec` loses 198,021,116 (+4.78%). Both dispatch 39,697,372
+  opcodes and preserve state on the stack. llpc has an extra dispatch
+  save/reload on the common no-property path; other opcode handlers also
+  differ. The whole interpreter cause remains open. Do not substitute a
+  static-size ranking for a complete opcode-path/victim investigation.
+
+Largest static expansions and their llpc dynamic reach (the raw 96-program
+comparison counts each emitted instruction once):
+
+| Function | llc static | llpc static | llpc executed |
+|---|---:|---:|---:|
+| ClamAV `cli_scanpe` | 5,234 | 7,633 | 7,210 |
+| typeset `Manifest` | 6,955 | 8,834 | 18,950,616 |
+| SQLite `sqlite3Parser` | 7,604 | 9,192 | 228,770,993 |
+| SPASS `dfg_parse` | 2,050 | 3,191 | 641,580 |
+| ClamAV `lzx_decompress` | 3,336 | 4,213 | 0 |
+| ClamAV `cli_html_normalise` | 4,806 | 5,664 | 0 |
+| SQLite `sqlite3VdbeExec` | 4,624 | 5,402 | 4,341,772,124 |
+| ClamAV `slide_hash` | 174 | 888 | 0 |
+| ClamAV `fill_window` | 336 | 1,033 | 0 |
+
+These zeroes are workload reach limits, not profiling failures. ClamAV's
+supplied input exercises scanning but cannot validate the runtime quality
+of the unexecuted decompressor loops. No new test workloads were added.
+The full static ranking remains available for a separate footprint round.
+
+### LLVM: wins and preservation evidence
+
+| Workload | llc | llpc | clang | llpc - llc | Change |
+|---|---:|---:|---:|---:|---:|
+| `Shootout/fib2` | 13,263,520,007 | 9,693,230,356 | 13,263,520,007 | -3,570,289,651 | -26.92% |
+| `lua` | 100,623,324,929 | 97,861,704,449 | 100,808,497,308 | -2,761,620,480 | -2.74% |
+| `VersaBench/bmm (ancillary)` | 8,786,454,500 | 7,696,192,641 | 8,786,454,500 | -1,090,261,859 | -12.41% |
+| `Misc/ReedSolomon` | 17,503,078,337 | 16,631,727,487 | 17,501,343,772 | -871,350,850 | -4.98% |
+| `BenchmarkGame/recursive` | 4,579,181,501 | 3,715,624,838 | 4,579,181,501 | -863,556,663 | -18.86% |
+| `siod` | 13,059,590,006 | 12,216,558,540 | 13,219,253,260 | -843,031,466 | -6.46% |
+| `SPASS` | 14,442,602,158 | 13,767,467,891 | 14,283,383,075 | -675,134,267 | -4.67% |
+| `sim` | 19,822,946,442 | 19,190,231,459 | 20,135,973,865 | -632,714,983 | -3.19% |
+| `DOE-ProxyApps-C/Pathfinder/PathFinder` | 10,596,741,809 | 10,095,139,151 | 10,596,424,541 | -501,602,658 | -4.73% |
+| `Shootout/heapsort` | 3,766,871,754 | 3,406,516,938 | 3,764,871,755 | -360,354,816 | -9.57% |
+| `Shootout/ackermann@12` | 6,083,030,226 | 5,725,247,309 | 6,083,030,226 | -357,782,917 | -5.88% |
+| `BenchmarkGame/fannkuch` | 9,378,163,586 | 9,081,667,774 | 9,378,163,586 | -296,495,812 | -3.16% |
+
+The table lists observed program wins, not a completed causal audit of every
+function in each program. Inspected preservation cases:
+
+- **fib:** 13,263,519,935 to 9,693,230,284 in the function. Both call it
+  701,408,733 times, and 433,494,437 base cases skip llpc's frame; llc
+  saves first. The common recursive body has matching call counts. The
+  LLVM recursive benchmark's `tak` likewise saves 774,143,651 (-44.73%),
+  confirming the external suite's early-return/frame-placement case.
+- **Lua `luaD_poscall`:** 3,318,318,457 to 2,090,142,189,
+  **-1,228,176,268 (-37.01%)**. Of 70,639,999 calls, 70,638,536 take the
+  no-hook path. llpc branches around frame setup; llc saves six registers
+  and allocates the frame first. Both result-copy loops have 57,821,931
+  body executions. Frame placement is strong evidence, not a claim that
+  all the remaining loop differences are free.
+- **Lua `luaH_get`:** 7,782,904,632 to 6,496,967,558,
+  **-1,285,937,074 (-16.52%)**. llpc's comparison tree avoids llc's
+  unconditional three-register save/restore and table dispatch. It still
+  allocates a small frame. The numeric-key path also reuses the scalar
+  conversion instead of converting again after the equality test. The
+  largest cases are 153,012,517 numeric checks and 93,780,436 string-key
+  lookups. This distribution does not prove branches always beat tables.
+- **ReedSolomon `rsdec_204`:** 14,713,123,173 to 13,937,381,773,
+  **-775,741,400 (-5.27%)**. Matching three-lane syndrome paths use
+  `imul $255; sub` in llpc instead of llc's `mov; shl $8; sub; add` to
+  reconstruct the remainder. The three non-sentinel paths execute
+  162,557,120, 162,562,528 and 162,561,952 times. Other phases offset
+  part of this local instruction win; no multiply-latency claim follows.
+- **Ancillary bmm `matmult`:** 8,760,638,686 to 7,669,885,545,
+  **-1,090,753,141 (-12.45%)**. Both perform 1,073,741,824 FMA rounds.
+  llpc folds the index increment into LEA; llc has a separate INC.
+  llpc has more outer-loop stack traffic, so that single combine is not
+  the entire net difference. This FP workload is excluded from the primary
+  integer aggregate and is a handoff to the numeric workstream.
+
+The next step is reduced tests for the local folding/tie/flags/bit-predicate
+leads, followed by path-level allocator traces for the dispatch and carried
+residency cases. No heuristic/default was changed, and no wall-time or cycle
+measurements were taken in this round.
+
+### Review validation
 
 The documentation branch was rebased onto main **7f060366**; the intervening
 main commits change documentation only. The compiler code/data hash remains
@@ -332,9 +635,11 @@ rejects any compiler change. `scripts/lint.sh` passed, and the full
 `scripts/test.sh` run with one worker passed **8,456 tests, 325 skipped**.
 Logs are `reports/external-lint.log` and `reports/external-tests.log`.
 
-The LLVM integer C batch, `llvm/run-fid_7_8j`, resumes serially after this
-validation hold. Its coverage, hot-loop audit and ranked leads are still
-pending and are not represented by the completed external tables above.
+The LLVM follow-up is documentation only, based on main **78233065**
+(the external review above). The full suite already passed on the unchanged
+compiler tree; the follow-up lint and `git diff --check` passed. The lint
+log is `reports/llvm-review-lint.log`. Raw measurement artifacts and compiler
+snapshots remain unchanged.
 
 ## 2026-10-22: SPEC timings on main 16709397
 

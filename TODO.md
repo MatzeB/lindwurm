@@ -1606,9 +1606,8 @@ function, no block runs more than 5.2M times.
 ## Leads 2026-10-22 integer C programs and zstd
 
 This is a measurement-only investigation of the current default backend.
-The external review is complete; the companion LLVM integer C sweep is
-pending. The measured revision, ranked instruction deltas, coverage and
-artifact paths belong in
+The external and LLVM integer C reviews are complete. The measured revision,
+ranked instruction deltas, coverage and artifact paths belong in
 [the benchmark log](doc/benchmark_log.md#2026-10-22-integer-c-zstd-and-function-kernel-leads).
 The snippets below are abbreviated AT&T assembly from
 both sides of the same shared IR. They explain candidates, not proven fixes
@@ -1783,3 +1782,182 @@ constant store. This is a medium-effort ABI argument-copy/coalescing lead,
 with little executed work in these workloads. The largest static doubleFast
 variant expansions are separately recorded in the log; an unexecuted
 `dictMatchState` variant is a footprint observation, not hot-path evidence.
+
+### LLVM integer C: ranked follow-up leads
+
+The completed shared-IR sweep and its coverage audit are in the linked
+benchmark-log entry. The absolute ranking below prioritizes emitted-code
+problems, with the large percentage cases called out separately. It is not
+a ranking of expected cycle savings. The suite's `bmm` was accidentally
+included: its matrix kernel is floating point, so its evidence is ancillary
+to this integer workstream. Mixed applications remain useful for their
+integer mechanisms; do not claim their FP/vector work as scalar coverage.
+
+- **Huffbench `compdecomp`: narrow the bit accumulator, preserve comparison
+  flags, and fold scaled addresses.** This is the largest whole-program
+  instruction excess. The encoder uses `xor %edi,%edi; test ...;
+  setne %dil; add %edi,%r10d`; llc keeps the accumulator byte-sized with
+  `test ...; setne %r8b; or %bpl,%r8b`. The decoder's table search ends in
+  `cmp %r11,%rsi; jb search; cmp %r11,%rsi; jne decode`; llc reuses flags
+  across the branches. llpc also uses `mov node,tmp; add tmp,tmp` before
+  forming the alternative child addresses, versus llc's scaled LEAs.
+  Small-to-medium work for each isolated combine, medium for byte-width
+  propagation. Trace the first pass losing the usable flags; preserve both
+  branch conditions and all non-byte uses. Executed alignment padding
+  offsets part of the comparison difference in this build, so count the
+  whole paths rather than adding local savings blindly.
+
+- **Lua `luaV_execute`: dispatch residency and shifted-field addressing.**
+  This is a large function loss hidden inside a whole-program win. llpc
+  saves the bytecode pointer and decoded field around dispatch (`mov
+  %r15,0x20(%rsp)` and `mov %r14,0x58(%rsp)`); llc saves its next-bytecode
+  pointer but keeps the decoded field in a register. In an arithmetic
+  handler, llpc has `shr $23; ...; movzbl %al,%eax; shl $4,%rax`, whereas
+  llc shifts by the smaller amount and masks the already-scaled field
+  (`shr $19; and $0xff0`). Separate a medium-effort demanded-bit/shift
+  combine from the larger dispatch allocation and reconciliation study.
+  The mask sequence is an observed opportunity, not an explanation of the
+  entire interpreter gap. RBP is also a live program pointer here: RBP-based
+  traffic must not be relabelled as spills.
+
+- **Netbench URL `find_destination`: backedge homes and layout.** llpc
+  copies `%rsi` to `%rbx` and `%rax` to `%rcx`, jumps to the header, then
+  copies `%rcx` back to `%rsi`. llc uses a conditional backedge and a single
+  `%eax` to `%r15d` copy. llpc keeps the comparison limit in a register;
+  llc's `cmp 0xc(%rsp),%ecx` is folded, so fewer stack reads does not imply
+  fewer instructions. Medium-to-large effort: trace loop argument homes,
+  reconciliation and layout together. Do not turn this observation into a
+  general eviction-cost change.
+
+- **8b10b `runTestbench`: avoid breaking an argument-register tie.** llpc
+  emits `mov (%base,%index,4),%esi; mov %rsi,%rax; shr $8,%eax;
+  movzbl %sil,%edi; mov %rax,%rsi; call calc`. llc orders the byte extraction
+  first and then shifts `%esi` in place. A small reduced scheduling/tie
+  reproducer should distinguish schedule choice from allocator repair;
+  medium effort to fix safely. The companion `calc` retains
+  `mov; shr $18; and $1; cmp`, where llc uses `bt $18; mov; sbb $0`
+  to compare a bit with a boolean. That is a separate medium-effort flag
+  idiom requiring a proof of the boolean range and correct carry use.
+
+- **Evalloop `eval`: copies on address-taken dispatch joins.** This is the
+  largest whole-program percentage loss. A typical llpc handler passes
+  through `mov %r15,%rdx; mov %r13,%r15`, then the shared block reverses
+  them with `mov %r15,%r13; mov %rdx,%r15`, before another jump to the call.
+  It also moves the opcode through `%r14` back to `%rdi`. llc sets `%edi`
+  and jumps directly to the common call, retaining the bytecode pointer
+  in `%rbx`. llpc loads an indirect target then jumps through its register;
+  llc folds that load into `jmp *(table,index,8)`. Large join/coalescing
+  investigation, with the indirect-memory jump as a separate medium
+  selector lead. Preserve address-taken block identities and every
+  incoming value; ordinary CFG-only edge reasoning is insufficient here.
+
+- **Salsa20:** the LLVM suite confirms the external kernel's copy-heavy
+  loop with less explicit stack traffic. Reuse the reconciliation and
+  redundant stack-store leads above; its driver's improvement partially
+  hides the kernel loss. Do not count this as an independent root cause.
+
+- **DES `des3_crypt`: table-address rematerialization and narrow arithmetic.**
+  llpc repeatedly emits `lea table(%rip),tmp; xor (tmp,index,8),acc` in the
+  unrolled rounds; llc retains several table bases and reuses them. llpc
+  also keeps wider masked arithmetic where llc obtains a narrow rotate.
+  Medium-to-large effort to trace table-base lifetime and rematerialization
+  against scheduling. This is not a stack-reload loop: the tables' addresses
+  are repeatedly recomputed, and avoiding callee-save setup is a countercost.
+  Include the XXH constant-materialization and fast-compression countercases
+  from the external review in the regression gate.
+
+- **NPB integer sort `rank`: fold a sign-extending load.** The scatter
+  uses `mov (counts,index,4),%r10d; movslq %r10d,%r10; lea 1(%r10),...`;
+  llc uses `movslq (counts,index,4),%r8` directly. Both feed the incremented
+  value back to the count array and use the old value as an index. Small-to-
+  medium effort: reduce the shared narrow/wide-use case and inspect why
+  folding loses to the separate narrow load. Memory INC versus ADD is
+  instruction-count neutral here and does not explain the excess.
+
+- **Anagram `FindAnagram` and spiff `G_do_miller`: path-sensitive residency.**
+  The anagram reject loop reloads a carried stack value and loads a second
+  global mask before knowing whether it is needed; llc keeps the carried
+  value and loads that mask on the acceptance path. Both sides store the
+  evolving result state, so those stores are not unique llpc spills.
+  In spiff, the `_Z_myalloc` call has several llpc save/reload pairs versus
+  llc's narrower preservation sequence. Large allocation/placement study;
+  identify the actual victim and next-use paths before proposing a shared
+  heuristic. Same-name regressions alone are not common-cause evidence.
+
+- **Four-in-a-row `value`: recognize a mask-subset predicate.** Repeated
+  `mov mask,tmp; and bits,tmp; cmp mask,tmp; cmove` contrasts with llc's
+  `andn mask,bits,tmp; cmovne` using the complement test. llpc also reloads
+  more masks. Medium predicate/flags combine with a separate residency
+  investigation. FP scoring operations surround these integer predicates;
+  leave arithmetic transformations to the numeric workstream.
+
+- **SIBsim4 `link_msps`: narrow vectors and unused work on reject paths.**
+  llpc loads adjacent fields separately and forms scalar differences before
+  the rejection branch; llc loads the pair as a qword, reuses the fields,
+  and uses `vpsubd; vpabsd` on the accepted path. llpc instead expands ABS
+  to `mov; neg; test; cmovs`. Hand the packed part to the vector workstream;
+  retain a medium scalar scheduling/demand-placement lead for values needed
+  only after rejection. Do not infer that scalar spill tuning fixes this.
+
+Additional percentage cases worth reduced tests:
+
+- **Stanford Perm and Lua `luaL_addlstring`: frame placement can lose too.**
+  llpc puts a frame before Perm's base-case branch and before Lua's empty-
+  string test; llc tests first. Medium-to-large save-region/allocation work,
+  gated by the opposite fib/tak and Lua return-path wins below.
+- **Stanford Treesort:** llpc has `mov field,tmp; cmp tmp,key; jg ...;
+  cmp tmp,key; jge ...`; llc folds the load and reuses comparison flags.
+  It also preserves insertion state across malloc more economically.
+  Medium flags/folding lead; call preservation is a separate larger task.
+- **Stanford Queens:** llpc reloads invariant argument homes at the backedge
+  and rematerializes a true boolean at successive tests. llc retains the
+  homes and reuses the boolean. Medium-to-large loop-demand/reconciliation
+  investigation; do not attribute it solely to spills or solely to layout.
+- **Large fasta:** llpc advances both an index and a table pointer while
+  searching; llc advances the pointer and loads the selected character at
+  its final displacement. Medium strength-reduction/use-rewriting lead.
+  The floating-point comparison is unchanged in the inspected search loops.
+- **Rijndael `decrypt`:** the executed decryption path shows repeated table
+  base materialization and `mov; shr $8; movzbl` versus llc high-byte reads.
+  Reuse the DES and high-byte encoding leads, including REX restrictions.
+  The separate `encrypt` function is not executed by this workload.
+- **nbench `MoveMemory`:** llpc lowers the tail memory intrinsic to
+  `push; call memmove; pop; ret`; llc uses `jmp memmove`. Small-to-medium
+  tail-call propagation lead, with ABI/unwind tests. This is wrapper work,
+  not a claim about libc's copy loop.
+- **dbms `penalty`:** scalar GPR copies of by-value stack arguments replace
+  llc's vector load/store pair. Medium ABI-copy lead shared with the zstd
+  wrappers; FP volume calculation itself is outside this claim.
+- **SQLite:** the dispatch loop has extra preservation and separate
+  load/extend paths, but both compilers spill there. The program wins overall
+  despite `sqlite3VdbeExec` losing. Large follow-up requiring opcode-path
+  comparisons, not a blanket allocation change from its static size.
+
+### LLVM wins to preserve
+
+Candidates for `doc/llvm_comparison.md`, with numbers and qualifications in
+this round's log:
+
+- **fib and tak:** the paired loops confirm the external suite's frameless
+  base-case win. Preserve the contrast with Perm and Lua empty-string losses.
+- **Lua `luaD_poscall`:** llpc tests the hook flag before setting up the
+  exceptional frame; llc saves registers and allocates it unconditionally.
+  The common result-copy loops perform the same work.
+- **Lua `luaH_get`:** llpc uses a comparison tree and avoids unconditional
+  callee-save traffic; llc uses a jump table after saving registers. The
+  numeric-key path also reuses the scalar conversion result. Do not call
+  this a universal preference for branches over jump tables: key distribution
+  and rare generic paths matter.
+- **ReedSolomon `rsdec_204`:** llpc uses `imul $255; sub` for a remainder
+  reconstruction where llc uses `mov; shl $8; sub; add`. The matched paths
+  establish a selection win, not a blanket IMUL latency advantage.
+- **Ancillary bmm:** llpc forms `lea 1(base,index),tmp` where llc has
+  `lea (base,index),tmp; inc tmp`. FP FMA work matches. Share the integer
+  address-combine guard with the numeric workstream rather than counting
+  this floating-point workload as primary integer coverage.
+
+Static-only priorities stay separate. ClamAV's large decompressor expansions
+are mostly unexecuted by the supplied input, and its biggest static function
+barely runs. Footprint evidence is real, but runtime coverage does not reach
+those inner loops. See the log's explicit cold-function list before ranking
+these ahead of the demonstrated hot paths.
