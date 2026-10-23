@@ -945,6 +945,27 @@ for one variable, which it does, where llc calls again.
   (`call_address_operand()` in isel/address_uses.py), so its sum folds into
   the memory operand. `llvm.x86.bmi.bzhi.32`/`.64`, which only code
   compiled for BMI2 calls, is `bzhi`.
+- **Masked shift counts and low-bit extraction** (`x86/isel/__init__.py`):
+  a full-width register shift or register `bt` reads only the low count bits.
+  Selection bypasses an AND preserving all those bits, including through
+  zero extensions whose source defines every hardware count bit. It keeps
+  narrower masks and does not apply this rule to narrow logical data widths.
+  This removes the count computation at target selection, not by introducing
+  an unmasked generic shift: an explicitly masked, defined source stays
+  defined even when the original input count exceeds the data width.
+
+  With BMI2, `x & ~(-1 << n)` selects BZHI for scalar machine-width data
+  when both mask-building nodes have one use. On defined LLVM executions
+  the shift count is below the width, and BZHI keeps exactly those low bits,
+  including an empty result for zero. Out-of-range source shifts are poison;
+  the selected result may be concrete there. See the
+  [LLVM shift semantics](https://llvm.org/docs/LangRef.html#shl-instruction).
+  BZHI uses the low byte of its index and saturates rather than wrapping at
+  the data width ([Intel instruction reference](https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf)).
+  Consequently its original count, including any explicit mask, is retained.
+  Its flags are not substituted for the original AND's flags. Narrow data,
+  shared mask computations and targets without BMI2 keep ordinary selection.
+  This matcher does not recognize `(1 << n) - 1` or other mask formulations.
 - **Overflow intrinsics**: `llvm.{s,u}{add,sub,mul}.with.overflow` is the
   arithmetic instruction and `seto`, or `setb` for an unsigned sum or
   difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and

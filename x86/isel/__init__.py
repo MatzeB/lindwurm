@@ -2351,18 +2351,33 @@ def _is_all_ones(source_value: Value, bits: int) -> bool:
 
 
 def _strip_count_mask(count: Value, bits: int, register_bits: int) -> Value:
-    """The count of a shift or `bt` without an `and` that only keeps it below
-    the width: the register forms take the count modulo their width
-    themselves. Only for a value of the register's width, where a count the
-    `and` would have cut down makes the LLVM result poison anyway; a narrower
-    value's instruction would still see the bits the mask removes."""
-    if bits != register_bits or not g.matches(count, generic_ops.I_And):
+    """Drop count masks preserving all bits read by a full-width shift/BT.
+
+    This is target selection, not a generic shift rewrite: the instruction
+    masks the count itself, so a masked, defined LLVM shift stays defined.
+    A zero extension may hide the mask, as in zext(and i32 n, 63) for i64.
+    Bypass it only when its source defines every hardware count bit. Never
+    apply this to BZHI, whose index does not wrap modulo the operand width.
+    """
+    if bits != register_bits:
         return count
-    first, second = g.data_inputs(g.operation(count))
-    for value, mask in ((first, second), (second, first)):
-        constant = _match_immediate_simple(mask)
-        if constant is not None and constant & (bits - 1) == bits - 1:
-            return value
+    while True:
+        if g.matches(count, generic_ops.I_ZExt):
+            source = g.input_value(count, 0)
+            if _gpr_bits(source) < (bits - 1).bit_length():
+                break
+            count = source
+            continue
+        if not g.matches(count, generic_ops.I_And):
+            break
+        first, second = g.data_inputs(g.operation(count))
+        for value, mask in ((first, second), (second, first)):
+            constant = _match_immediate_simple(mask)
+            if constant is not None and constant & (bits - 1) == bits - 1:
+                count = value
+                break
+        else:
+            break
     return count
 
 
@@ -3696,9 +3711,49 @@ def _isel_and_not(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     return None
 
 
+def _isel_low_bit_mask(ctx: X86ISel, llvm_and: Operation) -> Value | None:
+    """Select x & ~(-1 << n) as BZHI for a full-width scalar integer.
+
+    On every defined source execution n < width, and BZHI keeps exactly n
+    low bits, including n == 0. Larger counts already poison the LLVM shift;
+    BZHI's saturation/low-byte index cannot change a defined result. Keep
+    the original count, including explicit masks: unlike SHLX, BZHI must
+    distinguish n == width from n == 0. Single-use mask nodes avoid leaving
+    both computations live. Narrow/widened shifts are deliberately excluded.
+    """
+    if X86Feature.FeatureBMI2 not in ctx.policy.features:
+        return None
+    bits = _gpr_bits(llvm_and.results[0])
+    if bits not in (32, 64):
+        return None
+    lhs, rhs = g.data_inputs(llvm_and)
+    for mask, source in ((rhs, lhs), (lhs, rhs)):
+        shifted = _complement(mask, bits)
+        if (
+            shifted is None
+            or not g.matches(shifted, generic_ops.I_Shl)
+            or _gpr_bits(shifted) != bits
+            or len(g.data_uses(shifted)) != 1
+        ):
+            continue
+        ones, count = g.data_inputs(g.operation(shifted))
+        if not _is_all_ones(ones, bits):
+            continue
+        op = x86_instructions.I_BZHI64rr if bits == 64 else x86_instructions.I_BZHI32rr
+        operation = new_mi_operation(op, isel_parent(ctx, llvm_and))
+        _isel_reg_op(ctx, operation, op.OP_src1, source)
+        _isel_reg_op(ctx, operation, op.OP_src2, count)
+        result = add_reg_res(operation, op.RES_dst)
+        add_reg_res(operation, op.RES_EFLAGS)
+        return result
+    return None
+
+
 def _isel_and(ctx: X86ISel, llvm_and: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_and)) is not None:
         assert isinstance(result, Value)
+        return result
+    if (result := _isel_low_bit_mask(ctx, llvm_and)) is not None:
         return result
     if (result := _isel_and_not(ctx, llvm_and)) is not None:
         return result
