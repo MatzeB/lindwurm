@@ -1605,8 +1605,9 @@ do not enable the earlier boundary allocation experiments on this evidence.
 By absolute executed excess, prioritize Salsa20 reconciliation and the
 sequence/Huffman decoders, then call-heavy lazy matching. By relative
 expansion, prioritize the packed absolute-value and narrow multiply patterns.
-Contained integer follow-ups are shift masks, BLSR/BSR, and checksum/histogram
-selection; broader allocation changes rank behind those localized leads.
+The shift-mask/BZHI and BLSR/BSR follow-ups are implemented at the
+selection boundaries below. Checksum/histogram selection remains a contained
+integer lead; broader allocation changes rank behind localized selection work.
 Keep the largest relative vector expansions as a separate target
 legalization workstream.
 
@@ -1623,7 +1624,7 @@ legalization workstream.
   keep ordinary selection. Nested count masks retain the existing one-AND
   boundary because a shared range test can still need the intermediate
   value. Remaining decoder stack traffic and high-byte extraction are
-  separate follow-ups; BLSR/BSR remains queued for explicit authorization.
+  separate follow-ups. The BLSR/BSR follow-up is described below.
 
 - **Huffman and histogram high-byte extraction.**
   `HUF_decompress4X1_usingDTable_internal` shifts a loaded table entry in
@@ -1647,27 +1648,27 @@ legalization workstream.
   This is medium-to-large effort with a complete per-function regression
   ledger, not a proposed default change.
 
-- **Clear-lowest-bit idiom in row matching.**
-  `ZSTD_RowFindBestMatch_noDict_5_4` uses `lea -1(mask),tmp; and tmp,mask`
-  in its candidate walk; llc uses `blsr mask,mask`. The branches following
-  the operation test whether the result is zero. A small target combine
-  for `x & (x - 1)` is a more contained lead than changing allocation.
-  Gate it on BMI support and the exact flags used by consumers; BLSR's
-  flags are not interchangeable with every flag produced by AND. Both
-  sides execute the same walk, but different surrounding copies and
-  setup costs partly offset the local instruction difference.
+- **Clear-lowest-bit idiom in row matching implemented.**
+  `ZSTD_RowFindBestMatch_noDict_5_4` now uses BLSR for its candidate walk.
+  Full-width i32/i64 `x & (x - 1)` folds when BMI is available and the
+  decrement has one use; both AND orders and add-minus-one/sub-one match.
+  Zero/sign consumers can reuse BLSR flags, while conditions needing CF/PF
+  retain separate comparisons. Shared decrements, narrow logical widths
+  and compare-only TEST folding remain outside this boundary. See
+  [instruction selection](doc/x86_isel.md) and the
+  [measurement and coverage review](doc/benchmark_log.md#2026-10-23-blsr-and-poison-bit-scan-index-idioms).
 
-- **Bit-scan idiom in optimal matching.** `ZSTD_compressBlock_opt2`
-  repeatedly computes `lzcnt value,index; xor $31,index`; llc uses
-  `bsr value,index`. The shared IR has `llvm.ctlz.i32(..., true)` followed
-  by XOR with the bit-width minus one, so zero is already poison in this
-  pattern. The current intrinsic selector chooses LZCNT whenever available
-  before considering the consuming XOR. A small-to-medium target combine
-  could recover BSR, with explicit zero semantics, multiple-use handling
-  and false-dependency checks. Counts alone do not decide its latency cost.
-  This loop also shows a useful llpc counterexample: one immediate IMUL
-  forms the record-stride product where llc uses LEA/LEA/ADD. Preserve that
-  win and separate it from repeated spill stores on the no-update path.
+- **Bit-scan idiom in optimal matching implemented.**
+  Private poison-on-zero `ctlz(x, true) xor (width - 1)` now selects BSR
+  for i32/i64, except when the target tunes LZCNT faster. Defined-zero
+  counts, shared counts, freeze boundaries and other XOR masks keep their
+  existing selection. Loads remain separate and the existing tied ARBITRARY
+  destination model is retained; destination dependencies still prevent
+  inferring latency from instruction counts. `ZSTD_compressBlock_opt2`
+  recovers the direct index idiom and preserves its immediate-IMUL stride
+  calculations. Changed allocation adds stack traffic on measured paths;
+  the benchmark entry records that tradeoff. Repeated no-update-path spill
+  traffic and any future memory-form or dependency work remain separate.
 
 - **Lazy matcher call-region residency and dispatch.**
   `ZSTD_compressBlock_lazy2_row` stores and reloads several live loop values

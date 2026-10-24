@@ -36,6 +36,155 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: BLSR and poison bit-scan-index idioms
+
+Measured baseline **75d00328**, candidate **1f7b160a**. Both use the default
+allocator. The selector recognizes full-width `x & (x - 1)` with a private
+decrement as BMI BLSR, and private poison-on-zero `ctlz(x) xor (width - 1)`
+as BSR unless the target tunes LZCNT faster. The
+[selection contract](x86_isel.md) describes feature, sharing, zero and flag
+boundaries. No allocator or false-dependency policy changed.
+
+State: `~/llparse_bench_state_codex3_blsr_bsr`. Compiler/source identities are
+in `evidence/snapshots.json`; exact commands, complete static and dynamic
+ledgers, coverage audits and paired assembly reviews are under `reports/`
+and `evidence/assembly-review/`. Scope is all four zstd workloads, all 39
+function_bench workloads, four SPEC train inputs and the 33 LLVM
+integer/decoder neighbors listed in `evidence/llvm-programs.json`.
+A textual scan found no exact new idioms among the earlier 96 LLVM integer
+programs; the retained neighbors test behavior and generated-code stability.
+That scan is candidate discovery, not execution coverage.
+
+Commands use `-j1 -e '' --core any --profiler dynamorio --profile-summary
+--summary-top 0 -c base=llpc:STATE/base
+-c new=llpc:/home/matze/dev/llparse_codex_3_blsr_bsr`, where STATE is the
+state directory above. External flakes are `/home/matze/dev/zstd_bench`
+and `/home/matze/dev/function_bench`; SPEC selects `403.gcc/train.integrate`,
+`445.gobmk/train.nicklas4`, `456.hmmer/train.leng100`, and
+`462.libquantum/train.143_25` from `bench_suites/spec2006redist`. LLVM adds
+`--code-size all` and the explicit selector list. One heavy child runs at
+a time. These are **main-image executed instruction counts**, with no cycle,
+latency or elapsed-time performance claim.
+
+Source revisions are zstd_bench `e71fb9c8`, function_bench `0cdf56fd` and
+llvm-test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`. The two compiler
+configurations consume the same prepared IR. All 27 zstd IR modules are
+byte-identical to the previous study (`reports/zstd-ir-prior-comparison.json`).
+Only immutable IR inputs were imported; profiles and compiler snapshots
+are new. A matching executable/input/tool identity can reuse a baseline
+profile within this run.
+
+### zstd: both leads execute, with an optimal-matcher stack tradeoff
+
+| Workload | Baseline | Candidate | Change |
+|---|---:|---:|---:|
+| test | 5,935,253,594 | 5,787,331,751 | -2.492% |
+| train | 18,003,636,512 | 17,710,613,239 | -1.628% |
+| ref | 51,557,767,641 | 51,031,019,549 | -1.022% |
+| decompress | 54,480,386,985 | 54,430,984,568 | -0.091% |
+
+No function's executed instruction total increases in these four inputs.
+`ZSTD_RowFindBestMatch_noDict_5_4` replaces its candidate-walk LEA/AND
+pair with one BLSR. It executes 72,666,456 times in train and 143,153,795
+in ref, removing exactly one instruction each time. Test exercises the
+`noDict_4_5` variant instead, removing 7,228,115 instructions. The original
+lead is not executed by the decompression input.
+
+`ZSTD_compressBlock_opt2` changes from 39 LZCNTs and no BSRs to nine
+LZCNTs and 30 BSRs; its static instruction count falls from 1,687 to 1,638.
+The remaining LZCNTs feed other arithmetic. All 31 immediate multiplies
+remain, preserving the separate record-stride selection win. On ref,
+266,047,012 LZCNT/XOR pairs become BSR; the function falls from
+7,430,915,623 to 7,067,621,799 executed instructions (-4.889%).
+
+However, opt2 adds **1,647,302 RSP loads and 11,484,703 RSP stores** in ref.
+A value previously kept in R10 is saved to `296(%rsp)` on 19,257,323
+paths and reloaded for record stores 11,903,378 times. Other removed
+accesses partly offset this. The eight hottest branch counts match,
+including the 102,605,562-iteration loop and its 19,257,323 update paths;
+this is changed allocation from different selection/lifetimes, not a new
+allocator policy. Four existing loop reloads still execute 83,348,239 times
+each. Test adds 162,217 loads / 3,756,306 stores, and train adds 591,112 /
+6,132,010. These tradeoffs remain explicit; lower instruction counts do
+not establish lower cycle cost or remove BSR's destination dependency.
+
+Opt2 also executes 8,697,932 more LEAs in ref as table addresses are
+rematerialized, but 108,235,787 fewer register moves and 2,666,914 fewer
+direct jumps. Branch inversion changes taken/fallthrough categories without
+changing the corresponding source decisions. Executed IMUL counts remain
+151,391,151 on both sides. Complete opcode deltas and the paired hot record
+paths are saved in the state directory.
+
+Decompression saves 49,402,417 instructions, mostly the 47,912,320 XORs
+removed in `ZSTD_buildFSETable`. The workload includes compression setup.
+The main sequence decoder is unchanged in total: 40,940 removed XORs are
+offset by 40,940 added register copies. FSE's optimal-table-log helper and
+executed HUF1X1/1X2 paths likewise exchange XOR for MOV with equal totals.
+SplitLitBuffer saves 4,960 executed alignment NOPs in decompress; its
+1,210 XOR removals are offset by copies. That net is not credited to a
+saved bit-scan instruction. HUF4X1 and HUF4X2 have identical executed totals
+on this input despite changed static initialization/fallback paths.
+
+Static review also records adverse changes that totals can hide:
+`ZSTD_DUBT_findBestMatch` adds three RSP reads while shrinking one
+instruction; one folded LZCNT load becomes a separate load and BSR.
+`ZSTD_compressBlock_lazy` grows one instruction because register assignment
+rematerializes a constant on word-walk paths. HUF1X1/1X2 grow five/three
+instructions through six/four extra register copies after one BSR fold.
+HUF4X1 adds two direct jumps despite fewer instructions and stack accesses;
+HUF4X2's RBP/other-address categories migrate with data-pointer assignment,
+rather than denoting new frame accesses. Full static diffs are retained.
+Of the 75 function entries with static category changes (74 names), 55 names
+are unexecuted in every input, including DUBT and plain lazy
+matching. The HUF1X1/1X2 paths exercised have equal dynamic totals; their
+additional copies lie on other paths. The full per-input ledger is
+`reports/zstd-early-coverage.json`, with later batch coverage audits alongside.
+The two local `BIT_initDStream` entries share one dynamic name; the aggregate
+count cannot attribute executions to either static body independently.
+
+### Neighbors, coverage and validation
+
+The external batch has **86 OK results / 43 pairs**. The audit finds no
+missing profiles, main-total mismatches, or unrecorded conditional branches.
+All **39 function_bench pairs have equal counts**, byte-identical assembly
+and byte-identical executables. Each candidate reuses its matching fresh
+baseline profile; these are not 78 independent profiling runs. File and
+profile identities are in `reports/function-binary-identities.json` and
+`reports/function-profile-identities.json`. Every positive static and dynamic
+category delta is covered above; `reports/external-dossier.json` preserves
+the complete per-function opcode ledger.
+
+SPEC completed **eight OK results / four pairs**, with no coverage issues.
+GCC executes four fewer instructions: `toplev_main` replaces four LZCNT/XOR
+pairs with BSR during alignment-option setup. Its total falls from 6,651
+to 6,647; the benchmark total falls from 3,005,496,707 to 3,005,496,703.
+There are no adverse category deltas. Gobmk, Hmmer and libquantum have
+identical assembly and equal executed counts.
+
+LLVM completed **66 OK results / 33 pairs**, with no coverage issues.
+Every assembly pair is byte-identical and every executed count is equal;
+there are no static or dynamic category changes in these neighbors.
+All three batch commands and comparisons returned successfully.
+
+The implementation was rebased onto main `aead8183` as `c9bf4186`.
+`git range-diff` reports an unchanged patch. The numbers above describe
+`75d00328` versus `1f7b160a`, preceding the unrelated changes added by the
+rebase; they are not measurements of the combined rebased compiler.
+
+Generated tables and lint passed. The measured candidate passed the full
+suite: **8,490 passed, 333 skipped**, including the new native LLVM-IR
+checker on a BMI/LZCNT host and assembly/flag-reconstruction boundaries.
+An initial fixture-order roundtrip failure happened before selection:
+functions appended after declarations/attribute groups changed print order.
+Moving the fixture definitions before declarations fixed it; the original
+failure log and successful rerun are retained. No compiler failure was
+hidden and no existing expected output was changed for that issue.
+After rebase, generated tables and lint passed again, and all **11 focused
+checks passed**: the native idiom checker, assembly expectations, CSE/flag
+reconstruction tests and main's comparison-folding regression. The full-suite
+result above belongs to the measured candidate; it was not rerun after the
+unchanged-patch rebase.
+
 ## 2026-10-23: two comparisons with one constant as one
 
 Branch `claude_2_or_setcc` on ce602ef6, TODO.md "Leads 2026-10-22 SPEC
