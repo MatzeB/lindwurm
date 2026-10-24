@@ -86,9 +86,11 @@ Alternatives measured on the way (runs `ht_*`, `ht2_*`):
   -282M, zstd `HUF_decompress4X1` -25M; gobmk +6.2M), but function_bench
   +678M (queens `find`) and the LLVM test suite +11.1G (floyd-warshall
   +8.8G, SciMark2 `SOR_execute` +1.18G, linpack +337M, TSVC s352 +135M
-  each). Loads shared partial addresses such as `%lsr.iv + 4 * %j`,
-  which our selector cannot fold into each of them; llc can, since
-  CodeGenPrepare sinks a copy of the shared part to every user.
+  each). The accesses of floyd-warshall's unrolled loop shared one
+  `shl %j, 2`, which our selector folds into an address's scale only
+  where it has a single use: shared, it took a register and an `lea`
+  every round. LLVM's x86 address matcher folds a shift into the scale
+  whatever its other uses.
 
 
 ## 2026-10-24: s331: packed mask truncations, blends by lane width

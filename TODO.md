@@ -1479,9 +1479,8 @@ two pointers are done (lead 3).
    (doc/benchmark_log.md, 2026-10-24); gcc `htab_traverse` -1.73G, its hot
    path now llc's. Left from the way there: hmmer `P7Viterbi` and zstd
    `HUF_decompress4X1` gained 282M and 25M when the expander shared sums
-   with equal constants, which needs a CodeGenPrepare-like sinking of
-   shared address parts into each load first (floyd-warshall +8.8G
-   without it).
+   with equal constants, which needs the selector to fold a shared index
+   scaling into every address first (floyd-warshall +8.8G without it).
 
 4. **Sign extension of a sum of two values** (generic rewrite). What is
    left of the 2026-10-22 lead: the extensions that read their load from

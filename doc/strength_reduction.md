@@ -346,11 +346,11 @@ join copy (SIBsim4's `exon_cores`), where a new phi increments once.
 
 Reuse of nearby identical instructions compares operands by identity, so a
 constant operand never matches, unlike LLVM's uniqued constants. That is
-deliberate: matching constants by value shares a partial address such as
-`%lsr.iv + 4 * %j` among the loads that add their offsets to it, and our
-selector folds only an address computed for its user alone. llc folds the
-whole address into each load all the same, as CodeGenPrepare sinks a copy
-of the shared part to every user.
+deliberate: matching constants by value shares the index scaling, a
+`shl %j, 2`, among the accesses of an unrolled loop, and our selector folds
+a scaling into an address only where that is its one use; shared, it takes
+a register and an `lea`. LLVM's x86 address matcher folds a shift into the
+scale whatever its other uses.
 
 A reused phi's increments lose `nsw` and `nuw`: the expressions describe
 arithmetic modulo the width, and a reused counter may serve uses at
