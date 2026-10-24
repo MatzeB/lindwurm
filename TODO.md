@@ -1477,10 +1477,12 @@ two pointers are done (lead 3).
 
 3. **Pointer induction kept twice** (strength reduction): done
    (doc/benchmark_log.md, 2026-10-24); gcc `htab_traverse` -1.73G, its hot
-   path now llc's. Left from the way there: hmmer `P7Viterbi` and zstd
-   `HUF_decompress4X1` gained 282M and 25M when the expander shared sums
-   with equal constants, which needs the selector to fold a shared index
-   scaling into every address first (floyd-warshall +8.8G without it).
+   path now llc's. Left from the way there: zstd `HUF_decompress4X1`
+   gains 25M when the expander shares sums with equal constants, but
+   CrystalMk loses 90M, where a shared `lshr` stops a simplification of
+   single uses (doc/benchmark_log.md, "a shared index scaling"). The
+   hmmer `P7Viterbi` -282M of the first such attempt, 27d6c692, did not
+   come back.
 
 4. **Sign extension of a sum of two values** (generic rewrite). What is
    left of the 2026-10-22 lead: the extensions that read their load from

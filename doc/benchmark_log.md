@@ -36,6 +36,45 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-24: a shared index scaling folded into every address
+
+Branch `claude_2_index_scale`: afe4b2f0 lets the x86 selector fold a `shl`
+by 1 to 3 or a `mul` by 2, 4 or 8 into the scale of every address that
+reads it, where all its uses are such addresses in its block, instead of
+only a scaling with a single use. Main shares no such scaling where it
+matters: the change is for strength reduction that does, as floyd-warshall
+lost 8.8G to in the entry below. Counts only: DynamoRIO main-image
+instructions, `-j 8 -e '' --profile-summary`, state
+`~/llparse_bench_state_claude2`, runs `sc2_ext/run-fbiuh1rs`,
+`sc2_func/run-s4qd51jn`, `sc2_llvm/run-dcdunm4b`.
+
+**base** b872e8cc (main 709f5a16 and a documentation fix); **rule**
+afe4b2f0; **val** afe4b2f0 and a scratch change that lets the expander's
+reuse of nearby instructions compare constants by value.
+
+| Workload | base | rule | val |
+|---|---:|---:|---:|
+| gcc train.integrate, ref.166, ref.scilab, ref.c-typeck | 194,397,868,187 | 0 | +4,680,825 |
+| gobmk, eight train inputs | 307,199,616,319 | 0 | +12,462 |
+| hmmer train.leng100 | 240,709,438,147 | 0 | +101 |
+| libquantum train.143_25 | 6,121,622,391 | 0 | 0 |
+| zstd test, train, ref, decompress | 128,946,454,617 | 0 | -21,772,299 |
+| function_bench | | 0 | 0 |
+| LLVM test suite, 290 workloads | | 0 | +90,085,420 |
+
+The rule alone changes no count, and one static instruction over the
+LLVM test suite. With it, comparing constants by value no longer loses
+floyd-warshall, queens `find`, SciMark2 `SOR_execute`, linpack or TSVC
+s352, and zstd `HUF_decompress4X1_usingDTable_internal` keeps its -24.8M,
+but hmmer `P7Viterbi` does not gain the -282M of 27d6c692. CrystalMk's
+`Crystal_Cholesky` is +90.0M: two expansions of `zext (trunc (lshr %n, 3))
+<< 3` share their `lshr`, which then has two uses, and the shift, mask and
+shift stay where each alone becomes `and %n, -8`; the loop around them
+spills. Also lua `lua_insert` +5.0M, gcc `find_matches` +2.4M and
+`cse_end_of_basic_block` +2.2M, zstd `FSE_writeNCount_generic` +3.0M, not
+looked into. By-value comparison stays out.
+
+
 ## 2026-10-24: a counter that both branches advance
 
 Branch `claude_2_htab_reuse`, SPEC lead 3 (TODO.md "Leads 2026-10-22

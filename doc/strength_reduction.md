@@ -345,12 +345,13 @@ the same step they become one sum at the join, InstCombine's
 join copy (SIBsim4's `exon_cores`), where a new phi increments once.
 
 Reuse of nearby identical instructions compares operands by identity, so a
-constant operand never matches, unlike LLVM's uniqued constants. That is
-deliberate: matching constants by value shares the index scaling, a
-`shl %j, 2`, among the accesses of an unrolled loop, and our selector folds
-a scaling into an address only where that is its one use; shared, it takes
-a register and an `lea`. LLVM's x86 address matcher folds a shift into the
-scale whatever its other uses.
+constant operand never matches, unlike LLVM's uniqued constants. Matching
+constants by value would share more, but a shared value has several uses,
+and the simplifications that fold a chain of single uses stop at it: two
+expansions of `zext (trunc (lshr %n, 3)) << 3` sharing their `lshr` keep
+the shift, mask and shift that each alone simplifies to `and %n, -8`.
+(The x86 selector no longer stands in the way: it folds a shared index
+scaling into every address that reads it, doc/x86_isel.md.)
 
 A reused phi's increments lose `nsw` and `nuw`: the expressions describe
 arithmetic modulo the width, and a reused counter may serve uses at
