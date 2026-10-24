@@ -502,6 +502,13 @@ Still to do from the list of comparison patterns:
   instruction short per such branch. `X86CostModel.__call__` could add a
   jump where `ccode_needs_parity()` holds; layout would then see the real
   price of the block, if not a different best order.
+- A load folded into a compare whose flags feed both a `cmov` and a
+  zero-extended `setcc` is read twice: `movzbl (%rdi), %eax; cmpb $2, %al;
+  cmovel` and then `xorl; cmpb $2, (%rdi); sete`. Kept in a register it is
+  one load, one compare, and the `xor` in front of it. Either don't fold when
+  the flags have several users, or keep the flags live across the `xor`.
+  Seen in sqlite3's `sqlite3VdbeHalt` (benchmark log, "freezes for merged
+  selects").
 
 ## Library calls LLVM's backend expands
 

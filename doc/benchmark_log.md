@@ -36,6 +36,42 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: freezes for merged selects, loads folded through freezes
+
+Branch `claude_2_or_freeze`, the follow-up to "two comparisons with one
+constant as one" below. Two checkouts: **base** main 925b299e; **new**
+cd5b3327 (rebased as 91450a4c), which freezes the second value of a
+merged `select` form and folds a load through a single-use `freeze` in x86
+instruction selection. Counts only: DynamoRIO main-image instructions,
+`-j 8 -e '' --profile-summary`, state `~/llparse_bench_state_claude2`, runs
+`fz_ext/run-9hplmuso`, `fz_func/run-sg7mf011`, `fz_llvm/run-eu0d3fo2`.
+
+| Workload | base | new |
+|---|---:|---:|
+| gcc train.integrate | 2,993,408,776 | -108,519 |
+| gcc ref.166 | 58,764,618,673 | -1,272,680 |
+| gcc ref.scilab | 52,400,182,717 | -1,314,163 |
+| gcc ref.c-typeck | 82,064,686,185 | -1,928,544 |
+| gobmk, eight train inputs | 306,218,703,683 | -26,987,715 |
+| hmmer train.leng100 | 240,158,740,867 | 0 |
+| libquantum train.143_25 | 6,120,755,173 | 0 |
+| zstd test, train, ref, decompress | 128,959,949,107 | 0 |
+
+The freezes cost nothing: every change comes from loads that LLVM had
+already frozen and that now fold. gobmk's `do_dfa_matchpat` -27.0M, a
+`mov; test` that became `cmpl $0, 80(%r15)`; gcc `fold_rtx` -2.9M,
+`next_active_insn` -1.4M, `dwarf2out_do_frame` -0.3M.
+
+function_bench: unchanged. LLVM test suite (290 workloads, `--code-size
+all`): -227K, 7 better, 2 worse. kimwitu++ -137K, mafft -94K, bison -1.2K;
+sqlite3 +6.2K and lua +41. In sqlite3's `sqlite3VdbeHalt` a compare whose
+flags feed a `cmov` and a `setcc` now reads memory, and the second compare
+before the `setcc` unfolds the load again. Plain loads did this already
+(TODO.md "Comparisons: what is left"). Static instructions: -25 over the
+LLVM test suite (12 programs smaller, 3 larger), -313 over SPEC and zstd
+(17 smaller, none larger).
+
+
 ## 2026-10-23: short rows: extended bounds, shared sums, whole resume index
 
 Branch `claude_3_short_rows` on main `facf42cd`, the vector/media leads L9
