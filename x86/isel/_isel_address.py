@@ -163,6 +163,41 @@ def _single_local_use(value: Value) -> bool:
     return isinstance(use, OpOperand) and use.owner.block is g.value_block(value)
 
 
+def _scales_addresses(operation: Operation) -> bool:
+    """Whether `operation` scales an index by 2, 4 or 8, as a `shl` or a
+    `mul` (the stride GEP lowering multiplies by), and every use is the
+    offset of a pointer in its block that only addresses memory. Every such
+    address folds the scaling, so it needs no register; LLVM's matcher folds
+    a shift into the scale whatever its uses. A use as data, or in another
+    block, keeps the scaling a value of its own: folding it there too would
+    keep the index live alongside it. So would an address that cannot take
+    it, so other factors, which no index alone encodes, are left out."""
+    if operation.name not in (generic_ops.I_Shl, generic_ops.I_Mul):
+        return False
+    lhs, rhs = g.data_inputs(operation)
+    if operation.name is generic_ops.I_Mul and g.int_constant(lhs) is not None:
+        lhs, rhs = rhs, lhs
+    amount = g.int_constant(rhs)
+    if amount is None or g.int_constant(lhs) is not None:
+        return False
+    if amount not in ((1, 2, 3) if operation.name is generic_ops.I_Shl else (2, 4, 8)):
+        return False
+    value = g.result_value(operation)
+    block = g.value_block(value)
+    for use in value.uses:
+        if not isinstance(use, OpOperand):
+            return False
+        user = use.owner
+        if (
+            user.name is not generic_ops.I_PtrAdd
+            or use.number != 1
+            or user.block is not block
+            or not _only_addressed(g.result_value(user))
+        ):
+            return False
+    return bool(value.uses)
+
+
 def _expand_multiple(
     value: Value, factor: int, scale: int
 ) -> tuple[list[tuple[Value, int]], int] | None:
@@ -273,7 +308,7 @@ def _expand(
             return [(lhs, scale), (rhs, scale)], 0
         if g.int_constant(rhs) is not None and (not sub_has_comparison(operation)):
             return ([(lhs, scale)], -_signed(g.attr(rhs, "value"), bits) * (1 << scale))
-    elif not (force or _single_local_use(value)):
+    elif not (force or _single_local_use(value) or _scales_addresses(operation)):
         return None
     elif operation.name is generic_ops.I_Shl:
         lhs, rhs = g.data_inputs(operation)
@@ -405,7 +440,9 @@ def match_address(
     root is opened even when the result has multiple uses. Other computations
     are only opened when they have one use in the same block, except a
     pointer plus a constant, an integer plus a constant in the address's block,
-    and a pointer only loads and stores use, as their address. The prepass's
+    a pointer only loads and stores use, as their address, and an index
+    scaling by 2, 4 or 8 whose uses are all offsets of such pointers in its
+    block. The prepass's
     protected pointers stay intact even with a constant offset: unfolding them
     would keep the old base live alongside the computed pointer and can prevent
     in-place updates. Only selection of the defining LEA can open that root.

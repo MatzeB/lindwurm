@@ -359,6 +359,17 @@ participate in address matching.
   extended by a variable offset keeps the shared pointer materialized. The
   normal address-encoding checks still reject a third register or a
   displacement outside the signed 32-bit range.
+  An index scaling by 2, 4 or 8, a `shl` by 1 to 3 or the `mul` by the
+  stride that GEP lowering emits, opens with several uses when every use
+  is the offset of a `PtrAdd` in its block that only addresses memory: an unrolled loop reading and writing two rows at
+  `4 * j` puts `j` in the scale of each access, rather than an `lea` that
+  computes `4 * j` into a register. LLVM's matcher folds a shift into the
+  scale whatever its other uses. A use as data, or one in another block,
+  keeps the scaling a value, which the addresses then read: folding it
+  as well would keep the index live alongside it. Other factors stay out
+  for the same reason, as no address behind a pointer can take them; an
+  address whose base already takes two registers still cannot, which the
+  rule does not check.
 - Generic rewriting enables `fold_pointer_offsets`: a join of fixed
   fields of one base merges their offsets, so selection can use
   `(base, offset)` instead of retaining several derived pointers across
