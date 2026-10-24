@@ -165,7 +165,9 @@ from ..gen.instructions import (
     I_AND64ri32,
     I_AND64rm,
     I_AND64rr,
+    I_ANDN32rm,
     I_ANDN32rr,
+    I_ANDN64rm,
     I_ANDN64rr,
     I_ANDPSrr,
     I_BT32ri8,
@@ -3709,7 +3711,8 @@ def _complement(value: Value, bits: int) -> Value | None:
 
 
 def _isel_and_not(ctx: X86ISel, llvm_and: Operation) -> Value | None:
-    """`x & ~y` as BMI's `andn`: untied, and no `not` of its own."""
+    """`x & ~y` as BMI's `andn`: untied, and no `not` of its own. `x` may
+    be a load of the full width, which folds into the memory form."""
     if X86Feature.FeatureBMI not in ctx.policy.features:
         return None
     bits = g.attr(llvm_and, "operation_bits") or _gpr_bits(llvm_and.results[0])
@@ -3718,14 +3721,32 @@ def _isel_and_not(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     lhs, rhs = g.data_inputs(llvm_and)
     for value, other in ((rhs, lhs), (lhs, rhs)):
         complemented = _complement(value, bits)
-        if complemented is not None:
+        if complemented is None:
+            continue
+        block = isel_parent(ctx, llvm_and)
+        # A narrower load keeps its width: the memory form would read more.
+        type = g.value_type(other)
+        match = (
+            _match_load_address_operand(ctx, other)
+            if isinstance(type, LLVMIntegerType) and type.bits == bits
+            else None
+        )
+        if match is not None:
+            llvm_load, address = match
+            op = I_ANDN64rm if bits == 64 else I_ANDN32rm
+            operation = new_mi_operation(op, block)
+            _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
+            _isel_reg_op(ctx, operation, op.OP_src1, complemented)
+            _isel_address_op(ctx, operation, op.OP_src2, address)
+            isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
+        else:
             op = I_ANDN64rr if bits == 64 else I_ANDN32rr
-            operation = new_mi_operation(op, isel_parent(ctx, llvm_and))
+            operation = new_mi_operation(op, block)
             _isel_reg_op(ctx, operation, op.OP_src1, complemented)
             _isel_reg_op(ctx, operation, op.OP_src2, other)
-            result = add_reg_res(operation, op.RES_dst)
-            add_reg_res(operation, op.RES_EFLAGS)
-            return result
+        result = add_reg_res(operation, op.RES_dst)
+        add_reg_res(operation, op.RES_EFLAGS)
+        return result
     return None
 
 

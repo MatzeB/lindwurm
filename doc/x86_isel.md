@@ -1427,7 +1427,9 @@ one `adc $0` in place of `setb`, `movzx` and `add`.
 `0 - x` is `neg` (`_isel_negation()`), as the generic rewrite makes
 `c ? -1 : 0` of a condition that is no comparison. `x ^ -1` is `not`, and with BMI
 `x & ~y` is `andn` (`_isel_and_not()`), untied and with no `not` of its
-own: `smax(x, 0)` is `sar $31` and `andn`.
+own: `smax(x, 0)` is `sar $31` and `andn`. Only `x` has a memory form, so
+a load of `x` of the operation's width folds into it, as into SHLX's
+source; `~y` stays in a register.
 
 ### Branches on an and/or
 
