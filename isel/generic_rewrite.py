@@ -1284,7 +1284,8 @@ def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
     ):
         return False
     if _only_indexes(operation.results[0]) and any(
-        use.owner is not operation for use in total.uses
+        not isinstance(use, OpOperand) or use.owner is not operation
+        for use in total.uses
     ):
         return False
     source, addend = g.data_inputs(add)
