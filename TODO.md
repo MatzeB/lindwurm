@@ -1427,8 +1427,10 @@ Status of the 2026-10-20 diagnoses: the `GET_CODE` narrow load
 (`cmpw $0x3d,(%rsi)`), the `<2 x i64>` zero test (`vptest`), fastlib's
 abortgo division in the entry, `board[pos + 20]` folding, P7Viterbi's
 stored-to row reloads and libquantum's dead lane loads are fixed.
-The argument stores on gobmk's hot paths remain (lead 1); htab_traverse's
-two pointers are done (lead 3).
+The argument stores on gobmk's hot paths remain (lead 1). Leads 2 (`or` of
+two `setcc ne 0`) and 3 (htab_traverse's pointer kept twice) are done
+(doc/benchmark_log.md, 2026-10-23 and 2026-10-24); unexplained from the way
+there: 27d6c692 gained hmmer `P7Viterbi` 282M that the final version does not.
 
 1. **Values stored on every call or every round although their slot is
    valid, or stored where a register would do** (spills; register
@@ -1469,24 +1471,6 @@ two pointers are done (lead 3).
      (`vmovups %ymm1,(%rsp); vmovups %ymm0,0x20(%rsp)`) and a zero is stored
      and reloaded (`mov %rsi,0x48(%rsp) ... mov 0x48(%rsp),%rsi`).
    Effort: medium to large.
-
-2. **`or` of two `setcc ne 0` not combined**: done
-   (doc/benchmark_log.md, 2026-10-23); gcc `bitmap_operation` -2.30G. The
-   rest of its gap is the back-edge copies of the element pointers
-   (lead 5).
-
-3. **Pointer induction kept twice** (strength reduction): done
-   (doc/benchmark_log.md, 2026-10-24); gcc `htab_traverse` -1.73G, its hot
-   path now llc's. The expander's reuse of nearby instructions now
-   matches constants by value and reuses casts (doc/benchmark_log.md,
-   "constants by value and casts reused"): fannkuch -1.28G, zstd
-   `HUF_decompress4X1` -24.8M. Left: lua `lua_insert` loads through a
-   protected `p - 16` and pays a `lea` and a copy per iteration; zstd
-   `HUF_readDTableX2_wksp` materializes a shared scaling that feeds sums
-   that are not only addresses, and spills it; gobmk `propose_edge_moves`
-   +52M is allocation. Folding a protected sum in its own block does not
-   help (doc/benchmark_log.md, "a protected pointer plus a constant").
-   The hmmer `P7Viterbi` -282M of 27d6c692 did not come back.
 
 4. **Sign extension of a sum of two values** (generic rewrite). What is
    left of the 2026-10-22 lead: the extensions that read their load from
