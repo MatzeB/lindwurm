@@ -1427,8 +1427,8 @@ Status of the 2026-10-20 diagnoses: the `GET_CODE` narrow load
 (`cmpw $0x3d,(%rsi)`), the `<2 x i64>` zero test (`vptest`), fastlib's
 abortgo division in the entry, `board[pos + 20]` folding, P7Viterbi's
 stored-to row reloads and libquantum's dead lane loads are fixed.
-htab_traverse's two pointers and the argument stores on gobmk's hot paths
-remain (leads 1 and 3).
+The argument stores on gobmk's hot paths remain (lead 1); htab_traverse's
+two pointers are done (lead 3).
 
 1. **Values stored on every call or every round although their slot is
    valid, or stored where a register would do** (spills; register
@@ -1475,16 +1475,13 @@ remain (leads 1 and 3).
    rest of its gap is the back-edge copies of the element pointers
    (lead 5).
 
-3. **Pointer induction kept twice** (strength reduction). gcc
-   `htab_traverse` +1.73G (+20%), 1.73G iterations:
-   ```
-   llpc: lea 0x8(%rbx),%rax; cmp %r12,%rax; jae; add $0x8,%rbx;
-         cmp %r15,(%rbx); jb                                     (6)
-   llc:  add $0x8,%r15; cmp %r12,%r15; jae; cmpq $0x2,(%r15); jb  (5)
-   ```
-   The exit test uses the incremented pointer in a temporary and the
-   pointer is incremented again; the load after the increment should take
-   the post-incremented value. Effort: small to medium.
+3. **Pointer induction kept twice** (strength reduction): done
+   (doc/benchmark_log.md, 2026-10-24); gcc `htab_traverse` -1.73G, its hot
+   path now llc's. Left from the way there: hmmer `P7Viterbi` and zstd
+   `HUF_decompress4X1` gained 282M and 25M when the expander shared sums
+   with equal constants, which needs a CodeGenPrepare-like sinking of
+   shared address parts into each load first (floyd-warshall +8.8G
+   without it).
 
 4. **Sign extension of a sum of two values** (generic rewrite). What is
    left of the 2026-10-22 lead: the extensions that read their load from

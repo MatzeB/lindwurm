@@ -36,6 +36,61 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-24: a counter that both branches advance
+
+Branch `claude_2_htab_reuse`, SPEC lead 3 (TODO.md "Leads 2026-10-22
+SPEC"). gcc's `htab_traverse` advances its pointer by a GEP in either
+branch and joins the two in the latch. SCEV describes no phi of GEPs, so
+LLVM's LSR leaves the loop alone; our recurrences describe it, and the
+expander added a new `lsr.iv` incremented once more in the latch. Counts
+only: DynamoRIO main-image instructions, `-j 8 -e '' --profile-summary`,
+state `~/llparse_bench_state_claude2`.
+
+Final: **base** main d650402b; **reuse** 60829257 (rebased as 25f3dc24), which reuses the header
+phi with the join for its increment, lets uses of the phi plus the step
+read the branch's own increment, and makes equal branch increments that
+only the join reads one at the join. Runs `ht3_ext/run-3l9c4t17`,
+`ht3_func/run-vk9ex42a`, `ht3_llvm/run-4pgaat0d`.
+
+| Workload | base | reuse |
+|---|---:|---:|
+| gcc train.integrate, ref.166, ref.scilab, ref.c-typeck | 196,130,799,393 | -1,732,383,696 |
+| gobmk, eight train inputs | 307,229,771,724 | 0 |
+| hmmer train.leng100 | 239,836,759,878 | 0 |
+| libquantum train.143_25 | 6,121,406,819 | 0 |
+| zstd test, train, ref, decompress | 128,946,793,611 | 0 |
+
+All of it is `htab_traverse`, whose hot path is now llc's
+`add $8; cmp; jb; cmpq (mem); jb` instead of `lea 8; cmp; jae; add $8;
+cmpq (mem); jb`. function_bench: unchanged. LLVM test suite (290
+workloads, `--code-size all`): -207, miniAMR `split_blocks` -210 and
+analyzer +3. Static instructions: unchanged over SPEC and zstd, -28 over
+the LLVM test suite (6 programs smaller, 4 larger).
+
+Alternatives measured on the way (runs `ht_*`, `ht2_*`):
+
+- **narrow** 20ad0291 (branch `claude_2_htab_iv`): the analysis merges a
+  phi only of identical binary operators, as SCEV's
+  `createNodeForPHIWithIdenticalOperands`, so the loop goes unreduced as
+  in LLVM. gcc -1.732G likewise, but the LLVM test suite -127K with 4
+  better and 9 worse (sqlite3 +149K, SPASS +128K; ldecod -329K, oggenc
+  -119K), and +180 static instructions over SPEC and zstd, +156 over the
+  LLVM test suite: other loops lose reductions they had.
+- **reuse without the join sinking** 13e948fc: the same gcc gain, but
+  SIBsim4's `exon_cores` +88K. Its formulas test before the increment,
+  so only the join read the branches' increments, and each branch
+  incremented with a copy at the join where main's new phi incremented
+  once.
+- **reuse with constants compared by value** in the expander's reuse of
+  nearby instructions 27d6c692: SPEC and zstd -1.974G (hmmer `P7Viterbi`
+  -282M, zstd `HUF_decompress4X1` -25M; gobmk +6.2M), but function_bench
+  +678M (queens `find`) and the LLVM test suite +11.1G (floyd-warshall
+  +8.8G, SciMark2 `SOR_execute` +1.18G, linpack +337M, TSVC s352 +135M
+  each). Loads shared partial addresses such as `%lsr.iv + 4 * %j`,
+  which our selector cannot fold into each of them; llc can, since
+  CodeGenPrepare sinks a copy of the shared part to every user.
+
+
 ## 2026-10-24: s331: packed mask truncations, blends by lane width
 
 Branch `claude_3_s331` on main `d650402b`: `4f7ca70e` (vector truncations
