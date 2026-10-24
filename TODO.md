@@ -769,31 +769,32 @@ llc has `shr $1,%r11; cmp %ebp,(%rax,%r11,4); jge` and does the update in the
 taken block. The values are used only on one edge, whose split block exists.
 Sink there, and keep the compare's address foldable.
 
-**L9. Row prologues of short CSR rows (copies, folding, M).** AMGmk
-`hypre_CSRMatrixMatvec`: +750M (+5%, 3 per row). llpc loads
-`mov (%rax,%rcx,4),%edx; mov 0x4(…),%r9d`, compares, then `movslq`s both,
-where llc folds `movslq (mem)` and compares the low halves. A copy into the
-unrolled loop's accumulator (`vmovaps %xmm1,%xmm2`) and `xor %esi,%esi` run in
-front of a `ja` that almost always leaves. `hypre_BoomerAMGSeqRelax`: +1.5G
-(+6.6%, 6 per row): two reloads (`mov 0x10(%rsp),%rsi`, `0x20(%rsp)`) of a
-base whose register the remainder setup reused, a `jmp` to the shared row
-tail, `movslq`, `mov`, `vmovaps`. HPCCG `HPC_sparsemv`: +150M (+5.6%, 8 per
-row): a spill/reload of the column pointer, three `mov`s and a `vmovaps`, and
-`shr $3; and $0xfffffff; shl $3` where llc has one `and $0x7ffffff8`. Three
-parts: (a) fold a sign-extending load whose narrow value is also compared
-(done 2026-10-23: `movslq (%rax,%rcx,4),%r9` and a compare of the low
-halves, as in llc), (b) do not hoist edge copies in front of a branch whose
-edge is cold (`hoist_edge_moves`), (c) combine `shl(srl(x, c), c)` into an
-`and`. Item 16
-covers AMGmk/miniGMG row guards; these are the other parts.
+**L9. Row prologues of short CSR rows (allocation, M).** Parts (a) and (c)
+are done (benchmark log 2026-10-23, "short rows"): row bounds load with
+`movslq` and compare through their low halves, the remainder join's exit and
+unrolled sums share one register, so the `vmovaps` copies are gone, and
+strength reduction's `shr/and/shl` trip count is one `and`. AMGmk
+`hypre_CSRMatrixMatvec` and SciMark `SparseCompRow_matmult` now execute as
+many instructions as llc. What is left is allocation. In
+`hypre_CSRMatrixMatvec`, `xorl %esi,%esi`, the zero start of a later loop's
+counter, is still rematerialized on the edges in front of the `ja`.
+`hypre_BoomerAMGSeqRelax`'s row header now matches llc (`leaq 1(%r11),%r14;
+cmpl %ecx,%r14d`), but it keeps +500M (2 per row) in two reloads of a base,
+plus a `jmp` to the shared row tail. HPCCG `HPC_sparsemv` keeps +94M (+3.5%):
+a spill and reload of the column pointer and `mov` shuffles. Part (b), not
+hoisting edge copies in front of a branch whose edge is cold
+(`hoist_edge_moves`), is open. TSVC s123 shows the same speculation costing
+an instruction on the taken path under a static 50/50 guess. Item 16 covers
+AMGmk/miniGMG row guards.
 
-**L10. Short remainder loops of vectorized code (LSR/regalloc, M).** Linpack
-`main` (inlined `daxpy`): +760M (+11.9%) with identical hot loops. Each of
-24.75M calls spends about 30 more instructions in the XMM and scalar epilogue
-setup. A resume index goes through `0x80(%rsp)` and `0x78(%rsp)`.
-`mov/sub/shl/lea/add` build fresh base pointers for the XMM loop, where llc
-keeps one index and displacements. Entering that loop takes 12 instructions
-against llc's 4 (`vbroadcastss` and the index copy).
+**L10. Short remainder loops of vectorized code (LSR/regalloc, M).** Mostly
+done (benchmark log 2026-10-23, "short rows"). Strength reduction keeps the
+start of an enclosing recurrence whole when it reassociates a nested one, as
+LLVM's CollectSubexprs does past depth 3. Linpack `main`'s XMM epilogue
+therefore keeps the resume index as its counter, entering it takes
+`vpshufd` and one reload, and `main` executes fewer instructions than
+llc's. Left, for allocation: the resume index still passes through
+`112(%rsp)` and the bounds through `120/128(%rsp)`.
 
 **L11. Saturating i16 add and i16 products widened to 64 bits (selection,
 S).** gsm `Short_term_analysis_filtering`: +82M (+37%); `Gsm_Preprocess` +9M.
@@ -1039,6 +1040,8 @@ in the benchmark log, not a reason to reopen its stack/alloca implementation.
 materialize some compound guards; `isel/generic_rewrite.py` and register
 allocation determine the residual extensions/copies. Minimize and cost the
 AMGmk, IRSmk, miniGMG `smooth` and scimark2 row-prologue cases separately.
+AMGmk's row bounds and `a[i] + 1` first index, and the epilogue join's
+second sum, are done (L9); the rest is allocation.
 Coverage: `test/x86/conditions/branch_conditions.mi` and
 `test/x86/conditions/fcmp_branch_order.mi`; the latter protects the completed
 parity-order fix, not the remaining setup cost. There is no minimized fixture
@@ -1957,7 +1960,7 @@ follow-up below:
 
 | Priority | Mechanism and strongest cases | Effort |
 |---|---|---|
-| First | Short-row/unroll-edge setup and carried-register copies: SciMark sparse/SOR, AMGmk, CrystalMk, Linpack and mafft | Medium/high across LSR, placement and allocation |
+| First | Short-row/unroll-edge setup and carried-register copies: SciMark SOR, CrystalMk and mafft; AMGmk relaxation spills (sparse rows and Linpack setup done, L9/L10) | Medium/high across LSR, placement and allocation |
 | Done | Negative FMA addends: SciMark FFT, ffbench and miniGMG | Signed scalar/packed forms and safe load folding; see the follow-up log |
 | Done | Memory broadcasts: matmul and beamformer | Floating splats selected at the original scalar read; see the follow-up log |
 | Next | Immutable loads and call preparation: almabench, fbench and Whetstone | Medium state/alias proofs and placement |
@@ -1968,14 +1971,10 @@ follow-up below:
 
 ### Floating-point leads
 
-- **Remainder-loop setup: Linpack `main`.** llpc rebuilds pointer bases,
-  resets an index to zero and computes a new trip count when passing from
-  wide-vector to narrow-vector and scalar cleanup loops. llc continues with
-  the existing element index and scaled addresses. The numerical loop
-  bodies have the same instruction counts; setup introduces copies,
-  shifts and additional spills. Medium/high effort in strength-reduction
-  formula reuse across related loops and its allocation pressure. Minimize
-  the setup before blaming the spill policy alone.
+- **Remainder-loop setup: Linpack `main`.** Done (vector/media L10):
+  strength reduction keeps the resume index as the narrow loops' counter
+  instead of rebuilding pointer bases and a trip count. Left for
+  allocation: the resume index and the bounds still go through the stack.
 - **Load/splat fusion: `matmul_f64_4x4` `wrap_mul4`: implemented.**
   Floating scalar loads now supply full memory broadcasts at their
   original read point. Shared scalar/narrow users read the same value,
@@ -2066,13 +2065,10 @@ lead L10; the completed FMA-addend work also covers that review's miniGMG case.
 
 ### Application leads
 
-- **AMGmk, sparse multiply and relaxation:** the inner sparse loops match
-  llc's instruction length, but every short row pays for separately
-  extended index loads, accumulator copies for an unrolled path that is
-  skipped, and base reloads on its skip edge. Share the extension-load
-  folding work with Perlin and the edge-placement/coalescing work with
-  SciMark sparse multiply (vector review L9). Small/medium for extension
-  folding; medium for preserving bases and avoiding unused edge setup.
+- **AMGmk, sparse multiply and relaxation:** extension folding and the
+  accumulator copies of the skipped unrolled path are done (vector/media
+  L9), and `hypre_CSRMatrixMatvec` matches llc. Left for allocation: the
+  relaxation's two base reloads and `jmp` on its skip edge. Medium.
 - **Beamformer, `begin`: memory broadcasts implemented.** Complex FIR
   coefficient loads now use direct broadcasts, including short float
   vectors. The lane swap still uses a constant-mask byte shuffle where
@@ -2085,13 +2081,10 @@ lead L10; the completed FMA-addend work also covers that review's miniGMG case.
   and allocation work; a local reload fold is a smaller independent lead.
 
 
-- **SciMark sparse rows: copies for a path that is not entered.**
-  `SparseCompRow_matmult` has matching multiply/accumulate bodies. llpc
-  copies the accumulator for the unrolled path before checking whether
-  that path runs; every measured row skips it. Count/index setup has an
-  additional transfer too. Medium effort in edge-copy placement and
-  counter coalescing, related to vector/media L9. There are no hot rsp
-  accesses here; rbp is an array index, not a frame pointer.
+- **SciMark sparse rows: copies for a path that is not entered.** Done
+  (vector/media L9): the accumulator copy for the skipped unrolled path is
+  gone, the bounds load with `movslq`, and `SparseCompRow_matmult`
+  executes as many instructions as llc's.
 - **SciMark SOR: loop-carried integer and FP copies.** The unrolled body
   computes a new index in another register, then copies it into the header
   register on every backedge; llc updates in place. Its scalar cleanup

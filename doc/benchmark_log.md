@@ -36,6 +36,118 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: short rows: extended bounds, shared sums, whole resume index
+
+Branch `claude_3_short_rows` on main `facf42cd`, the vector/media leads L9
+and L10 (TODO.md) and the SciMark sparse rows lead:
+
+- `a15ab519`: a row's bounds, compared narrow and sign-extended once the
+  row is entered, load with `movslq` and compare through their low halves,
+  also when the extensions sit in another block than the loads, and twin
+  extensions merge; `sext(a + c)` of a no-wrap add becomes
+  `sext(a) + c`; block arguments fed the same values on every edge merge,
+  so the remainder join's exit sum (poison on one edge) and the unrolled
+  loop's sum share a register; `trunc` of `lshr` by one before `zext` and
+  `shl`, strength reduction's odd trip count, becomes one `and`.
+- `69cb89f4`: strength reduction keeps the start of an enclosing
+  recurrence whole when it reassociates a nested one, as LLVM's
+  CollectSubexprs does past depth 3. Linpack's XMM epilogue keeps the
+  resume index as its counter instead of rebasing two pointers and a trip
+  count on every entry. `lsr_compare.py` against an `opt` with assertions:
+  2182 loops alike and 534 different before, 2186 and 530 after, none
+  worse.
+- `bcc617db`, `b8b274bb`, `31a27ed9`: the `sext(a + c)` rule leaves an
+  extended sum that only indexes memory to address matching while the
+  narrow sum has other users (TSVC `s123`, below), but still applies when
+  nothing else reads the narrow sum (gobmk `fastlib`).
+
+DynamoRIO counts of the benchmark executable (`-e ''`, `bench_diff.py
+dynamic`), `-march=native` (i5-1340P), base = main `facf42cd`, new = the
+branch, llc 21.1.8 `-O2`, each from its own worktree. No cycles were
+measured. The LLVM set is 77 programs: those of the s332 round below and
+the FP lead programs Linpack, AMGmk, CrystalMk, SciMark2, HPCCG and
+SMG2000. Every program built, passed its check and has a profile in all
+three configurations; 44 changed code. They executed 912,434,151,669
+instructions with base, 906,259,562,580 with the branch (−0.68%) and
+899,030,423,456 with llc. The leads:
+
+| Program | base | new | llc |
+|---|---:|---:|---:|
+| Linpack | 7,129,306,392 | 6,325,393,607 | 6,369,462,150 |
+| AMGmk | 40,180,477,272 | 38,430,457,238 | 37,934,731,769 |
+| SciMark2 | 185,034,053,007 | 182,577,964,763 | 183,641,955,741 |
+| HPCCG | 3,240,379,298 | 3,184,126,301 | 3,079,480,183 |
+| CrystalMk | 24,160,181,614 | 23,946,181,614 | 22,564,181,634 |
+
+| Function | base | new | llc |
+|---|---:|---:|---:|
+| Linpack `main` | 7,128,472,974 | 6,324,505,270 | 6,368,660,773 |
+| AMGmk `hypre_CSRMatrixMatvec` | 15,820,204,000 | 15,070,214,000 | 15,070,198,000 |
+| AMGmk `hypre_BoomerAMGSeqRelax` | 24,092,026,000 | 23,092,018,000 | 22,592,018,000 |
+| SciMark `SparseCompRow_matmult` | 54,531,012,474 | 52,431,891,450 | 52,431,891,408 |
+| SciMark `LU_factor` | 11,328,010,257 | 10,971,204,900 | 10,574,704,394 |
+| HPCCG `HPC_sparsemv` | 2,851,104,600 | 2,794,853,400 | 2,701,104,300 |
+| CrystalMk `Crystal_Cholesky` | 15,484M | 15,350M | 14,326M |
+
+Linpack `main` (inlined `daxpy`) now executes fewer instructions than
+llc's: entering the XMM epilogue takes a `vpshufd` and one reload instead
+of 12 instructions of base pointer and trip count setup. Sparse multiply
+in AMGmk and SciMark matches llc. Other changes over 0.5%: susan −2.51%,
+mpeg2decode −1.77%, SMG2000 −1.32%, miniFE −1.11%, lame −1.04%, miniGMG
+−1.02%, CLAMR −0.77%, cjpeg −0.70%. TSVC LinearDependence −0.22% dbl,
+−0.33% flt; InductionVariable executes the same as base. Two programs
+got longer: agrep +61,533 (+0.65%) and nbench +4,325,800 (+0.07%).
+
+zstd (zstd_bench `e71fb9c`) and SPEC 2006 redist, all 25 workloads,
+`--core any`:
+
+| Suite | base | new | llc |
+|---|---:|---:|---:|
+| zstd (4) | 134,579,316,823 | 134,555,301,408 | 130,051,947,247 |
+| 403.gcc (2) | 7,293,560,803 | 7,287,639,887 | 7,257,118,143 |
+| 445.gobmk (15) | 367,817,579,596 | 364,239,411,605 | 360,357,939,187 |
+| 456.hmmer (2) | 255,264,198,807 | 254,895,166,510 | 257,039,685,822 |
+| 462.libquantum (2) | 6,282,123,608 | 6,283,454,787 | 6,938,831,226 |
+
+gobmk runs 0.71% to 1.06% shorter per workload, most from
+`incremental_order_moves` (−28.6M of 574M in `test.connection`),
+`do_play_move`, `fastlib` and `assimilate_string`, whose board and string
+indices `pos ± c` share one extension. hmmer bombesin −0.33%, leng100
+−0.13%; libquantum +0.02 to +0.04%. Static size: zstd 172,362 → 171,368
+instructions, gcc 766,557 → 764,880, gobmk 204,853 → 203,997, hmmer 77,813
+→ 76,854.
+
+function_bench (`0cdf56f`), all 39 workloads: 1,170,454,322,113
+instructions in base, 1,171,284,450,494 in new (+0.07%). n-body runs
+0.05% shorter, fannkuch 1.05% longer (+445M on `ref`).
+
+The rule's first version, `a15ab519` with `69cb89f4`, cost TSVC
+InductionVariable +0.67% dbl and +0.78% flt in `s123`: there `sext(j + 2)`
+only indexed memory while the narrow `j + 2` fed a block argument. The
+taken path computed from `sext(j)`, `j` died there, and `hoist_edge_moves`
+moved the other edge's `inc` in front of the branch. `bcc617db` left such
+sums to address matching, which also lost gobmk `fastlib`'s −16.6M and
+half of `incremental_order_moves`'s gain; `b8b274bb` restricts the
+exception to sums whose narrow value has other users, and both are back.
+
+The three longer programs lose in register allocation. fannkuch's generic MIR differs only in strength reduction's
+trip count masks, `and`/`shl` for `lshr`/`trunc`/`zext`/`shl`, strictly
+fewer instructions; the allocator then spills `zext n` inside the outer
+permutation loop on every iteration where base spilled it once before
+the loop, and adds a register swap: +67M stack stores and +134M moves
+against −53M shifts. nbench `DoNumSortIteration` (+16.4M moves) has only
+mask changes too; a push and a stack slot disappear, but its copy loops
+get a different assignment. agrep's `agrep()` (+61.5K, +51K stack loads)
+gets the intended changes, one load extended for three `sext`s, a merged
+block argument, masks and a `zext` of a byte load moved up, and pays for
+them in assignment.
+
+What stays over llc in the lead functions is allocation, recorded in L9
+and L10: `hypre_BoomerAMGSeqRelax` +500M, all stack accesses, two reloads
+of a base and a `jmp` per row; `HPC_sparsemv` +94M (+3.5%), 37.5M of them
+stack accesses; `LU_factor` +396M, +204M stack accesses over base; Linpack
+keeps the resume index at `112(%rsp)` and the bounds at `120/128(%rsp)`.
+
 ## 2026-10-23: BLSR and poison bit-scan-index idioms
 
 Measured baseline **75d00328**, candidate **1f7b160a**. Both use the default
