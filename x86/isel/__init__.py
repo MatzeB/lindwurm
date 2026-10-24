@@ -735,6 +735,14 @@ def _match_load_address_operand(
     """
     if not isinstance(source_value.owner, Operation):
         return None
+    frozen = None
+    if source_value.owner.name is generic_ops.I_Freeze and len(source_value.uses) == 1:
+        # The bits an instruction reads from memory are fixed: a freeze of a
+        # load it reads changes nothing, and selecting the freeze goes unasked.
+        frozen = source_value
+        source_value = source_value.owner.operands[0].value
+        if not isinstance(source_value.owner, Operation) or frozen in ctx.value_map:
+            return None
     load = source_value.owner
     if load.name is not generic_ops.I_Load:
         return None
@@ -749,7 +757,7 @@ def _match_load_address_operand(
         return load, match_address(
             load.operands[0].value, ctx.data_layout, protected=ctx.protected_addresses
         )
-    use = source_value.uses[0]
+    use = (frozen or source_value).uses[0]
     if not isinstance(use, OpOperand):
         return None
     user = use.owner
@@ -757,6 +765,16 @@ def _match_load_address_operand(
     # Check the instruction actually receiving the memory operand: its other
     # inputs can depend on effects that the intermediate negation never sees.
     consumer = hoist_consumer or user
+    if frozen is not None:
+        # The consumer reads the freeze, which folds with the load.
+        hoist_inputs = tuple(
+            source_value if value is frozen else value
+            for value in (
+                hoist_inputs
+                if hoist_inputs is not None
+                else tuple(operand.value for operand in consumer.operands)
+            )
+        )
     # Sibling loads with the same input state can be crossed. Other effects
     # block folding unless the caller permits hoisting this exact pure user.
     # Its data dependencies must never close a cycle through the load's output

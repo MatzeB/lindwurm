@@ -413,6 +413,13 @@ from memory. The load must
 - be non-atomic and non-volatile;
 - not be selected yet.
 
+A `freeze` of a load with no other user folds with it: the instruction
+reads fixed bits from memory, which is all the freeze asks for. The
+freeze is then never selected. Its user counts as the load's for the
+checks above, so a merged comparison that froze its loaded second value
+still reads it as `orq (%rsi), %rdi` (doc/isel.md, "Poison in generic
+MIR").
+
 Selection reads state inputs directly from operation operands and block ends
 from outgoing edges; it does not plan or parallelize state again. The
 `previous_effect` index records only operation-list barriers for conservative
