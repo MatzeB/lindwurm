@@ -1265,8 +1265,11 @@ def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
     `a[i] + 1` both compared and used as an index, where `a[i]` is loaded
     extended (`_extend_load_for_its_users()`), becomes llc's
     `leaq 1(%r8), %r9; cmpl %edi, %r9d`, as CodeGenPrepare's type
-    promotion moves the extension through the `add`."""
-    if operation.name is not ops.I_SExt:
+    promotion moves the extension through the `add`. An extension that only
+    indexes memory is left alone: the target's address matching takes the
+    `add` into the displacement already, and the narrow sum read from
+    `sext(x)` would keep x itself from dying there."""
+    if operation.name is not ops.I_SExt or _only_indexes(operation.results[0]):
         return False
     total = operation.operands[0].value
     add = g.defining_op(total)
@@ -1300,6 +1303,25 @@ def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
     replace_uses_with(operation.results[0], value)
     invalidate_operation(operation)
     ctx.replace(add, truncated)
+    return True
+
+
+def _only_indexes(value: Value) -> bool:
+    """Whether every use of `value` is the offset of a `ptr_add`, directly
+    or scaled by a constant multiplication or shift."""
+    for use in value.uses:
+        if not isinstance(use, OpOperand):
+            return False
+        user = use.owner
+        if user.name is ops.I_PtrAdd and user.operands[1] is use:
+            continue
+        if (
+            user.name not in (ops.I_Mul, ops.I_Shl)
+            or user.operands[0] is not use
+            or g.int_constant(user.operands[1].value) is None
+            or not _only_indexes(user.results[0])
+        ):
+            return False
     return True
 
 
