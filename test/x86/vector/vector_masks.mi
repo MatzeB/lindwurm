@@ -2791,39 +2791,37 @@ func @zext_v8i32 {
 //     @const.zext_v8i32.v128.80000032800000328000003280000032 = private unnamed_addr constant <2 x i64> <i64 -9223371819958927310, i64 -9223371819958927310>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.MOVUPSmr [32(#2)] %25:state, %12:x.vr128, %3:x.gr64
-//     %12:x.vr128 = x.PUNPCKLQDQrr %13:x.vr128, %14:x.vr128
-//     %13:x.vr128 = x.PACKSSDWrr %15:x.vr128, %15:x.vr128
-//     %14:x.vr128 = x.PACKSSDWrr %16:x.vr128, %16:x.vr128
-//     %15:x.vr128 = x.PCMPGTDrr %18:x.vr128, %20:x.vr128
-//     %16:x.vr128 = x.PCMPGTDrr %22:x.vr128, %24:x.vr128
-//     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %19:state, %20:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
-//     %21:state, %22:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
-//     %23:state, %24:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %2:x.gr64
-//     %25:state = x.MOVUPSmr [16(#2)] %37:state, %26:x.vr128, %3:x.gr64
-//     %26:x.vr128 = x.ANDPSrr %27:x.vr128, %29:x.vr128
-//     %27:x.vr128 = x.ANDPSrr %16:x.vr128, %36:x.vr128
-//     %28:state, %29:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.00000001000000010000000100000001@RIPREL] %30:state
-//     %30:state = g.arbitrary [state]
-//     %31:state, %32:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.80000000800000008000000080000000@RIPREL] %30:state
-//     %33:x.vr128 = x.XORPSrr %22:x.vr128, %32:x.vr128
-//     %34:state, %35:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.80000032800000328000003280000032@RIPREL] %30:state
-//     %36:x.vr128 = x.PCMPGTDrr %35:x.vr128, %33:x.vr128
-//     %37:state = x.MOVUPSmr [(#2)] %38:state, %41:x.vr128, %3:x.gr64
-//     %38:state = g.state_join %39:state, %40:state
-//     %39:state = g.state_join %17:state, %21:state
-//     %40:state = g.state_join %19:state, %23:state
-//     %41:x.vr128 = x.ANDPSrr %42:x.vr128, %44:x.vr128
-//     %42:x.vr128 = x.ANDPSrr %15:x.vr128, %50:x.vr128
-//     %43:state, %44:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.00000001000000010000000100000001@RIPREL] %30:state
-//     %45:state, %46:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.80000000800000008000000080000000@RIPREL] %30:state
-//     %47:x.vr128 = x.XORPSrr %18:x.vr128, %46:x.vr128
-//     %48:state, %49:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.80000032800000328000003280000032@RIPREL] %30:state
-//     %50:x.vr128 = x.PCMPGTDrr %49:x.vr128, %47:x.vr128
+//     %11:state = x.MOVUPSmr [32(#2)] %23:state, %12:x.vr128, %3:x.gr64
+//     %12:x.vr128 = x.PACKSSDWrr %13:x.vr128, %14:x.vr128
+//     %13:x.vr128 = x.PCMPGTDrr %16:x.vr128, %18:x.vr128
+//     %14:x.vr128 = x.PCMPGTDrr %20:x.vr128, %22:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %21:state, %22:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %2:x.gr64
+//     %23:state = x.MOVUPSmr [16(#2)] %35:state, %24:x.vr128, %3:x.gr64
+//     %24:x.vr128 = x.ANDPSrr %25:x.vr128, %27:x.vr128
+//     %25:x.vr128 = x.ANDPSrr %14:x.vr128, %34:x.vr128
+//     %26:state, %27:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.00000001000000010000000100000001@RIPREL] %28:state
+//     %28:state = g.arbitrary [state]
+//     %29:state, %30:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.80000000800000008000000080000000@RIPREL] %28:state
+//     %31:x.vr128 = x.XORPSrr %20:x.vr128, %30:x.vr128
+//     %32:state, %33:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.80000032800000328000003280000032@RIPREL] %28:state
+//     %34:x.vr128 = x.PCMPGTDrr %33:x.vr128, %31:x.vr128
+//     %35:state = x.MOVUPSmr [(#2)] %36:state, %39:x.vr128, %3:x.gr64
+//     %36:state = g.state_join %37:state, %38:state
+//     %37:state = g.state_join %15:state, %19:state
+//     %38:state = g.state_join %17:state, %21:state
+//     %39:x.vr128 = x.ANDPSrr %40:x.vr128, %42:x.vr128
+//     %40:x.vr128 = x.ANDPSrr %13:x.vr128, %48:x.vr128
+//     %41:state, %42:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.00000001000000010000000100000001@RIPREL] %28:state
+//     %43:state, %44:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.80000000800000008000000080000000@RIPREL] %28:state
+//     %45:x.vr128 = x.XORPSrr %16:x.vr128, %44:x.vr128
+//     %46:state, %47:x.vr128 = x.MOVUPSrm [@const.zext_v8i32.v128.80000032800000328000003280000032@RIPREL] %28:state
+//     %48:x.vr128 = x.PCMPGTDrr %47:x.vr128, %45:x.vr128
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%51:state, %52:x.rsp, %53:x.rbx, %54:x.rbp, %55:x.r12, %56:x.r13, %57:x.r14, %58:x.r15):
+//   ^exit(%49:state, %50:x.rsp, %51:x.rbx, %52:x.rbp, %53:x.r12, %54:x.r13, %55:x.r14, %56:x.r15):
 // }
 // ```
 // Guard bits_v8i32: preserve this predicate/mask operation at its lane width,
@@ -6470,65 +6468,61 @@ func @zext_v16i32 {
 //     @const.zext_v16i32.v128.80000032800000328000003280000032 = private unnamed_addr constant <2 x i64> <i64 -9223371819958927310, i64 -9223371819958927310>, align 16
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.MOVUPSmr [80(#2)] %25:state, %12:x.vr128, %3:x.gr64
-//     %12:x.vr128 = x.PUNPCKLQDQrr %13:x.vr128, %14:x.vr128
-//     %13:x.vr128 = x.PACKSSDWrr %15:x.vr128, %15:x.vr128
-//     %14:x.vr128 = x.PACKSSDWrr %16:x.vr128, %16:x.vr128
-//     %15:x.vr128 = x.PCMPGTDrr %18:x.vr128, %20:x.vr128
-//     %16:x.vr128 = x.PCMPGTDrr %22:x.vr128, %24:x.vr128
-//     %17:state, %18:x.vr128 = x.MOVUPSrm [32(#1)] %0:state, %1:x.gr64
-//     %19:state, %20:x.vr128 = x.MOVUPSrm [32(#1)] %0:state, %2:x.gr64
-//     %21:state, %22:x.vr128 = x.MOVUPSrm [48(#1)] %0:state, %1:x.gr64
-//     %23:state, %24:x.vr128 = x.MOVUPSrm [48(#1)] %0:state, %2:x.gr64
-//     %25:state = x.MOVUPSmr [64(#2)] %39:state, %26:x.vr128, %3:x.gr64
-//     %26:x.vr128 = x.PUNPCKLQDQrr %27:x.vr128, %28:x.vr128
-//     %27:x.vr128 = x.PACKSSDWrr %29:x.vr128, %29:x.vr128
-//     %28:x.vr128 = x.PACKSSDWrr %30:x.vr128, %30:x.vr128
-//     %29:x.vr128 = x.PCMPGTDrr %32:x.vr128, %34:x.vr128
-//     %30:x.vr128 = x.PCMPGTDrr %36:x.vr128, %38:x.vr128
-//     %31:state, %32:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
-//     %33:state, %34:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
-//     %35:state, %36:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
-//     %37:state, %38:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %2:x.gr64
-//     %39:state = x.MOVUPSmr [48(#2)] %51:state, %40:x.vr128, %3:x.gr64
-//     %40:x.vr128 = x.ANDPSrr %41:x.vr128, %43:x.vr128
-//     %41:x.vr128 = x.ANDPSrr %16:x.vr128, %50:x.vr128
-//     %42:state, %43:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.00000001000000010000000100000001@RIPREL] %44:state
-//     %44:state = g.arbitrary [state]
-//     %45:state, %46:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000000800000008000000080000000@RIPREL] %44:state
-//     %47:x.vr128 = x.XORPSrr %22:x.vr128, %46:x.vr128
-//     %48:state, %49:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000032800000328000003280000032@RIPREL] %44:state
-//     %50:x.vr128 = x.PCMPGTDrr %49:x.vr128, %47:x.vr128
-//     %51:state = x.MOVUPSmr [32(#2)] %62:state, %52:x.vr128, %3:x.gr64
-//     %52:x.vr128 = x.ANDPSrr %53:x.vr128, %55:x.vr128
-//     %53:x.vr128 = x.ANDPSrr %15:x.vr128, %61:x.vr128
-//     %54:state, %55:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.00000001000000010000000100000001@RIPREL] %44:state
-//     %56:state, %57:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000000800000008000000080000000@RIPREL] %44:state
-//     %58:x.vr128 = x.XORPSrr %18:x.vr128, %57:x.vr128
-//     %59:state, %60:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000032800000328000003280000032@RIPREL] %44:state
-//     %61:x.vr128 = x.PCMPGTDrr %60:x.vr128, %58:x.vr128
-//     %62:state = x.MOVUPSmr [16(#2)] %73:state, %63:x.vr128, %3:x.gr64
-//     %63:x.vr128 = x.ANDPSrr %64:x.vr128, %66:x.vr128
-//     %64:x.vr128 = x.ANDPSrr %30:x.vr128, %72:x.vr128
-//     %65:state, %66:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.00000001000000010000000100000001@RIPREL] %44:state
-//     %67:state, %68:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000000800000008000000080000000@RIPREL] %44:state
-//     %69:x.vr128 = x.XORPSrr %36:x.vr128, %68:x.vr128
-//     %70:state, %71:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000032800000328000003280000032@RIPREL] %44:state
-//     %72:x.vr128 = x.PCMPGTDrr %71:x.vr128, %69:x.vr128
-//     %73:state = x.MOVUPSmr [(#2)] %74:state, %77:x.vr128, %3:x.gr64
-//     %74:state = g.state_join %75:state, %76:state
-//     %75:state = g.state_join %31:state, %35:state, %17:state, %21:state
-//     %76:state = g.state_join %33:state, %37:state, %19:state, %23:state
-//     %77:x.vr128 = x.ANDPSrr %78:x.vr128, %80:x.vr128
-//     %78:x.vr128 = x.ANDPSrr %29:x.vr128, %86:x.vr128
-//     %79:state, %80:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.00000001000000010000000100000001@RIPREL] %44:state
-//     %81:state, %82:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000000800000008000000080000000@RIPREL] %44:state
-//     %83:x.vr128 = x.XORPSrr %32:x.vr128, %82:x.vr128
-//     %84:state, %85:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000032800000328000003280000032@RIPREL] %44:state
-//     %86:x.vr128 = x.PCMPGTDrr %85:x.vr128, %83:x.vr128
+//     %11:state = x.MOVUPSmr [80(#2)] %23:state, %12:x.vr128, %3:x.gr64
+//     %12:x.vr128 = x.PACKSSDWrr %13:x.vr128, %14:x.vr128
+//     %13:x.vr128 = x.PCMPGTDrr %16:x.vr128, %18:x.vr128
+//     %14:x.vr128 = x.PCMPGTDrr %20:x.vr128, %22:x.vr128
+//     %15:state, %16:x.vr128 = x.MOVUPSrm [32(#1)] %0:state, %1:x.gr64
+//     %17:state, %18:x.vr128 = x.MOVUPSrm [32(#1)] %0:state, %2:x.gr64
+//     %19:state, %20:x.vr128 = x.MOVUPSrm [48(#1)] %0:state, %1:x.gr64
+//     %21:state, %22:x.vr128 = x.MOVUPSrm [48(#1)] %0:state, %2:x.gr64
+//     %23:state = x.MOVUPSmr [64(#2)] %35:state, %24:x.vr128, %3:x.gr64
+//     %24:x.vr128 = x.PACKSSDWrr %25:x.vr128, %26:x.vr128
+//     %25:x.vr128 = x.PCMPGTDrr %28:x.vr128, %30:x.vr128
+//     %26:x.vr128 = x.PCMPGTDrr %32:x.vr128, %34:x.vr128
+//     %27:state, %28:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %29:state, %30:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %2:x.gr64
+//     %31:state, %32:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %1:x.gr64
+//     %33:state, %34:x.vr128 = x.MOVUPSrm [16(#1)] %0:state, %2:x.gr64
+//     %35:state = x.MOVUPSmr [48(#2)] %47:state, %36:x.vr128, %3:x.gr64
+//     %36:x.vr128 = x.ANDPSrr %37:x.vr128, %39:x.vr128
+//     %37:x.vr128 = x.ANDPSrr %14:x.vr128, %46:x.vr128
+//     %38:state, %39:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.00000001000000010000000100000001@RIPREL] %40:state
+//     %40:state = g.arbitrary [state]
+//     %41:state, %42:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000000800000008000000080000000@RIPREL] %40:state
+//     %43:x.vr128 = x.XORPSrr %20:x.vr128, %42:x.vr128
+//     %44:state, %45:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000032800000328000003280000032@RIPREL] %40:state
+//     %46:x.vr128 = x.PCMPGTDrr %45:x.vr128, %43:x.vr128
+//     %47:state = x.MOVUPSmr [32(#2)] %58:state, %48:x.vr128, %3:x.gr64
+//     %48:x.vr128 = x.ANDPSrr %49:x.vr128, %51:x.vr128
+//     %49:x.vr128 = x.ANDPSrr %13:x.vr128, %57:x.vr128
+//     %50:state, %51:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.00000001000000010000000100000001@RIPREL] %40:state
+//     %52:state, %53:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000000800000008000000080000000@RIPREL] %40:state
+//     %54:x.vr128 = x.XORPSrr %16:x.vr128, %53:x.vr128
+//     %55:state, %56:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000032800000328000003280000032@RIPREL] %40:state
+//     %57:x.vr128 = x.PCMPGTDrr %56:x.vr128, %54:x.vr128
+//     %58:state = x.MOVUPSmr [16(#2)] %69:state, %59:x.vr128, %3:x.gr64
+//     %59:x.vr128 = x.ANDPSrr %60:x.vr128, %62:x.vr128
+//     %60:x.vr128 = x.ANDPSrr %26:x.vr128, %68:x.vr128
+//     %61:state, %62:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.00000001000000010000000100000001@RIPREL] %40:state
+//     %63:state, %64:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000000800000008000000080000000@RIPREL] %40:state
+//     %65:x.vr128 = x.XORPSrr %32:x.vr128, %64:x.vr128
+//     %66:state, %67:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000032800000328000003280000032@RIPREL] %40:state
+//     %68:x.vr128 = x.PCMPGTDrr %67:x.vr128, %65:x.vr128
+//     %69:state = x.MOVUPSmr [(#2)] %70:state, %73:x.vr128, %3:x.gr64
+//     %70:state = g.state_join %71:state, %72:state
+//     %71:state = g.state_join %27:state, %31:state, %15:state, %19:state
+//     %72:state = g.state_join %29:state, %33:state, %17:state, %21:state
+//     %73:x.vr128 = x.ANDPSrr %74:x.vr128, %76:x.vr128
+//     %74:x.vr128 = x.ANDPSrr %25:x.vr128, %82:x.vr128
+//     %75:state, %76:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.00000001000000010000000100000001@RIPREL] %40:state
+//     %77:state, %78:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000000800000008000000080000000@RIPREL] %40:state
+//     %79:x.vr128 = x.XORPSrr %28:x.vr128, %78:x.vr128
+//     %80:state, %81:x.vr128 = x.MOVUPSrm [@const.zext_v16i32.v128.80000032800000328000003280000032@RIPREL] %40:state
+//     %82:x.vr128 = x.PCMPGTDrr %81:x.vr128, %79:x.vr128
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%87:state, %88:x.rsp, %89:x.rbx, %90:x.rbp, %91:x.r12, %92:x.r13, %93:x.r14, %94:x.r15):
+//   ^exit(%83:state, %84:x.rsp, %85:x.rbx, %86:x.rbp, %87:x.r12, %88:x.r13, %89:x.r14, %90:x.r15):
 // }
 // ```
 // Guard bits_v16i32: preserve this predicate/mask operation at its lane

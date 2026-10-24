@@ -44,7 +44,7 @@ func @icmp_sgt_v2i64 {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %16:state, %18:state
-//     %13:x.vr128 = x.PBLENDVBrr0 %14:x.xmm0, %15:x.vr128, %17:x.vr128
+//     %13:x.vr128 = x.BLENDVPDrr0 %14:x.xmm0, %15:x.vr128, %17:x.vr128
 //     %14:x.vr128 = x.PCMPGTQrr %17:x.vr128, %15:x.vr128
 //     %15:x.vr128 = x.XORPSrr %19:x.vr128, %20:x.vr128
 //     %16:state, %17:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
@@ -108,7 +108,7 @@ func @icmp_ugt_v4i64 {
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [16(#2)] %29:state, %12:x.vr128, %3:x.gr64
-//     %12:x.vr128 = x.PBLENDVBrr0 %20:x.xmm0, %21:x.vr128, %23:x.vr128
+//     %12:x.vr128 = x.BLENDVPDrr0 %20:x.xmm0, %21:x.vr128, %23:x.vr128
 //     %13:state, %14:x.vr128 = x.MOVUPSrm [@const.icmp_ugt_v4i64.v128.80000000000000008000000000000000@RIPREL] %15:state
 //     %15:state = g.arbitrary [state]
 //     %16:x.vr128 = x.XORPSrr %23:x.vr128, %14:x.vr128
@@ -124,7 +124,7 @@ func @icmp_ugt_v4i64 {
 //     %30:state = g.state_join %31:state, %32:state
 //     %31:state = g.state_join %42:state, %22:state
 //     %32:state = g.state_join %44:state, %24:state
-//     %33:x.vr128 = x.PBLENDVBrr0 %40:x.xmm0, %41:x.vr128, %43:x.vr128
+//     %33:x.vr128 = x.BLENDVPDrr0 %40:x.xmm0, %41:x.vr128, %43:x.vr128
 //     %34:state, %35:x.vr128 = x.MOVUPSrm [@const.icmp_ugt_v4i64.v128.80000000000000008000000000000000@RIPREL] %15:state
 //     %36:x.vr128 = x.XORPSrr %43:x.vr128, %35:x.vr128
 //     %37:state, %38:x.vr128 = x.MOVUPSrm [@const.icmp_ugt_v4i64.v128.80000000000000008000000000000000@RIPREL] %15:state
@@ -176,7 +176,7 @@ func @fcmp_ueq_v4float {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = x.MOVUPSmr [(#2)] %12:state, %13:x.vr128, %3:x.gr64
 //     %12:state = g.state_join %20:state, %17:state
-//     %13:x.vr128 = x.PBLENDVBrr0 %16:x.xmm0, %18:x.vr128, %19:x.vr128
+//     %13:x.vr128 = x.BLENDVPSrr0 %16:x.xmm0, %18:x.vr128, %19:x.vr128
 //     %14:x.vr128 = x.CMPPSrri [0] %19:x.vr128, %18:x.vr128
 //     %15:x.vr128 = x.CMPPSrri [3] %19:x.vr128, %18:x.vr128
 //     %16:x.vr128 = x.ORPSrr %14:x.vr128, %15:x.vr128
@@ -673,13 +673,13 @@ func @hex_v32i8 {
 //     %41:x.vr128 = x.ANDPSrr %47:x.vr128, %48:x.vr128
 //     %42:x.vr128 = x.ANDPSrr %49:x.vr128, %50:x.vr128
 //     %43:x.vr128 = x.ORPSrr %57:x.vr128, %63:x.vr128
-//     %44:x.vr128 = x.PBLENDVBrr0 %57:x.xmm0, %64:x.vr128, %65:x.vr128
+//     %44:x.vr128 = x.BLENDVPSrr0 %57:x.xmm0, %64:x.vr128, %65:x.vr128
 //     %45:x.vr128 = x.ORPSrr %71:x.vr128, %77:x.vr128
-//     %46:x.vr128 = x.PBLENDVBrr0 %71:x.xmm0, %78:x.vr128, %79:x.vr128
+//     %46:x.vr128 = x.BLENDVPSrr0 %71:x.xmm0, %78:x.vr128, %79:x.vr128
 //     %47:x.vr128 = x.ORPSrr %85:x.vr128, %91:x.vr128
-//     %48:x.vr128 = x.PBLENDVBrr0 %85:x.xmm0, %92:x.vr128, %93:x.vr128
+//     %48:x.vr128 = x.BLENDVPSrr0 %85:x.xmm0, %92:x.vr128, %93:x.vr128
 //     %49:x.vr128 = x.ORPSrr %99:x.vr128, %105:x.vr128
-//     %50:x.vr128 = x.PBLENDVBrr0 %99:x.xmm0, %106:x.vr128, %107:x.vr128
+//     %50:x.vr128 = x.BLENDVPSrr0 %99:x.xmm0, %106:x.vr128, %107:x.vr128
 //     %51:state, %52:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
 //     %53:state = g.arbitrary [state]
 //     %54:x.vr128 = x.XORPSrr %65:x.vr128, %52:x.vr128
@@ -689,7 +689,7 @@ func @hex_v32i8 {
 //     %60:x.vr128 = x.XORPSrr %108:x.vr128, %59:x.vr128
 //     %61:state, %62:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
 //     %63:x.vr128 = x.PCMPGTDrr %62:x.vr128, %60:x.vr128
-//     %64:x.vr128 = x.PBLENDVBrr0 %63:x.xmm0, %109:x.vr128, %110:x.vr128
+//     %64:x.vr128 = x.BLENDVPSrr0 %63:x.xmm0, %109:x.vr128, %110:x.vr128
 //     %65:x.vr128 = x.PADDDrr %111:x.vr128, %113:x.vr128
 //     %66:state, %67:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
 //     %68:x.vr128 = x.XORPSrr %79:x.vr128, %67:x.vr128
@@ -699,7 +699,7 @@ func @hex_v32i8 {
 //     %74:x.vr128 = x.XORPSrr %114:x.vr128, %73:x.vr128
 //     %75:state, %76:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
 //     %77:x.vr128 = x.PCMPGTDrr %76:x.vr128, %74:x.vr128
-//     %78:x.vr128 = x.PBLENDVBrr0 %77:x.xmm0, %115:x.vr128, %116:x.vr128
+//     %78:x.vr128 = x.BLENDVPSrr0 %77:x.xmm0, %115:x.vr128, %116:x.vr128
 //     %79:x.vr128 = x.PADDDrr %117:x.vr128, %119:x.vr128
 //     %80:state, %81:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
 //     %82:x.vr128 = x.XORPSrr %93:x.vr128, %81:x.vr128
@@ -709,7 +709,7 @@ func @hex_v32i8 {
 //     %88:x.vr128 = x.XORPSrr %120:x.vr128, %87:x.vr128
 //     %89:state, %90:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
 //     %91:x.vr128 = x.PCMPGTDrr %90:x.vr128, %88:x.vr128
-//     %92:x.vr128 = x.PBLENDVBrr0 %91:x.xmm0, %121:x.vr128, %122:x.vr128
+//     %92:x.vr128 = x.BLENDVPSrr0 %91:x.xmm0, %121:x.vr128, %122:x.vr128
 //     %93:x.vr128 = x.PADDDrr %123:x.vr128, %125:x.vr128
 //     %94:state, %95:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
 //     %96:x.vr128 = x.XORPSrr %107:x.vr128, %95:x.vr128
@@ -719,7 +719,7 @@ func @hex_v32i8 {
 //     %102:x.vr128 = x.XORPSrr %126:x.vr128, %101:x.vr128
 //     %103:state, %104:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
 //     %105:x.vr128 = x.PCMPGTDrr %104:x.vr128, %102:x.vr128
-//     %106:x.vr128 = x.PBLENDVBrr0 %105:x.xmm0, %127:x.vr128, %128:x.vr128
+//     %106:x.vr128 = x.BLENDVPSrr0 %105:x.xmm0, %127:x.vr128, %128:x.vr128
 //     %107:x.vr128 = x.PADDDrr %129:x.vr128, %131:x.vr128
 //     %108:x.vr128 = x.PADDDrr %111:x.vr128, %133:x.vr128
 //     %109:x.vr128 = x.PADDDrr %111:x.vr128, %135:x.vr128
@@ -791,13 +791,13 @@ func @hex_v32i8 {
 //     %192:x.vr128 = x.ANDPSrr %198:x.vr128, %199:x.vr128
 //     %193:x.vr128 = x.ANDPSrr %200:x.vr128, %201:x.vr128
 //     %194:x.vr128 = x.ORPSrr %207:x.vr128, %213:x.vr128
-//     %195:x.vr128 = x.PBLENDVBrr0 %207:x.xmm0, %214:x.vr128, %215:x.vr128
+//     %195:x.vr128 = x.BLENDVPSrr0 %207:x.xmm0, %214:x.vr128, %215:x.vr128
 //     %196:x.vr128 = x.ORPSrr %221:x.vr128, %227:x.vr128
-//     %197:x.vr128 = x.PBLENDVBrr0 %221:x.xmm0, %228:x.vr128, %229:x.vr128
+//     %197:x.vr128 = x.BLENDVPSrr0 %221:x.xmm0, %228:x.vr128, %229:x.vr128
 //     %198:x.vr128 = x.ORPSrr %235:x.vr128, %241:x.vr128
-//     %199:x.vr128 = x.PBLENDVBrr0 %235:x.xmm0, %242:x.vr128, %243:x.vr128
+//     %199:x.vr128 = x.BLENDVPSrr0 %235:x.xmm0, %242:x.vr128, %243:x.vr128
 //     %200:x.vr128 = x.ORPSrr %249:x.vr128, %255:x.vr128
-//     %201:x.vr128 = x.PBLENDVBrr0 %249:x.xmm0, %256:x.vr128, %257:x.vr128
+//     %201:x.vr128 = x.BLENDVPSrr0 %249:x.xmm0, %256:x.vr128, %257:x.vr128
 //     %202:state, %203:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
 //     %204:x.vr128 = x.XORPSrr %215:x.vr128, %203:x.vr128
 //     %205:state, %206:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.8000000a8000000a8000000a8000000a@RIPREL] %53:state
@@ -806,7 +806,7 @@ func @hex_v32i8 {
 //     %210:x.vr128 = x.XORPSrr %258:x.vr128, %209:x.vr128
 //     %211:state, %212:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
 //     %213:x.vr128 = x.PCMPGTDrr %212:x.vr128, %210:x.vr128
-//     %214:x.vr128 = x.PBLENDVBrr0 %213:x.xmm0, %259:x.vr128, %260:x.vr128
+//     %214:x.vr128 = x.BLENDVPSrr0 %213:x.xmm0, %259:x.vr128, %260:x.vr128
 //     %215:x.vr128 = x.PADDDrr %261:x.vr128, %263:x.vr128
 //     %216:state, %217:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
 //     %218:x.vr128 = x.XORPSrr %229:x.vr128, %217:x.vr128
@@ -816,7 +816,7 @@ func @hex_v32i8 {
 //     %224:x.vr128 = x.XORPSrr %264:x.vr128, %223:x.vr128
 //     %225:state, %226:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
 //     %227:x.vr128 = x.PCMPGTDrr %226:x.vr128, %224:x.vr128
-//     %228:x.vr128 = x.PBLENDVBrr0 %227:x.xmm0, %265:x.vr128, %266:x.vr128
+//     %228:x.vr128 = x.BLENDVPSrr0 %227:x.xmm0, %265:x.vr128, %266:x.vr128
 //     %229:x.vr128 = x.PADDDrr %267:x.vr128, %269:x.vr128
 //     %230:state, %231:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
 //     %232:x.vr128 = x.XORPSrr %243:x.vr128, %231:x.vr128
@@ -826,7 +826,7 @@ func @hex_v32i8 {
 //     %238:x.vr128 = x.XORPSrr %270:x.vr128, %237:x.vr128
 //     %239:state, %240:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
 //     %241:x.vr128 = x.PCMPGTDrr %240:x.vr128, %238:x.vr128
-//     %242:x.vr128 = x.PBLENDVBrr0 %241:x.xmm0, %271:x.vr128, %272:x.vr128
+//     %242:x.vr128 = x.BLENDVPSrr0 %241:x.xmm0, %271:x.vr128, %272:x.vr128
 //     %243:x.vr128 = x.PADDDrr %273:x.vr128, %275:x.vr128
 //     %244:state, %245:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000000800000008000000080000000@RIPREL] %53:state
 //     %246:x.vr128 = x.XORPSrr %257:x.vr128, %245:x.vr128
@@ -836,7 +836,7 @@ func @hex_v32i8 {
 //     %252:x.vr128 = x.XORPSrr %276:x.vr128, %251:x.vr128
 //     %253:state, %254:x.vr128 = x.MOVUPSrm [@const.hex_v32i8.v128.80000006800000068000000680000006@RIPREL] %53:state
 //     %255:x.vr128 = x.PCMPGTDrr %254:x.vr128, %252:x.vr128
-//     %256:x.vr128 = x.PBLENDVBrr0 %255:x.xmm0, %277:x.vr128, %278:x.vr128
+//     %256:x.vr128 = x.BLENDVPSrr0 %255:x.xmm0, %277:x.vr128, %278:x.vr128
 //     %257:x.vr128 = x.PADDDrr %279:x.vr128, %281:x.vr128
 //     %258:x.vr128 = x.PADDDrr %261:x.vr128, %283:x.vr128
 //     %259:x.vr128 = x.PADDDrr %261:x.vr128, %285:x.vr128

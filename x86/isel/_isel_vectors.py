@@ -873,6 +873,17 @@ def _shuffle(ctx: X86ISel, instruction: Operation) -> Value | Forward:
             mask[half + i] is None or choices[half + i] == (b, i) for i in range(half)
         )
     ):
+        if result_bits == 128:
+            # Two packed truncations of XMM registers, one pack of both.
+            left, right = _packed_truncation(a), _packed_truncation(b)
+            if (
+                left is not None
+                and right is not None
+                and left[1] is right[1]
+                and vector_bits(g.value_type(left[0])) == 128
+                and vector_bits(g.value_type(right[0])) == 128
+            ):
+                return _binary(ctx, block, left[1], left[0], right[0])
         unpack = ins.I_PUNPCKLQDQrr if result_bits == 128 else ins.I_PUNPCKLDQrr
         return _binary(ctx, block, unpack, a, b)
     if width == 64 and len(choices) == 2:
@@ -1211,22 +1222,17 @@ def _ymm_shuffle(
     ):
         # Two narrowed YMM vectors concatenate as one two-input pack,
         # instead of separately packing/permuting each into an XMM half.
-        first, second = g.defining_op(a), g.defining_op(b)
+        left, right = _packed_truncation(a), _packed_truncation(b)
         if (
-            typ == VectorType(IntegerType(16), 8)
-            and first is not None
-            and second is not None
+            left is not None
+            and right is not None
+            and left[1] is right[1]
             and X86Feature.FeatureAVX2 in ctx.policy.features
+            and vector_bits(g.value_type(left[0])) == 256
+            and vector_bits(g.value_type(right[0])) == 256
         ):
-            left, right = _signed_pack_source(first), _signed_pack_source(second)
-            if (
-                left is not None
-                and right is not None
-                and g.value_type(left) == VectorType(IntegerType(32), 8)
-                and g.value_type(right) == VectorType(IntegerType(32), 8)
-            ):
-                packed = _binary(ctx, block, ins.I_PACKSSDWrr, left, right)
-                return _pack_lane_order(block, packed)
+            packed = _binary(ctx, block, left[1], left[0], right[0])
+            return _pack_lane_order(block, packed)
         # The upper half put into the YMM register around the lower one,
         # whose upper bits it replaces (LLVM: INSERT_SUBREG into an
         # undefined register, then vinserti128).
@@ -1753,6 +1759,41 @@ def _signed_pack_source(instruction: Operation) -> Value | None:
     # Tighter bounds remain observable, but prove that packing needs no
     # truncate/sign-extension shifts.
     return raw if (low, high) == (-32768, 32767) else source
+
+
+def _packed_truncation(value: Value) -> tuple[Value, MIOperationName] | None:
+    """The source of a truncation to half the lane width that a signed pack
+    does exactly, and the pack: a clamp to the narrow range
+    (`_signed_pack_source()`), or lanes whose sign fills more than their
+    top half, qwords whose values fit in a word for `packssdw`. Two such
+    truncations put together are one pack of both sources."""
+    instruction = g.defining_op(value)
+    if instruction is None or instruction.name is not generic_ops.I_Trunc:
+        return None
+    source = instruction.operands[0].value
+    src, dst = g.value_type(source), g.value_type(instruction.results[0])
+    if not (
+        isinstance(src, VectorType)
+        and isinstance(dst, VectorType)
+        and isinstance(src.element_type, IntegerType)
+        and isinstance(dst.element_type, IntegerType)
+        and src.num_elements == dst.num_elements
+        and element_bits(src) == 2 * element_bits(dst)
+    ):
+        return None
+    width = element_bits(src)
+    if width == 32:
+        clamped = _signed_pack_source(instruction)
+        if clamped is not None:
+            return clamped, ins.I_PACKSSDWrr
+    pack, needed = {
+        64: (ins.I_PACKSSDWrr, 48),
+        32: (ins.I_PACKSSDWrr, 16),
+        16: (ins.I_PACKSSWBrr, 8),
+    }.get(width, (None, 0))
+    if pack is None or num_sign_bits(source) <= needed:
+        return None
+    return source, pack
 
 
 def _saturating_truncate(ctx: X86ISel, instruction: Operation) -> Value | None:
@@ -3248,8 +3289,8 @@ def _ones_of(lane: object) -> int:
 
 def _is_mask(value: Value, depth: int = 0) -> bool:
     """Whether every lane of `value` is all ones or all zeros: a compare's
-    mask (isel/vector_masks.py), logic and integer casts of masks, and
-    constants of such lanes."""
+    mask (isel/vector_masks.py), logic, integer casts and shuffles of
+    masks, and constants of such lanes."""
     if depth > 8:
         return False
     constant = g.payload(value)
@@ -3272,15 +3313,36 @@ def _is_mask(value: Value, depth: int = 0) -> bool:
         return False
     if owner.name in (generic_ops.I_And, generic_ops.I_Or, generic_ops.I_Xor):
         return all(_is_mask(v, depth + 1) for v in g.data_inputs(owner))
+    if owner.name is generic_ops.I_ShuffleVector:
+        # Lanes of masks, such as the pieces of one put together.
+        return all(
+            g.is_undef_or_poison(v) or _is_mask(v, depth + 1)
+            for v in g.data_inputs(owner)[:2]
+        )
     return False
 
 
+# Variable blends by lane width: SSE4.1 (mask in XMM0) and AVX forms, as
+# LLVM selects them for VSELECT; the dword and qword ones read only each
+# lane's sign bit.
+_VARIABLE_BLENDS = {
+    32: (ins.I_BLENDVPSrr0, ins.I_VBLENDVPSrrr),
+    64: (ins.I_BLENDVPDrr0, ins.I_VBLENDVPDrrr),
+}
+
+
 def _blend(ctx: X86ISel, value: Operation) -> Value | None:
-    """`(m & a) | (~m & b)` under a mask m as one blend: `pblendvb` with
-    SSE4.1, whose mask is XMM0, or `vpblendvb` with AVX."""
+    """`(m & a) | (~m & b)` under a mask m as one blend: `blendvps` and
+    `blendvpd` for dword and qword lanes, `pblendvb` otherwise, with
+    SSE4.1, whose mask is XMM0, or their VEX forms with AVX."""
     features = ctx.policy.features
     if X86Feature.FeatureSSE41 not in features:
         return None
+    typ = g.value_type(value.results[0])
+    assert isinstance(typ, VectorType)
+    legacy, vex = _VARIABLE_BLENDS.get(
+        element_bits(typ), (ins.I_PBLENDVBrr0, ins.I_VPBLENDVBrrr)
+    )
     x, y = g.data_inputs(value)
     for taken, other in ((x, y), (y, x)):
         if not (
@@ -3298,7 +3360,7 @@ def _blend(ctx: X86ISel, value: Operation) -> Value | None:
                 if _complemented(not_m) is m and _is_mask(m):
                     block = isel_parent(ctx, value)
                     if X86Feature.FeatureAVX in features:
-                        op = _form(ctx, ins.I_VPBLENDVBrrr)
+                        op = _form(ctx, vex)
                         operation = new_mi_operation(op, block)
                         for spec, v in (
                             (op.OP_src1, b),
@@ -3307,7 +3369,7 @@ def _blend(ctx: X86ISel, value: Operation) -> Value | None:
                         ):
                             isel._isel_reg_op(ctx, operation, spec, v)
                         return add_reg_res(operation, op.RES_dst)
-                    op = ins.I_PBLENDVBrr0
+                    op = legacy
                     operation = new_mi_operation(op, block)
                     for spec, v in ((op.OP_XMM0, m), (op.OP_src1, b), (op.OP_src2, a)):
                         isel._isel_reg_op(ctx, operation, spec, v)

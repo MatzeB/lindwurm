@@ -6,10 +6,13 @@ declare void @lt_pd_dwords(ptr, ptr, ptr, ptr) #0
 declare void @lt_pd_words(ptr, ptr, ptr, ptr) #0
 declare void @lt_ps_words(ptr, ptr, ptr, ptr) #0
 declare void @lt_ps_words_sse(ptr, ptr, ptr, ptr) #1
+declare void @lt_pd_qwords(ptr, ptr, ptr, ptr) #0
+declare void @lt_ps_words_pieces(ptr, ptr, ptr, ptr) #2
 declare void @high_words(ptr, ptr) #0
 declare void @high_bits17(ptr, ptr) #0
 attributes #0 = { nounwind "target-cpu"="haswell" }
 attributes #1 = { nounwind "target-cpu"="x86-64" }
+attributes #2 = { nounwind "target-cpu"="x86-64-v2" }
 }
 g = import generic
 func @lt_pd_dwords {
@@ -36,7 +39,7 @@ func @lt_pd_dwords {
 // 	vpackssdw	%xmm1, %xmm0, %xmm1
 // 	vmovups	(%rdx), %xmm0
 // 	vmovups	(%rsi), %xmm2
-// 	vpblendvb	%xmm1, %xmm2, %xmm0, %xmm0
+// 	vblendvps	%xmm1, %xmm2, %xmm0, %xmm0
 // 	vmovups	%xmm0, (%rcx)
 // 	vzeroupper
 // 	retq
@@ -129,6 +132,62 @@ func @lt_ps_words_sse {
 // 	andnps	%xmm0, %xmm1
 // 	orps	%xmm1, %xmm2
 // 	movsd	%xmm2, (%rcx)
+// 	retq
+// ```
+func @lt_pd_qwords {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %x:llvm<ptr>, %y:llvm<ptr>, %o:llvm<ptr>):
+    %1:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %va:llvm<<4 x double>>, %2:state = g.load [align=32] %a, %0
+    %vx:llvm<<4 x i64>>, %3:state = g.load [align=32] %x, %0
+    %vy:llvm<<4 x i64>>, %4:state = g.load [align=32] %y, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %va, %1
+    %s:llvm<<4 x i64>> = g.select %c, %vx, %vy
+    %5:state = g.store [align=32] %s, %o, %6
+    %6:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// lt_pd_qwords:
+// 	vmovups	(%rdi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vcmppd	$1, %ymm1, %ymm0, %ymm0
+// 	vmovups	(%rdx), %ymm1
+// 	vmovups	(%rsi), %ymm2
+// 	vblendvpd	%ymm0, %ymm2, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rcx)
+// 	vzeroupper
+// 	retq
+// ```
+func @lt_ps_words_pieces {
+  attributes nounwind "target-cpu"="x86-64-v2"
+  ^entry(%0:state, %a:llvm<ptr>, %x:llvm<ptr>, %y:llvm<ptr>, %o:llvm<ptr>):
+    %1:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %va:llvm<<8 x float>>, %2:state = g.load [align=32] %a, %0
+    %vx:llvm<<8 x i16>>, %3:state = g.load [align=16] %x, %0
+    %vy:llvm<<8 x i16>>, %4:state = g.load [align=16] %y, %0
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %va, %1
+    %s:llvm<<8 x i16>> = g.select %c, %vx, %vy
+    %5:state = g.store [align=16] %s, %o, %6
+    %6:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// lt_ps_words_pieces:
+// 	movups	(%rdi), %xmm0
+// 	movups	16(%rdi), %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	cmpps	$1, %xmm2, %xmm0
+// 	cmpps	$1, %xmm2, %xmm1
+// 	packssdw	%xmm1, %xmm0
+// 	movups	(%rdx), %xmm1
+// 	movups	(%rsi), %xmm2
+// 	pblendvb	%xmm0, %xmm2, %xmm1
+// 	movups	%xmm1, (%rcx)
 // 	retq
 // ```
 func @high_words {

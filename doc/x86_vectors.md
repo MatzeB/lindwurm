@@ -98,7 +98,7 @@ compare and a select before the masks become integer lanes, as LLVM's
 `expandIntMINMAX()` (`expands_minmax()` in x86/isel/integer_minmax.py):
 `pcmpgt` and a blend for every lane width on SSE2, unsigned lanes with
 their sign bits flipped first, qwords with SSE4.2's `pcmpgtq`. The blend is
-`pblendvb` with SSE4.1 and `pand`/`pandn`/`por` before. Qwords without
+one variable blend with SSE4.1 (below) and `pand`/`pandn`/`por` before. Qwords without
 SSE4.2 stay scalar. Scalar min/max expansion leaves supported vector calls
 intact for selection. Other element-wise calls unroll.
 The rewrites that run later read such calls through their MIR attributes
@@ -288,6 +288,9 @@ Implemented operations:
   before reading the narrowed XMM result. Concatenating two narrowed YMM
   chunks instead uses one two-input pack and one permutation, keeping the
   result in a YMM register and avoiding separate XMM halves and inserts.
+  Two narrowed XMM pieces put together are likewise one pack of both
+  sources instead of a pack of each and `punpcklqdq`, for such clamps and
+  for lanes whose sign bits make the pack exact (`_packed_truncation()`).
   SSE2-only exact clamps may stay packed without SSE4.1 min/max when their
   single-use chain is entirely covered by the pack and has a power-of-two
   lane count of at least two; escaping intermediates and other shapes
@@ -890,10 +893,12 @@ This analysis also queries scalar readers of extracted lanes, including
 void calls such as `llvm.assume`. Call legality uses the declared return
 type to recognize vector min/max intrinsics; a call can have no data result,
 or no results at all, so inspecting its first MIR result is not sufficient.
-With SSE4.1 selection makes a blend one `pblendvb`, whose mask goes in XMM0,
-and with AVX one `vpblendvb`, where it sees that the mask's lanes are all
-ones or all zeros (`_is_mask()`: compares, their logic and integer casts,
-constants of such lanes); `pblendvb` reads only each byte's sign bit. The masks of split
+With SSE4.1 selection makes a blend one variable blend, whose mask goes in
+XMM0, and with AVX its VEX form, where it sees that the mask's lanes are all
+ones or all zeros (`_is_mask()`: compares, their logic, integer casts and
+shuffles, constants of such lanes). As LLVM selects VSELECT, dword lanes
+take `blendvps`, qword lanes `blendvpd` and narrower ones `pblendvb`; they
+read only each lane's or byte's sign bit. The masks of split
 vectors are split as their compares' operands are.
 
 ## What still goes lane by lane
