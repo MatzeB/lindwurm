@@ -148,7 +148,9 @@ of a base and a `jmp` per row; `HPC_sparsemv` +94M (+3.5%), 37.5M of them
 stack accesses; `LU_factor` +396M, +204M stack accesses over base; Linpack
 keeps the resume index at `112(%rsp)` and the bounds at `120/128(%rsp)`.
 
-The branch was rebased onto main `925b299e` after these measurements.
+The branch was rebased onto main `925b299e` after these measurements;
+the commits above are `5877b923`, `74384a92`, `1fc0dbe1`, `6964c46a` and
+`c470ba2a` there.
 Main's `1b406693` had meanwhile moved extensions into their load's block
 and merged equal ones, the first part of `a15ab519`, and the rebase keeps
 main's version of it. Part of the gain above, such as gobmk
