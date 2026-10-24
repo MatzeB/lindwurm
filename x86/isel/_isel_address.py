@@ -156,6 +156,35 @@ def sub_has_comparison(sub: Operation) -> bool:
     return False
 
 
+def _addressed_or_offset_locally(value: Value) -> bool:
+    """Whether every use of the pointer `value` is in its block and either
+    addresses memory or adds a constant to it, such as the probe of a binary
+    search and the pointer past it, `p + 4 * i` and `p + 4 * i + 4`. Each use
+    then takes the whole sum as its address, as LLVM's matcher does: the
+    load folds `(p,i,4)` and the other pointer is `lea 4(p,i,4)`, where a
+    register for the sum would cost a LEA and keep the load out of the
+    instruction that reads it. The inputs stay live up to the last use, so
+    uses in other blocks keep the sum in a register."""
+    block = g.value_block(value)
+    for use in value.uses:
+        if not isinstance(use, OpOperand) or use.owner.block is not block:
+            return False
+        user = use.owner
+        if (
+            (user.name is generic_ops.I_Load and use.number == 0)
+            or (user.name is generic_ops.I_Store and use.number == 1)
+            or call_address_operand(user) == use.number
+        ):
+            continue
+        if not (
+            user.name is generic_ops.I_PtrAdd
+            and use.number == 0
+            and g.int_constant(user.operands[1].value) is not None
+        ):
+            return False
+    return bool(value.uses)
+
+
 def _single_local_use(value: Value) -> bool:
     if len(value.uses) != 1:
         return False
@@ -261,6 +290,7 @@ def _expand(
             not (force or _single_local_use(value))
             and g.int_constant(g.input_value(value, 1)) is None
             and not _only_addressed(value)
+            and not _addressed_or_offset_locally(value)
         ):
             return None
         assert isinstance(value_type, PointerType)

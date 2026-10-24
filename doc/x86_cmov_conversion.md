@@ -122,6 +122,12 @@ For a group in block `B` with condition `c`:
    condition. A CMOV reading another one of its group takes that one's input
    on the same side, as LLVM's rewrite table does for phis.
 
+4. Pure operations of `B` that only one side passes on move into that
+   side's block, as LLVM's MachineSink moves them after the conversion: a
+   binary search's next pointer and count (`lea 4(p,i,4)`, `not`, `add`),
+   needed only when the probe is less, are computed behind the branch,
+   and the probe path is `shr; cmp mem; jge` as in llc.
+
 Block layout places one of the empty blocks as the fallthrough and forwards
 the other, so a converted sift step is `ucomisd; ja` around one move.
 
@@ -152,10 +158,6 @@ first one with its flags live across it.
 
 - Convert CMOVs fed by single-use loads, sinking the load into the side that
   needs it, as LLVM's memory-operand path does.
-- Selection evaluates a comparison once per select that reads it. When the
-  first one folds a load into `ucomisd`, the others compare the loaded value
-  again, so their CMOVs get different flags and do not form one group, and
-  the value is loaded twice.
 - Generated latencies, see above.
 - Selects of two constants, a larger part of the remaining cmov gap to llc
   than conversion, are arithmetic now (`isel/constant_selects.py`, see

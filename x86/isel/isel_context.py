@@ -11,6 +11,7 @@ from ir.ir import Operation, Value
 from isel.isel import ISelContext
 from mir.mistack import StackObject
 
+from ..operands import CCODE
 from ..policy import DEFAULT_POLICY, X86Policy
 from .divrem import DivisionPair
 
@@ -61,3 +62,10 @@ class X86ISel(ISelContext):
     stack_accesses: dict[Operation, list[tuple[Operation, bool]]] = field(
         default_factory=dict, repr=False
     )
+    # The condition and flags of each integer comparison that several users
+    # in its block read, selected once (`_isel_icmp_flags()`), and the flags
+    # of each such floating-point comparison (`_isel_fcmp_flags()`).
+    shared_flags: dict[Operation, tuple[CCODE, Value]] = field(
+        default_factory=dict, repr=False
+    )
+    shared_fcmp_flags: dict[Operation, Value] = field(default_factory=dict, repr=False)

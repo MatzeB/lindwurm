@@ -2449,10 +2449,48 @@ def _isel_bit_test(
     return add_reg_res(operation, op.RES_EFLAGS)
 
 
+def _flags_stay_in_block(comparison: Operation) -> bool:
+    """Whether every user of `comparison` is an instruction of its block,
+    so that flags of it need not reach another block."""
+    block = g.value_block(comparison)
+    return all(
+        isinstance(use, OpOperand) and g.value_block(use.owner) is block
+        for use in g.data_uses(comparison)
+    )
+
+
+def _shares_flags(comparison: Operation) -> bool:
+    """Whether several users in its block read `comparison`: they share one
+    selection of it (`ctx.shared_flags`)."""
+    return len(g.data_uses(comparison)) > 1 and _flags_stay_in_block(comparison)
+
+
 def _isel_icmp_flags(
     ctx: X86ISel, llvm_icmp: Operation, *, local_flags: bool = False
 ) -> tuple[CCODE, Value]:
     """The flags of an integer comparison and the condition to test them for.
+
+    The users of a comparison select it each, a select or branch for its
+    flags, a `setcc` for its value. Those of one block share the first
+    selection, so that it can fold a load, which a selection for each user
+    would read again, as LLVM selects the comparison once for its node's
+    users. The flags are then read by several instructions; where their
+    lifetimes overlap, the scheduler repeats the comparison and unfolds the
+    load into a register first (x86/flags.py).
+    """
+    if not _shares_flags(llvm_icmp):
+        return _select_icmp_flags(ctx, llvm_icmp, local_flags=local_flags)
+    shared = ctx.shared_flags.get(llvm_icmp)
+    if shared is None:
+        shared = _select_icmp_flags(ctx, llvm_icmp, local_flags=True)
+        ctx.shared_flags[llvm_icmp] = shared
+    return shared
+
+
+def _select_icmp_flags(
+    ctx: X86ISel, llvm_icmp: Operation, *, local_flags: bool
+) -> tuple[CCODE, Value]:
+    """Select the flags of an integer comparison for `_isel_icmp_flags()`.
 
     The shape of the comparison decides the instruction, the first match
     winning; `_match_flag_operands()` then decides its operands:
@@ -3300,7 +3338,20 @@ _FCMP_SWAPPED = frozenset(
 
 def _isel_fcmp_flags(ctx: X86ISel, instruction: Operation) -> Value:
     """The flags of `ucomiss`/`ucomisd` for `instruction`; _FCMP_CONDITIONS
-    has the condition to test."""
+    has the condition to test. Users in its block share them, as those of an
+    integer comparison do (`_isel_icmp_flags()`): the first one's `ucomis`
+    may have folded a load, which the others would load again."""
+    if not _shares_flags(instruction):
+        return _select_fcmp_flags(ctx, instruction)
+    flags = ctx.shared_fcmp_flags.get(instruction)
+    if flags is None:
+        flags = _select_fcmp_flags(ctx, instruction)
+        ctx.shared_fcmp_flags[instruction] = flags
+    return flags
+
+
+def _select_fcmp_flags(ctx: X86ISel, instruction: Operation) -> Value:
+    """Select `ucomiss`/`ucomisd` for `_isel_fcmp_flags()`."""
     width = _float_bits(g.value_type(instruction.operands[0].value))
     block = isel_parent(ctx, instruction)
     lhs, rhs = g.data_inputs(instruction)
@@ -3363,7 +3414,9 @@ def _carry_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[Value, bool] | Non
         ccode, flags = _isel_icmp_flags(ctx, llvm_icmp)
         assert ccode in (CCODE.BELOW, CCODE.ABOVE_EQUAL), ccode
         return flags, ccode is CCODE.BELOW
-    if bits not in _CMP_FORMS:
+    if bits not in _CMP_FORMS or _shares_flags(llvm_icmp):
+        # The other users' comparison may have folded a load this one would
+        # read from a register: one compare for all of them.
         return None
     users = g.data_uses(llvm_icmp)
     fold_loads = (

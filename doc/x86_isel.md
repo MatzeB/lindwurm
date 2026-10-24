@@ -359,9 +359,17 @@ participate in address matching.
   would only cost an instruction and a register. This also follows a bounded
   graph of constant-offset pointer descendants: loading from `p` and `p + 32`
   does not make `p` a register use. A descendant returned, passed as data, or
-  extended by a variable offset keeps the shared pointer materialized. The
-  normal address-encoding checks still reject a third register or a
-  displacement outside the signed 32-bit range.
+  extended by a variable offset keeps the shared pointer materialized,
+  unless every use of the pointer is in its block and either addresses
+  memory or adds a constant: then each use takes the whole sum, as LLVM's
+  matcher does. A binary search's probe `p + 4 * i` and the pointer past it
+  become `cmp %key, (p,i,4)` and `lea 4(p,i,4)` rather than a LEA of the
+  probe that both read, which kept the load out of the comparison; once
+  the next pointer moves behind the branch (doc/x86_cmov_conversion.md),
+  the probe path computes nothing but the comparison. A use in another
+  block keeps the pointer a register, since the inputs would otherwise
+  stay live up to it. The normal address-encoding checks still reject a
+  third register or a displacement outside the signed 32-bit range.
   An index scaling by 2, 4 or 8, a `shl` by 1 to 3 or the `mul` by the
   stride that GEP lowering emits, opens with several uses when every use
   is the offset of a `PtrAdd` in its block that only addresses memory: an unrolled loop reading and writing two rows at
@@ -483,10 +491,21 @@ Noncommutative operations still fold only the right operand, and each
 family's legality checks (including legacy SSE vector alignment) still apply.
 
 A comparison folds a load when its flags stay in its block: when a `setcc`
-turns them into a value right there, or when its single user is an
-instruction of that block (a branch, a select). Flags that reached another
-block would have the scheduler repeat the comparison there, which it cannot
-do for one that reads memory. Before the `setcc` case was recognized, every
+turns them into a value right there, or when all its users are
+instructions of that block (branches, selects, `setcc`). Several users
+share one selection of the comparison (`ctx.shared_flags`), as LLVM
+selects a node once for all its users; each selecting a comparison of its
+own would fold the load into the first and load it again for the others,
+or, as integer comparisons did, keep the load in a register for all. A
+tree search's step, `cmovge` of the node and `setl` of the child's index,
+now compares the key in memory, `cmp %key, 32(%node)`, as llc does.
+`ucomiss`/`ucomisd` share their flags the same way. Where the users' flag
+lifetimes overlap, the scheduler repeats the comparison, unfolding the load
+into a register first (`x86/flags.py`). Flags that reached another block
+would have the scheduler repeat the comparison there, which it cannot do
+for one that reads memory. The `adc`/`sbb` forms of a shared comparison
+are left out, since they would compare again: a carry from `cmp` with
+swapped operands or an adjusted constant needs a comparison of its own. Before the `setcc` case was recognized, every
 comparison whose result was returned or stored loaded first and compared
 registers; llc's sqlite3 executes 144M more ALU instructions with a memory
 operand than ours did, `add mem, reg` alone 89.6M against 0.95M.
@@ -1285,12 +1304,12 @@ the opcode (`_CMP_FORMS`, `_TEST_FORMS`).
 
 Further rules:
 
-- Selection currently folds a load into a comparison only if the comparison
-  has a single user in its own block. The scheduler can now repair local and
-  cross-block conflicts by unfolding the comparison into one ordered load
-  and register comparisons (`x86/flags.py`), integer ones as well as
-  `ucomiss`/`ucomisd` and their VEX forms (`UNFOLD_COMPARISON`); the
-  selector's conservative restriction has not yet been relaxed.
+- Selection folds a load into a comparison only if all its users are in
+  its own block. The scheduler can repair local and cross-block conflicts by
+  unfolding the comparison into one ordered load and register comparisons
+  (`x86/flags.py`), integer ones as well as `ucomiss`/`ucomisd` and their
+  VEX forms (`UNFOLD_COMPARISON`); users in other blocks have not been
+  allowed yet.
 - LLVM puts constants on the right, so the forms above never need to swap
   operands; a non-canonical constant on the left swaps them and commutes the
   condition (`CCODE_INVERTED`, which maps a condition to its form for swapped

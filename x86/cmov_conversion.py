@@ -14,6 +14,7 @@ side, to a new block whose arguments replace the CMOV results. Everything in
 the block that depends on a CMOV result moves behind the branch, with the
 terminator and the pure operations only they read, and state crossing the
 split is joined first, as select diamonds do (isel/lower_selects.py).
+Pure operations whose values only one side passes on move into that side.
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ from .gen.instructions import (
     I_MOV32rm,
     I_MOV64rm,
 )
-from .gen.registers import X86SubReg
+from .gen.registers import R_EFLAGS, X86SubReg
 from .latency import MISPREDICTION_PENALTY, instruction_latency
 from .operands import CCODE, add_reg_op
 
@@ -465,6 +466,52 @@ def _sink_operands(block: Block, merge: Block, keep: set[Operation]) -> None:
             changed = True
 
 
+def _sinkable(operation: Operation) -> bool:
+    """Whether `operation` computes values only, with no terminator and no
+    state, and reads no flags, which would have to live across the branch."""
+    constraints = operand_constraints(operation)
+    return (
+        not operation.has_trait(TERMINATOR)
+        and bool(operation.results)
+        and not any(
+            isinstance(value.type, StateType)
+            for value in (
+                *operation.results,
+                *(operand.value for operand in operation.operands),
+            )
+        )
+        and not any(
+            isinstance(constraint, FixedRegisterOperand)
+            and constraint.expected_register is R_EFLAGS
+            for constraint in constraints
+        )
+    )
+
+
+def _sink_into_side(block: Block, side: Block) -> None:
+    """Move the pure operations of `block` that only `side` reads, for what
+    it passes on, into `side`: the work of one way of the branch, such as
+    the next bounds of a binary search, done only when it goes that way.
+    LLVM's MachineSink moves them after the conversion."""
+    changed = True
+    while changed:
+        changed = False
+        for operation in reversed(tuple(block.operations)):
+            uses = [use for result in operation.results for use in result.uses]
+            if not uses or not _sinkable(operation):
+                continue
+            if not all(
+                (isinstance(use, BlockEdgeOperand) and use.owner.source is side)
+                or (isinstance(use, OpOperand) and use.owner.block is side)
+                for use in uses
+            ):
+                continue
+            block.operations.remove(operation)
+            operation.block = side
+            side.operations.insert(0, operation)
+            changed = True
+
+
 def _convert(function: MIFunction, group: _Group) -> None:
     block = group.block
     cmovs = group.cmovs
@@ -552,6 +599,8 @@ def _convert(function: MIFunction, group: _Group) -> None:
                 function.numbered_values.discard(result)
     for cmov in reversed(cmovs):
         invalidate_operation(cmov)
+    _sink_into_side(block, true_block)
+    _sink_into_side(block, false_block)
     position = function.blocks.index(block) + 1
     function.blocks[position:position] = [true_block, false_block, merge]
 
