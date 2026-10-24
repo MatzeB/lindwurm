@@ -36,6 +36,50 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-24: constants by value and casts reused in strength reduction
+
+Branch `claude_2_index_scale`: 7b4dee46 lets the expander's reuse of the
+six instructions before an insertion point match constants by value, and
+reuse truncations and extensions too, but no instruction with flags. The
+entry "a shared index scaling" below kept by-value comparison out over
+CrystalMk's +90.0M, which reusing the casts removes. Counts only:
+DynamoRIO main-image instructions, `-j 8 -e '' --profile-summary`, state
+`~/llparse_bench_state_claude2`, runs `sc6_ext/run-5771qvq6`,
+`sc6_func/run-dacyeg5o`, `sc6_llvm/run-ixtfa0wd`.
+
+**rule** afe4b2f0; **cast** 682c82c2, a scratch version of 7b4dee46
+without its check of flags. The two compile fannkuch, CrystalMk's
+`Crystal_Cholesky` and the files of zstd's `HUF_readDTableX2_wksp` and
+gcc's `find_matches` alike.
+
+| Workload | rule | cast |
+|---|---:|---:|
+| gcc train.integrate, ref.166, ref.scilab, ref.c-typeck | 194,397,868,187 | +202,958 |
+| gobmk, eight train inputs | 307,199,616,319 | +51,897,523 |
+| hmmer train.leng100 | 239,836,759,878 | 0 |
+| libquantum train.143_25 | 6,121,406,819 | -632,467 |
+| zstd test, train, ref, decompress | 128,946,454,617 | -24,426,730 |
+| function_bench | | -1,275,523,200 |
+| LLVM test suite, 290 workloads | | +22,358,653 |
+
+fannkuch computes the trip count of its vector copy loop, `(n - 1) & -4`,
+once instead of twice: four instructions fewer each time the loop is
+entered. Also zstd `HUF_decompress4X1_usingDTable_internal` -24.8M and
+`ZSTD_compressBlock_lazy2_row` -6.2M, gcc `global_alloc` -4.8M, sqlite3
+`insertCell` -1.8M, lua `newkey` -1.4M, sgefa -1.2M; CrystalMk unchanged.
+Losses: gobmk `propose_edge_moves` +51.9M and SPASS
+`top_GetLiteralsForSplitting` +10.4M are register choice and copies;
+miniFE's `diffusionMatrix_symm` +6.3M is a block moved so that a hot
+path takes a `jmp`; lua `lua_insert` +5.0M loads through a protected
+`p - 16`, where the duplicate let the load fold (the entries below);
+zstd `HUF_readDTableX2_wksp` +3.5M materializes a scaling shared by
+sums that are not only addresses, spills it and reloads it in each
+preheader. oourafft `cftmdl` +3.9M, gcc `cse_end_of_basic_block` +2.5M
+and `find_matches` +2.4M, zstd `FSE_writeNCount_generic` +3.0M: not
+looked into. Static instructions: +24 over SPEC and zstd, -15 over
+function_bench, +72 over the LLVM test suite.
+
+
 ## 2026-10-24: a protected pointer plus a constant folded in its own block
 
 Branch `claude_2_index_scale`, scratch only. `protected_addresses()` keeps

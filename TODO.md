@@ -1477,12 +1477,16 @@ two pointers are done (lead 3).
 
 3. **Pointer induction kept twice** (strength reduction): done
    (doc/benchmark_log.md, 2026-10-24); gcc `htab_traverse` -1.73G, its hot
-   path now llc's. Left from the way there: zstd `HUF_decompress4X1`
-   gains 25M when the expander shares sums with equal constants, but
-   CrystalMk loses 90M, where a shared `lshr` stops a simplification of
-   single uses (doc/benchmark_log.md, "a shared index scaling"). The
-   hmmer `P7Viterbi` -282M of the first such attempt, 27d6c692, did not
-   come back.
+   path now llc's. The expander's reuse of nearby instructions now
+   matches constants by value and reuses casts (doc/benchmark_log.md,
+   "constants by value and casts reused"): fannkuch -1.28G, zstd
+   `HUF_decompress4X1` -24.8M. Left: lua `lua_insert` loads through a
+   protected `p - 16` and pays a `lea` and a copy per iteration; zstd
+   `HUF_readDTableX2_wksp` materializes a shared scaling that feeds sums
+   that are not only addresses, and spills it; gobmk `propose_edge_moves`
+   +52M is allocation. Folding a protected sum in its own block does not
+   help (doc/benchmark_log.md, "a protected pointer plus a constant").
+   The hmmer `P7Viterbi` -282M of 27d6c692 did not come back.
 
 4. **Sign extension of a sum of two values** (generic rewrite). What is
    left of the 2026-10-22 lead: the extensions that read their load from
