@@ -725,12 +725,6 @@ register (a transpose tree), and do not let a scalarized shuffle decide the
 width of its consumers. A reduction over a permutation of all lanes
 (HadamardSAD's sum) needs no permutation at all.
 
-**L2. Compare masks narrowed from qword to dword lanes (selection, S).** TSVC
-`s331`: +640M (+15.7%). Each `<4 x double>` compare that feeds a `<4 x i32>`
-select narrows its mask with `vpshufd $0x88`/`vextracti128`/`vpunpcklqdq`,
-eight times per iteration. llc uses `vextractf128`/`vpackssdw`. A signed
-saturating pack is exact on all-ones/all-zeros lanes.
-
 **L3. Extracted lanes stored one by one (selection, S).** TSVC `s128` (flt):
 +327M (+25.7%); `s1111` (flt): +86M (+17.6%). llpc shifts each lane down with
 `vpsrldq` and stores it with `vmovss`, where llc stores it with

@@ -36,6 +36,78 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-24: s331: packed mask truncations, blends by lane width
+
+Branch `claude_3_s331` on main `d650402b`: `4f7ca70e` (vector truncations
+of lanes whose upper half copies their sign pack without the `psll`/`psra`
+pair; a YMM of qword masks packs to dwords with `vextracti128` and one
+`vpackssdw`) and `9577f4ed` (variable blends by lane width, `blendvps` and
+`blendvpd`; two packed pieces joined by one pack of both sources; shuffles
+of masks are masks). The lead was L2 of TODO.md "Leads 2026-10-22 vector
+and media programs", the remaining Searching gap: TSVC `s331` executed
++640M dbl over llc. Its loop narrows eight `<4 x double>` compare masks to
+dwords per iteration, which main did with `vpshufd`, `vextracti128` and
+`vpunpcklqdq`, llc with `vextractf128` and `vpackssdw`; now it is llc's
+sequence.
+
+DynamoRIO counts of the benchmark executable (`-e ''`, `bench_diff.py
+dynamic`), `-march=native` (i5-1340P), base = main `d650402b`, new =
+`9577f4ed`, llc 21.1.8 `-O2`, each from its own worktree. No cycles were
+measured. The LLVM set is 82 programs: the 36 TSVC, the media/proxy
+programs and extras of the s332 round below, and those a scan of the
+cached IR of the agents' bench states found with `fcmp`/`icmp` masks that
+select narrower lanes or are truncated (oggenc, sgefa, mafft, McCat
+18-imp, sim). Every program built, passed its check and has a profile in
+all three configurations.
+
+| Program | base | new | llc |
+|---|---:|---:|---:|
+| TSVC Searching-dbl | 10,486,614,231 | 9,846,614,231 | 9,848,277,726 |
+| 82 programs | 1,000,540,032,884 | 999,630,033,722 | 995,257,747,794 |
+
+That is −909,999,162 (−0.09%) in 14 changed functions, all shorter:
+
+| Function | base | new | llc |
+|---|---:|---:|---:|
+| Searching-dbl `s331` | 4,723,440,037 | 4,083,440,037 | 4,083,680,061 |
+| ReedSolomon `rsdec_204` | 13,906,160,240 | 13,641,419,185 | 14,713,123,173 |
+| nbench `DoAssignIteration` | 525,805,704 | 524,166,804 | 520,693,281 |
+| sgefa `matgen` | 15,536,806 | 13,973,658 | 14,044,884 |
+| lame `quantize_xrpow_ISO` | 11,750,874 | 10,507,578 | 10,507,578 |
+| lame `iteration_loop` | 3,368,531 | 3,037,331 | 3,014,329 |
+| McCat imp `dnon_max` | 2,788,888 | 2,470,207 | 2,084,124 |
+| g721encode `update` | 44,175,199 | 43,899,693 | 42,107,119 |
+
+The others are gsm's `Gsm_RPE_Encoding` and `Gsm_LPC_Analysis` in
+telecomm-gsm and toast, and oggenc's `setup_tone_curves` and
+`floor1_encode`. `s331` is now llc's count; the others save vector
+instructions on the same narrowed compare masks of selects of
+narrower lanes.
+SMG2000's +381,474 (+0.008%) lies outside its functions, none of which
+changed.
+
+zstd (zstd_bench `e71fb9c`) and SPEC 2006 redist, all 25 workloads,
+`--core any`:
+
+| Suite | base | new | llc |
+|---|---:|---:|---:|
+| zstd (4) | 130,041,695,414 | 130,033,424,630 | 130,051,947,247 |
+| 403.gcc (2) | 7,261,074,054 | 7,261,042,937 | 7,257,118,143 |
+| 445.gobmk (15) | 361,514,916,819 | 361,480,593,858 | 360,357,939,187 |
+| 456.hmmer (2) | 254,783,304,580 | 254,783,304,464 | 257,039,685,822 |
+| 462.libquantum (2) | 6,281,163,775 | 6,281,163,775 | 6,938,831,226 |
+
+gobmk's 66 changed functions are all shorter, led by `dilate_erode`
+(−27%, now below llc), and zstd's one, `HUF_validateCTable`, is 7.6%
+shorter in each workload; zstd/decompress's other −7,931,785 lies outside
+its functions.
+
+function_bench (`0cdf56f`), all 39 workloads: no function changed,
+1,171,284,450,201 instructions in base and new (llc 1,333,978,566,235).
+
+The Searching programs now execute about as many instructions as llc in
+both precisions, and L2 is closed.
+
 ## 2026-10-23: freezes for merged selects, loads folded through freezes
 
 Branch `claude_2_or_freeze`, the follow-up to "two comparisons with one
