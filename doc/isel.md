@@ -192,11 +192,15 @@ already at hand, as CodeGenPrepare's type promotion does: `sext(x + c)` is
 relaxation's first index after the diagonal, `a[i] + 1`, compared and
 extended, then needs one `leaq 1(%r8), %r9` and compares its low half.
 An extension that only indexes memory, directly or scaled by a constant,
-stays: the address takes `c` as its displacement anyway, and a narrow sum
-read from `sext(x)` instead of `x` only keeps both alive. In a loop such as
+of a sum that is also used narrow stays: the address takes `c` as its
+displacement anyway, and a narrow sum read from `sext(x)` instead of `x`
+only keeps both alive. In a loop such as
 TSVC's s123, where `j + 1` and `j + 2` index stores and leave on two edges,
 `x` then outlived the extension, and the copy on one edge moved in front of
-the branch, onto both ways.
+the branch, onto both ways. A sum that only the extension uses still
+goes, and the addresses of all blocks then share the `sext(x)` at hand,
+where address matching would extend `x` again in each block (gobmk's
+`board[pos + 20]`, `board[pos - 1]`, ...).
 
 A block argument that every incoming edge passes the same value as another
 argument of the block, or undef or poison, which may become any value, is

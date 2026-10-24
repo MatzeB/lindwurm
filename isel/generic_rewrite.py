@@ -1266,10 +1266,12 @@ def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
     extended (`_extend_load_for_its_users()`), becomes llc's
     `leaq 1(%r8), %r9; cmpl %edi, %r9d`, as CodeGenPrepare's type
     promotion moves the extension through the `add`. An extension that only
-    indexes memory is left alone: the target's address matching takes the
-    `add` into the displacement already, and the narrow sum read from
-    `sext(x)` would keep x itself from dying there."""
-    if operation.name is not ops.I_SExt or _only_indexes(operation.results[0]):
+    indexes memory, of a sum that is also used narrow, is left alone: the
+    target's address matching takes the `add` into the displacement anyway,
+    and the narrow sum read from `sext(x)` would keep x itself from dying
+    there. A sum used by the extension alone still goes, so that the
+    addresses of several blocks share the `sext(x)` at hand."""
+    if operation.name is not ops.I_SExt:
         return False
     total = operation.operands[0].value
     add = g.defining_op(total)
@@ -1279,6 +1281,10 @@ def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
         or add.name is not ops.I_Add
         or not (g.attr(add, "flags") or 0) & FLAG_NSW
         or not isinstance(wide, IntegerType)
+    ):
+        return False
+    if _only_indexes(operation.results[0]) and any(
+        use.owner is not operation for use in total.uses
     ):
         return False
     source, addend = g.data_inputs(add)
