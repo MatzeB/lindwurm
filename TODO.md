@@ -1466,18 +1466,10 @@ remain (leads 1 and 3).
      and reloaded (`mov %rsi,0x48(%rsp) ... mov 0x48(%rsp),%rsi`).
    Effort: medium to large.
 
-2. **`or` of two `setcc ne 0` not combined** (missing idiom; instruction
-   selection or generic simplify). gcc `bitmap_operation` +3.15G (+15%):
-   `while (a_elt || b_elt)`, 384M iterations:
-   ```
-   llpc: xor %eax,%eax; test %r12,%r12; setne %al; xor %edi,%edi;
-         test %rdx,%rdx; setne %dil; or %edi,%eax; test %al,%al; jne
-   llc:  mov %r11,%rcx; or %r10,%rcx; je
-   ```
-   +6 per iteration, about +2.3G; the rest is back-edge copies of the
-   element pointers (lead 5). Fix: fold `or (icmp ne a, 0), (icmp ne b, 0)`
-   into `icmp ne (or a, b), 0` (LLVM's DAGCombiner does), pointers through
-   `ptrtoint`. Effort: small.
+2. **`or` of two `setcc ne 0` not combined**: done
+   (doc/benchmark_log.md, 2026-10-23); gcc `bitmap_operation` -2.30G. The
+   rest of its gap is the back-edge copies of the element pointers
+   (lead 5).
 
 3. **Pointer induction kept twice** (strength reduction). gcc
    `htab_traverse` +1.73G (+20%), 1.73G iterations:

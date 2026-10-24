@@ -36,6 +36,46 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-23: two comparisons with one constant as one
+
+Branch `claude_2_or_setcc` on ce602ef6, TODO.md "Leads 2026-10-22 SPEC
+(claude_2)" lead 2. Two checkouts: **base** ce602ef6; **new** 5e96a31d,
+the generic rewrite that joins two comparisons with one constant
+(`x != 0 || y != 0` as `(x | y) != 0`, and its `and`, sign and -1 forms)
+and two masks of one operand before them. Counts only: DynamoRIO
+main-image instructions, `-j 8 -e '' --profile-summary`, state
+`~/llparse_bench_state_claude2`, runs `or2_ext/run-9veqdf7d`,
+`or2_func/run-_9iwejeg`, `or2_llvm/run-5annw6bw`.
+
+| Workload | base | new |
+|---|---:|---:|
+| gcc train.integrate | 3,008,169,919 | -0.40% |
+| gcc ref.166 | 59,712,154,835 | -1.53% |
+| gcc ref.scilab | 52,619,557,198 | -0.31% |
+| gcc ref.c-typeck | 83,367,362,746 | -1.51% |
+| gobmk, eight train inputs | 306,219,209,218 | -0.00% |
+| hmmer train.leng100 | 240,158,740,865 | +0.00% |
+| libquantum train.143_25 | 6,122,284,015 | 0 |
+| zstd test, train, ref, decompress | 133,286,702,475 | 0 |
+
+gcc over its four inputs: -2.35G (-1.18%), of which `bitmap_operation`
+-2.30G: the latch of `while (a_elt || b_elt)` was two `setne`, an `or` and
+a `test`, now `mov; or` and the branch, as in llc. `ix86_decompose_address`
+-16M, `reload` -11M, `find_reloads` -9M. Without the masks joined first,
+`reload_reg_free_p` lost 32K: `!(a & bit) && !(b & bit)` became two `and`s
+of a shifted mask computed in the entry block instead of two `bt`; it is
+now one `bt` of `a | b`. hmmer's +2 is `IsReal`, whose test is shorter but
+one zeroing `xor` moved across a branch.
+
+function_bench: -273 in total, no workload worse. LLVM test suite (290
+workloads, `--code-size all`): -223M (-0.010%), 21 better, 1 worse.
+hexxagon -164M (-0.40%, `BitBoard64::cvb`), Obsequi -54M (-0.70%,
+`pack_vuln`), chomp -1.3M; miniGMG +555 is a different register choice in
+`project_cell_to_face`, whose three sign tests became `or; or; js`. Static
+instructions: -725 over the LLVM test suite (30 programs smaller, 2
+larger by 3), -1,031 over SPEC and zstd.
+
+
 ## 2026-10-23: paired-loop attribution of the C++ application batch
 
 This completes the outstanding analysis of the **16709397** measurement
