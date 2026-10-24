@@ -228,10 +228,10 @@ y == 0` is `(x | y) == 0`, either sign set is the sign of `x | y`, and
 with -1 the join is an `and`. One `or` sets the flags a branch reads,
 where each comparison would materialize its own `setcc` and the join test
 them again. Pointers compare with null as integers. The `select` forms of
-`and` and `or` (`select a, true, b`), which keep a poison `b` from
-mattering when `a` decides, become bitwise too: registers hold no poison,
-and LLVM's DAG makes the same `or`. Each comparison must have no other
-user, or both would stay. `x == 0 || y == 0` has no such join and stays.
+`and` and `or` (`select a, true, b`) become bitwise too, with the second
+comparison's value frozen: the `select` kept a poison `b` from mattering
+when `a` decided, and the `or` reads it always ("Poison in generic MIR"
+below). Each comparison must have no other user, or both would stay. `x == 0 || y == 0` has no such join and stays.
 Two `and`s with one mask, each read only by its comparison, join before
 it, `(x & m) | (y & m)` being `(x | y) & m`: gcc's register bit sets ask
 `!(a & bit) && !(b & bit)`, which stays one `bt` of `a | b` instead of a
@@ -1311,7 +1311,8 @@ used by generated calls are detached payloads; the input LLVM module is
 unchanged.
 
 Expansions must preserve integer overflow and poison semantics. Duplicating
-potentially undefined operands may require `freeze`. Logical widths remain
+potentially undefined operands may require `freeze` ("Poison in generic
+MIR" below). Logical widths remain
 available through legalization, while selectors use the chosen operation width
 for arithmetic and the logical width where comparisons or conversions need it.
 For example, `llvm.abs.i33` expands at i33 before legalization; its subtraction
@@ -1322,6 +1323,49 @@ for a later rewrite is to produce legal operations or return new operations to
 the legalizer. The current expansions run early; selection consumes the result
 and creates target instructions, without constructing another generic graph.
 See `doc/intrinsic_lowering.md` for implemented helpers and candidate expansions.
+
+## Poison in generic MIR
+
+Generic MIR keeps LLVM's undef and poison from transfer until x86
+selection. An `add nsw` that overflows, a shift by the width or more, or a
+`gep inbounds` out of its object is poison, and poison passes through
+arithmetic, comparisons and bitwise logic. A `select` passes it on only
+from its condition and the arm it chooses, a branch on it is undefined
+behavior, and `freeze` makes it one fixed, arbitrary value. Instruction
+simplification works with these rules (doc/generic_simplify.md), and so
+do rewrites: the GEP rule turns `inbounds` into `nsw` multiplications, a
+sign extension moves through an `add nsw` of a constant, and a `freeze` of
+a value known to be defined (a constant, a global, a `noundef` parameter
+or call result) goes.
+
+So a rule must not create poison where the original had none. Dropping a
+flag is always allowed: the result is defined in more cases than before,
+which LLVM calls a refinement. Scalar legalization drops `nsw` and `nuw`,
+and the load narrowing drops the wrap flags of the truncations it
+rewrites. A rule that reads a value the original read only on some paths
+must freeze it, or know that it is defined:
+
+- Two comparisons merged into one (generic rewrite): `select a, true, b`
+  becomes an `or` that reads `b` always, so its value is frozen.
+- A select becoming a diamond freezes the condition (Select diamonds): a
+  poison select result may go unused, but a branch on poison is undefined.
+- An expansion that uses an operand twice, as `llvm.abs` does, freezes it
+  so that both uses see the same value.
+
+A `freeze` costs nothing in machine code. Scalar legalization turns undef
+and poison into `ARBITRARY`, and a `freeze` of one becomes zero. x86
+selection forwards any other `freeze` to its operand, and folds a load
+through it into a memory operand: the bits an instruction reads from
+memory are fixed, as the freeze wants them (doc/x86_isel.md). Selection
+can therefore treat `select i1 a, true, b` as `or` (Branches and selects
+on an and/or): there is no poison left by then.
+
+LLVM draws the same line. InstCombine turns a `select` into an `or` only
+when the second value cannot be poison (isGuaranteedNotToBePoison), which
+a loaded value rarely is: that is why `a || b` of two null tests reaches
+the backend as a `select`. SelectionDAG keeps poison too, and DAGCombiner
+writes `select c, true, f` as `or c, freeze(f)` (foldBoolSelectToLogic).
+Instruction selection drops the freeze.
 
 ## State dependencies
 

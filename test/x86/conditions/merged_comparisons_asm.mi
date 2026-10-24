@@ -10,6 +10,10 @@ declare i1 @both_clear(i32, i32)
 declare i1 @any_negative(i32, i32)
 declare i1 @both_ones(i16, i16)
 declare i1 @any_of_three(i64, i64, i64)
+declare i1 @both_free(i64, i64, i64)
+declare i1 @any_low(i32, i32)
+declare i1 @any_loaded(i64, ptr)
+declare i1 @both_clear_noundef(i32, i32 noundef)
 declare i1 @kept(i32, i32, i32, i32, ptr)
 }
 g = import generic
@@ -217,6 +221,52 @@ func @any_low {
 // 	xorl	%eax, %eax
 // 	testl	$255, %edi
 // 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+// The select read the load only when `%a` was zero; the `or` reads it
+// always, frozen, and the load still folds into the `or`.
+func @any_loaded {
+  ^entry(%0:state, %a:llvm<i64>, %q:llvm<ptr>):
+    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %b:llvm<i64>, %4:state = g.load [align=8] %q, %0
+    %a.set:llvm<i1> = g.icmp [pred=$g.ne] %a, %3
+    %b.set:llvm<i1> = g.icmp [pred=$g.ne] %b, %2
+    %set:llvm<i1> = g.select [probabilities=(0x50000000, 0x30000000)] %a.set, %1, %b.set
+    g.return
+    > ^exit %4, %set
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// any_loaded:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	orq	(%rsi), %rdi
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+// A `noundef` second value is never poison and needs no freeze.
+func @both_clear_noundef {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %3:llvm<i32> = g.constant [constant="i32 0"]
+    %a.clear:llvm<i1> = g.icmp [pred=$g.eq] %a, %3
+    %b.clear:llvm<i1> = g.icmp [pred=$g.eq] %b, %2
+    %clear:llvm<i1> = g.select [probabilities=(0x30000000, 0x50000000)] %a.clear, %b.clear, %1
+    g.return
+    > ^exit %0, %clear
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// both_clear_noundef:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	orl	%esi, %edi
+// 	sete	%al
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -836,9 +836,9 @@ def _merge_comparisons(ctx: RewriteContext, operation: Operation) -> bool:
     (`_LOGIC_OF_COMPARISONS`): one `or` and one test where each comparison
     would otherwise set a flag of its own. Two `and`s with one mask join
     before it: `(x & m) | (y & m)` is `(x | y) & m`. A `select` that is a
-    logical `and` or `or` becomes bitwise: it keeps a poison second operand
-    from mattering, and registers hold no poison. Pointers compare with null
-    as integers."""
+    logical `and` or `or` becomes bitwise with its second value frozen,
+    which the select kept from mattering when the first decided. Pointers
+    compare with null as integers."""
     logic = _logic_of_comparisons(operation)
     if logic is None:
         return False
@@ -871,6 +871,11 @@ def _merge_comparisons(ctx: RewriteContext, operation: Operation) -> bool:
     if masked is not None:
         x = _other_input(masked[0], masked[2])
         y = _other_input(masked[1], masked[2])
+    if operation.name is ops.I_Select:
+        # The select kept a poison `y` from mattering when the first
+        # comparison decided; the join reads it always (doc/isel.md, "Poison
+        # in generic MIR").
+        y = ctx.emit(operation, ops.I_Freeze, (y,), LLVMValueType(typ))
     joined = ctx.emit(operation, join, (x, y), LLVMValueType(typ))
     if masked is not None:
         joined = ctx.emit(operation, ops.I_And, (joined, masked[2]), LLVMValueType(typ))

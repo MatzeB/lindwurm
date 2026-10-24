@@ -89,6 +89,24 @@ define i1 @any_low(i32 %a, i32 %b) {
   ret i1 %set
 }
 
+; The select read the load only when `%a` was zero; the `or` reads it
+; always, frozen, and the load still folds into the `or`.
+define i1 @any_loaded(i64 %a, ptr %q) {
+  %b = load i64, ptr %q, align 8
+  %a.set = icmp ne i64 %a, 0
+  %b.set = icmp ne i64 %b, 0
+  %set = select i1 %a.set, i1 true, i1 %b.set
+  ret i1 %set
+}
+
+; A `noundef` second value is never poison and needs no freeze.
+define i1 @both_clear_noundef(i32 %a, i32 noundef %b) {
+  %a.clear = icmp eq i32 %a, 0
+  %b.clear = icmp eq i32 %b, 0
+  %clear = select i1 %a.clear, i1 %b.clear, i1 false
+  ret i1 %clear
+}
+
 ; Not merged: different predicates, a comparison with another user, and
 ; `x == 0 || y == 0`, which no bitwise join of the two decides.
 define i1 @kept(i32 %a, i32 %b, i32 %c, i32 %d, ptr %out) {
