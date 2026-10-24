@@ -499,6 +499,60 @@ exit:
     assert "latch:\n  %k = add i64 %i, 1\n  br label %loop" in body
 
 
+def test_shared_bound_expanded_once() -> None:
+    # Both inner loops end at %m = %nk & -4, which strength reduction
+    # expands as 4 * (%nk /u 4) in front of the middle loop, once per loop
+    # (CrystalMk's Crystal_Cholesky). The second expansion reuses the first,
+    # its constants compared by value and its casts too, rather than a
+    # shared `lshr` that keeps the shift, mask and shift of each.
+    source = """
+define void @f(ptr %a, ptr %b, i64 %n) {
+entry:
+  br label %outer
+outer:
+  %k = phi i64 [ 0, %entry ], [ %k.next, %latch ]
+  %nk = add i64 %n, %k
+  %m = and i64 %nk, -4
+  br label %middle
+middle:
+  %l = phi i64 [ 0, %outer ], [ %l.next, %step ]
+  br label %first
+first:
+  %i = phi i64 [ 0, %middle ], [ %i.next, %first ]
+  %p = getelementptr inbounds double, ptr %a, i64 %i
+  store double 0.0, ptr %p, align 8
+  %i.next = add nuw i64 %i, 4
+  %stop = icmp eq i64 %i.next, %m
+  br i1 %stop, label %second, label %first
+second:
+  %j = phi i64 [ 0, %first ], [ %j.next, %second ]
+  %q = getelementptr inbounds double, ptr %b, i64 %j
+  store double 1.0, ptr %q, align 8
+  %j.next = add nuw i64 %j, 4
+  %done = icmp eq i64 %j.next, %m
+  br i1 %done, label %step, label %second
+step:
+  %l.next = add i64 %l, 1
+  %more = icmp ult i64 %l.next, %k
+  br i1 %more, label %middle, label %latch
+latch:
+  %k.next = add i64 %k, 1
+  %again = icmp ult i64 %k.next, 100
+  br i1 %again, label %outer, label %exit
+exit:
+  ret void
+}
+"""
+    text = _reduced(source)
+    outer = text[text.index("outer:") : text.index("middle:")]
+    assert outer.count(" = lshr ") == 1
+    assert outer.count(" = trunc ") == 1
+    assert outer.count(" = zext ") == 1
+    assert outer.count(" = shl ") == 1
+    assert "%stop = icmp eq i64 %lsr.shl, %i.next" in text
+    assert "%done = icmp eq i64 %lsr.shl, %j.next" in text
+
+
 def test_rewrite_exit_value_after_increment() -> None:
     # The exit value is the counter after its update: a post-increment use
     # expanded where the loop's other use of the counter expands the value

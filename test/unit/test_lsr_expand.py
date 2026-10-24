@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from io import StringIO
 from pathlib import Path
 
 from graph.dominance import compute_dominator_tree
@@ -43,3 +44,32 @@ def test_tested_value_reuse_requires_consuming_branch_dominance() -> None:
         assert isinstance(result, Instruction)
         assert result is not twice
         assert result.flags == 0
+
+
+def test_cast_reuse_requires_no_flags() -> None:
+    # A truncation just before is reused, but not one that promises its
+    # value fits: that one is poison where the expansion is not.
+    source = """
+define i32 @f(i64 %x, i64 %y) {
+entry:
+  %plain = trunc i64 %x to i32
+  %fits = trunc nuw i64 %y to i32
+  ret i32 0
+}
+"""
+    module = parse(StringIO(source))
+    assert module is not None
+    function = module.symbols["f"]
+    assert isinstance(function, Function)
+    (entry,) = function.basic_blocks
+    dominators = compute_dominator_tree(
+        entry, BasicBlock.predecessors, BasicBlock.successors
+    )
+    expander = Expander(LoopRecurrences([]), dominators, Namer(function))
+    plain, fits, ret = entry.instructions
+    x, y = function.arguments
+    assert expander.convert(x, plain.type, ret) is plain
+    result = expander.convert(y, fits.type, ret)
+    assert result is not fits
+    assert isinstance(result, Instruction)
+    assert result.flags == 0

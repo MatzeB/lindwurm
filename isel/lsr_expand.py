@@ -433,7 +433,7 @@ class Expander:
             folded = _fold(kind, lhs.value, rhs.value, bits)
             if folded is not None:
                 return ConstantInt(type=lhs.type, value=folded)
-        found = self._scan(before, kind, lhs, rhs)
+        found = self._scan(before, kind, (lhs, rhs))
         if found is not None:
             return found
         before = self._hoisted(before, lhs, rhs)
@@ -442,16 +442,23 @@ class Expander:
         return self._emit(kind(None, lhs.type, lhs, rhs), before, name)
 
     def _scan(
-        self, before: Instruction, kind: type, lhs: Value, rhs: Value
+        self,
+        before: Instruction,
+        kind: type,
+        operands: tuple[Value, ...],
+        result: Type | None = None,
     ) -> Instruction | None:
+        """`InsertBinop`'s search: an instruction of `kind` without flags on
+        `operands`, of type `result` if given, among the six before
+        `before`. Constants match by value, as LLVM's uniqued ones do."""
         instructions = before.parent.instructions
         index = instructions.index(before)
         for candidate in reversed(instructions[max(0, index - 6) : index]):
             if (
                 type(candidate) is kind
-                and candidate.operands[0] is lhs
-                and candidate.operands[1] is rhs
                 and not candidate.flags
+                and (result is None or candidate.type == result)
+                and all(map(_same_value, candidate.operands, operands))
             ):
                 return candidate
         return None
@@ -466,6 +473,9 @@ class Expander:
                 number %= 1 << source
             return ConstantInt(type=type, value=wrap(number, bits))
         before = self._hoisted(before, value)
+        found = self._scan(before, kind, (value,), type)
+        if found is not None:
+            return found
         return self._emit(kind(type, None, value), before, "lsr.cast")
 
     def convert(self, value: Value, type: Type, before: Instruction) -> Value:
@@ -925,3 +935,14 @@ def _fold(kind: type, lhs: int, rhs: int, bits: int) -> int | None:
     if kind is UDiv:
         return wrap((lhs & unsigned) // (rhs & unsigned), bits) if rhs else None
     return None
+
+
+def _same_value(a: Value, b: Value) -> bool:
+    if a is b:
+        return True
+    return (
+        isinstance(a, ConstantInt)
+        and isinstance(b, ConstantInt)
+        and a.type == b.type
+        and a.value == b.value
+    )

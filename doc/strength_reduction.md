@@ -344,14 +344,20 @@ the same step they become one sum at the join, InstCombine's
 `foldPHIArgBinOpIntoPHI`: otherwise each branch would increment and the
 join copy (SIBsim4's `exon_cores`), where a new phi increments once.
 
-Reuse of nearby identical instructions compares operands by identity, so a
-constant operand never matches, unlike LLVM's uniqued constants. Matching
-constants by value would share more, but a shared value has several uses,
-and the simplifications that fold a chain of single uses stop at it: two
-expansions of `zext (trunc (lshr %n, 3)) << 3` sharing their `lshr` keep
-the shift, mask and shift that each alone simplifies to `and %n, -8`.
-(The x86 selector no longer stands in the way: it folds a shared index
-scaling into every address that reads it, doc/x86_isel.md.)
+Reuse of nearby identical instructions, LLVM's search of the six
+instructions before the insertion point in `InsertBinop`, compares
+constant operands by value: ours are not uniqued as LLVM's are, and by
+identity a constant never matches. Casts are searched for the same way.
+LLVM's expander creates its truncations and extensions anew and leaves
+them to SelectionDAG, whose nodes are unique within a block; without
+that, two expansions of `zext (trunc (lshr %n, 3)) << 3` would share
+only their `lshr`, and the simplifications that fold a chain of single
+uses stop at a shared value: the shift, mask and shift that each alone
+simplifies to `and %n, -8` would stay (CrystalMk's `Crystal_Cholesky`).
+A program's instruction with flags is not reused, since a flag makes
+its result poison where the expansion has a value. Sharing gives values
+several uses, which the x86 selector accepts for an index scaling: it
+folds a shared one into every address that reads it (doc/x86_isel.md).
 
 A reused phi's increments lose `nsw` and `nuw`: the expressions describe
 arithmetic modulo the width, and a reused counter may serve uses at
