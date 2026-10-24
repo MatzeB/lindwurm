@@ -130,17 +130,17 @@ sums to address matching, which also lost gobmk `fastlib`'s −16.6M and
 half of `incremental_order_moves`'s gain; `b8b274bb` restricts the
 exception to sums whose narrow value has other users, and both are back.
 
-The three longer programs lose in register allocation. fannkuch's generic MIR differs only in strength reduction's
-trip count masks, `and`/`shl` for `lshr`/`trunc`/`zext`/`shl`, strictly
-fewer instructions; the allocator then spills `zext n` inside the outer
-permutation loop on every iteration where base spilled it once before
-the loop, and adds a register swap: +67M stack stores and +134M moves
-against −53M shifts. nbench `DoNumSortIteration` (+16.4M moves) has only
-mask changes too; a push and a stack slot disappear, but its copy loops
-get a different assignment. agrep's `agrep()` (+61.5K, +51K stack loads)
-gets the intended changes, one load extended for three `sext`s, a merged
-block argument, masks and a `zext` of a byte load moved up, and pays for
-them in assignment.
+The three longer programs lose in register allocation. fannkuch's generic
+MIR differs only in strength reduction's trip count masks, `and`/`shl` for
+`lshr`/`trunc`/`zext`/`shl`, strictly fewer instructions; the allocator
+then spills `zext n` inside the outer permutation loop on every iteration
+where base spilled it once before the loop, and adds a register swap: +67M
+stack stores and +134M moves against −53M shifts. nbench
+`DoNumSortIteration` (+16.4M moves) has only mask changes too; a push and
+a stack slot disappear, but its copy loops get a different assignment.
+agrep's `agrep()` (+61.5K, +51K stack loads) gets the intended changes,
+one load extended for three `sext`s, a merged block argument, masks and a
+`zext` of a byte load moved up, and pays for them in assignment.
 
 What stays over llc in the lead functions is allocation, recorded in L9
 and L10: `hypre_BoomerAMGSeqRelax` +500M, all stack accesses, two reloads
