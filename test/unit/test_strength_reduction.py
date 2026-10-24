@@ -415,6 +415,90 @@ exit:
     ]
 
 
+def test_pointer_advanced_in_either_branch_is_kept() -> None:
+    # gcc's htab_traverse: each branch advances the pointer by its own GEP
+    # and tests it, and the latch joins the two. SCEV takes no phi of GEPs
+    # for a recurrence, so LLVM keeps the loop. Ours does; reusing %p, with
+    # the join for its increment, and the branches' GEPs for the tests it
+    # keeps the loop as LLVM does, not as a new phi incremented once more
+    # in the latch. The tests' new GEPs give way to the branches' own.
+    source = """
+declare i32 @g(ptr)
+define void @f(ptr %a, ptr %end) {
+entry:
+  br label %loop
+loop:
+  %p = phi ptr [ %a, %entry ], [ %p.next, %latch ]
+  %v = load ptr, ptr %p
+  %empty = icmp ult ptr %v, inttoptr (i64 2 to ptr)
+  br i1 %empty, label %skip, label %visit
+visit:
+  %r = call i32 @g(ptr %p)
+  %go = icmp ne i32 %r, 0
+  %q = getelementptr inbounds i8, ptr %p, i64 8
+  %q.more = icmp ult ptr %q, %end
+  %more = select i1 %go, i1 %q.more, i1 false
+  br i1 %more, label %latch, label %exit
+skip:
+  %s = getelementptr inbounds i8, ptr %p, i64 8
+  %s.more = icmp ult ptr %s, %end
+  br i1 %s.more, label %latch, label %exit
+latch:
+  %p.next = phi ptr [ %s, %skip ], [ %q, %visit ]
+  br label %loop
+exit:
+  ret void
+}
+"""
+    text = _reduced(source)
+    body = text[text.index("loop:") : text.index("exit:")]
+    assert "lsr.iv" not in body
+    assert "  %p = phi ptr [%a, %entry], [%p.next, %latch]" in body
+    assert "  %p.next = phi ptr [%s, %skip], [%q, %visit]" in body
+
+
+def test_counter_advanced_in_either_branch_only_for_the_join() -> None:
+    # Both branches add 1 to %i for the join alone; their tests read %i
+    # (in SIBsim4's exon_cores the rewrite turned tests of the sums into
+    # such). One sum at the join replaces the branches' sums, rather than
+    # an increment in each branch and a copy at the join.
+    source = """
+declare i32 @g(i64)
+define void @f(ptr %a, i64 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %latch ]
+  %p = getelementptr inbounds i64, ptr %a, i64 %i
+  %v = load i64, ptr %p
+  %empty = icmp eq i64 %v, 0
+  br i1 %empty, label %skip, label %visit
+visit:
+  %r = call i32 @g(i64 %i)
+  %go = icmp ne i32 %r, 0
+  %j = add nuw i64 %i, 1
+  %i.more = icmp ne i64 %i, %n
+  %more = select i1 %go, i1 %i.more, i1 false
+  br i1 %more, label %latch, label %exit
+skip:
+  %k = add nuw i64 %i, 1
+  %k.more = icmp ne i64 %i, %n
+  br i1 %k.more, label %latch, label %exit
+latch:
+  %i.next = phi i64 [ %k, %skip ], [ %j, %visit ]
+  br label %loop
+exit:
+  ret void
+}
+"""
+    text = _reduced(source)
+    body = text[text.index("loop:") : text.index("exit:")]
+    assert "lsr.iv" not in body
+    assert "  %i = phi i64 [0, %entry], [%k, %latch]" in body
+    assert body.count(" = add ") == 1
+    assert "latch:\n  %k = add i64 %i, 1\n  br label %loop" in body
+
+
 def test_rewrite_exit_value_after_increment() -> None:
     # The exit value is the counter after its update: a post-increment use
     # expanded where the loop's other use of the counter expands the value

@@ -7,13 +7,17 @@ extensions, quotients, opaque values), as LLVM IR instructions and returns
 the value. `node_of()` builds the tree of an `Expression`.
 
 - A recurrence of a loop reuses a header phi that computes it and increments
-  itself with a plain add, sub or byte PtrAdd, unless its start or step
+  itself with a plain add, sub or byte PtrAdd, or with a phi that joins
+  such increments from the loop's branches, unless its start or step
   reads a recurrence of an enclosing loop after its increment; the reused
   increments lose their `nsw` and `nuw`, which the descriptions do not
   model and new uses may not keep. Otherwise it becomes a new
   phi, `lsr.iv`, with its start expanded in the preheader and its increment
   `lsr.iv.next` placed at the increment position. A post-increment use reads
   the increment.
+- After the rewrite, `Expander.sink_joined_increments()` lets uses of the
+  phi plus the step read a branch's increment that dominates them, and
+  makes equal branch increments that only the join reads one at the join.
 - Everything else hoists as far out of the loop nest as its operands allow:
   invariants go to the preheader. Sums with a pointer become PtrAdds of the
   pointer, constant products `shl` for powers of two and `mul` otherwise,
@@ -68,7 +72,7 @@ from llvm_ir.instructions import (
     UDiv,
     ZExt,
 )
-from llvm_ir.transform import insert_before
+from llvm_ir.transform import erase_instruction, insert_before, replace_all_uses_with
 from llvm_ir.types import IntegerType, PointerType, Type
 from llvm_ir.values import Value
 
@@ -321,6 +325,8 @@ class Expander:
         # Loops whose recurrences post-increment uses read incremented.
         self.post_increment: set[BasicBlock] = set()
         self.new_phis: list[Phi] = []
+        # Reused header phis whose increment joins those of branches.
+        self.reused_joins: list[tuple[Phi, Phi]] = []
 
     # Loops.
 
@@ -705,6 +711,10 @@ class Expander:
             increment = phi.operands[phi.operands.index(latch) - 1]
             if self._plain_increment_of(phi, increment, preheader_end):
                 _drop_wrap_flags(phi, increment)
+                if isinstance(increment, Phi) and not any(
+                    join is increment for _, join in self.reused_joins
+                ):
+                    self.reused_joins.append((phi, increment))
                 return phi
         return None
 
@@ -723,6 +733,26 @@ class Expander:
         return False
 
     def _plain_increment_of(
+        self, phi: Phi, increment: Value, preheader_end: Instruction
+    ) -> bool:
+        """Whether `increment` adds invariants to `phi`. A phi of the loop
+        that joins such increments from its branches counts as well: the
+        analysis described it, so they all add the same (gcc's
+        `htab_traverse`, which advances a pointer in either branch). LLVM's
+        `isExpandedAddRecExprPHI` takes one chain only, but SCEV describes
+        no such phi of GEPs, and a new phi would recompute the increment."""
+        if (
+            isinstance(increment, Phi)
+            and increment.parent is not phi.parent
+            and increment.parent in self.manager.loops[phi.parent].blocks
+        ):
+            return all(
+                self._plain_chain_of(phi, incoming, preheader_end)
+                for incoming in increment.operands[0::2]
+            )
+        return self._plain_chain_of(phi, increment, preheader_end)
+
+    def _plain_chain_of(
         self, phi: Phi, increment: Value, preheader_end: Instruction
     ) -> bool:
         current: Value = increment
@@ -781,6 +811,56 @@ class Expander:
         phi.__post_init__()
         return phi
 
+    def sink_joined_increments(self) -> None:
+        """After the rewrite, the joins of reused phis' increments. The
+        rewrite computes sums of the phi and the step anew where uses read
+        it incremented; those the branch's own increment dominates read
+        that instead. If then nothing but the join reads the increments,
+        all the same, they become one at the join, as InstCombine's
+        `foldPHIArgBinOpIntoPHI` does: the branches' sums pay where they
+        serve tests after the increment (gcc's `htab_traverse`), but where
+        the rewrite tests before it, they would cost an increment per
+        branch and a copy at the join (SIBsim4's `exon_cores`)."""
+        for phi, join in self.reused_joins:
+            if join._parent is None:
+                continue
+            incomings: list[Value] = []
+            for incoming in join.operands[0::2]:
+                if not any(incoming is known for known in incomings):
+                    incomings.append(incoming)
+            if not all(_same_increment(phi, incomings[0], i) for i in incomings):
+                continue
+            for incoming in incomings:
+                self._merge_copies(phi, incoming)
+            if not all(
+                use.user is join for incoming in incomings for use in incoming.uses
+            ):
+                continue
+            first = incomings[0]
+            assert isinstance(first, Instruction)
+            first.parent.instructions.remove(first)
+            first._parent = None
+            insert_before(self._first_insertion(join.parent), first)
+            replace_all_uses_with(join, first)
+            erase_instruction(join)
+            for incoming in incomings[1:]:
+                assert isinstance(incoming, Instruction)
+                erase_instruction(incoming)
+
+    def _merge_copies(self, phi: Phi, increment: Value) -> None:
+        """Uses of sums of `phi` like `increment` that it dominates read it."""
+        for use in list(phi.uses):
+            copy = use.user
+            if (
+                copy is not increment
+                and isinstance(copy, Instruction)
+                and copy._parent is not None
+                and _same_increment(phi, increment, copy)
+                and self.dominates(increment, copy)
+            ):
+                replace_all_uses_with(copy, increment)
+                erase_instruction(copy)
+
     def _add_rec(self, node: AddRecNode, before: Instruction) -> Value:
         phi = self.phi_for(node)
         if node.header not in self.post_increment:
@@ -801,11 +881,33 @@ def _drop_wrap_flags(phi: Phi, increment: Value) -> None:
     """Clear `nsw` and `nuw` on the increments from `phi` to `increment`,
     which `_plain_increment_of()` accepted: a phi reused for a recurrence
     computes it modulo its width, also where a flag would make it poison."""
+    if isinstance(increment, Phi):
+        for incoming in increment.operands[0::2]:
+            _drop_wrap_flags(phi, incoming)
+        return
     current = increment
     while current is not phi:
         assert isinstance(current, (Add, Sub, PtrAdd))
         current.flags &= ~(FLAG_NSW | FLAG_NUW)
         current = current.operands[0]
+
+
+def _same_increment(phi: Phi, first: Value, other: Value) -> bool:
+    """Whether `other` adds to `phi` what `first` does, in one step."""
+    if not isinstance(first, (Add, Sub, PtrAdd)) or type(other) is not type(first):
+        return False
+    assert isinstance(other, Instruction)
+    if first.operands[0] is not phi or other.operands[0] is not phi:
+        return False
+    step, other_step = first.operands[1], other.operands[1]
+    if step is other_step:
+        return True
+    return (
+        isinstance(step, ConstantInt)
+        and isinstance(other_step, ConstantInt)
+        and step.type == other_step.type
+        and step.value == other_step.value
+    )
 
 
 def _fold(kind: type, lhs: int, rhs: int, bits: int) -> int | None:

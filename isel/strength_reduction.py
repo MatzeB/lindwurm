@@ -2771,6 +2771,7 @@ class _Instance:
         for chain in self.chains:
             self._generate_chain(chain, dead)
         _delete_dead(dead)
+        expander.sink_joined_increments()
         self._move_increments()
         _delete_dead_phis(header)
         self._replace_congruent_phis()

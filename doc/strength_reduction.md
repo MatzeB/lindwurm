@@ -329,6 +329,29 @@ path, or before that branch, is insufficient when the original arithmetic
 has poison-generating flags. Recurrences retain their explicit expansion
 because the requested pre/post-increment interpretation can differ.
 
+A header phi whose back-edge value is a phi of the loop joining plain
+increments, one from each branch, is reused too, beyond LLVM's
+`isExpandedAddRecExprPHI`, which follows a single chain. SCEV describes no
+such phi of GEPs, so LLVM's LSR never sees the loop and leaves it alone; our
+analysis describes it, and a new `lsr.iv` would then add the step once more
+in the latch, next to the branches' own increments (gcc's `htab_traverse`).
+Reusing the phi keeps the loop as LLVM leaves it. The rewrite expands the
+branches' tests after the increment as new sums of the phi and the step;
+after it, those read the branch's own increment where that dominates them.
+Where the chosen formulas test before the increment instead, nothing but
+the join reads the branches' increments any more, and when they all add
+the same step they become one sum at the join, InstCombine's
+`foldPHIArgBinOpIntoPHI`: otherwise each branch would increment and the
+join copy (SIBsim4's `exon_cores`), where a new phi increments once.
+
+Reuse of nearby identical instructions compares operands by identity, so a
+constant operand never matches, unlike LLVM's uniqued constants. That is
+deliberate: matching constants by value shares a partial address such as
+`%lsr.iv + 4 * %j` among the loads that add their offsets to it, and our
+selector folds only an address computed for its user alone. llc folds the
+whole address into each load all the same, as CodeGenPrepare sinks a copy
+of the shared part to every user.
+
 A reused phi's increments lose `nsw` and `nuw`: the expressions describe
 arithmetic modulo the width, and a reused counter may serve uses at
 iterations where a flag made the original value poison. LLVM keeps them.
