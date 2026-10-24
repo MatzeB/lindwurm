@@ -267,7 +267,13 @@ Implemented operations:
 - Integer truncation, zero extension, and sign extension between supported
   vector shapes. Truncation first sign-extends each lane's retained low bits,
   making signed saturation packs exact. Qword-to-dword truncation gathers the
-  low halves with PSHUFD. Extensions unpack with zero or replicated sign
+  low halves with PSHUFD. Lanes whose top half and one more bit already copy
+  the sign (`num_sign_bits()` of the source, isel/simplify/known_bits.py),
+  as compare masks narrowed to the width of the data they select do, pack
+  without the shifts, as LLVM's truncateVectorWithPACKSS packs them; so do
+  qwords of a YMM register that fit in a word, `vextracti128` and one
+  `vpackssdw` of the dwords instead of `vpshufd`, `vextracti128` and
+  `vpunpcklqdq`. Extensions unpack with zero or replicated sign
   bits, or with SSE4.1 are one PMOVSX/PMOVZX to any wider lane. Where the
   lanes are a load only the extension reads, PMOVSX/PMOVZX reads them from
   memory (`_extend_load()`), as LLVM folds it; the memory operand is as wide
@@ -501,9 +507,9 @@ one of 256 (`_ymm_conversion()`): extensions read an XMM register
 (`vpmovzx`, `vpmovsx`, `vcvtps2pd`, `vcvtdq2pd`), and the narrowing ones
 write one: `vcvtpd2ps` and `vcvttpd2dq` directly, a truncation by a first
 halving in each half of the YMM register (`pshufd` of the low dwords, or a
-shift up and an arithmetic shift down for a signed pack), then
-`vextracti128` and the 128-bit `punpcklqdq` or pack that joins the halves
-(`_halve_ymm()`), the rest as for 128 bits. Wider vectors convert in pieces
+shift up and an arithmetic shift down for a signed pack, neither where the
+lanes have the sign bits a pack needs), then `vextracti128` and the 128-bit
+`punpcklqdq` or pack that joins the halves (`_halve_ymm()`), the rest as for 128 bits. Wider vectors convert in pieces
 of 256 bits, which piece mode puts together from or takes apart into halves:
 `vextracti128` takes a half out, and two halves join by `vinserti128`
 (`_ymm_shuffle()`). An extension that widens four or eight times takes

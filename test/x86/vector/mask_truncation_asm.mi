@@ -1,0 +1,179 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @lt_pd_dwords(ptr, ptr, ptr, ptr) #0
+declare void @lt_pd_words(ptr, ptr, ptr, ptr) #0
+declare void @lt_ps_words(ptr, ptr, ptr, ptr) #0
+declare void @lt_ps_words_sse(ptr, ptr, ptr, ptr) #1
+declare void @high_words(ptr, ptr) #0
+declare void @high_bits17(ptr, ptr) #0
+attributes #0 = { nounwind "target-cpu"="haswell" }
+attributes #1 = { nounwind "target-cpu"="x86-64" }
+}
+g = import generic
+func @lt_pd_dwords {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %x:llvm<ptr>, %y:llvm<ptr>, %o:llvm<ptr>):
+    %1:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %va:llvm<<4 x double>>, %2:state = g.load [align=32] %a, %0
+    %vx:llvm<<4 x i32>>, %3:state = g.load [align=16] %x, %0
+    %vy:llvm<<4 x i32>>, %4:state = g.load [align=16] %y, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %va, %1
+    %s:llvm<<4 x i32>> = g.select %c, %vx, %vy
+    %5:state = g.store [align=16] %s, %o, %6
+    %6:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// lt_pd_dwords:
+// 	vmovups	(%rdi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vcmppd	$1, %ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpackssdw	%xmm1, %xmm0, %xmm1
+// 	vmovups	(%rdx), %xmm0
+// 	vmovups	(%rsi), %xmm2
+// 	vpblendvb	%xmm1, %xmm2, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rcx)
+// 	vzeroupper
+// 	retq
+// ```
+func @lt_pd_words {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %x:llvm<ptr>, %y:llvm<ptr>, %o:llvm<ptr>):
+    %1:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
+    %va:llvm<<4 x double>>, %2:state = g.load [align=32] %a, %0
+    %vx:llvm<<4 x i16>>, %3:state = g.load [align=8] %x, %0
+    %vy:llvm<<4 x i16>>, %4:state = g.load [align=8] %y, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %va, %1
+    %s:llvm<<4 x i16>> = g.select %c, %vx, %vy
+    %5:state = g.store [align=8] %s, %o, %6
+    %6:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// lt_pd_words:
+// 	vmovups	(%rdi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vcmppd	$1, %ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpackssdw	%xmm1, %xmm0, %xmm1
+// 	vpackssdw	%xmm1, %xmm1, %xmm1
+// 	vmovsd	(%rdx), %xmm0
+// 	vmovsd	(%rsi), %xmm2
+// 	vpblendvb	%xmm1, %xmm2, %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rcx)
+// 	vzeroupper
+// 	retq
+// ```
+func @lt_ps_words {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %x:llvm<ptr>, %y:llvm<ptr>, %o:llvm<ptr>):
+    %1:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
+    %va:llvm<<8 x float>>, %2:state = g.load [align=32] %a, %0
+    %vx:llvm<<8 x i16>>, %3:state = g.load [align=16] %x, %0
+    %vy:llvm<<8 x i16>>, %4:state = g.load [align=16] %y, %0
+    %c:llvm<<8 x i1>> = g.fcmp [pred=$g.olt] %va, %1
+    %s:llvm<<8 x i16>> = g.select %c, %vx, %vy
+    %5:state = g.store [align=16] %s, %o, %6
+    %6:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// lt_ps_words:
+// 	vmovups	(%rdi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vcmpps	$1, %ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpackssdw	%xmm1, %xmm0, %xmm1
+// 	vmovups	(%rdx), %xmm0
+// 	vmovups	(%rsi), %xmm2
+// 	vpblendvb	%xmm1, %xmm2, %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rcx)
+// 	vzeroupper
+// 	retq
+// ```
+func @lt_ps_words_sse {
+  attributes nounwind "target-cpu"="x86-64"
+  ^entry(%0:state, %a:llvm<ptr>, %x:llvm<ptr>, %y:llvm<ptr>, %o:llvm<ptr>):
+    %1:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %va:llvm<<4 x float>>, %2:state = g.load [align=16] %a, %0
+    %vx:llvm<<4 x i16>>, %3:state = g.load [align=8] %x, %0
+    %vy:llvm<<4 x i16>>, %4:state = g.load [align=8] %y, %0
+    %c:llvm<<4 x i1>> = g.fcmp [pred=$g.olt] %va, %1
+    %s:llvm<<4 x i16>> = g.select %c, %vx, %vy
+    %5:state = g.store [align=8] %s, %o, %6
+    %6:state = g.state_join %2:state, %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// lt_ps_words_sse:
+// 	movups	(%rdi), %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	cmpps	$1, %xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packssdw	%xmm0, %xmm1
+// 	movsd	(%rsi), %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	andps	%xmm0, %xmm2
+// 	movsd	(%rdx), %xmm0
+// 	andnps	%xmm0, %xmm1
+// 	orps	%xmm1, %xmm2
+// 	movsd	%xmm2, (%rcx)
+// 	retq
+// ```
+func @high_words {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %o:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 16, i32 16, i32 16, i32 16, i32 16, i32 16, i32 16, i32 16>"]
+    %v:llvm<<8 x i32>>, %2:state = g.load [align=32] %a, %0
+    %h:llvm<<8 x i32>> = g.ashr %v, %1
+    %t:llvm<<8 x i16>> = g.trunc %h
+    %3:state = g.store [align=16] %t, %o, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// high_words:
+// 	vmovups	(%rdi), %ymm0
+// 	vpsrad	$16, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpackssdw	%xmm1, %xmm0, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```
+func @high_bits17 {
+  attributes nounwind "target-cpu"="haswell"
+  ^entry(%0:state, %a:llvm<ptr>, %o:llvm<ptr>):
+    %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 15, i32 15, i32 15, i32 15, i32 15, i32 15, i32 15, i32 15>"]
+    %v:llvm<<8 x i32>>, %2:state = g.load [align=32] %a, %0
+    %h:llvm<<8 x i32>> = g.ashr %v, %1
+    %t:llvm<<8 x i16>> = g.trunc %h
+    %3:state = g.store [align=16] %t, %o, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// high_bits17:
+// 	vmovups	(%rdi), %ymm0
+// 	vpsrad	$15, %ymm0, %ymm0
+// 	vpslld	$16, %ymm0, %ymm0
+// 	vpsrad	$16, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpackssdw	%xmm1, %xmm0, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// ```

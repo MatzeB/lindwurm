@@ -1321,27 +1321,25 @@ func @zext_v8i32 {
 //     @const.zext_v8i32.v256.8000003280000032800000328000003280000032800000328000003280000032 = private unnamed_addr constant <4 x i64> <i64 -9223371819958927310, i64 -9223371819958927310, i64 -9223371819958927310, i64 -9223371819958927310>, align 32
 //   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.VMOVUPSmr [32(#2)] %21:state, %15:x.vr128, %3:x.gr64
-//     %12:x.vr256 = x.VPSLLDYri [16] %16:x.vr256
-//     %13:x.vr256 = x.VPSRADYri [16] %12:x.vr256
-//     %14:x.vr128 = x.VEXTRACTI128rri [1] %13:x.vr256
-//     %15:x.vr128 = x.VPACKSSDWrr %13:x.vr256<sub_xmm>, %14:x.vr128
-//     %16:x.vr256 = x.VPCMPGTDYrr %18:x.vr256, %20:x.vr256
-//     %17:state, %18:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
-//     %19:state, %20:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
-//     %21:state = x.VMOVUPSYmr [(#2)] %22:state, %23:x.vr256, %3:x.gr64
-//     %22:state = g.state_join %17:state, %19:state
-//     %23:x.vr256 = x.VANDPSYrr %24:x.vr256, %26:x.vr256
-//     %24:x.vr256 = x.VANDPSYrr %16:x.vr256, %33:x.vr256
-//     %25:state, %26:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.0000000100000001000000010000000100000001000000010000000100000001@RIPREL] %27:state
-//     %27:state = g.arbitrary [state]
-//     %28:state, %29:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %27:state
-//     %30:x.vr256 = x.VXORPSYrr %18:x.vr256, %29:x.vr256
-//     %31:state, %32:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.8000003280000032800000328000003280000032800000328000003280000032@RIPREL] %27:state
-//     %33:x.vr256 = x.VPCMPGTDYrr %32:x.vr256, %30:x.vr256
+//     %11:state = x.VMOVUPSmr [32(#2)] %19:state, %13:x.vr128, %3:x.gr64
+//     %12:x.vr128 = x.VEXTRACTI128rri [1] %14:x.vr256
+//     %13:x.vr128 = x.VPACKSSDWrr %14:x.vr256<sub_xmm>, %12:x.vr128
+//     %14:x.vr256 = x.VPCMPGTDYrr %16:x.vr256, %18:x.vr256
+//     %15:state, %16:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %1:x.gr64
+//     %17:state, %18:x.vr256 = x.VMOVUPSYrm [(#1)] %0:state, %2:x.gr64
+//     %19:state = x.VMOVUPSYmr [(#2)] %20:state, %21:x.vr256, %3:x.gr64
+//     %20:state = g.state_join %15:state, %17:state
+//     %21:x.vr256 = x.VANDPSYrr %22:x.vr256, %24:x.vr256
+//     %22:x.vr256 = x.VANDPSYrr %14:x.vr256, %31:x.vr256
+//     %23:state, %24:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.0000000100000001000000010000000100000001000000010000000100000001@RIPREL] %25:state
+//     %25:state = g.arbitrary [state]
+//     %26:state, %27:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.8000000080000000800000008000000080000000800000008000000080000000@RIPREL] %25:state
+//     %28:x.vr256 = x.VXORPSYrr %16:x.vr256, %27:x.vr256
+//     %29:state, %30:x.vr256 = x.VMOVUPSYrm [@const.zext_v8i32.v256.8000003280000032800000328000003280000032800000328000003280000032@RIPREL] %25:state
+//     %31:x.vr256 = x.VPCMPGTDYrr %30:x.vr256, %28:x.vr256
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%34:state, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
+//   ^exit(%32:state, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
 // }
 // ```
 // Guard reduce_and_v8i32: icmp sgt <8 x i32> %a, %b; preserve matching lanes

@@ -108,8 +108,6 @@ func @ult_16i16 {
 // 	vxorps	%ymm2, %ymm0, %ymm0
 // 	vxorps	%ymm2, %ymm1, %ymm1
 // 	vpcmpgtw	%ymm0, %ymm1, %ymm1
-// 	vpsllw	$8, %ymm1, %ymm1
-// 	vpsraw	$8, %ymm1, %ymm1
 // 	vextracti128	$1, %ymm1, %xmm0
 // 	vpacksswb	%xmm0, %xmm1, %xmm0
 // 	vpmovmskb	%xmm0, %eax

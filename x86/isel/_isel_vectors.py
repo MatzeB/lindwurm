@@ -17,6 +17,7 @@ from isel.generic_ops import LLVMValueType
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.masked_memory import masked_parts
+from isel.simplify.known_bits import num_sign_bits
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -1809,19 +1810,23 @@ def _integer_cast(ctx: X86ISel, instruction: Operation) -> Value | Forward:
         if saturated is not None:
             return saturated
     result: Value = source
+    # Copies of the sign bit at the top of each lane, which let a signed pack
+    # truncate without shifting first.
+    sign_bits = num_sign_bits(source) if width > target_width else 1
     if vector_bits(source_type) == 256 and width > target_width:
         # The first halving in each half of the YMM register, then the two
         # halves joined into one XMM register; the rest as for 128 bits.
-        result = _halve_ymm(ctx, block, source, width)
+        result = _halve_ymm(ctx, block, source, width, sign_bits)
         width //= 2
+        sign_bits -= width
         outer = ctx.ymm
         ctx.ymm = False
         try:
-            return _truncate(ctx, block, result, width, target_width)
+            return _truncate(ctx, block, result, width, target_width, sign_bits)
         finally:
             ctx.ymm = outer
     if width > target_width:
-        return _truncate(ctx, block, result, width, target_width)
+        return _truncate(ctx, block, result, width, target_width, sign_bits)
     if width < target_width and X86Feature.FeatureSSE41 in ctx.policy.features:
         # pmovsx/pmovzx extend the low lanes to any wider size at once.
         stem = "PMOVSX" if signed else "PMOVZX"
@@ -1889,39 +1894,60 @@ def _extend_load(
 
 
 def _halve_lanes(
-    ctx: X86ISel, block: Block, value: Value, width: int
+    ctx: X86ISel,
+    block: Block,
+    value: Value,
+    width: int,
+    sign_bits: int,
+    joined: bool,
 ) -> tuple[Value, MIOperationName]:
     """The first step of truncating `width`-bit lanes to half the width in
     place, and the instruction that takes the new lanes of two registers
     into one: qwords move their low dwords down (`pshufd`), and wider lanes
     keep their low half as a signed number, which a signed saturating pack
-    then keeps intact."""
+    then keeps intact. Lanes with more than half their bits copies of the
+    sign (`sign_bits`), such as compare masks, are such a number already
+    and pack as they are; so do qwords whose value fits in a word, when
+    the halves of a YMM register are `joined`, since `packssdw` of their
+    dwords then leaves the low dword (LLVM's truncateVectorWithPACKSS)."""
     if width == 64:
+        if joined and sign_bits > 48:
+            return value, ins.I_PACKSSDWrr
         return _unary(ctx, block, ins.I_PSHUFDri, value, 0x88), ins.I_PUNPCKLQDQrr
     shift, sign, pack = (
         (ins.I_PSLLDri, ins.I_PSRADri, ins.I_PACKSSDWrr)
         if width == 32
         else (ins.I_PSLLWri, ins.I_PSRAWri, ins.I_PACKSSWBrr)
     )
+    if sign_bits > width // 2:
+        return value, pack
     value = _unary(ctx, block, shift, value, width // 2)
     return _unary(ctx, block, sign, value, width // 2), pack
 
 
-def _halve_ymm(ctx: X86ISel, block: Block, value: Value, width: int) -> Value:
+def _halve_ymm(
+    ctx: X86ISel, block: Block, value: Value, width: int, sign_bits: int
+) -> Value:
     """Lanes of half the width from a YMM register into an XMM one: halved
     in each half, then the halves joined (`_fold_halves()`)."""
-    halved, join = _halve_lanes(ctx, block, value, width)
+    halved, join = _halve_lanes(ctx, block, value, width, sign_bits, True)
     return _fold_halves(ctx, block, join, halved)
 
 
 def _truncate(
-    ctx: X86ISel, block: Block, value: Value, width: int, target_width: int
+    ctx: X86ISel,
+    block: Block,
+    value: Value,
+    width: int,
+    target_width: int,
+    sign_bits: int,
 ) -> Value | Forward:
     result = value
     while width > target_width:
-        halved, join = _halve_lanes(ctx, block, result, width)
+        halved, join = _halve_lanes(ctx, block, result, width, sign_bits, False)
         result = halved if width == 64 else _binary(ctx, block, join, halved, halved)
         width //= 2
+        sign_bits -= width
     return result if g.is_selected(result, ctx.function) else Forward(result)
 
 
