@@ -36,6 +36,51 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-24: a protected pointer plus a constant folded in its own block
+
+Branch `claude_2_index_scale`, scratch only. `protected_addresses()` keeps
+a pointer sum that a register consumer needs as a LEA, and every load and
+store through it then reads the LEA. lua's `lua_insert` (the entry below)
+loads through `p - 16`, which is also its phi input and compared, and pays
+a `lea` and a copy per iteration. The experiment exempted a pointer plus a
+constant whose addressing uses all lie in its own block. Counts only:
+DynamoRIO main-image instructions, `-j 8 -e '' --profile-summary`, state
+`~/llparse_bench_state_claude2`, runs `sc5_ext/run-50z_fuhi`,
+`sc5_func/run-r0imglbn`, `sc5_llvm/run-wwxt0jrs`.
+
+**rule** afe4b2f0; **fold** edff81e9, rule and the exemption; **cast
+fold** 8d266a16, fold, constants compared by value and an identical cast
+nearby reused by the expander.
+
+| Workload | rule | fold | cast fold |
+|---|---:|---:|---:|
+| gcc train.integrate, ref.166, ref.scilab, ref.c-typeck | 194,397,868,187 | +17,280,429 | +15,036,997 |
+| gobmk, eight train inputs | 307,199,616,319 | +122,818,448 | +174,715,971 |
+| hmmer train.leng100 | 239,836,759,878 | 0 | 0 |
+| libquantum train.143_25 | 6,121,406,819 | 0 | -632,467 |
+| zstd test, train, ref, decompress | 128,946,454,617 | -56,228,608 | -80,655,338 |
+| function_bench | | 0 | -1,275,523,200 |
+| LLVM test suite, 290 workloads | | +115,707,541 | +134,272,884 |
+
+Folding saves no instruction: the register use keeps the `lea`, and the
+access reads the sum's base and index, which then live up to it rather
+than ending at the `lea`. What changes is allocation. gobmk
+`do_play_move` +122.8M: the index of `lea 0xc(%r13,%r11,4)` stays live
+beside it, and a path taken 4.9M times on buzco takes three more copies.
+ray `Group::intersect` +119.8M: in front of a loop entered 30M times the
+list head and its first element trade registers, and three copies and
+one more callee-saved register follow. Also zstd
+`ZSTD_compressBlock_doubleFast_extDict_generic` +39.8M, lua `lua_type`
++20.6M (a copy into a six-way join), siod `leval` +17.1M, the two
+stepanov_vector quicksorts +16.7M, gcc `cse_insn` +12.2M and `fold_rtx`
++9.4M. The gains are of the same kind: zstd `ZSTD_compressBlock_fast`
+-45.5M, `ZSTD_buildSequencesStatistics` -27.0M and
+`HIST_count_parallel_wksp` -23.7M differ in copies and register choice,
+and lua `luaD_precall` -55.8M is an alignment `nop` its hot path no longer
+runs through. The exemption stays out; cast fold's difference to fold,
+fannkuch included, is the cast reuse.
+
+
 ## 2026-10-24: a shared index scaling folded into every address
 
 Branch `claude_2_index_scale`: afe4b2f0 lets the x86 selector fold a `shl`

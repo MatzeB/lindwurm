@@ -348,6 +348,9 @@ participate in address matching.
   Post-selection structural CSE cannot recover sharing between a LEA and
   arithmetic embedded in a memory operand. LLVM's block-local SelectionDAG
   keeps such cross-block pointers as values at selection time.
+  Within its own block, too, folding a protected sum into its accesses
+  saves nothing: the register use keeps the LEA, and the accesses keep the
+  sum's base and index live up to them, so only the allocation changes.
   `cg_test.py` and `llpc` accept `--no-x86-isel-am-protect` to disable the
   prepass for experiments; `--x86-isel-am-protect` enables it explicitly.
   Unprotected pointer-plus-constant calculations can become displacements.
