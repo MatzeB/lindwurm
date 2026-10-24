@@ -148,6 +148,13 @@ of a base and a `jmp` per row; `HPC_sparsemv` +94M (+3.5%), 37.5M of them
 stack accesses; `LU_factor` +396M, +204M stack accesses over base; Linpack
 keeps the resume index at `112(%rsp)` and the bounds at `120/128(%rsp)`.
 
+The branch was rebased onto main `925b299e` after these measurements.
+Main's `1b406693` had meanwhile moved extensions into their load's block
+and merged equal ones, the first part of `a15ab519`, and the rebase keeps
+main's version of it. Part of the gain above, such as gobmk
+`do_play_move`'s −19.3M extensions, was therefore on main already; the
+rest of the branch was not measured again against the new main.
+
 ## 2026-10-23: BLSR and poison bit-scan-index idioms
 
 Measured baseline **75d00328**, candidate **1f7b160a**. Both use the default
