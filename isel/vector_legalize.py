@@ -1809,6 +1809,9 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
         )
         return _emit(ctx, anchor, ops.I_ShuffleVector, typ, [a, b, new_mask]).results[0]
     if sources and all(g.value_type(v) == typ for v in sources):
+        transposed = _transpose(ctx, anchor, selected, typ)
+        if transposed is not None:
+            return transposed
         # More sources of the result's own type: fold them in one at a time,
         # each shuffle keeping what the previous ones placed.
         return _fold_sources(ctx, anchor, selected, sources, typ)
@@ -1890,6 +1893,54 @@ def _narrow_lane(
     return _subvector(ctx, anchor, value, first, min(narrow, typ.num_elements)), (
         number - first
     )
+
+
+def _transpose(
+    ctx: Context,
+    anchor: Operation,
+    selected: list[tuple[Value, int] | None],
+    typ: VectorType,
+) -> Value | None:
+    """A shuffle that takes lane k of a different source of type `typ` for
+    each of its lanes, as a column of a transpose: a tree of interleaves,
+    each of the low or high halves of two values, units of one lane
+    first, then of two and so on (`punpckl`/`punpckh` of dwords, then of
+    qwords), as LLVM lowers the strided shuffles of a transpose. The
+    columns of one transpose share the interleaves of each level, so its
+    shuffles take a few instructions per result rather than several per
+    lane. None for any other shuffle."""
+    lanes = typ.num_elements
+    if lanes < 2 or lanes & (lanes - 1) or len(selected) != lanes:
+        return None
+    items = [item for item in selected if item is not None]
+    values = [value for value, _ in items]
+    positions = {position for _, position in items}
+    if len(items) != lanes or len(set(values)) != lanes or len(positions) != 1:
+        return None
+    (position,) = positions
+    index_type = IntegerType(32)
+    unit = 1
+    while len(values) > 1:
+        half = lanes // unit // 2
+        high = position >= half
+        indices: list[Constant] = []
+        for q in range(lanes // unit):
+            first = (q // 2 + (half if high else 0)) * unit + (lanes if q % 2 else 0)
+            indices.extend(ConstantInt(index_type, first + t) for t in range(unit))
+        mask = ConstantVector(VectorType(index_type, lanes), indices)
+        values = [
+            _emit(
+                ctx,
+                anchor,
+                ops.I_ShuffleVector,
+                typ,
+                [values[i], values[i + 1], _constant(anchor, mask)],
+            ).results[0]
+            for i in range(0, len(values), 2)
+        ]
+        position %= half
+        unit *= 2
+    return values[0]
 
 
 def _fold_sources(

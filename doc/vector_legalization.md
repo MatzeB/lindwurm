@@ -328,6 +328,38 @@ one; `lower_vector_masks()` emits them on 128-bit chunks, which are legal by
 construction. As an operation without lanes it stays whole in the cut, and
 an operation next to it that unrolls hands it its lanes put together.
 
+### Strided shuffles
+
+A shuffle of a split vector takes each result piece from the pieces that
+hold its lanes (`_shuffle()`): one or two of them in one shuffle, more of
+them folded in one at a time (`_fold_sources()`), each step a shuffle of
+what is placed so far with the next source. The columns of a matrix, a
+shuffle taking every eighth lane of a `<64 x i32>` value, read one lane of
+each of four 128-bit pieces per result piece. Folded, every column costs
+three irregular two-source shuffles of its own (`shufps` pairs and
+`pshufb` on x86), and the eight columns of one transpose share none of
+them.
+
+Where each lane of a result piece comes from a different source, all at
+the same lane index k, the piece is built as a transpose tree instead
+(`_transpose()`): the sources in pairs, each pair interleaved by its low
+or high halves, whichever holds lane k (`punpckldq`/`punpckhdq`), then the
+results in pairs by units of two lanes (`punpcklqdq`/`punpckhqdq`), and so
+on until one value is left. Each step keeps the lane wanted at a known
+position in its unit, so the next step knows which half to take. The
+columns of one transpose differ only in k, so they build the same
+interleaves at the lower levels, and CSE leaves the instructions of a
+transpose: eight for a 4x4 matrix of dwords, rather than three per column
+piece, as LLVM's shuffle lowering gets from its unpack patterns.
+
+That covers the transposes of JM lencod's `HadamardSAD8x8`, whose eight
+columns of an 8x8 matrix are 128-bit pieces of four sources each. Not yet
+covered: transposes of whole YMM pieces (`vpunpck*` within the halves and
+`vperm2i128` across them, as llc does; a graph with such a shuffle now
+stays on 128-bit pieces), sources contributing more than one lane each,
+and a reduction over a permutation of all lanes, which needs no
+permutation at all.
+
 ### Unread pieces
 
 A split load becomes a load per piece, or per lane where its readers
@@ -502,11 +534,12 @@ code shows in the existing captures and is checked there.
 
 What is left, beyond the notes of the steps: aggregates with members that
 split (step 5), lanes of odd integer widths (step 8), demanded lanes
-through vector operations ("Unread pieces"), 256-bit types with
+through vector operations ("Unread pieces"), transposes of YMM pieces and
+reductions over permutations ("Strided shuffles"), 256-bit types with
 AVX alone and the outliers of the YMM cost estimate (step 9), and what the
 operation table of doc/x86_vectors.md lists as unrolled for want of a
-packed form in selection: qword min/max without SSE4.2, unsupported
-reduction shapes,
+packed form in selection: qword min/max without SSE4.2, qword `abs` and
+`abs` without SSSE3, unsupported reduction shapes,
 variable shifts, division by differing constants, conversions of other
 integer lanes, qword compares without SSE4.1/4.2 and vector GEPs.
 
