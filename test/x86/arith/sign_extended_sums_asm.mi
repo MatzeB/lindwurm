@@ -1,0 +1,146 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Sign extensions of sums of two values, and a load that a sign extension
+// and a `zext nneg` both read (isel/generic_rewrite.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @square_plus_offset(ptr, ptr, ptr, ptr, i64)
+declare i8 @two_arguments(ptr, i32, i32)
+declare i64 @count_signed_and_nonnegative(ptr, ptr)
+}
+g = import generic
+// gobmk's accumulate_influence: a square from the queue plus an offset loaded
+// before the loop indexes the board and goes back into the queue. The square
+// is loaded extended for its own index and the offset extended once before
+// the loop, so the sum is one 64-bit `lea`, not a 32-bit one and a `movslq`.
+func @square_plus_offset {
+  ^entry(%0:state, %queue:llvm<ptr>, %board:llvm<ptr>, %delta:llvm<ptr>, %out:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i8> = g.constant [constant="i8 0"]
+    %5:llvm<i8> = g.constant [constant="i8 0"]
+    %6:llvm<i64> = g.constant [constant="i64 2"]
+    %offset:llvm<i32>, %7:state = g.load [align=4] %delta, %0
+    g.br
+    > ^loop %7, %1
+  ^loop(%8:state, %k:llvm<i64>):
+    %lsr.shl1:llvm<i64> = g.shl %k, %6
+    %scevgep1:llvm<ptr> = g.ptr_add %queue, %lsr.shl1
+    %square:llvm<i32>, %9:state = g.load [align=4] %scevgep1, %8
+    %square.index:llvm<i64> = g.sext %square
+    %own:llvm<ptr> = g.ptr_add %board, %square.index
+    %own.color:llvm<i8>, %10:state = g.load [align=1] %own, %8
+    %own.empty:llvm<i1> = g.icmp [pred=$g.eq] %own.color, %5
+    %11:state = g.state_join %9:state, %10:state
+    g.br [probabilities=(0x30000000, 0x50000000)] %own.empty
+    > ^latch %11
+    > ^neighbour %11
+  ^neighbour(%12:state):
+    %next:llvm<i32> = g.add [flags=("nsw")] %offset, %square
+    %next.index:llvm<i64> = g.sext %next
+    %field:llvm<ptr> = g.ptr_add %board, %next.index
+    %color:llvm<i8>, %13:state = g.load [align=1] %field, %12
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %color, %4
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^push %13
+    > ^latch %13
+  ^push(%14:state):
+    %lsr.shl:llvm<i64> = g.shl %k, %3
+    %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
+    %15:state = g.store [align=4] %next, %scevgep, %14
+    g.br
+    > ^latch %15
+  ^latch(%16:state):
+    %k.next:llvm<i64> = g.add %k, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %k.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %16
+    > ^loop %16, %k.next
+  ^exit(%17:state):
+    g.return
+    > ^abi_exit %17
+  ^abi_exit(%18:state):
+}
+// ```output
+// square_plus_offset:
+// 	.cfi_startproc
+// 	movslq	(%rdx), %rdx
+// 	xorl	%eax, %eax
+// 	jmp	.LBB0_2
+// 	.p2align	4
+// .LBB0_1:
+// 	incq	%rax
+// 	cmpq	%rax, %r8
+// 	je	.LBB0_5
+// .LBB0_2:
+// 	movslq	(%rdi,%rax,4), %r9
+// 	cmpb	$0, (%rsi,%r9)
+// 	je	.LBB0_1
+// 	addq	%rdx, %r9
+// 	cmpb	$0, (%rsi,%r9)
+// 	jne	.LBB0_1
+// 	movl	%r9d, (%rcx,%rax,4)
+// 	jmp	.LBB0_1
+// .LBB0_5:
+// 	retq
+// 	.cfi_endproc
+// ```
+// Outside a loop, extending both arguments would cost an instruction more:
+// the extension stays behind the `add`.
+func @two_arguments {
+  ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>, %offset:llvm<i32>):
+    %sum:llvm<i32> = g.add [flags=("nsw")] %pos, %offset
+    %index:llvm<i64> = g.sext %sum
+    %field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %board, %index
+    %color:llvm<i8>, %1:state = g.load [align=1] %field, %0
+    g.return
+    > ^exit %1, %color
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// two_arguments:
+// 	.cfi_startproc
+// 	addl	%edx, %esi
+// 	movslq	%esi, %rsi
+// 	movzbl	(%rdi,%rsi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+// A count both sign extended and, where it is known to be positive, zero
+// extended `nneg`: one `movslq (mem)` serves both.
+func @count_signed_and_nonnegative {
+  ^entry(%0:state, %p:llvm<ptr>, %table:llvm<ptr>):
+    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %count:llvm<i32>, %2:state = g.load [align=4] %p, %0
+    %index:llvm<i64> = g.sext %count
+    %slot:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %table, %index
+    %v:llvm<i64>, %3:state = g.load [align=8] %slot, %0
+    %positive:llvm<i1> = g.icmp [pred=$g.sgt] %count, %1
+    %4:state = g.state_join %2:state, %3:state
+    g.br [probabilities=(0x50000000, 0x30000000)] %positive
+    > ^scaled %4
+    > ^exit %4
+  ^scaled(%5:state):
+    %wide:llvm<i64> = g.zext [flags=("nneg")] %count
+    %r:llvm<i64> = g.mul %v, %wide
+    g.return
+    > ^abi_exit %5, %r
+  ^exit(%6:state):
+    g.return
+    > ^abi_exit %6, %v
+  ^abi_exit(%7:state, %8:llvm<i64>):
+}
+// ```output
+// count_signed_and_nonnegative:
+// 	.cfi_startproc
+// 	movslq	(%rdi), %rdi
+// 	movq	(%rsi,%rdi,8), %rax
+// 	testl	%edi, %edi
+// 	jle	.LBB2_2
+// 	imulq	%rdi, %rax
+// 	retq
+// .LBB2_2:
+// 	retq
+// 	.cfi_endproc
+// ```

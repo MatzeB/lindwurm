@@ -12,7 +12,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Block, Operation, OperationName, OpOperand, Value
+from graph.loops import Loop, LoopInfo, compute_loopinfo
+from ir.ir import (
+    Block,
+    Operation,
+    OperationName,
+    OpOperand,
+    Value,
+    predecessor_blocks,
+    successor_blocks,
+    value_block,
+)
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
@@ -29,12 +39,13 @@ from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep
 from llvm_ir.instructions import (
     FLAG_DISJOINT,
+    FLAG_NNEG,
     FLAG_NSW,
     FLAG_NUW,
     Call,
     Predicate,
 )
-from llvm_ir.types import IntegerType, PointerType, VectorType, typ_i1
+from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_i1
 from mir.mifunction import MIFunction
 from mir.mistate import StateType
 
@@ -68,6 +79,16 @@ class RewriteContext:
     # The operations emit() made, whose results take the names of those
     # they replace.
     made: set[Operation] = field(default_factory=set)
+    # The loop tree, computed when a rule first asks; no rule changes the
+    # CFG.
+    _loops: LoopInfo[Block] | None = None
+
+    def loops(self) -> LoopInfo[Block]:
+        if self._loops is None:
+            self._loops = compute_loopinfo(
+                self.function.entry(), predecessor_blocks, successor_blocks
+            )
+        return self._loops
 
     def emit(
         self,
@@ -989,7 +1010,10 @@ def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> boo
     `movslq`), and the truncation costs nothing. An extension in another
     block moves into the load's, as CodeGenPrepare's moveExtToFormExtLoad
     does, and so dominates the load's other users; equal extensions of the
-    load in other blocks become this one."""
+    load in other blocks become this one, and so does a `zext nneg` of a
+    `sext`'s width: a count indexing memory and, where it is positive,
+    zero-extended for a loop is one `movslq (mem)`, not a `movl` and a
+    `movslq`."""
     if not ctx.extend_loads or operation.name not in (ops.I_SExt, ops.I_ZExt):
         return False
     loaded = operation.operands[0].value
@@ -1018,9 +1042,7 @@ def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> boo
     equal = [
         use.owner
         for use in users
-        if isinstance(use, OpOperand)
-        and use.owner.name is operation.name
-        and g.value_type(use.owner.results[0]) == wide
+        if isinstance(use, OpOperand) and _same_extension(operation, use.owner, wide)
     ]
     if any(
         isinstance(use, OpOperand)
@@ -1030,6 +1052,12 @@ def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> boo
     ):
         # Different extensions: leave the choice to selection.
         return False
+    flags = g.attr(operation, "flags") or 0
+    if flags & FLAG_NNEG and any(
+        not (g.attr(extension, "flags") or 0) & FLAG_NNEG for extension in equal
+    ):
+        # The merged extensions promise nothing about the sign.
+        set_attribute(operation, "flags", flags & ~FLAG_NNEG)
     block = load.block
     if operation.block is not block:
         operation.block.operations.remove(operation)
@@ -1055,6 +1083,19 @@ def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> boo
     for use in users:
         use.set(truncated)
     return True
+
+
+def _same_extension(operation: Operation, other: Operation, wide: Type) -> bool:
+    """Whether `other` extends the same value to the same result as
+    `operation`: the same extension to `wide`, or a `zext nneg` where
+    `operation` is a `sext`."""
+    if other.name is not operation.name and not (
+        operation.name is ops.I_SExt
+        and other.name is ops.I_ZExt
+        and (g.attr(other, "flags") or 0) & FLAG_NNEG
+    ):
+        return False
+    return g.value_type(other.results[0]) == wide
 
 
 def _sign_extend_in_register(ctx: RewriteContext, operation: Operation) -> bool:
@@ -1275,7 +1316,13 @@ def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
     target's address matching takes the `add` into the displacement anyway,
     and the narrow sum read from `sext(x)` would keep x itself from dying
     there. A sum used by the extension alone still goes, so that the
-    addresses of several blocks share the `sext(x)` at hand."""
+    addresses of several blocks share the `sext(x)` at hand.
+
+    `sext(x + y)` of two values is `sext(x) + sext(y)` where neither
+    extension costs anything in the sum's loop (`_extends_for_free()`): a
+    board square plus a loop-invariant offset is one 64-bit `lea` rather
+    than a 32-bit `lea` and a `movslq`, as with llc, whose MachineLICM
+    then hoists the offset's extension that type promotion made."""
     if operation.name is not ops.I_SExt:
         return False
     total = operation.operands[0].value
@@ -1288,34 +1335,98 @@ def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
         or not isinstance(wide, IntegerType)
     ):
         return False
-    if _only_indexes(operation.results[0]) and any(
-        not isinstance(use, OpOperand) or use.owner is not operation
-        for use in total.uses
-    ):
-        return False
     source, addend = g.data_inputs(add)
     constant = g.int_constant(addend)
     narrow = g.value_type(total)
-    if constant is None or not isinstance(narrow, IntegerType):
+    if not isinstance(narrow, IntegerType):
         return False
-    extended = _sign_extended(source, add, wide)
-    if extended is None:
-        return False
-    value = ctx.emit(
-        add,
-        ops.I_Add,
-        (
+    if constant is None:
+        if not (
+            _extends_for_free(ctx, source, add, wide)
+            and _extends_for_free(ctx, addend, add, wide)
+        ):
+            return False
+        operands = (
+            _extend_at_definition(ctx, source, add, wide),
+            _extend_at_definition(ctx, addend, add, wide),
+        )
+    else:
+        if _only_indexes(operation.results[0]) and any(
+            not isinstance(use, OpOperand) or use.owner is not operation
+            for use in total.uses
+        ):
+            return False
+        extended = _sign_extended(source, add, wide)
+        if extended is None:
+            return False
+        operands = (
             extended,
             ctx.constant(add, wide, signed_low_bits(constant, narrow.bits)),
-        ),
-        LLVMValueType(wide),
-        flags=FLAG_NSW,
-    )
+        )
+    value = ctx.emit(add, ops.I_Add, operands, LLVMValueType(wide), flags=FLAG_NSW)
     truncated = ctx.emit(add, ops.I_Trunc, (value,), LLVMValueType(narrow))
     replace_uses_with(operation.results[0], value)
     invalidate_operation(operation)
     ctx.replace(add, truncated)
     return True
+
+
+def _extends_for_free(
+    ctx: RewriteContext, value: Value, user: Operation, wide: IntegerType
+) -> bool:
+    """Whether `value` sign-extended to `wide` costs nothing where `user`
+    runs: the extension is already computed (`_sign_extended()`), the
+    target folds it into the load of `value`, or `value` is defined outside
+    the innermost loop around `user`, so that the extension runs less often
+    than `user`."""
+    if _sign_extended(value, user, wide) is not None:
+        return True
+    load = g.defining_op(value)
+    narrow = g.value_type(value)
+    if (
+        ctx.extend_loads
+        and load is not None
+        and load.name is ops.I_Load
+        and isinstance(narrow, IntegerType)
+        and narrow.bits in (8, 16, 32)
+        and not g.attr(load, "volatile")
+        and g.attr(load, "ordering") is None
+    ):
+        return True
+    loops = ctx.loops()
+    loop = loops.node2loop.get(user.block)
+    if loop is None or loop.depth == 0:
+        return False
+    inner: Loop[Block] | None = loops.node2loop.get(value_block(value))
+    while inner is not None:
+        if inner is loop:
+            return False
+        inner = inner.parent
+    return True
+
+
+def _extend_at_definition(
+    ctx: RewriteContext, value: Value, user: Operation, wide: IntegerType
+) -> Value:
+    """`value` sign-extended to `wide` where it dominates `user`: the
+    extension at hand, or a new one right behind the definition of `value`,
+    where a load folds it and from where it serves all of its loop."""
+    extended = _sign_extended(value, user, wide)
+    if extended is not None:
+        return extended
+    extended = ctx.emit(user, ops.I_SExt, (value,), LLVMValueType(wide))
+    extension = g.operation(extended)
+    user.block.operations.remove(extension)
+    owner = value.owner
+    if isinstance(owner, Block):
+        block, index = owner, 0
+    else:
+        definition = g.operation(value)
+        block = definition.block
+        index = block.operations.index(definition) + 1
+    extension.block = block
+    block.operations.insert(index, extension)
+    return extended
 
 
 def _only_indexes(value: Value) -> bool:
