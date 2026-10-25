@@ -59,6 +59,7 @@ from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
+from mir.mitarget import MITarget
 from mir.module_data import data_block, llvm_references
 from mir.notes import Analysis, NotesPrinter
 from mir.output_blocks import (
@@ -74,7 +75,6 @@ from mir.print import function_dialects, print_target
 from mir.print import print_file as print_mir_file
 from mir.print import print_function as print_mir_function
 from mir.print import setup_dunder_str as mir_setup_dunder_str
-from mir.target import MIRTarget
 from mir.verify import MIVerifyContext, check_function
 from passes.run import (
     PassPipelineStopped,
@@ -187,7 +187,7 @@ class CGContext:
     # line does; callers that compile a function more than once do not.
     strip_definitions: bool = False
     capture_header: str | None = field(default=None, init=False)
-    output_target: MIRTarget | None = field(default=None, init=False)
+    output_target: MITarget | None = field(default=None, init=False)
     # What the data blocks written so far held, and the LLVM definitions the
     # first block is written for.
     data_printer: DataPrinter | None = field(default=None, init=False, repr=False)

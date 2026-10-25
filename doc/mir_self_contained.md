@@ -129,7 +129,7 @@ builds and drops the (a) ones.
 
 `MIModule` (`mir/mimodule.py`) is one compilation unit:
 
-- `target: MIRTarget`, the triple and data layout of the file header.
+- `target: MITarget`, the triple and data layout of the file header.
 - `data`: an LLVM `Module` holding no function definitions. It contains the
   global variables, aliases, ifuncs, comdats, identified types and module
   flags, and a declaration for every function that a variable, a call or

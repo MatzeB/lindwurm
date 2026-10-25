@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from mir.target import MIRTarget
+from mir.mitarget import MITarget
 
 DEFAULT_TARGET_TRIPLE = b"x86_64-unknown-linux-gnu"
 DEFAULT_DATA_LAYOUT = (
@@ -10,8 +10,8 @@ DEFAULT_DATA_LAYOUT = (
 )
 
 
-def effective_target(triple: bytes = b"", layout: bytes = b"") -> MIRTarget:
-    return MIRTarget(
+def effective_target(triple: bytes = b"", layout: bytes = b"") -> MITarget:
+    return MITarget(
         (triple or DEFAULT_TARGET_TRIPLE).decode(),
         (layout or DEFAULT_DATA_LAYOUT).decode(),
     )

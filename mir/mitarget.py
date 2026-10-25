@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 
 @dataclass(slots=True, frozen=True)
-class MIRTarget:
+class MITarget:
     triple: str
     data_layout: str
 

@@ -48,6 +48,7 @@ from .mioperation import (
 )
 from .mistack import StackObject
 from .mistate import StateType
+from .mitarget import MITarget
 from .scan import (
     AT,
     CARET,
@@ -72,7 +73,6 @@ from .scan import (
     Token,
 )
 from .stack_model import StackContentsType, StackModel
-from .target import MIRTarget
 
 
 class ParseError(Exception):
@@ -462,7 +462,7 @@ class Parser:
             raise self.fail(f"unknown {dialect} operation '{alias}.{name}'")
         return operation
 
-    def _parse_target(self) -> MIRTarget:
+    def _parse_target(self) -> MITarget:
         values: dict[str, str] = {}
         while self.maybe_name("target"):
             key = self.expect_name("triple or datalayout")
@@ -482,7 +482,7 @@ class Parser:
         for key in ("triple", "datalayout"):
             if key not in values:
                 raise self.fail(f"missing required target {key} declaration")
-        return MIRTarget(values["triple"], values["datalayout"])
+        return MITarget(values["triple"], values["datalayout"])
 
     def _begin_function(self) -> MIFunction:
         function = MIFunction(container=None)

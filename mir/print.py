@@ -46,10 +46,10 @@ from .mioperation import (
     operand_constraints,
 )
 from .mistate import StateType
+from .mitarget import MITarget
 from .module_data import data_block
 from .scan import quote_name, quote_string
 from .stack_model import StackContentsType, StackModel
-from .target import MIRTarget
 
 
 def format_register(register: Register) -> str:
@@ -272,7 +272,7 @@ def print_frame(out: PrintContext, function: MIFunction) -> None:
     out.write("  }\n")
 
 
-def print_target(out: PrintContext, target: MIRTarget) -> None:
+def print_target(out: PrintContext, target: MITarget) -> None:
     out.write(f"target triple = {quote_string(target.triple)}\n")
     out.write(f"target datalayout = {quote_string(target.data_layout)}\n")
 

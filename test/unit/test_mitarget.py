@@ -12,9 +12,9 @@ import pytest
 from cg_test import CGContext, cg_function
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from mir.mitarget import MITarget
 from mir.parse import ParseError
 from mir.print import print_file
-from mir.target import MIRTarget
 from passes.run import PassRunContext
 from x86.parse import parse_mir
 from x86.print import print_context
@@ -50,7 +50,7 @@ def test_multiple_functions_share_one_target_pair() -> None:
         'target datalayout = "e-p:64:64"\nfunc @one {\n}\nfunc @two {\n}\n'
     )
     module = parse_mir(StringIO(text))
-    target = MIRTarget("x86_64-apple-darwin", "e-p:64:64")
+    target = MITarget("x86_64-apple-darwin", "e-p:64:64")
     assert module.target == target
     assert all(f.target == target for f in module.functions)
     out = StringIO()
@@ -61,9 +61,7 @@ def test_multiple_functions_share_one_target_pair() -> None:
 @pytest.mark.parametrize("explicit", [False, True])
 def test_capture_records_effective_nonempty_target(explicit: bool) -> None:
     target = (
-        MIRTarget("x86_64-apple-darwin", "e-p:64:64")
-        if explicit
-        else effective_target()
+        MITarget("x86_64-apple-darwin", "e-p:64:64") if explicit else effective_target()
     )
     header = (
         f'target triple = "{target.triple}"\n'

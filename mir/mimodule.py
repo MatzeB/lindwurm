@@ -20,7 +20,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.module import Module
 
-from .target import MIRTarget
+from .mitarget import MITarget
 
 if TYPE_CHECKING:
     from .mifunction import MIFunction
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 @dataclass(slots=True, eq=False)
 class MIModule:
-    target: MIRTarget
+    target: MITarget
     functions: list[MIFunction] = field(default_factory=list, repr=False)
     # The LLVM module the data is in; None for MIR that refers to no data.
     data: Module | None = field(default=None, repr=False)

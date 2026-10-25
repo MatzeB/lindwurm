@@ -14,7 +14,7 @@ from ir.ir import (
 )
 from ir.names import format_name
 
-from .target import MIRTarget
+from .mitarget import MITarget
 
 if TYPE_CHECKING:
     from llvm_ir.attributes import Attribute
@@ -228,7 +228,7 @@ class MIFunction(Region):
         return f"<MIFunction {self.name} of {len(self.blocks)} blocks>"
 
     @property
-    def target(self) -> MIRTarget | None:
+    def target(self) -> MITarget | None:
         return self.module.target if self.module is not None else None
 
     def entry(self) -> Block:
