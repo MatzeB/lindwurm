@@ -735,11 +735,14 @@ columns of a transpose share (doc/vector_legalization.md, "Strided
 shuffles"). Stage 2 is done (benchmark log 2026-10-25, "strided
 transposes, stage 2"): conversions of byte and word lanes go through
 dwords, and transpose trees take sources wider than the column, so
-`Reference_IDCT`'s row loop is packed like llc's. Left: transposes of
-whole YMM pieces (HadamardSAD's graph stays on XMM pieces, where llc has
-YMM and `vperm2i128`); the reduction over a permutation; and
-`Reference_IDCT`, still +21% over llc, most of it in the straight-line
-column pass after the row loop.
+`Reference_IDCT`'s row loop is packed like llc's. Stage 3 is done
+(benchmark log, "strided transposes, stage 3"): a reduction of shuffles
+that take every lane of one vector once reduces that vector, so
+HadamardSAD's sum has no transpose and its `abs` takes YMM registers.
+Left: transposes of whole YMM pieces (HadamardSAD's first transpose and
+its butterflies stay on XMM pieces, where llc has YMM and `vperm2i128`),
+and `Reference_IDCT`, still +21% over llc, most of it in the
+straight-line column pass after the row loop.
 
 **L3. Extracted lanes stored one by one (selection, S).** TSVC `s128` (flt):
 +327M (+25.7%); `s1111` (flt): +86M (+17.6%). llpc shifts each lane down with

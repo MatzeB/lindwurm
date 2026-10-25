@@ -36,6 +36,31 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-25: strided transposes, stage 3: reductions without permutations
+
+Stage 3 of TODO lead L1, on main `04cf3f3f`: `0f08463f` reduces the vector
+that a sum of shuffles takes every lane of once, without the shuffles
+(isel/permuted_reductions.py). The setup of stage 1 below: the leads
+round's IR at `-march=native`, 19 media and proxy and 36 TSVC programs,
+DynamoRIO executed instructions of the benchmark executable, base main
+against the branch from pinned worktrees, llc on the same IR. Every program
+built and passed its check.
+
+Millions of executed instructions:
+
+| Set | base | new | Δ | llc |
+|---|---:|---:|---:|---:|
+| media and proxy (19) | 102,504.5 | 102,385.1 | −119.4 | 101,739.2 |
+| TSVC (36) | 299,516.1 | 299,516.1 | 0 | 292,674.9 |
+| lencod | 20,285.0 | 20,165.5 | −119.4 (−0.6%) | 20,645.0 |
+| lencod `HadamardSAD8x8` | 637.1 | 517.6 | −119.4 (−18.8%) | 749.9 |
+
+It is the only function that changed. Its second transpose is gone, 17.7M
+each of `vpunpckldq`, `vpunpckhdq`, `vpunpcklqdq` and `vshufpd`, and its
+`abs` takes YMM registers: 17.7M fewer `vpabsd`, 15.5M fewer `vpaddd`,
+2.2M more `vextracti128`. Statically the media set lost 54 instructions;
+TSVC is unchanged.
+
 ## 2026-10-25: strided transposes, stage 2: conversions through dwords, wider sources
 
 Stage 2 of TODO lead L1, on main `cc6d7281`: `d59ce1b1` converts byte and
