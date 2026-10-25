@@ -14,8 +14,8 @@ g = import generic
 func @split_or {
   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
     %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i32> = g.constant [constant="i32 20"]
-    %2:llvm<i32> = g.constant [constant="i32 10"]
+    %1:llvm<i32> = g.iconst [20]
+    %2:llvm<i32> = g.iconst [10]
     %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
     %twenty:llvm<i1> = g.icmp [pred=$g.eq] %y, %1
     %either:llvm<i1> = g.or %ten, %twenty
@@ -35,8 +35,8 @@ func @split_or {
 // func @split_or {
 //   ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
 //     %a:llvm<ptr> = g.global [@a]
-//     %1:llvm<i32> = g.constant [constant="i32 20"]
-//     %2:llvm<i32> = g.constant [constant="i32 10"]
+//     %1:llvm<i32> = g.iconst [20]
+//     %2:llvm<i32> = g.iconst [10]
 //     %ten:llvm<i1> = g.icmp [pred=$g.eq] %x, %2
 //     g.br [probabilities=(0x30000000, 0x50000000)] %ten
 //     > ^then %0

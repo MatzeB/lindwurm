@@ -13,10 +13,10 @@ g = import generic
 func @list_sum {
   attributes "target-cpu"="x86-64" "target-features"="+macrofusion"
   ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
-    %1:llvm<float> = g.constant [constant="float 0.000000e+00"]
-    %2:llvm<float> = g.constant [constant="float 0.000000e+00"]
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %2:llvm<float> = g.fconst [0x0p+0]
     %3:llvm<ptr> = g.constant [constant="ptr null"]
-    %4:llvm<i64> = g.constant [constant="i64 8"]
+    %4:llvm<i64> = g.iconst [8]
     %5:llvm<ptr> = g.constant [constant="ptr null"]
     %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %5
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
@@ -70,11 +70,11 @@ func @list_sum {
 func @byte_flags {
   attributes "target-cpu"="x86-64" "target-features"="+macrofusion"
   ^entry(%0:state, %start:llvm<ptr>, %count:llvm<i64>, %initial:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 1"]
-    %4:llvm<i32> = g.constant [constant="i32 0"]
-    %5:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [1]
     g.br
     > ^loop %0, %2, %initial, %1
   ^loop(%6:state, %lsr.iv:llvm<i64>, %old:llvm<i32>, %sum:llvm<i32>):

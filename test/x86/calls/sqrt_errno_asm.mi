@@ -95,11 +95,11 @@ func @sqrt_live {
 // ```
 func @sqrt_loop {
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<double> = g.constant [constant="double 0.000000e+00"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
     %sqrt:llvm<ptr> = g.global [@sqrt]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %2, %1
   ^loop(%5:state, %i:llvm<i64>, %sum:llvm<double>):

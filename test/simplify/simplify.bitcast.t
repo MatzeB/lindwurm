@@ -5,14 +5,14 @@ Simplify the bitcasts of generic MIR.
   $ simplify_test.py ${TESTDIR}/simplify.bitcast.ll
   func @constant {
     ^entry(%0:state):
-      %1:llvm<i32> = g.constant [constant="i32 1065353216"]
+      %1:llvm<i32> = g.iconst [1065353216]
       g.return
       > ^exit %0, %1
     ^exit(%2:state, %3:llvm<i32>):
   }
   func @vector_constant {
     ^entry(%0:state):
-      %1:llvm<i32> = g.constant [constant="i32 131073"]
+      %1:llvm<i32> = g.iconst [131073]
       g.return
       > ^exit %0, %1
     ^exit(%2:state, %3:llvm<i32>):

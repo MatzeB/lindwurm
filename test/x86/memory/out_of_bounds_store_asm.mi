@@ -13,14 +13,14 @@ g = import generic
 func @lost_callee_saved {
   attributes uwtable
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>, %c:llvm<i1>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 0"]
-    %4:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [-1]
     %use:llvm<ptr> = g.global [@use]
     %5:llvm<<2 x i64>> = g.constant [constant="<2 x i64> zeroinitializer"]
-    %6:llvm<i64> = g.constant [constant="i64 8"]
-    %7:llvm<i32> = g.constant [constant="i32 1"]
+    %6:llvm<i64> = g.iconst [8]
+    %7:llvm<i32> = g.iconst [1]
     %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[6 x i8]>] %7
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^beyond %0
@@ -77,18 +77,18 @@ func @lost_callee_saved {
 // ```
 func @bounds {
   ^entry(%0:state):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %use:llvm<ptr> = g.global [@use]
-    %2:llvm<i64> = g.constant [constant="i64 5"]
-    %3:llvm<i64> = g.constant [constant="i64 -8"]
-    %4:llvm<i8> = g.constant [constant="i8 4"]
-    %5:llvm<i64> = g.constant [constant="i64 20"]
+    %2:llvm<i64> = g.iconst [5]
+    %3:llvm<i64> = g.iconst [-8]
+    %4:llvm<i8> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [20]
     %6:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 3, i64 3>"]
-    %7:llvm<i64> = g.constant [constant="i64 8"]
-    %8:llvm<i32> = g.constant [constant="i32 2"]
-    %9:llvm<i64> = g.constant [constant="i64 16"]
+    %7:llvm<i64> = g.iconst [8]
+    %8:llvm<i32> = g.iconst [2]
+    %9:llvm<i64> = g.iconst [16]
     %10:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 1, i64 1>"]
-    %11:llvm<i32> = g.constant [constant="i32 1"]
+    %11:llvm<i32> = g.iconst [1]
     %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[20 x i8]>] %11
     %12:state = g.store [align=16] %10, %a, %0
     %last:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %a, %9

@@ -77,7 +77,7 @@ func @load_le {
 // ```
 func @store_le_element {
   ^entry(%0:state, %i:llvm<i64>, %v:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %le_array:llvm<ptr> = g.thread_local [@le_array]
     %p:llvm<ptr> = g.gep [source_element_type=llvm<[8 x i64]>] %le_array, %1, %i
     %2:state = g.store %v, %p, %0
@@ -170,9 +170,9 @@ func @address_extern_weak {
 // ```
 func @sum_ie {
   ^entry(%0:state, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
-    %3:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [-1]
     %ie:llvm<ptr> = g.thread_local [@ie]
     g.br
     > ^loop %0, %n, %1

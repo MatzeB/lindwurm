@@ -28,95 +28,95 @@ func @quotient_signs {
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
 //     %llvm.x86.sse2.pmovmskb.128:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
 //     %1:llvm<i8>, %2:state = g.load [align=1] %a, %0
-//     %3:llvm<i64> = g.constant [constant="i64 1"]
+//     %3:llvm<i64> = g.iconst [1]
 //     %4:llvm<ptr> = g.ptr_add %a, %3
 //     %5:llvm<i8>, %6:state = g.load [align=1] %4, %0
-//     %7:llvm<i64> = g.constant [constant="i64 2"]
+//     %7:llvm<i64> = g.iconst [2]
 //     %8:llvm<ptr> = g.ptr_add %a, %7
 //     %9:llvm<i8>, %10:state = g.load [align=1] %8, %0
-//     %11:llvm<i64> = g.constant [constant="i64 3"]
+//     %11:llvm<i64> = g.iconst [3]
 //     %12:llvm<ptr> = g.ptr_add %a, %11
 //     %13:llvm<i8>, %14:state = g.load [align=1] %12, %0
-//     %15:llvm<i64> = g.constant [constant="i64 4"]
+//     %15:llvm<i64> = g.iconst [4]
 //     %16:llvm<ptr> = g.ptr_add %a, %15
 //     %17:llvm<i8>, %18:state = g.load [align=1] %16, %0
-//     %19:llvm<i64> = g.constant [constant="i64 5"]
+//     %19:llvm<i64> = g.iconst [5]
 //     %20:llvm<ptr> = g.ptr_add %a, %19
 //     %21:llvm<i8>, %22:state = g.load [align=1] %20, %0
-//     %23:llvm<i64> = g.constant [constant="i64 6"]
+//     %23:llvm<i64> = g.iconst [6]
 //     %24:llvm<ptr> = g.ptr_add %a, %23
 //     %25:llvm<i8>, %26:state = g.load [align=1] %24, %0
-//     %27:llvm<i64> = g.constant [constant="i64 7"]
+//     %27:llvm<i64> = g.iconst [7]
 //     %28:llvm<ptr> = g.ptr_add %a, %27
 //     %29:llvm<i8>, %30:state = g.load [align=1] %28, %0
-//     %31:llvm<i64> = g.constant [constant="i64 8"]
+//     %31:llvm<i64> = g.iconst [8]
 //     %32:llvm<ptr> = g.ptr_add %a, %31
 //     %33:llvm<i8>, %34:state = g.load [align=1] %32, %0
-//     %35:llvm<i64> = g.constant [constant="i64 9"]
+//     %35:llvm<i64> = g.iconst [9]
 //     %36:llvm<ptr> = g.ptr_add %a, %35
 //     %37:llvm<i8>, %38:state = g.load [align=1] %36, %0
-//     %39:llvm<i64> = g.constant [constant="i64 10"]
+//     %39:llvm<i64> = g.iconst [10]
 //     %40:llvm<ptr> = g.ptr_add %a, %39
 //     %41:llvm<i8>, %42:state = g.load [align=1] %40, %0
-//     %43:llvm<i64> = g.constant [constant="i64 11"]
+//     %43:llvm<i64> = g.iconst [11]
 //     %44:llvm<ptr> = g.ptr_add %a, %43
 //     %45:llvm<i8>, %46:state = g.load [align=1] %44, %0
-//     %47:llvm<i64> = g.constant [constant="i64 12"]
+//     %47:llvm<i64> = g.iconst [12]
 //     %48:llvm<ptr> = g.ptr_add %a, %47
 //     %49:llvm<i8>, %50:state = g.load [align=1] %48, %0
-//     %51:llvm<i64> = g.constant [constant="i64 13"]
+//     %51:llvm<i64> = g.iconst [13]
 //     %52:llvm<ptr> = g.ptr_add %a, %51
 //     %53:llvm<i8>, %54:state = g.load [align=1] %52, %0
-//     %55:llvm<i64> = g.constant [constant="i64 14"]
+//     %55:llvm<i64> = g.iconst [14]
 //     %56:llvm<ptr> = g.ptr_add %a, %55
 //     %57:llvm<i8>, %58:state = g.load [align=1] %56, %0
-//     %59:llvm<i64> = g.constant [constant="i64 15"]
+//     %59:llvm<i64> = g.iconst [15]
 //     %60:llvm<ptr> = g.ptr_add %a, %59
 //     %61:llvm<i8>, %62:state = g.load [align=1] %60, %0
 //     %63:llvm<i8>, %64:state = g.load [align=1] %b, %0
-//     %65:llvm<i64> = g.constant [constant="i64 1"]
+//     %65:llvm<i64> = g.iconst [1]
 //     %66:llvm<ptr> = g.ptr_add %b, %65
 //     %67:llvm<i8>, %68:state = g.load [align=1] %66, %0
-//     %69:llvm<i64> = g.constant [constant="i64 2"]
+//     %69:llvm<i64> = g.iconst [2]
 //     %70:llvm<ptr> = g.ptr_add %b, %69
 //     %71:llvm<i8>, %72:state = g.load [align=1] %70, %0
-//     %73:llvm<i64> = g.constant [constant="i64 3"]
+//     %73:llvm<i64> = g.iconst [3]
 //     %74:llvm<ptr> = g.ptr_add %b, %73
 //     %75:llvm<i8>, %76:state = g.load [align=1] %74, %0
-//     %77:llvm<i64> = g.constant [constant="i64 4"]
+//     %77:llvm<i64> = g.iconst [4]
 //     %78:llvm<ptr> = g.ptr_add %b, %77
 //     %79:llvm<i8>, %80:state = g.load [align=1] %78, %0
-//     %81:llvm<i64> = g.constant [constant="i64 5"]
+//     %81:llvm<i64> = g.iconst [5]
 //     %82:llvm<ptr> = g.ptr_add %b, %81
 //     %83:llvm<i8>, %84:state = g.load [align=1] %82, %0
-//     %85:llvm<i64> = g.constant [constant="i64 6"]
+//     %85:llvm<i64> = g.iconst [6]
 //     %86:llvm<ptr> = g.ptr_add %b, %85
 //     %87:llvm<i8>, %88:state = g.load [align=1] %86, %0
-//     %89:llvm<i64> = g.constant [constant="i64 7"]
+//     %89:llvm<i64> = g.iconst [7]
 //     %90:llvm<ptr> = g.ptr_add %b, %89
 //     %91:llvm<i8>, %92:state = g.load [align=1] %90, %0
-//     %93:llvm<i64> = g.constant [constant="i64 8"]
+//     %93:llvm<i64> = g.iconst [8]
 //     %94:llvm<ptr> = g.ptr_add %b, %93
 //     %95:llvm<i8>, %96:state = g.load [align=1] %94, %0
-//     %97:llvm<i64> = g.constant [constant="i64 9"]
+//     %97:llvm<i64> = g.iconst [9]
 //     %98:llvm<ptr> = g.ptr_add %b, %97
 //     %99:llvm<i8>, %100:state = g.load [align=1] %98, %0
-//     %101:llvm<i64> = g.constant [constant="i64 10"]
+//     %101:llvm<i64> = g.iconst [10]
 //     %102:llvm<ptr> = g.ptr_add %b, %101
 //     %103:llvm<i8>, %104:state = g.load [align=1] %102, %0
-//     %105:llvm<i64> = g.constant [constant="i64 11"]
+//     %105:llvm<i64> = g.iconst [11]
 //     %106:llvm<ptr> = g.ptr_add %b, %105
 //     %107:llvm<i8>, %108:state = g.load [align=1] %106, %0
-//     %109:llvm<i64> = g.constant [constant="i64 12"]
+//     %109:llvm<i64> = g.iconst [12]
 //     %110:llvm<ptr> = g.ptr_add %b, %109
 //     %111:llvm<i8>, %112:state = g.load [align=1] %110, %0
-//     %113:llvm<i64> = g.constant [constant="i64 13"]
+//     %113:llvm<i64> = g.iconst [13]
 //     %114:llvm<ptr> = g.ptr_add %b, %113
 //     %115:llvm<i8>, %116:state = g.load [align=1] %114, %0
-//     %117:llvm<i64> = g.constant [constant="i64 14"]
+//     %117:llvm<i64> = g.iconst [14]
 //     %118:llvm<ptr> = g.ptr_add %b, %117
 //     %119:llvm<i8>, %120:state = g.load [align=1] %118, %0
-//     %121:llvm<i64> = g.constant [constant="i64 15"]
+//     %121:llvm<i64> = g.iconst [15]
 //     %122:llvm<ptr> = g.ptr_add %b, %121
 //     %123:llvm<i8>, %124:state = g.load [align=1] %122, %0
 //     %125:llvm<i8>, %126:state = g.sdiv %1, %63, %191
@@ -136,37 +136,37 @@ func @quotient_signs {
 //     %153:llvm<i8>, %154:state = g.sdiv %57, %119, %152
 //     %155:llvm<i8>, %156:state = g.sdiv %61, %123, %154
 //     %157:llvm<<16 x i8>> = g.poison
-//     %158:llvm<i32> = g.constant [constant="i32 0"]
+//     %158:llvm<i32> = g.iconst [0]
 //     %159:llvm<<16 x i8>> = g.insert_element %157, %125, %158
-//     %160:llvm<i32> = g.constant [constant="i32 1"]
+//     %160:llvm<i32> = g.iconst [1]
 //     %161:llvm<<16 x i8>> = g.insert_element %159, %127, %160
-//     %162:llvm<i32> = g.constant [constant="i32 2"]
+//     %162:llvm<i32> = g.iconst [2]
 //     %163:llvm<<16 x i8>> = g.insert_element %161, %129, %162
-//     %164:llvm<i32> = g.constant [constant="i32 3"]
+//     %164:llvm<i32> = g.iconst [3]
 //     %165:llvm<<16 x i8>> = g.insert_element %163, %131, %164
-//     %166:llvm<i32> = g.constant [constant="i32 4"]
+//     %166:llvm<i32> = g.iconst [4]
 //     %167:llvm<<16 x i8>> = g.insert_element %165, %133, %166
-//     %168:llvm<i32> = g.constant [constant="i32 5"]
+//     %168:llvm<i32> = g.iconst [5]
 //     %169:llvm<<16 x i8>> = g.insert_element %167, %135, %168
-//     %170:llvm<i32> = g.constant [constant="i32 6"]
+//     %170:llvm<i32> = g.iconst [6]
 //     %171:llvm<<16 x i8>> = g.insert_element %169, %137, %170
-//     %172:llvm<i32> = g.constant [constant="i32 7"]
+//     %172:llvm<i32> = g.iconst [7]
 //     %173:llvm<<16 x i8>> = g.insert_element %171, %139, %172
-//     %174:llvm<i32> = g.constant [constant="i32 8"]
+//     %174:llvm<i32> = g.iconst [8]
 //     %175:llvm<<16 x i8>> = g.insert_element %173, %141, %174
-//     %176:llvm<i32> = g.constant [constant="i32 9"]
+//     %176:llvm<i32> = g.iconst [9]
 //     %177:llvm<<16 x i8>> = g.insert_element %175, %143, %176
-//     %178:llvm<i32> = g.constant [constant="i32 10"]
+//     %178:llvm<i32> = g.iconst [10]
 //     %179:llvm<<16 x i8>> = g.insert_element %177, %145, %178
-//     %180:llvm<i32> = g.constant [constant="i32 11"]
+//     %180:llvm<i32> = g.iconst [11]
 //     %181:llvm<<16 x i8>> = g.insert_element %179, %147, %180
-//     %182:llvm<i32> = g.constant [constant="i32 12"]
+//     %182:llvm<i32> = g.iconst [12]
 //     %183:llvm<<16 x i8>> = g.insert_element %181, %149, %182
-//     %184:llvm<i32> = g.constant [constant="i32 13"]
+//     %184:llvm<i32> = g.iconst [13]
 //     %185:llvm<<16 x i8>> = g.insert_element %183, %151, %184
-//     %186:llvm<i32> = g.constant [constant="i32 14"]
+//     %186:llvm<i32> = g.iconst [14]
 //     %187:llvm<<16 x i8>> = g.insert_element %185, %153, %186
-//     %188:llvm<i32> = g.constant [constant="i32 15"]
+//     %188:llvm<i32> = g.iconst [15]
 //     %189:llvm<<16 x i8>> = g.insert_element %187, %155, %188
 //     %m:llvm<i32>, %190:state = g.call [function_type=llvm<"i32 (<16 x i8>)">] %llvm.x86.sse2.pmovmskb.128, %189, %156
 //     %191:state = g.state_join %192:state, %193:state

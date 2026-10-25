@@ -40,9 +40,17 @@ The generic
 names in `isel/generic_ops.py` currently correspond to many LLVM instruction
 classes: `Add` becomes `I_Add`, for example. Undef and poison become distinct
 `I_UndefValue` and `I_PoisonValue` operations with no operands or payload; their
-single result carries the type. Other constants use `I_Constant`, and LLVM
-global values use `I_Global`; either operation holds its source object without
-copying the constant-expression operands. A thread-local variable becomes an
+single result carries the type. An integer constant is an `I_IConst`, whose
+`IntConstant` holds its value, and a floating-point constant an `I_FConst`,
+whose `FloatConstant` holds its encoding; neither keeps an LLVM payload, from
+the transfer on. Other constants, vectors, aggregates, null pointers and
+constant expressions, use `I_Constant`, and LLVM global values use `I_Global`;
+either operation holds its source object without copying the
+constant-expression operands. `constant_operation_name()` and
+`constant_properties()` in `isel/generic_ops.py` choose the form, so that
+every pass that makes a constant makes the same one; the MIR parser rejects
+a `g.constant` of an integer, a float, undef or poison, and the verifier an
+operation whose payload is one. A thread-local variable becomes an
 `I_ThreadLocal` instead, since its address is no link-time constant but
 depends on the thread, and `llvm.threadlocal.address(@var)` is that same
 value rather than a call; targets expand it per TLS model (for x86 see
@@ -473,22 +481,25 @@ integer widths and pointer representations remain unchanged for later rules.
 The base policy leaves pointers unchanged; targets opt in through
 `pointer_carrier_bits()`.
 
-Operation legalization converts supported scalar integer constants
-from `I_Constant` to `I_IConst`. Its `IntConstant` properties hold the
+Integer constants are `I_IConst` from the transfer on; type legalization
+only gives their results a carrier. The `IntConstant` properties hold the
 parser-normalized signed integer (i1 remains 0 or 1), with no LLVM payload;
 the result retains its logical and carrier type. Selection must materialize
 that signed value in the carrier, since extension proofs rely on it. Masks
-introduced by legalization also use `I_IConst`. Wider unsupported
-integers and aggregate or constant-expression payloads remain opaque.
+introduced by legalization also use `I_IConst`. An integer wider than any
+carrier keeps its `LLVMValueType` (`lower_wide_integers` splits such values
+before), and aggregate or constant-expression payloads remain opaque.
 
-Scalar `float`/`double` constants become `I_FConst`, whose `FloatConstant`
-properties retain the exact encoding. Their value type stays `LLVMValueType`:
-choosing a materialization does not change the floating-point representation.
-A target registers an `I_FConst` handler in the same policy dictionary.
-The driver redispatches when a handler changes the opcode, so converting an
-opaque constant immediately reaches that handler. Remaining legal constants
-are left for selection; x86 expands nonzero encodings into ordinary `I_Load`
-operations. Negative zero, infinities and NaN payloads keep their exact bits.
+Floating-point constants are `I_FConst` from the transfer on, whose
+`FloatConstant` properties retain the exact encoding. Their value type stays
+`LLVMValueType`: choosing a materialization does not change the
+floating-point representation. A target registers an `I_FConst` handler in
+the same policy dictionary. The driver redispatches when a handler changes
+the opcode, so a null pointer that becomes an `I_IConst` immediately reaches
+the `I_IConst` handler. Remaining legal constants are left for selection;
+x86 expands nonzero `float` and `double` encodings into ordinary `I_Load`
+operations and selects an `x86_fp80` one as its bits. Negative zero,
+infinities and NaN payloads keep their exact bits.
 
 Pool entries belong to `MIFunction.constant_pool`, not to the source LLVM module.
 An address uses an ordinary `I_Global` with a legalized pointer result; a load

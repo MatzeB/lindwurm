@@ -16,11 +16,11 @@ g = import generic
 func @uniform_sse2_16 {
   attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %raw_count:llvm<i64>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 32"]
-    %2:llvm<i64> = g.constant [constant="i64 16"]
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [16]
     %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
     %4:llvm<<8 x i16>> = g.poison
-    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<i64> = g.iconst [0]
     %6:llvm<<8 x i16>> = g.poison
     %x:llvm<<8 x i16>>, %7:state = g.load [align=1] %in, %0
     %scalar:llvm<i16> = g.trunc %raw_count
@@ -58,11 +58,11 @@ func @uniform_sse2_16 {
 func @uniform_sse2_32 {
   attributes "target-features"="+sse2,-ssse3,-sse4.1,-avx,-avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %raw_count:llvm<i64>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 32"]
-    %2:llvm<i64> = g.constant [constant="i64 16"]
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [16]
     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %4:llvm<<4 x i32>> = g.poison
-    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<i64> = g.iconst [0]
     %6:llvm<<4 x i32>> = g.poison
     %x:llvm<<4 x i32>>, %7:state = g.load [align=1] %in, %0
     %scalar:llvm<i32> = g.trunc %raw_count
@@ -99,11 +99,11 @@ func @uniform_sse2_32 {
 func @uniform_avx2_32 {
   attributes "target-features"="+avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %raw_count:llvm<i64>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 64"]
-    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %1:llvm<i64> = g.iconst [64]
+    %2:llvm<i64> = g.iconst [32]
     %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
     %4:llvm<<8 x i32>> = g.poison
-    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<i64> = g.iconst [0]
     %6:llvm<<8 x i32>> = g.poison
     %x:llvm<<8 x i32>>, %7:state = g.load [align=1] %in, %0
     %scalar:llvm<i32> = g.trunc %raw_count
@@ -139,8 +139,8 @@ func @uniform_avx2_32 {
 func @lanes_avx2_32 {
   attributes "target-features"="+avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 64"]
-    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %1:llvm<i64> = g.iconst [64]
+    %2:llvm<i64> = g.iconst [32]
     %x:llvm<<8 x i32>>, %3:state = g.load [align=1] %in, %0
     %amounts:llvm<<8 x i32>>, %4:state = g.load [align=1] %counts, %0
     %left:llvm<<8 x i32>> = g.shl %x, %amounts
@@ -174,8 +174,8 @@ func @lanes_avx2_32 {
 func @lanes_avx2_64 {
   attributes "target-features"="+avx2,-avx512f"
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 64"]
-    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %1:llvm<i64> = g.iconst [64]
+    %2:llvm<i64> = g.iconst [32]
     %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %in, %0
     %amounts:llvm<<4 x i64>>, %4:state = g.load [align=1] %counts, %0
     %left:llvm<<4 x i64>> = g.shl %x, %amounts
@@ -225,8 +225,8 @@ func @lanes_avx2_64 {
 func @lanes_avx512_16 {
   attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 128"]
-    %2:llvm<i64> = g.constant [constant="i64 64"]
+    %1:llvm<i64> = g.iconst [128]
+    %2:llvm<i64> = g.iconst [64]
     %x:llvm<<32 x i16>>, %3:state = g.load [align=1] %in, %0
     %amounts:llvm<<32 x i16>>, %4:state = g.load [align=1] %counts, %0
     %left:llvm<<32 x i16>> = g.shl %x, %amounts
@@ -268,8 +268,8 @@ func @lanes_avx512_16 {
 func @lanes_avx512_64 {
   attributes "target-features"="+avx2,+avx512f,+avx512vl,+avx512bw"
   ^entry(%0:state, %in:llvm<ptr>, %counts:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 128"]
-    %2:llvm<i64> = g.constant [constant="i64 64"]
+    %1:llvm<i64> = g.iconst [128]
+    %2:llvm<i64> = g.iconst [64]
     %x:llvm<<8 x i64>>, %3:state = g.load [align=1] %in, %0
     %amounts:llvm<<8 x i64>>, %4:state = g.load [align=1] %counts, %0
     %left:llvm<<8 x i64>> = g.shl %x, %amounts

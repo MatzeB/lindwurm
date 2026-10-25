@@ -52,7 +52,7 @@ declare internal void @construct()
 g = import generic
 func @answer {
   ^entry(%0:state):
-    %1:llvm<i32> = g.constant [constant="i32 42"]
+    %1:llvm<i32> = g.iconst [42]
     g.return
     > ^exit %0, %1
   ^exit(%2:state, %3:llvm<i32>):
@@ -73,7 +73,7 @@ func @answer {
 func @construct {
   ^entry(%0:state):
     %constructed:llvm<ptr> = g.global [@constructed]
-    %1:llvm<i32> = g.constant [constant="i32 99"]
+    %1:llvm<i32> = g.iconst [99]
     %2:state = g.store %1, %constructed, %0
     g.return
     > ^exit %2

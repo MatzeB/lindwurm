@@ -20,13 +20,13 @@ g = import generic
 // same one.
 func @row_bounds {
   ^entry(%0:state, %p:llvm<ptr>):
-    %four:llvm<i64> = g.constant [constant="i64 4"]
+    %four:llvm<i64> = g.iconst [4]
     %q:llvm<ptr> = g.ptr_add %p, %four
     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
     %hi:llvm<i32>, %2:state = g.load [align=4] %q, %0
     %c:llvm<i1> = g.icmp [pred=$g.slt] %lo, %hi
     %3:state = g.state_join %1:state, %2:state
-    %zero:llvm<i64> = g.constant [constant="i64 0"]
+    %zero:llvm<i64> = g.iconst [0]
     g.br %c
     > ^row %3
     > ^exit %3, %zero
@@ -43,7 +43,7 @@ func @row_bounds {
 // ```output
 // func @row_bounds {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %four:llvm<i64> = g.constant [constant="i64 4"]
+//     %four:llvm<i64> = g.iconst [4]
 //     %q:llvm<ptr> = g.ptr_add %p, %four
 //     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
 //     %wlo:llvm<i64> = g.sext %lo
@@ -53,7 +53,7 @@ func @row_bounds {
 //     %4:llvm<i32> = g.trunc %whi
 //     %c:llvm<i1> = g.icmp [pred=$g.slt] %2, %4
 //     %5:state = g.state_join %1:state, %3:state
-//     %zero:llvm<i64> = g.constant [constant="i64 0"]
+//     %zero:llvm<i64> = g.iconst [0]
 //     g.br %c
 //     > ^row %5
 //     > ^exit %5, %zero
@@ -69,8 +69,8 @@ func @row_bounds {
 // extended load plus one, compared through its low half.
 func @row_after_first {
   ^entry(%0:state, %p:llvm<ptr>):
-    %four:llvm<i64> = g.constant [constant="i64 4"]
-    %one:llvm<i32> = g.constant [constant="i32 1"]
+    %four:llvm<i64> = g.iconst [4]
+    %one:llvm<i32> = g.iconst [1]
     %q:llvm<ptr> = g.ptr_add %p, %four
     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
     %wlo:llvm<i64> = g.sext %lo
@@ -90,14 +90,14 @@ func @row_after_first {
 // ```output
 // func @row_after_first {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %four:llvm<i64> = g.constant [constant="i64 4"]
-//     %one:llvm<i32> = g.constant [constant="i32 1"]
+//     %four:llvm<i64> = g.iconst [4]
+//     %one:llvm<i32> = g.iconst [1]
 //     %q:llvm<ptr> = g.ptr_add %p, %four
 //     %lo:llvm<i32>, %1:state = g.load [align=4] %p, %0
 //     %wlo:llvm<i64> = g.sext %lo
 //     %2:llvm<i32> = g.trunc %wlo
 //     %hi:llvm<i32>, %3:state = g.load [align=4] %q, %0
-//     %4:llvm<i64> = g.constant [constant="i64 1"]
+//     %4:llvm<i64> = g.iconst [1]
 //     %5:llvm<i64> = g.add [flags=("nsw")] %wlo, %4
 //     %next:llvm<i32> = g.trunc %5
 //     %c:llvm<i1> = g.icmp [pred=$g.slt] %next, %hi
@@ -115,8 +115,8 @@ func @row_after_first {
 // `+ 2` as its displacement, and the narrow sum keeps reading j (TSVC s123).
 func @index_only {
   ^entry(%0:state, %p:llvm<ptr>, %j:llvm<i32>, %c:llvm<i1>):
-    %two:llvm<i32> = g.constant [constant="i32 2"]
-    %four:llvm<i64> = g.constant [constant="i64 4"]
+    %two:llvm<i32> = g.iconst [2]
+    %four:llvm<i64> = g.iconst [4]
     %wj:llvm<i64> = g.sext %j
     %o:llvm<i64> = g.mul [flags=("nsw")] %wj, %four
     %q:llvm<ptr> = g.ptr_add %p, %o
@@ -137,8 +137,8 @@ func @index_only {
 // ```output
 // func @index_only {
 //   ^entry(%0:state, %p:llvm<ptr>, %j:llvm<i32>, %c:llvm<i1>):
-//     %two:llvm<i32> = g.constant [constant="i32 2"]
-//     %four:llvm<i64> = g.constant [constant="i64 4"]
+//     %two:llvm<i32> = g.iconst [2]
+//     %four:llvm<i64> = g.iconst [4]
 //     %wj:llvm<i64> = g.sext %j
 //     %o:llvm<i64> = g.mul [flags=("nsw")] %wj, %four
 //     %q:llvm<ptr> = g.ptr_add %p, %o
@@ -149,10 +149,10 @@ func @index_only {
 //   ^taken(%2:state):
 //     %k:llvm<i32> = g.add [flags=("nsw")] %j, %two
 //     %3:llvm<i64> = g.sext %j
-//     %4:llvm<i64> = g.constant [constant="i64 4"]
+//     %4:llvm<i64> = g.iconst [4]
 //     %5:llvm<i64> = g.mul %3, %4
 //     %6:llvm<ptr> = g.ptr_add %p, %5
-//     %7:llvm<i64> = g.constant [constant="i64 8"]
+//     %7:llvm<i64> = g.iconst [8]
 //     %r:llvm<ptr> = g.ptr_add %6, %7
 //     %8:state = g.store [align=4] %k, %r, %2
 //     g.br
@@ -164,7 +164,7 @@ func @index_only {
 // addresses of both blocks share it (gobmk's `board[pos + 20]`).
 func @index_shared {
   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %c:llvm<i1>):
-    %twenty:llvm<i32> = g.constant [constant="i32 20"]
+    %twenty:llvm<i32> = g.iconst [20]
     %wx:llvm<i64> = g.sext %x
     %q:llvm<ptr> = g.ptr_add %p, %wx
     %a:llvm<i8>, %1:state = g.load [align=1] %q, %0
@@ -183,7 +183,7 @@ func @index_shared {
 // ```output
 // func @index_shared {
 //   ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>, %c:llvm<i1>):
-//     %twenty:llvm<i32> = g.constant [constant="i32 20"]
+//     %twenty:llvm<i32> = g.iconst [20]
 //     %wx:llvm<i64> = g.sext %x
 //     %q:llvm<ptr> = g.ptr_add %p, %wx
 //     %a:llvm<i8>, %1:state = g.load [align=1] %q, %0
@@ -191,7 +191,7 @@ func @index_shared {
 //     > ^taken %1
 //     > ^exit %1, %a
 //   ^taken(%2:state):
-//     %3:llvm<i64> = g.constant [constant="i64 20"]
+//     %3:llvm<i64> = g.iconst [20]
 //     %4:llvm<i64> = g.add [flags=("nsw")] %wx, %3
 //     %s:llvm<i32> = g.trunc %4
 //     %r:llvm<ptr> = g.ptr_add %p, %4
@@ -205,7 +205,7 @@ func @index_shared {
 // the low 64 bits.
 func @trip_count {
   ^entry(%0:state, %n:llvm<i64>):
-    %three:llvm<i64> = g.constant [constant="i64 3"]
+    %three:llvm<i64> = g.iconst [3]
     %d:llvm<i64> = g.lshr %n, %three
     %t:llvm<i61> = g.trunc %d
     %z:llvm<i64> = g.zext %t
@@ -217,9 +217,9 @@ func @trip_count {
 // ```output
 // func @trip_count {
 //   ^entry(%0:state, %n:llvm<i64>):
-//     %three:llvm<i64> = g.constant [constant="i64 3"]
-//     %1:llvm<i64> = g.constant [constant="i64 2305843009213693951"]
-//     %2:llvm<i64> = g.constant [constant="i64 -8"]
+//     %three:llvm<i64> = g.iconst [3]
+//     %1:llvm<i64> = g.iconst [2305843009213693951]
+//     %2:llvm<i64> = g.iconst [-8]
 //     %r:llvm<i64> = g.and %n, %2
 //     g.return
 //     > ^exit %0, %r

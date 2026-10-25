@@ -15,7 +15,7 @@ declare ptr @calls()
 g = import generic
 func @call_hook {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %2:llvm<ptr> = g.constant [constant="ptr null"]
     %hook:llvm<ptr> = g.global [@hook]
     %present:llvm<i1> = g.icmp [pred=$g.ne] %hook, %2

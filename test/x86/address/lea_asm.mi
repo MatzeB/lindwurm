@@ -41,7 +41,7 @@ func @add_rr {
 // ```
 func @add_imm {
   ^entry(%0:state, %a:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 7"]
+    %1:llvm<i32> = g.iconst [7]
     %r:llvm<i32> = g.add %a, %1
     g.return
     > ^exit %0, %r
@@ -62,7 +62,7 @@ func @add_imm {
 // ```
 func @sub_imm {
   ^entry(%0:state, %a:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 7"]
+    %1:llvm<i32> = g.iconst [7]
     %r:llvm<i32> = g.sub %a, %1
     g.return
     > ^exit %0, %r
@@ -103,7 +103,7 @@ func @add_self {
 // ```
 func @add_keeps_input {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
     %r:llvm<i32> = g.add %a, %b
     %s:llvm<i32> = g.lshr %r, %1
     %t:llvm<i32> = g.sub %s, %a
@@ -128,8 +128,8 @@ func @add_keeps_input {
 // ```
 func @sub_flags_shared {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 7"]
-    %2:llvm<i32> = g.constant [constant="i32 7"]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [7]
     %r:llvm<i32> = g.sub %a, %2
     %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
     g.br [probabilities=(0x40000000, 0x40000000)] %c

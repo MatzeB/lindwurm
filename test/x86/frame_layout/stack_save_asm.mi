@@ -18,11 +18,11 @@ declare i32 @elsewhere(i64, i1)
 g = import generic
 func @loop {
   ^entry(%0:state, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
     %llvm.stackrestore.p0:llvm<ptr> = g.global [@llvm.stackrestore.p0]
     %use:llvm<ptr> = g.global [@use]
-    %3:llvm<i64> = g.constant [constant="i64 1"]
+    %3:llvm<i64> = g.iconst [1]
     %llvm.stacksave.p0:llvm<ptr> = g.global [@llvm.stacksave.p0]
     g.br
     > ^body %0, %1
@@ -212,7 +212,7 @@ func @nested {
 // ```
 func @elsewhere {
   ^entry(%0:state, %n:llvm<i64>, %c:llvm<i1>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %other:llvm<ptr> = g.global [@other]
     %llvm.stackrestore:llvm<ptr> = g.global [@llvm.stackrestore]
     %use:llvm<ptr> = g.global [@use]

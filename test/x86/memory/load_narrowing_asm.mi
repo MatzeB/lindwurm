@@ -21,7 +21,7 @@ declare i32 @signed_truncation(ptr)
 g = import generic
 func @code16 {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
     %m:llvm<i32> = g.and %v, %1
     g.return
@@ -37,8 +37,8 @@ func @code16 {
 // ```
 func @code_eq {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 61"]
-    %2:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [61]
+    %2:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
     %m:llvm<i32> = g.and %2, %v
     %c:llvm<i1> = g.icmp [pred=$g.eq] %m, %1
@@ -57,8 +57,8 @@ func @code_eq {
 // ```
 func @code_signed {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 32768"]
-    %2:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [32768]
+    %2:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %3:state = g.load [align=1] %p, %0
     %m:llvm<i32> = g.and %v, %2
     %c:llvm<i1> = g.icmp [pred=$g.sgt] %m, %1
@@ -77,8 +77,8 @@ func @code_signed {
 // ```
 func @code_swapped {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 128"]
-    %2:llvm<i32> = g.constant [constant="i32 255"]
+    %1:llvm<i32> = g.iconst [128]
+    %2:llvm<i32> = g.iconst [255]
     %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
     %m:llvm<i32> = g.and %v, %2
     %c:llvm<i1> = g.icmp [pred=$g.sle] %1, %m
@@ -97,8 +97,8 @@ func @code_swapped {
 // ```
 func @code_out_of_range {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 65536"]
-    %2:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [65536]
+    %2:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
     %m:llvm<i32> = g.and %v, %2
     %c:llvm<i1> = g.icmp [pred=$g.eq] %m, %1
@@ -118,7 +118,7 @@ func @code_out_of_range {
 // ```
 func @code8_sparse {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 127"]
+    %1:llvm<i32> = g.iconst [127]
     %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
     %m:llvm<i32> = g.and %v, %1
     g.return
@@ -150,8 +150,8 @@ func @low32 {
 // ```
 func @two_masks {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 255"]
-    %2:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [255]
+    %2:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
     %a:llvm<i32> = g.and %v, %2
     %b:llvm<i32> = g.and %v, %1
@@ -171,7 +171,7 @@ func @two_masks {
 // ```
 func @wide_user {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
     %3:state = g.store [align=4] %v, %out, %2
     %m:llvm<i32> = g.and %v, %1
@@ -190,7 +190,7 @@ func @wide_user {
 // ```
 func @volatile_code {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %2:state = g.load [align=4, volatile=true] %p, %0
     %m:llvm<i32> = g.and %v, %1
     g.return
@@ -207,7 +207,7 @@ func @volatile_code {
 // ```
 func @atomic_code {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %2:state = g.load [align=4, ordering=$g.ordering.monotonic] %p, %0
     %m:llvm<i32> = g.and %v, %1
     g.return
@@ -224,8 +224,8 @@ func @atomic_code {
 // ```
 func @wrap_flags {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 65535"]
-    %2:llvm<i32> = g.constant [constant="i32 2147483647"]
+    %1:llvm<i32> = g.iconst [65535]
+    %2:llvm<i32> = g.iconst [2147483647]
     %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
     %a:llvm<i32> = g.add [flags=("nsw")] %v, %2
     %m:llvm<i32> = g.and %a, %1
@@ -244,8 +244,8 @@ func @wrap_flags {
 // ```
 func @before_store {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 65535"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [65535]
+    %2:llvm<i32> = g.iconst [0]
     %v:llvm<i32>, %3:state = g.load [align=4] %p, %0
     %4:state = g.store [align=4] %2, %p, %3
     %m:llvm<i32> = g.and %v, %1
@@ -263,7 +263,7 @@ func @before_store {
 // ```
 func @masked_and_truncated {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
     %a:llvm<i32> = g.and %v, %1
     %b:llvm<i8> = g.trunc %v
@@ -284,7 +284,7 @@ func @masked_and_truncated {
 // ```
 func @signed_truncation {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 65535"]
+    %1:llvm<i32> = g.iconst [65535]
     %v:llvm<i32>, %2:state = g.load [align=4] %p, %0
     %t:llvm<i16> = g.trunc [flags=("nsw")] %v
     %z:llvm<i32> = g.zext %t

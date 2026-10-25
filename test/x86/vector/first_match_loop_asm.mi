@@ -19,19 +19,19 @@ g = import generic
 func @first_above {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %t:llvm<double>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
-    %2:llvm<i64> = g.constant [constant="i64 -4"]
-    %3:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [-4]
+    %3:llvm<i1> = g.iconst [1]
     %llvm.experimental.cttz.elts.i64.v4i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v4i1]
-    %4:llvm<i64> = g.constant [constant="i64 60"]
-    %5:llvm<i64> = g.constant [constant="i64 4"]
-    %6:llvm<i4> = g.constant [constant="i4 0"]
-    %7:llvm<i64> = g.constant [constant="i64 32"]
+    %4:llvm<i64> = g.iconst [60]
+    %5:llvm<i64> = g.iconst [4]
+    %6:llvm<i4> = g.iconst [0]
+    %7:llvm<i64> = g.iconst [32]
     %data:llvm<ptr> = g.global [@data]
-    %8:llvm<i64> = g.constant [constant="i64 3"]
+    %8:llvm<i64> = g.iconst [3]
     %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %10:llvm<<4 x double>> = g.poison
-    %11:llvm<i64> = g.constant [constant="i64 0"]
+    %11:llvm<i64> = g.iconst [0]
     %12:llvm<<4 x double>> = g.poison
     %head:llvm<<4 x double>> = g.insert_element %12, %t, %11
     %splat:llvm<<4 x double>> = g.shuffle_vector %head, %10, %9
@@ -97,18 +97,18 @@ func @first_above {
 func @value_above {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %t:llvm<double>):
-    %1:llvm<double> = g.constant [constant="double -1.000000e+00"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<double> = g.fconst [-0x1p+0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i1> = g.iconst [1]
     %llvm.experimental.cttz.elts.i64.v4i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v4i1]
-    %4:llvm<i64> = g.constant [constant="i64 64"]
-    %5:llvm<i4> = g.constant [constant="i4 0"]
-    %6:llvm<i64> = g.constant [constant="i64 4"]
+    %4:llvm<i64> = g.iconst [64]
+    %5:llvm<i4> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [4]
     %data:llvm<ptr> = g.global [@data]
-    %7:llvm<i64> = g.constant [constant="i64 3"]
+    %7:llvm<i64> = g.iconst [3]
     %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %9:llvm<<4 x double>> = g.poison
-    %10:llvm<i64> = g.constant [constant="i64 0"]
+    %10:llvm<i64> = g.iconst [0]
     %11:llvm<<4 x double>> = g.poison
     %head:llvm<<4 x double>> = g.insert_element %11, %t, %10
     %splat:llvm<<4 x double>> = g.shuffle_vector %head, %9, %8

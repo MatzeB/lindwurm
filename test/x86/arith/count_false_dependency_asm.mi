@@ -14,13 +14,13 @@ g = import generic
 func @count_bits {
   attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
     %llvm.ctpop.i32:llvm<ptr> = g.global [@llvm.ctpop.i32]
-    %4:llvm<i1> = g.constant [constant="i1 false"]
+    %4:llvm<i1> = g.iconst [0]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
-    %5:llvm<i64> = g.constant [constant="i64 2"]
+    %5:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %2, %1
   ^loop(%6:state, %i:llvm<i64>, %sum:llvm<i32>):

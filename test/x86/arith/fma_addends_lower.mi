@@ -13,7 +13,7 @@ func @splat_product_addend {
     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x double>> = g.poison
-    %3:llvm<i32> = g.constant [constant="i32 0"]
+    %3:llvm<i32> = g.iconst [0]
     %4:llvm<<4 x double>> = g.poison
     %a:llvm<<4 x double>>, %5:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x double>>, %6:state = g.load [align=1] %pb, %0
@@ -36,7 +36,7 @@ func @splat_product_addend {
 //     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
 //     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
 //     %2:llvm<<4 x double>> = g.poison
-//     %3:llvm<i32> = g.constant [constant="i32 0"]
+//     %3:llvm<i32> = g.iconst [0]
 //     %4:llvm<<4 x double>> = g.poison
 //     %a:llvm<<4 x double>>, %5:state = g.load [align=1] %pa, %0
 //     %b:llvm<<4 x double>>, %6:state = g.load [align=1] %pb, %0

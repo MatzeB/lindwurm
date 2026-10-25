@@ -583,12 +583,14 @@ or scalar legalization run from the selection worklists.
 ## Constants and global addresses
 
 - `I_Constant`, `I_IConst`, `I_Global`, `ARBITRARY`, `I_UndefValue`, and
-  `I_PoisonValue` have entries in `VALUE_RULES`, like arithmetic operations.
-  `_isel_constant()` interprets opaque LLVM payloads;
-  `_isel_native_int_constant()` reads a MIR
-  integer. Constant-expression and aggregate children become native MIR during
-  `lower_x86_mir`, then pass through scalar legalization. Null pointers and
-  supported integer constants therefore enter selection as `I_IConst`.
+  `I_PoisonValue` have entries in `VALUE_RULES`, like arithmetic operations,
+  and so has `I_FConst`. `_isel_constant()` interprets opaque LLVM payloads,
+  vectors and constant expressions; `_isel_native_int_constant()` reads a MIR
+  integer and `_isel_float_constant()` a zero `float` or `double` or any
+  `x86_fp80` encoding. Constant-expression and aggregate children become
+  native MIR during `lower_x86_mir`, then pass through scalar legalization.
+  Null pointers and integer constants therefore enter selection as
+  `I_IConst`.
   Scalar legalization turns supported undef/poison into `ARBITRARY` and null
   pointers into `I_IConst(0)`. Selection assigns arbitrary values their
   register class; remaining vector and fp80 undef/poison materialize zero.

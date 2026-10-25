@@ -61,7 +61,7 @@ func @both {
 func @one {
   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
     %f:llvm<ptr> = g.global [@f]
-    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
     %y:llvm<i32> = g.add %x, %1
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^call %0
@@ -79,7 +79,7 @@ func @one {
 // func @one {
 //   ^entry(%0:state, %c:llvm<i1>, %x:llvm<i32>):
 //     %f:llvm<ptr> = g.global [@f]
-//     %1:llvm<i32> = g.constant [constant="i32 1"]
+//     %1:llvm<i32> = g.iconst [1]
 //     %y:llvm<i32> = g.add %x, %1
 //     g.br [probabilities=(0x40000000, 0x40000000)] %c
 //     > ^call %0

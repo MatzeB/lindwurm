@@ -18,7 +18,7 @@ declare void @_memmove(ptr, ptr, i64)
 g = import generic
 func @_memcpy {
   ^entry(%0:state, %destination:i64<ptr>, %source:i64<ptr>, %length:i64):
-    %1:i32<i1> = g.constant [constant="i1 false"]
+    %1:i32<i1> = g.iconst [0]
     %llvm.memcpy.p0.p0.i64:i64<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
     %2:i64<ptr>, %3:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">] %4, %destination, %source, %length, %0
     %4:i64<ptr> = g.global [@memcpy]
@@ -29,7 +29,7 @@ func @_memcpy {
 // ```output
 // func @_memcpy {
 //   ^entry(%0:state, %destination:i64<ptr>[x.rdi], %source:i64<ptr>[x.rsi], %length:i64[x.rdx]):
-//     %1:i32<i1> = g.constant [constant="i1 false"]
+//     %1:i32<i1> = g.iconst [0]
 //     %llvm.memcpy.p0.p0.i64:i64<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
 //     %2:i64<ptr>[x.rax], %3:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">] %4, %destination:x.rdi, %source:x.rsi, %length:x.rdx, %0
 //     %4:i64<ptr> = g.global [@memcpy]
@@ -40,7 +40,7 @@ func @_memcpy {
 // ```
 func @_memset {
   ^entry(%0:state, %destination:i64<ptr>, %value:i32<i8>, %length:i64):
-    %1:i32<i1> = g.constant [constant="i1 false"]
+    %1:i32<i1> = g.iconst [0]
     %llvm.memset.p0.i64:i64<ptr> = g.global [@llvm.memset.p0.i64]
     %2:i32 = g.zext %value
     %3:i64<ptr>, %4:state = g.call [function_type=llvm<"ptr (ptr, i32, i64)">] %5, %destination, %2, %length, %0
@@ -52,7 +52,7 @@ func @_memset {
 // ```output
 // func @_memset {
 //   ^entry(%0:state, %destination:i64<ptr>[x.rdi], %value:i32<i8>[x.rsi], %length:i64[x.rdx]):
-//     %1:i32<i1> = g.constant [constant="i1 false"]
+//     %1:i32<i1> = g.iconst [0]
 //     %llvm.memset.p0.i64:i64<ptr> = g.global [@llvm.memset.p0.i64]
 //     %2:i32 = g.zext %value
 //     %3:i64<ptr>[x.rax], %4:state = g.call [function_type=llvm<"ptr (ptr, i32, i64)">] %5, %destination:x.rdi, %2:x.rsi, %length:x.rdx, %0
@@ -64,7 +64,7 @@ func @_memset {
 // ```
 func @_memmove {
   ^entry(%0:state, %destination:i64<ptr>, %source:i64<ptr>, %length:i64):
-    %1:i32<i1> = g.constant [constant="i1 false"]
+    %1:i32<i1> = g.iconst [0]
     %llvm.memmove.p0.p0.i64:i64<ptr> = g.global [@llvm.memmove.p0.p0.i64]
     %2:i64<ptr>, %3:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">] %4, %destination, %source, %length, %0
     %4:i64<ptr> = g.global [@memmove]
@@ -75,7 +75,7 @@ func @_memmove {
 // ```output
 // func @_memmove {
 //   ^entry(%0:state, %destination:i64<ptr>[x.rdi], %source:i64<ptr>[x.rsi], %length:i64[x.rdx]):
-//     %1:i32<i1> = g.constant [constant="i1 false"]
+//     %1:i32<i1> = g.iconst [0]
 //     %llvm.memmove.p0.p0.i64:i64<ptr> = g.global [@llvm.memmove.p0.p0.i64]
 //     %2:i64<ptr>[x.rax], %3:state = g.call [function_type=llvm<"ptr (ptr, ptr, i64)">] %4, %destination:x.rdi, %source:x.rsi, %length:x.rdx, %0
 //     %4:i64<ptr> = g.global [@memmove]

@@ -14,25 +14,25 @@ attributes #0 = { "target-features"="+prfchw" }
 g = import generic
 func @prefetches {
   ^entry(%0:state, %p:llvm<ptr>, %i:llvm<i64>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 3"]
-    %3:llvm<i32> = g.constant [constant="i32 0"]
-    %4:llvm<i32> = g.constant [constant="i32 1"]
-    %5:llvm<i32> = g.constant [constant="i32 3"]
-    %6:llvm<i32> = g.constant [constant="i32 1"]
-    %7:llvm<i32> = g.constant [constant="i32 1"]
-    %8:llvm<i32> = g.constant [constant="i32 0"]
-    %9:llvm<i32> = g.constant [constant="i32 0"]
-    %10:llvm<i32> = g.constant [constant="i32 1"]
-    %11:llvm<i32> = g.constant [constant="i32 1"]
-    %12:llvm<i32> = g.constant [constant="i32 0"]
-    %13:llvm<i32> = g.constant [constant="i32 1"]
-    %14:llvm<i32> = g.constant [constant="i32 2"]
-    %15:llvm<i32> = g.constant [constant="i32 0"]
-    %16:llvm<i64> = g.constant [constant="i64 64"]
-    %17:llvm<i32> = g.constant [constant="i32 1"]
-    %18:llvm<i32> = g.constant [constant="i32 3"]
-    %19:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [3]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [3]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [1]
+    %8:llvm<i32> = g.iconst [0]
+    %9:llvm<i32> = g.iconst [0]
+    %10:llvm<i32> = g.iconst [1]
+    %11:llvm<i32> = g.iconst [1]
+    %12:llvm<i32> = g.iconst [0]
+    %13:llvm<i32> = g.iconst [1]
+    %14:llvm<i32> = g.iconst [2]
+    %15:llvm<i32> = g.iconst [0]
+    %16:llvm<i64> = g.iconst [64]
+    %17:llvm<i32> = g.iconst [1]
+    %18:llvm<i32> = g.iconst [3]
+    %19:llvm<i32> = g.iconst [0]
     %llvm.prefetch.p0:llvm<ptr> = g.global [@llvm.prefetch.p0]
     %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %i
     %20:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32)">] %llvm.prefetch.p0, %q, %19, %18, %17, %0
@@ -60,9 +60,9 @@ func @prefetches {
 func @prefetch_write {
   attributes "target-features"="+prfchw"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
-    %2:llvm<i32> = g.constant [constant="i32 3"]
-    %3:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [3]
+    %3:llvm<i32> = g.iconst [1]
     %llvm.prefetch.p0:llvm<ptr> = g.global [@llvm.prefetch.p0]
     %4:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32)">] %llvm.prefetch.p0, %p, %3, %2, %1, %0
     g.return

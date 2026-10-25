@@ -29,7 +29,7 @@ from isel.generic_ops import (
     LLVMSource,
     LLVMValueType,
 )
-from llvm_ir.constants import Constant, ConstantFP, ConstantInt, UndefValue
+from llvm_ir.constants import Constant, ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import GetElementPtr, shuffle_mask
@@ -78,32 +78,28 @@ def thread_local_variable(value: Value) -> GlobalValue | None:
 
 
 def is_undef_or_poison(value: Value) -> bool:
-    """Selection may choose bits for either, including opaque aggregate lanes."""
-    return matches(value, ops.I_UndefValue, ops.I_PoisonValue, ARBITRARY) or isinstance(
-        payload(value), UndefValue
-    )
+    """Selection may choose bits for either."""
+    return matches(value, ops.I_UndefValue, ops.I_PoisonValue, ARBITRARY)
 
 
 def int_constant(value: Value) -> int | None:
-    """Read a native integer constant or an opaque LLVM integer payload."""
+    """The value of an integer constant, an I_IConst."""
     operation = value.owner
-    if operation.name is ops.I_IConst:
-        assert isinstance(operation, Operation)
-        assert isinstance(operation.properties, ops.IntConstant)
-        return operation.properties.value
-    constant = payload(value)
-    return constant.value if isinstance(constant, ConstantInt) else None
+    if operation.name is not ops.I_IConst:
+        return None
+    assert isinstance(operation, Operation)
+    assert isinstance(operation.properties, ops.IntConstant)
+    return operation.properties.value
 
 
 def float_constant_bits(value: Value) -> int | None:
-    """Read exact floating-point bits from native or opaque constants."""
+    """The encoding of a floating-point constant, an I_FConst."""
     operation = value.owner
-    if operation.name is ops.I_FConst:
-        assert isinstance(operation, Operation)
-        assert isinstance(operation.properties, ops.FloatConstant)
-        return operation.properties.bits
-    constant = payload(value)
-    return constant.bits if isinstance(constant, ConstantFP) else None
+    if operation.name is not ops.I_FConst:
+        return None
+    assert isinstance(operation, Operation)
+    assert isinstance(operation.properties, ops.FloatConstant)
+    return operation.properties.bits
 
 
 def result_value(value: Value | Operation) -> Value:

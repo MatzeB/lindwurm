@@ -38,8 +38,8 @@ g = import generic
 func @bcmp_5 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 5"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [5]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -61,8 +61,8 @@ func @bcmp_5 {
 func @bcmp_24 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 24"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -85,8 +85,8 @@ func @bcmp_24 {
 func @bcmp_24_sse41 {
   attributes nounwind "target-cpu"="x86-64" "target-features"="+sse4.1"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 24"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
     %z:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
@@ -111,8 +111,8 @@ func @bcmp_24_sse41 {
 func @bcmp_24_sse2 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 24"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [24]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -138,8 +138,8 @@ func @bcmp_24_sse2 {
 func @bcmp_33 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 33"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [33]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -163,8 +163,8 @@ func @bcmp_33 {
 func @bcmp_65 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 65"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [65]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -186,8 +186,8 @@ func @bcmp_65 {
 func @bcmp_hello {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 5"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [5]
     %hello:llvm<ptr> = g.global [@hello]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %hello, %2, %0
@@ -210,8 +210,8 @@ func @bcmp_hello {
 func @bcmp_digits {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 16"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [16]
     %digits:llvm<ptr> = g.global [@digits]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %digits, %2, %0
@@ -236,7 +236,7 @@ func @bcmp_digits {
 func @bcmp_value {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 8"]
+    %1:llvm<i64> = g.iconst [8]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %1, %0
     g.return
@@ -254,8 +254,8 @@ func @bcmp_value {
 func @memcmp_eq_16 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 16"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [16]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %2, %0
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -275,7 +275,7 @@ func @memcmp_eq_16 {
 func @memcmp_1 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [1]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
     g.return
@@ -292,7 +292,7 @@ func @memcmp_1 {
 func @memcmp_2 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 2"]
+    %1:llvm<i64> = g.iconst [2]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
     g.return
@@ -313,7 +313,7 @@ func @memcmp_2 {
 func @memcmp_4 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 4"]
+    %1:llvm<i64> = g.iconst [4]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
     g.return
@@ -333,7 +333,7 @@ func @memcmp_4 {
 func @memcmp_3 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 3"]
+    %1:llvm<i64> = g.iconst [3]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
     g.return
@@ -362,7 +362,7 @@ func @memcmp_3 {
 func @memcmp_12 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 12"]
+    %1:llvm<i64> = g.iconst [12]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
     g.return
@@ -394,7 +394,7 @@ func @memcmp_12 {
 func @memcmp_7 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 7"]
+    %1:llvm<i64> = g.iconst [7]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
     g.return
@@ -426,8 +426,8 @@ func @memcmp_7 {
 func @memcmp_lt_8 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 8"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %2, %0
     %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
@@ -447,8 +447,8 @@ func @memcmp_lt_8 {
 func @memcmp_ge_4 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
-    %2:llvm<i64> = g.constant [constant="i64 4"]
+    %1:llvm<i32> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [4]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %2, %0
     %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %1
@@ -470,8 +470,8 @@ func @memcmp_ge_4 {
 func @memcmp_sign_8 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 31"]
-    %2:llvm<i64> = g.constant [constant="i64 8"]
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i64> = g.iconst [8]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %2, %0
     %s:llvm<i32> = g.lshr %r, %1
@@ -491,7 +491,7 @@ func @memcmp_sign_8 {
 func @memcmp_17 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 17"]
+    %1:llvm<i64> = g.iconst [17]
     %memcmp:llvm<ptr> = g.global [@memcmp]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
     g.return
@@ -506,8 +506,8 @@ func @memcmp_17 {
 func @bcmp_minsize {
   attributes minsize nounwind optsize "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 8"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -529,8 +529,8 @@ func @bcmp_minsize {
 func @bcmp_nobuiltin {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 8"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %3:state = g.call [attributes=(Attribute(name="nobuiltin", argument=null, is_string=false)), function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -552,7 +552,7 @@ func @bcmp_nobuiltin {
 func @bcmp_variable {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %bcmp:llvm<ptr> = g.global [@bcmp]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %n, %0
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %1

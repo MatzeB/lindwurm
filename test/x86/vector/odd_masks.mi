@@ -34,19 +34,19 @@ func @slt_3xi16 {
 //     %3:llvm<<2 x i16>> = g.poison
 //     %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 undef, i32 undef>"]
 //     %5:llvm<<4 x i16>> = g.shuffle_vector %1, %3, %4
-//     %6:llvm<i64> = g.constant [constant="i64 4"]
+//     %6:llvm<i64> = g.iconst [4]
 //     %7:llvm<ptr> = g.ptr_add %p, %6
 //     %8:llvm<i16>, %9:state = g.load [align=1] %7, %0
-//     %10:llvm<i32> = g.constant [constant="i32 2"]
+//     %10:llvm<i32> = g.iconst [2]
 //     %11:llvm<<4 x i16>> = g.insert_element %5, %8, %10
 //     %12:llvm<<2 x i16>>, %13:state = g.load [align=1] %q, %0
 //     %14:llvm<<2 x i16>> = g.poison
 //     %15:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 undef, i32 undef>"]
 //     %16:llvm<<4 x i16>> = g.shuffle_vector %12, %14, %15
-//     %17:llvm<i64> = g.constant [constant="i64 4"]
+//     %17:llvm<i64> = g.iconst [4]
 //     %18:llvm<ptr> = g.ptr_add %q, %17
 //     %19:llvm<i16>, %20:state = g.load [align=1] %18, %0
-//     %21:llvm<i32> = g.constant [constant="i32 2"]
+//     %21:llvm<i32> = g.iconst [2]
 //     %22:llvm<<4 x i16>> = g.insert_element %16, %19, %21
 //     %23:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %11, %22
 //     %24:llvm<<4 x i16>> = g.sext %23
@@ -58,10 +58,10 @@ func @slt_3xi16 {
 //     %30:llvm<<4 x i16>> = g.poison
 //     %31:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
 //     %32:llvm<<2 x i16>> = g.shuffle_vector %29, %30, %31
-//     %33:llvm<i32> = g.constant [constant="i32 2"]
+//     %33:llvm<i32> = g.iconst [2]
 //     %34:llvm<i16> = g.extract_element %29, %33
 //     %35:state = g.store [align=1] %32, %o, %39
-//     %36:llvm<i64> = g.constant [constant="i64 4"]
+//     %36:llvm<i64> = g.iconst [4]
 //     %37:llvm<ptr> = g.ptr_add %o, %36
 //     %38:state = g.store [align=1] %34, %37, %35
 //     %39:state = g.state_join %40:state, %41:state
@@ -93,19 +93,19 @@ func @slt_3xi32 {
 //     %3:llvm<<2 x i32>> = g.poison
 //     %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 undef, i32 undef>"]
 //     %5:llvm<<4 x i32>> = g.shuffle_vector %1, %3, %4
-//     %6:llvm<i64> = g.constant [constant="i64 8"]
+//     %6:llvm<i64> = g.iconst [8]
 //     %7:llvm<ptr> = g.ptr_add %p, %6
 //     %8:llvm<i32>, %9:state = g.load [align=1] %7, %0
-//     %10:llvm<i32> = g.constant [constant="i32 2"]
+//     %10:llvm<i32> = g.iconst [2]
 //     %11:llvm<<4 x i32>> = g.insert_element %5, %8, %10
 //     %12:llvm<<2 x i32>>, %13:state = g.load [align=1] %q, %0
 //     %14:llvm<<2 x i32>> = g.poison
 //     %15:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 undef, i32 undef>"]
 //     %16:llvm<<4 x i32>> = g.shuffle_vector %12, %14, %15
-//     %17:llvm<i64> = g.constant [constant="i64 8"]
+//     %17:llvm<i64> = g.iconst [8]
 //     %18:llvm<ptr> = g.ptr_add %q, %17
 //     %19:llvm<i32>, %20:state = g.load [align=1] %18, %0
-//     %21:llvm<i32> = g.constant [constant="i32 2"]
+//     %21:llvm<i32> = g.iconst [2]
 //     %22:llvm<<4 x i32>> = g.insert_element %16, %19, %21
 //     %23:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %11, %22
 //     %24:llvm<<4 x i32>> = g.sext %23
@@ -117,10 +117,10 @@ func @slt_3xi32 {
 //     %30:llvm<<4 x i32>> = g.poison
 //     %31:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
 //     %32:llvm<<2 x i32>> = g.shuffle_vector %29, %30, %31
-//     %33:llvm<i32> = g.constant [constant="i32 2"]
+//     %33:llvm<i32> = g.iconst [2]
 //     %34:llvm<i32> = g.extract_element %29, %33
 //     %35:state = g.store [align=1] %32, %o, %39
-//     %36:llvm<i64> = g.constant [constant="i64 8"]
+//     %36:llvm<i64> = g.iconst [8]
 //     %37:llvm<ptr> = g.ptr_add %o, %36
 //     %38:state = g.store [align=1] %34, %37, %35
 //     %39:state = g.state_join %40:state, %41:state
@@ -152,19 +152,19 @@ func @ugt_5xi8 {
 //     %3:llvm<<4 x i8>> = g.poison
 //     %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %5:llvm<<8 x i8>> = g.shuffle_vector %1, %3, %4
-//     %6:llvm<i64> = g.constant [constant="i64 4"]
+//     %6:llvm<i64> = g.iconst [4]
 //     %7:llvm<ptr> = g.ptr_add %p, %6
 //     %8:llvm<i8>, %9:state = g.load [align=1] %7, %0
-//     %10:llvm<i32> = g.constant [constant="i32 4"]
+//     %10:llvm<i32> = g.iconst [4]
 //     %11:llvm<<8 x i8>> = g.insert_element %5, %8, %10
 //     %12:llvm<<4 x i8>>, %13:state = g.load [align=1] %q, %0
 //     %14:llvm<<4 x i8>> = g.poison
 //     %15:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %16:llvm<<8 x i8>> = g.shuffle_vector %12, %14, %15
-//     %17:llvm<i64> = g.constant [constant="i64 4"]
+//     %17:llvm<i64> = g.iconst [4]
 //     %18:llvm<ptr> = g.ptr_add %q, %17
 //     %19:llvm<i8>, %20:state = g.load [align=1] %18, %0
-//     %21:llvm<i32> = g.constant [constant="i32 4"]
+//     %21:llvm<i32> = g.iconst [4]
 //     %22:llvm<<8 x i8>> = g.insert_element %16, %19, %21
 //     %23:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %11, %22
 //     %24:llvm<<8 x i8>> = g.sext %23
@@ -176,10 +176,10 @@ func @ugt_5xi8 {
 //     %30:llvm<<8 x i8>> = g.poison
 //     %31:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
 //     %32:llvm<<4 x i8>> = g.shuffle_vector %29, %30, %31
-//     %33:llvm<i32> = g.constant [constant="i32 4"]
+//     %33:llvm<i32> = g.iconst [4]
 //     %34:llvm<i8> = g.extract_element %29, %33
 //     %35:state = g.store [align=1] %32, %o, %39
-//     %36:llvm<i64> = g.constant [constant="i64 4"]
+//     %36:llvm<i64> = g.iconst [4]
 //     %37:llvm<ptr> = g.ptr_add %o, %36
 //     %38:state = g.store [align=1] %34, %37, %35
 //     %39:state = g.state_join %40:state, %41:state
@@ -211,7 +211,7 @@ func @slt_6xi16 {
 //     %3:llvm<<4 x i16>> = g.poison
 //     %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %5:llvm<<8 x i16>> = g.shuffle_vector %1, %3, %4
-//     %6:llvm<i64> = g.constant [constant="i64 8"]
+//     %6:llvm<i64> = g.iconst [8]
 //     %7:llvm<ptr> = g.ptr_add %p, %6
 //     %8:llvm<<2 x i16>>, %9:state = g.load [align=1] %7, %0
 //     %10:llvm<<2 x i16>> = g.poison
@@ -223,7 +223,7 @@ func @slt_6xi16 {
 //     %17:llvm<<4 x i16>> = g.poison
 //     %18:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %19:llvm<<8 x i16>> = g.shuffle_vector %15, %17, %18
-//     %20:llvm<i64> = g.constant [constant="i64 8"]
+//     %20:llvm<i64> = g.iconst [8]
 //     %21:llvm<ptr> = g.ptr_add %q, %20
 //     %22:llvm<<2 x i16>>, %23:state = g.load [align=1] %21, %0
 //     %24:llvm<<2 x i16>> = g.poison
@@ -245,7 +245,7 @@ func @slt_6xi16 {
 //     %40:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 4, i32 5>"]
 //     %41:llvm<<2 x i16>> = g.shuffle_vector %35, %39, %40
 //     %42:state = g.store [align=1] %38, %o, %46
-//     %43:llvm<i64> = g.constant [constant="i64 8"]
+//     %43:llvm<i64> = g.iconst [8]
 //     %44:llvm<ptr> = g.ptr_add %o, %43
 //     %45:state = g.store [align=1] %41, %44, %42
 //     %46:state = g.state_join %47:state, %48:state
@@ -277,7 +277,7 @@ func @ugt_7xi16 {
 //     %3:llvm<<4 x i16>> = g.poison
 //     %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %5:llvm<<8 x i16>> = g.shuffle_vector %1, %3, %4
-//     %6:llvm<i64> = g.constant [constant="i64 8"]
+//     %6:llvm<i64> = g.iconst [8]
 //     %7:llvm<ptr> = g.ptr_add %p, %6
 //     %8:llvm<<2 x i16>>, %9:state = g.load [align=1] %7, %0
 //     %10:llvm<<2 x i16>> = g.poison
@@ -285,16 +285,16 @@ func @ugt_7xi16 {
 //     %12:llvm<<8 x i16>> = g.shuffle_vector %8, %10, %11
 //     %13:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 8, i32 9, i32 6, i32 7>"]
 //     %14:llvm<<8 x i16>> = g.shuffle_vector %5, %12, %13
-//     %15:llvm<i64> = g.constant [constant="i64 12"]
+//     %15:llvm<i64> = g.iconst [12]
 //     %16:llvm<ptr> = g.ptr_add %p, %15
 //     %17:llvm<i16>, %18:state = g.load [align=1] %16, %0
-//     %19:llvm<i32> = g.constant [constant="i32 6"]
+//     %19:llvm<i32> = g.iconst [6]
 //     %20:llvm<<8 x i16>> = g.insert_element %14, %17, %19
 //     %21:llvm<<4 x i16>>, %22:state = g.load [align=1] %q, %0
 //     %23:llvm<<4 x i16>> = g.poison
 //     %24:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %25:llvm<<8 x i16>> = g.shuffle_vector %21, %23, %24
-//     %26:llvm<i64> = g.constant [constant="i64 8"]
+//     %26:llvm<i64> = g.iconst [8]
 //     %27:llvm<ptr> = g.ptr_add %q, %26
 //     %28:llvm<<2 x i16>>, %29:state = g.load [align=1] %27, %0
 //     %30:llvm<<2 x i16>> = g.poison
@@ -302,10 +302,10 @@ func @ugt_7xi16 {
 //     %32:llvm<<8 x i16>> = g.shuffle_vector %28, %30, %31
 //     %33:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 8, i32 9, i32 6, i32 7>"]
 //     %34:llvm<<8 x i16>> = g.shuffle_vector %25, %32, %33
-//     %35:llvm<i64> = g.constant [constant="i64 12"]
+//     %35:llvm<i64> = g.iconst [12]
 //     %36:llvm<ptr> = g.ptr_add %q, %35
 //     %37:llvm<i16>, %38:state = g.load [align=1] %36, %0
-//     %39:llvm<i32> = g.constant [constant="i32 6"]
+//     %39:llvm<i32> = g.iconst [6]
 //     %40:llvm<<8 x i16>> = g.insert_element %34, %37, %39
 //     %41:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %20, %40
 //     %42:llvm<<8 x i16>> = g.sext %41
@@ -320,13 +320,13 @@ func @ugt_7xi16 {
 //     %51:llvm<<8 x i16>> = g.poison
 //     %52:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 4, i32 5>"]
 //     %53:llvm<<2 x i16>> = g.shuffle_vector %47, %51, %52
-//     %54:llvm<i32> = g.constant [constant="i32 6"]
+//     %54:llvm<i32> = g.iconst [6]
 //     %55:llvm<i16> = g.extract_element %47, %54
 //     %56:state = g.store [align=1] %50, %o, %63
-//     %57:llvm<i64> = g.constant [constant="i64 8"]
+//     %57:llvm<i64> = g.iconst [8]
 //     %58:llvm<ptr> = g.ptr_add %o, %57
 //     %59:state = g.store [align=1] %53, %58, %56
-//     %60:llvm<i64> = g.constant [constant="i64 12"]
+//     %60:llvm<i64> = g.iconst [12]
 //     %61:llvm<ptr> = g.ptr_add %o, %60
 //     %62:state = g.store [align=1] %55, %61, %59
 //     %63:state = g.state_join %64:state, %65:state
@@ -358,7 +358,7 @@ func @slt_12xi8 {
 //     %3:llvm<<8 x i8>> = g.poison
 //     %4:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %5:llvm<<16 x i8>> = g.shuffle_vector %1, %3, %4
-//     %6:llvm<i64> = g.constant [constant="i64 8"]
+//     %6:llvm<i64> = g.iconst [8]
 //     %7:llvm<ptr> = g.ptr_add %p, %6
 //     %8:llvm<<4 x i8>>, %9:state = g.load [align=1] %7, %0
 //     %10:llvm<<4 x i8>> = g.poison
@@ -370,7 +370,7 @@ func @slt_12xi8 {
 //     %17:llvm<<8 x i8>> = g.poison
 //     %18:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %19:llvm<<16 x i8>> = g.shuffle_vector %15, %17, %18
-//     %20:llvm<i64> = g.constant [constant="i64 8"]
+//     %20:llvm<i64> = g.iconst [8]
 //     %21:llvm<ptr> = g.ptr_add %q, %20
 //     %22:llvm<<4 x i8>>, %23:state = g.load [align=1] %21, %0
 //     %24:llvm<<4 x i8>> = g.poison
@@ -392,7 +392,7 @@ func @slt_12xi8 {
 //     %40:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 8, i32 9, i32 10, i32 11>"]
 //     %41:llvm<<4 x i8>> = g.shuffle_vector %35, %39, %40
 //     %42:state = g.store [align=1] %38, %o, %46
-//     %43:llvm<i64> = g.constant [constant="i64 8"]
+//     %43:llvm<i64> = g.iconst [8]
 //     %44:llvm<ptr> = g.ptr_add %o, %43
 //     %45:state = g.store [align=1] %41, %44, %42
 //     %46:state = g.state_join %47:state, %48:state

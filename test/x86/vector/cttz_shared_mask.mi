@@ -15,10 +15,10 @@ g = import generic
 func @mixed_f32 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 8"]
-    %2:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i64> = g.iconst [8]
+    %2:llvm<i1> = g.iconst [0]
     %llvm.experimental.cttz.elts.i64.v8i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v8i1]
-    %3:llvm<i8> = g.constant [constant="i8 0"]
+    %3:llvm<i8> = g.iconst [0]
     %4:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
     %v:llvm<<8 x float>>, %5:state = g.load [align=4] %p, %0
     %mask:llvm<<8 x i1>> = g.fcmp [pred=$g.ogt] %v, %4
@@ -40,9 +40,9 @@ func @mixed_f32 {
 // func @mixed_f32 {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i64> = g.constant [constant="i64 8"]
+//     %1:llvm<i64> = g.iconst [8]
 //     %llvm.experimental.cttz.elts.i64.v8i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v8i1]
-//     %2:llvm<i8> = g.constant [constant="i8 0"]
+//     %2:llvm<i8> = g.iconst [0]
 //     %3:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
 //     %v:llvm<<8 x float>>, %4:state = g.load [align=4] %p, %0
 //     %5:llvm<<8 x i32>> = g.sext %mask
@@ -63,7 +63,7 @@ func @mixed_f32 {
 //     %19:llvm<<4 x float>> = g.bitcast %18
 //     %20:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     %21:llvm<i32> = g.call [function_type=llvm<"i32 (<4 x float>)">] %20, %19
-//     %22:llvm<i32> = g.constant [constant="i32 4"]
+//     %22:llvm<i32> = g.iconst [4]
 //     %23:llvm<i32> = g.shl %21, %22
 //     %24:llvm<<8 x float>> = g.bitcast %5
 //     %25:llvm<i32> = g.call [function_type=llvm<"i32 (<8 x float>)">] %27, %24
@@ -90,7 +90,7 @@ func @mixed_f32 {
 //     %42:llvm<<4 x float>> = g.bitcast %41
 //     %43:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     %44:llvm<i32> = g.call [function_type=llvm<"i32 (<4 x float>)">] %43, %42
-//     %45:llvm<i32> = g.constant [constant="i32 4"]
+//     %45:llvm<i32> = g.iconst [4]
 //     %46:llvm<i32> = g.shl %44, %45
 //     %47:llvm<<8 x float>> = g.bitcast %5
 //     %48:llvm<i32> = g.call [function_type=llvm<"i32 (<8 x float>)">] %57, %47
@@ -99,9 +99,9 @@ func @mixed_f32 {
 //     %51:llvm<i32> = g.or %50, %54
 //     %52:llvm<i32> = g.call [function_type=llvm<"i32 (i32, i1)">] %55, %51, %56
 //     %53:llvm<i64> = g.zext %52
-//     %54:llvm<i32> = g.constant [constant="i32 256"]
+//     %54:llvm<i32> = g.iconst [256]
 //     %55:llvm<ptr> = g.global [@llvm.cttz.i32]
-//     %56:llvm<i1> = g.constant [constant="i1 true"]
+//     %56:llvm<i1> = g.iconst [1]
 //     %57:llvm<ptr> = g.global [@llvm.x86.avx.movmsk.ps.256]
 //     g.return
 //     > ^exit %28, %53
@@ -117,10 +117,10 @@ func @mixed_f32 {
 func @mixed_f64 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 8"]
-    %2:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i64> = g.iconst [8]
+    %2:llvm<i1> = g.iconst [0]
     %llvm.experimental.cttz.elts.i64.v8i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v8i1]
-    %3:llvm<i8> = g.constant [constant="i8 0"]
+    %3:llvm<i8> = g.iconst [0]
     %4:llvm<<8 x double>> = g.constant [constant="<8 x double> zeroinitializer"]
     %v:llvm<<8 x double>>, %5:state = g.load [align=8] %p, %0
     %mask:llvm<<8 x i1>> = g.fcmp [pred=$g.ogt] %v, %4
@@ -142,17 +142,17 @@ func @mixed_f64 {
 // func @mixed_f64 {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i64> = g.constant [constant="i64 8"]
+//     %1:llvm<i64> = g.iconst [8]
 //     %llvm.experimental.cttz.elts.i64.v8i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v8i1]
-//     %2:llvm<i8> = g.constant [constant="i8 0"]
+//     %2:llvm<i8> = g.iconst [0]
 //     %3:llvm<<2 x double>>, %4:state = g.load [align=8] %p, %0
-//     %5:llvm<i64> = g.constant [constant="i64 16"]
+//     %5:llvm<i64> = g.iconst [16]
 //     %6:llvm<ptr> = g.ptr_add %p, %5
 //     %7:llvm<<2 x double>>, %8:state = g.load [align=8] %6, %0
-//     %9:llvm<i64> = g.constant [constant="i64 32"]
+//     %9:llvm<i64> = g.iconst [32]
 //     %10:llvm<ptr> = g.ptr_add %p, %9
 //     %11:llvm<<2 x double>>, %12:state = g.load [align=8] %10, %0
-//     %13:llvm<i64> = g.constant [constant="i64 48"]
+//     %13:llvm<i64> = g.iconst [48]
 //     %14:llvm<ptr> = g.ptr_add %p, %13
 //     %15:llvm<<2 x double>>, %16:state = g.load [align=8] %14, %0
 //     %17:llvm<<2 x double>> = g.constant [constant="<2 x double> zeroinitializer"]
@@ -177,7 +177,7 @@ func @mixed_f64 {
 //     %36:llvm<<2 x double>> = g.bitcast %35
 //     %37:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
 //     %38:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %37, %36
-//     %39:llvm<i32> = g.constant [constant="i32 2"]
+//     %39:llvm<i32> = g.iconst [2]
 //     %40:llvm<i32> = g.shl %38, %39
 //     %41:llvm<i32> = g.or %33, %40
 //     %42:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
@@ -190,12 +190,12 @@ func @mixed_f64 {
 //     %49:llvm<<2 x double>> = g.bitcast %48
 //     %50:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
 //     %51:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %50, %49
-//     %52:llvm<i32> = g.constant [constant="i32 2"]
+//     %52:llvm<i32> = g.iconst [2]
 //     %53:llvm<i32> = g.shl %51, %52
 //     %54:llvm<i32> = g.or %46, %53
 //     %55:llvm<i8> = g.trunc %41
 //     %56:llvm<i8> = g.trunc %54
-//     %57:llvm<i8> = g.constant [constant="i8 4"]
+//     %57:llvm<i8> = g.iconst [4]
 //     %58:llvm<i8> = g.shl %56, %57
 //     %59:llvm<i8> = g.or %55, %58
 //     %any:llvm<i1> = g.icmp [pred=$g.ne] %59, %2
@@ -214,7 +214,7 @@ func @mixed_f64 {
 //     %69:llvm<<2 x double>> = g.bitcast %68
 //     %70:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
 //     %71:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %70, %69
-//     %72:llvm<i32> = g.constant [constant="i32 2"]
+//     %72:llvm<i32> = g.iconst [2]
 //     %73:llvm<i32> = g.shl %71, %72
 //     %74:llvm<i32> = g.or %66, %73
 //     %75:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
@@ -227,21 +227,21 @@ func @mixed_f64 {
 //     %82:llvm<<2 x double>> = g.bitcast %81
 //     %83:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
 //     %84:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %83, %82
-//     %85:llvm<i32> = g.constant [constant="i32 2"]
+//     %85:llvm<i32> = g.iconst [2]
 //     %86:llvm<i32> = g.shl %84, %85
 //     %87:llvm<i32> = g.or %79, %86
 //     %88:llvm<i8> = g.trunc %74
 //     %89:llvm<i8> = g.trunc %87
-//     %90:llvm<i8> = g.constant [constant="i8 4"]
+//     %90:llvm<i8> = g.iconst [4]
 //     %91:llvm<i8> = g.shl %89, %90
 //     %92:llvm<i8> = g.or %88, %91
 //     %93:llvm<i32> = g.zext %92
 //     %94:llvm<i32> = g.or %93, %97
 //     %95:llvm<i32> = g.call [function_type=llvm<"i32 (i32, i1)">] %98, %94, %99
 //     %96:llvm<i64> = g.zext %95
-//     %97:llvm<i32> = g.constant [constant="i32 256"]
+//     %97:llvm<i32> = g.iconst [256]
 //     %98:llvm<ptr> = g.global [@llvm.cttz.i32]
-//     %99:llvm<i1> = g.constant [constant="i1 true"]
+//     %99:llvm<i1> = g.iconst [1]
 //     g.return
 //     > ^exit %61, %96
 //   ^absent(%100:state):
@@ -253,7 +253,7 @@ func @mixed_f64 {
 func @lane_only {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.experimental.cttz.elts.i64.v8i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v8i1]
     %2:llvm<<8 x float>> = g.constant [constant="<8 x float> zeroinitializer"]
     %v:llvm<<8 x float>>, %3:state = g.load [align=4] %p, %0
@@ -288,7 +288,7 @@ func @lane_only {
 //     %17:llvm<<4 x float>> = g.bitcast %16
 //     %18:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
 //     %19:llvm<i32> = g.call [function_type=llvm<"i32 (<4 x float>)">] %18, %17
-//     %20:llvm<i32> = g.constant [constant="i32 4"]
+//     %20:llvm<i32> = g.iconst [4]
 //     %21:llvm<i32> = g.shl %19, %20
 //     %22:llvm<<8 x float>> = g.bitcast %3
 //     %23:llvm<i32> = g.call [function_type=llvm<"i32 (<8 x float>)">] %32, %22
@@ -297,9 +297,9 @@ func @lane_only {
 //     %26:llvm<i32> = g.or %25, %29
 //     %27:llvm<i32> = g.call [function_type=llvm<"i32 (i32, i1)">] %30, %26, %31
 //     %28:llvm<i64> = g.zext %27
-//     %29:llvm<i32> = g.constant [constant="i32 256"]
+//     %29:llvm<i32> = g.iconst [256]
 //     %30:llvm<ptr> = g.global [@llvm.cttz.i32]
-//     %31:llvm<i1> = g.constant [constant="i1 true"]
+//     %31:llvm<i1> = g.iconst [1]
 //     %32:llvm<ptr> = g.global [@llvm.x86.avx.movmsk.ps.256]
 //     g.return
 //     > ^exit %2, %28

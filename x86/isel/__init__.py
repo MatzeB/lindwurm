@@ -67,7 +67,6 @@ from isel.mir_state import (
 )
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
-from llvm_ir.constants import ConstantFP as LLVMConstantFP
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
@@ -5837,9 +5836,6 @@ def _isel_constant(ctx: X86ISel, operation: Operation) -> Value:
     constant = g.payload(operation.results[0])
     assert isinstance(constant, LLVMConstant)
     assert not isinstance(constant, (LLVMGlobalValue, LLVMUndefValue))
-    if constant.type is typ_x86_fp80:
-        assert isinstance(constant, LLVMConstantFP)
-        return _isel_vectors._bits(ctx, constant.bits)
     if isinstance(constant, LLVMBlockAddress):
         operation = new_mi_operation(I_LEA64r, ctx.entry)
         add_address_op(
@@ -5870,7 +5866,10 @@ def _isel_native_int_constant(ctx: X86ISel, operation: Operation) -> Value:
 
 def _isel_float_constant(ctx: X86ISel, operation: Operation) -> Value:
     assert isinstance(operation.properties, generic_ops.FloatConstant)
-    assert g.value_type(operation.results[0]) in (typ_float, typ_double)
+    typ = g.value_type(operation.results[0])
+    if typ is typ_x86_fp80:
+        return _isel_vectors._bits(ctx, operation.properties.bits)
+    assert typ in (typ_float, typ_double)
     assert operation.properties.bits == 0, "Nonzero FP constant requires legalization"
     zero = new_mi_operation(x86_instructions.I_V_SET0, ctx.entry)
     return add_reg_res(zero, x86_instructions.I_V_SET0.RES_dst)

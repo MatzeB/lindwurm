@@ -115,11 +115,7 @@ class RewriteContext:
         return result
 
     def constant(self, anchor: Operation, typ: IntegerType, value: int) -> Value:
-        operation = Operation(
-            ops.I_Constant,
-            anchor.block,
-            LLVMSource(ConstantInt(type=typ, value=value)),
-        )
+        operation = Operation(ops.I_IConst, anchor.block, ops.IntConstant(value))
         result = operation.add_result(LLVMValueType(typ))
         block = anchor.block
         block.operations.insert(block.operations.index(anchor), operation)

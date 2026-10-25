@@ -38,10 +38,10 @@ g = import generic
 func @shuffle_zero {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 1"]
-    %3:llvm<i64> = g.constant [constant="i64 0"]
-    %4:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [0]
     %5:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 poison>"]
     %6:llvm<<2 x i64>> = g.poison
     %v:llvm<<2 x i64>>, %7:state = g.load [align=8] %p, %0
@@ -74,7 +74,7 @@ func @shuffle_zero {
 func @shuffle_any_ne {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 poison>"]
     %3:llvm<<2 x i1>> = g.poison
     %a:llvm<<2 x i64>>, %4:state = g.load [align=8] %p, %0
@@ -102,8 +102,8 @@ func @shuffle_any_ne {
 func @shuffle_zero_v4i32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 poison, i32 poison, i32 poison>"]
     %4:llvm<<4 x i32>> = g.poison
     %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 poison, i32 poison>"]
@@ -131,9 +131,9 @@ func @shuffle_zero_v4i32 {
 func @reduce_zero {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 9"]
-    %2:llvm<i32> = g.constant [constant="i32 7"]
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i32> = g.iconst [9]
+    %2:llvm<i32> = g.iconst [7]
+    %3:llvm<i64> = g.iconst [0]
     %llvm.vector.reduce.or.v2i64:llvm<ptr> = g.global [@llvm.vector.reduce.or.v2i64]
     %v:llvm<<2 x i64>>, %4:state = g.load [align=8] %p, %0
     %o:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (<2 x i64>)">] %llvm.vector.reduce.or.v2i64, %v, %4
@@ -155,7 +155,7 @@ func @reduce_zero {
 func @reduce_and_zero {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %llvm.vector.reduce.or.v4i32:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i32]
     %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
     %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
@@ -180,7 +180,7 @@ func @reduce_and_zero {
 func @bitcast_zero {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i128> = g.constant [constant="i128 0"]
+    %1:llvm<i128> = g.iconst [0]
     %v:llvm<<2 x i64>>, %2:state = g.load [align=8] %p, %0
     %w:llvm<i128> = g.bitcast %v
     %z:llvm<i1> = g.icmp [pred=$g.eq] %w, %1
@@ -224,7 +224,7 @@ func @bitcast_equal {
 func @mask_none_ne_zero {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i8> = g.constant [constant="i8 0"]
+    %1:llvm<i8> = g.iconst [0]
     %2:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
     %v:llvm<<8 x i16>>, %3:state = g.load [align=2] %p, %0
     %f:llvm<<8 x i16>> = g.freeze %v
@@ -247,7 +247,7 @@ func @mask_none_ne_zero {
 func @mask_all_eq {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i4> = g.constant [constant="i4 -1"]
+    %1:llvm<i4> = g.iconst [-1]
     %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
     %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
     %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
@@ -272,7 +272,7 @@ func @mask_all_eq {
 func @mask_not_all_eq {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i4> = g.constant [constant="i4 -1"]
+    %1:llvm<i4> = g.iconst [-1]
     %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
     %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
     %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
@@ -345,7 +345,7 @@ func @reduce_all_eq {
 func @mask_any_eq {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i4> = g.constant [constant="i4 0"]
+    %1:llvm<i4> = g.iconst [0]
     %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
     %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
     %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
@@ -371,7 +371,7 @@ func @mask_any_eq {
 func @mask_any_ne_v32i8 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %a:llvm<<32 x i8>>, %2:state = g.load [align=1] %p, %0
     %b:llvm<<32 x i8>>, %3:state = g.load [align=1] %q, %0
     %c:llvm<<32 x i1>> = g.icmp [pred=$g.ne] %a, %b
@@ -396,7 +396,7 @@ func @mask_any_ne_v32i8 {
 func @reduce_zero_v4i64 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %llvm.vector.reduce.or.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i64]
     %v:llvm<<4 x i64>>, %2:state = g.load [align=8] %p, %0
     %o:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (<4 x i64>)">] %llvm.vector.reduce.or.v4i64, %v, %2
@@ -418,7 +418,7 @@ func @reduce_zero_v4i64 {
 func @reduce_zero_v4i64_sse41 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %llvm.vector.reduce.or.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i64]
     %v:llvm<<4 x i64>>, %2:state = g.load [align=8] %p, %0
     %o:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (<4 x i64>)">] %llvm.vector.reduce.or.v4i64, %v, %2
@@ -441,9 +441,9 @@ func @reduce_zero_v4i64_sse41 {
 func @mask_or_any {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i4> = g.constant [constant="i4 0"]
-    %2:llvm<i64> = g.constant [constant="i64 16"]
-    %3:llvm<i64> = g.constant [constant="i64 16"]
+    %1:llvm<i4> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i64> = g.iconst [16]
     %a:llvm<<4 x i32>>, %4:state = g.load [align=4] %p, %0
     %b:llvm<<4 x i32>>, %5:state = g.load [align=4] %q, %0
     %p16:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
@@ -482,10 +482,10 @@ func @mask_or_any {
 func @mask_select_none {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i2> = g.constant [constant="i2 0"]
+    %1:llvm<i2> = g.iconst [0]
     %2:llvm<<2 x i1>> = g.constant [constant="<2 x i1> zeroinitializer"]
-    %3:llvm<i64> = g.constant [constant="i64 16"]
-    %4:llvm<i64> = g.constant [constant="i64 16"]
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<i64> = g.iconst [16]
     %a:llvm<<2 x i64>>, %5:state = g.load [align=8] %p, %0
     %b:llvm<<2 x i64>>, %6:state = g.load [align=8] %q, %0
     %p16:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %4
@@ -557,8 +557,8 @@ func @reduce_or_masks_v4i64 {
 func @shuffle_zero_sse2 {
   attributes nounwind
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 1, i32 poison>"]
     %4:llvm<<2 x i64>> = g.poison
     %v:llvm<<2 x i64>>, %5:state = g.load [align=8] %p, %0
@@ -586,7 +586,7 @@ func @shuffle_zero_sse2 {
 func @mask_all_eq_sse2 {
   attributes nounwind
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i4> = g.constant [constant="i4 -1"]
+    %1:llvm<i4> = g.iconst [-1]
     %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
     %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
     %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
@@ -614,9 +614,9 @@ func @mask_all_eq_sse2 {
 func @bitcast_or_xor_sse2 {
   attributes nounwind
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i128> = g.constant [constant="i128 0"]
-    %2:llvm<i64> = g.constant [constant="i64 16"]
-    %3:llvm<i64> = g.constant [constant="i64 16"]
+    %1:llvm<i128> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i64> = g.iconst [16]
     %a:llvm<<2 x i64>>, %4:state = g.load [align=8] %p, %0
     %b:llvm<<2 x i64>>, %5:state = g.load [align=8] %q, %0
     %p16:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
@@ -652,7 +652,7 @@ func @bitcast_or_xor_sse2 {
 func @bitcast_zero_sse2 {
   attributes nounwind
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i128> = g.constant [constant="i128 0"]
+    %1:llvm<i128> = g.iconst [0]
     %v:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
     %w:llvm<i128> = g.bitcast %v
     %z:llvm<i1> = g.icmp [pred=$g.ne] %w, %1

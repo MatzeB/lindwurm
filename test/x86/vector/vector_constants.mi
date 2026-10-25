@@ -16,29 +16,29 @@ func @second_fields {
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.poison
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %3:llvm<i32> = g.iconst [4]
     %4:llvm<<4 x ptr>> = g.constant [constant="<4 x ptr> getelementptr inbounds nuw (i8, <4 x ptr> getelementptr inbounds nuw ([8 x { i32, i32 }], ptr @table, <4 x i64> zeroinitializer, <4 x i64> <i64 2, i64 3, i64 4, i64 5>), i64 4)"]
     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
-    %5:llvm<i32> = g.constant [constant="i32 0"]
+    %5:llvm<i32> = g.iconst [0]
     %6:llvm<ptr> = g.extract_element %4, %5
     %7:llvm<i32>, %8:state = g.load [align=4] %6, %0
-    %9:llvm<i32> = g.constant [constant="i32 1"]
+    %9:llvm<i32> = g.iconst [1]
     %10:llvm<ptr> = g.extract_element %4, %9
     %11:llvm<i32>, %12:state = g.load [align=4] %10, %0
-    %13:llvm<i32> = g.constant [constant="i32 2"]
+    %13:llvm<i32> = g.iconst [2]
     %14:llvm<ptr> = g.extract_element %4, %13
     %15:llvm<i32>, %16:state = g.load [align=4] %14, %0
-    %17:llvm<i32> = g.constant [constant="i32 3"]
+    %17:llvm<i32> = g.iconst [3]
     %18:llvm<ptr> = g.extract_element %4, %17
     %19:llvm<i32>, %20:state = g.load [align=4] %18, %0
     %21:llvm<<4 x i32>> = g.poison
-    %22:llvm<i32> = g.constant [constant="i32 0"]
+    %22:llvm<i32> = g.iconst [0]
     %23:llvm<<4 x i32>> = g.insert_element %21, %7, %22
-    %24:llvm<i32> = g.constant [constant="i32 1"]
+    %24:llvm<i32> = g.iconst [1]
     %25:llvm<<4 x i32>> = g.insert_element %23, %11, %24
-    %26:llvm<i32> = g.constant [constant="i32 2"]
+    %26:llvm<i32> = g.iconst [2]
     %27:llvm<<4 x i32>> = g.insert_element %25, %15, %26
-    %28:llvm<i32> = g.constant [constant="i32 3"]
+    %28:llvm<i32> = g.iconst [3]
     %29:llvm<<4 x i32>> = g.insert_element %27, %19, %28
     %v:llvm<<4 x i32>>, %30:state = g.load [align=4] %in, %32
     %s:llvm<<4 x i32>> = g.add %29, %v
@@ -61,13 +61,13 @@ func @second_fields {
 //     %9:llvm<i32>, %10:state = g.load [align=4] %3, %0
 //     %11:llvm<i32>, %12:state = g.load [align=4] %4, %0
 //     %13:llvm<<4 x i32>> = g.poison
-//     %14:llvm<i32> = g.constant [constant="i32 0"]
+//     %14:llvm<i32> = g.iconst [0]
 //     %15:llvm<<4 x i32>> = g.insert_element %13, %5, %14
-//     %16:llvm<i32> = g.constant [constant="i32 1"]
+//     %16:llvm<i32> = g.iconst [1]
 //     %17:llvm<<4 x i32>> = g.insert_element %15, %7, %16
-//     %18:llvm<i32> = g.constant [constant="i32 2"]
+//     %18:llvm<i32> = g.iconst [2]
 //     %19:llvm<<4 x i32>> = g.insert_element %17, %9, %18
-//     %20:llvm<i32> = g.constant [constant="i32 3"]
+//     %20:llvm<i32> = g.iconst [3]
 //     %21:llvm<<4 x i32>> = g.insert_element %19, %11, %20
 //     %v:llvm<<4 x i32>>, %22:state = g.load [align=4] %in, %24
 //     %s:llvm<<4 x i32>> = g.add %21, %v
@@ -92,7 +92,7 @@ func @addresses {
 //     %1:llvm<<2 x ptr>> = g.constant [constant="<2 x ptr> <ptr getelementptr inbounds nuw ([8 x { i32, i32 }], ptr @table, i64 0, i64 0), ptr getelementptr inbounds nuw ([8 x { i32, i32 }], ptr @table, i64 0, i64 1)>"]
 //     %2:llvm<<2 x ptr>> = g.constant [constant="<2 x ptr> <ptr getelementptr inbounds nuw ([8 x { i32, i32 }], ptr @table, i64 0, i64 6), ptr getelementptr inbounds nuw ([8 x { i32, i32 }], ptr @table, i64 0, i64 7)>"]
 //     %3:state = g.store [align=8] %1, %out, %0
-//     %4:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<i64> = g.iconst [16]
 //     %5:llvm<ptr> = g.ptr_add %out, %4
 //     %6:state = g.store [align=8] %2, %5, %3
 //     g.return
@@ -120,18 +120,18 @@ func @sine_pair {
 //   ^entry(%0:state, %v:llvm<<2 x float>>, %f:llvm<float>):
 //     %1:llvm<{ <2 x float>, float }> = g.poison
 //     %llvm.sin.v2f32:llvm<ptr> = g.global [@llvm.sin.v2f32]
-//     %2:llvm<i32> = g.constant [constant="i32 0"]
+//     %2:llvm<i32> = g.iconst [0]
 //     %3:llvm<float> = g.extract_element %v, %2
 //     %4:llvm<ptr> = g.global [@llvm.sin.f32]
 //     %5:llvm<float>, %6:state = g.call [function_type=llvm<"float (float)">] %4, %3, %0
-//     %7:llvm<i32> = g.constant [constant="i32 1"]
+//     %7:llvm<i32> = g.iconst [1]
 //     %8:llvm<float> = g.extract_element %v, %7
 //     %9:llvm<ptr> = g.global [@llvm.sin.f32]
 //     %10:llvm<float>, %11:state = g.call [function_type=llvm<"float (float)">] %9, %8, %6
 //     %12:llvm<<2 x float>> = g.poison
-//     %13:llvm<i32> = g.constant [constant="i32 0"]
+//     %13:llvm<i32> = g.iconst [0]
 //     %14:llvm<<2 x float>> = g.insert_element %12, %5, %13
-//     %15:llvm<i32> = g.constant [constant="i32 1"]
+//     %15:llvm<i32> = g.iconst [1]
 //     %16:llvm<<2 x float>> = g.insert_element %14, %10, %15
 //     %t:llvm<<2 x float>> = g.fadd %16, %v
 //     %a:llvm<{ <2 x float>, float }> = g.insert_value [indices=(0)] %1, %t

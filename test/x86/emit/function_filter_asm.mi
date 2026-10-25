@@ -11,14 +11,14 @@ declare i32 @second()
 g = import generic
 func @first {
   ^entry(%0:state):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
     g.return
     > ^exit %0, %1
   ^exit(%2:state, %3:llvm<i32>):
 }
 func @second {
   ^entry(%0:state):
-    %1:llvm<i32> = g.constant [constant="i32 2"]
+    %1:llvm<i32> = g.iconst [2]
     g.return
     > ^exit %0, %1
   ^exit(%2:state, %3:llvm<i32>):

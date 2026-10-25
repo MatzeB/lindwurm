@@ -61,7 +61,7 @@ func @store_as_pointers {
 func @store_pointer_lane {
   attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %src:llvm<ptr>, %dst:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [1]
     %v:llvm<<4 x i64>>, %2:state = g.load %src, %0
     %p:llvm<<4 x ptr>> = g.inttoptr %v
     %e:llvm<ptr> = g.extract_element %p, %1

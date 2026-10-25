@@ -42,7 +42,7 @@ func @frem_f32 {
 // ```
 func @frem_f64_scaled {
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
-    %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+    %1:llvm<double> = g.fconst [0x1p+1]
     %r:llvm<double> = g.frem %x, %y
     %s:llvm<double> = g.fmul %r, %1
     g.return

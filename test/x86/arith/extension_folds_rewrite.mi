@@ -16,7 +16,7 @@ g = import generic
 // reads its low half.
 func @load_and_index {
   ^entry(%0:state, %p:llvm<ptr>, %b:llvm<ptr>, %k:llvm<i32>):
-    %1:llvm<i8> = g.constant [constant="i8 0"]
+    %1:llvm<i8> = g.iconst [0]
     %v:llvm<i32>, %2:state = g.load %p, %0
     %i:llvm<i64> = g.sext %v
     %a:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %b, %i
@@ -29,7 +29,7 @@ func @load_and_index {
 // ```output
 // func @load_and_index {
 //   ^entry(%0:state, %p:llvm<ptr>, %b:llvm<ptr>, %k:llvm<i32>):
-//     %1:llvm<i8> = g.constant [constant="i8 0"]
+//     %1:llvm<i8> = g.iconst [0]
 //     %v:llvm<i32>, %2:state = g.load %p, %0
 //     %i:llvm<i64> = g.sext %v
 //     %3:llvm<i32> = g.trunc %i

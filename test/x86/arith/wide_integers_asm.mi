@@ -520,7 +520,7 @@ func @wide_select {
 // ```
 func @wide_stack {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %v:llvm<i128>, %last:llvm<i64>):
-    %1:llvm<i128> = g.constant [constant="i128 64"]
+    %1:llvm<i128> = g.iconst [64]
     %hi:llvm<i128> = g.zext %last
     %s:llvm<i128> = g.shl %hi, %1
     %r:llvm<i128> = g.xor %v, %s
@@ -609,9 +609,9 @@ func @wide_trunc {
 // ```
 func @wide_loop {
   ^entry(%0:state, %v:llvm<i128>, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 1"]
-    %3:llvm<i128> = g.constant [constant="i128 18446744073709551617"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i128> = g.iconst [18446744073709551617]
     g.br
     > ^loop %0, %v, %n
   ^loop(%4:state, %value:llvm<i128>, %i:llvm<i32>):
@@ -670,13 +670,13 @@ func @wide_indirect {
 // ```
 func @wide_relay {
   ^entry(%0:state, %v:llvm<i128>, %last:llvm<i64>):
-    %1:llvm<i128> = g.constant [constant="i128 18446744073709551617"]
+    %1:llvm<i128> = g.iconst [18446744073709551617]
     %wide_add:llvm<ptr> = g.global [@wide_add]
-    %2:llvm<i64> = g.constant [constant="i64 5"]
-    %3:llvm<i64> = g.constant [constant="i64 4"]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
-    %5:llvm<i64> = g.constant [constant="i64 2"]
-    %6:llvm<i64> = g.constant [constant="i64 1"]
+    %2:llvm<i64> = g.iconst [5]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [2]
+    %6:llvm<i64> = g.iconst [1]
     %wide_stack:llvm<ptr> = g.global [@wide_stack]
     %r:llvm<i128>, %7:state = g.call [function_type=llvm<"i128 (i64, i64, i64, i64, i64, i128, i64)">] %wide_stack, %6, %5, %4, %3, %2, %v, %last, %0
     %s:llvm<i128>, %8:state = g.call [function_type=llvm<"i128 (i128, i128)">] %wide_add, %r, %1, %7
@@ -711,13 +711,13 @@ func @wide_relay {
 // ```
 func @wide_stack_relay {
   ^entry(%0:state, %v:llvm<i128>):
-    %1:llvm<i64> = g.constant [constant="i64 7"]
-    %2:llvm<i64> = g.constant [constant="i64 6"]
-    %3:llvm<i64> = g.constant [constant="i64 5"]
-    %4:llvm<i64> = g.constant [constant="i64 4"]
-    %5:llvm<i64> = g.constant [constant="i64 3"]
-    %6:llvm<i64> = g.constant [constant="i64 2"]
-    %7:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [6]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [2]
+    %7:llvm<i64> = g.iconst [1]
     %wide_stack_gap:llvm<ptr> = g.global [@wide_stack_gap]
     %r:llvm<i128>, %8:state = g.call [function_type=llvm<"i128 (i64, i64, i64, i64, i64, i64, i64, i128)">] %wide_stack_gap, %7, %6, %5, %4, %3, %2, %1, %v, %0
     g.return

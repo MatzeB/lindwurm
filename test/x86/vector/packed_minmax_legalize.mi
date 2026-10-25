@@ -420,7 +420,7 @@ func @reduce_smin_8i16 {
 //     %15:llvm<<8 x i16>> = g.poison
 //     %16:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %17:llvm<ptr> = g.global [@llvm.smin.v8i16]
-//     %18:llvm<i64> = g.constant [constant="i64 0"]
+//     %18:llvm<i64> = g.iconst [0]
 //     g.return
 //     > ^exit %1, %8
 //   ^exit(%19:state, %20:llvm<i16>):
@@ -442,7 +442,7 @@ func @reduce_smax_8i32 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %llvm.vector.reduce.smax.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.smax.v8i32]
 //     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %p, %0
-//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %p, %3
 //     %5:llvm<<4 x i32>>, %6:state = g.load [align=1] %4, %0
 //     %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
@@ -462,7 +462,7 @@ func @reduce_smax_8i32 {
 //     %21:llvm<<4 x i32>> = g.poison
 //     %22:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
 //     %23:llvm<ptr> = g.global [@llvm.smax.v4i32]
-//     %24:llvm<i64> = g.constant [constant="i64 0"]
+//     %24:llvm<i64> = g.iconst [0]
 //     %25:state = g.state_join %2:state, %6:state
 //     g.return
 //     > ^exit %25, %16
@@ -506,7 +506,7 @@ func @reduce_umin_16i8 {
 //     %20:llvm<<16 x i8>> = g.poison
 //     %21:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 1, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %22:llvm<ptr> = g.global [@llvm.umin.v16i8]
-//     %23:llvm<i64> = g.constant [constant="i64 0"]
+//     %23:llvm<i64> = g.iconst [0]
 //     g.return
 //     > ^exit %1, %10
 //   ^exit(%24:state, %25:llvm<i8>):
@@ -547,7 +547,7 @@ func @reduce_umax_8i16 {
 //     %15:llvm<<8 x i16>> = g.poison
 //     %16:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %17:llvm<ptr> = g.global [@llvm.umax.v8i16]
-//     %18:llvm<i64> = g.constant [constant="i64 0"]
+//     %18:llvm<i64> = g.iconst [0]
 //     g.return
 //     > ^exit %1, %8
 //   ^exit(%19:state, %20:llvm<i16>):

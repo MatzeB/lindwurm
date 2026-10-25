@@ -18,11 +18,11 @@ declare void @place(ptr, i32, i32)
 g = import generic
 func @clear_bits {
   ^entry(%0:state, %bits:llvm<ptr>, %step:llvm<i32>, %limit:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 1"]
-    %3:llvm<i32> = g.constant [constant="i32 31"]
-    %4:llvm<i64> = g.constant [constant="i64 4"]
-    %5:llvm<i32> = g.constant [constant="i32 5"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [31]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [5]
     g.br
     > ^body %0, %step
   ^body(%6:state, %index:llvm<i32>):
@@ -81,11 +81,11 @@ func @clear_bits {
 // ```
 func @sum_matching {
   ^entry(%0:state, %list:llvm<ptr>, %key:llvm<i64>):
-    %1:llvm<float> = g.constant [constant="float 0.000000e+00"]
-    %2:llvm<float> = g.constant [constant="float 0.000000e+00"]
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %2:llvm<float> = g.fconst [0x0p+0]
     %3:llvm<ptr> = g.constant [constant="ptr null"]
-    %4:llvm<i64> = g.constant [constant="i64 16"]
-    %5:llvm<i64> = g.constant [constant="i64 8"]
+    %4:llvm<i64> = g.iconst [16]
+    %5:llvm<i64> = g.iconst [8]
     %6:llvm<ptr> = g.constant [constant="ptr null"]
     %empty:llvm<i1> = g.icmp [pred=$g.eq] %list, %6
     g.br [probabilities=(0x30000000, 0x50000000)] %empty
@@ -144,13 +144,13 @@ func @sum_matching {
 // ```
 func @sieve {
   ^entry(%0:state, %flags:llvm<ptr>, %size:llvm<i64>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i64> = g.constant [constant="i64 2"]
-    %3:llvm<i64> = g.constant [constant="i64 1"]
-    %4:llvm<i32> = g.constant [constant="i32 1"]
-    %5:llvm<i8> = g.constant [constant="i8 0"]
-    %6:llvm<i64> = g.constant [constant="i64 1"]
-    %7:llvm<i8> = g.constant [constant="i8 0"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i8> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i8> = g.iconst [0]
     g.br
     > ^body %0, %2, %1
   ^body(%8:state, %i:llvm<i64>, %count:llvm<i32>):
@@ -227,13 +227,13 @@ func @sieve {
 // ```
 func @place {
   ^entry(%0:state, %free:llvm<ptr>, %row:llvm<i32>, %size:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 1"]
-    %3:llvm<i8> = g.constant [constant="i8 1"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i8> = g.iconst [1]
     %place:llvm<ptr> = g.global [@place]
-    %4:llvm<i32> = g.constant [constant="i32 1"]
-    %5:llvm<i8> = g.constant [constant="i8 0"]
-    %6:llvm<i8> = g.constant [constant="i8 0"]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i8> = g.iconst [0]
+    %6:llvm<i8> = g.iconst [0]
     %last:llvm<i1> = g.icmp [pred=$g.eq] %row, %size
     g.br [probabilities=(0x40000000, 0x40000000)] %last
     > ^exit %0

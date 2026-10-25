@@ -205,7 +205,7 @@ func @ctpop_v2i64_ssse3 {
 func @ctlz_v16i8_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.v16i8:llvm<ptr> = g.global [@llvm.ctlz.v16i8]
     %2:state = g.arbitrary [state]
     %x:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
@@ -244,7 +244,7 @@ func @ctlz_v16i8_ssse3 {
 func @ctlz_v8i16_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.v8i16:llvm<ptr> = g.global [@llvm.ctlz.v8i16]
     %2:state = g.arbitrary [state]
     %x:llvm<<8 x i16>>, %3:state = g.load [align=1] %in, %0
@@ -288,7 +288,7 @@ func @ctlz_v8i16_ssse3 {
 func @ctlz_v4i32_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.v4i32:llvm<ptr> = g.global [@llvm.ctlz.v4i32]
     %2:state = g.arbitrary [state]
     %x:llvm<<4 x i32>>, %3:state = g.load [align=1] %in, %0
@@ -338,7 +338,7 @@ func @ctlz_v4i32_ssse3 {
 func @ctlz_v2i64_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.v2i64:llvm<ptr> = g.global [@llvm.ctlz.v2i64]
     %2:state = g.arbitrary [state]
     %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %in, %0
@@ -394,7 +394,7 @@ func @ctlz_v2i64_ssse3 {
 func @cttz_v16i8_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.v16i8:llvm<ptr> = g.global [@llvm.cttz.v16i8]
     %2:state = g.arbitrary [state]
     %x:llvm<<16 x i8>>, %3:state = g.load [align=1] %in, %0
@@ -435,7 +435,7 @@ func @cttz_v16i8_ssse3 {
 func @cttz_v8i16_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.v8i16:llvm<ptr> = g.global [@llvm.cttz.v8i16]
     %2:state = g.arbitrary [state]
     %x:llvm<<8 x i16>>, %3:state = g.load [align=1] %in, %0
@@ -480,7 +480,7 @@ func @cttz_v8i16_ssse3 {
 func @cttz_v4i32_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.v4i32:llvm<ptr> = g.global [@llvm.cttz.v4i32]
     %2:state = g.arbitrary [state]
     %x:llvm<<4 x i32>>, %3:state = g.load [align=1] %in, %0
@@ -528,7 +528,7 @@ func @cttz_v4i32_ssse3 {
 func @cttz_v2i64_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.v2i64:llvm<ptr> = g.global [@llvm.cttz.v2i64]
     %2:state = g.arbitrary [state]
     %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %in, %0
@@ -631,7 +631,7 @@ func @ctpop_v8i32_ssse3 {
 func @ctlz_v32i8_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.v32i8:llvm<ptr> = g.global [@llvm.ctlz.v32i8]
     %2:state = g.arbitrary [state]
     %x:llvm<<32 x i8>>, %3:state = g.load [align=1] %in, %0
@@ -682,7 +682,7 @@ func @ctlz_v32i8_ssse3 {
 func @cttz_v4i64_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.v4i64:llvm<ptr> = g.global [@llvm.cttz.v4i64]
     %2:state = g.arbitrary [state]
     %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %in, %0
@@ -783,7 +783,7 @@ func @ctpop_v2i32_ssse3 {
 func @ctlz_v8i8_ssse3 {
   attributes nounwind "target-features"="+ssse3"
   ^entry(%0:state, %out:llvm<ptr>, %in:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.v8i8:llvm<ptr> = g.global [@llvm.ctlz.v8i8]
     %2:state = g.arbitrary [state]
     %x:llvm<<8 x i8>>, %3:state = g.load [align=1] %in, %0

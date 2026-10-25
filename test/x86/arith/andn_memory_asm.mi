@@ -14,7 +14,7 @@ g = import generic
 func @loaded64 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
     %x:llvm<i64>, %2:state = g.load [align=8] %p, %0
     %not:llvm<i64> = g.xor %y, %1
     %r:llvm<i64> = g.and %x, %not
@@ -32,7 +32,7 @@ func @loaded64 {
 func @loaded32 {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [-1]
     %x:llvm<i32>, %2:state = g.load [align=4] %p, %0
     %not:llvm<i32> = g.xor %y, %1
     %r:llvm<i32> = g.and %not, %x
@@ -52,7 +52,7 @@ func @loaded32 {
 func @both_loaded {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %i:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
     %pi:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %p, %i
     %qi:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i64>] %q, %i
     %x:llvm<i64>, %2:state = g.load [align=8] %pi, %0
@@ -76,7 +76,7 @@ func @both_loaded {
 func @shared {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
     %x:llvm<i64>, %2:state = g.load [align=8] %p, %0
     %not:llvm<i64> = g.xor %y, %1
     %r:llvm<i64> = g.and %x, %not
@@ -98,7 +98,7 @@ func @shared {
 func @narrow {
   attributes "target-features"="+bmi"
   ^entry(%0:state, %p:llvm<ptr>, %y:llvm<i16>):
-    %1:llvm<i16> = g.constant [constant="i16 -1"]
+    %1:llvm<i16> = g.iconst [-1]
     %x:llvm<i16>, %2:state = g.load [align=2] %p, %0
     %not:llvm<i16> = g.xor %y, %1
     %r:llvm<i16> = g.and %x, %not

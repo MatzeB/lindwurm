@@ -17,13 +17,13 @@ g = import generic
 func @read_be32 {
   attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-    %1:llvm<i64> = g.constant [constant="i64 3"]
-    %2:llvm<i32> = g.constant [constant="i32 8"]
-    %3:llvm<i64> = g.constant [constant="i64 2"]
-    %4:llvm<i32> = g.constant [constant="i32 16"]
-    %5:llvm<i64> = g.constant [constant="i64 1"]
-    %6:llvm<i32> = g.constant [constant="i32 24"]
-    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i32> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [16]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [24]
+    %7:llvm<i64> = g.iconst [0]
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
     %b0:llvm<i8>, %8:state = g.load [align=1] %p0, %0
     %z0:llvm<i32> = g.zext %b0
@@ -51,18 +51,18 @@ func @read_be32 {
 // func @read_be32 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i64> = g.constant [constant="i64 3"]
-//     %2:llvm<i32> = g.constant [constant="i32 8"]
-//     %3:llvm<i64> = g.constant [constant="i64 2"]
-//     %4:llvm<i32> = g.constant [constant="i32 16"]
-//     %5:llvm<i64> = g.constant [constant="i64 1"]
-//     %6:llvm<i32> = g.constant [constant="i32 24"]
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %1:llvm<i64> = g.iconst [3]
+//     %2:llvm<i32> = g.iconst [8]
+//     %3:llvm<i64> = g.iconst [2]
+//     %4:llvm<i32> = g.iconst [16]
+//     %5:llvm<i64> = g.iconst [1]
+//     %6:llvm<i32> = g.iconst [24]
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [1]
 //     %p1:llvm<ptr> = g.ptr_add %p, %8
-//     %9:llvm<i64> = g.constant [constant="i64 2"]
+//     %9:llvm<i64> = g.iconst [2]
 //     %p2:llvm<ptr> = g.ptr_add %p, %9
-//     %10:llvm<i64> = g.constant [constant="i64 3"]
+//     %10:llvm<i64> = g.iconst [3]
 //     %p3:llvm<ptr> = g.ptr_add %p, %10
 //     %11:llvm<i32>, %12:state = g.load [align=1] %p, %0
 //     %13:llvm<i32> = g.bswap %11
@@ -75,13 +75,13 @@ func @read_be32 {
 func @write_be32 {
   attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-    %1:llvm<i64> = g.constant [constant="i64 3"]
-    %2:llvm<i32> = g.constant [constant="i32 8"]
-    %3:llvm<i64> = g.constant [constant="i64 2"]
-    %4:llvm<i32> = g.constant [constant="i32 16"]
-    %5:llvm<i64> = g.constant [constant="i64 1"]
-    %6:llvm<i32> = g.constant [constant="i32 24"]
-    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i32> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i32> = g.iconst [16]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [24]
+    %7:llvm<i64> = g.iconst [0]
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
     %s0:llvm<i32> = g.lshr %v, %6
     %b0:llvm<i8> = g.trunc %s0
@@ -105,24 +105,24 @@ func @write_be32 {
 // func @write_be32 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i64> = g.constant [constant="i64 3"]
-//     %2:llvm<i32> = g.constant [constant="i32 8"]
-//     %3:llvm<i64> = g.constant [constant="i64 2"]
-//     %4:llvm<i32> = g.constant [constant="i32 16"]
-//     %5:llvm<i64> = g.constant [constant="i64 1"]
-//     %6:llvm<i32> = g.constant [constant="i32 24"]
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
+//     %1:llvm<i64> = g.iconst [3]
+//     %2:llvm<i32> = g.iconst [8]
+//     %3:llvm<i64> = g.iconst [2]
+//     %4:llvm<i32> = g.iconst [16]
+//     %5:llvm<i64> = g.iconst [1]
+//     %6:llvm<i32> = g.iconst [24]
+//     %7:llvm<i64> = g.iconst [0]
 //     %s0:llvm<i32> = g.lshr %v, %6
 //     %b0:llvm<i8> = g.trunc %s0
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %8:llvm<i64> = g.iconst [1]
 //     %p1:llvm<ptr> = g.ptr_add %p, %8
 //     %s1:llvm<i32> = g.lshr %v, %4
 //     %b1:llvm<i8> = g.trunc %s1
-//     %9:llvm<i64> = g.constant [constant="i64 2"]
+//     %9:llvm<i64> = g.iconst [2]
 //     %p2:llvm<ptr> = g.ptr_add %p, %9
 //     %s2:llvm<i32> = g.lshr %v, %2
 //     %b2:llvm<i8> = g.trunc %s2
-//     %10:llvm<i64> = g.constant [constant="i64 3"]
+//     %10:llvm<i64> = g.iconst [3]
 //     %p3:llvm<ptr> = g.ptr_add %p, %10
 //     %b3:llvm<i8> = g.trunc %v
 //     %11:llvm<i32> = g.bswap %v
@@ -135,9 +135,9 @@ func @write_be32 {
 func @write_be16 {
   attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
-    %2:llvm<i16> = g.constant [constant="i16 8"]
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i16> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [0]
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
     %s0:llvm<i16> = g.lshr %v, %2
     %b0:llvm<i8> = g.trunc %s0
@@ -153,12 +153,12 @@ func @write_be16 {
 // func @write_be16 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i16>):
-//     %1:llvm<i64> = g.constant [constant="i64 1"]
-//     %2:llvm<i16> = g.constant [constant="i16 8"]
-//     %3:llvm<i64> = g.constant [constant="i64 0"]
+//     %1:llvm<i64> = g.iconst [1]
+//     %2:llvm<i16> = g.iconst [8]
+//     %3:llvm<i64> = g.iconst [0]
 //     %s0:llvm<i16> = g.lshr %v, %2
 //     %b0:llvm<i8> = g.trunc %s0
-//     %4:llvm<i64> = g.constant [constant="i64 1"]
+//     %4:llvm<i64> = g.iconst [1]
 //     %p1:llvm<ptr> = g.ptr_add %p, %4
 //     %b1:llvm<i8> = g.trunc %v
 //     %5:llvm<i16> = g.bswap %v
@@ -171,13 +171,13 @@ func @write_be16 {
 func @read_le32 {
   attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 24"]
-    %2:llvm<i64> = g.constant [constant="i64 3"]
-    %3:llvm<i32> = g.constant [constant="i32 16"]
-    %4:llvm<i64> = g.constant [constant="i64 2"]
-    %5:llvm<i32> = g.constant [constant="i32 8"]
-    %6:llvm<i64> = g.constant [constant="i64 1"]
-    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i32> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i32> = g.iconst [16]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i32> = g.iconst [8]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [0]
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
     %b0:llvm<i8>, %8:state = g.load [align=1] %p0, %0
     %z0:llvm<i32> = g.zext %b0
@@ -205,18 +205,18 @@ func @read_le32 {
 // func @read_le32 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i32> = g.constant [constant="i32 24"]
-//     %2:llvm<i64> = g.constant [constant="i64 3"]
-//     %3:llvm<i32> = g.constant [constant="i32 16"]
-//     %4:llvm<i64> = g.constant [constant="i64 2"]
-//     %5:llvm<i32> = g.constant [constant="i32 8"]
-//     %6:llvm<i64> = g.constant [constant="i64 1"]
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %1:llvm<i32> = g.iconst [24]
+//     %2:llvm<i64> = g.iconst [3]
+//     %3:llvm<i32> = g.iconst [16]
+//     %4:llvm<i64> = g.iconst [2]
+//     %5:llvm<i32> = g.iconst [8]
+//     %6:llvm<i64> = g.iconst [1]
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [1]
 //     %p1:llvm<ptr> = g.ptr_add %p, %8
-//     %9:llvm<i64> = g.constant [constant="i64 2"]
+//     %9:llvm<i64> = g.iconst [2]
 //     %p2:llvm<ptr> = g.ptr_add %p, %9
-//     %10:llvm<i64> = g.constant [constant="i64 3"]
+//     %10:llvm<i64> = g.iconst [3]
 //     %p3:llvm<ptr> = g.ptr_add %p, %10
 //     %11:llvm<i32>, %12:state = g.load [align=1] %p, %0
 //     %13:state = g.state_join %12:state, %12:state, %12:state, %12:state
@@ -228,13 +228,13 @@ func @read_le32 {
 func @write_le32 {
   attributes "target-features"="+movbe"
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 24"]
-    %2:llvm<i64> = g.constant [constant="i64 3"]
-    %3:llvm<i32> = g.constant [constant="i32 16"]
-    %4:llvm<i64> = g.constant [constant="i64 2"]
-    %5:llvm<i32> = g.constant [constant="i32 8"]
-    %6:llvm<i64> = g.constant [constant="i64 1"]
-    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i32> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i32> = g.iconst [16]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i32> = g.iconst [8]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [0]
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %7
     %b0:llvm<i8> = g.trunc %v
     %8:state = g.store [align=1] %b0, %p0, %0
@@ -258,23 +258,23 @@ func @write_le32 {
 // func @write_le32 {
 //   attributes "target-features"="+movbe"
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
-//     %1:llvm<i32> = g.constant [constant="i32 24"]
-//     %2:llvm<i64> = g.constant [constant="i64 3"]
-//     %3:llvm<i32> = g.constant [constant="i32 16"]
-//     %4:llvm<i64> = g.constant [constant="i64 2"]
-//     %5:llvm<i32> = g.constant [constant="i32 8"]
-//     %6:llvm<i64> = g.constant [constant="i64 1"]
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
+//     %1:llvm<i32> = g.iconst [24]
+//     %2:llvm<i64> = g.iconst [3]
+//     %3:llvm<i32> = g.iconst [16]
+//     %4:llvm<i64> = g.iconst [2]
+//     %5:llvm<i32> = g.iconst [8]
+//     %6:llvm<i64> = g.iconst [1]
+//     %7:llvm<i64> = g.iconst [0]
 //     %b0:llvm<i8> = g.trunc %v
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %8:llvm<i64> = g.iconst [1]
 //     %p1:llvm<ptr> = g.ptr_add %p, %8
 //     %s1:llvm<i32> = g.lshr %v, %5
 //     %b1:llvm<i8> = g.trunc %s1
-//     %9:llvm<i64> = g.constant [constant="i64 2"]
+//     %9:llvm<i64> = g.iconst [2]
 //     %p2:llvm<ptr> = g.ptr_add %p, %9
 //     %s2:llvm<i32> = g.lshr %v, %3
 //     %b2:llvm<i8> = g.trunc %s2
-//     %10:llvm<i64> = g.constant [constant="i64 3"]
+//     %10:llvm<i64> = g.iconst [3]
 //     %p3:llvm<ptr> = g.ptr_add %p, %10
 //     %s3:llvm<i32> = g.lshr %v, %1
 //     %b3:llvm<i8> = g.trunc %s3
@@ -286,21 +286,21 @@ func @write_le32 {
 // ```
 func @read_be64_fallback {
   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 7"]
-    %2:llvm<i64> = g.constant [constant="i64 8"]
-    %3:llvm<i64> = g.constant [constant="i64 6"]
-    %4:llvm<i64> = g.constant [constant="i64 16"]
-    %5:llvm<i64> = g.constant [constant="i64 5"]
-    %6:llvm<i64> = g.constant [constant="i64 24"]
-    %7:llvm<i64> = g.constant [constant="i64 4"]
-    %8:llvm<i64> = g.constant [constant="i64 32"]
-    %9:llvm<i64> = g.constant [constant="i64 3"]
-    %10:llvm<i64> = g.constant [constant="i64 40"]
-    %11:llvm<i64> = g.constant [constant="i64 2"]
-    %12:llvm<i64> = g.constant [constant="i64 48"]
-    %13:llvm<i64> = g.constant [constant="i64 1"]
-    %14:llvm<i64> = g.constant [constant="i64 56"]
-    %15:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [6]
+    %4:llvm<i64> = g.iconst [16]
+    %5:llvm<i64> = g.iconst [5]
+    %6:llvm<i64> = g.iconst [24]
+    %7:llvm<i64> = g.iconst [4]
+    %8:llvm<i64> = g.iconst [32]
+    %9:llvm<i64> = g.iconst [3]
+    %10:llvm<i64> = g.iconst [40]
+    %11:llvm<i64> = g.iconst [2]
+    %12:llvm<i64> = g.iconst [48]
+    %13:llvm<i64> = g.iconst [1]
+    %14:llvm<i64> = g.iconst [56]
+    %15:llvm<i64> = g.iconst [0]
     %p0:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %15
     %b0:llvm<i8>, %16:state = g.load [align=1] %p0, %0
     %z0:llvm<i64> = g.zext %b0
@@ -347,34 +347,34 @@ func @read_be64_fallback {
 // ```output
 // func @read_be64_fallback {
 //   ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i64>):
-//     %1:llvm<i64> = g.constant [constant="i64 7"]
-//     %2:llvm<i64> = g.constant [constant="i64 8"]
-//     %3:llvm<i64> = g.constant [constant="i64 6"]
-//     %4:llvm<i64> = g.constant [constant="i64 16"]
-//     %5:llvm<i64> = g.constant [constant="i64 5"]
-//     %6:llvm<i64> = g.constant [constant="i64 24"]
-//     %7:llvm<i64> = g.constant [constant="i64 4"]
-//     %8:llvm<i64> = g.constant [constant="i64 32"]
-//     %9:llvm<i64> = g.constant [constant="i64 3"]
-//     %10:llvm<i64> = g.constant [constant="i64 40"]
-//     %11:llvm<i64> = g.constant [constant="i64 2"]
-//     %12:llvm<i64> = g.constant [constant="i64 48"]
-//     %13:llvm<i64> = g.constant [constant="i64 1"]
-//     %14:llvm<i64> = g.constant [constant="i64 56"]
-//     %15:llvm<i64> = g.constant [constant="i64 0"]
-//     %16:llvm<i64> = g.constant [constant="i64 1"]
+//     %1:llvm<i64> = g.iconst [7]
+//     %2:llvm<i64> = g.iconst [8]
+//     %3:llvm<i64> = g.iconst [6]
+//     %4:llvm<i64> = g.iconst [16]
+//     %5:llvm<i64> = g.iconst [5]
+//     %6:llvm<i64> = g.iconst [24]
+//     %7:llvm<i64> = g.iconst [4]
+//     %8:llvm<i64> = g.iconst [32]
+//     %9:llvm<i64> = g.iconst [3]
+//     %10:llvm<i64> = g.iconst [40]
+//     %11:llvm<i64> = g.iconst [2]
+//     %12:llvm<i64> = g.iconst [48]
+//     %13:llvm<i64> = g.iconst [1]
+//     %14:llvm<i64> = g.iconst [56]
+//     %15:llvm<i64> = g.iconst [0]
+//     %16:llvm<i64> = g.iconst [1]
 //     %p1:llvm<ptr> = g.ptr_add %p, %16
-//     %17:llvm<i64> = g.constant [constant="i64 2"]
+//     %17:llvm<i64> = g.iconst [2]
 //     %p2:llvm<ptr> = g.ptr_add %p, %17
-//     %18:llvm<i64> = g.constant [constant="i64 3"]
+//     %18:llvm<i64> = g.iconst [3]
 //     %p3:llvm<ptr> = g.ptr_add %p, %18
-//     %19:llvm<i64> = g.constant [constant="i64 4"]
+//     %19:llvm<i64> = g.iconst [4]
 //     %p4:llvm<ptr> = g.ptr_add %p, %19
-//     %20:llvm<i64> = g.constant [constant="i64 5"]
+//     %20:llvm<i64> = g.iconst [5]
 //     %p5:llvm<ptr> = g.ptr_add %p, %20
-//     %21:llvm<i64> = g.constant [constant="i64 6"]
+//     %21:llvm<i64> = g.iconst [6]
 //     %p6:llvm<ptr> = g.ptr_add %p, %21
-//     %22:llvm<i64> = g.constant [constant="i64 7"]
+//     %22:llvm<i64> = g.iconst [7]
 //     %p7:llvm<ptr> = g.ptr_add %p, %22
 //     %23:llvm<i64>, %24:state = g.load [align=1] %p, %0
 //     %25:llvm<i64> = g.bswap %23
@@ -387,10 +387,10 @@ func @read_be64_fallback {
 // MD5's input words: the middle end already merged the low two bytes.
 func @read_le32_mixed {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 24"]
-    %2:llvm<i64> = g.constant [constant="i64 3"]
-    %3:llvm<i64> = g.constant [constant="i64 16"]
-    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %1:llvm<i64> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<i64> = g.iconst [2]
     %w:llvm<i16>, %5:state = g.load [align=1] %p, %0
     %w64:llvm<i64> = g.zext %w
     %p2:llvm<ptr> = g.gep [inbounds=true, nuw=true, source_element_type=llvm<i8>] %p, %4
@@ -411,13 +411,13 @@ func @read_le32_mixed {
 // ```output
 // func @read_le32_mixed {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i64> = g.constant [constant="i64 24"]
-//     %2:llvm<i64> = g.constant [constant="i64 3"]
-//     %3:llvm<i64> = g.constant [constant="i64 16"]
-//     %4:llvm<i64> = g.constant [constant="i64 2"]
-//     %5:llvm<i64> = g.constant [constant="i64 2"]
+//     %1:llvm<i64> = g.iconst [24]
+//     %2:llvm<i64> = g.iconst [3]
+//     %3:llvm<i64> = g.iconst [16]
+//     %4:llvm<i64> = g.iconst [2]
+//     %5:llvm<i64> = g.iconst [2]
 //     %p2:llvm<ptr> = g.ptr_add %p, %5
-//     %6:llvm<i64> = g.constant [constant="i64 3"]
+//     %6:llvm<i64> = g.iconst [3]
 //     %p3:llvm<ptr> = g.ptr_add %p, %6
 //     %7:llvm<i32>, %8:state = g.load [align=1] %p, %0
 //     %9:llvm<i64> = g.zext %7

@@ -309,11 +309,11 @@ func @nearbyint_f32_avx {
 func @floor_v2f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 2"]
-    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
     %llvm.floor.v2f64:llvm<ptr> = g.global [@llvm.floor.v2f64]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -349,11 +349,11 @@ func @floor_v2f64 {
 func @nearbyint_v4f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 4"]
-    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [2]
     %llvm.nearbyint.v4f32:llvm<ptr> = g.global [@llvm.nearbyint.v4f32]
-    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -389,11 +389,11 @@ func @nearbyint_v4f32 {
 func @trunc_v4f64 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 4"]
-    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [3]
     %llvm.trunc.v4f64:llvm<ptr> = g.global [@llvm.trunc.v4f64]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -430,11 +430,11 @@ func @trunc_v4f64 {
 func @roundeven_v8f32 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 8"]
-    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [2]
     %llvm.roundeven.v8f32:llvm<ptr> = g.global [@llvm.roundeven.v8f32]
-    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -471,11 +471,11 @@ func @roundeven_v8f32 {
 func @ceil_v2f64 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 2"]
-    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
     %llvm.ceil.v2f64:llvm<ptr> = g.global [@llvm.ceil.v2f64]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -511,11 +511,11 @@ func @ceil_v2f64 {
 func @rint_v4f32 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 4"]
-    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [2]
     %llvm.rint.v4f32:llvm<ptr> = g.global [@llvm.rint.v4f32]
-    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -551,11 +551,11 @@ func @rint_v4f32 {
 func @round_v2f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 2"]
-    %3:llvm<i64> = g.constant [constant="i64 3"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [3]
     %llvm.round.v2f64:llvm<ptr> = g.global [@llvm.round.v2f64]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):
@@ -606,11 +606,11 @@ func @round_v2f64 {
 func @round_v8f32 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %o:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 8"]
-    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [2]
     %llvm.round.v8f32:llvm<ptr> = g.global [@llvm.round.v8f32]
-    %4:llvm<i64> = g.constant [constant="i64 2"]
+    %4:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %i:llvm<i64>):

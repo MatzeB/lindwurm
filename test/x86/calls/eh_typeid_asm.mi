@@ -26,11 +26,11 @@ g = import generic
 func @dispatch {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
-    %2:llvm<i32> = g.constant [constant="i32 2"]
-    %3:llvm<i32> = g.constant [constant="i32 0"]
-    %4:llvm<i32> = g.constant [constant="i32 4"]
-    %5:llvm<i32> = g.constant [constant="i32 3"]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [2]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [3]
     %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
     %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
     %llvm.eh.typeid.for.p0:llvm<ptr> = g.global [@llvm.eh.typeid.for.p0]

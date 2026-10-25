@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ir.ir import KEEP, TERMINATOR, OperationName
-from llvm_ir.constants import Constant, PoisonValue, UndefValue
+from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import TailCallKind
@@ -286,6 +286,10 @@ DEFAULT_GLOBAL_ATTRIBUTES = {
 
 
 def constant_operation_name(value: Constant) -> OperationName:
+    """The opcode that defines `value`: integers are I_IConst, floating-point
+    values I_FConst, undef and poison I_UndefValue and I_PoisonValue, and
+    globals I_Global or I_ThreadLocal. I_Constant holds the rest, vectors,
+    aggregates, null pointers and constant expressions, as its payload."""
     if isinstance(value, PoisonValue):
         return I_PoisonValue
     if isinstance(value, UndefValue):
@@ -294,4 +298,21 @@ def constant_operation_name(value: Constant) -> OperationName:
         if getattr(value, "thread_local_mode", None) is not None:
             return I_ThreadLocal
         return I_Global
+    if isinstance(value, ConstantInt):
+        return I_IConst
+    if isinstance(value, ConstantFP):
+        return I_FConst
     return I_Constant
+
+
+def constant_properties(value: Constant) -> object:
+    """The properties of the definition of `value` by the opcode
+    `constant_operation_name()` gives: none for undef and poison, the value
+    or encoding for an integer or floating-point value, else the payload."""
+    if isinstance(value, UndefValue):
+        return None
+    if isinstance(value, ConstantInt):
+        return IntConstant(value.value)
+    if isinstance(value, ConstantFP):
+        return FloatConstant(value.bits)
+    return LLVMSource(value)

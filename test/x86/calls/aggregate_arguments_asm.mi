@@ -33,11 +33,11 @@ declare i32 @call_array(i32)
 g = import generic
 func @pair_args {
   ^entry(%0:state, %s:llvm<%Pair>, %a:llvm<[2 x i32]>, %x:llvm<i64>, %y:llvm<i64>, %z:llvm<i64>, %t:llvm<%Pair>):
-    %1:llvm<i64> = g.constant [constant="i64 100000"]
-    %2:llvm<i64> = g.constant [constant="i64 10000"]
-    %3:llvm<i64> = g.constant [constant="i64 1000"]
-    %4:llvm<i64> = g.constant [constant="i64 100"]
-    %5:llvm<i64> = g.constant [constant="i64 10"]
+    %1:llvm<i64> = g.iconst [100000]
+    %2:llvm<i64> = g.iconst [10000]
+    %3:llvm<i64> = g.iconst [1000]
+    %4:llvm<i64> = g.iconst [100]
+    %5:llvm<i64> = g.iconst [10]
     %s0:llvm<i64> = g.extract_value [indices=(0)] %s
     %s1:llvm<i64> = g.extract_value [indices=(1)] %s
     %a0:llvm<i32> = g.extract_value [indices=(0)] %a
@@ -110,9 +110,9 @@ func @mixed {
 func @four {
   ^entry(%0:state, %x:llvm<i64>):
     %1:llvm<%Four> = g.poison
-    %2:llvm<i64> = g.constant [constant="i64 3"]
-    %3:llvm<i64> = g.constant [constant="i64 2"]
-    %4:llvm<i64> = g.constant [constant="i64 1"]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
     %x1:llvm<i64> = g.add %x, %4
     %x2:llvm<i64> = g.add %x, %3
     %x3:llvm<i64> = g.add %x, %2
@@ -141,10 +141,10 @@ func @four {
 func @doubles {
   ^entry(%0:state, %d:llvm<double>):
     %1:llvm<%Doubles> = g.poison
-    %2:llvm<double> = g.constant [constant="double 5.000000e+00"]
-    %3:llvm<double> = g.constant [constant="double 4.000000e+00"]
-    %4:llvm<double> = g.constant [constant="double 3.000000e+00"]
-    %5:llvm<double> = g.constant [constant="double 2.000000e+00"]
+    %2:llvm<double> = g.fconst [0x1.4p+2]
+    %3:llvm<double> = g.fconst [0x1p+2]
+    %4:llvm<double> = g.fconst [0x1.8p+1]
+    %5:llvm<double> = g.fconst [0x1p+1]
     %d2:llvm<double> = g.fmul %d, %5
     %d3:llvm<double> = g.fmul %d, %4
     %d4:llvm<double> = g.fmul %d, %3
@@ -188,11 +188,11 @@ func @doubles {
 // ```
 func @array {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 4"]
-    %2:llvm<i32> = g.constant [constant="i32 3"]
-    %3:llvm<i32> = g.constant [constant="i32 2"]
+    %1:llvm<i32> = g.iconst [4]
+    %2:llvm<i32> = g.iconst [3]
+    %3:llvm<i32> = g.iconst [2]
     %4:llvm<[5 x i32]> = g.poison
-    %5:llvm<i32> = g.constant [constant="i32 5"]
+    %5:llvm<i32> = g.iconst [5]
     %x5:llvm<i32> = g.add %x, %5
     %a:llvm<[5 x i32]> = g.insert_value [indices=(0)] %4, %x
     %b:llvm<[5 x i32]> = g.insert_value [indices=(1)] %a, %3
@@ -221,18 +221,18 @@ func @array {
 // ```
 func @call_pair_args {
   ^entry(%0:state):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [0]
     %check_pair_args:llvm<ptr> = g.global [@check_pair_args]
-    %4:llvm<i64> = g.constant [constant="i64 6"]
-    %5:llvm<i64> = g.constant [constant="i64 5"]
+    %4:llvm<i64> = g.iconst [6]
+    %5:llvm<i64> = g.iconst [5]
     %6:llvm<%Pair> = g.poison
-    %7:llvm<i32> = g.constant [constant="i32 4"]
-    %8:llvm<i32> = g.constant [constant="i32 3"]
+    %7:llvm<i32> = g.iconst [4]
+    %8:llvm<i32> = g.iconst [3]
     %9:llvm<[2 x i32]> = g.poison
-    %10:llvm<i64> = g.constant [constant="i64 2"]
-    %11:llvm<i64> = g.constant [constant="i64 1"]
+    %10:llvm<i64> = g.iconst [2]
+    %11:llvm<i64> = g.iconst [1]
     %12:llvm<%Pair> = g.poison
     %s0:llvm<%Pair> = g.insert_value [indices=(0)] %12, %11
     %s:llvm<%Pair> = g.insert_value [indices=(1)] %s0, %10
@@ -269,11 +269,11 @@ func @call_pair_args {
 // ```
 func @call_mixed {
   ^entry(%0:state):
-    %1:llvm<double> = g.constant [constant="double 4.000000e+00"]
+    %1:llvm<double> = g.fconst [0x1p+2]
     %check_mixed:llvm<ptr> = g.global [@check_mixed]
-    %2:llvm<i32> = g.constant [constant="i32 3"]
-    %3:llvm<double> = g.constant [constant="double 2.500000e+00"]
-    %4:llvm<i64> = g.constant [constant="i64 1"]
+    %2:llvm<i32> = g.iconst [3]
+    %3:llvm<double> = g.fconst [0x1.4p+1]
+    %4:llvm<i64> = g.iconst [1]
     %5:llvm<%Mixed> = g.poison
     %m0:llvm<%Mixed> = g.insert_value [indices=(0)] %5, %4
     %m1:llvm<%Mixed> = g.insert_value [indices=(1)] %m0, %3
@@ -380,10 +380,10 @@ func @call_doubles {
 // ```
 func @call_array {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 10000"]
-    %2:llvm<i32> = g.constant [constant="i32 1000"]
-    %3:llvm<i32> = g.constant [constant="i32 100"]
-    %4:llvm<i32> = g.constant [constant="i32 10"]
+    %1:llvm<i32> = g.iconst [10000]
+    %2:llvm<i32> = g.iconst [1000]
+    %3:llvm<i32> = g.iconst [100]
+    %4:llvm<i32> = g.iconst [10]
     %check_array:llvm<ptr> = g.global [@check_array]
     %r:llvm<[5 x i32]>, %5:state = g.call [function_type=llvm<"[5 x i32] (i32)">] %check_array, %x, %0
     %r0:llvm<i32> = g.extract_value [indices=(0)] %r

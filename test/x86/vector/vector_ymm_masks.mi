@@ -11,7 +11,7 @@ g = import generic
 func @first_clear {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i1> = g.iconst [1]
     %llvm.experimental.cttz.elts.i64.v32i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v32i1]
     %2:llvm<<32 x i1>> = g.constant [constant="<32 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
     %v:llvm<<32 x i8>>, %3:state = g.load [align=1] %p, %0
@@ -26,7 +26,7 @@ func @first_clear {
 // func @first_clear {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %1:llvm<i1> = g.constant [constant="i1 true"]
+//     %1:llvm<i1> = g.iconst [1]
 //     %llvm.experimental.cttz.elts.i64.v32i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v32i1]
 //     %v:llvm<<32 x i8>>, %2:state = g.load [align=1] %p, %0
 //     %3:llvm<<32 x i8>> = g.constant [constant="<32 x i8> <i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1, i8 1>"]
@@ -49,7 +49,7 @@ func @first_clear {
 //     %20:llvm<<16 x i8>> = g.shuffle_vector %18, %18, %19
 //     %21:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
 //     %22:llvm<i32> = g.call [function_type=llvm<"i32 (<16 x i8>)">] %21, %20
-//     %23:llvm<i32> = g.constant [constant="i32 16"]
+//     %23:llvm<i32> = g.iconst [16]
 //     %24:llvm<i32> = g.shl %22, %23
 //     %25:llvm<i32> = g.call [function_type=llvm<"i32 (<32 x i8>)">] %29, %8
 //     %26:llvm<i32> = g.call [function_type=llvm<"i32 (i32, i1)">] %28, %25, %1

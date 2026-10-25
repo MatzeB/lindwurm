@@ -20,7 +20,7 @@ func @control_word {
   ^entry(%0:state):
     %1:llvm<ptr> = g.inline_asm [constant="ptr asm sideeffect \"fldcw $0\", \"*m,~{dirflag},~{fpsr},~{flags}\""]
     %2:llvm<ptr> = g.inline_asm [constant="ptr asm sideeffect \"fnstcw $0\", \"=*m,~{dirflag},~{fpsr},~{flags}\""]
-    %3:llvm<i32> = g.constant [constant="i32 1"]
+    %3:llvm<i32> = g.iconst [1]
     %word:llvm<ptr> = g.alloca [align=2, allocated_type=llvm<i16>] %3
     %4:state = g.call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i16>, is_string=false))), function_type=llvm<"void (ptr)">] %2, %word, %0
     %old:llvm<i16>, %5:state = g.load %word, %4
@@ -107,7 +107,7 @@ func @fixed {
 // ```
 func @modifier_immediate {
   ^entry(%0:state, %a:llvm<i64>):
-    %1:llvm<i32> = g.constant [constant="i32 3"]
+    %1:llvm<i32> = g.iconst [3]
     %2:llvm<ptr> = g.inline_asm [constant="ptr asm \"movl ${1:k}, $0\\0A\\09shll $2, $0\", \"=r,r,i,~{dirflag},~{fpsr},~{flags}\""]
     %shifted:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i64, i32)">] %2, %a, %1, %0
     g.return
@@ -155,7 +155,7 @@ func @low_byte {
 // ```
 func @two_outputs {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 10"]
+    %1:llvm<i32> = g.iconst [10]
     %2:llvm<ptr> = g.inline_asm [constant="ptr asm \"movl $2, $0\\0A\\09movl $3, $1\", \"=r,=r,r,r,~{dirflag},~{fpsr},~{flags}\""]
     %pair:llvm<{ i32, i32 }>, %3:state = g.call [function_type=llvm<"{ i32, i32 } (i32, i32)">] %2, %a, %b, %0
     %first:llvm<i32> = g.extract_value [indices=(0)] %pair

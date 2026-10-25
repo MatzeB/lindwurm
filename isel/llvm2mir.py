@@ -451,7 +451,9 @@ class _Transfer:
         operation = Operation(
             _operation_name(source),
             entry,
-            None if isinstance(source, UndefValue) else LLVMSource(source),
+            ops.constant_properties(source)
+            if isinstance(source, Constant)
+            else LLVMSource(source),
         )
         entry.operations.insert(0, operation)
         result = operation.add_result(LLVMValueType(source.type))

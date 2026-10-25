@@ -315,8 +315,8 @@ func @dot40_avx2 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %wt:llvm<ptr>, %dp:llvm<ptr>):
     %llvm.vector.reduce.add.v8i64:llvm<ptr> = g.global [@llvm.vector.reduce.add.v8i64]
-    %1:llvm<i64> = g.constant [constant="i64 64"]
-    %2:llvm<i64> = g.constant [constant="i64 64"]
+    %1:llvm<i64> = g.iconst [64]
+    %2:llvm<i64> = g.iconst [64]
     %llvm.vector.reduce.add.v32i64:llvm<ptr> = g.global [@llvm.vector.reduce.add.v32i64]
     %a:llvm<<32 x i16>>, %3:state = g.load [align=2] %wt, %0
     %b:llvm<<32 x i16>>, %4:state = g.load [align=2] %dp, %0

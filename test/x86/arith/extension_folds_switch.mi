@@ -20,9 +20,9 @@ func @tag {
     %c:llvm<ptr> = g.global [@c]
     %b:llvm<ptr> = g.global [@b]
     %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i16> = g.constant [constant="i16 1"]
-    %2:llvm<i16> = g.constant [constant="i16 4"]
-    %3:llvm<i16> = g.constant [constant="i16 3"]
+    %1:llvm<i16> = g.iconst [1]
+    %2:llvm<i16> = g.iconst [4]
+    %3:llvm<i16> = g.iconst [3]
     %t:llvm<i16>, %4:state = g.load %p, %0
     g.switch %t, %3, %2, %1
     > ^d %4
@@ -49,14 +49,14 @@ func @tag {
 //     %c:llvm<ptr> = g.global [@c]
 //     %b:llvm<ptr> = g.global [@b]
 //     %a:llvm<ptr> = g.global [@a]
-//     %1:llvm<i16> = g.constant [constant="i16 1"]
-//     %2:llvm<i16> = g.constant [constant="i16 4"]
-//     %3:llvm<i16> = g.constant [constant="i16 3"]
+//     %1:llvm<i16> = g.iconst [1]
+//     %2:llvm<i16> = g.iconst [4]
+//     %3:llvm<i16> = g.iconst [3]
 //     %t:llvm<i16>, %4:state = g.load %p, %0
 //     %5:llvm<i32> = g.zext %t
-//     %6:llvm<i32> = g.constant [constant="i32 3"]
+//     %6:llvm<i32> = g.iconst [3]
 //     %7:llvm<i32> = g.sub %5, %6
-//     %8:llvm<i32> = g.constant [constant="i32 1"]
+//     %8:llvm<i32> = g.iconst [1]
 //     %9:llvm<i1> = g.icmp [pred=$g.ule] %7, %8
 //     g.br %9
 //     > ^switch5 %4
@@ -77,7 +77,7 @@ func @tag {
 //     g.br
 //     > ^x %16
 //   ^switch6(%17:state):
-//     %18:llvm<i32> = g.constant [constant="i32 1"]
+//     %18:llvm<i32> = g.iconst [1]
 //     %19:llvm<i1> = g.icmp [pred=$g.eq] %5, %18
 //     g.br %19
 //     > ^switch7 %17
@@ -97,9 +97,9 @@ func @around_zero {
     %c:llvm<ptr> = g.global [@c]
     %b:llvm<ptr> = g.global [@b]
     %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i8> = g.constant [constant="i8 9"]
-    %2:llvm<i8> = g.constant [constant="i8 0"]
-    %3:llvm<i8> = g.constant [constant="i8 -1"]
+    %1:llvm<i8> = g.iconst [9]
+    %2:llvm<i8> = g.iconst [0]
+    %3:llvm<i8> = g.iconst [-1]
     %t:llvm<i8>, %4:state = g.load %p, %0
     g.switch %t, %3, %2, %1
     > ^d %4
@@ -126,14 +126,14 @@ func @around_zero {
 //     %c:llvm<ptr> = g.global [@c]
 //     %b:llvm<ptr> = g.global [@b]
 //     %a:llvm<ptr> = g.global [@a]
-//     %1:llvm<i8> = g.constant [constant="i8 9"]
-//     %2:llvm<i8> = g.constant [constant="i8 0"]
-//     %3:llvm<i8> = g.constant [constant="i8 -1"]
+//     %1:llvm<i8> = g.iconst [9]
+//     %2:llvm<i8> = g.iconst [0]
+//     %3:llvm<i8> = g.iconst [-1]
 //     %t:llvm<i8>, %4:state = g.load %p, %0
 //     %5:llvm<i32> = g.sext %t
-//     %6:llvm<i32> = g.constant [constant="i32 -1"]
+//     %6:llvm<i32> = g.iconst [-1]
 //     %7:llvm<i32> = g.sub %5, %6
-//     %8:llvm<i32> = g.constant [constant="i32 1"]
+//     %8:llvm<i32> = g.iconst [1]
 //     %9:llvm<i1> = g.icmp [pred=$g.ule] %7, %8
 //     g.br %9
 //     > ^switch5 %4
@@ -154,7 +154,7 @@ func @around_zero {
 //     g.br
 //     > ^x %16
 //   ^switch6(%17:state):
-//     %18:llvm<i32> = g.constant [constant="i32 9"]
+//     %18:llvm<i32> = g.iconst [9]
 //     %19:llvm<i1> = g.icmp [pred=$g.eq] %5, %18
 //     g.br %19
 //     > ^switch7 %17

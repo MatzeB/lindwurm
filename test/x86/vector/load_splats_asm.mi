@@ -31,7 +31,7 @@ func @short_float {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %2:llvm<<2 x float>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<2 x float>> = g.poison
     %v:llvm<float>, %5:state = g.load [align=1] %p, %0
     %i:llvm<<2 x float>> = g.insert_element %4, %v, %3
@@ -54,7 +54,7 @@ func @xmm_float {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x float>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x float>> = g.poison
     %v:llvm<float>, %5:state = g.load [align=1] %p, %0
     %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
@@ -77,7 +77,7 @@ func @ymm_float {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
     %2:llvm<<8 x float>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<8 x float>> = g.poison
     %v:llvm<float>, %5:state = g.load [align=1] %p, %0
     %i:llvm<<8 x float>> = g.insert_element %4, %v, %3
@@ -102,7 +102,7 @@ func @xmm_double {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %2:llvm<<2 x double>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<2 x double>> = g.poison
     %v:llvm<double>, %5:state = g.load [align=1] %p, %0
     %i:llvm<<2 x double>> = g.insert_element %4, %v, %3
@@ -125,7 +125,7 @@ func @ymm_double {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x double>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x double>> = g.poison
     %v:llvm<double>, %5:state = g.load [align=1] %p, %0
     %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
@@ -150,9 +150,9 @@ func @alias_float {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %alias:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x float>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x float>> = g.poison
-    %5:llvm<float> = g.constant [constant="float 9.000000e+00"]
+    %5:llvm<float> = g.fconst [0x1.2p+3]
     %v:llvm<float>, %6:state = g.load [align=1] %p, %0
     %7:state = g.store [align=1] %5, %alias, %6
     %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
@@ -180,9 +180,9 @@ func @alias_double {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %alias:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x double>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x double>> = g.poison
-    %5:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %5:llvm<double> = g.fconst [0x1.2p+3]
     %v:llvm<double>, %6:state = g.load [align=1] %p, %0
     %7:state = g.store [align=1] %5, %alias, %6
     %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
@@ -212,7 +212,7 @@ func @call_double {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x double>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x double>> = g.poison
     %overwrite:llvm<ptr> = g.global [@overwrite]
     %v:llvm<double>, %5:state = g.load [align=1] %p, %0
@@ -249,7 +249,7 @@ func @volatile_float {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x float>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x float>> = g.poison
     %v:llvm<float>, %5:state = g.load [align=1, volatile=true] %p, %0
     %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
@@ -273,7 +273,7 @@ func @volatile_double {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x double>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x double>> = g.poison
     %v:llvm<double>, %5:state = g.load [align=1, volatile=true] %p, %0
     %i:llvm<<4 x double>> = g.insert_element %4, %v, %3
@@ -298,7 +298,7 @@ func @sse2_float {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x float>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x float>> = g.poison
     %v:llvm<float>, %5:state = g.load [align=1] %p, %0
     %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
@@ -322,7 +322,7 @@ func @sse2_double {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %2:llvm<<2 x double>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<2 x double>> = g.poison
     %v:llvm<double>, %5:state = g.load [align=1] %p, %0
     %i:llvm<<2 x double>> = g.insert_element %4, %v, %3
@@ -344,7 +344,7 @@ func @sse2_double {
 // ```
 func @overwrite {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %1:llvm<double> = g.fconst [0x1.2p+3]
     %2:state = g.store [align=1] %1, %p, %0
     g.return
     > ^exit %2
@@ -366,13 +366,13 @@ func @mixed_widths {
   ^entry(%0:state, %p:llvm<ptr>, %wide:llvm<ptr>, %narrow:llvm<ptr>, %alias:llvm<ptr>):
     %1:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %2:llvm<<2 x double>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<2 x double>> = g.poison
     %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %6:llvm<<4 x double>> = g.poison
-    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %7:llvm<i64> = g.iconst [0]
     %8:llvm<<4 x double>> = g.poison
-    %9:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %9:llvm<double> = g.fconst [0x1.2p+3]
     %v:llvm<double>, %10:state = g.load [align=1] %p, %0
     %11:state = g.store [align=1] %9, %alias, %10
     %i:llvm<<4 x double>> = g.insert_element %8, %v, %7
@@ -406,9 +406,9 @@ func @cross_block {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>, %condition:llvm<i1>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x double>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x double>> = g.poison
-    %5:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %5:llvm<double> = g.fconst [0x1.2p+3]
     %v:llvm<double>, %6:state = g.load [align=1] %p, %0
     g.br [probabilities=(0x40000000, 0x40000000)] %condition
     > ^yes %6
@@ -449,7 +449,7 @@ func @partial_mask {
   ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 poison, i32 0, i32 poison>"]
     %2:llvm<<4 x float>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x float>> = g.poison
     %v:llvm<float>, %5:state = g.load [align=1] %p, %0
     %i:llvm<<4 x float>> = g.insert_element %4, %v, %3
@@ -472,12 +472,12 @@ func @conditional_widths {
   ^entry(%0:state, %p:llvm<ptr>, %narrow:llvm<ptr>, %wide:llvm<ptr>, %condition:llvm<i1>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x double>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %4:llvm<<4 x double>> = g.poison
-    %5:llvm<double> = g.constant [constant="double 9.000000e+00"]
+    %5:llvm<double> = g.fconst [0x1.2p+3]
     %6:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %7:llvm<<2 x double>> = g.poison
-    %8:llvm<i64> = g.constant [constant="i64 0"]
+    %8:llvm<i64> = g.iconst [0]
     %9:llvm<<2 x double>> = g.poison
     %v:llvm<double>, %10:state = g.load [align=1] %p, %0
     %i:llvm<<2 x double>> = g.insert_element %9, %v, %8

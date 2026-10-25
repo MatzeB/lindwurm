@@ -17,7 +17,7 @@ g = import generic
 func @checked {
   ^entry(%0:state, %a:llvm<i32>):
     %abort:llvm<ptr> = g.global [@abort]
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %bad:llvm<i1> = g.icmp [pred=$g.slt] %a, %1
     g.br [probabilities=(0x00000000, 0x80000000)] %bad
     > ^dead %0
@@ -70,7 +70,7 @@ func @never {
 func @pressure {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>):
     %abort:llvm<ptr> = g.global [@abort]
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %next:llvm<ptr> = g.global [@next]
     %x:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %next, %a, %0
     %bad:llvm<i1> = g.icmp [pred=$g.eq] %x, %1

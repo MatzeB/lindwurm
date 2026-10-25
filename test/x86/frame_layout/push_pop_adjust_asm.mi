@@ -31,7 +31,7 @@ func @void_return {
 }
 func @int_return {
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
     %h:llvm<ptr> = g.global [@h]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %h, %x, %0
     %s:llvm<i32> = g.add %r, %1
@@ -90,8 +90,8 @@ func @tail_call {
 }
 func @after_saves {
   ^entry(%0:state, %a:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
     %h:llvm<ptr> = g.global [@h]
     g.br
     > ^loop %0, %1

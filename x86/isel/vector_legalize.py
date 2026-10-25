@@ -188,6 +188,17 @@ def _legal_bits(bits: int, ymm: bool = False) -> bool:
     return bits in (32, 64, 128) or (ymm and bits == 256)
 
 
+# Constant definitions, which take the form their users need.
+_CONSTANTS = frozenset(
+    (
+        ops.I_Constant,
+        ops.I_IConst,
+        ops.I_FConst,
+        ops.I_UndefValue,
+        ops.I_PoisonValue,
+    )
+)
+
 # Lane-wise operations with a packed form in selection for legal shapes.
 _PACKED_LANEWISE = frozenset(
     (
@@ -428,9 +439,7 @@ _YMM_LANEWISE = frozenset(
         ops.I_Freeze,
         ops.I_Load,
         ops.I_Store,
-        ops.I_Constant,
-        ops.I_UndefValue,
-        ops.I_PoisonValue,
+        *_CONSTANTS,
         *_DIVISIONS,
     )
 )
@@ -818,7 +827,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         )
 
     def _unroll(self, operation: Operation, layout: DataLayout) -> bool:
-        if operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
+        if operation.name in _CONSTANTS:
             return False
         if operation.name is ops.I_Gather:
             # A form for every chunk of legal pieces (doc/x86_vectors.md,
@@ -1140,7 +1149,7 @@ def _cost(
     total = 0
     joined = _joined_movmsk_halves(component) if policy.ymm else set()
     for operation in component:
-        if operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue):
+        if operation.name in _CONSTANTS:
             continue
         if operation in joined:
             continue

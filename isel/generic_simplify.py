@@ -28,7 +28,7 @@ from collections.abc import Sequence
 
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
-from llvm_ir.constants import Constant, UndefValue
+from llvm_ir.constants import Constant
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from mir.mifunction import MIBlockProperties, MIFunction
@@ -81,8 +81,8 @@ from .generic_ops import (
     I_URem,
     I_Xor,
     I_ZExt,
-    LLVMSource,
     constant_operation_name,
+    constant_properties,
 )
 from .legalize import ScalarLegalizationPolicy, legalize_operation
 from .simplify import (
@@ -240,9 +240,7 @@ def materialize_constant(
     Legalization turns it into the form a legalized constant has."""
     entry = function.entry()
     operation = Operation(
-        constant_operation_name(constant),
-        entry,
-        None if isinstance(constant, UndefValue) else LLVMSource(constant),
+        constant_operation_name(constant), entry, constant_properties(constant)
     )
     entry.operations.insert(0, operation)
     result = operation.add_result(result_type)

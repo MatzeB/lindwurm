@@ -19,14 +19,14 @@ func @masks {
     %c:llvm<ptr> = g.global [@c]
     %b:llvm<ptr> = g.global [@b]
     %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i32> = g.constant [constant="i32 7"]
-    %2:llvm<i32> = g.constant [constant="i32 6"]
-    %3:llvm<i32> = g.constant [constant="i32 5"]
-    %4:llvm<i32> = g.constant [constant="i32 4"]
-    %5:llvm<i32> = g.constant [constant="i32 2"]
-    %6:llvm<i32> = g.constant [constant="i32 1"]
-    %7:llvm<i32> = g.constant [constant="i32 0"]
-    %8:llvm<i32> = g.constant [constant="i32 3"]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [6]
+    %3:llvm<i32> = g.iconst [5]
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [2]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [0]
+    %8:llvm<i32> = g.iconst [3]
     g.switch %state, %8, %7, %6, %5, %4, %3, %2, %1
     > ^out %0
     > ^three %0
@@ -60,15 +60,15 @@ func @masks {
 //     %c:llvm<ptr> = g.global [@c]
 //     %b:llvm<ptr> = g.global [@b]
 //     %a:llvm<ptr> = g.global [@a]
-//     %1:llvm<i32> = g.constant [constant="i32 7"]
-//     %2:llvm<i32> = g.constant [constant="i32 6"]
-//     %3:llvm<i32> = g.constant [constant="i32 5"]
-//     %4:llvm<i32> = g.constant [constant="i32 4"]
-//     %5:llvm<i32> = g.constant [constant="i32 2"]
-//     %6:llvm<i32> = g.constant [constant="i32 1"]
-//     %7:llvm<i32> = g.constant [constant="i32 0"]
-//     %8:llvm<i32> = g.constant [constant="i32 3"]
-//     %9:llvm<i32> = g.constant [constant="i32 7"]
+//     %1:llvm<i32> = g.iconst [7]
+//     %2:llvm<i32> = g.iconst [6]
+//     %3:llvm<i32> = g.iconst [5]
+//     %4:llvm<i32> = g.iconst [4]
+//     %5:llvm<i32> = g.iconst [2]
+//     %6:llvm<i32> = g.iconst [1]
+//     %7:llvm<i32> = g.iconst [0]
+//     %8:llvm<i32> = g.iconst [3]
+//     %9:llvm<i32> = g.iconst [7]
 //     %10:llvm<i1> = g.icmp [pred=$g.ule] %state, %9
 //     g.br %10
 //     > ^switch6 %0
@@ -89,7 +89,7 @@ func @masks {
 //     g.return
 //     > ^exit %17
 //   ^switch6(%18:state):
-//     %19:llvm<i32> = g.constant [constant="i32 244"]
+//     %19:llvm<i32> = g.iconst [244]
 //     %20:llvm<i1> = g.bit_test %19, %state
 //     g.br %20
 //     > ^switch8 %18
@@ -101,7 +101,7 @@ func @masks {
 //     g.br
 //     > ^high %22
 //   ^switch9(%23:state):
-//     %24:llvm<i32> = g.constant [constant="i32 3"]
+//     %24:llvm<i32> = g.iconst [3]
 //     %25:llvm<i1> = g.bit_test %24, %state
 //     g.br %25
 //     > ^switch10 %23
@@ -121,10 +121,10 @@ func @tree {
     %c:llvm<ptr> = g.global [@c]
     %b:llvm<ptr> = g.global [@b]
     %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i32> = g.constant [constant="i32 2000000000"]
-    %2:llvm<i32> = g.constant [constant="i32 1000000"]
-    %3:llvm<i32> = g.constant [constant="i32 7"]
-    %4:llvm<i32> = g.constant [constant="i32 -100000"]
+    %1:llvm<i32> = g.iconst [2000000000]
+    %2:llvm<i32> = g.iconst [1000000]
+    %3:llvm<i32> = g.iconst [7]
+    %4:llvm<i32> = g.iconst [-100000]
     g.switch %x, %4, %3, %2, %1
     > ^out %0
     > ^one %0
@@ -159,11 +159,11 @@ func @tree {
 //     %c:llvm<ptr> = g.global [@c]
 //     %b:llvm<ptr> = g.global [@b]
 //     %a:llvm<ptr> = g.global [@a]
-//     %1:llvm<i32> = g.constant [constant="i32 2000000000"]
-//     %2:llvm<i32> = g.constant [constant="i32 1000000"]
-//     %3:llvm<i32> = g.constant [constant="i32 7"]
-//     %4:llvm<i32> = g.constant [constant="i32 -100000"]
-//     %5:llvm<i32> = g.constant [constant="i32 1000000"]
+//     %1:llvm<i32> = g.iconst [2000000000]
+//     %2:llvm<i32> = g.iconst [1000000]
+//     %3:llvm<i32> = g.iconst [7]
+//     %4:llvm<i32> = g.iconst [-100000]
+//     %5:llvm<i32> = g.iconst [1000000]
 //     %6:llvm<i1> = g.icmp [pred=$g.slt] %x, %5
 //     g.br %6
 //     > ^switch7 %0
@@ -188,25 +188,25 @@ func @tree {
 //     g.return
 //     > ^exit %15
 //   ^switch7(%16:state):
-//     %17:llvm<i32> = g.constant [constant="i32 7"]
+//     %17:llvm<i32> = g.iconst [7]
 //     %18:llvm<i1> = g.icmp [pred=$g.slt] %x, %17
 //     g.br %18
 //     > ^switch9 %16
 //     > ^switch10 %16
 //   ^switch8(%19:state):
-//     %20:llvm<i32> = g.constant [constant="i32 2000000000"]
+//     %20:llvm<i32> = g.iconst [2000000000]
 //     %21:llvm<i1> = g.icmp [pred=$g.slt] %x, %20
 //     g.br %21
 //     > ^switch15 %19
 //     > ^switch16 %19
 //   ^switch9(%22:state):
-//     %23:llvm<i32> = g.constant [constant="i32 -100000"]
+//     %23:llvm<i32> = g.iconst [-100000]
 //     %24:llvm<i1> = g.icmp [pred=$g.eq] %x, %23
 //     g.br %24
 //     > ^switch11 %22
 //     > ^switch12 %22
 //   ^switch10(%25:state):
-//     %26:llvm<i32> = g.constant [constant="i32 7"]
+//     %26:llvm<i32> = g.iconst [7]
 //     %27:llvm<i1> = g.icmp [pred=$g.eq] %x, %26
 //     g.br %27
 //     > ^switch13 %25
@@ -224,13 +224,13 @@ func @tree {
 //     g.br
 //     > ^out %31
 //   ^switch15(%32:state):
-//     %33:llvm<i32> = g.constant [constant="i32 1000000"]
+//     %33:llvm<i32> = g.iconst [1000000]
 //     %34:llvm<i1> = g.icmp [pred=$g.eq] %x, %33
 //     g.br %34
 //     > ^switch17 %32
 //     > ^switch18 %32
 //   ^switch16(%35:state):
-//     %36:llvm<i32> = g.constant [constant="i32 2000000000"]
+//     %36:llvm<i32> = g.iconst [2000000000]
 //     %37:llvm<i1> = g.icmp [pred=$g.eq] %x, %36
 //     g.br %37
 //     > ^switch19 %35
@@ -255,10 +255,10 @@ func @narrow {
     %c:llvm<ptr> = g.global [@c]
     %b:llvm<ptr> = g.global [@b]
     %a:llvm<ptr> = g.global [@a]
-    %1:llvm<i8> = g.constant [constant="i8 100"]
-    %2:llvm<i8> = g.constant [constant="i8 -2"]
-    %3:llvm<i8> = g.constant [constant="i8 -3"]
-    %4:llvm<i8> = g.constant [constant="i8 -128"]
+    %1:llvm<i8> = g.iconst [100]
+    %2:llvm<i8> = g.iconst [-2]
+    %3:llvm<i8> = g.iconst [-3]
+    %4:llvm<i8> = g.iconst [-128]
     g.switch %x, %4, %3, %2, %1
     > ^out %0
     > ^one %0
@@ -288,14 +288,14 @@ func @narrow {
 //     %c:llvm<ptr> = g.global [@c]
 //     %b:llvm<ptr> = g.global [@b]
 //     %a:llvm<ptr> = g.global [@a]
-//     %1:llvm<i8> = g.constant [constant="i8 100"]
-//     %2:llvm<i8> = g.constant [constant="i8 -2"]
-//     %3:llvm<i8> = g.constant [constant="i8 -3"]
-//     %4:llvm<i8> = g.constant [constant="i8 -128"]
+//     %1:llvm<i8> = g.iconst [100]
+//     %2:llvm<i8> = g.iconst [-2]
+//     %3:llvm<i8> = g.iconst [-3]
+//     %4:llvm<i8> = g.iconst [-128]
 //     %5:llvm<i32> = g.zext %x
-//     %6:llvm<i32> = g.constant [constant="i32 253"]
+//     %6:llvm<i32> = g.iconst [253]
 //     %7:llvm<i32> = g.sub %5, %6
-//     %8:llvm<i32> = g.constant [constant="i32 1"]
+//     %8:llvm<i32> = g.iconst [1]
 //     %9:llvm<i1> = g.icmp [pred=$g.ule] %7, %8
 //     g.br %9
 //     > ^switch6 %0
@@ -319,7 +319,7 @@ func @narrow {
 //     g.br
 //     > ^two %17
 //   ^switch7(%18:state):
-//     %19:llvm<i32> = g.constant [constant="i32 128"]
+//     %19:llvm<i32> = g.iconst [128]
 //     %20:llvm<i1> = g.icmp [pred=$g.eq] %5, %19
 //     g.br %20
 //     > ^switch8 %18
@@ -328,7 +328,7 @@ func @narrow {
 //     g.br
 //     > ^one %21
 //   ^switch9(%22:state):
-//     %23:llvm<i32> = g.constant [constant="i32 100"]
+//     %23:llvm<i32> = g.iconst [100]
 //     %24:llvm<i1> = g.icmp [pred=$g.eq] %5, %23
 //     g.br %24
 //     > ^switch10 %22

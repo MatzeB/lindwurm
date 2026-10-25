@@ -61,12 +61,14 @@ def test_exact_bits_and_load_state(typ: Type, width: int, kind: str) -> None:
     function = llvm2mir(source)
     plan_x86_abi(function)
     operation = next(
-        op for block in function for op in block if op.name is ops.I_Constant
+        op for block in function for op in block if op.name is ops.I_FConst
     )
+    assert operation.properties == ops.FloatConstant(bits)
     result = operation.results[0]
     policy = X86ScalarLegalization()
     legalize_scalar_types(function, policy, module.get_data_layout())
-    assert legalize_scalar_operations(function, policy)
+    # Selection zeroes a register for +0.0; anything else goes to the pool.
+    assert legalize_scalar_operations(function, policy) is (kind != "zero")
     assert operation.results[0] is result
     assert g.value_type(result) is typ
     if kind == "zero":
@@ -108,7 +110,7 @@ def test_target_can_override_float_constant_rule() -> None:
         return False
 
     policy.set_legalizer(ops.I_FConst, keep)
-    assert legalize_scalar_operations(function, policy)
+    assert not legalize_scalar_operations(function, policy)
     assert len(seen) == 1
     assert seen[0].properties == ops.FloatConstant(0x3FF8000000000000)
     assert not function.constant_pool

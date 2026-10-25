@@ -28,7 +28,7 @@ declare i16 @llvm.fshr.i16(i16, i16, i16)
 g = import generic
 func @rotl8 {
   ^entry(%0:state, %a:llvm<i8>):
-    %1:llvm<i8> = g.constant [constant="i8 3"]
+    %1:llvm<i8> = g.iconst [3]
     %llvm.fshl.i8:llvm<ptr> = g.global [@llvm.fshl.i8]
     %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (i8, i8, i8)">] %llvm.fshl.i8, %a, %a, %1, %0
     g.return
@@ -79,7 +79,7 @@ func @rotr8v {
 // ```
 func @rotl16 {
   ^entry(%0:state, %a:llvm<i16>):
-    %1:llvm<i16> = g.constant [constant="i16 8"]
+    %1:llvm<i16> = g.iconst [8]
     %llvm.fshl.i16:llvm<ptr> = g.global [@llvm.fshl.i16]
     %r:llvm<i16>, %2:state = g.call [function_type=llvm<"i16 (i16, i16, i16)">] %llvm.fshl.i16, %a, %a, %1, %0
     g.return
@@ -113,7 +113,7 @@ func @rotl16v {
 // ```
 func @fshl16 {
   ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
-    %1:llvm<i16> = g.constant [constant="i16 5"]
+    %1:llvm<i16> = g.iconst [5]
     %llvm.fshl.i16:llvm<ptr> = g.global [@llvm.fshl.i16]
     %r:llvm<i16>, %2:state = g.call [function_type=llvm<"i16 (i16, i16, i16)">] %llvm.fshl.i16, %a, %b, %1, %0
     g.return
@@ -166,7 +166,7 @@ func @fshr16v {
 // ```
 func @fshl8 {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:llvm<i8> = g.constant [constant="i8 3"]
+    %1:llvm<i8> = g.iconst [3]
     %llvm.fshl.i8:llvm<ptr> = g.global [@llvm.fshl.i8]
     %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (i8, i8, i8)">] %llvm.fshl.i8, %a, %b, %1, %0
     g.return

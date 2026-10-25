@@ -13,11 +13,11 @@ declare i64 @llvm.experimental.cttz.elts.i64.v4i1(<4 x i1>, i1)
 g = import generic
 func @find {
   ^entry(%0:state, %p:llvm<ptr>, %key:llvm<i32>):
-    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i1> = g.iconst [1]
     %llvm.experimental.cttz.elts.i64.v4i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v4i1]
     %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %3:llvm<<4 x i32>> = g.poison
-    %4:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<i64> = g.iconst [0]
     %5:llvm<<4 x i32>> = g.poison
     %v:llvm<<4 x i32>>, %6:state = g.load [align=4] %p, %0
     %head:llvm<<4 x i32>> = g.insert_element %5, %key, %4

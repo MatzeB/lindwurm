@@ -24,22 +24,22 @@ g = import generic
 func @rich {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 4"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [4]
+    %2:llvm<i32> = g.iconst [0]
     %3:llvm<ptr> = g.constant [constant="ptr null"]
     %4:llvm<[2 x ptr]> = g.constant [constant="[2 x ptr] [ptr @_ZTIi, ptr @_ZTIc]"]
-    %5:llvm<i32> = g.constant [constant="i32 2"]
+    %5:llvm<i32> = g.iconst [2]
     %sink:llvm<ptr> = g.global [@sink]
     %_ZTId:llvm<ptr> = g.global [@_ZTId]
-    %6:llvm<i32> = g.constant [constant="i32 2"]
-    %7:llvm<i32> = g.constant [constant="i32 1"]
+    %6:llvm<i32> = g.iconst [2]
+    %7:llvm<i32> = g.iconst [1]
     %llvm.eh.typeid.for.p0:llvm<ptr> = g.global [@llvm.eh.typeid.for.p0]
     %_ZTIc:llvm<ptr> = g.global [@_ZTIc]
     %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
-    %8:llvm<i32> = g.constant [constant="i32 4"]
-    %9:llvm<i32> = g.constant [constant="i32 3"]
-    %10:llvm<i32> = g.constant [constant="i32 2"]
-    %11:llvm<i32> = g.constant [constant="i32 1"]
+    %8:llvm<i32> = g.iconst [4]
+    %9:llvm<i32> = g.iconst [3]
+    %10:llvm<i32> = g.iconst [2]
+    %11:llvm<i32> = g.iconst [1]
     %may_throw:llvm<ptr> = g.global [@may_throw]
     %12:state = g.invoke [function_type=llvm<"void (i32)">, probabilities=(0x7ffff800, 0x00000800)] %may_throw, %11, %0
     > ^a %12

@@ -86,13 +86,14 @@ table only through the context, so they need not import
 
 ## Constants
 
-Generic MIR spells constants differently in different phases. LLVM-to-MIR
-transfer defines `I_Constant` with an LLVM payload, and `I_UndefValue` and
-`I_PoisonValue` without one. `legalize_scalar_types` then gives integers
-and pointers carrier types (`LegalizedScalarType`), and
-`legalize_scalar_operations` rewrites the definitions: integers and null
-pointers become `I_IConst`, floats `I_FConst` (x86 loads them
-from the constant pool instead), undef and poison on carriers `ARBITRARY`.
+Generic MIR spells some constants differently in different phases.
+LLVM-to-MIR transfer defines integers as `I_IConst`, floating-point values as
+`I_FConst`, `I_UndefValue` and `I_PoisonValue` without a payload, and other
+constants as `I_Constant` with an LLVM payload. `legalize_scalar_types` then
+gives integers and pointers carrier types (`LegalizedScalarType`), and
+`legalize_scalar_operations` rewrites the definitions: null pointers become
+`I_IConst`, undef and poison on carriers `ARBITRARY`, and x86 loads floats
+other than +0.0 from the constant pool.
 
 Rules do not care: they read operands through `constant_value()`, which
 returns an LLVM constant for every one of these forms (`ARBITRARY` reads as

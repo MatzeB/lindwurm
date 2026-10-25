@@ -46,7 +46,7 @@ func @reverse1 {
 //     %4:llvm<i1> = g.trunc %3
 //     %wide:llvm<i64> = g.zext %4
 //     %5:llvm<ptr> = g.global [@llvm.bitreverse.i8]
-//     %6:llvm<i8> = g.constant [constant="i8 7"]
+//     %6:llvm<i8> = g.iconst [7]
 //     g.return
 //     > ^exit %0, %wide
 //   ^exit(%7:state, %8:llvm<i64>):
@@ -75,7 +75,7 @@ func @reverse3 {
 //     %4:llvm<i3> = g.trunc %3
 //     %wide:llvm<i64> = g.zext %4
 //     %5:llvm<ptr> = g.global [@llvm.bitreverse.i8]
-//     %6:llvm<i8> = g.constant [constant="i8 5"]
+//     %6:llvm<i8> = g.iconst [5]
 //     g.return
 //     > ^exit %0, %wide
 //   ^exit(%7:state, %8:llvm<i64>):
@@ -104,7 +104,7 @@ func @reverse7 {
 //     %4:llvm<i7> = g.trunc %3
 //     %wide:llvm<i64> = g.zext %4
 //     %5:llvm<ptr> = g.global [@llvm.bitreverse.i8]
-//     %6:llvm<i8> = g.constant [constant="i8 1"]
+//     %6:llvm<i8> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %wide
 //   ^exit(%7:state, %8:llvm<i64>):
@@ -136,7 +136,7 @@ func @reverse9 {
 //     %4:llvm<i9> = g.trunc %3
 //     %wide:llvm<i64> = g.zext %4
 //     %5:llvm<ptr> = g.global [@llvm.bitreverse.i16]
-//     %6:llvm<i16> = g.constant [constant="i16 7"]
+//     %6:llvm<i16> = g.iconst [7]
 //     g.return
 //     > ^exit %0, %wide
 //   ^exit(%7:state, %8:llvm<i64>):
@@ -165,7 +165,7 @@ func @reverse13 {
 //     %4:llvm<i13> = g.trunc %3
 //     %wide:llvm<i64> = g.zext %4
 //     %5:llvm<ptr> = g.global [@llvm.bitreverse.i16]
-//     %6:llvm<i16> = g.constant [constant="i16 3"]
+//     %6:llvm<i16> = g.iconst [3]
 //     g.return
 //     > ^exit %0, %wide
 //   ^exit(%7:state, %8:llvm<i64>):
@@ -197,7 +197,7 @@ func @reverse17 {
 //     %4:llvm<i17> = g.trunc %3
 //     %wide:llvm<i64> = g.zext %4
 //     %5:llvm<ptr> = g.global [@llvm.bitreverse.i32]
-//     %6:llvm<i32> = g.constant [constant="i32 15"]
+//     %6:llvm<i32> = g.iconst [15]
 //     g.return
 //     > ^exit %0, %wide
 //   ^exit(%7:state, %8:llvm<i64>):
@@ -226,7 +226,7 @@ func @reverse31 {
 //     %4:llvm<i31> = g.trunc %3
 //     %wide:llvm<i64> = g.zext %4
 //     %5:llvm<ptr> = g.global [@llvm.bitreverse.i32]
-//     %6:llvm<i32> = g.constant [constant="i32 1"]
+//     %6:llvm<i32> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %wide
 //   ^exit(%7:state, %8:llvm<i64>):
@@ -258,7 +258,7 @@ func @reverse33 {
 //     %4:llvm<i33> = g.trunc %3
 //     %wide:llvm<i64> = g.zext %4
 //     %5:llvm<ptr> = g.global [@llvm.bitreverse.i64]
-//     %6:llvm<i64> = g.constant [constant="i64 31"]
+//     %6:llvm<i64> = g.iconst [31]
 //     g.return
 //     > ^exit %0, %wide
 //   ^exit(%7:state, %8:llvm<i64>):
@@ -287,7 +287,7 @@ func @reverse63 {
 //     %4:llvm<i63> = g.trunc %3
 //     %wide:llvm<i64> = g.zext %4
 //     %5:llvm<ptr> = g.global [@llvm.bitreverse.i64]
-//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     %6:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %wide
 //   ^exit(%7:state, %8:llvm<i64>):

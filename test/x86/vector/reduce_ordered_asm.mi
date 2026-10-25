@@ -38,7 +38,7 @@ func @sum8 {
 // ```
 func @product2 {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<double> = g.constant [constant="double 1.000000e+00"]
+    %1:llvm<double> = g.fconst [0x1p+0]
     %llvm.vector.reduce.fmul.v2f64:llvm<ptr> = g.global [@llvm.vector.reduce.fmul.v2f64]
     %v:llvm<<2 x double>>, %2:state = g.load [align=8] %p, %0
     %r:llvm<double>, %3:state = g.call [flags=("reassoc"), function_type=llvm<"double (double, <2 x double>)">] %llvm.vector.reduce.fmul.v2f64, %1, %v, %2

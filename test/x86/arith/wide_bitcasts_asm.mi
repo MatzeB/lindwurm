@@ -329,8 +329,8 @@ func @single_lane {
 // ```
 func @clear_mask_bit {
   ^entry(%0:state, %x:llvm<i128>):
-    %1:llvm<i32> = g.constant [constant="i32 63"]
-    %2:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i32> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [0]
     %v:llvm<<128 x i1>> = g.bitcast %x
     %changed:llvm<<128 x i1>> = g.insert_element %v, %2, %1
     %r:llvm<i128> = g.bitcast %changed

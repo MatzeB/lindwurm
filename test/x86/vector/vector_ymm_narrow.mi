@@ -82,35 +82,35 @@ func @addresses_and_sums {
 //   attributes "target-cpu"="haswell"
 //   ^entry(%0:state, %base:llvm<ptr>, %index:llvm<ptr>, %a:llvm<ptr>, %out:llvm<ptr>, %pointers:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=8] %index, %0
-//     %3:llvm<i64> = g.constant [constant="i64 8"]
+//     %3:llvm<i64> = g.iconst [8]
 //     %4:llvm<ptr> = g.ptr_add %index, %3
 //     %5:llvm<i64>, %6:state = g.load [align=8] %4, %0
-//     %7:llvm<i64> = g.constant [constant="i64 16"]
+//     %7:llvm<i64> = g.iconst [16]
 //     %8:llvm<ptr> = g.ptr_add %index, %7
 //     %9:llvm<i64>, %10:state = g.load [align=8] %8, %0
-//     %11:llvm<i64> = g.constant [constant="i64 24"]
+//     %11:llvm<i64> = g.iconst [24]
 //     %12:llvm<ptr> = g.ptr_add %index, %11
 //     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
-//     %15:llvm<i64> = g.constant [constant="i64 8"]
+//     %15:llvm<i64> = g.iconst [8]
 //     %16:llvm<i64> = g.mul %1, %15
 //     %17:llvm<ptr> = g.ptr_add %base, %16
-//     %18:llvm<i64> = g.constant [constant="i64 8"]
+//     %18:llvm<i64> = g.iconst [8]
 //     %19:llvm<i64> = g.mul %5, %18
 //     %20:llvm<ptr> = g.ptr_add %base, %19
-//     %21:llvm<i64> = g.constant [constant="i64 8"]
+//     %21:llvm<i64> = g.iconst [8]
 //     %22:llvm<i64> = g.mul %9, %21
 //     %23:llvm<ptr> = g.ptr_add %base, %22
-//     %24:llvm<i64> = g.constant [constant="i64 8"]
+//     %24:llvm<i64> = g.iconst [8]
 //     %25:llvm<i64> = g.mul %13, %24
 //     %26:llvm<ptr> = g.ptr_add %base, %25
 //     %27:state = g.store [align=8] %17, %pointers, %52
-//     %28:llvm<i64> = g.constant [constant="i64 8"]
+//     %28:llvm<i64> = g.iconst [8]
 //     %29:llvm<ptr> = g.ptr_add %pointers, %28
 //     %30:state = g.store [align=8] %20, %29, %27
-//     %31:llvm<i64> = g.constant [constant="i64 16"]
+//     %31:llvm<i64> = g.iconst [16]
 //     %32:llvm<ptr> = g.ptr_add %pointers, %31
 //     %33:state = g.store [align=8] %23, %32, %30
-//     %34:llvm<i64> = g.constant [constant="i64 24"]
+//     %34:llvm<i64> = g.iconst [24]
 //     %35:llvm<ptr> = g.ptr_add %pointers, %34
 //     %36:state = g.store [align=8] %26, %35, %33
 //     %x:llvm<<4 x double>>, %37:state = g.load [align=8] %a, %36
@@ -119,13 +119,13 @@ func @addresses_and_sums {
 //     %40:llvm<double> = g.sitofp %9
 //     %41:llvm<double> = g.sitofp %13
 //     %42:llvm<<4 x double>> = g.poison
-//     %43:llvm<i32> = g.constant [constant="i32 0"]
+//     %43:llvm<i32> = g.iconst [0]
 //     %44:llvm<<4 x double>> = g.insert_element %42, %38, %43
-//     %45:llvm<i32> = g.constant [constant="i32 1"]
+//     %45:llvm<i32> = g.iconst [1]
 //     %46:llvm<<4 x double>> = g.insert_element %44, %39, %45
-//     %47:llvm<i32> = g.constant [constant="i32 2"]
+//     %47:llvm<i32> = g.iconst [2]
 //     %48:llvm<<4 x double>> = g.insert_element %46, %40, %47
-//     %49:llvm<i32> = g.constant [constant="i32 3"]
+//     %49:llvm<i32> = g.iconst [3]
 //     %50:llvm<<4 x double>> = g.insert_element %48, %41, %49
 //     %s:llvm<<4 x double>> = g.fadd %x, %50
 //     %t:llvm<<4 x double>> = g.fmul %s, %x

@@ -16,10 +16,10 @@ from typing import Any
 
 from ir.ir import Operation, OperationName, Value
 from isel.generic_ops import GenericAttributes
-from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
+from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import FLAG_DISJOINT, Predicate, Store
-from llvm_ir.types import IntegerType, PointerType, typ_double, typ_float
+from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY, ArbitraryProperties
 from mir.mifunction import MIFunction
@@ -113,32 +113,20 @@ def _logical_bits(value: Value) -> int | None:
     return None
 
 
-def _legalize_constant(
-    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
+def _legalize_null_pointer(
+    _function: MIFunction, operation: Operation, _policy: ScalarLegalizationPolicy
 ) -> bool:
     assert not operation.operands and len(operation.results) == 1
     source = operation.properties
     assert isinstance(source, LLVMSource)
-    constant = source.value
-    if isinstance(constant, ConstantFP) and constant.type in (typ_float, typ_double):
-        operation.name = ops.I_FConst
-        operation.properties = ops.FloatConstant(constant.bits)
-        return True
-    if isinstance(constant, ConstantInt):
-        assert isinstance(constant.type, IntegerType)
-        if policy.carrier_bits(constant.type.bits) is None:
-            return False
-        value = constant.value
-    elif isinstance(constant, ConstantPointerNull):
-        typ = operation.results[0].type
-        if not isinstance(typ, LegalizedScalarType):
-            return False
-        assert isinstance(typ.source_type, PointerType)
-        value = 0
-    else:
+    typ = operation.results[0].type
+    if not isinstance(source.value, ConstantPointerNull) or not isinstance(
+        typ, LegalizedScalarType
+    ):
         return False
+    assert isinstance(typ.source_type, PointerType)
     operation.name = ops.I_IConst
-    operation.properties = ops.IntConstant(value)
+    operation.properties = ops.IntConstant(0)
     return True
 
 
@@ -355,7 +343,7 @@ class ScalarLegalizationPolicy:
 
     def __init__(self) -> None:
         self.legalizers: dict[OperationName, Legalizer] = {
-            ops.I_Constant: _legalize_constant,
+            ops.I_Constant: _legalize_null_pointer,
             ops.I_UndefValue: _legalize_undefined,
             ops.I_PoisonValue: _legalize_undefined,
             ops.I_Add: _legalize_binary,

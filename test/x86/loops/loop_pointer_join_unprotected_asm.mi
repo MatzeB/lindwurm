@@ -10,9 +10,9 @@ declare ptr @loop_pointer_join(ptr, ptr)
 g = import generic
 func @loop_pointer_join {
   ^entry(%0:state, %start:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i8> = g.constant [constant="i8 0"]
-    %2:llvm<i8> = g.constant [constant="i8 -65"]
-    %3:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i8> = g.iconst [0]
+    %2:llvm<i8> = g.iconst [-65]
+    %3:llvm<i64> = g.iconst [1]
     g.br
     > ^loop %0, %start
   ^loop(%4:state, %p:llvm<ptr>):

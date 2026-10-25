@@ -62,7 +62,7 @@ g = import generic
 func @clear32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %1
     %r:llvm<i32> = g.and %x, %d
     g.return
@@ -79,7 +79,7 @@ func @clear32 {
 func @clear_commute32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %1, %x
     %r:llvm<i32> = g.and %d, %x
     g.return
@@ -96,7 +96,7 @@ func @clear_commute32 {
 func @clear_sub32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
     %d:llvm<i32> = g.sub %x, %1
     %r:llvm<i32> = g.and %x, %d
     g.return
@@ -113,8 +113,8 @@ func @clear_sub32 {
 func @clear_zero32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %2
     %r:llvm<i32> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -135,8 +135,8 @@ func @clear_zero32 {
 func @clear_nonzero32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %2
     %r:llvm<i32> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
@@ -157,8 +157,8 @@ func @clear_nonzero32 {
 func @clear_sign32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %2
     %r:llvm<i32> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
@@ -179,8 +179,8 @@ func @clear_sign32 {
 func @clear_positive32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %2
     %r:llvm<i32> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %1
@@ -201,8 +201,8 @@ func @clear_positive32 {
 func @clear_small32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
-    %2:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %2
     %r:llvm<i32> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.ule] %r, %1
@@ -223,7 +223,7 @@ func @clear_small32 {
 func @clear_shared32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %1
     %r:llvm<i32> = g.and %x, %d
     %s:llvm<i32> = g.xor %r, %d
@@ -243,7 +243,7 @@ func @clear_shared32 {
 func @clear_base32 {
   attributes "target-features"="-bmi,-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %1
     %r:llvm<i32> = g.and %x, %d
     g.return
@@ -261,8 +261,8 @@ func @clear_base32 {
 func @index32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 31"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %3:state = g.arbitrary [state]
     %c:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %2, %3
@@ -281,8 +281,8 @@ func @index32 {
 func @index_base32 {
   attributes "target-features"="-bmi,-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 31"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %3:state = g.arbitrary [state]
     %c:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %2, %3
@@ -301,8 +301,8 @@ func @index_base32 {
 func @index_fast32 {
   attributes "target-features"="+bmi,+lzcnt,+fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 31"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %3:state = g.arbitrary [state]
     %c:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %2, %3
@@ -322,8 +322,8 @@ func @index_fast32 {
 func @index_zero32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 31"]
-    %2:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [0]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %3:state = g.arbitrary [state]
     %c:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %2, %3
@@ -343,8 +343,8 @@ func @index_zero32 {
 func @index_shared32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 31"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %3:state = g.arbitrary [state]
     %c:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %2, %3
@@ -367,8 +367,8 @@ func @index_shared32 {
 func @index_freeze32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 31"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %3:state = g.arbitrary [state]
     %c:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %2, %3
@@ -389,9 +389,9 @@ func @index_freeze32 {
 func @index_is_zero32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 31"]
-    %3:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [31]
+    %3:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %4:state = g.arbitrary [state]
     %c:llvm<i32>, %5:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %3, %4
@@ -414,8 +414,8 @@ func @index_is_zero32 {
 func @index_wrong_mask32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 30"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i32> = g.iconst [30]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %3:state = g.arbitrary [state]
     %c:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %2, %3
@@ -435,7 +435,7 @@ func @index_wrong_mask32 {
 func @clear64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %1
     %r:llvm<i64> = g.and %x, %d
     g.return
@@ -452,7 +452,7 @@ func @clear64 {
 func @clear_commute64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %1, %x
     %r:llvm<i64> = g.and %d, %x
     g.return
@@ -469,7 +469,7 @@ func @clear_commute64 {
 func @clear_sub64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [1]
     %d:llvm<i64> = g.sub %x, %1
     %r:llvm<i64> = g.and %x, %d
     g.return
@@ -486,8 +486,8 @@ func @clear_sub64 {
 func @clear_zero64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %2
     %r:llvm<i64> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
@@ -508,8 +508,8 @@ func @clear_zero64 {
 func @clear_nonzero64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %2
     %r:llvm<i64> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.ne] %r, %1
@@ -530,8 +530,8 @@ func @clear_nonzero64 {
 func @clear_sign64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %2
     %r:llvm<i64> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
@@ -552,8 +552,8 @@ func @clear_sign64 {
 func @clear_positive64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %2
     %r:llvm<i64> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %1
@@ -574,8 +574,8 @@ func @clear_positive64 {
 func @clear_small64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %2
     %r:llvm<i64> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.ule] %r, %1
@@ -596,7 +596,7 @@ func @clear_small64 {
 func @clear_shared64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %1
     %r:llvm<i64> = g.and %x, %d
     %s:llvm<i64> = g.xor %r, %d
@@ -616,7 +616,7 @@ func @clear_shared64 {
 func @clear_base64 {
   attributes "target-features"="-bmi,-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %1
     %r:llvm<i64> = g.and %x, %d
     g.return
@@ -634,8 +634,8 @@ func @clear_base64 {
 func @index64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 63"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %3:state = g.arbitrary [state]
     %c:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %2, %3
@@ -654,8 +654,8 @@ func @index64 {
 func @index_base64 {
   attributes "target-features"="-bmi,-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 63"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %3:state = g.arbitrary [state]
     %c:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %2, %3
@@ -674,8 +674,8 @@ func @index_base64 {
 func @index_fast64 {
   attributes "target-features"="+bmi,+lzcnt,+fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 63"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %3:state = g.arbitrary [state]
     %c:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %2, %3
@@ -695,8 +695,8 @@ func @index_fast64 {
 func @index_zero64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 63"]
-    %2:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [0]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %3:state = g.arbitrary [state]
     %c:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %2, %3
@@ -716,8 +716,8 @@ func @index_zero64 {
 func @index_shared64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 63"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %3:state = g.arbitrary [state]
     %c:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %2, %3
@@ -740,8 +740,8 @@ func @index_shared64 {
 func @index_freeze64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 63"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %3:state = g.arbitrary [state]
     %c:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %2, %3
@@ -762,9 +762,9 @@ func @index_freeze64 {
 func @index_is_zero64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 63"]
-    %3:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [63]
+    %3:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %4:state = g.arbitrary [state]
     %c:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %3, %4
@@ -787,8 +787,8 @@ func @index_is_zero64 {
 func @index_wrong_mask64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 62"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i64> = g.iconst [62]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %3:state = g.arbitrary [state]
     %c:llvm<i64>, %4:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %2, %3
@@ -808,7 +808,7 @@ func @index_wrong_mask64 {
 func @clear_narrow8 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:llvm<i8> = g.constant [constant="i8 -1"]
+    %1:llvm<i8> = g.iconst [-1]
     %d:llvm<i8> = g.add %x, %1
     %r:llvm<i8> = g.and %x, %d
     g.return
@@ -827,7 +827,7 @@ func @clear_narrow8 {
 func @clear_narrow16 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:llvm<i16> = g.constant [constant="i16 -1"]
+    %1:llvm<i16> = g.iconst [-1]
     %d:llvm<i16> = g.add %x, %1
     %r:llvm<i16> = g.and %x, %d
     g.return
@@ -846,10 +846,10 @@ func @clear_narrow16 {
 func @clear_after_call {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 7"]
+    %1:llvm<i64> = g.iconst [7]
     %clobber:llvm<ptr> = g.global [@clobber]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 -1"]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %3
     %r:llvm<i64> = g.and %x, %d
     %z:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
@@ -878,11 +878,11 @@ func @clear_after_call {
 func @index_loop {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i32> = g.constant [constant="i32 -4"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
-    %3:llvm<i32> = g.constant [constant="i32 1"]
-    %4:llvm<i64> = g.constant [constant="i64 63"]
-    %5:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i32> = g.iconst [-4]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [63]
+    %5:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %6:state = g.arbitrary [state]
     g.br
@@ -917,9 +917,9 @@ func @index_loop {
 func @clear_select_eq32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 7"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
-    %3:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %3
     %r:llvm<i32> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
@@ -940,9 +940,9 @@ func @clear_select_eq32 {
 func @clear_select_sign32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 7"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
-    %3:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %3
     %r:llvm<i32> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %2
@@ -963,9 +963,9 @@ func @clear_select_sign32 {
 func @clear_select_positive32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 7"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
-    %3:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [7]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [-1]
     %d:llvm<i32> = g.add %x, %3
     %r:llvm<i32> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %2
@@ -987,8 +987,8 @@ func @clear_select_positive32 {
 func @index_load32 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 31"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i32> = g.iconst [31]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %3:state = g.arbitrary [state]
     %x:llvm<i32>, %4:state = g.load %p, %0
@@ -1009,9 +1009,9 @@ func @index_load32 {
 func @clear_select_eq64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 7"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %3
     %r:llvm<i64> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %2
@@ -1032,9 +1032,9 @@ func @clear_select_eq64 {
 func @clear_select_sign64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 7"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %3
     %r:llvm<i64> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %2
@@ -1055,9 +1055,9 @@ func @clear_select_sign64 {
 func @clear_select_positive64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 7"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [7]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [-1]
     %d:llvm<i64> = g.add %x, %3
     %r:llvm<i64> = g.and %x, %d
     %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %2
@@ -1079,8 +1079,8 @@ func @clear_select_positive64 {
 func @index_load64 {
   attributes "target-features"="+bmi,+lzcnt,-fast-lzcnt"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 63"]
-    %2:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i64> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %3:state = g.arbitrary [state]
     %x:llvm<i64>, %4:state = g.load %p, %0

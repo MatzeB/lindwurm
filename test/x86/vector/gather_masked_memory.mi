@@ -42,16 +42,16 @@ func @column {
   ^entry(%0:state, %m:llvm<ptr>, %row:llvm<i64>, %col:llvm<i64>, %out:llvm<ptr>):
     %1:llvm<<4 x double>> = g.poison
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 8"]
+    %3:llvm<i32> = g.iconst [8]
     %4:llvm<<4 x double>> = g.poison
     %5:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %6:llvm<i32> = g.constant [constant="i32 8"]
+    %6:llvm<i32> = g.iconst [8]
     %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
     %7:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 4, i64 4, i64 4>"]
     %8:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
     %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %10:llvm<<4 x i64>> = g.poison
-    %11:llvm<i64> = g.constant [constant="i64 0"]
+    %11:llvm<i64> = g.iconst [0]
     %12:llvm<<4 x i64>> = g.poison
     %first:llvm<<4 x i64>> = g.insert_element %12, %row, %11
     %splat:llvm<<4 x i64>> = g.shuffle_vector %first, %10, %9
@@ -73,28 +73,28 @@ func @column {
 //   ^entry(%0:state, %m:llvm<ptr>, %row:llvm<i64>, %col:llvm<i64>, %out:llvm<ptr>):
 //     %1:llvm<<4 x double>> = g.poison
 //     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 8"]
+//     %3:llvm<i32> = g.iconst [8]
 //     %4:llvm<<4 x double>> = g.poison
 //     %5:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-//     %6:llvm<i32> = g.constant [constant="i32 8"]
+//     %6:llvm<i32> = g.iconst [8]
 //     %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
 //     %7:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 4, i64 4, i64 4>"]
 //     %8:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
 //     %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
 //     %10:llvm<<4 x i64>> = g.poison
-//     %11:llvm<i64> = g.constant [constant="i64 0"]
+//     %11:llvm<i64> = g.iconst [0]
 //     %12:llvm<<4 x i64>> = g.poison
 //     %first:llvm<<4 x i64>> = g.insert_element %12, %row, %11
 //     %splat:llvm<<4 x i64>> = g.shuffle_vector %first, %10, %9
 //     %rows:llvm<<4 x i64>> = g.add %splat, %8
 //     %next:llvm<<4 x i64>> = g.add %rows, %7
-//     %13:llvm<i64> = g.constant [constant="i64 8"]
+//     %13:llvm<i64> = g.iconst [8]
 //     %14:llvm<i64> = g.mul %col, %13
 //     %15:llvm<ptr> = g.ptr_add %m, %14
 //     %16:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 128, i64 128, i64 128, i64 128>"]
 //     %17:llvm<<4 x i64>> = g.mul %rows, %16
 //     %18:llvm<<4 x double>>, %19:state = g.gather [align=8, scale=1] %15, %17, %5, %4, %0
-//     %20:llvm<i64> = g.constant [constant="i64 8"]
+//     %20:llvm<i64> = g.iconst [8]
 //     %21:llvm<i64> = g.mul %col, %20
 //     %22:llvm<ptr> = g.ptr_add %m, %21
 //     %23:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 128, i64 128, i64 128, i64 128>"]
@@ -112,9 +112,9 @@ func @lookup {
   ^entry(%0:state, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<8 x i32>> = g.poison
     %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %3:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
-    %4:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<i64> = g.iconst [0]
     %table:llvm<ptr> = g.global [@table]
     %i:llvm<<8 x i32>>, %5:state = g.load [align=4] %indices, %0
     %wide:llvm<<8 x i64>> = g.sext %i
@@ -131,9 +131,9 @@ func @lookup {
 //   ^entry(%0:state, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<8 x i32>> = g.poison
 //     %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 4"]
+//     %3:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
-//     %4:llvm<i64> = g.constant [constant="i64 0"]
+//     %4:llvm<i64> = g.iconst [0]
 //     %table:llvm<ptr> = g.global [@table]
 //     %i:llvm<<8 x i32>>, %5:state = g.load [align=4] %indices, %0
 //     %6:llvm<<8 x i32>>, %7:state = g.gather [align=4, scale=4] %table, %i, %2, %1, %5
@@ -148,12 +148,12 @@ func @strided {
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<8 x i32>> = g.poison
     %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %3:llvm<i32> = g.iconst [4]
     %4:llvm<<8 x i32>> = g.poison
     %5:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-    %6:llvm<i32> = g.constant [constant="i32 4"]
+    %6:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
-    %7:llvm<i64> = g.constant [constant="i64 4"]
+    %7:llvm<i64> = g.iconst [4]
     %i:llvm<<8 x i64>>, %8:state = g.load [align=8] %indices, %0
     %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
     %q:llvm<<8 x ptr>> = g.gep [source_element_type=llvm<i8>] %p, %7
@@ -171,15 +171,15 @@ func @strided {
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<8 x i32>> = g.poison
 //     %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 4"]
+//     %3:llvm<i32> = g.iconst [4]
 //     %4:llvm<<8 x i32>> = g.poison
 //     %5:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-//     %6:llvm<i32> = g.constant [constant="i32 4"]
+//     %6:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
-//     %7:llvm<i64> = g.constant [constant="i64 4"]
+//     %7:llvm<i64> = g.iconst [4]
 //     %i:llvm<<8 x i64>>, %8:state = g.load [align=8] %indices, %0
 //     %9:llvm<<8 x i32>>, %10:state = g.gather [align=4, scale=4] %base, %i, %5, %4, %8
-//     %11:llvm<i64> = g.constant [constant="i64 4"]
+//     %11:llvm<i64> = g.iconst [4]
 //     %12:llvm<ptr> = g.ptr_add %base, %11
 //     %13:llvm<<8 x i32>>, %14:state = g.gather [align=4, scale=4] %12, %i, %2, %1, %10
 //     %s:llvm<<8 x i32>> = g.add %9, %13
@@ -194,7 +194,7 @@ func @floats {
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<8 x float>> = g.poison
     %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %3:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v8f32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8f32.v8p0]
     %i:llvm<<8 x i32>>, %4:state = g.load [align=4] %indices, %0
     %p:llvm<<8 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
@@ -210,7 +210,7 @@ func @floats {
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<8 x float>> = g.poison
 //     %2:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 4"]
+//     %3:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v8f32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8f32.v8p0]
 //     %i:llvm<<8 x i32>>, %4:state = g.load [align=4] %indices, %0
 //     %5:llvm<<8 x float>>, %6:state = g.gather [align=4, scale=4] %base, %i, %2, %1, %4
@@ -225,7 +225,7 @@ func @doubles {
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x double>> = g.poison
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 8"]
+    %3:llvm<i32> = g.iconst [8]
     %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
     %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<double>] %base, %i
@@ -241,7 +241,7 @@ func @doubles {
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<4 x double>> = g.poison
 //     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 8"]
+//     %3:llvm<i32> = g.iconst [8]
 //     %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
 //     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
 //     %5:llvm<<4 x double>>, %6:state = g.gather [align=8, scale=8] %base, %i, %2, %1, %4
@@ -256,7 +256,7 @@ func @two_floats {
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<2 x float>> = g.poison
     %2:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %3:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
     %i:llvm<<2 x i64>>, %4:state = g.load [align=8] %indices, %0
     %p:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
@@ -272,7 +272,7 @@ func @two_floats {
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<2 x float>> = g.poison
 //     %2:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 4"]
+//     %3:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
 //     %i:llvm<<2 x i64>>, %4:state = g.load [align=8] %indices, %0
 //     %5:llvm<<2 x float>>, %6:state = g.gather [align=4, scale=4] %base, %i, %2, %1, %4
@@ -287,7 +287,7 @@ func @two_floats_dword {
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<2 x float>> = g.poison
     %2:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %3:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
     %i:llvm<<2 x i32>>, %4:state = g.load [align=4] %indices, %0
     %p:llvm<<2 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<float>] %base, %i
@@ -303,7 +303,7 @@ func @two_floats_dword {
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<2 x float>> = g.poison
 //     %2:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 4"]
+//     %3:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
 //     %i:llvm<<2 x i32>>, %4:state = g.load [align=4] %indices, %0
 //     %5:llvm<<2 x float>>, %6:state = g.gather [align=4, scale=4] %base, %i, %2, %1, %4
@@ -316,14 +316,14 @@ func @two_floats_dword {
 func @qwords {
   attributes "target-cpu"="skylake"
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %narrow:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 32"]
+    %1:llvm<i64> = g.iconst [32]
     %2:llvm<<2 x i64>> = g.poison
     %3:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
-    %4:llvm<i32> = g.constant [constant="i32 8"]
+    %4:llvm<i32> = g.iconst [8]
     %llvm.masked.gather.v2i64.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2i64.v2p0]
     %5:llvm<<4 x i64>> = g.poison
     %6:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %7:llvm<i32> = g.constant [constant="i32 8"]
+    %7:llvm<i32> = g.iconst [8]
     %llvm.masked.gather.v4i64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i64.v4p0]
     %i:llvm<<4 x i64>>, %8:state = g.load [align=8] %indices, %0
     %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i64>] %base, %i
@@ -342,14 +342,14 @@ func @qwords {
 // func @qwords {
 //   attributes "target-cpu"="skylake"
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %narrow:llvm<ptr>, %out:llvm<ptr>):
-//     %1:llvm<i64> = g.constant [constant="i64 32"]
+//     %1:llvm<i64> = g.iconst [32]
 //     %2:llvm<<2 x i64>> = g.poison
 //     %3:llvm<<2 x i1>> = g.constant [constant="<2 x i1> <i1 true, i1 true>"]
-//     %4:llvm<i32> = g.constant [constant="i32 8"]
+//     %4:llvm<i32> = g.iconst [8]
 //     %llvm.masked.gather.v2i64.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2i64.v2p0]
 //     %5:llvm<<4 x i64>> = g.poison
 //     %6:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-//     %7:llvm<i32> = g.constant [constant="i32 8"]
+//     %7:llvm<i32> = g.iconst [8]
 //     %llvm.masked.gather.v4i64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i64.v4p0]
 //     %i:llvm<<4 x i64>>, %8:state = g.load [align=8] %indices, %0
 //     %9:llvm<<4 x i64>>, %10:state = g.gather [align=8, scale=8] %base, %i, %6, %5, %8
@@ -368,7 +368,7 @@ func @masked {
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %3:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
     %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
@@ -384,7 +384,7 @@ func @masked {
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -7, i32 -7, i32 -7, i32 -7>"]
 //     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 false, i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 4"]
+//     %3:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
 //     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
 //     %5:llvm<<4 x i32>>, %6:state = g.gather [align=4, scale=4] %base, %i, %2, %1, %4
@@ -399,7 +399,7 @@ func @pointers {
   ^entry(%0:state, %pointers:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i64>> = g.poison
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 8"]
+    %3:llvm<i32> = g.iconst [8]
     %llvm.masked.gather.v4i64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i64.v4p0]
     %p:llvm<<4 x ptr>>, %4:state = g.load [align=8] %pointers, %0
     %v:llvm<<4 x i64>>, %5:state = g.call [function_type=llvm<"<4 x i64> (<4 x ptr>, i32, <4 x i1>, <4 x i64>)">] %llvm.masked.gather.v4i64.v4p0, %p, %3, %2, %1, %4
@@ -414,7 +414,7 @@ func @pointers {
 //   ^entry(%0:state, %pointers:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<4 x i64>> = g.poison
 //     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 8"]
+//     %3:llvm<i32> = g.iconst [8]
 //     %llvm.masked.gather.v4i64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i64.v4p0]
 //     %p:llvm<<4 x ptr>>, %4:state = g.load [align=8] %pointers, %0
 //     %5:llvm<ptr> = g.constant [constant="ptr null"]
@@ -430,7 +430,7 @@ func @variable_mask {
   attributes "target-cpu"="skylake"
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %2:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
@@ -447,7 +447,7 @@ func @variable_mask {
 //   attributes "target-cpu"="skylake"
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
-//     %2:llvm<i32> = g.constant [constant="i32 4"]
+//     %2:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
 //     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
 //     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
@@ -464,12 +464,12 @@ func @lookup_where {
   attributes "target-cpu"="skylake"
   ^entry(%0:state, %keys:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 poison>"]
-    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %2:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
-    %3:llvm<i64> = g.constant [constant="i64 0"]
+    %3:llvm<i64> = g.iconst [0]
     %table:llvm<ptr> = g.global [@table]
-    %4:llvm<i64> = g.constant [constant="i64 7"]
-    %5:llvm<i1> = g.constant [constant="i1 false"]
+    %4:llvm<i64> = g.iconst [7]
+    %5:llvm<i1> = g.iconst [0]
     %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
     %k:llvm<<8 x i32>>, %7:state = g.load [align=4] %keys, %0
     %valid:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %k, %6
@@ -489,12 +489,12 @@ func @lookup_where {
 //   attributes "target-cpu"="skylake"
 //   ^entry(%0:state, %keys:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 poison>"]
-//     %2:llvm<i32> = g.constant [constant="i32 4"]
+//     %2:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
-//     %3:llvm<i64> = g.constant [constant="i64 0"]
+//     %3:llvm<i64> = g.iconst [0]
 //     %table:llvm<ptr> = g.global [@table]
-//     %4:llvm<i64> = g.constant [constant="i64 7"]
-//     %5:llvm<i1> = g.constant [constant="i1 false"]
+//     %4:llvm<i64> = g.iconst [7]
+//     %5:llvm<i1> = g.iconst [0]
 //     %6:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1, i32 -1>"]
 //     %k:llvm<<8 x i32>>, %7:state = g.load [align=4] %keys, %0
 //     %valid:llvm<<8 x i1>> = g.icmp [pred=$g.ne] %k, %6
@@ -513,7 +513,7 @@ func @lookup_where {
 func @floats_where {
   attributes "target-cpu"="skylake"
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %limits:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 4"]
+    %1:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v8f32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8f32.v8p0]
     %i:llvm<<8 x i32>>, %2:state = g.load [align=4] %indices, %0
     %l:llvm<<8 x float>>, %3:state = g.load [align=4] %limits, %0
@@ -531,7 +531,7 @@ func @floats_where {
 // func @floats_where {
 //   attributes "target-cpu"="skylake"
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %limits:llvm<ptr>, %out:llvm<ptr>):
-//     %1:llvm<i32> = g.constant [constant="i32 4"]
+//     %1:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v8f32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8f32.v8p0]
 //     %i:llvm<<8 x i32>>, %2:state = g.load [align=4] %indices, %0
 //     %l:llvm<<8 x float>>, %3:state = g.load [align=4] %limits, %0
@@ -550,7 +550,7 @@ func @two_floats_where {
   attributes "target-cpu"="skylake"
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<2 x float>> = g.constant [constant="<2 x float> <float 1.500000e+00, float 1.500000e+00>"]
-    %2:llvm<i32> = g.constant [constant="i32 4"]
+    %2:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
     %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 64, i32 64>"]
     %i:llvm<<2 x i32>>, %4:state = g.load [align=4] %indices, %0
@@ -567,7 +567,7 @@ func @two_floats_where {
 //   attributes "target-cpu"="skylake"
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<2 x float>> = g.constant [constant="<2 x float> <float 1.500000e+00, float 1.500000e+00>"]
-//     %2:llvm<i32> = g.constant [constant="i32 4"]
+//     %2:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v2f32.v2p0:llvm<ptr> = g.global [@llvm.masked.gather.v2f32.v2p0]
 //     %3:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 64, i32 64>"]
 //     %i:llvm<<2 x i32>>, %4:state = g.load [align=4] %indices, %0
@@ -583,7 +583,7 @@ func @two_floats_where {
 func @strided_where {
   attributes "target-cpu"="skylake"
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 4"]
+    %1:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
     %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100>"]
     %i:llvm<<8 x i64>>, %3:state = g.load [align=8] %indices, %0
@@ -601,7 +601,7 @@ func @strided_where {
 // func @strided_where {
 //   attributes "target-cpu"="skylake"
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %keys:llvm<ptr>, %out:llvm<ptr>):
-//     %1:llvm<i32> = g.constant [constant="i32 4"]
+//     %1:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v8i32.v8p0:llvm<ptr> = g.global [@llvm.masked.gather.v8i32.v8p0]
 //     %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100, i32 100>"]
 //     %i:llvm<<8 x i64>>, %3:state = g.load [align=8] %indices, %0
@@ -620,7 +620,7 @@ func @expanded {
   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.poison
     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %3:llvm<i32> = g.constant [constant="i32 4"]
+    %3:llvm<i32> = g.iconst [4]
     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
     %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
@@ -635,30 +635,30 @@ func @expanded {
 //   ^entry(%0:state, %base:llvm<ptr>, %indices:llvm<ptr>, %out:llvm<ptr>):
 //     %1:llvm<<4 x i32>> = g.poison
 //     %2:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-//     %3:llvm<i32> = g.constant [constant="i32 4"]
+//     %3:llvm<i32> = g.iconst [4]
 //     %llvm.masked.gather.v4i32.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4i32.v4p0]
 //     %i:llvm<<4 x i32>>, %4:state = g.load [align=4] %indices, %0
 //     %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<i32>] %base, %i
-//     %5:llvm<i32> = g.constant [constant="i32 0"]
+//     %5:llvm<i32> = g.iconst [0]
 //     %6:llvm<ptr> = g.extract_element %p, %5
 //     %7:llvm<i32>, %8:state = g.load [align=4] %6, %4
-//     %9:llvm<i32> = g.constant [constant="i32 1"]
+//     %9:llvm<i32> = g.iconst [1]
 //     %10:llvm<ptr> = g.extract_element %p, %9
 //     %11:llvm<i32>, %12:state = g.load [align=4] %10, %4
-//     %13:llvm<i32> = g.constant [constant="i32 2"]
+//     %13:llvm<i32> = g.iconst [2]
 //     %14:llvm<ptr> = g.extract_element %p, %13
 //     %15:llvm<i32>, %16:state = g.load [align=4] %14, %4
-//     %17:llvm<i32> = g.constant [constant="i32 3"]
+//     %17:llvm<i32> = g.iconst [3]
 //     %18:llvm<ptr> = g.extract_element %p, %17
 //     %19:llvm<i32>, %20:state = g.load [align=4] %18, %4
 //     %21:llvm<<4 x i32>> = g.poison
-//     %22:llvm<i32> = g.constant [constant="i32 0"]
+//     %22:llvm<i32> = g.iconst [0]
 //     %23:llvm<<4 x i32>> = g.insert_element %21, %7, %22
-//     %24:llvm<i32> = g.constant [constant="i32 1"]
+//     %24:llvm<i32> = g.iconst [1]
 //     %25:llvm<<4 x i32>> = g.insert_element %23, %11, %24
-//     %26:llvm<i32> = g.constant [constant="i32 2"]
+//     %26:llvm<i32> = g.iconst [2]
 //     %27:llvm<<4 x i32>> = g.insert_element %25, %15, %26
-//     %28:llvm<i32> = g.constant [constant="i32 3"]
+//     %28:llvm<i32> = g.iconst [3]
 //     %29:llvm<<4 x i32>> = g.insert_element %27, %19, %28
 //     %30:state = g.store [align=4] %29, %out, %31
 //     %31:state = g.state_join %8:state, %12:state, %16:state, %20:state

@@ -15,11 +15,11 @@ declare void @fill(ptr, i64, i1, ptr)
 g = import generic
 func @fill {
   ^entry(%0:state, %base:llvm<ptr>, %n:llvm<i64>, %c:llvm<i1>, %more:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
-    %3:llvm<i32> = g.constant [constant="i32 0"]
-    %4:llvm<i64> = g.constant [constant="i64 2"]
-    %5:llvm<i64> = g.constant [constant="i64 64"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [64]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^pre %0
     > ^back %0

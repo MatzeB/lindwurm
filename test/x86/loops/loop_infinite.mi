@@ -37,8 +37,8 @@ func @forever {
 // ```
 func @branchy {
   ^entry(%0:state, %a:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
     %g:llvm<ptr> = g.global [@g]
     g.br
     > ^head %0, %a
@@ -65,8 +65,8 @@ func @branchy {
 // ```output
 // func @branchy {
 //   ^entry(%0:state, %a:llvm<i64>):
-//     %1:llvm<i64> = g.constant [constant="i64 1"]
-//     %2:llvm<i64> = g.constant [constant="i64 0"]
+//     %1:llvm<i64> = g.iconst [1]
+//     %2:llvm<i64> = g.iconst [0]
 //     %g:llvm<ptr> = g.global [@g]
 //     g.br
 //     > ^head %0, %a
@@ -99,8 +99,8 @@ func @branchy {
 // out.
 func @conditional_only {
   ^entry(%0:state, %a:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
     %g:llvm<ptr> = g.global [@g]
     g.br
     > ^head %0, %a
@@ -121,8 +121,8 @@ func @conditional_only {
 // ```output
 // func @conditional_only {
 //   ^entry(%0:state, %a:llvm<i64>):
-//     %1:llvm<i64> = g.constant [constant="i64 1"]
-//     %2:llvm<i64> = g.constant [constant="i64 0"]
+//     %1:llvm<i64> = g.iconst [1]
+//     %2:llvm<i64> = g.iconst [0]
 //     %g:llvm<ptr> = g.global [@g]
 //     g.br
 //     > ^head %0, %a

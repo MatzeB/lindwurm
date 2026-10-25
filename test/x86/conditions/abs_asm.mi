@@ -8,8 +8,8 @@ declare i32 @_my_abs(i32)
 g = import generic
 func @_my_abs {
   ^entry(%0:state, %v:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
     %neg:llvm<i32> = g.sub %2, %v
     %lt0:llvm<i1> = g.icmp [pred=$g.slt] %v, %1
     %sel:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %lt0, %neg, %v

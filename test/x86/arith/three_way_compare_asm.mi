@@ -78,7 +78,7 @@ func @scmp64 {
 // ```
 func @ucmp8 {
   ^entry(%0:state, %a:llvm<i8>):
-    %1:llvm<i8> = g.constant [constant="i8 10"]
+    %1:llvm<i8> = g.iconst [10]
     %llvm.ucmp.i8.i8:llvm<ptr> = g.global [@llvm.ucmp.i8.i8]
     %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (i8, i8)">] %llvm.ucmp.i8.i8, %a, %1, %0
     g.return
@@ -97,7 +97,7 @@ func @ucmp8 {
 // ```
 func @scmp_branch {
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %llvm.scmp.i32.i32:llvm<ptr> = g.global [@llvm.scmp.i32.i32]
     %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32)">] %llvm.scmp.i32.i32, %a, %b, %0
     %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1

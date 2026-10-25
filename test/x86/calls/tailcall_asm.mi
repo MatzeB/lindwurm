@@ -45,7 +45,7 @@ declare dso_local i64 @tail_count(i64, i64)
 g = import generic
 func @tail_void {
   ^entry(%0:state, %a:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [1]
     %record:llvm<ptr> = g.global [@record]
     %2:state = g.call [function_type=llvm<"void (i64, i64, i64, i64, i64, i64)">] %record, %a, %a, %a, %a, %a, %a, %0
     %dead:llvm<i64> = g.add %a, %1
@@ -189,7 +189,7 @@ func @tail_after_call {
 // ```
 func @ordinary_modified {
   ^entry(%0:state, %a:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [1]
     %integer_sink:llvm<ptr> = g.global [@integer_sink]
     %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a, %0
     %s:llvm<i64> = g.add %r, %1
@@ -211,7 +211,7 @@ func @ordinary_modified {
 // ```
 func @ordinary_different {
   ^entry(%0:state, %a:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 42"]
+    %1:llvm<i64> = g.iconst [42]
     %integer_sink:llvm<ptr> = g.global [@integer_sink]
     %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %integer_sink, %a, %0
     g.return
@@ -279,8 +279,8 @@ func @ordinary_load {
 func @ordinary_alloca {
   ^entry(%0:state):
     %touch:llvm<ptr> = g.global [@touch]
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
     %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i64>] %2
     %3:state = g.store [volatile=true] %1, %slot, %0
     %4:state = g.call [function_type=llvm<"void ()">] %touch, %3
@@ -311,8 +311,8 @@ func @ordinary_byval {
 func @tail_count {
   ^entry(%0:state, %n:llvm<i64>, %acc:llvm<i64>):
     %tail_count:llvm<ptr> = g.global [@tail_count]
-    %1:llvm<i64> = g.constant [constant="i64 1"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
     %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %2
     g.br [probabilities=(0x30000000, 0x50000000)] %done
     > ^base %0

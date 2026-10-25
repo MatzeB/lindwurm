@@ -35,7 +35,7 @@ attributes #0 = { nonlazybind }
 g = import generic
 func @normal {
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [1]
     %sink:llvm<ptr> = g.global [@sink]
     %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (i64)">] %sink, %x, %0
     %s:llvm<i64> = g.add %r, %1
@@ -73,7 +73,7 @@ func @tail {
 // ```
 func @copy {
   ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.memcpy.p0.p0.i64:llvm<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
     %2:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memcpy.p0.p0.i64, %dst, %src, %n, %1, %0
     g.return

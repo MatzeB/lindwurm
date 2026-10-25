@@ -8,8 +8,8 @@ g = import generic
 func @list_sum {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
-    %1:llvm<float> = g.constant [constant="float 0.000000e+00"]
-    %2:llvm<i64> = g.constant [constant="i64 8"]
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %2:llvm<i64> = g.iconst [8]
     %3:llvm<ptr> = g.constant [constant="ptr null"]
     %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %3
     g.br %empty
@@ -42,8 +42,8 @@ func @list_sum {
 // func @list_sum {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %start:llvm<ptr>, %key:llvm<i64>, %weight:llvm<float>):
-//     %1:llvm<float> = g.constant [constant="float 0.000000e+00"]
-//     %2:llvm<i64> = g.constant [constant="i64 8"]
+//     %1:llvm<float> = g.fconst [0x0p+0]
+//     %2:llvm<i64> = g.iconst [8]
 //     %3:llvm<ptr> = g.constant [constant="ptr null"]
 //     %empty:llvm<i1> = g.icmp [pred=$g.eq] %start, %3
 //     g.br %empty

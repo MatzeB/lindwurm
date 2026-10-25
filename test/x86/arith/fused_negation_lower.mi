@@ -34,7 +34,7 @@ func @negated_factor {
 //     %1:llvm<double> = x.float_neg %p, %3
 //     %p:llvm<double> = g.fmul %w, %x
 //     %r:llvm<double>, %2:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %1, %y, %z, %0
-//     %3:llvm<double> = g.constant [constant="double -0.000000e+00"]
+//     %3:llvm<double> = g.fconst [-0x0p+0]
 //     g.return
 //     > ^exit %2, %r
 //   ^exit(%4:state, %5:llvm<double>):
@@ -45,12 +45,12 @@ func @negated_factor {
 func @negated_splat {
   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
   ^entry(%0:state, %v:llvm<ptr>, %d:llvm<ptr>, %m:llvm<double>, %s:llvm<double>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 16"]
+    %1:llvm<i64> = g.iconst [16]
     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
     %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
     %3:llvm<<2 x double>> = g.poison
-    %4:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<i64> = g.iconst [0]
     %5:llvm<<2 x double>> = g.poison
     %x:llvm<<2 x double>>, %6:state = g.load [align=8] %v, %0
     %dt:llvm<<2 x double>>, %7:state = g.load [align=8] %d, %0
@@ -73,12 +73,12 @@ func @negated_splat {
 // func @negated_splat {
 //   attributes "target-features"="+avx,+fma,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %v:llvm<ptr>, %d:llvm<ptr>, %m:llvm<double>, %s:llvm<double>, %out:llvm<ptr>):
-//     %1:llvm<i64> = g.constant [constant="i64 16"]
+//     %1:llvm<i64> = g.iconst [16]
 //     %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
 //     %llvm.fmuladd.v2f64:llvm<ptr> = g.global [@llvm.fmuladd.v2f64]
 //     %2:llvm<<2 x i32>> = g.constant [constant="<2 x i32> zeroinitializer"]
 //     %3:llvm<<2 x double>> = g.poison
-//     %4:llvm<i64> = g.constant [constant="i64 0"]
+//     %4:llvm<i64> = g.iconst [0]
 //     %5:llvm<<2 x double>> = g.poison
 //     %x:llvm<<2 x double>>, %6:state = g.load [align=8] %v, %0
 //     %dt:llvm<<2 x double>>, %7:state = g.load [align=8] %d, %0
@@ -94,7 +94,7 @@ func @negated_splat {
 //     %slot:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
 //     %13:state = g.store [align=8] %t, %slot, %12
 //     %14:state = g.state_join %6:state, %7:state
-//     %15:llvm<double> = g.constant [constant="double -0.000000e+00"]
+//     %15:llvm<double> = g.fconst [-0x0p+0]
 //     g.return
 //     > ^exit %13
 //   ^exit(%16:state):
@@ -124,8 +124,8 @@ func @other_use {
 //     %3:llvm<double> = x.float_neg %p, %6
 //     %p:llvm<double> = g.fmul %x, %y
 //     %r:llvm<double>, %4:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %3, %y, %z, %2
-//     %5:llvm<double> = g.constant [constant="double -0.000000e+00"]
-//     %6:llvm<double> = g.constant [constant="double -0.000000e+00"]
+//     %5:llvm<double> = g.fconst [-0x0p+0]
+//     %6:llvm<double> = g.fconst [-0x0p+0]
 //     g.return
 //     > ^exit %4, %r
 //   ^exit(%7:state, %8:llvm<double>):
@@ -150,7 +150,7 @@ func @no_fma {
 //     %p:llvm<double> = g.fmul %1, %y
 //     %2:llvm<double> = g.fmul %p, %y
 //     %3:llvm<double> = g.fadd %2, %z
-//     %4:llvm<double> = g.constant [constant="double -0.000000e+00"]
+//     %4:llvm<double> = g.fconst [-0x0p+0]
 //     g.return
 //     > ^exit %0, %3
 //   ^exit(%5:state, %6:llvm<double>):

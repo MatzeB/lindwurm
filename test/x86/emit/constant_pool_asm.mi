@@ -15,14 +15,14 @@ declare float @scale(float)
 g = import generic
 func @series {
   ^entry(%0:state, %n:llvm<i64>):
-    %1:llvm<double> = g.constant [constant="double 0.000000e+00"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<double> = g.constant [constant="double 1.000000e+06"]
-    %4:llvm<i64> = g.constant [constant="i64 1"]
-    %5:llvm<double> = g.constant [constant="double 3.000000e+00"]
-    %6:llvm<double> = g.constant [constant="double 1.250000e+00"]
-    %7:llvm<double> = g.constant [constant="double 5.000000e-01"]
-    %8:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<double> = g.fconst [0x1.e848p+19]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<double> = g.fconst [0x1.8p+1]
+    %6:llvm<double> = g.fconst [0x1.4p+0]
+    %7:llvm<double> = g.fconst [0x1p-1]
+    %8:llvm<i64> = g.iconst [-1]
     %clobber:llvm<ptr> = g.global [@clobber]
     %9:state = g.call [function_type=llvm<"void ()">] %clobber, %0
     %lsr.add:llvm<i64> = g.add %n, %8
@@ -109,8 +109,8 @@ func @series {
 // ```
 func @scale {
   ^entry(%0:state, %x:llvm<float>):
-    %1:llvm<float> = g.constant [constant="float 3.000000e+00"]
-    %2:llvm<float> = g.constant [constant="float 5.000000e-01"]
+    %1:llvm<float> = g.fconst [0x1.8p+1]
+    %2:llvm<float> = g.fconst [0x1p-1]
     %r:llvm<float> = g.fmul %x, %2
     %s:llvm<float> = g.fadd %r, %1
     g.return

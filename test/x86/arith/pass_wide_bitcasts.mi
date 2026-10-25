@@ -39,8 +39,8 @@ func @to_bytes {
 //     %4:llvm<<2 x i64>> = g.insert_element %3, %2, %8
 //     %5:llvm<<16 x i8>> = g.bitcast %4
 //     %6:llvm<<2 x i64>> = g.poison
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %5
 //   ^exit(%9:state, %10:llvm<<16 x i8>>):
@@ -60,8 +60,8 @@ func @from_bytes {
 //     %2:llvm<i64> = g.extract_element %1, %5
 //     %3:llvm<i64> = g.extract_element %1, %6
 //     %4:llvm<i128> = g.join_integers %2, %3
-//     %5:llvm<i64> = g.constant [constant="i64 0"]
-//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %4
 //   ^exit(%7:state, %8:llvm<i128>):
@@ -83,8 +83,8 @@ func @to_shorts {
 //     %4:llvm<<2 x i64>> = g.insert_element %3, %2, %8
 //     %5:llvm<<8 x i16>> = g.bitcast %4
 //     %6:llvm<<2 x i64>> = g.poison
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %5
 //   ^exit(%9:state, %10:llvm<<8 x i16>>):
@@ -104,8 +104,8 @@ func @from_shorts {
 //     %2:llvm<i64> = g.extract_element %1, %5
 //     %3:llvm<i64> = g.extract_element %1, %6
 //     %4:llvm<i128> = g.join_integers %2, %3
-//     %5:llvm<i64> = g.constant [constant="i64 0"]
-//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %4
 //   ^exit(%7:state, %8:llvm<i128>):
@@ -127,8 +127,8 @@ func @to_ints {
 //     %4:llvm<<2 x i64>> = g.insert_element %3, %2, %8
 //     %5:llvm<<4 x i32>> = g.bitcast %4
 //     %6:llvm<<2 x i64>> = g.poison
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %5
 //   ^exit(%9:state, %10:llvm<<4 x i32>>):
@@ -148,8 +148,8 @@ func @from_ints {
 //     %2:llvm<i64> = g.extract_element %1, %5
 //     %3:llvm<i64> = g.extract_element %1, %6
 //     %4:llvm<i128> = g.join_integers %2, %3
-//     %5:llvm<i64> = g.constant [constant="i64 0"]
-//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %4
 //   ^exit(%7:state, %8:llvm<i128>):
@@ -170,8 +170,8 @@ func @to_words {
 //     %3:llvm<<2 x i64>> = g.insert_element %5, %1, %6
 //     %4:llvm<<2 x i64>> = g.insert_element %3, %2, %7
 //     %5:llvm<<2 x i64>> = g.poison
-//     %6:llvm<i64> = g.constant [constant="i64 0"]
-//     %7:llvm<i64> = g.constant [constant="i64 1"]
+//     %6:llvm<i64> = g.iconst [0]
+//     %7:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %4
 //   ^exit(%8:state, %9:llvm<<2 x i64>>):
@@ -190,8 +190,8 @@ func @from_words {
 //     %1:llvm<i64> = g.extract_element %x, %4
 //     %2:llvm<i64> = g.extract_element %x, %5
 //     %3:llvm<i128> = g.join_integers %1, %2
-//     %4:llvm<i64> = g.constant [constant="i64 0"]
-//     %5:llvm<i64> = g.constant [constant="i64 1"]
+//     %4:llvm<i64> = g.iconst [0]
+//     %5:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %3
 //   ^exit(%6:state, %7:llvm<i128>):
@@ -213,8 +213,8 @@ func @to_floats {
 //     %4:llvm<<2 x i64>> = g.insert_element %3, %2, %8
 //     %5:llvm<<4 x float>> = g.bitcast %4
 //     %6:llvm<<2 x i64>> = g.poison
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %5
 //   ^exit(%9:state, %10:llvm<<4 x float>>):
@@ -234,8 +234,8 @@ func @from_floats {
 //     %2:llvm<i64> = g.extract_element %1, %5
 //     %3:llvm<i64> = g.extract_element %1, %6
 //     %4:llvm<i128> = g.join_integers %2, %3
-//     %5:llvm<i64> = g.constant [constant="i64 0"]
-//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %4
 //   ^exit(%7:state, %8:llvm<i128>):
@@ -257,8 +257,8 @@ func @to_doubles {
 //     %4:llvm<<2 x i64>> = g.insert_element %3, %2, %8
 //     %5:llvm<<2 x double>> = g.bitcast %4
 //     %6:llvm<<2 x i64>> = g.poison
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %5
 //   ^exit(%9:state, %10:llvm<<2 x double>>):
@@ -278,8 +278,8 @@ func @from_doubles {
 //     %2:llvm<i64> = g.extract_element %1, %5
 //     %3:llvm<i64> = g.extract_element %1, %6
 //     %4:llvm<i128> = g.join_integers %2, %3
-//     %5:llvm<i64> = g.constant [constant="i64 0"]
-//     %6:llvm<i64> = g.constant [constant="i64 1"]
+//     %5:llvm<i64> = g.iconst [0]
+//     %6:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %4
 //   ^exit(%7:state, %8:llvm<i128>):
@@ -313,14 +313,14 @@ func @sum_bytes {
 //     %12:llvm<i64> = g.extract_element %11, %15
 //     %13:llvm<i64> = g.extract_element %11, %16
 //     %14:llvm<i128> = g.join_integers %12, %13
-//     %15:llvm<i64> = g.constant [constant="i64 0"]
-//     %16:llvm<i64> = g.constant [constant="i64 1"]
+//     %15:llvm<i64> = g.iconst [0]
+//     %16:llvm<i64> = g.iconst [1]
 //     %17:llvm<<2 x i64>> = g.poison
-//     %18:llvm<i64> = g.constant [constant="i64 0"]
-//     %19:llvm<i64> = g.constant [constant="i64 1"]
+//     %18:llvm<i64> = g.iconst [0]
+//     %19:llvm<i64> = g.iconst [1]
 //     %20:llvm<<2 x i64>> = g.poison
-//     %21:llvm<i64> = g.constant [constant="i64 0"]
-//     %22:llvm<i64> = g.constant [constant="i64 1"]
+//     %21:llvm<i64> = g.iconst [0]
+//     %22:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %14
 //   ^exit(%23:state, %24:llvm<i128>):
@@ -352,11 +352,11 @@ func @reverse_ints {
 //     %9:llvm<i64> = g.extract_element %8, %12
 //     %10:llvm<i64> = g.extract_element %8, %13
 //     %11:llvm<i128> = g.join_integers %9, %10
-//     %12:llvm<i64> = g.constant [constant="i64 0"]
-//     %13:llvm<i64> = g.constant [constant="i64 1"]
+//     %12:llvm<i64> = g.iconst [0]
+//     %13:llvm<i64> = g.iconst [1]
 //     %14:llvm<<2 x i64>> = g.poison
-//     %15:llvm<i64> = g.constant [constant="i64 0"]
-//     %16:llvm<i64> = g.constant [constant="i64 1"]
+//     %15:llvm<i64> = g.iconst [0]
+//     %16:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %11
 //   ^exit(%17:state, %18:llvm<i128>):
@@ -376,16 +376,16 @@ func @single_lane {
 //   ^entry(%0:state, %x:llvm<i128>):
 //     %1:llvm<i64> = g.extract_integer [indices=(0)] %x
 //     %2:llvm<i64> = g.extract_integer [indices=(1)] %x
-//     %3:llvm<i128> = g.constant [constant="i128 0"]
+//     %3:llvm<i128> = g.iconst [0]
 //     %4:llvm<i128> = g.zext %1
 //     %5:llvm<i128> = g.or %3, %4
 //     %6:llvm<i128> = g.zext %2
-//     %7:llvm<i128> = g.constant [constant="i128 64"]
+//     %7:llvm<i128> = g.iconst [64]
 //     %8:llvm<i128> = g.shl %6, %7
 //     %9:llvm<i128> = g.or %5, %8
 //     %10:llvm<i128> = g.add %9, %9
 //     %11:llvm<i64> = g.trunc %10
-//     %12:llvm<i128> = g.constant [constant="i128 64"]
+//     %12:llvm<i128> = g.iconst [64]
 //     %13:llvm<i128> = g.lshr %10, %12
 //     %14:llvm<i64> = g.trunc %13
 //     %15:llvm<i128> = g.join_integers %11, %14
@@ -397,8 +397,8 @@ func @single_lane {
 // ```
 func @clear_mask_bit {
   ^entry(%0:state, %x:llvm<i128>):
-    %1:llvm<i32> = g.constant [constant="i32 63"]
-    %2:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i32> = g.iconst [63]
+    %2:llvm<i1> = g.iconst [0]
     %v:llvm<<128 x i1>> = g.bitcast %x
     %changed:llvm<<128 x i1>> = g.insert_element %v, %2, %1
     %r:llvm<i128> = g.bitcast %changed
@@ -409,897 +409,897 @@ func @clear_mask_bit {
 // ```output
 // func @clear_mask_bit {
 //   ^entry(%0:state, %x:llvm<i128>):
-//     %1:llvm<i1> = g.constant [constant="i1 false"]
+//     %1:llvm<i1> = g.iconst [0]
 //     %2:llvm<i64> = g.extract_integer [indices=(0)] %x
 //     %3:llvm<i64> = g.extract_integer [indices=(1)] %x
 //     %4:llvm<i1> = g.trunc %2
-//     %5:llvm<i64> = g.constant [constant="i64 1"]
+//     %5:llvm<i64> = g.iconst [1]
 //     %6:llvm<i64> = g.lshr %2, %5
 //     %7:llvm<i1> = g.trunc %6
-//     %8:llvm<i64> = g.constant [constant="i64 2"]
+//     %8:llvm<i64> = g.iconst [2]
 //     %9:llvm<i64> = g.lshr %2, %8
 //     %10:llvm<i1> = g.trunc %9
-//     %11:llvm<i64> = g.constant [constant="i64 3"]
+//     %11:llvm<i64> = g.iconst [3]
 //     %12:llvm<i64> = g.lshr %2, %11
 //     %13:llvm<i1> = g.trunc %12
-//     %14:llvm<i64> = g.constant [constant="i64 4"]
+//     %14:llvm<i64> = g.iconst [4]
 //     %15:llvm<i64> = g.lshr %2, %14
 //     %16:llvm<i1> = g.trunc %15
-//     %17:llvm<i64> = g.constant [constant="i64 5"]
+//     %17:llvm<i64> = g.iconst [5]
 //     %18:llvm<i64> = g.lshr %2, %17
 //     %19:llvm<i1> = g.trunc %18
-//     %20:llvm<i64> = g.constant [constant="i64 6"]
+//     %20:llvm<i64> = g.iconst [6]
 //     %21:llvm<i64> = g.lshr %2, %20
 //     %22:llvm<i1> = g.trunc %21
-//     %23:llvm<i64> = g.constant [constant="i64 7"]
+//     %23:llvm<i64> = g.iconst [7]
 //     %24:llvm<i64> = g.lshr %2, %23
 //     %25:llvm<i1> = g.trunc %24
-//     %26:llvm<i64> = g.constant [constant="i64 8"]
+//     %26:llvm<i64> = g.iconst [8]
 //     %27:llvm<i64> = g.lshr %2, %26
 //     %28:llvm<i1> = g.trunc %27
-//     %29:llvm<i64> = g.constant [constant="i64 9"]
+//     %29:llvm<i64> = g.iconst [9]
 //     %30:llvm<i64> = g.lshr %2, %29
 //     %31:llvm<i1> = g.trunc %30
-//     %32:llvm<i64> = g.constant [constant="i64 10"]
+//     %32:llvm<i64> = g.iconst [10]
 //     %33:llvm<i64> = g.lshr %2, %32
 //     %34:llvm<i1> = g.trunc %33
-//     %35:llvm<i64> = g.constant [constant="i64 11"]
+//     %35:llvm<i64> = g.iconst [11]
 //     %36:llvm<i64> = g.lshr %2, %35
 //     %37:llvm<i1> = g.trunc %36
-//     %38:llvm<i64> = g.constant [constant="i64 12"]
+//     %38:llvm<i64> = g.iconst [12]
 //     %39:llvm<i64> = g.lshr %2, %38
 //     %40:llvm<i1> = g.trunc %39
-//     %41:llvm<i64> = g.constant [constant="i64 13"]
+//     %41:llvm<i64> = g.iconst [13]
 //     %42:llvm<i64> = g.lshr %2, %41
 //     %43:llvm<i1> = g.trunc %42
-//     %44:llvm<i64> = g.constant [constant="i64 14"]
+//     %44:llvm<i64> = g.iconst [14]
 //     %45:llvm<i64> = g.lshr %2, %44
 //     %46:llvm<i1> = g.trunc %45
-//     %47:llvm<i64> = g.constant [constant="i64 15"]
+//     %47:llvm<i64> = g.iconst [15]
 //     %48:llvm<i64> = g.lshr %2, %47
 //     %49:llvm<i1> = g.trunc %48
-//     %50:llvm<i64> = g.constant [constant="i64 16"]
+//     %50:llvm<i64> = g.iconst [16]
 //     %51:llvm<i64> = g.lshr %2, %50
 //     %52:llvm<i1> = g.trunc %51
-//     %53:llvm<i64> = g.constant [constant="i64 17"]
+//     %53:llvm<i64> = g.iconst [17]
 //     %54:llvm<i64> = g.lshr %2, %53
 //     %55:llvm<i1> = g.trunc %54
-//     %56:llvm<i64> = g.constant [constant="i64 18"]
+//     %56:llvm<i64> = g.iconst [18]
 //     %57:llvm<i64> = g.lshr %2, %56
 //     %58:llvm<i1> = g.trunc %57
-//     %59:llvm<i64> = g.constant [constant="i64 19"]
+//     %59:llvm<i64> = g.iconst [19]
 //     %60:llvm<i64> = g.lshr %2, %59
 //     %61:llvm<i1> = g.trunc %60
-//     %62:llvm<i64> = g.constant [constant="i64 20"]
+//     %62:llvm<i64> = g.iconst [20]
 //     %63:llvm<i64> = g.lshr %2, %62
 //     %64:llvm<i1> = g.trunc %63
-//     %65:llvm<i64> = g.constant [constant="i64 21"]
+//     %65:llvm<i64> = g.iconst [21]
 //     %66:llvm<i64> = g.lshr %2, %65
 //     %67:llvm<i1> = g.trunc %66
-//     %68:llvm<i64> = g.constant [constant="i64 22"]
+//     %68:llvm<i64> = g.iconst [22]
 //     %69:llvm<i64> = g.lshr %2, %68
 //     %70:llvm<i1> = g.trunc %69
-//     %71:llvm<i64> = g.constant [constant="i64 23"]
+//     %71:llvm<i64> = g.iconst [23]
 //     %72:llvm<i64> = g.lshr %2, %71
 //     %73:llvm<i1> = g.trunc %72
-//     %74:llvm<i64> = g.constant [constant="i64 24"]
+//     %74:llvm<i64> = g.iconst [24]
 //     %75:llvm<i64> = g.lshr %2, %74
 //     %76:llvm<i1> = g.trunc %75
-//     %77:llvm<i64> = g.constant [constant="i64 25"]
+//     %77:llvm<i64> = g.iconst [25]
 //     %78:llvm<i64> = g.lshr %2, %77
 //     %79:llvm<i1> = g.trunc %78
-//     %80:llvm<i64> = g.constant [constant="i64 26"]
+//     %80:llvm<i64> = g.iconst [26]
 //     %81:llvm<i64> = g.lshr %2, %80
 //     %82:llvm<i1> = g.trunc %81
-//     %83:llvm<i64> = g.constant [constant="i64 27"]
+//     %83:llvm<i64> = g.iconst [27]
 //     %84:llvm<i64> = g.lshr %2, %83
 //     %85:llvm<i1> = g.trunc %84
-//     %86:llvm<i64> = g.constant [constant="i64 28"]
+//     %86:llvm<i64> = g.iconst [28]
 //     %87:llvm<i64> = g.lshr %2, %86
 //     %88:llvm<i1> = g.trunc %87
-//     %89:llvm<i64> = g.constant [constant="i64 29"]
+//     %89:llvm<i64> = g.iconst [29]
 //     %90:llvm<i64> = g.lshr %2, %89
 //     %91:llvm<i1> = g.trunc %90
-//     %92:llvm<i64> = g.constant [constant="i64 30"]
+//     %92:llvm<i64> = g.iconst [30]
 //     %93:llvm<i64> = g.lshr %2, %92
 //     %94:llvm<i1> = g.trunc %93
-//     %95:llvm<i64> = g.constant [constant="i64 31"]
+//     %95:llvm<i64> = g.iconst [31]
 //     %96:llvm<i64> = g.lshr %2, %95
 //     %97:llvm<i1> = g.trunc %96
-//     %98:llvm<i64> = g.constant [constant="i64 32"]
+//     %98:llvm<i64> = g.iconst [32]
 //     %99:llvm<i64> = g.lshr %2, %98
 //     %100:llvm<i1> = g.trunc %99
-//     %101:llvm<i64> = g.constant [constant="i64 33"]
+//     %101:llvm<i64> = g.iconst [33]
 //     %102:llvm<i64> = g.lshr %2, %101
 //     %103:llvm<i1> = g.trunc %102
-//     %104:llvm<i64> = g.constant [constant="i64 34"]
+//     %104:llvm<i64> = g.iconst [34]
 //     %105:llvm<i64> = g.lshr %2, %104
 //     %106:llvm<i1> = g.trunc %105
-//     %107:llvm<i64> = g.constant [constant="i64 35"]
+//     %107:llvm<i64> = g.iconst [35]
 //     %108:llvm<i64> = g.lshr %2, %107
 //     %109:llvm<i1> = g.trunc %108
-//     %110:llvm<i64> = g.constant [constant="i64 36"]
+//     %110:llvm<i64> = g.iconst [36]
 //     %111:llvm<i64> = g.lshr %2, %110
 //     %112:llvm<i1> = g.trunc %111
-//     %113:llvm<i64> = g.constant [constant="i64 37"]
+//     %113:llvm<i64> = g.iconst [37]
 //     %114:llvm<i64> = g.lshr %2, %113
 //     %115:llvm<i1> = g.trunc %114
-//     %116:llvm<i64> = g.constant [constant="i64 38"]
+//     %116:llvm<i64> = g.iconst [38]
 //     %117:llvm<i64> = g.lshr %2, %116
 //     %118:llvm<i1> = g.trunc %117
-//     %119:llvm<i64> = g.constant [constant="i64 39"]
+//     %119:llvm<i64> = g.iconst [39]
 //     %120:llvm<i64> = g.lshr %2, %119
 //     %121:llvm<i1> = g.trunc %120
-//     %122:llvm<i64> = g.constant [constant="i64 40"]
+//     %122:llvm<i64> = g.iconst [40]
 //     %123:llvm<i64> = g.lshr %2, %122
 //     %124:llvm<i1> = g.trunc %123
-//     %125:llvm<i64> = g.constant [constant="i64 41"]
+//     %125:llvm<i64> = g.iconst [41]
 //     %126:llvm<i64> = g.lshr %2, %125
 //     %127:llvm<i1> = g.trunc %126
-//     %128:llvm<i64> = g.constant [constant="i64 42"]
+//     %128:llvm<i64> = g.iconst [42]
 //     %129:llvm<i64> = g.lshr %2, %128
 //     %130:llvm<i1> = g.trunc %129
-//     %131:llvm<i64> = g.constant [constant="i64 43"]
+//     %131:llvm<i64> = g.iconst [43]
 //     %132:llvm<i64> = g.lshr %2, %131
 //     %133:llvm<i1> = g.trunc %132
-//     %134:llvm<i64> = g.constant [constant="i64 44"]
+//     %134:llvm<i64> = g.iconst [44]
 //     %135:llvm<i64> = g.lshr %2, %134
 //     %136:llvm<i1> = g.trunc %135
-//     %137:llvm<i64> = g.constant [constant="i64 45"]
+//     %137:llvm<i64> = g.iconst [45]
 //     %138:llvm<i64> = g.lshr %2, %137
 //     %139:llvm<i1> = g.trunc %138
-//     %140:llvm<i64> = g.constant [constant="i64 46"]
+//     %140:llvm<i64> = g.iconst [46]
 //     %141:llvm<i64> = g.lshr %2, %140
 //     %142:llvm<i1> = g.trunc %141
-//     %143:llvm<i64> = g.constant [constant="i64 47"]
+//     %143:llvm<i64> = g.iconst [47]
 //     %144:llvm<i64> = g.lshr %2, %143
 //     %145:llvm<i1> = g.trunc %144
-//     %146:llvm<i64> = g.constant [constant="i64 48"]
+//     %146:llvm<i64> = g.iconst [48]
 //     %147:llvm<i64> = g.lshr %2, %146
 //     %148:llvm<i1> = g.trunc %147
-//     %149:llvm<i64> = g.constant [constant="i64 49"]
+//     %149:llvm<i64> = g.iconst [49]
 //     %150:llvm<i64> = g.lshr %2, %149
 //     %151:llvm<i1> = g.trunc %150
-//     %152:llvm<i64> = g.constant [constant="i64 50"]
+//     %152:llvm<i64> = g.iconst [50]
 //     %153:llvm<i64> = g.lshr %2, %152
 //     %154:llvm<i1> = g.trunc %153
-//     %155:llvm<i64> = g.constant [constant="i64 51"]
+//     %155:llvm<i64> = g.iconst [51]
 //     %156:llvm<i64> = g.lshr %2, %155
 //     %157:llvm<i1> = g.trunc %156
-//     %158:llvm<i64> = g.constant [constant="i64 52"]
+//     %158:llvm<i64> = g.iconst [52]
 //     %159:llvm<i64> = g.lshr %2, %158
 //     %160:llvm<i1> = g.trunc %159
-//     %161:llvm<i64> = g.constant [constant="i64 53"]
+//     %161:llvm<i64> = g.iconst [53]
 //     %162:llvm<i64> = g.lshr %2, %161
 //     %163:llvm<i1> = g.trunc %162
-//     %164:llvm<i64> = g.constant [constant="i64 54"]
+//     %164:llvm<i64> = g.iconst [54]
 //     %165:llvm<i64> = g.lshr %2, %164
 //     %166:llvm<i1> = g.trunc %165
-//     %167:llvm<i64> = g.constant [constant="i64 55"]
+//     %167:llvm<i64> = g.iconst [55]
 //     %168:llvm<i64> = g.lshr %2, %167
 //     %169:llvm<i1> = g.trunc %168
-//     %170:llvm<i64> = g.constant [constant="i64 56"]
+//     %170:llvm<i64> = g.iconst [56]
 //     %171:llvm<i64> = g.lshr %2, %170
 //     %172:llvm<i1> = g.trunc %171
-//     %173:llvm<i64> = g.constant [constant="i64 57"]
+//     %173:llvm<i64> = g.iconst [57]
 //     %174:llvm<i64> = g.lshr %2, %173
 //     %175:llvm<i1> = g.trunc %174
-//     %176:llvm<i64> = g.constant [constant="i64 58"]
+//     %176:llvm<i64> = g.iconst [58]
 //     %177:llvm<i64> = g.lshr %2, %176
 //     %178:llvm<i1> = g.trunc %177
-//     %179:llvm<i64> = g.constant [constant="i64 59"]
+//     %179:llvm<i64> = g.iconst [59]
 //     %180:llvm<i64> = g.lshr %2, %179
 //     %181:llvm<i1> = g.trunc %180
-//     %182:llvm<i64> = g.constant [constant="i64 60"]
+//     %182:llvm<i64> = g.iconst [60]
 //     %183:llvm<i64> = g.lshr %2, %182
 //     %184:llvm<i1> = g.trunc %183
-//     %185:llvm<i64> = g.constant [constant="i64 61"]
+//     %185:llvm<i64> = g.iconst [61]
 //     %186:llvm<i64> = g.lshr %2, %185
 //     %187:llvm<i1> = g.trunc %186
-//     %188:llvm<i64> = g.constant [constant="i64 62"]
+//     %188:llvm<i64> = g.iconst [62]
 //     %189:llvm<i64> = g.lshr %2, %188
 //     %190:llvm<i1> = g.trunc %189
-//     %191:llvm<i64> = g.constant [constant="i64 63"]
+//     %191:llvm<i64> = g.iconst [63]
 //     %192:llvm<i64> = g.lshr %2, %191
 //     %193:llvm<i1> = g.trunc %192
 //     %194:llvm<i1> = g.trunc %3
-//     %195:llvm<i64> = g.constant [constant="i64 1"]
+//     %195:llvm<i64> = g.iconst [1]
 //     %196:llvm<i64> = g.lshr %3, %195
 //     %197:llvm<i1> = g.trunc %196
-//     %198:llvm<i64> = g.constant [constant="i64 2"]
+//     %198:llvm<i64> = g.iconst [2]
 //     %199:llvm<i64> = g.lshr %3, %198
 //     %200:llvm<i1> = g.trunc %199
-//     %201:llvm<i64> = g.constant [constant="i64 3"]
+//     %201:llvm<i64> = g.iconst [3]
 //     %202:llvm<i64> = g.lshr %3, %201
 //     %203:llvm<i1> = g.trunc %202
-//     %204:llvm<i64> = g.constant [constant="i64 4"]
+//     %204:llvm<i64> = g.iconst [4]
 //     %205:llvm<i64> = g.lshr %3, %204
 //     %206:llvm<i1> = g.trunc %205
-//     %207:llvm<i64> = g.constant [constant="i64 5"]
+//     %207:llvm<i64> = g.iconst [5]
 //     %208:llvm<i64> = g.lshr %3, %207
 //     %209:llvm<i1> = g.trunc %208
-//     %210:llvm<i64> = g.constant [constant="i64 6"]
+//     %210:llvm<i64> = g.iconst [6]
 //     %211:llvm<i64> = g.lshr %3, %210
 //     %212:llvm<i1> = g.trunc %211
-//     %213:llvm<i64> = g.constant [constant="i64 7"]
+//     %213:llvm<i64> = g.iconst [7]
 //     %214:llvm<i64> = g.lshr %3, %213
 //     %215:llvm<i1> = g.trunc %214
-//     %216:llvm<i64> = g.constant [constant="i64 8"]
+//     %216:llvm<i64> = g.iconst [8]
 //     %217:llvm<i64> = g.lshr %3, %216
 //     %218:llvm<i1> = g.trunc %217
-//     %219:llvm<i64> = g.constant [constant="i64 9"]
+//     %219:llvm<i64> = g.iconst [9]
 //     %220:llvm<i64> = g.lshr %3, %219
 //     %221:llvm<i1> = g.trunc %220
-//     %222:llvm<i64> = g.constant [constant="i64 10"]
+//     %222:llvm<i64> = g.iconst [10]
 //     %223:llvm<i64> = g.lshr %3, %222
 //     %224:llvm<i1> = g.trunc %223
-//     %225:llvm<i64> = g.constant [constant="i64 11"]
+//     %225:llvm<i64> = g.iconst [11]
 //     %226:llvm<i64> = g.lshr %3, %225
 //     %227:llvm<i1> = g.trunc %226
-//     %228:llvm<i64> = g.constant [constant="i64 12"]
+//     %228:llvm<i64> = g.iconst [12]
 //     %229:llvm<i64> = g.lshr %3, %228
 //     %230:llvm<i1> = g.trunc %229
-//     %231:llvm<i64> = g.constant [constant="i64 13"]
+//     %231:llvm<i64> = g.iconst [13]
 //     %232:llvm<i64> = g.lshr %3, %231
 //     %233:llvm<i1> = g.trunc %232
-//     %234:llvm<i64> = g.constant [constant="i64 14"]
+//     %234:llvm<i64> = g.iconst [14]
 //     %235:llvm<i64> = g.lshr %3, %234
 //     %236:llvm<i1> = g.trunc %235
-//     %237:llvm<i64> = g.constant [constant="i64 15"]
+//     %237:llvm<i64> = g.iconst [15]
 //     %238:llvm<i64> = g.lshr %3, %237
 //     %239:llvm<i1> = g.trunc %238
-//     %240:llvm<i64> = g.constant [constant="i64 16"]
+//     %240:llvm<i64> = g.iconst [16]
 //     %241:llvm<i64> = g.lshr %3, %240
 //     %242:llvm<i1> = g.trunc %241
-//     %243:llvm<i64> = g.constant [constant="i64 17"]
+//     %243:llvm<i64> = g.iconst [17]
 //     %244:llvm<i64> = g.lshr %3, %243
 //     %245:llvm<i1> = g.trunc %244
-//     %246:llvm<i64> = g.constant [constant="i64 18"]
+//     %246:llvm<i64> = g.iconst [18]
 //     %247:llvm<i64> = g.lshr %3, %246
 //     %248:llvm<i1> = g.trunc %247
-//     %249:llvm<i64> = g.constant [constant="i64 19"]
+//     %249:llvm<i64> = g.iconst [19]
 //     %250:llvm<i64> = g.lshr %3, %249
 //     %251:llvm<i1> = g.trunc %250
-//     %252:llvm<i64> = g.constant [constant="i64 20"]
+//     %252:llvm<i64> = g.iconst [20]
 //     %253:llvm<i64> = g.lshr %3, %252
 //     %254:llvm<i1> = g.trunc %253
-//     %255:llvm<i64> = g.constant [constant="i64 21"]
+//     %255:llvm<i64> = g.iconst [21]
 //     %256:llvm<i64> = g.lshr %3, %255
 //     %257:llvm<i1> = g.trunc %256
-//     %258:llvm<i64> = g.constant [constant="i64 22"]
+//     %258:llvm<i64> = g.iconst [22]
 //     %259:llvm<i64> = g.lshr %3, %258
 //     %260:llvm<i1> = g.trunc %259
-//     %261:llvm<i64> = g.constant [constant="i64 23"]
+//     %261:llvm<i64> = g.iconst [23]
 //     %262:llvm<i64> = g.lshr %3, %261
 //     %263:llvm<i1> = g.trunc %262
-//     %264:llvm<i64> = g.constant [constant="i64 24"]
+//     %264:llvm<i64> = g.iconst [24]
 //     %265:llvm<i64> = g.lshr %3, %264
 //     %266:llvm<i1> = g.trunc %265
-//     %267:llvm<i64> = g.constant [constant="i64 25"]
+//     %267:llvm<i64> = g.iconst [25]
 //     %268:llvm<i64> = g.lshr %3, %267
 //     %269:llvm<i1> = g.trunc %268
-//     %270:llvm<i64> = g.constant [constant="i64 26"]
+//     %270:llvm<i64> = g.iconst [26]
 //     %271:llvm<i64> = g.lshr %3, %270
 //     %272:llvm<i1> = g.trunc %271
-//     %273:llvm<i64> = g.constant [constant="i64 27"]
+//     %273:llvm<i64> = g.iconst [27]
 //     %274:llvm<i64> = g.lshr %3, %273
 //     %275:llvm<i1> = g.trunc %274
-//     %276:llvm<i64> = g.constant [constant="i64 28"]
+//     %276:llvm<i64> = g.iconst [28]
 //     %277:llvm<i64> = g.lshr %3, %276
 //     %278:llvm<i1> = g.trunc %277
-//     %279:llvm<i64> = g.constant [constant="i64 29"]
+//     %279:llvm<i64> = g.iconst [29]
 //     %280:llvm<i64> = g.lshr %3, %279
 //     %281:llvm<i1> = g.trunc %280
-//     %282:llvm<i64> = g.constant [constant="i64 30"]
+//     %282:llvm<i64> = g.iconst [30]
 //     %283:llvm<i64> = g.lshr %3, %282
 //     %284:llvm<i1> = g.trunc %283
-//     %285:llvm<i64> = g.constant [constant="i64 31"]
+//     %285:llvm<i64> = g.iconst [31]
 //     %286:llvm<i64> = g.lshr %3, %285
 //     %287:llvm<i1> = g.trunc %286
-//     %288:llvm<i64> = g.constant [constant="i64 32"]
+//     %288:llvm<i64> = g.iconst [32]
 //     %289:llvm<i64> = g.lshr %3, %288
 //     %290:llvm<i1> = g.trunc %289
-//     %291:llvm<i64> = g.constant [constant="i64 33"]
+//     %291:llvm<i64> = g.iconst [33]
 //     %292:llvm<i64> = g.lshr %3, %291
 //     %293:llvm<i1> = g.trunc %292
-//     %294:llvm<i64> = g.constant [constant="i64 34"]
+//     %294:llvm<i64> = g.iconst [34]
 //     %295:llvm<i64> = g.lshr %3, %294
 //     %296:llvm<i1> = g.trunc %295
-//     %297:llvm<i64> = g.constant [constant="i64 35"]
+//     %297:llvm<i64> = g.iconst [35]
 //     %298:llvm<i64> = g.lshr %3, %297
 //     %299:llvm<i1> = g.trunc %298
-//     %300:llvm<i64> = g.constant [constant="i64 36"]
+//     %300:llvm<i64> = g.iconst [36]
 //     %301:llvm<i64> = g.lshr %3, %300
 //     %302:llvm<i1> = g.trunc %301
-//     %303:llvm<i64> = g.constant [constant="i64 37"]
+//     %303:llvm<i64> = g.iconst [37]
 //     %304:llvm<i64> = g.lshr %3, %303
 //     %305:llvm<i1> = g.trunc %304
-//     %306:llvm<i64> = g.constant [constant="i64 38"]
+//     %306:llvm<i64> = g.iconst [38]
 //     %307:llvm<i64> = g.lshr %3, %306
 //     %308:llvm<i1> = g.trunc %307
-//     %309:llvm<i64> = g.constant [constant="i64 39"]
+//     %309:llvm<i64> = g.iconst [39]
 //     %310:llvm<i64> = g.lshr %3, %309
 //     %311:llvm<i1> = g.trunc %310
-//     %312:llvm<i64> = g.constant [constant="i64 40"]
+//     %312:llvm<i64> = g.iconst [40]
 //     %313:llvm<i64> = g.lshr %3, %312
 //     %314:llvm<i1> = g.trunc %313
-//     %315:llvm<i64> = g.constant [constant="i64 41"]
+//     %315:llvm<i64> = g.iconst [41]
 //     %316:llvm<i64> = g.lshr %3, %315
 //     %317:llvm<i1> = g.trunc %316
-//     %318:llvm<i64> = g.constant [constant="i64 42"]
+//     %318:llvm<i64> = g.iconst [42]
 //     %319:llvm<i64> = g.lshr %3, %318
 //     %320:llvm<i1> = g.trunc %319
-//     %321:llvm<i64> = g.constant [constant="i64 43"]
+//     %321:llvm<i64> = g.iconst [43]
 //     %322:llvm<i64> = g.lshr %3, %321
 //     %323:llvm<i1> = g.trunc %322
-//     %324:llvm<i64> = g.constant [constant="i64 44"]
+//     %324:llvm<i64> = g.iconst [44]
 //     %325:llvm<i64> = g.lshr %3, %324
 //     %326:llvm<i1> = g.trunc %325
-//     %327:llvm<i64> = g.constant [constant="i64 45"]
+//     %327:llvm<i64> = g.iconst [45]
 //     %328:llvm<i64> = g.lshr %3, %327
 //     %329:llvm<i1> = g.trunc %328
-//     %330:llvm<i64> = g.constant [constant="i64 46"]
+//     %330:llvm<i64> = g.iconst [46]
 //     %331:llvm<i64> = g.lshr %3, %330
 //     %332:llvm<i1> = g.trunc %331
-//     %333:llvm<i64> = g.constant [constant="i64 47"]
+//     %333:llvm<i64> = g.iconst [47]
 //     %334:llvm<i64> = g.lshr %3, %333
 //     %335:llvm<i1> = g.trunc %334
-//     %336:llvm<i64> = g.constant [constant="i64 48"]
+//     %336:llvm<i64> = g.iconst [48]
 //     %337:llvm<i64> = g.lshr %3, %336
 //     %338:llvm<i1> = g.trunc %337
-//     %339:llvm<i64> = g.constant [constant="i64 49"]
+//     %339:llvm<i64> = g.iconst [49]
 //     %340:llvm<i64> = g.lshr %3, %339
 //     %341:llvm<i1> = g.trunc %340
-//     %342:llvm<i64> = g.constant [constant="i64 50"]
+//     %342:llvm<i64> = g.iconst [50]
 //     %343:llvm<i64> = g.lshr %3, %342
 //     %344:llvm<i1> = g.trunc %343
-//     %345:llvm<i64> = g.constant [constant="i64 51"]
+//     %345:llvm<i64> = g.iconst [51]
 //     %346:llvm<i64> = g.lshr %3, %345
 //     %347:llvm<i1> = g.trunc %346
-//     %348:llvm<i64> = g.constant [constant="i64 52"]
+//     %348:llvm<i64> = g.iconst [52]
 //     %349:llvm<i64> = g.lshr %3, %348
 //     %350:llvm<i1> = g.trunc %349
-//     %351:llvm<i64> = g.constant [constant="i64 53"]
+//     %351:llvm<i64> = g.iconst [53]
 //     %352:llvm<i64> = g.lshr %3, %351
 //     %353:llvm<i1> = g.trunc %352
-//     %354:llvm<i64> = g.constant [constant="i64 54"]
+//     %354:llvm<i64> = g.iconst [54]
 //     %355:llvm<i64> = g.lshr %3, %354
 //     %356:llvm<i1> = g.trunc %355
-//     %357:llvm<i64> = g.constant [constant="i64 55"]
+//     %357:llvm<i64> = g.iconst [55]
 //     %358:llvm<i64> = g.lshr %3, %357
 //     %359:llvm<i1> = g.trunc %358
-//     %360:llvm<i64> = g.constant [constant="i64 56"]
+//     %360:llvm<i64> = g.iconst [56]
 //     %361:llvm<i64> = g.lshr %3, %360
 //     %362:llvm<i1> = g.trunc %361
-//     %363:llvm<i64> = g.constant [constant="i64 57"]
+//     %363:llvm<i64> = g.iconst [57]
 //     %364:llvm<i64> = g.lshr %3, %363
 //     %365:llvm<i1> = g.trunc %364
-//     %366:llvm<i64> = g.constant [constant="i64 58"]
+//     %366:llvm<i64> = g.iconst [58]
 //     %367:llvm<i64> = g.lshr %3, %366
 //     %368:llvm<i1> = g.trunc %367
-//     %369:llvm<i64> = g.constant [constant="i64 59"]
+//     %369:llvm<i64> = g.iconst [59]
 //     %370:llvm<i64> = g.lshr %3, %369
 //     %371:llvm<i1> = g.trunc %370
-//     %372:llvm<i64> = g.constant [constant="i64 60"]
+//     %372:llvm<i64> = g.iconst [60]
 //     %373:llvm<i64> = g.lshr %3, %372
 //     %374:llvm<i1> = g.trunc %373
-//     %375:llvm<i64> = g.constant [constant="i64 61"]
+//     %375:llvm<i64> = g.iconst [61]
 //     %376:llvm<i64> = g.lshr %3, %375
 //     %377:llvm<i1> = g.trunc %376
-//     %378:llvm<i64> = g.constant [constant="i64 62"]
+//     %378:llvm<i64> = g.iconst [62]
 //     %379:llvm<i64> = g.lshr %3, %378
 //     %380:llvm<i1> = g.trunc %379
-//     %381:llvm<i64> = g.constant [constant="i64 63"]
+//     %381:llvm<i64> = g.iconst [63]
 //     %382:llvm<i64> = g.lshr %3, %381
 //     %383:llvm<i1> = g.trunc %382
-//     %384:llvm<i64> = g.constant [constant="i64 0"]
+//     %384:llvm<i64> = g.iconst [0]
 //     %385:llvm<i64> = g.zext %4
 //     %386:llvm<i64> = g.or %384, %385
 //     %387:llvm<i64> = g.zext %7
-//     %388:llvm<i64> = g.constant [constant="i64 1"]
+//     %388:llvm<i64> = g.iconst [1]
 //     %389:llvm<i64> = g.shl %387, %388
 //     %390:llvm<i64> = g.or %386, %389
 //     %391:llvm<i64> = g.zext %10
-//     %392:llvm<i64> = g.constant [constant="i64 2"]
+//     %392:llvm<i64> = g.iconst [2]
 //     %393:llvm<i64> = g.shl %391, %392
 //     %394:llvm<i64> = g.or %390, %393
 //     %395:llvm<i64> = g.zext %13
-//     %396:llvm<i64> = g.constant [constant="i64 3"]
+//     %396:llvm<i64> = g.iconst [3]
 //     %397:llvm<i64> = g.shl %395, %396
 //     %398:llvm<i64> = g.or %394, %397
 //     %399:llvm<i64> = g.zext %16
-//     %400:llvm<i64> = g.constant [constant="i64 4"]
+//     %400:llvm<i64> = g.iconst [4]
 //     %401:llvm<i64> = g.shl %399, %400
 //     %402:llvm<i64> = g.or %398, %401
 //     %403:llvm<i64> = g.zext %19
-//     %404:llvm<i64> = g.constant [constant="i64 5"]
+//     %404:llvm<i64> = g.iconst [5]
 //     %405:llvm<i64> = g.shl %403, %404
 //     %406:llvm<i64> = g.or %402, %405
 //     %407:llvm<i64> = g.zext %22
-//     %408:llvm<i64> = g.constant [constant="i64 6"]
+//     %408:llvm<i64> = g.iconst [6]
 //     %409:llvm<i64> = g.shl %407, %408
 //     %410:llvm<i64> = g.or %406, %409
 //     %411:llvm<i64> = g.zext %25
-//     %412:llvm<i64> = g.constant [constant="i64 7"]
+//     %412:llvm<i64> = g.iconst [7]
 //     %413:llvm<i64> = g.shl %411, %412
 //     %414:llvm<i64> = g.or %410, %413
 //     %415:llvm<i64> = g.zext %28
-//     %416:llvm<i64> = g.constant [constant="i64 8"]
+//     %416:llvm<i64> = g.iconst [8]
 //     %417:llvm<i64> = g.shl %415, %416
 //     %418:llvm<i64> = g.or %414, %417
 //     %419:llvm<i64> = g.zext %31
-//     %420:llvm<i64> = g.constant [constant="i64 9"]
+//     %420:llvm<i64> = g.iconst [9]
 //     %421:llvm<i64> = g.shl %419, %420
 //     %422:llvm<i64> = g.or %418, %421
 //     %423:llvm<i64> = g.zext %34
-//     %424:llvm<i64> = g.constant [constant="i64 10"]
+//     %424:llvm<i64> = g.iconst [10]
 //     %425:llvm<i64> = g.shl %423, %424
 //     %426:llvm<i64> = g.or %422, %425
 //     %427:llvm<i64> = g.zext %37
-//     %428:llvm<i64> = g.constant [constant="i64 11"]
+//     %428:llvm<i64> = g.iconst [11]
 //     %429:llvm<i64> = g.shl %427, %428
 //     %430:llvm<i64> = g.or %426, %429
 //     %431:llvm<i64> = g.zext %40
-//     %432:llvm<i64> = g.constant [constant="i64 12"]
+//     %432:llvm<i64> = g.iconst [12]
 //     %433:llvm<i64> = g.shl %431, %432
 //     %434:llvm<i64> = g.or %430, %433
 //     %435:llvm<i64> = g.zext %43
-//     %436:llvm<i64> = g.constant [constant="i64 13"]
+//     %436:llvm<i64> = g.iconst [13]
 //     %437:llvm<i64> = g.shl %435, %436
 //     %438:llvm<i64> = g.or %434, %437
 //     %439:llvm<i64> = g.zext %46
-//     %440:llvm<i64> = g.constant [constant="i64 14"]
+//     %440:llvm<i64> = g.iconst [14]
 //     %441:llvm<i64> = g.shl %439, %440
 //     %442:llvm<i64> = g.or %438, %441
 //     %443:llvm<i64> = g.zext %49
-//     %444:llvm<i64> = g.constant [constant="i64 15"]
+//     %444:llvm<i64> = g.iconst [15]
 //     %445:llvm<i64> = g.shl %443, %444
 //     %446:llvm<i64> = g.or %442, %445
 //     %447:llvm<i64> = g.zext %52
-//     %448:llvm<i64> = g.constant [constant="i64 16"]
+//     %448:llvm<i64> = g.iconst [16]
 //     %449:llvm<i64> = g.shl %447, %448
 //     %450:llvm<i64> = g.or %446, %449
 //     %451:llvm<i64> = g.zext %55
-//     %452:llvm<i64> = g.constant [constant="i64 17"]
+//     %452:llvm<i64> = g.iconst [17]
 //     %453:llvm<i64> = g.shl %451, %452
 //     %454:llvm<i64> = g.or %450, %453
 //     %455:llvm<i64> = g.zext %58
-//     %456:llvm<i64> = g.constant [constant="i64 18"]
+//     %456:llvm<i64> = g.iconst [18]
 //     %457:llvm<i64> = g.shl %455, %456
 //     %458:llvm<i64> = g.or %454, %457
 //     %459:llvm<i64> = g.zext %61
-//     %460:llvm<i64> = g.constant [constant="i64 19"]
+//     %460:llvm<i64> = g.iconst [19]
 //     %461:llvm<i64> = g.shl %459, %460
 //     %462:llvm<i64> = g.or %458, %461
 //     %463:llvm<i64> = g.zext %64
-//     %464:llvm<i64> = g.constant [constant="i64 20"]
+//     %464:llvm<i64> = g.iconst [20]
 //     %465:llvm<i64> = g.shl %463, %464
 //     %466:llvm<i64> = g.or %462, %465
 //     %467:llvm<i64> = g.zext %67
-//     %468:llvm<i64> = g.constant [constant="i64 21"]
+//     %468:llvm<i64> = g.iconst [21]
 //     %469:llvm<i64> = g.shl %467, %468
 //     %470:llvm<i64> = g.or %466, %469
 //     %471:llvm<i64> = g.zext %70
-//     %472:llvm<i64> = g.constant [constant="i64 22"]
+//     %472:llvm<i64> = g.iconst [22]
 //     %473:llvm<i64> = g.shl %471, %472
 //     %474:llvm<i64> = g.or %470, %473
 //     %475:llvm<i64> = g.zext %73
-//     %476:llvm<i64> = g.constant [constant="i64 23"]
+//     %476:llvm<i64> = g.iconst [23]
 //     %477:llvm<i64> = g.shl %475, %476
 //     %478:llvm<i64> = g.or %474, %477
 //     %479:llvm<i64> = g.zext %76
-//     %480:llvm<i64> = g.constant [constant="i64 24"]
+//     %480:llvm<i64> = g.iconst [24]
 //     %481:llvm<i64> = g.shl %479, %480
 //     %482:llvm<i64> = g.or %478, %481
 //     %483:llvm<i64> = g.zext %79
-//     %484:llvm<i64> = g.constant [constant="i64 25"]
+//     %484:llvm<i64> = g.iconst [25]
 //     %485:llvm<i64> = g.shl %483, %484
 //     %486:llvm<i64> = g.or %482, %485
 //     %487:llvm<i64> = g.zext %82
-//     %488:llvm<i64> = g.constant [constant="i64 26"]
+//     %488:llvm<i64> = g.iconst [26]
 //     %489:llvm<i64> = g.shl %487, %488
 //     %490:llvm<i64> = g.or %486, %489
 //     %491:llvm<i64> = g.zext %85
-//     %492:llvm<i64> = g.constant [constant="i64 27"]
+//     %492:llvm<i64> = g.iconst [27]
 //     %493:llvm<i64> = g.shl %491, %492
 //     %494:llvm<i64> = g.or %490, %493
 //     %495:llvm<i64> = g.zext %88
-//     %496:llvm<i64> = g.constant [constant="i64 28"]
+//     %496:llvm<i64> = g.iconst [28]
 //     %497:llvm<i64> = g.shl %495, %496
 //     %498:llvm<i64> = g.or %494, %497
 //     %499:llvm<i64> = g.zext %91
-//     %500:llvm<i64> = g.constant [constant="i64 29"]
+//     %500:llvm<i64> = g.iconst [29]
 //     %501:llvm<i64> = g.shl %499, %500
 //     %502:llvm<i64> = g.or %498, %501
 //     %503:llvm<i64> = g.zext %94
-//     %504:llvm<i64> = g.constant [constant="i64 30"]
+//     %504:llvm<i64> = g.iconst [30]
 //     %505:llvm<i64> = g.shl %503, %504
 //     %506:llvm<i64> = g.or %502, %505
 //     %507:llvm<i64> = g.zext %97
-//     %508:llvm<i64> = g.constant [constant="i64 31"]
+//     %508:llvm<i64> = g.iconst [31]
 //     %509:llvm<i64> = g.shl %507, %508
 //     %510:llvm<i64> = g.or %506, %509
 //     %511:llvm<i64> = g.zext %100
-//     %512:llvm<i64> = g.constant [constant="i64 32"]
+//     %512:llvm<i64> = g.iconst [32]
 //     %513:llvm<i64> = g.shl %511, %512
 //     %514:llvm<i64> = g.or %510, %513
 //     %515:llvm<i64> = g.zext %103
-//     %516:llvm<i64> = g.constant [constant="i64 33"]
+//     %516:llvm<i64> = g.iconst [33]
 //     %517:llvm<i64> = g.shl %515, %516
 //     %518:llvm<i64> = g.or %514, %517
 //     %519:llvm<i64> = g.zext %106
-//     %520:llvm<i64> = g.constant [constant="i64 34"]
+//     %520:llvm<i64> = g.iconst [34]
 //     %521:llvm<i64> = g.shl %519, %520
 //     %522:llvm<i64> = g.or %518, %521
 //     %523:llvm<i64> = g.zext %109
-//     %524:llvm<i64> = g.constant [constant="i64 35"]
+//     %524:llvm<i64> = g.iconst [35]
 //     %525:llvm<i64> = g.shl %523, %524
 //     %526:llvm<i64> = g.or %522, %525
 //     %527:llvm<i64> = g.zext %112
-//     %528:llvm<i64> = g.constant [constant="i64 36"]
+//     %528:llvm<i64> = g.iconst [36]
 //     %529:llvm<i64> = g.shl %527, %528
 //     %530:llvm<i64> = g.or %526, %529
 //     %531:llvm<i64> = g.zext %115
-//     %532:llvm<i64> = g.constant [constant="i64 37"]
+//     %532:llvm<i64> = g.iconst [37]
 //     %533:llvm<i64> = g.shl %531, %532
 //     %534:llvm<i64> = g.or %530, %533
 //     %535:llvm<i64> = g.zext %118
-//     %536:llvm<i64> = g.constant [constant="i64 38"]
+//     %536:llvm<i64> = g.iconst [38]
 //     %537:llvm<i64> = g.shl %535, %536
 //     %538:llvm<i64> = g.or %534, %537
 //     %539:llvm<i64> = g.zext %121
-//     %540:llvm<i64> = g.constant [constant="i64 39"]
+//     %540:llvm<i64> = g.iconst [39]
 //     %541:llvm<i64> = g.shl %539, %540
 //     %542:llvm<i64> = g.or %538, %541
 //     %543:llvm<i64> = g.zext %124
-//     %544:llvm<i64> = g.constant [constant="i64 40"]
+//     %544:llvm<i64> = g.iconst [40]
 //     %545:llvm<i64> = g.shl %543, %544
 //     %546:llvm<i64> = g.or %542, %545
 //     %547:llvm<i64> = g.zext %127
-//     %548:llvm<i64> = g.constant [constant="i64 41"]
+//     %548:llvm<i64> = g.iconst [41]
 //     %549:llvm<i64> = g.shl %547, %548
 //     %550:llvm<i64> = g.or %546, %549
 //     %551:llvm<i64> = g.zext %130
-//     %552:llvm<i64> = g.constant [constant="i64 42"]
+//     %552:llvm<i64> = g.iconst [42]
 //     %553:llvm<i64> = g.shl %551, %552
 //     %554:llvm<i64> = g.or %550, %553
 //     %555:llvm<i64> = g.zext %133
-//     %556:llvm<i64> = g.constant [constant="i64 43"]
+//     %556:llvm<i64> = g.iconst [43]
 //     %557:llvm<i64> = g.shl %555, %556
 //     %558:llvm<i64> = g.or %554, %557
 //     %559:llvm<i64> = g.zext %136
-//     %560:llvm<i64> = g.constant [constant="i64 44"]
+//     %560:llvm<i64> = g.iconst [44]
 //     %561:llvm<i64> = g.shl %559, %560
 //     %562:llvm<i64> = g.or %558, %561
 //     %563:llvm<i64> = g.zext %139
-//     %564:llvm<i64> = g.constant [constant="i64 45"]
+//     %564:llvm<i64> = g.iconst [45]
 //     %565:llvm<i64> = g.shl %563, %564
 //     %566:llvm<i64> = g.or %562, %565
 //     %567:llvm<i64> = g.zext %142
-//     %568:llvm<i64> = g.constant [constant="i64 46"]
+//     %568:llvm<i64> = g.iconst [46]
 //     %569:llvm<i64> = g.shl %567, %568
 //     %570:llvm<i64> = g.or %566, %569
 //     %571:llvm<i64> = g.zext %145
-//     %572:llvm<i64> = g.constant [constant="i64 47"]
+//     %572:llvm<i64> = g.iconst [47]
 //     %573:llvm<i64> = g.shl %571, %572
 //     %574:llvm<i64> = g.or %570, %573
 //     %575:llvm<i64> = g.zext %148
-//     %576:llvm<i64> = g.constant [constant="i64 48"]
+//     %576:llvm<i64> = g.iconst [48]
 //     %577:llvm<i64> = g.shl %575, %576
 //     %578:llvm<i64> = g.or %574, %577
 //     %579:llvm<i64> = g.zext %151
-//     %580:llvm<i64> = g.constant [constant="i64 49"]
+//     %580:llvm<i64> = g.iconst [49]
 //     %581:llvm<i64> = g.shl %579, %580
 //     %582:llvm<i64> = g.or %578, %581
 //     %583:llvm<i64> = g.zext %154
-//     %584:llvm<i64> = g.constant [constant="i64 50"]
+//     %584:llvm<i64> = g.iconst [50]
 //     %585:llvm<i64> = g.shl %583, %584
 //     %586:llvm<i64> = g.or %582, %585
 //     %587:llvm<i64> = g.zext %157
-//     %588:llvm<i64> = g.constant [constant="i64 51"]
+//     %588:llvm<i64> = g.iconst [51]
 //     %589:llvm<i64> = g.shl %587, %588
 //     %590:llvm<i64> = g.or %586, %589
 //     %591:llvm<i64> = g.zext %160
-//     %592:llvm<i64> = g.constant [constant="i64 52"]
+//     %592:llvm<i64> = g.iconst [52]
 //     %593:llvm<i64> = g.shl %591, %592
 //     %594:llvm<i64> = g.or %590, %593
 //     %595:llvm<i64> = g.zext %163
-//     %596:llvm<i64> = g.constant [constant="i64 53"]
+//     %596:llvm<i64> = g.iconst [53]
 //     %597:llvm<i64> = g.shl %595, %596
 //     %598:llvm<i64> = g.or %594, %597
 //     %599:llvm<i64> = g.zext %166
-//     %600:llvm<i64> = g.constant [constant="i64 54"]
+//     %600:llvm<i64> = g.iconst [54]
 //     %601:llvm<i64> = g.shl %599, %600
 //     %602:llvm<i64> = g.or %598, %601
 //     %603:llvm<i64> = g.zext %169
-//     %604:llvm<i64> = g.constant [constant="i64 55"]
+//     %604:llvm<i64> = g.iconst [55]
 //     %605:llvm<i64> = g.shl %603, %604
 //     %606:llvm<i64> = g.or %602, %605
 //     %607:llvm<i64> = g.zext %172
-//     %608:llvm<i64> = g.constant [constant="i64 56"]
+//     %608:llvm<i64> = g.iconst [56]
 //     %609:llvm<i64> = g.shl %607, %608
 //     %610:llvm<i64> = g.or %606, %609
 //     %611:llvm<i64> = g.zext %175
-//     %612:llvm<i64> = g.constant [constant="i64 57"]
+//     %612:llvm<i64> = g.iconst [57]
 //     %613:llvm<i64> = g.shl %611, %612
 //     %614:llvm<i64> = g.or %610, %613
 //     %615:llvm<i64> = g.zext %178
-//     %616:llvm<i64> = g.constant [constant="i64 58"]
+//     %616:llvm<i64> = g.iconst [58]
 //     %617:llvm<i64> = g.shl %615, %616
 //     %618:llvm<i64> = g.or %614, %617
 //     %619:llvm<i64> = g.zext %181
-//     %620:llvm<i64> = g.constant [constant="i64 59"]
+//     %620:llvm<i64> = g.iconst [59]
 //     %621:llvm<i64> = g.shl %619, %620
 //     %622:llvm<i64> = g.or %618, %621
 //     %623:llvm<i64> = g.zext %184
-//     %624:llvm<i64> = g.constant [constant="i64 60"]
+//     %624:llvm<i64> = g.iconst [60]
 //     %625:llvm<i64> = g.shl %623, %624
 //     %626:llvm<i64> = g.or %622, %625
 //     %627:llvm<i64> = g.zext %187
-//     %628:llvm<i64> = g.constant [constant="i64 61"]
+//     %628:llvm<i64> = g.iconst [61]
 //     %629:llvm<i64> = g.shl %627, %628
 //     %630:llvm<i64> = g.or %626, %629
 //     %631:llvm<i64> = g.zext %190
-//     %632:llvm<i64> = g.constant [constant="i64 62"]
+//     %632:llvm<i64> = g.iconst [62]
 //     %633:llvm<i64> = g.shl %631, %632
 //     %634:llvm<i64> = g.or %630, %633
 //     %635:llvm<i64> = g.zext %1
-//     %636:llvm<i64> = g.constant [constant="i64 63"]
+//     %636:llvm<i64> = g.iconst [63]
 //     %637:llvm<i64> = g.shl %635, %636
 //     %638:llvm<i64> = g.or %634, %637
-//     %639:llvm<i64> = g.constant [constant="i64 0"]
+//     %639:llvm<i64> = g.iconst [0]
 //     %640:llvm<i64> = g.zext %194
 //     %641:llvm<i64> = g.or %639, %640
 //     %642:llvm<i64> = g.zext %197
-//     %643:llvm<i64> = g.constant [constant="i64 1"]
+//     %643:llvm<i64> = g.iconst [1]
 //     %644:llvm<i64> = g.shl %642, %643
 //     %645:llvm<i64> = g.or %641, %644
 //     %646:llvm<i64> = g.zext %200
-//     %647:llvm<i64> = g.constant [constant="i64 2"]
+//     %647:llvm<i64> = g.iconst [2]
 //     %648:llvm<i64> = g.shl %646, %647
 //     %649:llvm<i64> = g.or %645, %648
 //     %650:llvm<i64> = g.zext %203
-//     %651:llvm<i64> = g.constant [constant="i64 3"]
+//     %651:llvm<i64> = g.iconst [3]
 //     %652:llvm<i64> = g.shl %650, %651
 //     %653:llvm<i64> = g.or %649, %652
 //     %654:llvm<i64> = g.zext %206
-//     %655:llvm<i64> = g.constant [constant="i64 4"]
+//     %655:llvm<i64> = g.iconst [4]
 //     %656:llvm<i64> = g.shl %654, %655
 //     %657:llvm<i64> = g.or %653, %656
 //     %658:llvm<i64> = g.zext %209
-//     %659:llvm<i64> = g.constant [constant="i64 5"]
+//     %659:llvm<i64> = g.iconst [5]
 //     %660:llvm<i64> = g.shl %658, %659
 //     %661:llvm<i64> = g.or %657, %660
 //     %662:llvm<i64> = g.zext %212
-//     %663:llvm<i64> = g.constant [constant="i64 6"]
+//     %663:llvm<i64> = g.iconst [6]
 //     %664:llvm<i64> = g.shl %662, %663
 //     %665:llvm<i64> = g.or %661, %664
 //     %666:llvm<i64> = g.zext %215
-//     %667:llvm<i64> = g.constant [constant="i64 7"]
+//     %667:llvm<i64> = g.iconst [7]
 //     %668:llvm<i64> = g.shl %666, %667
 //     %669:llvm<i64> = g.or %665, %668
 //     %670:llvm<i64> = g.zext %218
-//     %671:llvm<i64> = g.constant [constant="i64 8"]
+//     %671:llvm<i64> = g.iconst [8]
 //     %672:llvm<i64> = g.shl %670, %671
 //     %673:llvm<i64> = g.or %669, %672
 //     %674:llvm<i64> = g.zext %221
-//     %675:llvm<i64> = g.constant [constant="i64 9"]
+//     %675:llvm<i64> = g.iconst [9]
 //     %676:llvm<i64> = g.shl %674, %675
 //     %677:llvm<i64> = g.or %673, %676
 //     %678:llvm<i64> = g.zext %224
-//     %679:llvm<i64> = g.constant [constant="i64 10"]
+//     %679:llvm<i64> = g.iconst [10]
 //     %680:llvm<i64> = g.shl %678, %679
 //     %681:llvm<i64> = g.or %677, %680
 //     %682:llvm<i64> = g.zext %227
-//     %683:llvm<i64> = g.constant [constant="i64 11"]
+//     %683:llvm<i64> = g.iconst [11]
 //     %684:llvm<i64> = g.shl %682, %683
 //     %685:llvm<i64> = g.or %681, %684
 //     %686:llvm<i64> = g.zext %230
-//     %687:llvm<i64> = g.constant [constant="i64 12"]
+//     %687:llvm<i64> = g.iconst [12]
 //     %688:llvm<i64> = g.shl %686, %687
 //     %689:llvm<i64> = g.or %685, %688
 //     %690:llvm<i64> = g.zext %233
-//     %691:llvm<i64> = g.constant [constant="i64 13"]
+//     %691:llvm<i64> = g.iconst [13]
 //     %692:llvm<i64> = g.shl %690, %691
 //     %693:llvm<i64> = g.or %689, %692
 //     %694:llvm<i64> = g.zext %236
-//     %695:llvm<i64> = g.constant [constant="i64 14"]
+//     %695:llvm<i64> = g.iconst [14]
 //     %696:llvm<i64> = g.shl %694, %695
 //     %697:llvm<i64> = g.or %693, %696
 //     %698:llvm<i64> = g.zext %239
-//     %699:llvm<i64> = g.constant [constant="i64 15"]
+//     %699:llvm<i64> = g.iconst [15]
 //     %700:llvm<i64> = g.shl %698, %699
 //     %701:llvm<i64> = g.or %697, %700
 //     %702:llvm<i64> = g.zext %242
-//     %703:llvm<i64> = g.constant [constant="i64 16"]
+//     %703:llvm<i64> = g.iconst [16]
 //     %704:llvm<i64> = g.shl %702, %703
 //     %705:llvm<i64> = g.or %701, %704
 //     %706:llvm<i64> = g.zext %245
-//     %707:llvm<i64> = g.constant [constant="i64 17"]
+//     %707:llvm<i64> = g.iconst [17]
 //     %708:llvm<i64> = g.shl %706, %707
 //     %709:llvm<i64> = g.or %705, %708
 //     %710:llvm<i64> = g.zext %248
-//     %711:llvm<i64> = g.constant [constant="i64 18"]
+//     %711:llvm<i64> = g.iconst [18]
 //     %712:llvm<i64> = g.shl %710, %711
 //     %713:llvm<i64> = g.or %709, %712
 //     %714:llvm<i64> = g.zext %251
-//     %715:llvm<i64> = g.constant [constant="i64 19"]
+//     %715:llvm<i64> = g.iconst [19]
 //     %716:llvm<i64> = g.shl %714, %715
 //     %717:llvm<i64> = g.or %713, %716
 //     %718:llvm<i64> = g.zext %254
-//     %719:llvm<i64> = g.constant [constant="i64 20"]
+//     %719:llvm<i64> = g.iconst [20]
 //     %720:llvm<i64> = g.shl %718, %719
 //     %721:llvm<i64> = g.or %717, %720
 //     %722:llvm<i64> = g.zext %257
-//     %723:llvm<i64> = g.constant [constant="i64 21"]
+//     %723:llvm<i64> = g.iconst [21]
 //     %724:llvm<i64> = g.shl %722, %723
 //     %725:llvm<i64> = g.or %721, %724
 //     %726:llvm<i64> = g.zext %260
-//     %727:llvm<i64> = g.constant [constant="i64 22"]
+//     %727:llvm<i64> = g.iconst [22]
 //     %728:llvm<i64> = g.shl %726, %727
 //     %729:llvm<i64> = g.or %725, %728
 //     %730:llvm<i64> = g.zext %263
-//     %731:llvm<i64> = g.constant [constant="i64 23"]
+//     %731:llvm<i64> = g.iconst [23]
 //     %732:llvm<i64> = g.shl %730, %731
 //     %733:llvm<i64> = g.or %729, %732
 //     %734:llvm<i64> = g.zext %266
-//     %735:llvm<i64> = g.constant [constant="i64 24"]
+//     %735:llvm<i64> = g.iconst [24]
 //     %736:llvm<i64> = g.shl %734, %735
 //     %737:llvm<i64> = g.or %733, %736
 //     %738:llvm<i64> = g.zext %269
-//     %739:llvm<i64> = g.constant [constant="i64 25"]
+//     %739:llvm<i64> = g.iconst [25]
 //     %740:llvm<i64> = g.shl %738, %739
 //     %741:llvm<i64> = g.or %737, %740
 //     %742:llvm<i64> = g.zext %272
-//     %743:llvm<i64> = g.constant [constant="i64 26"]
+//     %743:llvm<i64> = g.iconst [26]
 //     %744:llvm<i64> = g.shl %742, %743
 //     %745:llvm<i64> = g.or %741, %744
 //     %746:llvm<i64> = g.zext %275
-//     %747:llvm<i64> = g.constant [constant="i64 27"]
+//     %747:llvm<i64> = g.iconst [27]
 //     %748:llvm<i64> = g.shl %746, %747
 //     %749:llvm<i64> = g.or %745, %748
 //     %750:llvm<i64> = g.zext %278
-//     %751:llvm<i64> = g.constant [constant="i64 28"]
+//     %751:llvm<i64> = g.iconst [28]
 //     %752:llvm<i64> = g.shl %750, %751
 //     %753:llvm<i64> = g.or %749, %752
 //     %754:llvm<i64> = g.zext %281
-//     %755:llvm<i64> = g.constant [constant="i64 29"]
+//     %755:llvm<i64> = g.iconst [29]
 //     %756:llvm<i64> = g.shl %754, %755
 //     %757:llvm<i64> = g.or %753, %756
 //     %758:llvm<i64> = g.zext %284
-//     %759:llvm<i64> = g.constant [constant="i64 30"]
+//     %759:llvm<i64> = g.iconst [30]
 //     %760:llvm<i64> = g.shl %758, %759
 //     %761:llvm<i64> = g.or %757, %760
 //     %762:llvm<i64> = g.zext %287
-//     %763:llvm<i64> = g.constant [constant="i64 31"]
+//     %763:llvm<i64> = g.iconst [31]
 //     %764:llvm<i64> = g.shl %762, %763
 //     %765:llvm<i64> = g.or %761, %764
 //     %766:llvm<i64> = g.zext %290
-//     %767:llvm<i64> = g.constant [constant="i64 32"]
+//     %767:llvm<i64> = g.iconst [32]
 //     %768:llvm<i64> = g.shl %766, %767
 //     %769:llvm<i64> = g.or %765, %768
 //     %770:llvm<i64> = g.zext %293
-//     %771:llvm<i64> = g.constant [constant="i64 33"]
+//     %771:llvm<i64> = g.iconst [33]
 //     %772:llvm<i64> = g.shl %770, %771
 //     %773:llvm<i64> = g.or %769, %772
 //     %774:llvm<i64> = g.zext %296
-//     %775:llvm<i64> = g.constant [constant="i64 34"]
+//     %775:llvm<i64> = g.iconst [34]
 //     %776:llvm<i64> = g.shl %774, %775
 //     %777:llvm<i64> = g.or %773, %776
 //     %778:llvm<i64> = g.zext %299
-//     %779:llvm<i64> = g.constant [constant="i64 35"]
+//     %779:llvm<i64> = g.iconst [35]
 //     %780:llvm<i64> = g.shl %778, %779
 //     %781:llvm<i64> = g.or %777, %780
 //     %782:llvm<i64> = g.zext %302
-//     %783:llvm<i64> = g.constant [constant="i64 36"]
+//     %783:llvm<i64> = g.iconst [36]
 //     %784:llvm<i64> = g.shl %782, %783
 //     %785:llvm<i64> = g.or %781, %784
 //     %786:llvm<i64> = g.zext %305
-//     %787:llvm<i64> = g.constant [constant="i64 37"]
+//     %787:llvm<i64> = g.iconst [37]
 //     %788:llvm<i64> = g.shl %786, %787
 //     %789:llvm<i64> = g.or %785, %788
 //     %790:llvm<i64> = g.zext %308
-//     %791:llvm<i64> = g.constant [constant="i64 38"]
+//     %791:llvm<i64> = g.iconst [38]
 //     %792:llvm<i64> = g.shl %790, %791
 //     %793:llvm<i64> = g.or %789, %792
 //     %794:llvm<i64> = g.zext %311
-//     %795:llvm<i64> = g.constant [constant="i64 39"]
+//     %795:llvm<i64> = g.iconst [39]
 //     %796:llvm<i64> = g.shl %794, %795
 //     %797:llvm<i64> = g.or %793, %796
 //     %798:llvm<i64> = g.zext %314
-//     %799:llvm<i64> = g.constant [constant="i64 40"]
+//     %799:llvm<i64> = g.iconst [40]
 //     %800:llvm<i64> = g.shl %798, %799
 //     %801:llvm<i64> = g.or %797, %800
 //     %802:llvm<i64> = g.zext %317
-//     %803:llvm<i64> = g.constant [constant="i64 41"]
+//     %803:llvm<i64> = g.iconst [41]
 //     %804:llvm<i64> = g.shl %802, %803
 //     %805:llvm<i64> = g.or %801, %804
 //     %806:llvm<i64> = g.zext %320
-//     %807:llvm<i64> = g.constant [constant="i64 42"]
+//     %807:llvm<i64> = g.iconst [42]
 //     %808:llvm<i64> = g.shl %806, %807
 //     %809:llvm<i64> = g.or %805, %808
 //     %810:llvm<i64> = g.zext %323
-//     %811:llvm<i64> = g.constant [constant="i64 43"]
+//     %811:llvm<i64> = g.iconst [43]
 //     %812:llvm<i64> = g.shl %810, %811
 //     %813:llvm<i64> = g.or %809, %812
 //     %814:llvm<i64> = g.zext %326
-//     %815:llvm<i64> = g.constant [constant="i64 44"]
+//     %815:llvm<i64> = g.iconst [44]
 //     %816:llvm<i64> = g.shl %814, %815
 //     %817:llvm<i64> = g.or %813, %816
 //     %818:llvm<i64> = g.zext %329
-//     %819:llvm<i64> = g.constant [constant="i64 45"]
+//     %819:llvm<i64> = g.iconst [45]
 //     %820:llvm<i64> = g.shl %818, %819
 //     %821:llvm<i64> = g.or %817, %820
 //     %822:llvm<i64> = g.zext %332
-//     %823:llvm<i64> = g.constant [constant="i64 46"]
+//     %823:llvm<i64> = g.iconst [46]
 //     %824:llvm<i64> = g.shl %822, %823
 //     %825:llvm<i64> = g.or %821, %824
 //     %826:llvm<i64> = g.zext %335
-//     %827:llvm<i64> = g.constant [constant="i64 47"]
+//     %827:llvm<i64> = g.iconst [47]
 //     %828:llvm<i64> = g.shl %826, %827
 //     %829:llvm<i64> = g.or %825, %828
 //     %830:llvm<i64> = g.zext %338
-//     %831:llvm<i64> = g.constant [constant="i64 48"]
+//     %831:llvm<i64> = g.iconst [48]
 //     %832:llvm<i64> = g.shl %830, %831
 //     %833:llvm<i64> = g.or %829, %832
 //     %834:llvm<i64> = g.zext %341
-//     %835:llvm<i64> = g.constant [constant="i64 49"]
+//     %835:llvm<i64> = g.iconst [49]
 //     %836:llvm<i64> = g.shl %834, %835
 //     %837:llvm<i64> = g.or %833, %836
 //     %838:llvm<i64> = g.zext %344
-//     %839:llvm<i64> = g.constant [constant="i64 50"]
+//     %839:llvm<i64> = g.iconst [50]
 //     %840:llvm<i64> = g.shl %838, %839
 //     %841:llvm<i64> = g.or %837, %840
 //     %842:llvm<i64> = g.zext %347
-//     %843:llvm<i64> = g.constant [constant="i64 51"]
+//     %843:llvm<i64> = g.iconst [51]
 //     %844:llvm<i64> = g.shl %842, %843
 //     %845:llvm<i64> = g.or %841, %844
 //     %846:llvm<i64> = g.zext %350
-//     %847:llvm<i64> = g.constant [constant="i64 52"]
+//     %847:llvm<i64> = g.iconst [52]
 //     %848:llvm<i64> = g.shl %846, %847
 //     %849:llvm<i64> = g.or %845, %848
 //     %850:llvm<i64> = g.zext %353
-//     %851:llvm<i64> = g.constant [constant="i64 53"]
+//     %851:llvm<i64> = g.iconst [53]
 //     %852:llvm<i64> = g.shl %850, %851
 //     %853:llvm<i64> = g.or %849, %852
 //     %854:llvm<i64> = g.zext %356
-//     %855:llvm<i64> = g.constant [constant="i64 54"]
+//     %855:llvm<i64> = g.iconst [54]
 //     %856:llvm<i64> = g.shl %854, %855
 //     %857:llvm<i64> = g.or %853, %856
 //     %858:llvm<i64> = g.zext %359
-//     %859:llvm<i64> = g.constant [constant="i64 55"]
+//     %859:llvm<i64> = g.iconst [55]
 //     %860:llvm<i64> = g.shl %858, %859
 //     %861:llvm<i64> = g.or %857, %860
 //     %862:llvm<i64> = g.zext %362
-//     %863:llvm<i64> = g.constant [constant="i64 56"]
+//     %863:llvm<i64> = g.iconst [56]
 //     %864:llvm<i64> = g.shl %862, %863
 //     %865:llvm<i64> = g.or %861, %864
 //     %866:llvm<i64> = g.zext %365
-//     %867:llvm<i64> = g.constant [constant="i64 57"]
+//     %867:llvm<i64> = g.iconst [57]
 //     %868:llvm<i64> = g.shl %866, %867
 //     %869:llvm<i64> = g.or %865, %868
 //     %870:llvm<i64> = g.zext %368
-//     %871:llvm<i64> = g.constant [constant="i64 58"]
+//     %871:llvm<i64> = g.iconst [58]
 //     %872:llvm<i64> = g.shl %870, %871
 //     %873:llvm<i64> = g.or %869, %872
 //     %874:llvm<i64> = g.zext %371
-//     %875:llvm<i64> = g.constant [constant="i64 59"]
+//     %875:llvm<i64> = g.iconst [59]
 //     %876:llvm<i64> = g.shl %874, %875
 //     %877:llvm<i64> = g.or %873, %876
 //     %878:llvm<i64> = g.zext %374
-//     %879:llvm<i64> = g.constant [constant="i64 60"]
+//     %879:llvm<i64> = g.iconst [60]
 //     %880:llvm<i64> = g.shl %878, %879
 //     %881:llvm<i64> = g.or %877, %880
 //     %882:llvm<i64> = g.zext %377
-//     %883:llvm<i64> = g.constant [constant="i64 61"]
+//     %883:llvm<i64> = g.iconst [61]
 //     %884:llvm<i64> = g.shl %882, %883
 //     %885:llvm<i64> = g.or %881, %884
 //     %886:llvm<i64> = g.zext %380
-//     %887:llvm<i64> = g.constant [constant="i64 62"]
+//     %887:llvm<i64> = g.iconst [62]
 //     %888:llvm<i64> = g.shl %886, %887
 //     %889:llvm<i64> = g.or %885, %888
 //     %890:llvm<i64> = g.zext %383
-//     %891:llvm<i64> = g.constant [constant="i64 63"]
+//     %891:llvm<i64> = g.iconst [63]
 //     %892:llvm<i64> = g.shl %890, %891
 //     %893:llvm<i64> = g.or %889, %892
 //     %894:llvm<i128> = g.join_integers %638, %893
@@ -1323,10 +1323,10 @@ func @constant_vector {
 //     %2:llvm<i64> = g.extract_integer [indices=(1)] %5
 //     %3:llvm<<2 x i64>> = g.insert_element %6, %1, %7
 //     %4:llvm<<2 x i64>> = g.insert_element %3, %2, %8
-//     %5:llvm<i128> = g.constant [constant="i128 1512366075204170947332355369683137040"]
+//     %5:llvm<i128> = g.iconst [1512366075204170947332355369683137040]
 //     %6:llvm<<2 x i64>> = g.poison
-//     %7:llvm<i64> = g.constant [constant="i64 0"]
-//     %8:llvm<i64> = g.constant [constant="i64 1"]
+//     %7:llvm<i64> = g.iconst [0]
+//     %8:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %4
 //   ^exit(%9:state, %10:llvm<<2 x i64>>):
@@ -1347,8 +1347,8 @@ func @constant_integer {
 //     %3:llvm<i64> = g.extract_element %1, %7
 //     %4:llvm<i128> = g.join_integers %2, %3
 //     %5:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1985229328, i32 -19088744, i32 -1985229329, i32 19088743>"]
-//     %6:llvm<i64> = g.constant [constant="i64 0"]
-//     %7:llvm<i64> = g.constant [constant="i64 1"]
+//     %6:llvm<i64> = g.iconst [0]
+//     %7:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %4
 //   ^exit(%8:state, %9:llvm<i128>):
@@ -1374,11 +1374,11 @@ func @nested_constant {
 //     %8:llvm<i64> = g.extract_element %6, %15
 //     %9:llvm<i128> = g.join_integers %7, %8
 //     %10:llvm<<2 x i64>> = g.poison
-//     %11:llvm<i64> = g.constant [constant="i64 0"]
-//     %12:llvm<i64> = g.constant [constant="i64 1"]
+//     %11:llvm<i64> = g.iconst [0]
+//     %12:llvm<i64> = g.iconst [1]
 //     %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1985229328, i32 -19088744, i32 -1985229329, i32 19088743>"]
-//     %14:llvm<i64> = g.constant [constant="i64 0"]
-//     %15:llvm<i64> = g.constant [constant="i64 1"]
+//     %14:llvm<i64> = g.iconst [0]
+//     %15:llvm<i64> = g.iconst [1]
 //     g.return
 //     > ^exit %0, %5
 //   ^exit(%16:state, %17:llvm<<2 x double>>):

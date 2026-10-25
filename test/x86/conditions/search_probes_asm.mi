@@ -14,12 +14,12 @@ declare i64 @pair_fp(ptr, double, i64, i64, i64, i64)
 g = import generic
 func @lower_bound {
   ^entry(%0:state, %first:llvm<ptr>, %n:llvm<i64>, %key:llvm<i32>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
-    %3:llvm<i64> = g.constant [constant="i64 4"]
-    %4:llvm<i64> = g.constant [constant="i64 4"]
-    %5:llvm<i64> = g.constant [constant="i64 1"]
-    %6:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [4]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [0]
     %any:llvm<i1> = g.icmp [pred=$g.sgt] %n, %6
     g.br [probabilities=(0x50000000, 0x30000000)] %any
     > ^loop.preheader %0
@@ -77,11 +77,11 @@ func @lower_bound {
 // ```
 func @tree_find {
   ^entry(%0:state, %root:llvm<ptr>, %end:llvm<ptr>, %key:llvm<i32>):
-    %1:llvm<i64> = g.constant [constant="i64 32"]
+    %1:llvm<i64> = g.iconst [32]
     %2:llvm<ptr> = g.constant [constant="ptr null"]
-    %3:llvm<i64> = g.constant [constant="i64 16"]
-    %4:llvm<i64> = g.constant [constant="i64 24"]
-    %5:llvm<i64> = g.constant [constant="i64 32"]
+    %3:llvm<i64> = g.iconst [16]
+    %4:llvm<i64> = g.iconst [24]
+    %5:llvm<i64> = g.iconst [32]
     %6:llvm<ptr> = g.constant [constant="ptr null"]
     %empty:llvm<i1> = g.icmp [pred=$g.eq] %root, %6
     g.br [probabilities=(0x30000000, 0x50000000)] %empty

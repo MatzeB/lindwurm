@@ -583,6 +583,16 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
                 or (name is ops.I_Constant and not isinstance(payload, Constant))
             ):
                 raise parse.fail("invalid constant payload")
+            elif (
+                name is ops.I_Constant
+                and isinstance(payload, Constant)
+                and (native := ops.constant_operation_name(payload))
+                is not ops.I_Constant
+            ):
+                raise parse.fail(
+                    f"{type(payload).__name__} is defined by "
+                    f"{format_operation_name(native)}, not by g.constant"
+                )
             return LLVMSource(payload)
         except ValueError as error:
             raise parse.fail(str(error)) from error

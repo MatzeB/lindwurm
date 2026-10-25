@@ -35,6 +35,7 @@ from ir.verify import (
     describe_operation,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
+from llvm_ir.constants import ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Argument
 from mir.protocols import implements
 from mir.register import (
@@ -541,6 +542,10 @@ def _check_operand_specs(ctx: MIVerifyContext, operation: MIOperation) -> None:
 # The parts of an LLVM function, which MIR never refers to: it keeps copies
 # of what it needs (doc/mir_self_contained.md).
 _LLVM_FUNCTION_PARTS = (Instruction, BasicBlock, Argument)
+# Constants that MIR defines by an opcode of their own, never as a payload:
+# an integer by g.iconst, a floating-point value by g.fconst, undef and
+# poison by g.undef and g.poison.
+_NATIVE_CONSTANTS = (ConstantInt, ConstantFP, UndefValue)
 
 
 def _check_no_llvm_function_parts(ctx: MIVerifyContext, properties: object) -> None:
@@ -567,6 +572,12 @@ def _check_operation(
 
         properties = operation.properties
         _check_no_llvm_function_parts(ctx, properties)
+        payload = getattr(properties, "value", None)
+        if isinstance(payload, _NATIVE_CONSTANTS):
+            ctx.error(
+                f"{type(payload).__name__} payload: integer, floating-point, "
+                "undef and poison constants have their own opcodes"
+            )
         name = operation.name
         if isinstance(name, MIOperationName) and not isinstance(
             properties, name.properties_type

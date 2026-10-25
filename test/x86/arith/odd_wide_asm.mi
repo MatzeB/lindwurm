@@ -88,11 +88,11 @@ func @stack65 {
 // ```
 func @relay65 {
   ^entry(%0:state, %x:llvm<i65>, %last:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 5"]
-    %2:llvm<i64> = g.constant [constant="i64 4"]
-    %3:llvm<i64> = g.constant [constant="i64 3"]
-    %4:llvm<i64> = g.constant [constant="i64 2"]
-    %5:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [5]
+    %2:llvm<i64> = g.iconst [4]
+    %3:llvm<i64> = g.iconst [3]
+    %4:llvm<i64> = g.iconst [2]
+    %5:llvm<i64> = g.iconst [1]
     %stack65:llvm<ptr> = g.global [@stack65]
     %r:llvm<i65>, %6:state = g.call [function_type=llvm<"i65 (i64, i64, i64, i64, i64, i65, i64)">] %stack65, %5, %4, %3, %2, %1, %x, %last, %0
     g.return
@@ -217,9 +217,9 @@ func @extend65to96 {
 // ```
 func @loop65 {
   ^entry(%0:state, %start:llvm<i65>, %count:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
-    %2:llvm<i65> = g.constant [constant="i65 1"]
-    %3:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i65> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [0]
     g.br
     > ^loop %0, %start, %count
   ^loop(%4:state, %x:llvm<i65>, %n:llvm<i32>):

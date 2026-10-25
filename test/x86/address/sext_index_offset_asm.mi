@@ -13,14 +13,14 @@ declare i32 @liberties(i32, i32, i32)
 g = import generic
 func @liberties {
   ^entry(%0:state, %pos:llvm<i32>, %color:llvm<i32>, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
-    %3:llvm<i32> = g.constant [constant="i32 -1"]
-    %4:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [-1]
+    %2:llvm<i32> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [-1]
+    %4:llvm<i32> = g.iconst [-1]
     %string_number:llvm<ptr> = g.global [@string_number]
-    %5:llvm<i64> = g.constant [constant="i64 4"]
+    %5:llvm<i64> = g.iconst [4]
     %board:llvm<ptr> = g.global [@board]
-    %6:llvm<i32> = g.constant [constant="i32 20"]
+    %6:llvm<i32> = g.iconst [20]
     %up:llvm<i32> = g.add [flags=("nsw")] %pos, %6
     %up.index:llvm<i64> = g.sext %up
     %up.p:llvm<ptr> = g.ptr_add %board, %up.index

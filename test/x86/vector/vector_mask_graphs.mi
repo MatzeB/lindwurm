@@ -16,7 +16,7 @@ g = import generic
 // value flow.
 func @two_groups {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %a:llvm<<2 x double>>, %2:state = g.load [align=16] %p, %0
     %b:llvm<<2 x double>>, %3:state = g.load [align=16] %q, %0
     %c:llvm<<2 x i1>> = g.fcmp [pred=$g.olt] %a, %b

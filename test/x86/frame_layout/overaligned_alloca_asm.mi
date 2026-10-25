@@ -15,9 +15,9 @@ g = import generic
 func @aligned {
   ^entry(%0:state, %x:llvm<i32>):
     %use:llvm<ptr> = g.global [@use]
-    %1:llvm<i32> = g.constant [constant="i32 1"]
-    %2:llvm<i32> = g.constant [constant="i32 1"]
-    %3:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [1]
     %a:llvm<ptr>, %4:state = g.alloca [align=4096, allocated_type=llvm<i32>] %3, %0
     %b:llvm<ptr>, %5:state = g.alloca [align=64, allocated_type=llvm<double>] %2, %4
     %c:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %1
@@ -87,7 +87,7 @@ func @aligned_array {
     %llvm.stackrestore.p0:llvm<ptr> = g.global [@llvm.stackrestore.p0]
     %use:llvm<ptr> = g.global [@use]
     %llvm.stacksave.p0:llvm<ptr> = g.global [@llvm.stacksave.p0]
-    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
     %a:llvm<ptr>, %2:state = g.alloca [align=4096, allocated_type=llvm<i32>] %1, %0
     %3:state = g.store [volatile=true] %x, %a, %2
     %sp:llvm<ptr>, %4:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave.p0, %3
@@ -147,7 +147,7 @@ func @aligned_array {
 func @aligned_arguments {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %d:llvm<i64>, %e:llvm<i64>, %f:llvm<i64>, %g:llvm<i64>, %h:llvm<i64>):
     %use:llvm<ptr> = g.global [@use]
-    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
     %slot:llvm<ptr>, %2:state = g.alloca [align=256, allocated_type=llvm<i64>] %1, %0
     %3:state = g.store [volatile=true] %h, %slot, %2
     %4:state = g.call [function_type=llvm<"void (ptr)">] %use, %slot, %3

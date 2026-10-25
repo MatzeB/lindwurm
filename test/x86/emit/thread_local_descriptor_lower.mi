@@ -56,9 +56,9 @@ func @gd_address {
 // ```
 func @ld_sum {
   ^entry(%0:state, %i:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %ld_array:llvm<ptr> = g.thread_local [@ld_array, linkage=$g.linkage.internal, dso_local=true]
-    %2:llvm<i64> = g.constant [constant="i64 3"]
+    %2:llvm<i64> = g.iconst [3]
     %ld:llvm<ptr> = g.thread_local [@ld, linkage=$g.linkage.internal, dso_local=true]
     %a:llvm<i64>, %3:state = g.load %ld, %0
     %j:llvm<i64> = g.and %i, %2
@@ -74,13 +74,13 @@ func @ld_sum {
 // ```output
 // func @ld_sum {
 //   ^entry(%0:state, %i:llvm<i64>):
-//     %1:llvm<i64> = g.constant [constant="i64 0"]
+//     %1:llvm<i64> = g.iconst [0]
 //     %2:llvm<ptr> = x.thread_pointer [segment=true]
 //     %3:llvm<i64> = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld_array"]
 //     %4:llvm<i64> = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]
 //     %5:llvm<i64> = g.add %4, %3
 //     %6:llvm<ptr> = g.ptr_add %2, %5
-//     %7:llvm<i64> = g.constant [constant="i64 3"]
+//     %7:llvm<i64> = g.iconst [3]
 //     %8:llvm<ptr> = x.thread_pointer [segment=true]
 //     %9:llvm<i64> = x.tls_offset [model=$g.tls.local_dynamic, symbol="ld"]
 //     %10:llvm<i64> = x.tls_descriptor [symbol="_TLS_MODULE_BASE_"]

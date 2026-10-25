@@ -13,8 +13,8 @@ g = import generic
 func @shared_sse2_32 {
   attributes "target-features"="+sse2,-sse4.1,-avx"
   ^entry(%0:state, %abits:llvm<i32>, %bbits:llvm<i32>, %tbits:llvm<i32>, %fbits:llvm<i32>, %out:llvm<ptr>, %flag:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 2"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
     %a:llvm<float> = g.bitcast %abits
     %b:llvm<float> = g.bitcast %bbits
     %t:llvm<float> = g.bitcast %tbits
@@ -66,8 +66,8 @@ func @shared_sse2_32 {
 func @shared_sse2_64 {
   attributes "target-features"="+sse2,-sse4.1,-avx"
   ^entry(%0:state, %abits:llvm<i64>, %bbits:llvm<i64>, %tbits:llvm<i64>, %fbits:llvm<i64>, %out:llvm<ptr>, %flag:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 2"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
     %a:llvm<double> = g.bitcast %abits
     %b:llvm<double> = g.bitcast %bbits
     %t:llvm<double> = g.bitcast %tbits
@@ -119,8 +119,8 @@ func @shared_sse2_64 {
 func @shared_sse41_32 {
   attributes "target-features"="+sse4.1,-avx"
   ^entry(%0:state, %abits:llvm<i32>, %bbits:llvm<i32>, %tbits:llvm<i32>, %fbits:llvm<i32>, %out:llvm<ptr>, %flag:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 2"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
     %a:llvm<float> = g.bitcast %abits
     %b:llvm<float> = g.bitcast %bbits
     %t:llvm<float> = g.bitcast %tbits
@@ -166,8 +166,8 @@ func @shared_sse41_32 {
 func @shared_sse41_64 {
   attributes "target-features"="+sse4.1,-avx"
   ^entry(%0:state, %abits:llvm<i64>, %bbits:llvm<i64>, %tbits:llvm<i64>, %fbits:llvm<i64>, %out:llvm<ptr>, %flag:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 2"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
     %a:llvm<double> = g.bitcast %abits
     %b:llvm<double> = g.bitcast %bbits
     %t:llvm<double> = g.bitcast %tbits
@@ -213,8 +213,8 @@ func @shared_sse41_64 {
 func @shared_avx_32 {
   attributes "target-features"="+avx"
   ^entry(%0:state, %abits:llvm<i32>, %bbits:llvm<i32>, %tbits:llvm<i32>, %fbits:llvm<i32>, %out:llvm<ptr>, %flag:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 2"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
     %a:llvm<float> = g.bitcast %abits
     %b:llvm<float> = g.bitcast %bbits
     %t:llvm<float> = g.bitcast %tbits
@@ -258,8 +258,8 @@ func @shared_avx_32 {
 func @shared_avx_64 {
   attributes "target-features"="+avx"
   ^entry(%0:state, %abits:llvm<i64>, %bbits:llvm<i64>, %tbits:llvm<i64>, %fbits:llvm<i64>, %out:llvm<ptr>, %flag:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 2"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
     %a:llvm<double> = g.bitcast %abits
     %b:llvm<double> = g.bitcast %bbits
     %t:llvm<double> = g.bitcast %tbits

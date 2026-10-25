@@ -16,8 +16,8 @@ declare i8 @wrapping_sum(ptr, i32)
 g = import generic
 func @neighbours {
   ^entry(%0:state, %board:llvm<ptr>, %numbers:llvm<ptr>, %pos:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 20"]
-    %2:llvm<i64> = g.constant [constant="i64 4"]
+    %1:llvm<i32> = g.iconst [20]
+    %2:llvm<i64> = g.iconst [4]
     %up:llvm<i32> = g.add [flags=("nsw")] %pos, %1
     %index:llvm<i64> = g.sext %up
     %square.p:llvm<ptr> = g.ptr_add %board, %index
@@ -32,18 +32,18 @@ func @neighbours {
 // ```output
 // func @neighbours {
 //   ^entry(%0:state, %board:llvm<ptr>, %numbers:llvm<ptr>, %pos:llvm<i32>):
-//     %1:llvm<i32> = g.constant [constant="i32 20"]
-//     %2:llvm<i64> = g.constant [constant="i64 4"]
+//     %1:llvm<i32> = g.iconst [20]
+//     %2:llvm<i64> = g.iconst [4]
 //     %3:llvm<i64> = g.sext %pos
 //     %4:llvm<ptr> = g.ptr_add %board, %3
-//     %5:llvm<i64> = g.constant [constant="i64 20"]
+//     %5:llvm<i64> = g.iconst [20]
 //     %square.p:llvm<ptr> = g.ptr_add %4, %5
 //     %square:llvm<i8>, %6:state = g.load [align=1] %square.p, %0
 //     %7:llvm<i64> = g.sext %pos
-//     %8:llvm<i64> = g.constant [constant="i64 4"]
+//     %8:llvm<i64> = g.iconst [4]
 //     %9:llvm<i64> = g.mul %7, %8
 //     %10:llvm<ptr> = g.ptr_add %numbers, %9
-//     %11:llvm<i64> = g.constant [constant="i64 80"]
+//     %11:llvm<i64> = g.iconst [80]
 //     %number.p:llvm<ptr> = g.ptr_add %10, %11
 //     %number:llvm<i32>, %12:state = g.load [align=4] %number.p, %6
 //     g.return
@@ -53,7 +53,7 @@ func @neighbours {
 // ```
 func @kept_sum {
   ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [-1]
     %left:llvm<i32> = g.add [flags=("nsw")] %pos, %1
     %index:llvm<i64> = g.sext %left
     %square.p:llvm<ptr> = g.ptr_add %board, %index
@@ -65,11 +65,11 @@ func @kept_sum {
 // ```output
 // func @kept_sum {
 //   ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
-//     %1:llvm<i32> = g.constant [constant="i32 -1"]
+//     %1:llvm<i32> = g.iconst [-1]
 //     %left:llvm<i32> = g.add [flags=("nsw")] %pos, %1
 //     %2:llvm<i64> = g.sext %pos
 //     %3:llvm<ptr> = g.ptr_add %board, %2
-//     %4:llvm<i64> = g.constant [constant="i64 -1"]
+//     %4:llvm<i64> = g.iconst [-1]
 //     %square.p:llvm<ptr> = g.ptr_add %3, %4
 //     %5:state = g.store [align=1] %square.p, %pos, %0
 //     g.return
@@ -79,7 +79,7 @@ func @kept_sum {
 // ```
 func @wrapping_sum {
   ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
     %right:llvm<i32> = g.add %pos, %1
     %index:llvm<i64> = g.sext %right
     %square.p:llvm<ptr> = g.ptr_add %board, %index
@@ -91,7 +91,7 @@ func @wrapping_sum {
 // ```output
 // func @wrapping_sum {
 //   ^entry(%0:state, %board:llvm<ptr>, %pos:llvm<i32>):
-//     %1:llvm<i32> = g.constant [constant="i32 1"]
+//     %1:llvm<i32> = g.iconst [1]
 //     %right:llvm<i32> = g.add %pos, %1
 //     %index:llvm<i64> = g.sext %right
 //     %square.p:llvm<ptr> = g.ptr_add %board, %index

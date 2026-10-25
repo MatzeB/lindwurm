@@ -11,30 +11,30 @@ g = import generic
 func @toffoli_two {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i64>, %x:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 16"]
+    %1:llvm<i64> = g.iconst [16]
     %2:llvm<i64> = g.poison
     %3:llvm<i64> = g.poison
     %4:llvm<i64> = g.poison
     %5:llvm<i64>, %6:state = g.load [align=8] %p, %0
-    %7:llvm<i64> = g.constant [constant="i64 8"]
+    %7:llvm<i64> = g.iconst [8]
     %8:llvm<ptr> = g.ptr_add %p, %7
     %9:llvm<i64>, %10:state = g.load [align=8] %8, %0
-    %11:llvm<i64> = g.constant [constant="i64 16"]
+    %11:llvm<i64> = g.iconst [16]
     %12:llvm<ptr> = g.ptr_add %p, %11
     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
-    %15:llvm<i64> = g.constant [constant="i64 24"]
+    %15:llvm<i64> = g.iconst [24]
     %16:llvm<ptr> = g.ptr_add %p, %15
     %17:llvm<i64>, %18:state = g.load [align=8] %16, %0
-    %19:llvm<i64> = g.constant [constant="i64 32"]
+    %19:llvm<i64> = g.iconst [32]
     %20:llvm<ptr> = g.ptr_add %p, %19
     %21:llvm<i64>, %22:state = g.load [align=8] %20, %0
-    %23:llvm<i64> = g.constant [constant="i64 40"]
+    %23:llvm<i64> = g.iconst [40]
     %24:llvm<ptr> = g.ptr_add %p, %23
     %25:llvm<i64>, %26:state = g.load [align=8] %24, %0
-    %27:llvm<i64> = g.constant [constant="i64 48"]
+    %27:llvm<i64> = g.iconst [48]
     %28:llvm<ptr> = g.ptr_add %p, %27
     %29:llvm<i64>, %30:state = g.load [align=8] %28, %0
-    %31:llvm<i64> = g.constant [constant="i64 56"]
+    %31:llvm<i64> = g.iconst [56]
     %32:llvm<ptr> = g.ptr_add %p, %31
     %33:llvm<i64>, %34:state = g.load [align=8] %32, %0
     %35:llvm<i64> = g.and %5, %m
@@ -73,9 +73,9 @@ func @toffoli_two {
 // func @toffoli_two {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i64>, %x:llvm<i64>):
-//     %1:llvm<i64> = g.constant [constant="i64 16"]
+//     %1:llvm<i64> = g.iconst [16]
 //     %2:llvm<i64>, %3:state = g.load [align=8] %p, %0
-//     %4:llvm<i64> = g.constant [constant="i64 16"]
+//     %4:llvm<i64> = g.iconst [16]
 //     %5:llvm<ptr> = g.ptr_add %p, %4
 //     %6:llvm<i64>, %7:state = g.load [align=8] %5, %0
 //     %8:llvm<i64> = g.and %2, %m
@@ -132,27 +132,27 @@ func @before_store {
     %1:llvm<i64> = g.poison
     %2:llvm<i64> = g.poison
     %3:llvm<i64> = g.poison
-    %4:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<i64> = g.iconst [0]
     %5:llvm<i64>, %6:state = g.load [align=8] %p, %0
-    %7:llvm<i64> = g.constant [constant="i64 8"]
+    %7:llvm<i64> = g.iconst [8]
     %8:llvm<ptr> = g.ptr_add %p, %7
     %9:llvm<i64>, %10:state = g.load [align=8] %8, %0
-    %11:llvm<i64> = g.constant [constant="i64 16"]
+    %11:llvm<i64> = g.iconst [16]
     %12:llvm<ptr> = g.ptr_add %p, %11
     %13:llvm<i64>, %14:state = g.load [align=8] %12, %0
-    %15:llvm<i64> = g.constant [constant="i64 24"]
+    %15:llvm<i64> = g.iconst [24]
     %16:llvm<ptr> = g.ptr_add %p, %15
     %17:llvm<i64>, %18:state = g.load [align=8] %16, %0
-    %19:llvm<i64> = g.constant [constant="i64 32"]
+    %19:llvm<i64> = g.iconst [32]
     %20:llvm<ptr> = g.ptr_add %p, %19
     %21:llvm<i64>, %22:state = g.load [align=8] %20, %0
-    %23:llvm<i64> = g.constant [constant="i64 40"]
+    %23:llvm<i64> = g.iconst [40]
     %24:llvm<ptr> = g.ptr_add %p, %23
     %25:llvm<i64>, %26:state = g.load [align=8] %24, %0
-    %27:llvm<i64> = g.constant [constant="i64 48"]
+    %27:llvm<i64> = g.iconst [48]
     %28:llvm<ptr> = g.ptr_add %p, %27
     %29:llvm<i64>, %30:state = g.load [align=8] %28, %0
-    %31:llvm<i64> = g.constant [constant="i64 56"]
+    %31:llvm<i64> = g.iconst [56]
     %32:llvm<ptr> = g.ptr_add %p, %31
     %33:llvm<i64>, %34:state = g.load [align=8] %32, %0
     %35:state = g.store [align=8] %4, %p, %44
@@ -173,7 +173,7 @@ func @before_store {
 // func @before_store {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %p:llvm<ptr>, %m:llvm<i64>):
-//     %1:llvm<i64> = g.constant [constant="i64 0"]
+//     %1:llvm<i64> = g.iconst [0]
 //     %2:llvm<i64>, %3:state = g.load [align=8] %p, %0
 //     %4:state = g.store [align=8] %1, %p, %3
 //     %5:llvm<i64> = g.and %2, %m

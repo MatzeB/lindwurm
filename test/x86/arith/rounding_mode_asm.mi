@@ -87,7 +87,7 @@ func @set {
 // ```
 func @set_upward {
   ^entry(%0:state):
-    %1:llvm<i32> = g.constant [constant="i32 2"]
+    %1:llvm<i32> = g.iconst [2]
     %llvm.set.rounding:llvm<ptr> = g.global [@llvm.set.rounding]
     %2:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %1, %0
     g.return
@@ -124,7 +124,7 @@ func @set_upward {
 // ```
 func @set_nearest {
   ^entry(%0:state):
-    %1:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [1]
     %llvm.set.rounding:llvm<ptr> = g.global [@llvm.set.rounding]
     %2:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %1, %0
     g.return

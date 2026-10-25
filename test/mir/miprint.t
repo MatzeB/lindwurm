@@ -36,9 +36,9 @@ Generic MIR preserves types, operation attributes and block exits as well.
   g = import generic
   func @miprint {
     ^entry(%0:state, %base:llvm<ptr>, %i:llvm<i64>):
-      %1:llvm<i64> = g.constant [constant="i64 42"]
+      %1:llvm<i64> = g.iconst [42]
       %bar:llvm<ptr> = g.global [@bar]
-      %2:llvm<i32> = g.constant [constant="i32 7"]
+      %2:llvm<i32> = g.iconst [7]
       %addr:llvm<ptr> = g.gep [source_element_type=llvm<i32>] %base, %i
       %val:llvm<i32>, %3:state = g.load %addr, %0
       %sum:llvm<i32> = g.add %val, %2

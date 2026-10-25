@@ -15,12 +15,12 @@ g = import generic
 // the loop, so the sum is one 64-bit `lea`, not a 32-bit one and a `movslq`.
 func @square_plus_offset {
   ^entry(%0:state, %queue:llvm<ptr>, %board:llvm<ptr>, %delta:llvm<ptr>, %out:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
-    %3:llvm<i64> = g.constant [constant="i64 2"]
-    %4:llvm<i8> = g.constant [constant="i8 0"]
-    %5:llvm<i8> = g.constant [constant="i8 0"]
-    %6:llvm<i64> = g.constant [constant="i64 2"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i8> = g.iconst [0]
+    %5:llvm<i8> = g.iconst [0]
+    %6:llvm<i64> = g.iconst [2]
     %offset:llvm<i32>, %7:state = g.load [align=4] %delta, %0
     g.br
     > ^loop %7, %1
@@ -111,7 +111,7 @@ func @two_arguments {
 // extended `nneg`: one `movslq (mem)` serves both.
 func @count_signed_and_nonnegative {
   ^entry(%0:state, %p:llvm<ptr>, %table:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %count:llvm<i32>, %2:state = g.load [align=4] %p, %0
     %index:llvm<i64> = g.sext %count
     %slot:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %table, %index

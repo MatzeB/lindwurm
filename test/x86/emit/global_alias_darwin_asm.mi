@@ -32,7 +32,7 @@ declare i32 @use(ptr)
 g = import generic
 func @_ZN1SC2Ev {
   ^entry(%0:state, %this:llvm<ptr>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %2:state = g.store [align=4] %1, %this, %0
     g.return
     > ^exit %2
@@ -66,7 +66,7 @@ func @use {
   ^entry(%0:state, %p:llvm<ptr>):
     %local_table:llvm<ptr> = g.global [@local_table]
     %second:llvm<ptr> = g.global [@second]
-    %1:llvm<i32> = g.constant [constant="i32 3"]
+    %1:llvm<i32> = g.iconst [3]
     %_ZN1SC1Ei:llvm<ptr> = g.global [@_ZN1SC1Ei]
     %_ZN1SC1Ev:llvm<ptr> = g.global [@_ZN1SC1Ev]
     %2:state = g.call [function_type=llvm<"void (ptr)">] %_ZN1SC1Ev, %p, %0

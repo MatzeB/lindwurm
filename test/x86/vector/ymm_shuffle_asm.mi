@@ -153,7 +153,7 @@ func @funnel_v4f64 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 4, i32 5, i32 6>"]
-    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %2:llvm<i64> = g.iconst [32]
     %a:llvm<<4 x double>>, %3:state = g.load [align=32] %p, %0
     %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
     %b:llvm<<4 x double>>, %4:state = g.load [align=32] %r, %0
@@ -180,7 +180,7 @@ func @funnel_v8i32 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14>"]
-    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %2:llvm<i64> = g.iconst [32]
     %a:llvm<<8 x i32>>, %3:state = g.load [align=32] %p, %0
     %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
     %b:llvm<<8 x i32>>, %4:state = g.load [align=32] %r, %0
@@ -206,7 +206,7 @@ func @funnel_v8i32 {
 func @shift_v4f64 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %x:llvm<double>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 poison, i32 0, i32 1, i32 2>"]
     %3:llvm<<4 x double>> = g.poison
     %a:llvm<<4 x double>>, %4:state = g.load [align=8] %p, %0
@@ -305,7 +305,7 @@ func @low_halves_v4i64 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 4, i32 5>"]
-    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %2:llvm<i64> = g.iconst [32]
     %a:llvm<<4 x i64>>, %3:state = g.load [align=8] %p, %0
     %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
     %b:llvm<<4 x i64>>, %4:state = g.load [align=8] %r, %0
@@ -331,7 +331,7 @@ func @interleave_v4f64 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 4, i32 1, i32 5>"]
-    %2:llvm<i64> = g.constant [constant="i64 32"]
+    %2:llvm<i64> = g.iconst [32]
     %a:llvm<<4 x double>>, %3:state = g.load [align=8] %p, %0
     %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %2
     %b:llvm<<4 x double>>, %4:state = g.load [align=8] %r, %0
@@ -459,13 +459,13 @@ func @trunc_sum_v8i64 {
 func @lanes_v4f64 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 24"]
-    %2:llvm<i64> = g.constant [constant="i64 16"]
-    %3:llvm<i64> = g.constant [constant="i64 8"]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
-    %5:llvm<i64> = g.constant [constant="i64 2"]
-    %6:llvm<i64> = g.constant [constant="i64 1"]
-    %7:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [24]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [2]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [0]
     %a:llvm<<4 x double>>, %8:state = g.load [align=8] %p, %0
     %b:llvm<<4 x double>> = g.fadd %a, %a
     %e0:llvm<double> = g.extract_element %b, %7
@@ -498,7 +498,7 @@ func @lanes_v4f64 {
 func @lane_v2i64 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [1]
     %a:llvm<<2 x i64>>, %2:state = g.load [align=8] %p, %0
     %b:llvm<<2 x i64>> = g.add %a, %a
     %e:llvm<i64> = g.extract_element %b, %1
@@ -517,7 +517,7 @@ func @lane_v2i64 {
 func @splat_v8f32 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 32"]
+    %1:llvm<i64> = g.iconst [32]
     %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
     %3:llvm<<4 x float>> = g.poison
     %v:llvm<<4 x float>>, %4:state = g.load [align=16] %p, %0
@@ -542,10 +542,10 @@ func @splat_after_insert_v4i64 {
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x i64>> = g.poison
-    %3:llvm<i64> = g.constant [constant="i64 2"]
+    %3:llvm<i64> = g.iconst [2]
     %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 poison, i32 poison>"]
     %5:llvm<<2 x i64>> = g.poison
-    %6:llvm<i64> = g.constant [constant="i64 16"]
+    %6:llvm<i64> = g.iconst [16]
     %v:llvm<<2 x i64>>, %7:state = g.load [align=8] %p, %0
     %a:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %6
     %x:llvm<i64>, %8:state = g.load [align=8] %a, %0

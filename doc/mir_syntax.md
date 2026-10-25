@@ -275,6 +275,10 @@ when it is not `ptr` (`g.global [ptr addrspace(1) @name]`) and any symbol
 attributes after it (`g.global [@name, dso_local=true]`); `g.thread_local`
 is written the same way, plus the TLS model the IR declares where it is not
 general dynamic (`g.thread_local [@x, tls=$g.tls.initial_exec]`).
+Integers are always `g.iconst` and floating-point values `g.fconst`, undef
+and poison `g.undef` and `g.poison`; `g.constant` holds the other constants
+in LLVM syntax, `g.constant [constant="<2 x i32> <i32 1, i32 2>"]`, and
+rejects one of those.
 
 A `g.fconst` value is exact in the format of its `llvm<...>` result type and
 prints as a C style hexadecimal literal: `0x1.8p+0`, `-0x0p+0`, `0x1p-1074`.

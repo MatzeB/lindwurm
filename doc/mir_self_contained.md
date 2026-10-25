@@ -49,7 +49,9 @@ below).
   `StageContext.source`.
 - Payloads (`LLVMSource`) of `g.global`, `g.thread_local` and
   `g.constant`. These are LLVM `GlobalValue`s, callee `Function`s among
-  them, and constants whose operands are such globals.
+  them, and constants whose operands are such globals. Integers,
+  floating-point values, undef and poison have no payload: `g.iconst`,
+  `g.fconst`, `g.undef` and `g.poison` define them.
 - Origin chains. `GenericAttributes.source`, `LLVMSource.value` and
   `GeneratedSource.origin` lead to the LLVM instruction an operation came
   from. `g.attr()` falls through to its fields.

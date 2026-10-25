@@ -14,8 +14,8 @@ declare double @takes(<2 x double>)
 g = import generic
 func @pair {
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<<2 x double>> = g.poison
     %x:llvm<<2 x double>> = g.insert_element %3, %a, %2
     %y:llvm<<2 x double>> = g.insert_element %x, %b, %1
@@ -32,10 +32,10 @@ func @pair {
 // ```
 func @sum {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<double> = g.constant [constant="double 2.000000e+00"]
-    %4:llvm<double> = g.constant [constant="double 1.000000e+00"]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<double> = g.fconst [0x1p+1]
+    %4:llvm<double> = g.fconst [0x1p+0]
     %pair:llvm<ptr> = g.global [@pair]
     %v:llvm<<2 x double>>, %5:state = g.call [function_type=llvm<"<2 x double> (double, double)">] %pair, %4, %3, %0
     %a:llvm<double> = g.extract_element %v, %2
@@ -69,8 +69,8 @@ func @sum {
 // ```
 func @fpair {
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
     %3:llvm<<2 x float>> = g.poison
     %x:llvm<<2 x float>> = g.insert_element %3, %a, %2
     %y:llvm<<2 x float>> = g.insert_element %x, %b, %1
@@ -98,7 +98,7 @@ func @fpair {
 // ```
 func @takes {
   ^entry(%0:state, %v:llvm<<2 x double>>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [1]
     %a:llvm<double> = g.extract_element %v, %1
     g.return
     > ^exit %0, %a

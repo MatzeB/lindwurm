@@ -41,15 +41,15 @@ declare i32 @main()
 g = import generic
 func @fib {
   ^entry(%0:state, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
-    %3:llvm<i64> = g.constant [constant="i64 1"]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
-    %5:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [-1]
     %fib:llvm<ptr> = g.global [@fib]
-    %6:llvm<i64> = g.constant [constant="i64 -3"]
-    %7:llvm<i64> = g.constant [constant="i64 1"]
-    %8:llvm<i64> = g.constant [constant="i64 2"]
+    %6:llvm<i64> = g.iconst [-3]
+    %7:llvm<i64> = g.iconst [1]
+    %8:llvm<i64> = g.iconst [2]
     %small:llvm<i1> = g.icmp [pred=$g.ult] %n, %8
     g.br [probabilities=(0x40000000, 0x40000000)] %small
     > ^done %0, %2
@@ -116,12 +116,12 @@ func @fib {
 // ```
 func @steps {
   ^entry(%0:state, %start:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 1000"]
-    %3:llvm<i32> = g.constant [constant="i32 -3"]
-    %4:llvm<i32> = g.constant [constant="i32 4"]
-    %5:llvm<i32> = g.constant [constant="i32 -3"]
-    %6:llvm<i32> = g.constant [constant="i32 3"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1000]
+    %3:llvm<i32> = g.iconst [-3]
+    %4:llvm<i32> = g.iconst [4]
+    %5:llvm<i32> = g.iconst [-3]
+    %6:llvm<i32> = g.iconst [3]
     %lsr.add:llvm<i32> = g.add %start, %6
     g.br
     > ^loop %0, %lsr.add, %1
@@ -159,10 +159,10 @@ func @steps {
 // ```
 func @wraps {
   ^entry(%0:state, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 2147483647"]
-    %2:llvm<i32> = g.constant [constant="i32 1000"]
-    %3:llvm<i32> = g.constant [constant="i32 -2147483647"]
-    %4:llvm<i32> = g.constant [constant="i32 1"]
+    %1:llvm<i32> = g.iconst [2147483647]
+    %2:llvm<i32> = g.iconst [1000]
+    %3:llvm<i32> = g.iconst [-2147483647]
+    %4:llvm<i32> = g.iconst [1]
     g.br
     > ^loop %0, %1
   ^loop(%5:state, %lsr.iv:llvm<i32>):
@@ -198,12 +198,12 @@ func @wraps {
 // ```
 func @two_entries {
   ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i1>):
-    %1:llvm<i64> = g.constant [constant="i64 1"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 2"]
-    %4:llvm<i64> = g.constant [constant="i64 100"]
-    %5:llvm<i64> = g.constant [constant="i64 2"]
-    %6:llvm<i64> = g.constant [constant="i64 -2"]
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [100]
+    %5:llvm<i64> = g.iconst [2]
+    %6:llvm<i64> = g.iconst [-2]
     g.br [probabilities=(0x40000000, 0x40000000)] %c
     > ^left %0
     > ^right %0
@@ -252,11 +252,11 @@ func @two_entries {
 // ```
 func @left {
   ^entry(%0:state, %n32:llvm<i32>, %start:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i32> = g.constant [constant="i32 -1"]
-    %4:llvm<i64> = g.constant [constant="i64 1"]
-    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [-1]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [0]
     %n:llvm<i64> = g.zext %n32
     %lsr.cast:llvm<i64> = g.zext %n32
     %lsr.neg:llvm<i64> = g.sub %5, %lsr.cast
@@ -302,28 +302,28 @@ func @left {
 // ```
 func @main {
   ^entry(%0:state):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %.fmt:llvm<ptr> = g.global [@.fmt]
     %printf:llvm<ptr> = g.global [@printf]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i32> = g.constant [constant="i32 1000"]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
-    %5:llvm<i32> = g.constant [constant="i32 20"]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i32> = g.iconst [1000]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i32> = g.iconst [20]
     %left:llvm<ptr> = g.global [@left]
-    %6:llvm<i32> = g.constant [constant="i32 2"]
-    %7:llvm<i1> = g.constant [constant="i1 false"]
-    %8:llvm<i64> = g.constant [constant="i64 0"]
-    %9:llvm<i64> = g.constant [constant="i64 3"]
-    %10:llvm<i1> = g.constant [constant="i1 true"]
-    %11:llvm<i64> = g.constant [constant="i64 0"]
-    %12:llvm<i64> = g.constant [constant="i64 3"]
+    %6:llvm<i32> = g.iconst [2]
+    %7:llvm<i1> = g.iconst [0]
+    %8:llvm<i64> = g.iconst [0]
+    %9:llvm<i64> = g.iconst [3]
+    %10:llvm<i1> = g.iconst [1]
+    %11:llvm<i64> = g.iconst [0]
+    %12:llvm<i64> = g.iconst [3]
     %two_entries:llvm<ptr> = g.global [@two_entries]
-    %13:llvm<i32> = g.constant [constant="i32 -2147483640"]
-    %14:llvm<i32> = g.constant [constant="i32 -2147483646"]
+    %13:llvm<i32> = g.iconst [-2147483640]
+    %14:llvm<i32> = g.iconst [-2147483646]
     %wraps:llvm<ptr> = g.global [@wraps]
-    %15:llvm<i32> = g.constant [constant="i32 20"]
+    %15:llvm<i32> = g.iconst [20]
     %steps:llvm<ptr> = g.global [@steps]
-    %16:llvm<i64> = g.constant [constant="i64 25"]
+    %16:llvm<i64> = g.iconst [25]
     %fib:llvm<ptr> = g.global [@fib]
     %f:llvm<i64>, %17:state = g.call [function_type=llvm<"i64 (i64)">] %fib, %16, %0
     %s:llvm<i32>, %18:state = g.call [function_type=llvm<"i32 (i32)">] %steps, %15, %17

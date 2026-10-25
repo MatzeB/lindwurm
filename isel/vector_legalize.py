@@ -80,7 +80,13 @@ from mir.state_join import join_states
 
 from .rewrite import declare_function
 
-_CONSTANTS = {ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue}
+_CONSTANTS = {
+    ops.I_Constant,
+    ops.I_IConst,
+    ops.I_FConst,
+    ops.I_UndefValue,
+    ops.I_PoisonValue,
+}
 _LANEWISE = {
     ops.I_Add,
     ops.I_Sub,

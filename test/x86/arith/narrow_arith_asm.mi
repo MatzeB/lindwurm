@@ -49,7 +49,7 @@ func @add_sext {
 }
 func @add_is_zero {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:llvm<i8> = g.constant [constant="i8 0"]
+    %1:llvm<i8> = g.iconst [0]
     %s:llvm<i8> = g.add %a, %b
     %c:llvm<i1> = g.icmp [pred=$g.eq] %s, %1
     %r:llvm<i32> = g.zext %c
@@ -59,7 +59,7 @@ func @add_is_zero {
 }
 func @sub_slt {
   ^entry(%0:state, %a:llvm<i16>, %b:llvm<i16>):
-    %1:llvm<i16> = g.constant [constant="i16 0"]
+    %1:llvm<i16> = g.iconst [0]
     %d:llvm<i16> = g.sub %a, %b
     %c:llvm<i1> = g.icmp [pred=$g.slt] %d, %1
     %r:llvm<i32> = g.zext %c
@@ -69,7 +69,7 @@ func @sub_slt {
 }
 func @sub_immediate {
   ^entry(%0:state, %a:llvm<i16>):
-    %1:llvm<i16> = g.constant [constant="i16 1000"]
+    %1:llvm<i16> = g.iconst [1000]
     %d:llvm<i16> = g.sub %a, %1
     %z:llvm<i32> = g.zext %d
     g.return
@@ -78,8 +78,8 @@ func @sub_immediate {
 }
 func @bitwise {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:llvm<i8> = g.constant [constant="i8 -16"]
-    %2:llvm<i8> = g.constant [constant="i8 3"]
+    %1:llvm<i8> = g.iconst [-16]
+    %2:llvm<i8> = g.iconst [3]
     %x:llvm<i8> = g.xor %a, %b
     %o:llvm<i8> = g.or %x, %2
     %n:llvm<i8> = g.and %o, %1
@@ -90,7 +90,7 @@ func @bitwise {
 }
 func @add_udiv {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:llvm<i8> = g.constant [constant="i8 7"]
+    %1:llvm<i8> = g.iconst [7]
     %2:state = g.arbitrary [state]
     %s:llvm<i8> = g.add %a, %b
     %q:llvm<i8> = g.udiv %s, %1, %2
@@ -101,7 +101,7 @@ func @add_udiv {
 }
 func @add_lshr {
   ^entry(%0:state, %a:llvm<i8>, %b:llvm<i8>):
-    %1:llvm<i8> = g.constant [constant="i8 3"]
+    %1:llvm<i8> = g.iconst [3]
     %s:llvm<i8> = g.add %a, %b
     %q:llvm<i8> = g.lshr %s, %1
     %z:llvm<i32> = g.zext %q
@@ -128,8 +128,8 @@ func @add_return {
 }
 func @not_i1 {
   ^entry(%0:state, %a:llvm<i32>):
-    %1:llvm<i1> = g.constant [constant="i1 true"]
-    %2:llvm<i32> = g.constant [constant="i32 5"]
+    %1:llvm<i1> = g.iconst [1]
+    %2:llvm<i32> = g.iconst [5]
     %c:llvm<i1> = g.icmp [pred=$g.sgt] %a, %2
     %n:llvm<i1> = g.xor %c, %1
     %r:llvm<i32> = g.zext %n
@@ -139,11 +139,11 @@ func @not_i1 {
 }
 func @count_i8 {
   ^entry(%0:state, %n:llvm<i8>):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
-    %2:llvm<i32> = g.constant [constant="i32 1000"]
-    %3:llvm<i32> = g.constant [constant="i32 119"]
-    %4:llvm<i32> = g.constant [constant="i32 1"]
-    %5:llvm<i8> = g.constant [constant="i8 -119"]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1000]
+    %3:llvm<i32> = g.iconst [119]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i8> = g.iconst [-119]
     %lsr.add1:llvm<i8> = g.add %n, %5
     %lsr.cast1:llvm<i32> = g.zext %lsr.add1
     %lsr.cast3:llvm<i8> = g.trunc %lsr.cast1
@@ -188,47 +188,47 @@ func @count_i8 {
 // ```
 func @main {
   ^entry(%0:state):
-    %1:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [0]
     %.fmt:llvm<ptr> = g.global [@.fmt]
     %printf:llvm<ptr> = g.global [@printf]
-    %2:llvm<i8> = g.constant [constant="i8 125"]
-    %3:llvm<i8> = g.constant [constant="i8 -126"]
+    %2:llvm<i8> = g.iconst [125]
+    %3:llvm<i8> = g.iconst [-126]
     %count_i8:llvm<ptr> = g.global [@count_i8]
-    %4:llvm<i32> = g.constant [constant="i32 9"]
-    %5:llvm<i32> = g.constant [constant="i32 3"]
+    %4:llvm<i32> = g.iconst [9]
+    %5:llvm<i32> = g.iconst [3]
     %not_i1:llvm<ptr> = g.global [@not_i1]
-    %6:llvm<i8> = g.constant [constant="i8 1"]
-    %7:llvm<i8> = g.constant [constant="i8 127"]
+    %6:llvm<i8> = g.iconst [1]
+    %7:llvm<i8> = g.iconst [127]
     %add_return:llvm<ptr> = g.global [@add_return]
-    %8:llvm<i8> = g.constant [constant="i8 100"]
-    %9:llvm<i8> = g.constant [constant="i8 -56"]
+    %8:llvm<i8> = g.iconst [100]
+    %9:llvm<i8> = g.iconst [-56]
     %add_store:llvm<ptr> = g.global [@add_store]
-    %10:llvm<i8> = g.constant [constant="i8 10"]
-    %11:llvm<i8> = g.constant [constant="i8 -6"]
+    %10:llvm<i8> = g.iconst [10]
+    %11:llvm<i8> = g.iconst [-6]
     %add_lshr:llvm<ptr> = g.global [@add_lshr]
-    %12:llvm<i8> = g.constant [constant="i8 10"]
-    %13:llvm<i8> = g.constant [constant="i8 -6"]
+    %12:llvm<i8> = g.iconst [10]
+    %13:llvm<i8> = g.iconst [-6]
     %add_udiv:llvm<ptr> = g.global [@add_udiv]
-    %14:llvm<i8> = g.constant [constant="i8 15"]
-    %15:llvm<i8> = g.constant [constant="i8 -86"]
+    %14:llvm<i8> = g.iconst [15]
+    %15:llvm<i8> = g.iconst [-86]
     %bitwise:llvm<ptr> = g.global [@bitwise]
-    %16:llvm<i16> = g.constant [constant="i16 500"]
+    %16:llvm<i16> = g.iconst [500]
     %sub_immediate:llvm<ptr> = g.global [@sub_immediate]
-    %17:llvm<i16> = g.constant [constant="i16 10000"]
-    %18:llvm<i16> = g.constant [constant="i16 -30000"]
+    %17:llvm<i16> = g.iconst [10000]
+    %18:llvm<i16> = g.iconst [-30000]
     %sub_slt:llvm<ptr> = g.global [@sub_slt]
-    %19:llvm<i8> = g.constant [constant="i8 1"]
-    %20:llvm<i8> = g.constant [constant="i8 -2"]
-    %21:llvm<i8> = g.constant [constant="i8 1"]
-    %22:llvm<i8> = g.constant [constant="i8 -1"]
+    %19:llvm<i8> = g.iconst [1]
+    %20:llvm<i8> = g.iconst [-2]
+    %21:llvm<i8> = g.iconst [1]
+    %22:llvm<i8> = g.iconst [-1]
     %add_is_zero:llvm<ptr> = g.global [@add_is_zero]
-    %23:llvm<i8> = g.constant [constant="i8 100"]
-    %24:llvm<i8> = g.constant [constant="i8 100"]
+    %23:llvm<i8> = g.iconst [100]
+    %24:llvm<i8> = g.iconst [100]
     %add_sext:llvm<ptr> = g.global [@add_sext]
-    %25:llvm<i8> = g.constant [constant="i8 100"]
-    %26:llvm<i8> = g.constant [constant="i8 -56"]
+    %25:llvm<i8> = g.iconst [100]
+    %26:llvm<i8> = g.iconst [-56]
     %add_zext:llvm<ptr> = g.global [@add_zext]
-    %27:llvm<i32> = g.constant [constant="i32 1"]
+    %27:llvm<i32> = g.iconst [1]
     %slot:llvm<ptr> = g.alloca [allocated_type=llvm<i8>] %27
     %r1:llvm<i32>, %28:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_zext, %26, %25, %0
     %r2:llvm<i32>, %29:state = g.call [function_type=llvm<"i32 (i8, i8)">] %add_sext, %24, %23, %28

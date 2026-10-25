@@ -13,7 +13,6 @@ from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.rewrite import set_attribute
-from llvm_ir.constants import ConstantFP, ConstantInt
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_NSW, AtomicOrdering, Predicate, TailCallKind
 from llvm_ir.types import IntegerType, PointerType
@@ -75,8 +74,11 @@ def test_memory_flags_gep_and_constant_payloads() -> None:
     gep = _ops(function, ops.I_GetElementPtr)[0]
     assert g.attr(gep, "inbounds") is True
     assert g.attr(gep, "source_element_type") == IntegerType(32)
-    constants = [g.payload(op.results[0]) for op in _ops(function, ops.I_Constant)]
-    assert sorted(c.value for c in constants if isinstance(c, ConstantInt)) == [-7, 42]
+    constants = [op.properties for op in _ops(function, ops.I_IConst)]
+    assert sorted(c.value for c in constants if isinstance(c, ops.IntConstant)) == [
+        -7,
+        42,
+    ]
 
 
 def test_carrier_identity_and_abi_annotations() -> None:
@@ -143,8 +145,10 @@ def test_float_bits_and_strings_do_not_require_str_monkeypatches() -> None:
     parsed = _roundtrip(function)
     assert parsed.name == "scheduled" and get_value_name(parsed.entry()) == "frame"
     assert g.attr(_ops(parsed, ops.I_Select)[0], "note") == 'true\n"quoted"\\text\t'
-    constants = [g.payload(op.results[0]) for op in _ops(parsed, ops.I_Constant)]
-    assert {c.bits for c in constants if isinstance(c, ConstantFP)} == {
+    constants = [
+        g.float_constant_bits(op.results[0]) for op in _ops(parsed, ops.I_FConst)
+    ]
+    assert set(constants) == {
         0x8000000000000000,
         0x7FF8000000000042,
     }
@@ -309,6 +313,9 @@ def test_defaults_and_implied_attributes_are_left_out() -> None:
         ("%x:llvm<i32> = g.fconst [0x1p+0]", "floating-point 'llvm<...>' result"),
         ("%x:llvm<double> = g.fconst [nan(5)]", "NaN payload is hexadecimal"),
         ('%x:llvm<i32> = g.constant [constant="i32 7 garbage"]', "trailing tokens"),
+        ('%x:llvm<i32> = g.constant [constant="i32 7"]', "defined by g.iconst"),
+        ('%x:llvm<float> = g.constant [constant="float 1.0"]', "defined by g.fconst"),
+        ('%x:llvm<i32> = g.constant [constant="i32 undef"]', "defined by g.undef"),
         ("%x:llvm<i32> = g.add [flags=(badflag)]", "unknown generic instruction flag"),
         ("%x:llvm<i32> = NotAnOpcode", "must use an imported dialect alias"),
         ("%x:x.gr64 = x.MOV64rr %missing", "expected a constraint"),

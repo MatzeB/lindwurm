@@ -13,7 +13,7 @@ declare double @flagged(double)
 g = import generic
 func @double_value {
   ^entry(%0:state, %x:llvm<double>):
-    %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+    %1:llvm<double> = g.fconst [0x1p+1]
     %r:llvm<double> = g.fmul %x, %1
     g.return
     > ^exit %0, %r
@@ -22,7 +22,7 @@ func @double_value {
 // ```output
 // func @double_value {
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+//     %1:llvm<double> = g.fconst [0x1p+1]
 //     %r:llvm<double> = g.fadd %x, %x
 //     g.return
 //     > ^exit %0, %r
@@ -31,7 +31,7 @@ func @double_value {
 // ```
 func @commuted {
   ^entry(%0:state, %x:llvm<float>):
-    %1:llvm<float> = g.constant [constant="float 2.000000e+00"]
+    %1:llvm<float> = g.fconst [0x1p+1]
     %r:llvm<float> = g.fmul %1, %x
     g.return
     > ^exit %0, %r
@@ -40,7 +40,7 @@ func @commuted {
 // ```output
 // func @commuted {
 //   ^entry(%0:state, %x:llvm<float>):
-//     %1:llvm<float> = g.constant [constant="float 2.000000e+00"]
+//     %1:llvm<float> = g.fconst [0x1p+1]
 //     %r:llvm<float> = g.fadd %x, %x
 //     g.return
 //     > ^exit %0, %r
@@ -67,7 +67,7 @@ func @vector_value {
 // ```
 func @negative_two {
   ^entry(%0:state, %x:llvm<double>):
-    %1:llvm<double> = g.constant [constant="double -2.000000e+00"]
+    %1:llvm<double> = g.fconst [-0x1p+1]
     %r:llvm<double> = g.fmul %x, %1
     g.return
     > ^exit %0, %r
@@ -76,7 +76,7 @@ func @negative_two {
 // ```output
 // func @negative_two {
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.constant [constant="double -2.000000e+00"]
+//     %1:llvm<double> = g.fconst [-0x1p+1]
 //     %r:llvm<double> = g.fmul %x, %1
 //     g.return
 //     > ^exit %0, %r
@@ -85,7 +85,7 @@ func @negative_two {
 // ```
 func @near_two {
   ^entry(%0:state, %x:llvm<double>):
-    %1:llvm<double> = g.constant [constant="double 0x4000000000000001"]
+    %1:llvm<double> = g.fconst [0x1.0000000000001p+1]
     %r:llvm<double> = g.fmul %x, %1
     g.return
     > ^exit %0, %r
@@ -94,7 +94,7 @@ func @near_two {
 // ```output
 // func @near_two {
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.constant [constant="double 0x4000000000000001"]
+//     %1:llvm<double> = g.fconst [0x1.0000000000001p+1]
 //     %r:llvm<double> = g.fmul %x, %1
 //     g.return
 //     > ^exit %0, %r
@@ -121,7 +121,7 @@ func @non_splat {
 // ```
 func @flagged {
   ^entry(%0:state, %x:llvm<double>):
-    %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+    %1:llvm<double> = g.fconst [0x1p+1]
     %r:llvm<double> = g.fmul [flags=("reassoc", "nsz")] %x, %1
     g.return
     > ^exit %0, %r
@@ -130,7 +130,7 @@ func @flagged {
 // ```output
 // func @flagged {
 //   ^entry(%0:state, %x:llvm<double>):
-//     %1:llvm<double> = g.constant [constant="double 2.000000e+00"]
+//     %1:llvm<double> = g.fconst [0x1p+1]
 //     %r:llvm<double> = g.fadd [flags=("reassoc", "nsz")] %x, %x
 //     g.return
 //     > ^exit %0, %r

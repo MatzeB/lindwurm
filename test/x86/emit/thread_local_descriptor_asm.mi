@@ -66,9 +66,9 @@ func @gd_address {
 // ```
 func @ld_sum {
   ^entry(%0:state, %i:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [0]
     %ld_array:llvm<ptr> = g.thread_local [@ld_array]
-    %2:llvm<i64> = g.constant [constant="i64 3"]
+    %2:llvm<i64> = g.iconst [3]
     %ld:llvm<ptr> = g.thread_local [@ld]
     %a:llvm<i64>, %3:state = g.load %ld, %0
     %j:llvm<i64> = g.and %i, %2

@@ -140,11 +140,7 @@ def _constant_mask(value: Value) -> list[bool | None] | None:
 
 
 def _is_constant(value: Value) -> bool:
-    return isinstance(value.owner, Operation) and value.owner.name in (
-        ops.I_Constant,
-        ops.I_UndefValue,
-        ops.I_PoisonValue,
-    )
+    return isinstance(value.owner, Operation) and _is_constant_op(value.owner)
 
 
 # Operations that make a mask from masks.
@@ -301,7 +297,13 @@ def _groups(ctx: _Context) -> list[list[Value]]:
 
 
 def _is_constant_op(operation: Operation) -> bool:
-    return operation.name in (ops.I_Constant, ops.I_UndefValue, ops.I_PoisonValue)
+    return operation.name in (
+        ops.I_Constant,
+        ops.I_IConst,
+        ops.I_FConst,
+        ops.I_UndefValue,
+        ops.I_PoisonValue,
+    )
 
 
 def _supported(ctx: _Context, group: list[Value]) -> bool | None:

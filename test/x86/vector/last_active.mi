@@ -15,7 +15,7 @@ func @last_i32 {
     %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 2, i32 4, i32 8>"]
     %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %4:llvm<<4 x i32>> = g.poison
-    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<i64> = g.iconst [0]
     %6:llvm<<4 x i32>> = g.poison
     %values:llvm<<4 x i32>>, %7:state = g.load [align=1] %data, %0
     %head:llvm<<4 x i32>> = g.insert_element %6, %bits, %5
@@ -31,14 +31,14 @@ func @last_i32 {
 // func @last_i32 {
 //   ^entry(%0:state, %data:llvm<ptr>, %bits:llvm<i32>, %fallback:llvm<i32>):
 //     %llvm.experimental.vector.extract.last.active.v4i32:llvm<ptr> = g.global [@llvm.experimental.vector.extract.last.active.v4i32]
-//     %1:llvm<i32> = g.constant [constant="i32 0"]
-//     %2:llvm<i32> = g.constant [constant="i32 0"]
-//     %3:llvm<i32> = g.constant [constant="i32 0"]
-//     %4:llvm<i32> = g.constant [constant="i32 0"]
-//     %5:llvm<i32> = g.constant [constant="i32 1"]
-//     %6:llvm<i32> = g.constant [constant="i32 2"]
-//     %7:llvm<i32> = g.constant [constant="i32 4"]
-//     %8:llvm<i32> = g.constant [constant="i32 8"]
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [0]
+//     %3:llvm<i32> = g.iconst [0]
+//     %4:llvm<i32> = g.iconst [0]
+//     %5:llvm<i32> = g.iconst [1]
+//     %6:llvm<i32> = g.iconst [2]
+//     %7:llvm<i32> = g.iconst [4]
+//     %8:llvm<i32> = g.iconst [8]
 //     %9:llvm<i32> = g.poison
 //     %10:llvm<i32> = g.poison
 //     %11:llvm<i32> = g.poison
@@ -59,10 +59,10 @@ func @last_i32 {
 //     %26:llvm<i32> = g.select %19, %25, %24
 //     %27:llvm<i32> = g.extract_element %values, %32
 //     %28:llvm<i32> = g.select %20, %27, %26
-//     %29:llvm<i64> = g.constant [constant="i64 0"]
-//     %30:llvm<i64> = g.constant [constant="i64 1"]
-//     %31:llvm<i64> = g.constant [constant="i64 2"]
-//     %32:llvm<i64> = g.constant [constant="i64 3"]
+//     %29:llvm<i64> = g.iconst [0]
+//     %30:llvm<i64> = g.iconst [1]
+//     %31:llvm<i64> = g.iconst [2]
+//     %32:llvm<i64> = g.iconst [3]
 //     g.return
 //     > ^exit %12, %28
 //   ^exit(%33:state, %34:llvm<i32>):
@@ -75,7 +75,7 @@ func @last_f64 {
     %2:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 2, i32 4, i32 8, i32 16, i32 32, i32 64, i32 128>"]
     %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
     %4:llvm<<8 x i32>> = g.poison
-    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<i64> = g.iconst [0]
     %6:llvm<<8 x i32>> = g.poison
     %values:llvm<<8 x double>>, %7:state = g.load [align=1] %data, %0
     %head:llvm<<8 x i32>> = g.insert_element %6, %bits, %5
@@ -93,22 +93,22 @@ func @last_f64 {
 // func @last_f64 {
 //   ^entry(%0:state, %data:llvm<ptr>, %bits:llvm<i32>, %fallback:llvm<i64>):
 //     %llvm.experimental.vector.extract.last.active.v8f64:llvm<ptr> = g.global [@llvm.experimental.vector.extract.last.active.v8f64]
-//     %1:llvm<i32> = g.constant [constant="i32 0"]
-//     %2:llvm<i32> = g.constant [constant="i32 0"]
-//     %3:llvm<i32> = g.constant [constant="i32 0"]
-//     %4:llvm<i32> = g.constant [constant="i32 0"]
-//     %5:llvm<i32> = g.constant [constant="i32 0"]
-//     %6:llvm<i32> = g.constant [constant="i32 0"]
-//     %7:llvm<i32> = g.constant [constant="i32 0"]
-//     %8:llvm<i32> = g.constant [constant="i32 0"]
-//     %9:llvm<i32> = g.constant [constant="i32 1"]
-//     %10:llvm<i32> = g.constant [constant="i32 2"]
-//     %11:llvm<i32> = g.constant [constant="i32 4"]
-//     %12:llvm<i32> = g.constant [constant="i32 8"]
-//     %13:llvm<i32> = g.constant [constant="i32 16"]
-//     %14:llvm<i32> = g.constant [constant="i32 32"]
-//     %15:llvm<i32> = g.constant [constant="i32 64"]
-//     %16:llvm<i32> = g.constant [constant="i32 128"]
+//     %1:llvm<i32> = g.iconst [0]
+//     %2:llvm<i32> = g.iconst [0]
+//     %3:llvm<i32> = g.iconst [0]
+//     %4:llvm<i32> = g.iconst [0]
+//     %5:llvm<i32> = g.iconst [0]
+//     %6:llvm<i32> = g.iconst [0]
+//     %7:llvm<i32> = g.iconst [0]
+//     %8:llvm<i32> = g.iconst [0]
+//     %9:llvm<i32> = g.iconst [1]
+//     %10:llvm<i32> = g.iconst [2]
+//     %11:llvm<i32> = g.iconst [4]
+//     %12:llvm<i32> = g.iconst [8]
+//     %13:llvm<i32> = g.iconst [16]
+//     %14:llvm<i32> = g.iconst [32]
+//     %15:llvm<i32> = g.iconst [64]
+//     %16:llvm<i32> = g.iconst [128]
 //     %17:llvm<i32> = g.poison
 //     %18:llvm<i32> = g.poison
 //     %19:llvm<i32> = g.poison
@@ -117,25 +117,25 @@ func @last_f64 {
 //     %22:llvm<i32> = g.poison
 //     %23:llvm<i32> = g.poison
 //     %24:llvm<double>, %25:state = g.load [align=1] %data, %0
-//     %26:llvm<i64> = g.constant [constant="i64 8"]
+//     %26:llvm<i64> = g.iconst [8]
 //     %27:llvm<ptr> = g.ptr_add %data, %26
 //     %28:llvm<double>, %29:state = g.load [align=1] %27, %0
-//     %30:llvm<i64> = g.constant [constant="i64 16"]
+//     %30:llvm<i64> = g.iconst [16]
 //     %31:llvm<ptr> = g.ptr_add %data, %30
 //     %32:llvm<double>, %33:state = g.load [align=1] %31, %0
-//     %34:llvm<i64> = g.constant [constant="i64 24"]
+//     %34:llvm<i64> = g.iconst [24]
 //     %35:llvm<ptr> = g.ptr_add %data, %34
 //     %36:llvm<double>, %37:state = g.load [align=1] %35, %0
-//     %38:llvm<i64> = g.constant [constant="i64 32"]
+//     %38:llvm<i64> = g.iconst [32]
 //     %39:llvm<ptr> = g.ptr_add %data, %38
 //     %40:llvm<double>, %41:state = g.load [align=1] %39, %0
-//     %42:llvm<i64> = g.constant [constant="i64 40"]
+//     %42:llvm<i64> = g.iconst [40]
 //     %43:llvm<ptr> = g.ptr_add %data, %42
 //     %44:llvm<double>, %45:state = g.load [align=1] %43, %0
-//     %46:llvm<i64> = g.constant [constant="i64 48"]
+//     %46:llvm<i64> = g.iconst [48]
 //     %47:llvm<ptr> = g.ptr_add %data, %46
 //     %48:llvm<double>, %49:state = g.load [align=1] %47, %0
-//     %50:llvm<i64> = g.constant [constant="i64 56"]
+//     %50:llvm<i64> = g.iconst [56]
 //     %51:llvm<ptr> = g.ptr_add %data, %50
 //     %52:llvm<double>, %53:state = g.load [align=1] %51, %0
 //     %54:llvm<i32> = g.and %bits, %9

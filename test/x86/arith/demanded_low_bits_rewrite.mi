@@ -12,7 +12,7 @@ g = import generic
 // Multiplications whose products are read as bytes.
 func @times_255 {
   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 255"]
+    %1:llvm<i32> = g.iconst [255]
     %m:llvm<i32> = g.mul [flags=("nuw")] %q, %1
     %s:llvm<i32> = g.sub %x, %m
     %t:llvm<i8> = g.trunc %s
@@ -23,9 +23,9 @@ func @times_255 {
 // ```output
 // func @times_255 {
 //   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
-//     %1:llvm<i32> = g.constant [constant="i32 255"]
-//     %2:llvm<i32> = g.constant [constant="i32 -1"]
-//     %3:llvm<i32> = g.constant [constant="i32 0"]
+//     %1:llvm<i32> = g.iconst [255]
+//     %2:llvm<i32> = g.iconst [-1]
+//     %3:llvm<i32> = g.iconst [0]
 //     %s:llvm<i32> = g.add %x, %q
 //     %t:llvm<i8> = g.trunc %s
 //     g.return
@@ -35,7 +35,7 @@ func @times_255 {
 // ```
 func @times_254 {
   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 254"]
+    %1:llvm<i32> = g.iconst [254]
     %m:llvm<i32> = g.mul %q, %1
     %s:llvm<i32> = g.add %x, %m
     %t:llvm<i8> = g.trunc %s
@@ -46,11 +46,11 @@ func @times_254 {
 // ```output
 // func @times_254 {
 //   ^entry(%0:state, %x:llvm<i32>, %q:llvm<i32>):
-//     %1:llvm<i32> = g.constant [constant="i32 254"]
-//     %2:llvm<i32> = g.constant [constant="i32 -2"]
-//     %3:llvm<i32> = g.constant [constant="i32 1"]
+//     %1:llvm<i32> = g.iconst [254]
+//     %2:llvm<i32> = g.iconst [-2]
+//     %3:llvm<i32> = g.iconst [1]
 //     %4:llvm<i32> = g.shl %q, %3
-//     %5:llvm<i32> = g.constant [constant="i32 0"]
+//     %5:llvm<i32> = g.iconst [0]
 //     %s:llvm<i32> = g.sub %x, %4
 //     %t:llvm<i8> = g.trunc %s
 //     g.return

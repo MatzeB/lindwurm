@@ -14,14 +14,14 @@ g = import generic
 func @columns8 {
   attributes nounwind "target-cpu"="haswell"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 224"]
-    %2:llvm<i64> = g.constant [constant="i64 192"]
-    %3:llvm<i64> = g.constant [constant="i64 160"]
-    %4:llvm<i64> = g.constant [constant="i64 128"]
-    %5:llvm<i64> = g.constant [constant="i64 96"]
-    %6:llvm<i64> = g.constant [constant="i64 64"]
-    %7:llvm<i64> = g.constant [constant="i64 32"]
-    %8:llvm<i64> = g.constant [constant="i64 0"]
+    %1:llvm<i64> = g.iconst [224]
+    %2:llvm<i64> = g.iconst [192]
+    %3:llvm<i64> = g.iconst [160]
+    %4:llvm<i64> = g.iconst [128]
+    %5:llvm<i64> = g.iconst [96]
+    %6:llvm<i64> = g.iconst [64]
+    %7:llvm<i64> = g.iconst [32]
+    %8:llvm<i64> = g.iconst [0]
     %9:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 15, i32 23, i32 31, i32 39, i32 47, i32 55, i32 63>"]
     %10:llvm<<64 x i32>> = g.poison
     %11:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 6, i32 14, i32 22, i32 30, i32 38, i32 46, i32 54, i32 62>"]
@@ -116,13 +116,13 @@ func @columns4d {
   attributes nounwind "target-cpu"="haswell"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 2.000000e+00, double 3.000000e+00, double 4.000000e+00>"]
-    %2:llvm<i64> = g.constant [constant="i64 96"]
+    %2:llvm<i64> = g.iconst [96]
     %3:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 2.000000e+00, double 3.000000e+00, double 4.000000e+00>"]
-    %4:llvm<i64> = g.constant [constant="i64 64"]
+    %4:llvm<i64> = g.iconst [64]
     %5:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 2.000000e+00, double 3.000000e+00, double 4.000000e+00>"]
-    %6:llvm<i64> = g.constant [constant="i64 32"]
+    %6:llvm<i64> = g.iconst [32]
     %7:llvm<<4 x double>> = g.constant [constant="<4 x double> <double 1.000000e+00, double 2.000000e+00, double 3.000000e+00, double 4.000000e+00>"]
-    %8:llvm<i64> = g.constant [constant="i64 0"]
+    %8:llvm<i64> = g.iconst [0]
     %9:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 7, i32 11, i32 15>"]
     %10:llvm<<16 x double>> = g.poison
     %11:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 6, i32 10, i32 14>"]

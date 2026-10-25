@@ -49,7 +49,7 @@ g = import generic
 func @ctlz8_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.i8:llvm<ptr> = g.global [@llvm.ctlz.i8]
     %2:state = g.arbitrary [state]
     %r:llvm<i8>, %3:state = g.call [function_type=llvm<"i8 (i8, i1)">] %llvm.ctlz.i8, %x, %1, %2
@@ -67,7 +67,7 @@ func @ctlz8_v3 {
 func @ctlz8_poison_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i8:llvm<ptr> = g.global [@llvm.ctlz.i8]
     %2:state = g.arbitrary [state]
     %r:llvm<i8>, %3:state = g.call [function_type=llvm<"i8 (i8, i1)">] %llvm.ctlz.i8, %x, %1, %2
@@ -85,7 +85,7 @@ func @ctlz8_poison_v3 {
 func @ctlz16_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.i16:llvm<ptr> = g.global [@llvm.ctlz.i16]
     %2:state = g.arbitrary [state]
     %r:llvm<i16>, %3:state = g.call [function_type=llvm<"i16 (i16, i1)">] %llvm.ctlz.i16, %x, %1, %2
@@ -101,7 +101,7 @@ func @ctlz16_v3 {
 func @ctlz16_poison_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i1> = g.iconst [1]
     %llvm.ctlz.i16:llvm<ptr> = g.global [@llvm.ctlz.i16]
     %2:state = g.arbitrary [state]
     %r:llvm<i16>, %3:state = g.call [function_type=llvm<"i16 (i16, i1)">] %llvm.ctlz.i16, %x, %1, %2
@@ -117,7 +117,7 @@ func @ctlz16_poison_v3 {
 func @ctlz32_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %2:state = g.arbitrary [state]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %1, %2
@@ -133,7 +133,7 @@ func @ctlz32_v3 {
 func @ctlz64_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.i64:llvm<ptr> = g.global [@llvm.ctlz.i64]
     %2:state = g.arbitrary [state]
     %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.ctlz.i64, %x, %1, %2
@@ -149,7 +149,7 @@ func @ctlz64_v3 {
 func @cttz8_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.i8:llvm<ptr> = g.global [@llvm.cttz.i8]
     %2:state = g.arbitrary [state]
     %r:llvm<i8>, %3:state = g.call [function_type=llvm<"i8 (i8, i1)">] %llvm.cttz.i8, %x, %1, %2
@@ -166,7 +166,7 @@ func @cttz8_v3 {
 func @cttz8_poison_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i8>):
-    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i1> = g.iconst [1]
     %llvm.cttz.i8:llvm<ptr> = g.global [@llvm.cttz.i8]
     %2:state = g.arbitrary [state]
     %r:llvm<i8>, %3:state = g.call [function_type=llvm<"i8 (i8, i1)">] %llvm.cttz.i8, %x, %1, %2
@@ -182,7 +182,7 @@ func @cttz8_poison_v3 {
 func @cttz16_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.i16:llvm<ptr> = g.global [@llvm.cttz.i16]
     %2:state = g.arbitrary [state]
     %r:llvm<i16>, %3:state = g.call [function_type=llvm<"i16 (i16, i1)">] %llvm.cttz.i16, %x, %1, %2
@@ -199,7 +199,7 @@ func @cttz16_v3 {
 func @cttz16_poison_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i16>):
-    %1:llvm<i1> = g.constant [constant="i1 true"]
+    %1:llvm<i1> = g.iconst [1]
     %llvm.cttz.i16:llvm<ptr> = g.global [@llvm.cttz.i16]
     %2:state = g.arbitrary [state]
     %r:llvm<i16>, %3:state = g.call [function_type=llvm<"i16 (i16, i1)">] %llvm.cttz.i16, %x, %1, %2
@@ -215,7 +215,7 @@ func @cttz16_poison_v3 {
 func @cttz32_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i32>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.i32:llvm<ptr> = g.global [@llvm.cttz.i32]
     %2:state = g.arbitrary [state]
     %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.cttz.i32, %x, %1, %2
@@ -231,7 +231,7 @@ func @cttz32_v3 {
 func @cttz64_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %x:llvm<i64>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.i64:llvm<ptr> = g.global [@llvm.cttz.i64]
     %2:state = g.arbitrary [state]
     %r:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (i64, i1)">] %llvm.cttz.i64, %x, %1, %2
@@ -325,7 +325,7 @@ func @ctpop64_load_v3 {
 func @ctlz32_load_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %2:state = g.arbitrary [state]
     %x:llvm<i32>, %3:state = g.load %p, %0
@@ -342,7 +342,7 @@ func @ctlz32_load_v3 {
 func @cttz64_load_v3 {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i1> = g.constant [constant="i1 false"]
+    %1:llvm<i1> = g.iconst [0]
     %llvm.cttz.i64:llvm<ptr> = g.global [@llvm.cttz.i64]
     %2:state = g.arbitrary [state]
     %x:llvm<i64>, %3:state = g.load %p, %0
@@ -359,13 +359,13 @@ func @cttz64_load_v3 {
 func @ctpop_sum_haswell {
   attributes nounwind "target-cpu"="haswell"
   ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 0"]
-    %4:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [1]
     %llvm.ctpop.i64:llvm<ptr> = g.global [@llvm.ctpop.i64]
-    %5:llvm<i64> = g.constant [constant="i64 3"]
-    %6:llvm<i64> = g.constant [constant="i64 0"]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [0]
     %7:state = g.arbitrary [state]
     %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %6
     g.br [probabilities=(0x30000000, 0x50000000)] %empty

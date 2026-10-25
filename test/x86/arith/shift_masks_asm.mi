@@ -28,7 +28,7 @@ g = import generic
 func @masked_zext64 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 63"]
+    %1:llvm<i32> = g.iconst [63]
     %m:llvm<i32> = g.and %n, %1
     %c:llvm<i64> = g.zext %m
     %r:llvm<i64> = g.lshr %x, %c
@@ -46,7 +46,7 @@ func @masked_zext64 {
 func @masked_zext32 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i32>, %n:llvm<i8>):
-    %1:llvm<i8> = g.constant [constant="i8 31"]
+    %1:llvm<i8> = g.iconst [31]
     %m:llvm<i8> = g.and %n, %1
     %c:llvm<i32> = g.zext %m
     %r:llvm<i32> = g.shl %x, %c
@@ -64,7 +64,7 @@ func @masked_zext32 {
 func @masked_arith64 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 63"]
+    %1:llvm<i32> = g.iconst [63]
     %m:llvm<i32> = g.and %n, %1
     %c:llvm<i64> = g.zext %m
     %r:llvm<i64> = g.ashr %x, %c
@@ -82,7 +82,7 @@ func @masked_arith64 {
 func @shared_count64 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 63"]
+    %1:llvm<i32> = g.iconst [63]
     %m:llvm<i32> = g.and %n, %1
     %c:llvm<i64> = g.zext %m
     %s:llvm<i64> = g.lshr %x, %c
@@ -103,7 +103,7 @@ func @shared_count64 {
 func @insufficient_mask64 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 31"]
+    %1:llvm<i32> = g.iconst [31]
     %m:llvm<i32> = g.and %n, %1
     %c:llvm<i64> = g.zext %m
     %r:llvm<i64> = g.lshr %x, %c
@@ -122,7 +122,7 @@ func @insufficient_mask64 {
 func @narrow_shift16 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
-    %1:llvm<i16> = g.constant [constant="i16 15"]
+    %1:llvm<i16> = g.iconst [15]
     %m:llvm<i16> = g.and %n, %1
     %r:llvm<i16> = g.lshr %x, %m
     g.return
@@ -158,8 +158,8 @@ func @tiny_count64 {
 func @low_mask64 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [-1]
     %s:llvm<i64> = g.shl [flags=("nsw")] %2, %n
     %m:llvm<i64> = g.xor %s, %1
     %r:llvm<i64> = g.and %x, %m
@@ -177,8 +177,8 @@ func @low_mask64 {
 func @low_mask32 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
-    %2:llvm<i32> = g.constant [constant="i32 -1"]
+    %1:llvm<i32> = g.iconst [-1]
+    %2:llvm<i32> = g.iconst [-1]
     %s:llvm<i32> = g.shl %2, %n
     %m:llvm<i32> = g.xor %1, %s
     %r:llvm<i32> = g.and %m, %x
@@ -196,11 +196,11 @@ func @low_mask32 {
 func @masked_extract64 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i32>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
-    %3:llvm<i32> = g.constant [constant="i32 63"]
-    %4:llvm<i32> = g.constant [constant="i32 63"]
-    %5:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i32> = g.iconst [63]
+    %4:llvm<i32> = g.iconst [63]
+    %5:llvm<i32> = g.iconst [0]
     %neg:llvm<i32> = g.sub %5, %n
     %a:llvm<i32> = g.and %neg, %4
     %b:llvm<i32> = g.and %n, %3
@@ -228,11 +228,11 @@ func @masked_extract64 {
 func @masked_extract32 {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 -1"]
-    %2:llvm<i32> = g.constant [constant="i32 -1"]
-    %3:llvm<i32> = g.constant [constant="i32 31"]
-    %4:llvm<i32> = g.constant [constant="i32 31"]
-    %5:llvm<i32> = g.constant [constant="i32 0"]
+    %1:llvm<i32> = g.iconst [-1]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<i32> = g.iconst [31]
+    %4:llvm<i32> = g.iconst [31]
+    %5:llvm<i32> = g.iconst [0]
     %neg:llvm<i32> = g.sub %5, %n
     %a:llvm<i32> = g.and %neg, %4
     %b:llvm<i32> = g.and %n, %3
@@ -258,8 +258,8 @@ func @masked_extract32 {
 func @not_all_ones {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
-    %2:llvm<i64> = g.constant [constant="i64 -2"]
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [-2]
     %s:llvm<i64> = g.shl %2, %n
     %m:llvm<i64> = g.xor %s, %1
     %r:llvm<i64> = g.and %x, %m
@@ -279,8 +279,8 @@ func @not_all_ones {
 func @shared_low_mask {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [-1]
     %s:llvm<i64> = g.shl %2, %n
     %m:llvm<i64> = g.xor %s, %1
     %a:llvm<i64> = g.and %x, %m
@@ -303,8 +303,8 @@ func @shared_low_mask {
 func @shared_shift {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [-1]
     %s:llvm<i64> = g.shl %2, %n
     %m:llvm<i64> = g.xor %s, %1
     %a:llvm<i64> = g.and %x, %m
@@ -326,8 +326,8 @@ func @shared_shift {
 func @narrow_low_mask {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i16>, %n:llvm<i16>):
-    %1:llvm<i16> = g.constant [constant="i16 -1"]
-    %2:llvm<i16> = g.constant [constant="i16 -1"]
+    %1:llvm<i16> = g.iconst [-1]
+    %2:llvm<i16> = g.iconst [-1]
     %s:llvm<i16> = g.shl %2, %n
     %m:llvm<i16> = g.xor %s, %1
     %r:llvm<i16> = g.and %x, %m
@@ -347,7 +347,7 @@ func @narrow_low_mask {
 func @baseline_shift64 {
   attributes "target-features"="-bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i32>):
-    %1:llvm<i32> = g.constant [constant="i32 63"]
+    %1:llvm<i32> = g.iconst [63]
     %m:llvm<i32> = g.and %n, %1
     %c:llvm<i64> = g.zext %m
     %r:llvm<i64> = g.lshr %x, %c
@@ -367,8 +367,8 @@ func @baseline_shift64 {
 func @baseline_low_mask {
   attributes "target-features"="-bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 -1"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [-1]
+    %2:llvm<i64> = g.iconst [-1]
     %s:llvm<i64> = g.shl %2, %n
     %m:llvm<i64> = g.xor %s, %1
     %r:llvm<i64> = g.and %x, %m
@@ -390,9 +390,9 @@ func @baseline_low_mask {
 func @masked_bit_test {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i32>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
-    %3:llvm<i32> = g.constant [constant="i32 63"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [63]
     %m:llvm<i32> = g.and %n, %3
     %c:llvm<i64> = g.zext %m
     %s:llvm<i64> = g.lshr %x, %c
@@ -414,9 +414,9 @@ func @masked_bit_test {
 func @low_mask_zero {
   attributes "target-features"="+bmi,+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 -1"]
-    %3:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %3:llvm<i64> = g.iconst [-1]
     %s:llvm<i64> = g.shl %3, %n
     %m:llvm<i64> = g.xor %s, %2
     %r:llvm<i64> = g.and %x, %m

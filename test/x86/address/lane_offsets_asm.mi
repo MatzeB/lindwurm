@@ -17,17 +17,17 @@ g = import generic
 func @column {
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>, %col:llvm<i64>):
     %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 1024"]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1024]
     %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8, i64 8, i64 8, i64 8>"]
-    %5:llvm<i64> = g.constant [constant="i64 4"]
-    %6:llvm<i64> = g.constant [constant="i64 3"]
+    %5:llvm<i64> = g.iconst [4]
+    %6:llvm<i64> = g.iconst [3]
     %7:llvm<<4 x double>> = g.poison
     %8:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %9:llvm<i32> = g.constant [constant="i32 8"]
+    %9:llvm<i32> = g.iconst [8]
     %10:llvm<<4 x double>> = g.poison
     %11:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %12:llvm<i32> = g.constant [constant="i32 8"]
+    %12:llvm<i32> = g.iconst [8]
     %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
     %13:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 4, i64 4, i64 4>"]
     g.br
@@ -83,16 +83,16 @@ func @column {
 // ```
 func @apart {
   ^entry(%0:state, %a:llvm<ptr>, %out:llvm<ptr>, %start:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 0"]
-    %2:llvm<i64> = g.constant [constant="i64 1024"]
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1024]
     %3:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8, i64 8, i64 8, i64 9>"]
-    %4:llvm<i64> = g.constant [constant="i64 4"]
-    %5:llvm<i64> = g.constant [constant="i64 3"]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [3]
     %6:llvm<<4 x double>> = g.poison
     %7:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
-    %8:llvm<i32> = g.constant [constant="i32 8"]
+    %8:llvm<i32> = g.iconst [8]
     %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
-    %9:llvm<i64> = g.constant [constant="i64 2"]
+    %9:llvm<i64> = g.iconst [2]
     %10:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
     %init:llvm<<4 x i64>> = g.insert_element %10, %start, %9
     g.br
@@ -142,14 +142,14 @@ func @apart {
 // ```
 func @distribute {
   ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>, %out:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 3"]
-    %2:llvm<i64> = g.constant [constant="i64 2"]
-    %3:llvm<i64> = g.constant [constant="i64 5"]
-    %4:llvm<i64> = g.constant [constant="i64 3"]
-    %5:llvm<i64> = g.constant [constant="i64 1"]
-    %6:llvm<i64> = g.constant [constant="i64 1099511627776"]
-    %7:llvm<i64> = g.constant [constant="i64 5"]
-    %8:llvm<i64> = g.constant [constant="i64 3"]
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [5]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [1099511627776]
+    %7:llvm<i64> = g.iconst [5]
+    %8:llvm<i64> = g.iconst [3]
     %x3:llvm<i64> = g.add %x, %8
     %x15:llvm<i64> = g.mul %x3, %7
     %9:state = g.store [align=8] %x15, %out, %0
@@ -185,11 +185,11 @@ func @multiples {
   attributes "target-cpu"="skylake"
   ^entry(%0:state, %out:llvm<ptr>):
     %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
-    %2:llvm<i64> = g.constant [constant="i64 0"]
-    %3:llvm<i64> = g.constant [constant="i64 1024"]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1024]
     %4:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 4, i64 4, i64 4>"]
-    %5:llvm<i64> = g.constant [constant="i64 4"]
-    %6:llvm<i64> = g.constant [constant="i64 3"]
+    %5:llvm<i64> = g.iconst [4]
+    %6:llvm<i64> = g.iconst [3]
     %7:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 12345, i64 12345, i64 12345, i64 12345>"]
     g.br
     > ^loop %0, %2, %1

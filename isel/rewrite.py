@@ -17,11 +17,11 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import matchers as g
 from isel.generic_ops import (
     GenericAttributes,
-    LLVMSource,
     LLVMValueType,
     constant_operation_name,
+    constant_properties,
 )
-from llvm_ir.constants import Constant, UndefValue
+from llvm_ir.constants import Constant
 from llvm_ir.function import Function
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, PointerType, Type, typ_void
@@ -75,9 +75,7 @@ def as_value(block: Block, value: Value | Operation | Constant) -> Value:
         return g.result_value(value)
     assert isinstance(value, Constant)
     operation = Operation(
-        constant_operation_name(value),
-        block,
-        None if isinstance(value, UndefValue) else LLVMSource(value),
+        constant_operation_name(value), block, constant_properties(value)
     )
     result = operation.add_result(LLVMValueType(value.type))
     _append_operation(block, operation)

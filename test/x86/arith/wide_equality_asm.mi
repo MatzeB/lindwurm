@@ -49,7 +49,7 @@ func @differs_from_ok {
 // ```
 func @is_pattern {
   ^entry(%0:state, %p:llvm<ptr>):
-    %1:llvm<i512> = g.constant [constant="i512 -1"]
+    %1:llvm<i512> = g.iconst [-1]
     %a:llvm<i512>, %2:state = g.load [align=8] %p, %0
     %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
     g.return

@@ -310,7 +310,7 @@ def _rewritten(
             if g.int_constant(o.value) is not None
         )
         for op in function.entry()
-        if op.name not in (ops.I_Constant, ops.I_Return)
+        if op.name not in (ops.I_Constant, ops.I_IConst, ops.I_FConst, ops.I_Return)
     ]
 
 

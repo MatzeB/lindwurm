@@ -7,14 +7,14 @@ declare i64 @multi_exit(ptr, i64)
 g = import generic
 func @multi_exit {
   ^entry(%0:state, %input:llvm<ptr>, %n:llvm<i64>):
-    %1:llvm<i64> = g.constant [constant="i64 3"]
-    %2:llvm<i64> = g.constant [constant="i64 2"]
-    %3:llvm<i64> = g.constant [constant="i64 1"]
-    %4:llvm<i64> = g.constant [constant="i64 0"]
-    %5:llvm<i64> = g.constant [constant="i64 1"]
-    %6:llvm<i8> = g.constant [constant="i8 1"]
-    %7:llvm<i8> = g.constant [constant="i8 0"]
-    %8:llvm<i64> = g.constant [constant="i64 -1"]
+    %1:llvm<i64> = g.iconst [3]
+    %2:llvm<i64> = g.iconst [2]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i8> = g.iconst [1]
+    %7:llvm<i8> = g.iconst [0]
+    %8:llvm<i64> = g.iconst [-1]
     %lsr.add:llvm<i64> = g.add %n, %8
     g.br
     > ^header %0, %4

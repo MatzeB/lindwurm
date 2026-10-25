@@ -37,7 +37,7 @@ func @product_v4i32 {
 //     %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
 //     %9:llvm<<4 x i32>> = g.poison
 //     %10:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
-//     %11:llvm<i64> = g.constant [constant="i64 0"]
+//     %11:llvm<i64> = g.iconst [0]
 //     g.return
 //     > ^exit %1, %6
 //   ^exit(%12:state, %13:llvm<i32>):
@@ -59,7 +59,7 @@ func @product_v8i32 {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %llvm.vector.reduce.mul.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i32]
 //     %1:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
-//     %3:llvm<i64> = g.constant [constant="i64 16"]
+//     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %p, %3
 //     %5:llvm<<4 x i32>>, %6:state = g.load [align=4] %4, %0
 //     %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
@@ -76,7 +76,7 @@ func @product_v8i32 {
 //     %18:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 2, i32 3, i32 undef, i32 undef>"]
 //     %19:llvm<<4 x i32>> = g.poison
 //     %20:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 undef, i32 undef, i32 undef>"]
-//     %21:llvm<i64> = g.constant [constant="i64 0"]
+//     %21:llvm<i64> = g.iconst [0]
 //     %22:state = g.state_join %2:state, %6:state
 //     g.return
 //     > ^exit %22, %16
@@ -110,7 +110,7 @@ func @product_v8i16 {
 //     %12:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
 //     %13:llvm<<8 x i16>> = g.poison
 //     %14:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 1, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef, i32 undef>"]
-//     %15:llvm<i64> = g.constant [constant="i64 0"]
+//     %15:llvm<i64> = g.iconst [0]
 //     g.return
 //     > ^exit %1, %8
 //   ^exit(%16:state, %17:llvm<i16>):

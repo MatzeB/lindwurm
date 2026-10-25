@@ -15,11 +15,11 @@ func @scan {
   personality ptr @__gxx_personality_v0
   ^entry(%0:state, %c:llvm<i1>):
     %1:llvm<ptr> = g.constant [constant="ptr null"]
-    %2:llvm<i32> = g.constant [constant="i32 0"]
+    %2:llvm<i32> = g.iconst [0]
     %3:llvm<ptr> = g.constant [constant="ptr null"]
     %throw:llvm<ptr> = g.global [@throw]
-    %4:llvm<i64> = g.constant [constant="i64 4"]
-    %5:llvm<i64> = g.constant [constant="i64 0"]
+    %4:llvm<i64> = g.iconst [4]
+    %5:llvm<i64> = g.iconst [0]
     %make:llvm<ptr> = g.global [@make]
     %start:llvm<ptr>, %6:state = g.invoke [function_type=llvm<"ptr (i64)">, probabilities=(0x40000000, 0x40000000)] %make, %5, %0
     > ^pre %6

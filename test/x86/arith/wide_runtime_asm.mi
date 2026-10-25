@@ -270,8 +270,8 @@ func @wide_div_effects {
 // ```
 func @wide_unused_div {
   ^entry(%0:state, %a:llvm<i128>, %b:llvm<i128>, %p:llvm<ptr>):
-    %1:llvm<i64> = g.constant [constant="i64 2"]
-    %2:llvm<i64> = g.constant [constant="i64 1"]
+    %1:llvm<i64> = g.iconst [2]
+    %2:llvm<i64> = g.iconst [1]
     %3:state = g.store %2, %p, %0
     %ignored:llvm<i128>, %4:state = g.udiv %a, %b, %3
     %5:state = g.store %1, %p, %4
