@@ -16,6 +16,14 @@ The verifier reads only the current function's operations, operands, arguments,
 register assignments, and clobber masks. It neither imports the allocator nor
 uses its liveness, flow events, spill records, or original-value maps.
 
+Each operand is checked once to be in its value's use list: the generic
+`check_op_operand()` does it, and MIR's own operand check adds only the
+register constraint and tie. Scanning a use list for every one of its n uses
+takes O(n^2), so for the walk over the blocks `check_function()` sets
+`VerifyContext.use_sets`, where a list longer than eight becomes a set the
+first time it is asked about. Nothing changes the function during the walk,
+and the index is dropped at its end; a context used without it scans.
+
 State operand constraints require state values, including on `StateJoin`.
 A join must have at least one state input and exactly one state result;
 singleton and duplicate inputs are valid, though the builder simplifies them.
