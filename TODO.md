@@ -2313,3 +2313,68 @@ All application workloads received a paired assembly review; this does not
 claim exhaustive attribution of every function or every instruction. In
 particular, Bullet contact conversion and CLAMR retain mixed effects, and
 some historical FP differences are already addressed by subsequent work.
+
+## Leads 2026-10-24 compile time
+
+Ranked by share of `llpc` CPU time over a 17-unit corpus of large modules
+(gcc, gobmk, zstd, tramp3d-v4, sqlite3, lua, ClamAV) on main da183a8d
+with this branch's fixes; measurements, profiles and the corpus are in
+doc/benchmark_log.md (2026-10-24, "compile time: verifier use lists").
+Done there: each operand's use-list membership checked once, and indexed
+for long lists; the allocator's register pressure computed once, only for
+the blocks of loops. Earlier: flow initialization in CFG postorder and
+LoopSimplify's predecessor order (2026-10-21), merged passes verified once
+(2026-10-24). "Algorithmic" means the cost grows faster than the function;
+"constant" means a linear walk that is merely slow.
+
+1. **Verification, about 28% (constant; policy).** `check_function()`
+   still runs after 23 passes per function, each a full walk: per operation
+   the generic and MIR structure, constraint and spec checks (each with a
+   context object and a closure), a dominator tree and the dominance walk
+   (about 7% of all time before the merge), and after allocation
+   `check_register_lifetimes()` (`_check_overlap`, `_live_outs`). Open
+   policy question for the user: whether `llpc` and `scripts/bench.py`
+   verify at all, or only at a few boundaries, with full verification kept
+   for tests and `cg_test.py`. Cheaper without a decision: push contexts
+   only when an error is reported (check first, describe on failure), and
+   share the dominator tree between verifications of a function whose CFG
+   did not change.
+2. **Register allocation, about 25% (constant).** `compute_flow()` is the
+   largest part (about 12% of all time): `_exit()` builds each successor's
+   live-in summaries with `_shift()`, `dataclasses.replace()` and
+   `_merge()`, a new frozen `Summary` per step, two or three per value and
+   edge. Fusing the shift with the edge adjustments and constructing
+   `Summary` directly instead of `replace()` keeps the algorithm. Register
+   pressure of loop blocks remains about 6% on loop-heavy units, most of it
+   `_match_count()`'s bipartite matching and `instruction_pressure()` per
+   instruction; their results depend only on the instruction's constraints,
+   clobbers and which operands cross, so they can be cached by that
+   signature. Also: when `carry_loop_invariants()` changes the function,
+   the pressure is measured again in full, though only the entering blocks
+   and headers changed.
+3. **Strength reduction, about 14%, most of it gobmk `readconnect.c`
+   (algorithmic).** Recurrence description (`_merge`, `_warm_up`, `linear`)
+   dominates `compute_connection_distances`; `_merge` drops provisional
+   descriptions after each phi, and keeping them needs a proof about cycles
+   (codex_3's note, 2026-10-21). Separately, `strength_reduce()` computes
+   the function's loops twice and its dominator tree once per innermost
+   loop (`function_loops()` in the driver and in `_prepare()`,
+   `dominator_tree()`): O(loops × function size). LoopSimplify may add
+   blocks between loops, so reusing them needs invalidation on CFG change;
+   loop objects are also modified in place by `simplify_loop()`.
+4. **Scheduling, about 12% (bounded search).** `schedule_pressure()` is a
+   beam search with up to 20,000 evaluations per block
+   (`PressureScheduleOptions`); its cost is `step()` and
+   `instruction_pressure()` (cached per operation and crossing set). Lower
+   budgets change schedules, so that is a code-quality trade, measured
+   with benchmarks. `schedule_adjacent()` and `schedule_pressure()` each
+   compute liveness (under 1%): reusing it needs the live-out dicts' order,
+   which feeds the search's value numbering, to stay the same.
+5. **Edge-move hoisting, about 1.5% (algorithmic).** `hoist_edge_moves()`
+   hoists one block per round, then rescans from the first block and
+   re-solves register liveness from empty sets: O(hoists × blocks). Keeping
+   the decisions identical needs the first acceptable block in order each
+   round; an incremental solve must not keep registers a hoist made dead.
+6. **The rest, constant.** Emission about 3%, selection 2%, `llvm2mir` 2%,
+   parsing and output 3%, frame layout and stack contents about 1% each.
+   Dataclass construction is about 7% of self time across passes.

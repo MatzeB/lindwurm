@@ -36,6 +36,77 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-24: compile time: verifier use lists, register pressure for loops
+
+Branch `claude_3_compile_time` on main da183a8d (merged passes verified
+once): 0570b320 checks each operand's use-list membership once and indexes
+long use lists for the verifier's walk; bb48ce85 computes the allocator's
+register pressure once, and not at all without loops; 93ac7dc1 measures it
+in the blocks of loops only. Compile time, not code: all 17 assemblies are
+byte-identical to main's.
+
+Setup: `~/llparse_compile_time_claude3/evidence/profile_unit.py`, codex_3's
+per-pass hooks around `cg_test.main()` (default options, verification on
+as in `llpc`), one process per unit, recording process CPU seconds per pass
+and for the after-pass hooks, which are almost all verification. Intel Core
+i5-1340P, CPython 3.14.2. Base and new ran at the same time, two units each,
+so both saw the same load: about 4, other agents' jobs included. CPU seconds
+under load, not quiet wall time. The corpus: gcc `insn-recog.c`,
+`insn-attrtab.c`, `reload1.c`, `combine.c`, `calls.c`; gobmk `readconnect.c`,
+`owl.c`; zstd `zstd_lazy.c`, `zstd_compress.c` (codex_3's IR); tramp3d-v4,
+sqlite3, lua `lapi`, `lparser`, `lvm`, ClamAV `mspack`, `pe`, `htmlnorm`
+(LLVM test suite IR of `~/bench_state_claude3_leads`).
+
+| Unit | base CPU | new CPU | change | base verify | new verify | base alloc | new alloc |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| tramp3d-v4 | 291.5 | 277.6 | -4.8% | 83.8 | 81.0 | 76.0 | 65.8 |
+| sqlite3 | 146.4 | 140.8 | -3.9% | 43.6 | 43.0 | 45.7 | 39.0 |
+| zstd `zstd_lazy.c` | 77.5 | 75.7 | -2.4% | 20.6 | 20.5 | 24.2 | 22.5 |
+| gobmk `readconnect.c` | 76.6 | 76.5 | -0.1% | 3.3 | 2.9 | 4.8 | 4.7 |
+| gcc `insn-recog.c` | 70.5 | 62.2 | -11.8% | 28.1 | 24.8 | 17.8 | 12.7 |
+| gcc `insn-attrtab.c` | 43.3 | 39.2 | -9.5% | 18.0 | 17.2 | 9.3 | 6.0 |
+| gcc `reload1.c` | 43.0 | 42.3 | -1.6% | 8.6 | 8.4 | 19.8 | 19.3 |
+| gcc `combine.c` | 24.5 | 23.3 | -5.0% | 8.4 | 8.2 | 6.8 | 5.8 |
+| ClamAV `htmlnorm` | 20.9 | 20.8 | -0.4% | 2.1 | 1.9 | 16.1 | 16.0 |
+| gobmk `owl.c` | 17.6 | 17.0 | -3.0% | 5.1 | 5.1 | 5.9 | 5.4 |
+| zstd `zstd_compress.c` | 14.4 | 13.6 | -5.2% | 5.2 | 5.2 | 3.0 | 2.3 |
+| ClamAV `mspack` | 14.2 | 14.1 | -0.8% | 3.5 | 3.4 | 4.4 | 4.2 |
+| ClamAV `pe` | 9.1 | 7.1 | -21.7% | 4.0 | 2.5 | 2.0 | 1.6 |
+| gcc `calls.c` | 7.1 | 6.9 | -2.9% | 1.8 | 1.7 | 3.1 | 2.9 |
+| lua `lparser` | 4.0 | 3.9 | -2.1% | 1.3 | 1.3 | 1.0 | 0.9 |
+| lua `lapi` | 3.3 | 3.1 | -5.8% | 1.3 | 1.3 | 0.6 | 0.3 |
+| lua `lvm` | 2.2 | 2.2 | -2.1% | 0.7 | 0.7 | 0.6 | 0.6 |
+| total | 865.9 | 826.2 | -4.6% | 239.4 | 229.2 | 240.9 | 210.0 |
+
+Where the time goes, CPU seconds over the corpus, base / new: allocation
+240.9 / 210.0, verification 239.4 / 229.2, strength reduction 117.3 /
+118.9, scheduling 97.2 / 97.0, emission 27.2 / 27.0, selection 19.0 /
+19.3, `llvm2mir` 16.1 / 14.9, edge-move hoisting 11.9 / 12.2, frame layout
+10.1 / 10.2; parsing and output outside the passes 25.5 / 25.6.
+
+Before the merged verification, the same corpus on 57df37f2, unpaired at
+load 0 to 3, took 1,043.3 CPU seconds, 424.7 of them (40.7%) verification
+hooks, which then ran after every pass, about 19 seconds after each pass
+after allocation alone.
+
+Profiles: py-spy 0.4.2 (`uvx`), raw stacks at 100 Hz for `insn-recog.c`
+and 50 Hz for the rest, while other jobs ran; samples give shares, not
+times. On 57df37f2 over seven units (61,689 samples): verification 40.7%,
+of it dominance 6.7% (a dominator tree per verification), register
+lifetimes 5.7%, use-list scans 2.7% (6.2% on `insn-recog.c`, whose values
+have long use lists: MIR's operand check repeated the generic one's scan);
+allocation 21.1%, of it `compute_flow` 9.2% and register pressure 5.7%,
+computed twice, in `carry_loop_invariants()` and `_measure_loop_pressure()`;
+strength reduction 10.1%, recurrence description 6.6% (gobmk
+`readconnect.c` alone spends 82% of its time there); scheduling 10.1%.
+On bb48ce85 over five units (31,332 samples): verification 31.0%, allocation
+26.6% (`compute_flow` 11.7%, register pressure, then still of every block of
+a function with loops, 5.9%), scheduling 12.6%, strength reduction 7.4%
+(gobmk not sampled), dataclass `__init__` 6.7% of self time, spread over
+flow summaries and others. TODO.md "Leads 2026-10-24 compile time" ranks
+what is left.
+
+
 ## 2026-10-24: merged passes verified once
 
 Branch `claude_2_pass_merge`: 452bdfe3 runs six stretches of small passes
