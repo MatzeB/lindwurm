@@ -738,7 +738,8 @@ dwords, and transpose trees take sources wider than the column, so
 `Reference_IDCT`'s row loop is packed like llc's. Left: transposes of
 whole YMM pieces (HadamardSAD's graph stays on XMM pieces, where llc has
 YMM and `vperm2i128`); the reduction over a permutation; and
-`Reference_IDCT`'s straight-line column pass, still +21% over llc.
+`Reference_IDCT`, still +21% over llc, most of it in the straight-line
+column pass after the row loop.
 
 **L3. Extracted lanes stored one by one (selection, S).** TSVC `s128` (flt):
 +327M (+25.7%); `s1111` (flt): +86M (+17.6%). llpc shifts each lane down with
