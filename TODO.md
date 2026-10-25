@@ -1465,10 +1465,14 @@ Status of the 2026-10-20 diagnoses: the `GET_CODE` narrow load
 abortgo division in the entry, `board[pos + 20]` folding, P7Viterbi's
 stored-to row reloads and libquantum's dead lane loads are fixed.
 The argument stores on gobmk's hot paths remain (lead 1). Leads 2 (`or` of
-two `setcc ne 0`), 3 (htab_traverse's pointer kept twice) and 6
-(sbitmap_union_of_diff's `andn` from memory and pointer IVs) are done
-(doc/benchmark_log.md, 2026-10-23 and 2026-10-24); unexplained from the way
+two `setcc ne 0`), 3 (htab_traverse's pointer kept twice), 4 (sign
+extension of a sum of two values, a `zext nneg` and a `sext` of one load)
+and 6 (sbitmap_union_of_diff's `andn` from memory and pointer IVs) are done
+(doc/benchmark_log.md, 2026-10-23 to 2026-10-25); unexplained from the way
 there: 27d6c692 gained hmmer `P7Viterbi` 282M that the final version does not.
+Left of lead 4: strength reduction expands a trip count's `zext nneg` as a
+plain `zext` (gobmk `special_rescue_moves`), which a `sext` of the same
+load then does not absorb, so `movl` and `movslq` both stay.
 
 1. **Values stored on every call or every round although their slot is
    valid, or stored where a register would do** (spills; register
@@ -1509,24 +1513,6 @@ there: 27d6c692 gained hmmer `P7Viterbi` 282M that the final version does not.
      (`vmovups %ymm1,(%rsp); vmovups %ymm0,0x20(%rsp)`) and a zero is stored
      and reloaded (`mov %rsi,0x48(%rsp) ... mov 0x48(%rsp),%rsi`).
    Effort: medium to large.
-
-4. **Sign extension of a sum of two values** (generic rewrite). What is
-   left of the 2026-10-22 lead: the extensions that read their load from
-   memory, also where the load has other users or the extension is in
-   another block, one extension of a position for all neighbours, and
-   hmmer's `sext (trunc (load) to i8)` as `movsbl` are done
-   (doc/benchmark_log.md, 2026-10-23). gobmk `accumulate_influence`
-   extends each neighbour's square on its own, eight times a round:
-   ```
-   llpc: lea (%r10,%r12,1),%r11d; movslq %r11d,%r10; cmpb $0x3,(%r14,%r10,1)
-   llc:  mov 0xf8(%rsp),%rcx; lea (%rcx,%rbp,1),%r9; cmpb $0x3,(%r11,%r9,1)
-   ```
-   llc extends the loop-invariant offset once and adds in 64 bits. The
-   rewrite distributes `sext` over `add nsw` only when one operand is a
-   constant; LLVM's CodeGenPrepare (TypePromotionHelper) promotes it
-   through an `add nsw` of two values when the sum forms an address. Also
-   left: a load that both a sign and a zero extension read is folded into
-   neither (`_extend_load_for_its_users`). Effort: small.
 
 5. **Loop-carried values permuted on back edges** (register assignment,
    edge copies; paused with register allocation). gobmk `matchpat_loop`

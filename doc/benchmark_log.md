@@ -36,6 +36,54 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-25: sign extension of a sum of two values, `zext nneg` merged
+
+Branch `claude_2_sext_sum`, TODO.md "Leads 2026-10-22 SPEC (claude_2)"
+lead 4. **base** 83dc78ab against **new** bc099e61: `sext(x + y)` of an
+`add nsw` of two values becomes `sext(x) + sext(y)` where both extensions
+are at hand, fold into a load, or sit outside the sum's loop, and a `zext
+nneg` of a sign-extended load becomes that extension. Counts only:
+DynamoRIO main-image instructions, `-j 8 -e '' --profile-summary`, state
+`~/llparse_bench_state_claude2`, runs `ss_ext/run-8fgam0rn`,
+`ss_func/run-lzx9lww4`, `ss_llvm/run-8f1mktwy`.
+
+| Workload | base | new |
+|---|---:|---:|
+| gcc train.integrate | 2,967,889,211 | -0.004% |
+| gcc ref.166 | 57,791,171,198 | -0.002% |
+| gcc ref.scilab | 52,047,949,992 | -0.005% |
+| gcc ref.c-typeck | 80,661,514,604 | -0.001% |
+| gobmk train.arb | 17,199,424,532 | -0.630% |
+| gobmk train.arend | 170,903,274,742 | -0.454% |
+| gobmk train.arion | 25,088,838,772 | -0.569% |
+| gobmk train.atari_atari | 4,646,514,872 | -0.725% |
+| gobmk train.blunder | 3,160,480,960 | -0.952% |
+| gobmk train.buzco | 38,362,642,473 | -0.459% |
+| gobmk train.nicklas2 | 12,633,319,295 | -0.383% |
+| gobmk train.nicklas4 | 34,570,430,433 | -0.668% |
+| hmmer train.leng100 | 239,836,759,720 | 0 |
+| libquantum train.143_25 | 6,120,774,352 | -0.004% |
+| zstd test | 5,786,341,481 | -0.000% |
+| zstd train | 17,706,499,799 | -0.000% |
+| zstd ref | 51,021,046,301 | -0.001% |
+| zstd decompress | 54,408,126,558 | -0.002% |
+
+gobmk over its eight inputs: -1.55G (-0.50%); executed extensions 8.64G
+at base, 7.49G with new. `do_dfa_matchpat` -641M,
+`accumulate_influence` -341M (-5.5%; each neighbour one 64-bit `lea`
+where it was a 32-bit `lea` and a `movslq`, the eight direction offsets
+extended once in the entry), `compute_connection_distances` -289M,
+`do_find_superstring` -124M, `matchpat_loop` -64M, `fastlib` -54M. Worse:
+`edge_block_moves` +15.8M, `approxlib` +15.0M (shorter code, but a frame
+slot more and the callee-saved spills moved), `influence_callback`
++8.4M. No SPEC or zstd workload gets worse.
+
+function_bench: no change in any of 39 workloads. LLVM test suite (290
+workloads, `--code-size all`): -1.53G (-0.066%), 20 better, none worse.
+AMGmk -3.83%: `hypre_BoomerAMGSeqRelax` executes 1.47G extensions less,
+all it had; oourafft -0.28% (`bitrv2`, `cdft`), bc -0.27%, pifft -0.18%.
+
+
 ## 2026-10-25: strided transposes, stage 4: transposes of YMM registers
 
 The last stage of TODO lead L1, on main `8b527e73`: `4ce591c3` builds the
@@ -175,6 +223,7 @@ took 195M fewer `vshufps`, 71M fewer `vpshufb` and 35M fewer `vorps`, for
 now runs below llc, though on XMM pieces where llc has YMM ones. No
 other program moved by more than 0.1M; lencod is now 1.7% below llc. Statically the
 media and TSVC sets lost 5,121 of 1,364,146 instructions.
+
 
 ## 2026-10-24: compile time: verifier use lists, register pressure for loops
 

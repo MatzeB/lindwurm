@@ -174,8 +174,12 @@ both: the load runs there anyway, and the extended value then dominates
 every other user. A sparse row's bounds, `a[i] < a[i + 1]` compared narrow
 and extended only once the row is entered, are then loaded extended.
 Extensions of the same kind and width in several blocks become that one,
-such as strength reduction's copy in another block. A load extended both
-with and without the sign is left to selection. An extension of an
+such as strength reduction's copy in another block, and so does a `zext
+nneg` to the width of a `sext`, which it equals: a count that indexes
+memory and, where it is positive, is zero-extended for a loop is one
+`movslq (mem)`, not a `movl` and a `movslq`. A load extended otherwise both
+with and without the sign is left to selection, which folds the load into
+one of them; a 32-bit load is zero-extended by itself. An extension of an
 extension is one: `sext(sext x)` and `zext(zext x)` of the inner kind,
 `sext(zext x)` a `zext`; `trunc(ext x)` is `x`, a narrower extension or a
 truncation, unless the extension has other users, which it may have taken a
@@ -201,6 +205,24 @@ the branch, onto both ways. A sum that only the extension uses still
 goes, and the addresses of all blocks then share the `sext(x)` at hand,
 where address matching would extend `x` again in each block (gobmk's
 `board[pos + 20]`, `board[pos - 1]`, ...).
+
+Through an `add nsw` of two values, `sext(x + y)` is `sext(x) + sext(y)`
+where neither extension costs anything where the sum runs: it is already
+at hand, the target folds it into the load of the value, or the value is
+defined outside the innermost loop around the `add`, so that the new
+extension, put right behind the value's definition, runs less often than
+the sum. gobmk's influence loop adds a loop-invariant direction offset to
+each square taken from a queue, which is loaded extended for its own
+index: each neighbour is then one 64-bit `lea`, where it was a 32-bit
+`lea` and a `movslq`. LLVM gets there in two steps, type promotion in
+CodeGenPrepare when the sum forms an address, which extends the offset
+next to the `add`, and MachineLICM, which hoists that extension out of the
+loop. Here a sum of two values is promoted whatever its users: the narrow
+users read the wide sum truncated, which is free, and with both extensions
+free the 64-bit `add` replaces the 32-bit one and the extension. An
+extension of a value computed in the loop, which is neither a load nor
+already extended, would only move the extension in front of the `add`, so
+such a sum stays.
 
 A block argument that every incoming edge passes the same value as another
 argument of the block, or undef or poison, which may become any value, is
