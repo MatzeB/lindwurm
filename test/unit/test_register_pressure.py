@@ -232,6 +232,11 @@ def test_edges_loops_and_function_maxima_use_liveness() -> None:
     assert report.blocks[loop]["GPR"].count == 2
     assert report.blocks[exit_block]["GPR"].count == 1
     assert report.maximum == {"GPR": 2, "XMM": 4}
+    # The allocator asks for the blocks of loops only: the same peaks, and
+    # maxima over those blocks.
+    loops_only = compute_register_pressure(fn, report.banks, {loop})
+    assert loops_only.blocks == {loop: report.blocks[loop]}
+    assert loops_only.maximum == {"GPR": 2, "XMM": 0}
 
 
 def test_closed_loop_and_arbitrary_edge_values() -> None:

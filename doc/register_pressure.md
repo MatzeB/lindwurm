@@ -22,7 +22,10 @@ Pressure is register demand, including instruction-local occupancy, rather than
 just the number of SSA values live at instruction boundaries. Counts can exceed
 physical capacity. Function maxima are componentwise maxima of block maxima,
 not sums; GPR and XMM peaks need not occur together. All stored blocks count,
-including unreachable blocks and closed loops.
+including unreachable blocks and closed loops. A caller can name the blocks
+it reads (`only`); the register allocator, whose loop budgets
+(doc/regalloc.md) read only the blocks of loops, measures those, and a
+function without loops not at all.
 
 The analysis reuses the allocator's CFG liveness. Outgoing edge operands are
 uses after the terminator's definitions. Block arguments are definitions at

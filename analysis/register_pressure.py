@@ -8,7 +8,7 @@ See doc/register_pressure.md for the counting model and its limits.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TextIO
 
@@ -209,11 +209,14 @@ def instruction_pressure(
 
 
 def compute_register_pressure(
-    function: MIFunction, banks: Sequence[PressureBank]
+    function: MIFunction,
+    banks: Sequence[PressureBank],
+    only: Collection[Block] | None = None,
 ) -> RegisterPressure:
     """Snapshot per-bank maxima in each block and across the whole function.
 
-    Includes all stored blocks, even unreachable blocks and closed loops.
+    Includes all stored blocks, even unreachable blocks and closed loops,
+    or with `only` just those blocks, and the maxima over them.
     Requires scheduled, unallocated SSA MIR. Counts may exceed bank capacity.
     """
     if not function.has_property(SCHEDULED) or function.has_property(
@@ -233,6 +236,8 @@ def compute_register_pressure(
     blocks: dict[Block, dict[str, PressurePeak]] = {}
     maximum = dict.fromkeys((bank.name for bank in banks), 0)
     for block in function.blocks:
+        if only is not None and block not in only:
+            continue
         live = dict(liveness[block].live_out)
         peaks = {
             bank.name: PressurePeak(sum(bool(bank.domain(v.type)) for v in live))

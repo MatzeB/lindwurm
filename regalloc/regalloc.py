@@ -4513,13 +4513,12 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         loop_info,
         mir_branch_probabilities(loop_info),
     )
-    # Only loops ask for the pressure; it stays valid until carrying
-    # invariants changes the function.
+    # Only loops ask for the pressure, of their own blocks; it stays valid
+    # until carrying invariants changes the function.
     pressure = None
-    if ctx.pressure_banks and any(
-        isinstance(member, Loop) for member in loop_info.root.members
-    ):
-        pressure = compute_register_pressure(function, ctx.pressure_banks)
+    in_loops = {block for block, loop in loop_info.node2loop.items() if loop.depth}
+    if ctx.pressure_banks and in_loops:
+        pressure = compute_register_pressure(function, ctx.pressure_banks, in_loops)
     if pressure is not None and ctx.carry_loop_invariants:
         ctx.carried, changed = carry_loop_invariants(
             function,
@@ -4532,7 +4531,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         )
         if changed:
             ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
-            pressure = compute_register_pressure(function, ctx.pressure_banks)
+            pressure = compute_register_pressure(function, ctx.pressure_banks, in_loops)
     ctx.flow = compute_flow(
         function, ctx.liveness, loop_info, ctx.frequencies, ctx.copy_register_class
     )

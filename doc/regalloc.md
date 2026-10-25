@@ -824,7 +824,8 @@ no more than the copy. Invariants with an in-place use remain eligible, as do
 unused values carried through an inner loop to a later use, within the budget.
 
 Before allocation, `_measure_loop_pressure()` records each loop's peak demand
-per bank, including nested loops. Values whose next-use distance is below the
+per bank, including nested loops, from the pressure of the loops' blocks that
+carrying invariants measured, measured again only if it changed the function. Values whose next-use distance is below the
 loop-exit penalty compete for compatible free registers without a pressure cap.
 Subtracting incoming values from peak demand estimates the space needed by
 internal temporaries. Bank capacity minus that demand gives an entry budget.
