@@ -1439,10 +1439,9 @@ Left, and why:
 - `x86_emit_function`'s result is verified after the assembly is written;
   only `prune_constant_pool()` changed the MIR. Verifying the pool pruning
   alone, or nothing, would save another walk per function.
-- Whether `llpc` and `scripts/bench.py` should verify at all: verification
-  is now the largest single cost of the small passes' stretch of the
-  pipeline. A switch for it (`CGContext.verify` has no command-line option)
-  is a decision about what compiles must check, not a merge.
+- Decided 2026-10-25: `llpc` and `scripts/bench.py` keep verifying by
+  default at this stage of development. Make verification cheaper, not
+  optional.
 - Fusing the passes themselves would save little beyond verification; if a
   profile shows one collection walk to matter, the call expansions might share
   a single collection of calls, processed in the passes' order.
@@ -2332,10 +2331,9 @@ LoopSimplify's predecessor order (2026-10-21), merged passes verified once
    the generic and MIR structure, constraint and spec checks (each with a
    context object and a closure), a dominator tree and the dominance walk
    (about 7% of all time before the merge), and after allocation
-   `check_register_lifetimes()` (`_check_overlap`, `_live_outs`). Open
-   policy question for the user: whether `llpc` and `scripts/bench.py`
-   verify at all, or only at a few boundaries, with full verification kept
-   for tests and `cg_test.py`. Cheaper without a decision: push contexts
+   `check_register_lifetimes()` (`_check_overlap`, `_live_outs`). Decided
+   2026-10-25: `llpc` and `scripts/bench.py` keep full verification by
+   default. Ways to make it cheaper: push contexts
    only when an error is reported (check first, describe on failure), and
    share the dominator tree between verifications of a function whose CFG
    did not change.
