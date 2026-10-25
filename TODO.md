@@ -1401,6 +1401,59 @@ Beyond parsing: nearly everything the parser accepts is more than instruction
 selection compiles; `scripts/backend_inventory.py` ranks what is missing
 there. Calling conventions other than C are recorded but not honoured.
 
+## Leads 2026-10-24 pass merging
+
+Which adjacent passes of `pipeline_stages()` can share their walks of the
+function. Every stage walks the whole function at least once, and so does
+the verification after it (`verify_mir()`, a `check_function()` per MIR
+result; `llpc` and `scripts/bench.py` compile with it). For the small
+passes below, that verification costs several times the pass itself
+(doc/benchmark_log.md, 2026-10-24), and their own walks have nothing to
+share: each collects its own operations, iterates to a fixpoint, or walks
+in postorder or over the dominator tree. So merging a run of them means
+running them as they are and verifying once at its end, while each keeps
+its name for `--stop-*`, `--print-*`, `--run-pass` and `--start-*`: most
+have `.mi` tests that run them alone, and the captures start after
+`end_infinite_loops`.
+
+- `end_infinite_loops` → `partially_inline_libcalls` → `expand_memcmp` →
+  `duplicate_returns_for_tail_calls` → `lower_memory_intrinsics` →
+  `expand_masked_memory`: each collects its calls (or, for the loop and
+  tail-call passes, blocks) in a walk of its own. The calls are disjoint,
+  but the order matters: the tail-call duplication reads the cold `sqrt`
+  calls of the libcall pass, and runs before the memory calls become
+  loads and stores, so fusing the collection walks would change which
+  returns are duplicated and the order new blocks are named in.
+- `expand_masked_memory` → `legalize_x86_vectors`: vector legalization is
+  large and 28 tests stop around it; it stays verified on its own.
+- `remove_unread_loads` → `cse_constants`: dead code removal walks uses
+  backwards, CSE the dominator tree; nothing to share but the
+  verification.
+- `cse_constants` → `lower_x86_switches`: switch lowering compares the
+  shared constants by SSA identity, and builds blocks; it stays verified
+  on its own.
+- `lower_x86_mir` → `rewrite_generic_mir` → `lower_wide_integers` →
+  `lower_x86_selects` → `split_x86_conditions`: each needs what the one
+  before exposed (constant expressions, then GEPs as `PtrAdd`, then pairs
+  of wide integers; selects and branches on what the combiner left).
+  `lower_x86_mir` iterates to a fixpoint and `rewrite_generic_mir` is the
+  combiner; their walks cannot be shared.
+- `split_x86_conditions` → `plan_x86_abi` → `legalize_scalar_types` →
+  `materialize_x86_abi` → `legalize_scalar_operations`: the plan must see
+  LLVM types before type legalization, materialization the legal carriers;
+  the order is fixed. The boundary between generic MIR and legalization is
+  where a failure is easiest to place, so the two runs are verified apart.
+- `x86_layout_frame` → `x86_prologue_epilogue`: the epilogue reads the
+  frame's pushes and size; one walk each.
+- `x86_late_combine` → `x86_duplicate_return_blocks` →
+  `x86_insert_vzeroupper` → `layout_blocks` →
+  `x86_break_false_dependencies`: after the frame is lowered, each walks
+  once (block layout also rewrites edges, the false dependency pass walks
+  backwards per register); none reads an analysis another leaves.
+- `x86_emit_function`: its result is verified too, after the assembly is
+  written; only the constant pool pruning in front of emission changes the
+  MIR.
+
 ## Leads 2026-10-22 SPEC (claude_2)
 
 From the SPEC CPU2006 remeasurement on main `16709397` (doc/benchmark_log.md,

@@ -82,17 +82,33 @@ def _print_value(
         ctx.print_out.write("\n")
 
 
+def _prints(ctx: PassRunContext, index: int, name: str, after: bool) -> bool:
+    names = ctx.print_after if after else ctx.print_before
+    indexes = ctx.print_after_index if after else ctx.print_before_index
+    return "*" in names or name in names or index in indexes
+
+
+def _stops(ctx: PassRunContext, index: int, name: str, after: bool) -> bool:
+    if after:
+        return ctx.stop_after == name or ctx.stop_after_index == index
+    return ctx.stop_before == name or ctx.stop_before_index == index
+
+
+def boundary_selected(
+    ctx: PassRunContext, index: int, name: str, *, after: bool
+) -> bool:
+    """Whether the IR at a boundary of invocation `index` of pass `name` is
+    printed or stopped at, for a hook that only needs to act then."""
+    return _prints(ctx, index, name, after) or _stops(ctx, index, name, after)
+
+
 def _before_pass[TArg](
     ctx: PassRunContext, index: int, function: Callable[..., object], arg: TArg
 ) -> str:
     name = pass_name(function)
-    if (
-        "*" in ctx.print_before
-        or name in ctx.print_before
-        or index in ctx.print_before_index
-    ):
+    if _prints(ctx, index, name, False):
         _print_value(ctx, index, "Before", name, arg)
-    if ctx.stop_before == name or ctx.stop_before_index == index:
+    if _stops(ctx, index, name, False):
         raise PassPipelineStopped(value=arg)
 
     for hook in ctx.hooks_before:
@@ -104,13 +120,9 @@ def _before_pass[TArg](
 def _after_pass(ctx: PassRunContext, index: int, pass_name: str, value: object) -> None:
     for hook in ctx.hooks_after:
         hook(ctx, pass_name, value)
-    if (
-        "*" in ctx.print_after
-        or pass_name in ctx.print_after
-        or index in ctx.print_after_index
-    ):
+    if _prints(ctx, index, pass_name, True):
         _print_value(ctx, index, "After", pass_name, value)
-    if ctx.stop_after == pass_name or ctx.stop_after_index == index:
+    if _stops(ctx, index, pass_name, True):
         raise PassPipelineStopped(value=value)
 
 

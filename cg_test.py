@@ -79,6 +79,7 @@ from mir.verify import MIVerifyContext, check_function
 from passes.run import (
     PassPipelineStopped,
     PassRunContext,
+    boundary_selected,
     pass_name,
     run_named_pass,
     run_pass,
@@ -206,6 +207,10 @@ class CGContext:
     # Whether every MIR pass result is verified; a test that verifies the
     # same compilation another way may save the time.
     verify: bool = True
+    # Whether the running stage's result is verified with the next one's
+    # (`Stage.verified`), and the passes whose results wait for that.
+    defer_verification: bool = field(default=False, init=False)
+    unverified: list[str] = field(default_factory=list, init=False, repr=False)
     # "full" writes all of a function's assembly, "body" leaves out the
     # lines that frame it (--asm).
     asm_lines: str = "full"
@@ -232,7 +237,8 @@ class CGContext:
     def __post_init__(self) -> None:
         ctx = self.pass_context
         if self.verify:
-            ctx.hooks_after.insert(0, verify_mir)
+            ctx.hooks_before.append(partial(verify_before_printing, self))
+            ctx.hooks_after.insert(0, partial(verify_mir, self))
         if self.check_regalloc:
             ctx.hooks_before.append(partial(before_value_flow, self))
             ctx.hooks_after.insert(1, partial(after_value_flow, self))
@@ -262,15 +268,51 @@ def after_schedule_pressure(
         print_register_pressure(value.name, pressure, ctx.register_pressure_out)
 
 
-def verify_mir(_ctx: PassRunContext, name: str, value: object) -> None:
-    """Verify a MIR pass result before printing or honoring a stop request."""
-    if not isinstance(value, MIFunction):
-        return
+def check_mir(function: MIFunction, where: str) -> None:
+    """Verify `function`, and exit with the errors if it fails."""
     verify_ctx = MIVerifyContext()
-    with context_str(verify_ctx, f"after {name}"):
-        check_function(verify_ctx, value)
+    with context_str(verify_ctx, where):
+        check_function(verify_ctx, function)
     if print_verify_errors(verify_ctx, "Function check failed:"):
         sys.exit(1)
+
+
+def verify_mir(
+    ctx: CGContext, run_ctx: PassRunContext, name: str, value: object
+) -> None:
+    """Verify a MIR pass result before printing or honoring a stop request.
+    Within a merged pass, leave it to the result of the last stage unless
+    this boundary prints or stops."""
+    if not isinstance(value, MIFunction):
+        return
+    if ctx.defer_verification and not boundary_selected(
+        run_ctx, run_ctx.pass_index, name, after=True
+    ):
+        ctx.unverified.append(name)
+        return
+    ctx.unverified.append(name)
+    verify_deferred(ctx, value)
+
+
+def verify_deferred(ctx: CGContext, value: object) -> None:
+    """Verify the result that the passes of `ctx.unverified` left."""
+    if not ctx.unverified:
+        return
+    where = f"after {', '.join(ctx.unverified)}"
+    ctx.unverified.clear()
+    if isinstance(value, MIFunction):
+        check_mir(value, where)
+
+
+def verify_before_printing(
+    ctx: CGContext, run_ctx: PassRunContext, name: str, value: object
+) -> None:
+    """Verify a result left for later before the next pass runs on it, if
+    that pass printed it first."""
+    if ctx.unverified and boundary_selected(
+        run_ctx, run_ctx.pass_index, name, after=False
+    ):
+        verify_deferred(ctx, value)
 
 
 # The passes whose results preserve the value flow from before allocation.
@@ -399,6 +441,15 @@ class StageContext:
 class Stage:
     name: str
     run: Callable[[StageContext], None]
+    # False within a merged pass: the result is verified with the next
+    # stage's, unless it is printed or stopped at (doc/passes.md).
+    verified: bool = True
+
+
+def _merged(*stages: Stage) -> tuple[Stage, ...]:
+    """Stages run one after the other as before, but verified once, after
+    the last: small passes whose own walks cost less than verifying each."""
+    return (*(replace(stage, verified=False) for stage in stages[:-1]), stages[-1])
 
 
 def _stage_x86_strength_reduce(state: StageContext) -> None:
@@ -713,28 +764,41 @@ def pipeline_stages() -> tuple[Stage, ...]:
     return (
         Stage(pass_name(x86_strength_reduce), _stage_x86_strength_reduce),
         Stage(pass_name(llvm2mir), _stage_llvm2mir),
-        Stage(pass_name(end_infinite_loops), _stage_end_infinite_loops),
-        Stage(pass_name(partially_inline_libcalls), _stage_partially_inline_libcalls),
-        Stage(pass_name(expand_memcmp), _stage_expand_memcmp),
-        Stage(
-            pass_name(duplicate_returns_for_tail_calls),
-            _stage_duplicate_returns_for_tail_calls,
+        *_merged(
+            Stage(pass_name(end_infinite_loops), _stage_end_infinite_loops),
+            Stage(
+                pass_name(partially_inline_libcalls), _stage_partially_inline_libcalls
+            ),
+            Stage(pass_name(expand_memcmp), _stage_expand_memcmp),
+            Stage(
+                pass_name(duplicate_returns_for_tail_calls),
+                _stage_duplicate_returns_for_tail_calls,
+            ),
+            Stage(pass_name(lower_memory_intrinsics), _stage_lower_memory_intrinsics),
+            Stage(pass_name(expand_masked_memory), _stage_expand_masked_memory),
         ),
-        Stage(pass_name(lower_memory_intrinsics), _stage_lower_memory_intrinsics),
-        Stage(pass_name(expand_masked_memory), _stage_expand_masked_memory),
         Stage(pass_name(legalize_x86_vectors), _stage_legalize_x86_vectors),
-        Stage(pass_name(remove_unread_loads), _stage_remove_unread_loads),
-        Stage(pass_name(cse_constants), _stage_cse_constants),
+        *_merged(
+            Stage(pass_name(remove_unread_loads), _stage_remove_unread_loads),
+            Stage(pass_name(cse_constants), _stage_cse_constants),
+        ),
         Stage(pass_name(lower_x86_switches), _stage_lower_x86_switches),
-        Stage(pass_name(lower_x86_mir), _stage_lower_x86_mir),
-        Stage(pass_name(rewrite_generic_mir), _stage_rewrite_generic_mir),
-        Stage(pass_name(lower_wide_integers), _stage_lower_wide_integers),
-        Stage(pass_name(lower_x86_selects), _stage_lower_x86_selects),
-        Stage(pass_name(split_x86_conditions), _stage_split_x86_conditions),
-        Stage(pass_name(plan_x86_abi), _stage_plan_x86_abi),
-        Stage(pass_name(legalize_scalar_types), _stage_legalize_scalar_types),
-        Stage(pass_name(materialize_x86_abi), _stage_materialize_x86_abi),
-        Stage(pass_name(legalize_scalar_operations), _stage_legalize_scalar_operations),
+        *_merged(
+            Stage(pass_name(lower_x86_mir), _stage_lower_x86_mir),
+            Stage(pass_name(rewrite_generic_mir), _stage_rewrite_generic_mir),
+            Stage(pass_name(lower_wide_integers), _stage_lower_wide_integers),
+            Stage(pass_name(lower_x86_selects), _stage_lower_x86_selects),
+            Stage(pass_name(split_x86_conditions), _stage_split_x86_conditions),
+        ),
+        *_merged(
+            Stage(pass_name(plan_x86_abi), _stage_plan_x86_abi),
+            Stage(pass_name(legalize_scalar_types), _stage_legalize_scalar_types),
+            Stage(pass_name(materialize_x86_abi), _stage_materialize_x86_abi),
+            Stage(
+                pass_name(legalize_scalar_operations),
+                _stage_legalize_scalar_operations,
+            ),
+        ),
         Stage(pass_name(x86_select_instructions), _stage_x86_select_instructions),
         Stage(pass_name(x86_combine), _stage_x86_combine),
         Stage(pass_name(x86_split_critical_edges), _stage_x86_split_critical_edges),
@@ -751,17 +815,22 @@ def pipeline_stages() -> tuple[Stage, ...]:
             _stage_x86_reconstruct_stack_contents,
         ),
         Stage(pass_name(hoist_edge_moves), _stage_hoist_edge_moves),
-        Stage(pass_name(x86_layout_frame), _stage_x86_layout_frame),
-        Stage(pass_name(x86_prologue_epilogue), _stage_x86_prologue_epilogue),
-        Stage(pass_name(x86_late_combine), _stage_x86_late_combine),
-        Stage(
-            pass_name(x86_duplicate_return_blocks),
-            _stage_x86_duplicate_return_blocks_late,
+        *_merged(
+            Stage(pass_name(x86_layout_frame), _stage_x86_layout_frame),
+            Stage(pass_name(x86_prologue_epilogue), _stage_x86_prologue_epilogue),
         ),
-        Stage(pass_name(x86_insert_vzeroupper), _stage_x86_insert_vzeroupper),
-        Stage(pass_name(layout_blocks), _stage_layout_blocks),
-        Stage(
-            pass_name(x86_break_false_dependencies), _stage_x86_break_false_dependencies
+        *_merged(
+            Stage(pass_name(x86_late_combine), _stage_x86_late_combine),
+            Stage(
+                pass_name(x86_duplicate_return_blocks),
+                _stage_x86_duplicate_return_blocks_late,
+            ),
+            Stage(pass_name(x86_insert_vzeroupper), _stage_x86_insert_vzeroupper),
+            Stage(pass_name(layout_blocks), _stage_layout_blocks),
+            Stage(
+                pass_name(x86_break_false_dependencies),
+                _stage_x86_break_false_dependencies,
+            ),
         ),
         Stage(pass_name(x86_emit_function), _stage_x86_emit_function),
     )
@@ -881,19 +950,33 @@ def _maybe_reparse(ctx: CGContext, state: StageContext, stage: Stage) -> None:
     state.value = function
 
 
-def _run_function(ctx: CGContext, state: StageContext) -> None:
+def _run_stages(ctx: CGContext, state: StageContext, stages: tuple[Stage, ...]) -> bool:
+    """Run `stages`, and verify what a merged pass ended them with; write
+    the IR and return False if the pipeline stopped."""
+    last_index = 0
     try:
-        stages = selected_stages(ctx)
-        last_index = 0
         for current_index, stage in enumerate(stages):
             last_index = current_index
+            ctx.defer_verification = not stage.verified
             stage.run(state)
             if ctx.reparse_after is not None and isinstance(state.value, MIFunction):
                 _maybe_reparse(ctx, state, stage)
     except PassPipelineStopped as stopped:
+        verify_deferred(ctx, stopped.value)
         write_stopped(state, stopped.value, stages, last_index)
-        return
+        return False
+    except BaseException:
+        ctx.unverified.clear()
+        raise
+    finally:
+        ctx.defer_verification = False
+    verify_deferred(ctx, state.value)
+    return True
 
+
+def _run_function(ctx: CGContext, state: StageContext) -> None:
+    if not _run_stages(ctx, state, selected_stages(ctx)):
+        return
     if state.emitted:
         return
     if isinstance(state.value, MIFunction):
@@ -1086,7 +1169,7 @@ def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> No
     function's position in its file, which local labels take."""
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
-    verify_mir(ctx.pass_context, "parsing", function)
+    check_mir(function, "after parsing")
     stages = selected_stages(ctx, mir=True)
     pipeline = pipeline_stages()
     abi_plan_index = next(
@@ -1115,15 +1198,7 @@ def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> No
         footer=False,
     )
     function.policy = state.policy
-    try:
-        last_index = 0
-        for current_index, stage in enumerate(stages):
-            last_index = current_index
-            stage.run(state)
-            if ctx.reparse_after is not None and isinstance(state.value, MIFunction):
-                _maybe_reparse(ctx, state, stage)
-    except PassPipelineStopped as stopped:
-        write_stopped(state, stopped.value, stages, last_index)
+    if not _run_stages(ctx, state, stages):
         return
     if not state.emitted:
         write_mir(state, state.mir())
