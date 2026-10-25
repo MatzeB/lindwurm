@@ -27,6 +27,21 @@
   The GCC measurement entry in `doc/benchmark_log.md` identifies the retained
   IR and profiles for reproduction.
 
+## Preserved bits
+
+- A result with a subregister index has no model for "the other bits of the
+  register are preserved" (doc/mir_syntax.md). `SETCC32r` (`x86/setcc.py`)
+  works around it with a full-width result tied to a pre-zeroed input, and
+  `x86/emit.py` special-cases it to print the byte register. Other x86 partial
+  writes (byte and word `mov`, the `cvtsi2sd` merges that
+  `false_dependencies.py` breaks) have the same problem. Likely shape: the
+  instruction takes the old full register as an extra tied input and its
+  result is the full register, plus a property on the operation definition
+  (the destination written through a subregister) that emission reads instead
+  of naming opcodes. Needs a look at how `WriteRegister` combines a subregister
+  with `tied_to`, and at what the verifier and allocator do with a result
+  narrower than its tied input. Then `SETCC32r` could be generated `SETCCr`.
+
 ## MIR verification
 
 - Detect operation dependency cycles before scheduling, including state joins,

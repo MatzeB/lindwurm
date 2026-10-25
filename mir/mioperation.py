@@ -64,6 +64,15 @@ class RegisterClassOperand(Type):
 
 @dataclass(slots=True)
 class RegisterClassResult(Type):
+    """A result in a register of `register_class`.
+
+    With a `subregister_index` the value is only those bits. The other bits
+    of the allocated register are not part of the value: the model does not
+    say what they hold (the hardware may zero or keep them) and no pass may
+    rely on either. An instruction that preserves them has no model yet; see
+    `x86/setcc.py` (`SETCC32r`) for the workaround and doc/mir_syntax.md.
+    """
+
     _register: Register | None = field(init=False, default=None)
     subregister_index: SubRegIndex | None = field(init=False, default=None)
     register_class: RegisterClass

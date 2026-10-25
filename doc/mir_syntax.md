@@ -217,6 +217,16 @@ instruction reads the register of the second class that contains that
 register, its other bits undefined, as a YMM blend takes lane 0 of the
 YMM register around an XMM value. Emission prints the outer register.
 
+A result of a subregister class or with a subregister index
+(`x.gr64<sub_32bit>`) is a value of just those bits. The model gives the rest
+of the allocated register no meaning: whatever the hardware leaves there
+(x86 zeroes the upper half after a 32-bit write and keeps the upper bits after
+an 8- or 16-bit one) is not part of the value, is not carried by any other
+value and must not be relied on. There is no way yet to say that an
+instruction preserves those bits. `SETCC32r` (`x86/setcc.py`) works around
+this with a full-width result tied to a pre-zeroed input; see TODO.md,
+"Preserved bits".
+
 Generic value types tell LLVM's types from the carriers that scalar
 legalization assigns. `llvm<...>` holds an unlegalized LLVM type in LLVM
 syntax, such as `llvm<i32>`, `llvm<ptr>`, `llvm<double>`, `llvm<<4 x i32>>` or
