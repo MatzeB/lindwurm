@@ -21,7 +21,11 @@ from analysis.block_frequency import (
     BlockFrequencyInfo,
     compute_block_frequencies,
 )
-from analysis.register_pressure import PressureBank, compute_register_pressure
+from analysis.register_pressure import (
+    PressureBank,
+    RegisterPressure,
+    compute_register_pressure,
+)
 from graph.dfs import postorder
 from graph.dominance import DominatorTree, compute_dominator_tree
 from graph.loops import Loop, compute_loopinfo
@@ -966,13 +970,10 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
                 )
 
 
-def _measure_loop_pressure(ctx: RegAllocContext, function: MIFunction) -> None:
+def _measure_loop_pressure(ctx: RegAllocContext, pressure: RegisterPressure) -> None:
     """Record each loop's peak register demand per bank: the highest of its
     blocks', those of nested loops included, as libfirm's beloopana does."""
-    if not ctx.pressure_banks:
-        return
     assert ctx.flow is not None
-    pressure = compute_register_pressure(function, ctx.pressure_banks)
     pending = [ctx.flow.loops.root]
     while pending:
         loop = pending.pop()
@@ -4512,10 +4513,17 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         loop_info,
         mir_branch_probabilities(loop_info),
     )
-    if ctx.pressure_banks and ctx.carry_loop_invariants:
+    # Only loops ask for the pressure; it stays valid until carrying
+    # invariants changes the function.
+    pressure = None
+    if ctx.pressure_banks and any(
+        isinstance(member, Loop) for member in loop_info.root.members
+    ):
+        pressure = compute_register_pressure(function, ctx.pressure_banks)
+    if pressure is not None and ctx.carry_loop_invariants:
         ctx.carried, changed = carry_loop_invariants(
             function,
-            ctx.pressure_banks,
+            pressure,
             loop_info,
             ctx.frequencies,
             ctx.copy_register_class,
@@ -4524,12 +4532,14 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         )
         if changed:
             ctx.liveness = compute_liveness(ctx.unallocatable_modeled, function)
+            pressure = compute_register_pressure(function, ctx.pressure_banks)
     ctx.flow = compute_flow(
         function, ctx.liveness, loop_info, ctx.frequencies, ctx.copy_register_class
     )
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx)
-    _measure_loop_pressure(ctx, function)
+    if pressure is not None:
+        _measure_loop_pressure(ctx, pressure)
     _coalesce_spill_slots(ctx, function)
 
     entry = function.entry()

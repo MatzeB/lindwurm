@@ -13,12 +13,12 @@ bounds how many values a loop takes. See doc/regalloc.md.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from copy import copy
 from dataclasses import dataclass
 
 from analysis.block_frequency import BlockFrequencyInfo
-from analysis.register_pressure import PressureBank, compute_register_pressure
+from analysis.register_pressure import RegisterPressure
 from graph.loops import Loop, LoopInfo
 from ir.ir import (
     INVALID_BLOCK,
@@ -105,7 +105,7 @@ def _read_block(use: OpOperand | BlockEdgeOperand) -> Block:
 
 def carry_loop_invariants(
     function: MIFunction,
-    banks: Sequence[PressureBank],
+    pressure: RegisterPressure,
     loop_info: LoopInfo[Block],
     frequencies: BlockFrequencyInfo[Block],
     register_class: Callable[[Value], RegisterClass | None],
@@ -120,8 +120,9 @@ def carry_loop_invariants(
     peak less the values live through it, all of which are live at every
     point in it. Invariants an enclosing loop carries already take their share.
     The rest goes to the invariants the loop reads most often, as long as that
-    beats restoring them at their reads. `register_class` says where a copy
-    of a value may live, None for nowhere.
+    beats restoring them at their reads. `pressure` is that of the function
+    as it is (`compute_register_pressure()`). `register_class` says where a
+    copy of a value may live, None for nowhere.
 
     A value the allocator rebuilds from its definition, carried only through
     loops without calls, gets no header argument,
@@ -130,7 +131,7 @@ def carry_loop_invariants(
     loop reads the clone. The clone can be rebuilt as well, and the original
     stays for the reads outside the loop, where dropping it costs nothing.
     """
-    pressure = compute_register_pressure(function, banks)
+    banks = pressure.banks
     liveness = compute_liveness(set(), function)
     cache: dict[Loop[Block], set[Block]] = {}
     order: dict[Value, int] = {
