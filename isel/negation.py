@@ -3,6 +3,22 @@
 Targets with signed fused multiply-add forms request this before lowering FNeg.
 Multiplication and lane splats commute with sign flips; other uses keep the
 original negation. No reassociation of floating-point arithmetic is involved.
+
+For example, a negated factor of a product that only feeds a multiply-add
+
+    %n = fneg double %x
+    %p = fmul double %n, %y
+    %r = call double @llvm.fmuladd.f64(double %p, double %z, double %w)
+
+moves behind the product, onto the multiply-add's operand:
+
+    %p = fmul double %x, %y
+    %n = fneg double %p
+    %r = call double @llvm.fmuladd.f64(double %n, double %z, double %w)
+
+x86 selection then folds that negation into the instruction, `vfnmadd`
+instead of `vxorpd` and `vfmadd`. Were `%p` also stored, the negation would
+stay where it is: the stored product needs its sign.
 """
 
 from __future__ import annotations
