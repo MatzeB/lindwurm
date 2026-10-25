@@ -1405,54 +1405,47 @@ there. Calling conventions other than C are recorded but not honoured.
 
 Which adjacent passes of `pipeline_stages()` can share their walks of the
 function. Every stage walks the whole function at least once, and so does
-the verification after it (`verify_mir()`, a `check_function()` per MIR
-result; `llpc` and `scripts/bench.py` compile with it). For the small
-passes below, that verification costs several times the pass itself
-(doc/benchmark_log.md, 2026-10-24), and their own walks have nothing to
-share: each collects its own operations, iterates to a fixpoint, or walks
-in postorder or over the dominator tree. So merging a run of them means
-running them as they are and verifying once at its end, while each keeps
-its name for `--stop-*`, `--print-*`, `--run-pass` and `--start-*`: most
-have `.mi` tests that run them alone, and the captures start after
-`end_infinite_loops`.
+the verification after it (`verify_mir()`, on in `llpc` and
+`scripts/bench.py`), which costs several times each small pass
+(doc/benchmark_log.md, 2026-10-24). The passes' own walks have nothing to
+share: each collects its own operations, iterates to a fixpoint, or walks in
+postorder, over the dominator tree or backwards, and each needs what the one
+before left. Merged passes (doc/passes.md) therefore run them as before and
+verify once. Every pass keeps its stage for `--run-pass`, `--start-*`,
+`--stop-*` and `--print-*`, which most of their `.mi` tests use.
 
-- `end_infinite_loops` → `partially_inline_libcalls` → `expand_memcmp` →
-  `duplicate_returns_for_tail_calls` → `lower_memory_intrinsics` →
-  `expand_masked_memory`: each collects its calls (or, for the loop and
-  tail-call passes, blocks) in a walk of its own. The calls are disjoint,
-  but the order matters: the tail-call duplication reads the cold `sqrt`
-  calls of the libcall pass, and runs before the memory calls become
-  loads and stores, so fusing the collection walks would change which
-  returns are duplicated and the order new blocks are named in.
-- `expand_masked_memory` → `legalize_x86_vectors`: vector legalization is
-  large and 28 tests stop around it; it stays verified on its own.
-- `remove_unread_loads` → `cse_constants`: dead code removal walks uses
-  backwards, CSE the dominator tree; nothing to share but the
-  verification.
-- `cse_constants` → `lower_x86_switches`: switch lowering compares the
-  shared constants by SSA identity, and builds blocks; it stays verified
-  on its own.
-- `lower_x86_mir` → `rewrite_generic_mir` → `lower_wide_integers` →
-  `lower_x86_selects` → `split_x86_conditions`: each needs what the one
-  before exposed (constant expressions, then GEPs as `PtrAdd`, then pairs
-  of wide integers; selects and branches on what the combiner left).
-  `lower_x86_mir` iterates to a fixpoint and `rewrite_generic_mir` is the
-  combiner; their walks cannot be shared.
-- `split_x86_conditions` → `plan_x86_abi` → `legalize_scalar_types` →
-  `materialize_x86_abi` → `legalize_scalar_operations`: the plan must see
-  LLVM types before type legalization, materialization the legal carriers;
-  the order is fixed. The boundary between generic MIR and legalization is
-  where a failure is easiest to place, so the two runs are verified apart.
-- `x86_layout_frame` → `x86_prologue_epilogue`: the epilogue reads the
-  frame's pushes and size; one walk each.
-- `x86_late_combine` → `x86_duplicate_return_blocks` →
-  `x86_insert_vzeroupper` → `layout_blocks` →
-  `x86_break_false_dependencies`: after the frame is lowered, each walks
-  once (block layout also rewrites edges, the false dependency pass walks
-  backwards per register); none reads an analysis another leaves.
-- `x86_emit_function`: its result is verified too, after the assembly is
-  written; only the constant pool pruning in front of emission changes the
-  MIR.
+Merged:
+
+- `end_infinite_loops` to `expand_masked_memory`, the call expansions. Their
+  call sets are disjoint, but fusing their collection walks would change the
+  order: the tail-call duplication reads the libcall pass's cold `sqrt`
+  calls and runs before memory calls become loads and stores, and blocks
+  would be created and named in another order.
+- `remove_unread_loads` and `cse_constants` (uses backwards, dominator tree).
+- `lower_x86_mir` to `split_x86_conditions`: each needs what the one before
+  exposed (constant expressions, GEPs as `PtrAdd`, wide integer pairs).
+- `plan_x86_abi` to `legalize_scalar_operations`: the plan must see LLVM
+  types before type legalization, materialization the carriers.
+- `x86_layout_frame` and `x86_prologue_epilogue`.
+- `x86_late_combine` to `x86_break_false_dependencies`.
+
+Left, and why:
+
+- `legalize_x86_vectors` and `lower_x86_switches` between the merged runs,
+  and every pass from selection to `hoist_edge_moves`: large passes, where
+  a failure is best placed by verifying each. The generic lowering and the
+  legalization runs stay apart for the same reason, at the change of types.
+  Joining any of them is a one-line change in `pipeline_stages()`.
+- `x86_emit_function`'s result is verified after the assembly is written;
+  only `prune_constant_pool()` changed the MIR. Verifying the pool pruning
+  alone, or nothing, would save another walk per function.
+- Whether `llpc` and `scripts/bench.py` should verify at all: verification
+  is now the largest single cost of the small passes' stretch of the
+  pipeline. A switch for it (`CGContext.verify` has no command-line option)
+  is a decision about what compiles must check, not a merge.
+- Fusing the passes themselves would save little beyond verification; if a
+  profile shows one collection walk to matter, the call expansions might share
+  a single collection of calls, processed in the passes' order.
 
 ## Leads 2026-10-22 SPEC (claude_2)
 

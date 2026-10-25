@@ -91,22 +91,24 @@ commit they measure. Other notes: `analysis/README.md`,
 ## Compilation pipeline
 
 The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM IR) → `llvm2mir` →
-`end_infinite_loops` → `partially_inline_libcalls` → `expand_memcmp` →
-`duplicate_returns_for_tail_calls` → `lower_memory_intrinsics` → `expand_masked_memory` → `legalize_x86_vectors` →
-`remove_unread_loads` → `cse_constants` → `lower_x86_switches` → `lower_x86_mir` →
-`rewrite_generic_mir` → `lower_x86_selects` → `plan_x86_abi` →
-`legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations`, then:
+[`end_infinite_loops` → `partially_inline_libcalls` → `expand_memcmp` →
+`duplicate_returns_for_tail_calls` → `lower_memory_intrinsics` → `expand_masked_memory`] → `legalize_x86_vectors` →
+[`remove_unread_loads` → `cse_constants`] → `lower_x86_switches` → [`lower_x86_mir` →
+`rewrite_generic_mir` → `lower_wide_integers` → `lower_x86_selects` → `split_x86_conditions`] →
+[`plan_x86_abi` → `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations`], then:
 
 `x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →
 `split_critical_edges` → `x86_duplicate_return_blocks` → `place_operations` →
 `x86_convert_cmovs` →
 `schedule_function` → `widen_setcc` →
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
-`hoist_edge_moves` → `x86_layout_frame` → `x86_prologue_epilogue` → `x86_late_combine` →
-`x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_break_false_dependencies` → `x86_emit_function`
+`hoist_edge_moves` → [`x86_layout_frame` → `x86_prologue_epilogue`] → [`x86_late_combine` →
+`x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_break_false_dependencies`] → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the active usage. Each MIR pass result is
-checked by `check_function()` from `mir/verify.py`. Coverage is transitional;
+checked by `check_function()` from `mir/verify.py`; the passes in brackets
+are merged passes, whose result is checked once, after the last of them
+(doc/passes.md). Coverage is transitional;
 some backend tests remain failing while generic MIR legalization is completed.
 
 The surrounding passes and callee-save value model make allocation tractable:

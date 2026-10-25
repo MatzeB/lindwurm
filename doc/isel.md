@@ -698,7 +698,8 @@ ordinary scalar GEPs. Selection itself never changes the LLVM function.
 After selection come the target's combine pass, critical edge splitting,
 code placement (`doc/placement.md`) with CSE inside it (`doc/cse.md`),
 scheduling, register allocation, frame layout and emission, which
-includes block layout (`doc/block_layout.md`). Every pass is followed by the MIR verifier.
+includes block layout (`doc/block_layout.md`). Every pass, or merged run of
+small passes (`doc/passes.md`), is followed by the MIR verifier.
 
 ## Select diamonds
 

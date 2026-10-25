@@ -102,6 +102,57 @@ def test_stop_after_does_not_bypass_verification(
     assert output.getvalue() == ""
 
 
+def _break_entry(function: MIFunction, *_args: object, **_kwargs: object) -> None:
+    function.entry().operations.clear()
+
+
+def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    checked: list[str] = []
+    monkeypatch.setattr(cg_test, "check_mir", lambda _f, where: checked.append(where))
+    cg_function(CGContext(StringIO(), {}), _function(), 0)
+    calls = [
+        end_infinite_loops,
+        partially_inline_libcalls,
+        expand_memcmp,
+        duplicate_returns_for_tail_calls,
+        lower_memory_intrinsics,
+        expand_masked_memory,
+    ]
+    assert checked[:3] == [
+        f"after {pass_name(llvm2mir)}",
+        f"after {', '.join(pass_name(phase) for phase in calls)}",
+        f"after {pass_name(legalize_x86_vectors)}",
+    ]
+    stages = cg_test.pipeline_stages()
+    mir_stages = stages[1:]
+    assert len(checked) == sum(stage.verified for stage in mir_stages)
+
+
+def test_merged_pass_failure_names_its_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    errors = StringIO()
+    monkeypatch.setattr("ir.verify.stderr", errors)
+    monkeypatch.setattr(cg_test, "expand_masked_memory", _break_entry)
+    with pytest.raises(SystemExit) as error:
+        cg_function(CGContext(StringIO(), {}), _function(), 0)
+    assert error.value.code == 1
+    names = f"{pass_name(duplicate_returns_for_tail_calls)}, "
+    names += f"{pass_name(lower_memory_intrinsics)}, {pass_name(_break_entry)}"
+    assert f"after {pass_name(end_infinite_loops)}, " in errors.getvalue()
+    assert names in errors.getvalue()
+
+
+def test_stop_inside_merged_pass_verifies(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cg_test, "partially_inline_libcalls", _break_entry)
+    output = StringIO()
+    run_ctx = PassRunContext(stop_after=pass_name(_break_entry))
+    with pytest.raises(SystemExit) as error:
+        cg_function(CGContext(output, {}, pass_context=run_ctx), _function(), 0)
+    assert error.value.code == 1
+    assert output.getvalue() == ""
+
+
 def test_transfer_reuses_pass_hooks_across_functions() -> None:
     module = parse(StringIO(SOURCE + "\ndefine void @g() { ret void }"))
     assert module is not None

@@ -36,6 +36,41 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-24: merged passes verified once
+
+Branch `claude_2_pass_merge`: 452bdfe3 runs six stretches of small passes
+of `pipeline_stages()` as merged passes, verified once after the last
+(doc/passes.md), instead of a `check_function()` after each: 18 of 41
+verifications per function go. Compile time only, no benchmark executed:
+`cg_test.py` on one module, whole runs as `time` user seconds (two runs
+each, averaged; they agreed within 0.8 s) and per pass from a scratch
+wrapper of the pass runner and `check_mir()`, on an otherwise busy machine
+(load 6 to 8 on 16 CPUs) at the base 57df37f2 and at 452bdfe3.
+
+| Module | base | merged | of it verification, base | merged |
+|---|---:|---:|---:|---:|
+| zstd 12.ll (`ZSTD_compressContinue_internal`, 150 functions) | 21.6 s | 15.3 s | 10.1 s | 5.4 s |
+| gcc 145.ll | 11.6 s | 9.2 s | 5.6 s | 3.2 s |
+| gobmk 4.ll | 12.4 s | 10.1 s | 6.0 s | 3.3 s |
+| lua `lparser` | 5.8 s | 4.7 s | 2.4 s | 1.4 s |
+
+Before, verification took more time than all passes together on these
+modules; the small passes themselves take 0.00 to 0.05 s each on zstd's
+module, their verifications 0.14 to 0.43 s. What each merged pass saved
+on zstd's module, in verification: the call expansions 0.79 s,
+`remove_unread_loads` with `cse_constants` 0.17 s, the generic lowering
+0.67 s, ABI and scalar legalization 0.52 s, frame layout with the
+prologue 0.45 s, the passes after it 1.88 s. The passes' own times did
+not change.
+
+The assembly is byte-identical over 760 modules: the 382 `.ll` files of
+`test/`, zstd's 27 modules, hmmer's 57, libquantum's 16, function_bench,
+every fifth gcc module, every fourth gobmk module and every eighth file of
+the LLVM test suite's IR. 746 compile; the 14 others stop in both versions
+with the same error (unsupported inline assembly syntax, address spaces,
+operand bundles and the like).
+
+
 ## 2026-10-24: miniFE search probes: memory compares, work behind the branch
 
 Branch `claude_3_minife`: 57874e6c selects a comparison once for all its

@@ -97,6 +97,48 @@ Printing uses `str(value)`, so the caller installs the relevant IR printers.
 The runner preserves a printer's trailing newline without adding a blank line.
 Printing goes to `print_out` (stderr by default); the caller owns the stream.
 
+## Merged passes
+
+`cg_test.py` verifies every MIR result (`verify_mir()`, the first after-hook),
+and `llpc` and `scripts/bench.py` compile through it. For the small passes of
+the pipeline, verifying a result is a larger walk than the pass itself, and
+the passes' own walks have nothing to share: each collects the operations it
+rewrites, iterates to a fixpoint, or walks in an order of its own (postorder,
+the dominator tree, uses backwards), and each needs what the one before it
+left. Fusing their loops would change the order in which they create and
+name blocks, and the assembly with it. A merged pass therefore runs its
+passes one after the other, unchanged, and verifies once, after the last.
+
+`_merged(*stages)` in `pipeline_stages()` builds one: every stage but the
+last has `Stage.verified` False. While such a stage runs, `verify_mir()`
+leaves its result to the next one and remembers the pass in
+`CGContext.unverified`, so a failure names every pass since the last check
+(`Function check failed: after a, b, c`). What a debugging run looks at is
+still verified first:
+
+- An after-boundary that prints or stops (`boundary_selected()` in
+  `passes/run.py`) verifies there.
+- A pass that prints its input verifies the waiting result before it runs
+  (`verify_before_printing()`).
+- `_run_stages()`, the stage loop of both the LLVM and the MIR driver,
+  verifies what is left when the stages end (`--run-pass` of one stage of
+  a merged pass) or stop before the next pass.
+
+Every pass keeps its own stage, name and index, so `--run-pass`,
+`--start-*`, `--stop-*`, `--print-*` and captures are unchanged.
+
+The merged passes are the call expansions (`end_infinite_loops` to
+`expand_masked_memory`), `remove_unread_loads` with `cse_constants`, the
+generic lowering (`lower_x86_mir` to `split_x86_conditions`), the ABI and
+scalar legalization (`plan_x86_abi` to `legalize_scalar_operations`),
+`x86_layout_frame` with `x86_prologue_epilogue`, and what runs after the
+frame is lowered (`x86_late_combine` to `x86_break_false_dependencies`).
+Vector legalization, switch lowering and every pass from instruction
+selection to `hoist_edge_moves` stay verified on their own: they are large,
+and each is the boundary where a failure is easiest to place. Generic
+lowering and legalization are verified apart for the same reason, the
+change of types between them.
+
 ## Order before selection
 
 `pipeline_stages()` in `cg_test.py` fixes the order of the MIR passes before
