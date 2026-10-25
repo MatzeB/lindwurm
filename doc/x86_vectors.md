@@ -965,7 +965,7 @@ Types, by width and element:
 | --- | --- |
 | 128 bits of `i8`/`i16`/`i32`/`i64`/`float`/`double`/`ptr` | legal (XMM) |
 | 32 and 64 bits of such lanes (`<2 x float>`, `<8 x i8>`) | legal, in the low lanes of an XMM register; LLVM widens them to 128 bits, which is what selection does in effect |
-| 256 bits with AVX2 | YMM pieces where the graph is cheaper so, shuffles of two pieces per result piece by a plan of cross-half permutes and steps within the halves (`plan_shuffle()`), operations without a 256-bit form on halves (`narrow_lanes()`); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
+| 256 bits with AVX2 | YMM pieces where the graph is cheaper so, shuffles of two pieces per result piece by a plan of cross-half permutes and steps within the halves (`plan_shuffle()`), the columns of a transpose as interleaves within the halves and `vperm2i128` across them (`_column_lanes()`, `interleave_lanes()`), operations without a 256-bit form on halves (`narrow_lanes()`); LLVM makes them legal with AVX and splits integer operations into halves without AVX2, which can follow |
 | wider, or 256 bits without those features | split into the widest legal pieces |
 | a tail of another width, an odd lane count (`<3 x float>`, `<6 x i8>`) | widened to the next legal width |
 | under 32 bits (`<2 x i8>`, `<2 x i16>`) | widened to 32 bits |

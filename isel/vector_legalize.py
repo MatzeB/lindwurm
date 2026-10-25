@@ -253,6 +253,15 @@ class VectorLegalizationPolicy:
         has."""
         return None
 
+    def interleave_lanes(self, typ: VectorType) -> int:
+        """The lanes of a piece of type `typ` within which an interleave of
+        two such pieces works: all of them, or, where the target's
+        interleaves work on each part of a register by itself (x86's
+        `vpunpck*` on the 128-bit halves of a YMM register), a part's.
+        Transpose trees interleave within parts first, then join the parts
+        (`_transpose()`)."""
+        return typ.num_elements
+
     def target_intrinsic(self, name: str) -> bool:
         """Whether `name` is one of the target's own intrinsics, which
         selection takes as they are: never unrolled, and only on legal
@@ -1908,10 +1917,13 @@ def _transpose(
     units), as LLVM lowers the strided shuffles of a transpose. The sources
     are vectors of one type with as many lanes as the result or a multiple
     of that, and the tree works at their width; with more, the result is
-    the unit of the last level that holds the column. The columns of one
-    transpose share the interleaves of each level, so its shuffles take a
-    few instructions per result rather than several per lane. None for any
-    other shuffle."""
+    the unit of the last level that holds the column. Where the target's
+    interleaves work within parts of a register (`interleave_lanes()`), the
+    levels below a part interleave within each part, so that each part of
+    a value holds a column of its own, and the levels above join parts.
+    The columns of one transpose share the interleaves of each level, so
+    its shuffles take a few instructions per result rather than several
+    per lane. None for any other shuffle."""
     lanes = typ.num_elements
     if lanes < 2 or lanes & (lanes - 1) or len(selected) != lanes:
         return None
@@ -1930,6 +1942,7 @@ def _transpose(
     ):
         return None
     width = source.num_elements
+    part = min(width, ctx.policy.interleave_lanes(source))
     element = source.element_type
     # A unit of several lanes is one integer lane of its width where one
     # fits, so that selection sees the interleave of dwords or qwords.
@@ -1938,21 +1951,31 @@ def _transpose(
         if isinstance(element, IntegerType) or element in (typ_float, typ_double)
         else None
     )
+    # The first lane of the unit that holds the column, in every value.
     (position,) = positions
     index_type = IntegerType(32)
     unit = 1
     while len(values) > 1:
-        half = width // unit // 2
-        high = position >= half
+        # Within parts while the units are smaller than a part, then across
+        # them.
+        span = part if unit < part else width
+        half = span // unit // 2
+        base = position - position % span
+        local = position % span // unit
+        high = local >= half
         level = source
         if unit > 1 and bits is not None and bits * unit <= 64:
             level = VectorType(IntegerType(bits * unit), width // unit)
         step = 1 if level is not source else unit
         count = width // unit * step
         indices: list[Constant] = []
-        for q in range(width // unit):
-            first = (q // 2 + (half if high else 0)) * step + (count if q % 2 else 0)
-            indices.extend(ConstantInt(index_type, first + t) for t in range(step))
+        for start in range(0, width // unit, span // unit):
+            for q in range(span // unit):
+                first = (start + q // 2 + (half if high else 0)) * step
+                indices.extend(
+                    ConstantInt(index_type, first + t + (count if q % 2 else 0))
+                    for t in range(step)
+                )
         mask = ConstantVector(VectorType(index_type, count), indices)
         values = [
             _emit(
@@ -1968,15 +1991,15 @@ def _transpose(
             ).results[0]
             for i in range(0, len(values), 2)
         ]
-        position %= half
+        # Unit `local` of a half is unit `local % half` of twice the lanes.
+        position = base + local % half * 2 * unit
         unit *= 2
     values[0] = _recast(ctx, anchor, values[0], source)
     if width == lanes:
         return values[0]
-    # The column is unit `position` of `lanes` lanes.
     mask = ConstantVector(
         VectorType(index_type, lanes),
-        [ConstantInt(index_type, position * lanes + t) for t in range(lanes)],
+        [ConstantInt(index_type, position + t) for t in range(lanes)],
     )
     return _emit(
         ctx,

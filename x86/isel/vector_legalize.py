@@ -547,13 +547,47 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
             operation, target, features
         )
     if name is ops.I_ShuffleVector:
-        return _broadcast(operation) or _shuffle_plans(operation) is not None
+        return (
+            _broadcast(operation)
+            or _shuffle_plans(operation) is not None
+            or _column_lanes(operation, 256) is not None
+        )
     # Lane inserts and extracts: at a constant index in the 128-bit half that
     # holds the lane, which vextracti128 takes out (and vinserti128 puts
     # back); the scalar a broadcast repeats. At a variable index through a
     # stack slot, which takes the pieces whatever their width
     # (OperationAction.STACK).
     return name in (ops.I_InsertElement, ops.I_ExtractElement)
+
+
+def _column_lanes(operation: Operation, piece_bits: int) -> int | None:
+    """The lanes of each result piece of a shuffle whose values are whole
+    pieces of `piece_bits` bits, where each such piece is a column of a
+    transpose: every lane from a different source piece, all at one lane
+    index (`_transpose()` in isel/vector_legalize.py). None for any other
+    shuffle."""
+    result = g.value_type(operation.results[0])
+    source = g.value_type(operation.operands[0].value)
+    mask = g.vector_mask(operation.results[0])
+    if (
+        not isinstance(result, VectorType)
+        or not isinstance(source, VectorType)
+        or result.element_type == typ_i1
+        or mask is None
+    ):
+        return None
+    lanes = piece_bits // element_bits(result)
+    if lanes < 2 or result.num_elements % lanes or source.num_elements % lanes:
+        return None
+    for first in range(0, result.num_elements, lanes):
+        chunk = mask[first : first + lanes]
+        if any(lane is None for lane in chunk):
+            return None
+        pieces = {lane // lanes for lane in chunk if lane is not None}
+        positions = {lane % lanes for lane in chunk if lane is not None}
+        if len(pieces) != lanes or len(positions) != 1:
+            return None
+    return lanes
 
 
 def _shuffle_plans(operation: Operation) -> list[Plan] | None:
@@ -983,6 +1017,13 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             return None
         return lanes
 
+    def interleave_lanes(self, typ: VectorType) -> int:
+        """`vpunpck*` of YMM registers interleave each 128-bit half by
+        itself."""
+        if element_bits(typ) * typ.num_elements == 256:
+            return 128 // element_bits(typ)
+        return typ.num_elements
+
     def lane_costs(self, typ: VectorType) -> tuple[int, int]:
         """An insert is one instruction where `_cheap_insert()` says so,
         else a mask, a shift and an or. An extract is one `pextrw`, with
@@ -1110,9 +1151,13 @@ def _cost(
             # Between vectors: the same register.
             continue
         if operation.name is ops.I_ShuffleVector:
+            # Legalization builds the columns of a transpose as trees
+            # (`_transpose()`), whatever plans there are.
             plans = (
                 _shuffle_plans(operation)
-                if policy.ymm and not _broadcast(operation)
+                if policy.ymm
+                and not _broadcast(operation)
+                and _column_lanes(operation, 256) is None
                 else None
             )
             total += (
@@ -1191,6 +1236,11 @@ def _shuffle_cost(
     assert isinstance(result, VectorType) and isinstance(source, VectorType)
     result_pieces = len(policy.pieces(result, layout))
     if policy.narrow_lanes(operation, layout) is None:
+        lanes = _column_lanes(operation, 256 if policy.ymm else 128)
+        if lanes is not None:
+            # A transpose tree has log2(lanes) levels, which the columns of
+            # one transpose share: that many instructions per column piece.
+            return result_pieces * (lanes.bit_length() - 1)
         return result_pieces
     mask = g.vector_mask(operation.results[0]) or ()
     bits = element_bits(source)

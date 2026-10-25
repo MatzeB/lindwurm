@@ -373,12 +373,20 @@ for each column, so calls of one element-wise intrinsic on the same
 arguments count as one vector. With its shuffles gone, the `abs` graph
 takes YMM pieces.
 
-That covers the transposes of JM lencod's `HadamardSAD8x8`, whose eight
-columns of an 8x8 matrix are 128-bit pieces of four sources each, and of
-mpeg2's `Reference_IDCT`. Not yet covered: transposes of whole YMM pieces
-(`vpunpck*` within the halves and `vperm2i128` across them, as llc does;
-a graph with such a shuffle now stays on 128-bit pieces), and sources
-contributing more than one lane each.
+Where the target's interleaves work on parts of a register by themselves,
+as x86's `vpunpck*` do on the 128-bit halves of a YMM register, the policy
+says so (`interleave_lanes()`), and the tree starts within the parts: each
+half of a value interleaves the halves of its sources, so that after the
+levels below a half each half holds a column of its own, the low half
+column k and the high half column k plus half the lanes. The levels above
+then join halves (`vperm2i128`). An 8x8 transpose of dwords in YMM
+registers is 24 instructions, as llc makes it. The x86 policy gives such
+shuffles a 256-bit form, so a graph with a transpose can take YMM pieces,
+and prices a column at one instruction per level of its tree.
+
+That covers the transposes of JM lencod's `HadamardSAD8x8`, in YMM
+registers with AVX2, and of mpeg2's `Reference_IDCT`. Not yet covered:
+sources contributing more than one lane each.
 
 ### Unread pieces
 
@@ -554,8 +562,7 @@ code shows in the existing captures and is checked there.
 
 What is left, beyond the notes of the steps: aggregates with members that
 split (step 5), lanes of odd integer widths (step 8), demanded lanes
-through vector operations ("Unread pieces"), transposes of YMM pieces
-("Strided shuffles"), 256-bit types with
+through vector operations ("Unread pieces"), 256-bit types with
 AVX alone and the outliers of the YMM cost estimate (step 9), and what the
 operation table of doc/x86_vectors.md lists as unrolled for want of a
 packed form in selection: qword min/max without SSE4.2, qword `abs` and
