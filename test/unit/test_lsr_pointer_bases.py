@@ -11,12 +11,12 @@ from pathlib import Path
 import pytest
 
 from cg_test import CGContext, cg_function
-from isel.lsr_formula import Registers
 from isel.preparation import lower_geps
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import LoopRecurrences
 from llvm_ir.data_layout import DataLayout
 from llvm_parse.parser import parse
+from llvm_transform.lsr_formula import Registers
 
 
 def _source(depth: int, base_kind: str) -> str:

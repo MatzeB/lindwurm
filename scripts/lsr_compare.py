@@ -26,13 +26,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from isel.preparation import lower_geps
-from isel.strength_reduction import LSRPlan, strength_reduce
 from llvm_ir.basic_block import BasicBlock
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.types import typ_void
 from llvm_ir.values import Value
 from llvm_parse.parser import parse
+from llvm_transform.strength_reduction import LSRPlan, strength_reduce
 from x86.gen.features import CPUS
 from x86.policy import X86Policy
 from x86.strength_reduction import X86StrengthReductionPolicy

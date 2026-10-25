@@ -20,8 +20,9 @@ decides, and does not rewrite yet. For an innermost loop in simplified form
    trim them when there are too many combinations, and a depth-first search
    picks one formula per use at the lowest `Cost`.
 
-The target speaks through a `StrengthReductionPolicy` (`isel/lsr_formula.py`).
-What differs from LLVM, and why, is in doc/strength_reduction.md.
+The target speaks through a `StrengthReductionPolicy`
+(`llvm_transform/lsr_formula.py`). What differs from LLVM, and why, is in
+doc/strength_reduction.md.
 """
 
 from __future__ import annotations
@@ -31,31 +32,6 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 from graph.dominance import DominatorTree, compute_dominator_tree
-from isel.loop_simplify import form_lcssa, remove_trivial_phis, simplify_loop
-from isel.lsr_expand import (
-    AddNode,
-    ConstantNode,
-    Expander,
-    MulNode,
-    Node,
-    UnknownNode,
-    node_of,
-)
-from isel.lsr_formula import (
-    Cost,
-    Formula,
-    Register,
-    Registers,
-    StrengthReductionPolicy,
-    UseKind,
-    always_foldable,
-    am_completely_folded,
-    am_completely_folded_range,
-    i64,
-    legal_use,
-    linear_quotient,
-    significant_bits,
-)
 from llvm_analysis.loops import LoopBlocks, function_loops
 from llvm_analysis.recurrence import (
     Expression,
@@ -123,6 +99,31 @@ from llvm_ir.transform import (
 )
 from llvm_ir.types import IntegerType, PointerType, Type
 from llvm_ir.values import Value
+from llvm_transform.loop_simplify import form_lcssa, remove_trivial_phis, simplify_loop
+from llvm_transform.lsr_expand import (
+    AddNode,
+    ConstantNode,
+    Expander,
+    MulNode,
+    Node,
+    UnknownNode,
+    node_of,
+)
+from llvm_transform.lsr_formula import (
+    Cost,
+    Formula,
+    Register,
+    Registers,
+    StrengthReductionPolicy,
+    UseKind,
+    always_foldable,
+    am_completely_folded,
+    am_completely_folded_range,
+    i64,
+    legal_use,
+    linear_quotient,
+    significant_bits,
+)
 
 DEBUG = False
 

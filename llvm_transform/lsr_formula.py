@@ -1,7 +1,7 @@
 """Registers, formulas, legality and cost for loop strength reduction.
 
-This is the vocabulary of `isel/strength_reduction.py`, after the matching
-parts of LLVM's LoopStrengthReduce.cpp:
+This is the vocabulary of `llvm_transform/strength_reduction.py`, after the
+matching parts of LLVM's LoopStrengthReduce.cpp:
 
 - A *register* is a value the loop keeps in a register: an `Expression` of
   `llvm_analysis/recurrence.py`, loop-invariant or a recurrence of the loop.

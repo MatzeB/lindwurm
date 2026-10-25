@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from io import StringIO
 
-from isel.lsr_expand import AddRecNode, ConstantNode, Expander, node_of
 from isel.preparation import lower_geps
-from isel.strength_reduction import dominator_tree
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import LoopRecurrences
 from llvm_ir.basic_block import BasicBlock, Instruction
@@ -15,6 +13,8 @@ from llvm_ir.function import Function
 from llvm_ir.instructions import FLAG_NSW, Phi
 from llvm_ir.names import Namer
 from llvm_parse.parser import parse
+from llvm_transform.lsr_expand import AddRecNode, ConstantNode, Expander, node_of
+from llvm_transform.strength_reduction import dominator_tree
 
 
 def _function(source: str) -> Function:

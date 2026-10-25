@@ -1,4 +1,5 @@
-"""What x86 tells loop strength reduction (`isel/strength_reduction.py`).
+"""What x86 tells loop strength reduction
+(`llvm_transform/strength_reduction.py`).
 
 The answers are LLVM's X86 TTI hooks for the small code model with
 position-independent code, the way the benchmarks build: address modes of
@@ -13,14 +14,14 @@ transfer to generic MIR, including its scalar GEP preparation.
 
 from __future__ import annotations
 
-from isel.lsr_formula import Cost
 from isel.preparation import lower_geps
-from isel.strength_reduction import strength_reduce
 from llvm_analysis.loops import function_loops
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import Type
+from llvm_transform.lsr_formula import Cost
+from llvm_transform.strength_reduction import strength_reduce
 from x86.gen.features import X86Feature
 from x86.operands import SEGMENT_ADDRESS_SPACES
 from x86.policy import X86Policy

@@ -7,18 +7,7 @@ from __future__ import annotations
 from io import StringIO
 from pathlib import Path
 
-from isel.lsr_expand import Expander
-from isel.lsr_formula import Formula, Registers, UseKind, legal_use
 from isel.preparation import lower_geps
-from isel.strength_reduction import (
-    Fixup,
-    LSRUse,
-    _Instance,
-    _prepare,
-    collect_uses,
-    plan_loop,
-    strength_reduce,
-)
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import (
     Expression,
@@ -36,6 +25,17 @@ from llvm_ir.types import IntegerType
 from llvm_ir.values import Value
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
+from llvm_transform.lsr_expand import Expander
+from llvm_transform.lsr_formula import Formula, Registers, UseKind, legal_use
+from llvm_transform.strength_reduction import (
+    Fixup,
+    LSRUse,
+    _Instance,
+    _prepare,
+    collect_uses,
+    plan_loop,
+    strength_reduce,
+)
 from x86.gen.features import CPUS
 from x86.policy import X86Policy
 from x86.strength_reduction import X86StrengthReductionPolicy

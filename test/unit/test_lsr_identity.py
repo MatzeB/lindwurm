@@ -4,12 +4,12 @@ import gc
 import weakref
 
 from graph.dominance import compute_dominator_tree
-from isel.lsr_expand import Expander, MulNode, UnknownNode
 from llvm_analysis.recurrence import LoopRecurrences
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.transform import erase_instruction
 from llvm_ir.types import IntegerType, typ_void
 from llvm_ir.values import Value
+from llvm_transform.lsr_expand import Expander, MulNode, UnknownNode
 
 
 class _Anchor(Instruction):

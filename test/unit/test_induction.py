@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from io import StringIO
 
-from isel.induction import count_down_to_exits, rotate_induction_updates
 from llvm_ir.function import Function
 from llvm_ir.module import Module
 from llvm_ir.values import User, Value
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
+from llvm_transform.induction import count_down_to_exits, rotate_induction_updates
 
 
 def _module(source: str) -> Module:

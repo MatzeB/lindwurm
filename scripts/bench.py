@@ -1886,7 +1886,8 @@ def prepare_ir(
 
 
 # Include transitive backend dependencies too: analysis feeds allocation/layout,
-# llvm_analysis feeds strength reduction, and llvm_print is imported by cg_test.
+# llvm_analysis feeds strength reduction (llvm_transform), and llvm_print is
+# imported by cg_test.
 COMPILER_DIRECTORIES = frozenset(
     (
         "x86",
@@ -1900,6 +1901,7 @@ COMPILER_DIRECTORIES = frozenset(
         "llvm_parse",
         "llvm_print",
         "llvm_analysis",
+        "llvm_transform",
         "analysis",
         "graph",
         "ir_transform",

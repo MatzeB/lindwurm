@@ -4,12 +4,12 @@ from io import StringIO
 from pathlib import Path
 
 from graph.dominance import compute_dominator_tree
-from isel.lsr_expand import Expander, MulNode, UnknownNode
 from llvm_analysis.recurrence import LoopRecurrences
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.function import Function
 from llvm_ir.names import Namer
 from llvm_parse.parser import parse
+from llvm_transform.lsr_expand import Expander, MulNode, UnknownNode
 from test.unit.test_strength_reduction import _reduced
 
 _FIXTURE = Path(__file__).parents[1] / "x86/loops/lsr_tested_remainder.ll"

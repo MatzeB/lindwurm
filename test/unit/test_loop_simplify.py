@@ -1,4 +1,5 @@
-"""LoopSimplify form and LCSSA phis for one loop (`isel/loop_simplify.py`)."""
+"""LoopSimplify form and LCSSA phis for one loop
+(`llvm_transform/loop_simplify.py`)."""
 
 from __future__ import annotations
 
@@ -7,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from isel.loop_simplify import form_lcssa, simplify_loop
-from isel.strength_reduction import dominator_tree
 from llvm_analysis.loops import LoopBlocks, function_loops
 from llvm_ir.basic_block import BasicBlock
 from llvm_ir.function import Function
 from llvm_ir.names import Namer
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
+from llvm_transform.loop_simplify import form_lcssa, simplify_loop
+from llvm_transform.strength_reduction import dominator_tree
 
 
 def _loop(source: str, header: str) -> tuple[Function, LoopBlocks]:
