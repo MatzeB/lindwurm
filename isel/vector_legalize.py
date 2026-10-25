@@ -1808,10 +1808,10 @@ def _shuffle(ctx: Context, anchor: Operation, lanes: range | None = None) -> Val
             ConstantVector(VectorType(IntegerType(32), len(indices)), indices),
         )
         return _emit(ctx, anchor, ops.I_ShuffleVector, typ, [a, b, new_mask]).results[0]
+    transposed = _transpose(ctx, anchor, selected, typ)
+    if transposed is not None:
+        return transposed
     if sources and all(g.value_type(v) == typ for v in sources):
-        transposed = _transpose(ctx, anchor, selected, typ)
-        if transposed is not None:
-            return transposed
         # More sources of the result's own type: fold them in one at a time,
         # each shuffle keeping what the previous ones placed.
         return _fold_sources(ctx, anchor, selected, sources, typ)
@@ -1901,14 +1901,17 @@ def _transpose(
     selected: list[tuple[Value, int] | None],
     typ: VectorType,
 ) -> Value | None:
-    """A shuffle that takes lane k of a different source of type `typ` for
-    each of its lanes, as a column of a transpose: a tree of interleaves,
-    each of the low or high halves of two values, units of one lane
-    first, then of two and so on (`punpckl`/`punpckh` of dwords, then of
-    qwords), as LLVM lowers the strided shuffles of a transpose. The
-    columns of one transpose share the interleaves of each level, so its
-    shuffles take a few instructions per result rather than several per
-    lane. None for any other shuffle."""
+    """A shuffle that takes lane k of a different source for each of its
+    lanes, as a column of a transpose: a tree of interleaves, each of the
+    low or high halves of two values, units of one lane first, then of two
+    and so on (`punpckl`/`punpckh` of words or dwords, then of the wider
+    units), as LLVM lowers the strided shuffles of a transpose. The sources
+    are vectors of one type with as many lanes as the result or a multiple
+    of that, and the tree works at their width; with more, the result is
+    the unit of the last level that holds the column. The columns of one
+    transpose share the interleaves of each level, so its shuffles take a
+    few instructions per result rather than several per lane. None for any
+    other shuffle."""
     lanes = typ.num_elements
     if lanes < 2 or lanes & (lanes - 1) or len(selected) != lanes:
         return None
@@ -1917,30 +1920,78 @@ def _transpose(
     positions = {position for _, position in items}
     if len(items) != lanes or len(set(values)) != lanes or len(positions) != 1:
         return None
+    source = g.value_type(values[0])
+    if (
+        not isinstance(source, VectorType)
+        or source.element_type != typ.element_type
+        or any(g.value_type(value) != source for value in values)
+        or source.num_elements % lanes
+        or source.num_elements & (source.num_elements - 1)
+    ):
+        return None
+    width = source.num_elements
+    element = source.element_type
+    # A unit of several lanes is one integer lane of its width where one
+    # fits, so that selection sees the interleave of dwords or qwords.
+    bits = (
+        _bits(ctx, element)
+        if isinstance(element, IntegerType) or element in (typ_float, typ_double)
+        else None
+    )
     (position,) = positions
     index_type = IntegerType(32)
     unit = 1
     while len(values) > 1:
-        half = lanes // unit // 2
+        half = width // unit // 2
         high = position >= half
+        level = source
+        if unit > 1 and bits is not None and bits * unit <= 64:
+            level = VectorType(IntegerType(bits * unit), width // unit)
+        step = 1 if level is not source else unit
+        count = width // unit * step
         indices: list[Constant] = []
-        for q in range(lanes // unit):
-            first = (q // 2 + (half if high else 0)) * unit + (lanes if q % 2 else 0)
-            indices.extend(ConstantInt(index_type, first + t) for t in range(unit))
-        mask = ConstantVector(VectorType(index_type, lanes), indices)
+        for q in range(width // unit):
+            first = (q // 2 + (half if high else 0)) * step + (count if q % 2 else 0)
+            indices.extend(ConstantInt(index_type, first + t) for t in range(step))
+        mask = ConstantVector(VectorType(index_type, count), indices)
         values = [
             _emit(
                 ctx,
                 anchor,
                 ops.I_ShuffleVector,
-                typ,
-                [values[i], values[i + 1], _constant(anchor, mask)],
+                level,
+                [
+                    _recast(ctx, anchor, values[i], level),
+                    _recast(ctx, anchor, values[i + 1], level),
+                    _constant(anchor, mask),
+                ],
             ).results[0]
             for i in range(0, len(values), 2)
         ]
         position %= half
         unit *= 2
-    return values[0]
+    values[0] = _recast(ctx, anchor, values[0], source)
+    if width == lanes:
+        return values[0]
+    # The column is unit `position` of `lanes` lanes.
+    mask = ConstantVector(
+        VectorType(index_type, lanes),
+        [ConstantInt(index_type, position * lanes + t) for t in range(lanes)],
+    )
+    return _emit(
+        ctx,
+        anchor,
+        ops.I_ShuffleVector,
+        typ,
+        [values[0], _constant(anchor, PoisonValue(source)), _constant(anchor, mask)],
+    ).results[0]
+
+
+def _recast(ctx: Context, anchor: Operation, value: Value, typ: VectorType) -> Value:
+    """`value` bitcast to `typ`, unless it has that type."""
+    if g.value_type(value) == typ:
+        return value
+    return _emit(ctx, anchor, ops.I_BitCast, typ, [value]).results[0]
 
 
 def _fold_sources(

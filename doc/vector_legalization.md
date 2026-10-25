@@ -350,15 +350,26 @@ position in its unit, so the next step knows which half to take. The
 columns of one transpose differ only in k, so they build the same
 interleaves at the lower levels, and CSE leaves the instructions of a
 transpose: eight for a 4x4 matrix of dwords, rather than three per column
-piece, as LLVM's shuffle lowering gets from its unpack patterns.
+piece, as LLVM's shuffle lowering gets from its unpack patterns. A unit of
+several lanes is shuffled as one integer lane of its width, between
+bitcasts, so that the second level of a word transpose is an interleave
+of dwords (`punpckldq`) rather than a word shuffle that selection would
+build with `pshufb`.
+
+The sources may have more lanes than the result, as long as their count
+is a multiple of the result's: mpeg2's `Reference_IDCT` takes four word
+lanes, one from each of four `<8 x i16>` pieces. The tree then works at
+the sources' width, and after its last level the column is one unit of as
+many lanes as the result, which a last shuffle takes out: the low half of
+a register as it is, the high half by a byte shift.
 
 That covers the transposes of JM lencod's `HadamardSAD8x8`, whose eight
-columns of an 8x8 matrix are 128-bit pieces of four sources each. Not yet
-covered: transposes of whole YMM pieces (`vpunpck*` within the halves and
-`vperm2i128` across them, as llc does; a graph with such a shuffle now
-stays on 128-bit pieces), sources contributing more than one lane each,
-and a reduction over a permutation of all lanes, which needs no
-permutation at all.
+columns of an 8x8 matrix are 128-bit pieces of four sources each, and of
+mpeg2's `Reference_IDCT`. Not yet covered: transposes of whole YMM pieces
+(`vpunpck*` within the halves and `vperm2i128` across them, as llc does;
+a graph with such a shuffle now stays on 128-bit pieces), sources
+contributing more than one lane each, and a reduction over a permutation
+of all lanes, which needs no permutation at all.
 
 ### Unread pieces
 
@@ -540,7 +551,7 @@ AVX alone and the outliers of the YMM cost estimate (step 9), and what the
 operation table of doc/x86_vectors.md lists as unrolled for want of a
 packed form in selection: qword min/max without SSE4.2, qword `abs` and
 `abs` without SSSE3, unsupported reduction shapes,
-variable shifts, division by differing constants, conversions of other
+variable shifts, division by differing constants, conversions of qword
 integer lanes, qword compares without SSE4.1/4.2 and vector GEPs.
 
 Selection now builds adjacent byte lanes by word pairs and `pinsrw` on
