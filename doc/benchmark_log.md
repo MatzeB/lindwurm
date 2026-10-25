@@ -36,6 +36,45 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-25: strided transposes, stage 1: packed abs, transpose trees
+
+Stage 1 of TODO lead L1 ("Leads 2026-10-22 vector and media programs"), on
+main `83dc78ab`: `1d025946` selects `llvm.abs` of byte, word and dword
+lanes as SSSE3's `pabs*` instead of unrolling it, and `0b8ea507` builds a
+shuffle whose result piece takes the same lane of a different source per
+lane as a tree of `punpck[lh]dq`/`punpck[lh]qdq` (doc/vector_legalization.md,
+"Strided shuffles"). The leads round's sets at `-march=native` (i5-1340P),
+with its IR (`~/bench_state_claude3_leads`): 19 media and proxy programs and
+36 TSVC programs. DynamoRIO executed instructions of the benchmark
+executable (`bench.py -e '' --profiler dynamorio --profile`, then
+`bench_diff.py dynamic`), base main against the branch, both from pinned
+worktrees, with llc on the same IR. Every program built and passed its
+check in every configuration. No cycles were measured.
+
+Millions of executed instructions:
+
+| Set | base | new | Δ | llc |
+|---|---:|---:|---:|---:|
+| media and proxy (19) | 103,518.7 | 102,521.5 | −997.2 (−0.96%) | 101,739.2 |
+| TSVC (36) | 299,516.1 | 299,516.1 | 0 | 292,674.9 |
+| lencod | 21,282.0 | 20,285.0 | −997.0 (−4.7%) | 20,645.0 |
+
+Three functions changed, all of them shorter:
+
+| Function | base | new | Δ | llc |
+|---|---:|---:|---:|---:|
+| lencod `HadamardSAD8x8` | 1,625.8 | 637.1 | −988.8 (−60.8%) | 749.9 |
+| lencod `find_sad_16x16` | 22.8 | 14.6 | −8.3 (−36.2%) | 13.1 |
+| cjpeg `jpeg_fdct_islow` | 0.81 | 0.70 | −0.11 (−13.8%) | 0.67 |
+
+`HadamardSAD8x8`'s `abs` had kept its whole graph lane by lane: 143M
+fewer each of `neg`, `test`, `cmovs`, 287M fewer `mov`. The transposes
+took 195M fewer `vshufps`, 71M fewer `vpshufb` and 35M fewer `vorps`, for
+53M each of `vpunpckldq` and `vpunpckhdq` and 35M more `vpunpcklqdq`. It
+now runs below llc, though on XMM pieces where llc has YMM ones. No
+other program moved by more than 0.1M; lencod is now 1.7% below llc. Statically the
+media and TSVC sets lost 5,121 of 1,364,146 instructions.
+
 ## 2026-10-24: compile time: verifier use lists, register pressure for loops
 
 Branch `claude_3_compile_time` on main da183a8d (merged passes verified

@@ -725,6 +725,18 @@ register (a transpose tree), and do not let a scalarized shuffle decide the
 width of its consumers. A reduction over a permutation of all lanes
 (HadamardSAD's sum) needs no permutation at all.
 
+Stage 1 is done (benchmark log 2026-10-25, "strided transposes, stage 1"):
+the root cause of HadamardSAD8x8's scalar code was the `abs`, which had
+no packed form, so it unrolled and the minimum cut took the shuffles and
+the add tree with it; it is `pabsd` now (SSSE3; qwords and SSE2 still
+unroll). A shuffle whose result piece takes the same lane of a different
+source per lane is a tree of `punpck[lh]dq`/`punpck[lh]qdq` that the
+columns of a transpose share (doc/vector_legalization.md, "Strided
+shuffles"). Left: transposes of whole YMM pieces (HadamardSAD's graph
+stays on XMM pieces, where llc has YMM and `vperm2i128`); the reduction
+over a permutation; and mpeg2's `Reference_IDCT`, whose `sitofp` of
+stride-8 word lanes and `fmuladd.v4f64` still go lane by lane.
+
 **L3. Extracted lanes stored one by one (selection, S).** TSVC `s128` (flt):
 +327M (+25.7%); `s1111` (flt): +86M (+17.6%). llpc shifts each lane down with
 `vpsrldq` and stores it with `vmovss`, where llc stores it with
