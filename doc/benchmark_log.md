@@ -36,6 +36,44 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-25: strided transposes, stage 4: transposes of YMM registers
+
+The last stage of TODO lead L1, on main `8b527e73`: `4ce591c3` builds the
+columns of a transpose of whole YMM registers as interleaves within their
+128-bit halves and `vperm2i128` across them, which lets graphs with
+transposes take YMM pieces. The setup of stage 1 below: the leads round's
+IR at `-march=native`, 19 media and proxy and 36 TSVC programs, DynamoRIO
+executed instructions of the benchmark executable, base main against the
+branch from pinned worktrees, llc on the same IR. Every program built and
+passed its check.
+
+Millions of executed instructions:
+
+| Set | base | new | Δ | llc |
+|---|---:|---:|---:|---:|
+| media and proxy (19) | 102,385.1 | 102,225.5 | −159.6 | 101,739.2 |
+| TSVC (36) | 299,516.1 | 299,516.1 | 0 | 292,674.9 |
+| lencod | 20,165.5 | 20,006.2 | −159.3 (−0.8%) | 20,645.0 |
+
+Three functions changed, all of them shorter:
+
+| Function | base | new | Δ | llc |
+|---|---:|---:|---:|---:|
+| lencod `HadamardSAD8x8` | 517.61 | 358.34 | −159.26 (−30.8%) | 749.87 |
+| mpeg2 `Reference_IDCT` | 6.94 | 6.65 | −0.29 (−4.2%) | 5.74 |
+| cjpeg `jpeg_fdct_islow` | 0.70 | 0.64 | −0.06 (−8.5%) | 0.67 |
+
+`HadamardSAD8x8`'s first transpose and butterflies are on YMM registers:
+35.4M more `vperm2i128` for 35.5M fewer `vpunpcklqdq` and 17.7M fewer
+each of `vpunpckldq` and `vpunpckhdq`, 26.5M fewer each of `vpaddd` and
+`vpsubd`, 66.4M fewer `vmovups`. It now executes 48% of llc's
+instructions. Over the four stages lencod went from 21,282.0M to
+20,006.2M (llc 20,645.0M), mpeg2decode from 29.4M to 22.6M (llc 20.6M)
+and consumer-lame from 616.3M to 605.9M (llc 588.8M). `Reference_IDCT`
+keeps 16% over llc, nearly all of it reloads of spilled coefficients that
+llc folds into its `vfmadd231pd` (TODO L1). Statically the media set lost
+548 instructions; TSVC is unchanged.
+
 ## 2026-10-25: strided transposes, stage 3: reductions without permutations
 
 Stage 3 of TODO lead L1, on main `04cf3f3f`: `0f08463f` reduces the vector

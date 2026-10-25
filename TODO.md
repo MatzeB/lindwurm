@@ -708,41 +708,24 @@ at native unless marked otherwise. Effort is a guess: S is a local rule, M a
 pass change with tests, L a design change. Leads that existing items already
 cover say so; regalloc ones are recorded only, since regalloc is paused.
 
-**L1. Strided transposes of wide vectors scalarize their graph (vector
-legalization, L).** A `shufflevector` that takes every eighth lane of a
-`<64 x i32>` or `<32 x i16>` value is unrolled into lane extracts, and the
-elementwise operations behind it follow. lencod `HadamardSAD8x8`: +876M
-(+117%, 735 against 339 instructions per call). Its `llvm.abs.v64i32` and the
-add tree become 64 rounds of `mov`/`neg`/`test`/`cmovs`/`add` on scalars
-reloaded from `@m2`, where llc keeps 8 `vpabsd` and `vpaddd`. Its transposes
-use `vshufps`×2/`vpshufb`/`vorps` for every 4 lanes, where llc uses
-`vpunpck[lh]dq` and `vpblendd`. mpeg2 `Reference_IDCT`: +7.7M (+134%). There,
-`sitofp <4 x i16>` of the stride-8 lanes of a `<32 x i16>` load turns into
-`movzwl`/`movswl`/`vcvtsi2sd` per lane, and all 64 `llvm.fmuladd.v4f64` become
-`vfmadd231sd` with their splat coefficients reloaded from the stack. llc keeps
-`vfmadd231pd`. Split a strided shuffle of a multi-register value per source
-register (a transpose tree), and do not let a scalarized shuffle decide the
-width of its consumers. A reduction over a permutation of all lanes
-(HadamardSAD's sum) needs no permutation at all.
-
-Stage 1 is done (benchmark log 2026-10-25, "strided transposes, stage 1"):
-the root cause of HadamardSAD8x8's scalar code was the `abs`, which had
-no packed form, so it unrolled and the minimum cut took the shuffles and
-the add tree with it; it is `pabsd` now (SSSE3; qwords and SSE2 still
-unroll). A shuffle whose result piece takes the same lane of a different
-source per lane is a tree of `punpck[lh]dq`/`punpck[lh]qdq` that the
-columns of a transpose share (doc/vector_legalization.md, "Strided
-shuffles"). Stage 2 is done (benchmark log 2026-10-25, "strided
-transposes, stage 2"): conversions of byte and word lanes go through
-dwords, and transpose trees take sources wider than the column, so
-`Reference_IDCT`'s row loop is packed like llc's. Stage 3 is done
-(benchmark log, "strided transposes, stage 3"): a reduction of shuffles
-that take every lane of one vector once reduces that vector, so
-HadamardSAD's sum has no transpose and its `abs` takes YMM registers.
-Left: transposes of whole YMM pieces (HadamardSAD's first transpose and
-its butterflies stay on XMM pieces, where llc has YMM and `vperm2i128`),
-and `Reference_IDCT`, still +21% over llc, most of it in the
-straight-line column pass after the row loop.
+**L1. Strided transposes of wide vectors (done 2026-10-25).** lencod
+`HadamardSAD8x8` and mpeg2 `Reference_IDCT` went lane by lane. Four stages
+fixed it (benchmark log 2026-10-25, "strided transposes", stages 1 to 4;
+doc/vector_legalization.md, "Strided shuffles"): packed integer `abs`, whose
+lack had unrolled HadamardSAD's graph; transpose trees of interleaves for
+shuffles that take one lane of each source, from sources as wide as the
+column or wider, within the 128-bit halves of YMM registers and then across
+them; conversions of byte and word lanes through dwords; and reductions of
+shuffles that take every lane of one vector once, without the shuffles.
+HadamardSAD8x8 now executes about half of llc's instructions. What is left
+is recorded only, regalloc being paused: `Reference_IDCT` is still about
+16% over llc, almost all of it spill traffic. The allocator reloads a
+spilled coefficient or row value once into a register for several
+`vfmadd*pd` where llc folds the reload into each of them (165 folded stack
+operands against none; `RELOAD_FOLDS` has the 256-bit FMA forms, the
+choice is the allocator's). Smaller, untaken: `abs` of qwords and without
+SSSE3 (a sign mask, `pxor`, `psub`), and transposes whose sources give
+several lanes each.
 
 **L3. Extracted lanes stored one by one (selection, S).** TSVC `s128` (flt):
 +327M (+25.7%); `s1111` (flt): +86M (+17.6%). llpc shifts each lane down with
