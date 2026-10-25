@@ -218,14 +218,17 @@ register, its other bits undefined, as a YMM blend takes lane 0 of the
 YMM register around an XMM value. Emission prints the outer register.
 
 A result of a subregister class or with a subregister index
-(`x.gr64<sub_32bit>`) is a value of just those bits. The model gives the rest
-of the allocated register no meaning: whatever the hardware leaves there
-(x86 zeroes the upper half after a 32-bit write and keeps the upper bits after
-an 8- or 16-bit one) is not part of the value, is not carried by any other
-value and must not be relied on. There is no way yet to say that an
-instruction preserves those bits. `SETCC32r` (`x86/setcc.py`) works around
-this with a full-width result tied to a pre-zeroed input; see TODO.md,
-"Preserved bits".
+(`x.gr64<sub_32bit>`) is a value of just those bits. The model itself gives
+the rest of the allocated register no meaning, and nothing carries it in
+another value. Some operations are known to clear it: every x86 32-bit write
+zeroes the upper half, and selection uses that to drop a `zext` (for example
+`x86/isel/__init__.py`, "A 32-bit register write zero-extends"). That
+knowledge belongs to the operation, deduced from its name, and does not hold
+for operations in general: an 8- or 16-bit write keeps the old upper bits in
+hardware, and the model does not say so. There is no way yet to express that
+an instruction preserves them. `SETCC32r` (`x86/setcc.py`) works around this
+with a full-width result tied to a pre-zeroed input; see TODO.md, "Preserved
+bits".
 
 Generic value types tell LLVM's types from the carriers that scalar
 legalization assigns. `llvm<...>` holds an unlegalized LLVM type in LLVM
