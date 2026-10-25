@@ -14,6 +14,7 @@ from ir.ir import (
     Block,
     BlockEdge,
     BlockEdgeOperand,
+    Operand,
     Operation,
     OpOperand,
     Region,
@@ -40,6 +41,10 @@ class VerifyContext:
     errors: list[str] = field(default_factory=list)
     context: list[Callable[[], str]] = field(default_factory=list)
     block_name: Callable[[Block], str] = describe_block
+    # The uses of values with many, as sets, while a caller that walks a
+    # whole function and does not change it sets this to a dict for the
+    # walk (`in_uses()`); None scans the use lists.
+    use_sets: dict[Value, set[Operand]] | None = None
 
     def push_context(self, context_func: Callable[[], str]) -> None:
         self.context.append(context_func)
@@ -54,6 +59,24 @@ class VerifyContext:
             strings.append(": ")
         strings.append(message)
         self.errors.append("".join(strings))
+
+
+# Use lists up to this long are scanned rather than indexed.
+_SCANNED_USES = 8
+
+
+def in_uses(ctx: VerifyContext, operand: Operand, value: Value) -> bool:
+    """Whether `operand` is in the use list of `value`. With `ctx.use_sets`,
+    a long list becomes a set once, so that checking every use of a value
+    with n uses takes O(n) rather than O(n^2)."""
+    uses = value.uses
+    use_sets = ctx.use_sets
+    if use_sets is None or len(uses) <= _SCANNED_USES:
+        return operand in uses
+    members = use_sets.get(value)
+    if members is None:
+        members = use_sets[value] = set(uses)
+    return operand in members
 
 
 def describe_operation(operation: ValueProducer) -> str:
@@ -170,7 +193,7 @@ def check_op_operand(
         if value is INVALID_VALUE or not isinstance(value, Value):
             ctx.error("operand value not assigned or invalid")
             return
-        if operand not in value.uses:
+        if not in_uses(ctx, operand, value):
             ctx.error("operand missing in use list")
 
 
@@ -337,7 +360,7 @@ def check_block_in_edge(
                 if value is INVALID_VALUE or not isinstance(value, Value):
                     ctx.error("operand value not assigned or invalid")
                     continue
-                if operand not in value.uses:
+                if not in_uses(ctx, operand, value):
                     ctx.error("operand missing in use list")
 
 

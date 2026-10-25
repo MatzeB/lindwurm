@@ -153,6 +153,22 @@ def test_rejects_unset_operand(edge: bool) -> None:
     assert "operand value not assigned or invalid" in _errors(function)
 
 
+@pytest.mark.parametrize("uses", [3, 12])
+def test_rejects_operand_missing_from_use_list(uses: int) -> None:
+    # Twelve uses are past the length up to which the verifier scans a use
+    # list instead of indexing it.
+    function = _function("entry")
+    block = function.entry()
+    value = _define(block, LOW)
+    users = [_use(block, value) for _ in range(uses)]
+    assert not _errors(function)
+    value.uses.remove(users[-1].operands[0])
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert "operand missing in use list" in "\n".join(ctx.errors)
+    assert ctx.use_sets is None
+
+
 def test_subregister_selector_does_not_split_a_base_allocation() -> None:
     function = _function("entry")
     first = _op(function.entry()).add_result(_class_result(PAIR, Part.LOW))

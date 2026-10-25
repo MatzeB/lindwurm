@@ -301,13 +301,12 @@ def _check_op_operand(
     operand: OpOperand,
     constraint: Type | None,
 ) -> None:
+    """The register checks of an operand whose links `check_op_operand()`
+    has checked, and reported if invalid."""
+    value = operand.value
+    if value is INVALID_VALUE or not isinstance(value, Value):
+        return
     with context_op_operand(ctx, operand):
-        value = operand.value
-        if value is INVALID_VALUE or not isinstance(value, Value):
-            ctx.error("operand value not assigned or invalid")
-            return
-        if operand not in value.uses:
-            ctx.error("operand missing in use list")
         _check_operand_constraint(ctx, constraint, value)
         _check_operand_tie(ctx, operation, operand, constraint)
 
@@ -970,14 +969,19 @@ def check_function(ctx: MIVerifyContext, function: MIFunction) -> None:
         for operation in block.operations
         for result in operation.results
     )
-    for block in function.blocks:
-        _check_block(ctx, function, block, is_end=block is exit_block)
-        for edge in block.outs:
-            if edge.dest not in blocks:
-                with context_block(ctx, block):
-                    ctx.error("Successor is outside the function")
-        if ctx.registers_assigned:
-            _check_register_definitions(ctx, block, definitions)
+    # Nothing changes the function during the walk: index long use lists.
+    ctx.use_sets = {}
+    try:
+        for block in function.blocks:
+            _check_block(ctx, function, block, is_end=block is exit_block)
+            for edge in block.outs:
+                if edge.dest not in blocks:
+                    with context_block(ctx, block):
+                        ctx.error("Successor is outside the function")
+            if ctx.registers_assigned:
+                _check_register_definitions(ctx, block, definitions)
+    finally:
+        ctx.use_sets = None
     if len(ctx.errors) == initial_errors:
         # Only what is well formed has a dominator tree worth asking.
         _check_dominance(ctx, function)
