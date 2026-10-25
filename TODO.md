@@ -1428,7 +1428,8 @@ Status of the 2026-10-20 diagnoses: the `GET_CODE` narrow load
 abortgo division in the entry, `board[pos + 20]` folding, P7Viterbi's
 stored-to row reloads and libquantum's dead lane loads are fixed.
 The argument stores on gobmk's hot paths remain (lead 1). Leads 2 (`or` of
-two `setcc ne 0`) and 3 (htab_traverse's pointer kept twice) are done
+two `setcc ne 0`), 3 (htab_traverse's pointer kept twice) and 6
+(sbitmap_union_of_diff's `andn` from memory and pointer IVs) are done
 (doc/benchmark_log.md, 2026-10-23 and 2026-10-24); unexplained from the way
 there: 27d6c692 gained hmmer `P7Viterbi` 282M that the final version does not.
 
@@ -1503,21 +1504,6 @@ there: 27d6c692 gained hmmer `P7Viterbi` 282M that the final version does not.
    `bitmap_operation` (5-6 copies against 2-3). Fix: assign loop-carried
    block arguments their incoming registers, and rematerialize at the cases
    that need a value rather than on the shared back edge. Effort: medium.
-
-6. **`andn` with a memory operand, and four pointer IVs** (folding,
-   strength reduction). gcc `sbitmap_union_of_diff` +787M (+28%),
-   `dst = a | (b & ~c)` unrolled by 4, 101M iterations:
-   ```
-   llpc: mov 0x8(%r9),%rax; mov 0x8(%r10),%r14; andn %r14,%rax,%rax;
-         or 0x8(%r11),%rax; cmp %rax,0x18(%rdi,%r8,1); je       (6/word)
-         add $0x20,%r11; add $0x20,%r10; add $0x20,%r9; add $0x20,%r8
-   llc:  mov (%rcx,%r9,1),%r11; andn (%rdx,%r9,1),%r11,%r11;
-         or (%rsi,%r9,1),%r11; cmp %r11,(%rdi,%r9,1); je         (5/word)
-         add $0x20,%r9; add $-4,%r10d; je
-   ```
-   About 30 instructions per iteration against 23. Fixes: the memory form
-   of ANDN for its second source (small); a strength-reduction cost for
-   the number of IV increments (medium).
 
 7. **Callee-saved pushes in the entry for a loop on a cold path**
    (shrink-wrapping). hmmer `sre_random` +283M (+13%): 40M calls; the

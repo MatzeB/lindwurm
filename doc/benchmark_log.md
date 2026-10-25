@@ -36,6 +36,57 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-24: andn from memory, and chain links from the rewritten head
+
+Branch `claude_2_andn_mem`, TODO.md's SPEC lead 6, gcc's
+`sbitmap_union_of_diff` (`dst = a | (b & ~c)` unrolled by four).
+461d7f62 selects ANDN's memory form for a load of its inverted operand.
+59288327 generates IV chains from the head's operand as rewriting left
+it, as LLVM does; the loop went from six instructions per word, three
+pointer IVs, an index and a down counter to five per word with one index
+and the counter, the loop llc emits. Counts only: DynamoRIO main-image
+instructions, `-j 8 -e '' --profile-summary`, state
+`~/llparse_bench_state_claude2`, runs `l6b_ext/run-3aohfxtx`,
+`l6b_func/run-c4tr8r0d`, `l6b_llvm/run-ofvp5mqb`.
+
+**base** c89450f9; **andn** 461d7f62; **chain** 59288327, andn and the
+chains.
+
+| Workload | base | andn | chain |
+|---|---:|---:|---:|
+| gcc train.integrate, ref.166, ref.scilab, ref.c-typeck | 194,398,071,145 | -433,665,391 | -928,332,427 |
+| gobmk, eight train inputs | 307,229,061,125 | 0 | +25,600,361 |
+| hmmer train.leng100 | 239,836,759,878 | 0 | -48 |
+| libquantum train.143_25 | 6,120,774,352 | 0 | 0 |
+| zstd test, train, ref, decompress | 128,922,027,887 | 0 | 0 |
+| function_bench | | 0 | 0 |
+| LLVM test suite, 290 workloads | | -11,387,383 | -578,821,115 |
+
+gcc `sbitmap_union_of_diff` -428.8M from the fold and -755.9M with the
+chains; the chains also take gcc `sbitmap_a_or_b` -154.3M and
+`sbitmap_a_and_b`, `_a_and_b_or_c` and `_a_or_b_and_c` -13.2M, mafft
+`G__align11_noalign` -520.6M, lencod `computeSATD` -30.6M and backprop
+`bpnn_train_kernel` -30.0M. The
+fold also gains espresso -11.4M (`massive_count`, `set_diff`, ...) and
+gcc `nonzero_bits` -2.5M. Losses: gobmk `update_liberties` +25.6M and
+miniAMR `stencil_calc` +9.8M execute the same loops, but one or two more
+padding nops fall through into an aligned loop on every entry (1.86M of
+the 2.06M on gobmk's arb); smg2000 `hypre_CyclicReduction` +4.2M reloads
+one more value per round, register choice. oggenc `mdct_forward` +0.5M,
+bc `_do_sub` +85K: not looked into.
+
+A first version of the chain change took the head's operand at its old
+position after rewriting. For a comparison against zero, which
+rewriting splits over both sides, that position can hold the invariant,
+and zstd's compression timed out: `ZSTD_countSeqStoreLiteralsBytes`
+chained its counter from the literal-length position. 59288327 takes
+only an operand that rewriting replaced whole.
+
+Static instructions: andn -30 over SPEC and zstd, -30 over the LLVM test
+suite; chain -70 over SPEC and zstd, -697 over the LLVM test suite;
+function_bench unchanged.
+
+
 ## 2026-10-24: constants by value and casts reused in strength reduction
 
 Branch `claude_2_index_scale`: 7b4dee46 lets the expander's reuse of the
