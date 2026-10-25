@@ -36,6 +36,44 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-25: strided transposes, stage 2: conversions through dwords, wider sources
+
+Stage 2 of TODO lead L1, on main `cc6d7281`: `d59ce1b1` converts byte and
+word lanes to and from floating lanes through dwords, and `004cae62` builds
+transpose trees from sources with more lanes than the column (word columns
+of `<8 x i16>` pieces) and shuffles units of several lanes as wide integer
+lanes. The setup of stage 1 below: the leads round's IR at `-march=native`,
+19 media and proxy and 36 TSVC programs, DynamoRIO executed instructions of
+the benchmark executable, base main against the branch from pinned
+worktrees, llc on the same IR. Every program built and passed its check.
+
+Millions of executed instructions:
+
+| Set | base | new | Δ | llc |
+|---|---:|---:|---:|---:|
+| media and proxy (19) | 102,521.5 | 102,504.5 | −17.0 | 101,739.2 |
+| TSVC (36) | 299,516.1 | 299,516.1 | 0 | 292,674.9 |
+| consumer-lame | 616.3 | 605.9 | −10.4 (−1.7%) | 588.8 |
+| mpeg2decode | 29.4 | 22.9 | −6.5 (−22.0%) | 20.6 |
+
+Three functions changed, all of them shorter:
+
+| Function | base | new | Δ | llc |
+|---|---:|---:|---:|---:|
+| mpeg2 `Reference_IDCT` | 13.42 | 6.94 | −6.48 (−48.3%) | 5.74 |
+| lame `fft_long` | 16.22 | 10.22 | −6.00 (−37.0%) | 9.55 |
+| lame `fft_short` | 11.63 | 7.20 | −4.43 (−38.1%) | 6.76 |
+
+`Reference_IDCT`'s row loop converts its word columns with `vpmovsxwd` and
+`vcvtdq2pd` and multiplies with `vfmadd231pd`, where `movswl`,
+`vcvtsi2sd` and `vfmadd231sd` per lane were; its transposes are
+`vpunpck[lh]wd` and `vpunpck[lh]dq`. What it keeps over llc is in the
+straight-line column pass after the loop. lame's FFTs build a vector of
+words lane by lane (`vpinsrw`, 3.6M more) and convert it with one
+`vcvtdq2ps`, where `movswl`, `vcvtsi2ss` and `vinsertps` per lane were.
+Statically the media set lost 2,069 of 659,607 instructions; TSVC is
+unchanged.
+
 ## 2026-10-25: strided transposes, stage 1: packed abs, transpose trees
 
 Stage 1 of TODO lead L1 ("Leads 2026-10-22 vector and media programs"), on

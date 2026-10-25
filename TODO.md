@@ -732,10 +732,13 @@ the add tree with it; it is `pabsd` now (SSSE3; qwords and SSE2 still
 unroll). A shuffle whose result piece takes the same lane of a different
 source per lane is a tree of `punpck[lh]dq`/`punpck[lh]qdq` that the
 columns of a transpose share (doc/vector_legalization.md, "Strided
-shuffles"). Left: transposes of whole YMM pieces (HadamardSAD's graph
-stays on XMM pieces, where llc has YMM and `vperm2i128`); the reduction
-over a permutation; and mpeg2's `Reference_IDCT`, whose `sitofp` of
-stride-8 word lanes and `fmuladd.v4f64` still go lane by lane.
+shuffles"). Stage 2 is done (benchmark log 2026-10-25, "strided
+transposes, stage 2"): conversions of byte and word lanes go through
+dwords, and transpose trees take sources wider than the column, so
+`Reference_IDCT`'s row loop is packed like llc's. Left: transposes of
+whole YMM pieces (HadamardSAD's graph stays on XMM pieces, where llc has
+YMM and `vperm2i128`); the reduction over a permutation; and
+`Reference_IDCT`'s straight-line column pass, still +21% over llc.
 
 **L3. Extracted lanes stored one by one (selection, S).** TSVC `s128` (flt):
 +327M (+25.7%); `s1111` (flt): +86M (+17.6%). llpc shifts each lane down with
