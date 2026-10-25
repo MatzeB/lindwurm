@@ -1,7 +1,8 @@
 # Loop strength reduction
 
-What LLVM's loop strength reduction (LSR) does, how far `isel/induction.py`
-covers it, and the plan to reach the same capability. The document is the
+What LLVM's loop strength reduction (LSR) does, how far
+`llvm_transform/induction.py` covers it, and the plan to reach the same
+capability. The document is the
 roadmap for that work; it is judged by the code LLVM would produce for the
 same loop and by execution tests, not by benchmark numbers.
 
@@ -20,6 +21,17 @@ in both `cg_test.py` and `x86/isel/lowering.py`. It expands scalar GEPs in funct
 with loops, then invokes `strength_reduce()` with `X86StrengthReductionPolicy`.
 Addresses are then plain `PtrAdd` chains. Vector-result GEPs stay for MIR
 vector legalization. The LLVM pass participates in printing and stop points.
+
+The transformations live in `llvm_transform/`: the pass and its uses
+(`strength_reduction.py`), formulas, costs and the policy interface
+(`lsr_formula.py`), the expander (`lsr_expand.py`), LoopSimplify and LCSSA
+(`loop_simplify.py`), and the fixed rewrites used without a policy
+(`induction.py`). The recurrence analysis stays an analysis, in
+`llvm_analysis/recurrence.py` beside the loops of a function
+(`llvm_analysis/loops.py`): it describes values and changes nothing, like
+ScalarEvolution, which LLVM keeps in Analysis though LSR is its main user
+here. The x86 answers and the pass that runs it are target code, in
+`x86/strength_reduction.py`.
 
 Keeping this on LLVM IR preserves the existing recurrence analysis, LoopSimplify
 and LCSSA transformations, and expression expansion. A MIR port would need to
@@ -125,8 +137,9 @@ they come.
 
 ## What we had
 
-Before this work, `isel/induction.py` implemented two fixed rewrites, both
-target independent, which are still what runs until stage 4 replaces them:
+Before this work, `llvm_transform/induction.py` implemented two fixed
+rewrites, both target independent, which are still what runs until stage 4
+replaces them:
 
 | LLVM component | Ours |
 |---|---|
@@ -186,20 +199,21 @@ It mirrors the parts of SCEV that LSR relies on:
 from the header phis, newest use first as LLVM's use lists order them. The
 walk keeps its own stack, so that a long chain of users does not exhaust
 Python's. LoopSimplify form and LCSSA phis come first
-(`isel/loop_simplify.py`), as `llc` provides them; a loop that cannot get
+(`llvm_transform/loop_simplify.py`), as `llc` provides them; a loop that cannot get
 them, because an edge it needs to move ends in something other than `br`
 or `switch`, is left unchanged.
 
 ### Stage 3: formulas, target policy, solver (done)
 
-`isel/lsr_formula.py` holds registers, `Formula`, the legality checks, the
-cost and `StrengthReductionPolicy`, the target's hooks; `x86/strength_reduction.py`
-answers them as LLVM's X86 TTI does for small-model PIC code.
+`llvm_transform/lsr_formula.py` holds registers, `Formula`, the legality
+checks, the cost and `StrengthReductionPolicy`, the target's hooks;
+`x86/strength_reduction.py` answers them as LLVM's X86 TTI does for
+small-model PIC code.
 Splitting nested recurrence starts is bounded to limit formula growth. At
 that cutoff, the unsplit recurrence retains its integer terms and any
 separately represented pointer base remains an explicit addend. A `Rec`
 contains only the integer offset; retaining it alone would lose the base.
-`isel/strength_reduction.py` ports `LSRInstance` up to the solver:
+`llvm_transform/strength_reduction.py` ports `LSRInstance` up to the solver:
 `OptimizeShadowIV`, `OptimizeLoopTermCond` with `OptimizeMax` (which, as in
 LLVM, only knows maxima written as `select`, not the `smax` intrinsics
 current clang emits), IV chains, fixups and uses with
@@ -320,8 +334,8 @@ policy, as x86 does; it replaces `count_down_to_exits()` and
 `rotate_induction_updates()`, which stay for preparation without a policy.
 Every loop gets LoopSimplify form first, as `llc` gives it.
 
-`isel/lsr_expand.py` is SCEVExpander in LSR mode, over a tree of nodes built
-from our expressions: a recurrence reuses a header phi that computes it with
+`llvm_transform/lsr_expand.py` is SCEVExpander in LSR mode, over a tree of
+nodes built from our expressions: a recurrence reuses a header phi that computes it with
 a plain increment or becomes a new `lsr.iv` phi, invariants hoist to the
 outermost preheader where they are invariant, pointer sums become PtrAdds,
 expansions and nearby identical instructions are reused. One deliberate

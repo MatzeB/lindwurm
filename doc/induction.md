@@ -6,8 +6,8 @@ the rotation is its post-increment exit test, counting down one of its
 ICmpZero formulas. The two rewrites remain for preparation without a target
 policy, and this document for the reasoning behind them.
 
-`rotate_induction_updates()` (`isel/induction.py`) runs as part of
-`isel_preparation()`, after GEPs are lowered and before selection. It
+`rotate_induction_updates()` (`llvm_transform/induction.py`) runs as part
+of `isel_preparation()`, after GEPs are lowered and before selection. It
 rewrites a loop counter whose exit test reads the value from before its
 update, so that the loop carries the updated value instead. The module's
 docstring has the interface; this document has the reasons and what is left.

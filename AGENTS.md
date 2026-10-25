@@ -27,6 +27,7 @@ the task complete.
 | `llvm_parse/` | `.ll` frontend: `scanner.py` → `tokens.py` → `parser.py` |
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
 | `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction, `branch_probability.py` LLVM's static branch probabilities |
+| `llvm_transform/` | Transformations of LLVM IR before transfer: loop strength reduction (`strength_reduction.py`, with `lsr_formula.py`'s formulas, costs and target policy interface and `lsr_expand.py`'s expander), LoopSimplify form and LCSSA (`loop_simplify.py`), and the fixed counter rewrites used without a policy (`induction.py`); the x86 policy is `x86/strength_reduction.py` |
 | `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions (`register.py`), symbol references (`symbol.py`), `verify.py`, `print.py` |
 | `isel/` | LLVM-to-MIR transfer, target-independent instruction selection and legalization, calling-convention model (`calling_convention.py`) |
 | `scheduler/` | Target-independent scheduling, edge moves, tail duplication and block layout |
