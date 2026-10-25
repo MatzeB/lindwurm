@@ -10,6 +10,7 @@ declare <8 x i16> @llvm.abs.v8i16(<8 x i16>, i1)
 declare <16 x i8> @llvm.abs.v16i8(<16 x i8>, i1)
 declare <2 x i64> @llvm.abs.v2i64(<2 x i64>, i1)
 declare i32 @llvm.vector.reduce.add.v8i32(<8 x i32>)
+declare i32 @llvm.vector.reduce.xor.v8i32(<8 x i32>)
 declare <4 x double> @llvm.fmuladd.v4f64(<4 x double>, <4 x double>, <4 x double>)
 
 ; The columns of a 4x4 matrix of dwords, stored as rows.
@@ -50,6 +51,66 @@ define i32 @abs_columns8(ptr %in) #0 {
   %s6 = add <8 x i32> %s5, %c6
   %s7 = add <8 x i32> %s6, %c7
   %r = call i32 @llvm.vector.reduce.add.v8i32(<8 x i32> %s7)
+  ret i32 %r
+}
+
+; Half of the columns: not every lane, so the shuffles stay.
+define i32 @abs_columns_partial(ptr %in) #0 {
+  %m = load <64 x i32>, ptr %in, align 4
+  %a = call <64 x i32> @llvm.abs.v64i32(<64 x i32> %m, i1 true)
+  %c0 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>
+  %c1 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 1, i32 9, i32 17, i32 25, i32 33, i32 41, i32 49, i32 57>
+  %c2 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 2, i32 10, i32 18, i32 26, i32 34, i32 42, i32 50, i32 58>
+  %c3 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 3, i32 11, i32 19, i32 27, i32 35, i32 43, i32 51, i32 59>
+  %s1 = add <8 x i32> %c0, %c1
+  %s2 = add <8 x i32> %s1, %c2
+  %s3 = add <8 x i32> %s2, %c3
+  %r = call i32 @llvm.vector.reduce.add.v8i32(<8 x i32> %s3)
+  ret i32 %r
+}
+
+; A column twice and one left out: the shuffles stay.
+define i32 @abs_columns_twice(ptr %in) #0 {
+  %m = load <64 x i32>, ptr %in, align 4
+  %a = call <64 x i32> @llvm.abs.v64i32(<64 x i32> %m, i1 true)
+  %c0 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>
+  %c1 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>
+  %c2 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 1, i32 9, i32 17, i32 25, i32 33, i32 41, i32 49, i32 57>
+  %c3 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 2, i32 10, i32 18, i32 26, i32 34, i32 42, i32 50, i32 58>
+  %c4 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 3, i32 11, i32 19, i32 27, i32 35, i32 43, i32 51, i32 59>
+  %c5 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 4, i32 12, i32 20, i32 28, i32 36, i32 44, i32 52, i32 60>
+  %c6 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 5, i32 13, i32 21, i32 29, i32 37, i32 45, i32 53, i32 61>
+  %c7 = shufflevector <64 x i32> %a, <64 x i32> poison, <8 x i32> <i32 6, i32 14, i32 22, i32 30, i32 38, i32 46, i32 54, i32 62>
+  %s1 = add <8 x i32> %c0, %c1
+  %s2 = add <8 x i32> %s1, %c2
+  %s3 = add <8 x i32> %s2, %c3
+  %s4 = add <8 x i32> %s3, %c4
+  %s5 = add <8 x i32> %s4, %c5
+  %s6 = add <8 x i32> %s5, %c6
+  %s7 = add <8 x i32> %s6, %c7
+  %r = call i32 @llvm.vector.reduce.add.v8i32(<8 x i32> %s7)
+  ret i32 %r
+}
+
+; The xor of all columns is the xor of the matrix.
+define i32 @xor_columns8(ptr %in) #0 {
+  %m = load <64 x i32>, ptr %in, align 4
+  %c0 = shufflevector <64 x i32> %m, <64 x i32> poison, <8 x i32> <i32 3, i32 11, i32 19, i32 27, i32 35, i32 43, i32 51, i32 59>
+  %c1 = shufflevector <64 x i32> %m, <64 x i32> poison, <8 x i32> <i32 1, i32 9, i32 17, i32 25, i32 33, i32 41, i32 49, i32 57>
+  %c2 = shufflevector <64 x i32> %m, <64 x i32> poison, <8 x i32> <i32 4, i32 12, i32 20, i32 28, i32 36, i32 44, i32 52, i32 60>
+  %c3 = shufflevector <64 x i32> %m, <64 x i32> poison, <8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>
+  %c4 = shufflevector <64 x i32> %m, <64 x i32> poison, <8 x i32> <i32 7, i32 15, i32 23, i32 31, i32 39, i32 47, i32 55, i32 63>
+  %c5 = shufflevector <64 x i32> %m, <64 x i32> poison, <8 x i32> <i32 5, i32 13, i32 21, i32 29, i32 37, i32 45, i32 53, i32 61>
+  %c6 = shufflevector <64 x i32> %m, <64 x i32> poison, <8 x i32> <i32 2, i32 10, i32 18, i32 26, i32 34, i32 42, i32 50, i32 58>
+  %c7 = shufflevector <64 x i32> %m, <64 x i32> poison, <8 x i32> <i32 6, i32 14, i32 22, i32 30, i32 38, i32 46, i32 54, i32 62>
+  %s1 = xor <8 x i32> %c0, %c1
+  %s2 = xor <8 x i32> %s1, %c2
+  %s3 = xor <8 x i32> %s2, %c3
+  %s4 = xor <8 x i32> %s3, %c4
+  %s5 = xor <8 x i32> %s4, %c5
+  %s6 = xor <8 x i32> %s5, %c6
+  %s7 = xor <8 x i32> %s6, %c7
+  %r = call i32 @llvm.vector.reduce.xor.v8i32(<8 x i32> %s7)
   ret i32 %r
 }
 

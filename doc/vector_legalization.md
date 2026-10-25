@@ -363,13 +363,22 @@ the sources' width, and after its last level the column is one unit of as
 many lanes as the result, which a last shuffle takes out: the low half of
 a register as it is, the high half by a byte shift.
 
+Some transposes need not be built at all. `HadamardSAD8x8` adds up the
+eight columns of a matrix and reduces the sum, which is the sum of the
+matrix: an integer reduction of a tree of its own operation over shuffles
+that take every lane of one vector exactly once reduces that vector, the
+shuffles gone (`reduce_without_permutations()`, isel/permuted_reductions.py,
+before legalization). The vectorizer repeats the `abs` the columns read
+for each column, so calls of one element-wise intrinsic on the same
+arguments count as one vector. With its shuffles gone, the `abs` graph
+takes YMM pieces.
+
 That covers the transposes of JM lencod's `HadamardSAD8x8`, whose eight
 columns of an 8x8 matrix are 128-bit pieces of four sources each, and of
 mpeg2's `Reference_IDCT`. Not yet covered: transposes of whole YMM pieces
 (`vpunpck*` within the halves and `vperm2i128` across them, as llc does;
-a graph with such a shuffle now stays on 128-bit pieces), sources
-contributing more than one lane each, and a reduction over a permutation
-of all lanes, which needs no permutation at all.
+a graph with such a shuffle now stays on 128-bit pieces), and sources
+contributing more than one lane each.
 
 ### Unread pieces
 
@@ -545,8 +554,8 @@ code shows in the existing captures and is checked there.
 
 What is left, beyond the notes of the steps: aggregates with members that
 split (step 5), lanes of odd integer widths (step 8), demanded lanes
-through vector operations ("Unread pieces"), transposes of YMM pieces and
-reductions over permutations ("Strided shuffles"), 256-bit types with
+through vector operations ("Unread pieces"), transposes of YMM pieces
+("Strided shuffles"), 256-bit types with
 AVX alone and the outliers of the YMM cost estimate (step 9), and what the
 operation table of doc/x86_vectors.md lists as unrolled for want of a
 packed form in selection: qword min/max without SSE4.2, qword `abs` and
