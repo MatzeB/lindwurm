@@ -1244,6 +1244,7 @@ def legalize_x86_vectors(
                 expanded = expand_round(operation, policy) or expanded
     vectors = X86VectorLegalization(policy.features)
     expanded = expand_vector_operations(function, vectors, layout) or expanded
+    _convert_through_dwords(function)
     _step_casts(function, layout, vectors)
     _narrow_truncated_arithmetic(function)
     _truncations_as_shuffles(function)
@@ -1259,6 +1260,52 @@ def legalize_x86_vectors(
         or changed
     )
     return join_movmsk_pairs(function) or changed or expanded
+
+
+def _convert_through_dwords(function: MIFunction) -> None:
+    """Conversions between byte or word lanes and floating lanes through
+    dword lanes, which `cvtdq2ps`/`cvtdq2pd` and `cvttps2dq`/`cvttpd2dq`
+    convert, as LLVM's type legalization promotes them: `sitofp` of the
+    sign extension, `uitofp` as `sitofp` of the zero extension, whose lanes
+    are not negative, and `fptosi`/`fptoui` as `fptosi` to dwords and a
+    truncation, as results out of range are poison. The extensions and
+    truncations are legalized as any other (`_step_casts()`)."""
+    for block in function:
+        for operation in tuple(block.operations):
+            name = operation.name
+            if name not in (ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI, ops.I_FPToUI):
+                continue
+            source = g.value_type(operation.operands[0].value)
+            typ = g.value_type(operation.results[0])
+            if not isinstance(source, VectorType) or not isinstance(typ, VectorType):
+                continue
+            integer = source if name in (ops.I_SIToFP, ops.I_UIToFP) else typ
+            if integer.element_type not in (IntegerType(8), IntegerType(16)):
+                continue
+            dwords = VectorType(IntegerType(32), typ.num_elements)
+            if name in (ops.I_SIToFP, ops.I_UIToFP):
+                extension = emit_before(
+                    operation,
+                    ops.I_SExt if name is ops.I_SIToFP else ops.I_ZExt,
+                    dwords,
+                    (operation.operands[0].value,),
+                    flags=0,
+                )
+                replacement = emit_before(
+                    operation, ops.I_SIToFP, typ, (extension,), flags=0
+                )
+            else:
+                converted = emit_before(
+                    operation,
+                    ops.I_FPToSI,
+                    dwords,
+                    (operation.operands[0].value,),
+                    flags=0,
+                )
+                replacement = emit_before(
+                    operation, ops.I_Trunc, typ, (converted,), flags=0
+                )
+            replace_pure(operation, replacement)
 
 
 def _step_casts(

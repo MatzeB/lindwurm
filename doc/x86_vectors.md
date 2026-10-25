@@ -29,7 +29,7 @@ would miss these even though the useful computations fit XMM registers.
 | 1 | Split wide ordinary loads and constant stores used by these benchmarks | Implemented below |
 | 2 | General splitting of wide arithmetic, phis, intrinsics, and bitcasts | 128-bit pieces, below |
 | 2 | Integer casts, reductions, shifts, multiplication and constant division | Implemented below |
-| 2 | Comparisons, masks, selects and remaining conversions | Packed masks, below; conversions of other lanes scalar |
+| 2 | Comparisons, masks, selects and remaining conversions | Packed masks, below; byte and word lanes convert through dwords, qword lanes scalar |
 | 3 | Vector arguments/results under the SysV ABI, including stack arguments | Planned |
 | 3 | 128-bit AVX forms of the supported SSE2 operations | Implemented |
 | 3 | SSE3/SSSE3/SSE4 selection and shuffle costing | Planned |
@@ -54,7 +54,11 @@ The policy unrolls masks that only expanded masked
 memory reads lane by lane and those of unsupported operations, vector GEPs,
 shift count patterns without a packed form, integer
 division/remainder of qword lanes, by a variable divisor or by different
-constants per lane, and conversions with integer lanes other than i32.
+constants per lane, and conversions with qword integer lanes. Conversions
+with byte or word lanes go through dwords first (`_convert_through_dwords()`
+in x86/isel/vector_legalize.py, as LLVM promotes them): `sitofp` of the
+sign extension, `uitofp` as `sitofp` of the zero extension, `fptosi` and
+`fptoui` as `fptosi` to dwords and a truncation.
 Products of bytes and qwords, or of dwords without SSE4.1, unroll too.
 Other products and power-of-two integer min/max reductions with a packed
 step expand to a shuffle tree, which starts by combining the halves of a
@@ -397,7 +401,9 @@ Implemented operations:
   CVTPD2PS for matching lane counts whose source and destination fit one XMM.
   These ordinary conversions share the backend's default floating-point
   environment assumptions: dynamic rounding and constrained intrinsics remain
-  unsupported. Integer lane widths other than i32 are not converted here.
+  unsupported. Integer lane widths other than i32 are not converted here:
+  legalization makes byte and word lanes dwords first, and qword lanes go
+  lane by lane.
 
 Dynamic lane indices, floating-point reductions, scalable vectors, and vector
 ABI arguments/results remain unsupported. The fallback below handles vector
@@ -977,7 +983,7 @@ Operations on legal types are legal where selection has a packed form
 | reductions | add/and/or/xor packed; power-of-two products and integer min/max with a packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
 | division by a variable or by differing constants | unroll | per-lane magic numbers |
-| conversions to or from integer lanes other than `i32` | unroll | expand through `i32` |
+| conversions to or from integer lanes other than `i32` | byte and word lanes through `i32`; qword lanes unroll | qwords as LLVM's sequences without AVX-512 |
 | qword compares without SSE4.1 (equality) or SSE4.2 (order) | unroll | dword compares and shuffles, as LLVM does |
 | vector GEPs | unroll | vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
