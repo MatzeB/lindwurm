@@ -36,7 +36,7 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
-## 2026-10-24: miniFE search probes: memory compares, one side's work behind the branch
+## 2026-10-24: miniFE search probes: memory compares, work behind the branch
 
 Branch `claude_3_minife`: 57874e6c selects a comparison once for all its
 users in its block, so that it folds the key's load (`cmp %key,
@@ -47,7 +47,8 @@ needs into that side. 281b5eee keeps a comparison out of sharing when an
 `adc`/`sbb` would read its `zext` or `sext`. Counts only: DynamoRIO
 main-image instructions, `-e ''`, `-march=native` on an i5-1340P, llc
 21.1.8 `-O2`, base main c89450f9, new 281b5eee (measured as 761e69bd,
-before rebasing onto f52c9a6f), each built in a separate worktree. States `~/bench_state_claude3_leads` (run `run-cmoz2f19`),
+before rebasing onto f52c9a6f), each built in a separate worktree.
+States `~/bench_state_claude3_leads` (run `run-cmoz2f19`),
 `~/bench_state_claude3_s332ext` (zstd e71fb9c, SPEC `--core any`,
 `run-1yh8muwm`), `~/bench_state_claude3_s332fb` (function_bench 0cdf56f,
 `run-ioylbpey`).
@@ -74,9 +75,9 @@ before rebasing onto f52c9a6f), each built in a separate worktree. States `~/ben
 `sum_in_symm_elem_matrix` is the `std::lower_bound` probe: `mov; shr;
 cmp mem; jge`, and only the side where the probe is less computes `lea
 4(p,i,4); not; add`, -127M `lea` and -77M moves; llc's loop is one
-instruction shorter, the `mov`, a copy the allocator does not coalesce. `impose_dirichlet`'s
-`std::set::find` loop is the same as llc's, `cmpl %edi, 32(%rdx)` in
-place of `movl 32(%r8),%r13d; cmpl`. Also gobmk
+instruction shorter, the `mov`, a copy the allocator does not coalesce.
+`impose_dirichlet`'s `std::set::find` loop is the same as llc's, `cmpl
+%edi, 32(%rdx)` in place of `movl 32(%r8),%r13d; cmpl`. Also gobmk
 `compute_connection_distances` -369.7M on arend and -89.2M on arion,
 `store_persistent_reading_cache` -34.6M (both `lea`s no longer shared),
 nbench `DoNumSortIteration` -54.3M, lua `luaH_getn` -29.4M, hash2 `main`
