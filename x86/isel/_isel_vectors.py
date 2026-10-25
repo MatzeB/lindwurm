@@ -63,7 +63,7 @@ from ..operands import (
     add_state_res,
 )
 from ._isel_address import AddressMatch, match_address
-from .integer_minmax import clamp_bounds, minmax_opcode
+from .integer_minmax import abs_opcode, clamp_bounds, minmax_opcode
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .integer_saturation import saturation_opcode
 from .legalize import vector_pool_entry
@@ -2884,6 +2884,23 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         ):
             raise ValueError(f"Invalid vector bit count {name}")
         return bit_count(ctx, isel_parent(ctx, call), kind, arguments[0], width)
+    if isinstance(typ.element_type, IntegerType) and kind == "abs":
+        # The second argument says whether the minimum is poison; pabs maps
+        # it to itself, which is right either way.
+        arguments = g.call_arguments(call)
+        opcode = abs_opcode(width, ctx.policy.features)
+        if (
+            name != f"llvm.abs.v{typ.num_elements}i{width}"
+            or len(arguments) != 2
+            or g.value_type(arguments[0]) != typ
+            or g.attr(call, "function_type").variable_arguments
+        ):
+            raise ValueError(f"Invalid vector intrinsic: {name}")
+        if opcode is None:
+            return None
+        return _unary(
+            ctx, isel_parent(ctx, call), getattr(ins, f"I_{opcode}rr"), arguments[0]
+        )
     if isinstance(typ.element_type, IntegerType):
         kind = name.removeprefix("llvm.").rsplit(".", 1)[0]
         opcode = minmax_opcode(kind, width, ctx.policy.features)

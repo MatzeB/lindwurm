@@ -81,8 +81,12 @@ and `cmov`. The policy keeps floating `sqrt`, `fabs`, `fmuladd`, with
 SSE4.1 the floating roundings `floor`, `ceil`, `trunc`, `rint`,
 `nearbyint` and `roundeven` (`roundps`/`roundpd`; `round` expands into a
 truncation first, doc/x86_isel.md), integer `bitreverse` with GFNI or
-SSSE3, integer `ctpop`, `ctlz` and `cttz` ("Bit counts"), and supported
-integer min/max packed. Byte and word `sadd.sat`, `ssub.sat`, `uadd.sat`
+SSSE3, integer `ctpop`, `ctlz` and `cttz` ("Bit counts"), integer `abs`
+of byte, word and dword lanes with SSSE3 (`pabsb`/`pabsw`/`pabsd`, which
+map the minimum to itself whatever the poison flag says; `abs_opcode()` in
+x86/isel/integer_minmax.py), and supported integer min/max packed. Qword
+`abs` needs AVX-512's `vpabsq`, and without SSSE3 LLVM's SSE2 sequence of a
+sign mask, `pxor` and `psub` would serve; both still unroll. Byte and word `sadd.sat`, `ssub.sat`, `uadd.sat`
 and `usub.sat` also stay packed: SSE2's `padds*`, `psubs*`, `paddus*` and
 `psubus*`, or their VEX/AVX2 forms. The shared opcode lookup in
 `x86/isel/integer_saturation.py` keeps legality and selection in step.
@@ -969,7 +973,7 @@ Operations on legal types are legal where selection has a packed form
 | Operation | Now | Next |
 | --- | --- | --- |
 | target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | |
-| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, supported integer min/max and byte/word saturating arithmetic | unroll | wider-lane packed saturation expansions |
+| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, SSSE3 integer `abs`, supported integer min/max and byte/word saturating arithmetic | unroll | wider-lane packed saturation expansions; `abs` of qwords and without SSSE3 as sign mask, `pxor`, `psub` |
 | reductions | add/and/or/xor packed; power-of-two products and integer min/max with a packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
 | division by a variable or by differing constants | unroll | per-lane magic numbers |

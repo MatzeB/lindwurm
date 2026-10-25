@@ -48,6 +48,7 @@ from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel.integer_minmax import (
+    abs_opcode,
     expands_minmax,
     folded_saturation_only,
     minmax_opcode,
@@ -130,11 +131,17 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
     """Whether vector selection has a packed form of element-wise intrinsic
     `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, with SSE4.1
     the floating roundings of `ROUNDING_IMMEDIATES`, integer bitreverse
-    with GFNI or SSSE3, integer ctpop, ctlz and cttz, and integer min/max
-    where the CPU has the lane width and signedness, and byte/word
+    with GFNI or SSSE3, integer ctpop, ctlz and cttz, integer abs and
+    min/max where the CPU has the lane width and signedness, and byte/word
     saturating addition and subtraction. Selection checks the rest.
     """
     typ = g.attr(operation, "function_type").return_type
+    if (
+        isinstance(typ, VectorType)
+        and isinstance(typ.element_type, IntegerType)
+        and name.startswith("llvm.abs.")
+    ):
+        return abs_opcode(typ.element_type.bits, features) is not None
     if (
         isinstance(typ, VectorType)
         and isinstance(typ.element_type, IntegerType)

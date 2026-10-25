@@ -1,4 +1,5 @@
-"""Packed integer minimum/maximum forms shared by legality and selection."""
+"""Packed integer minimum/maximum and absolute value forms shared by legality
+and selection."""
 
 from __future__ import annotations
 
@@ -30,6 +31,15 @@ def minmax_opcode(kind: str, width: int, features: X86Feature) -> str | None:
         return None
     stem = "PMIN" if kind.endswith("min") else "PMAX"
     return stem + ("S" if signed else "U") + {8: "B", 16: "W", 32: "D"}[width]
+
+
+def abs_opcode(width: int, features: X86Feature) -> str | None:
+    """The SSSE3 opcode of `llvm.abs` on `width`-bit lanes, or None. Qwords
+    have no packed absolute value before AVX-512 and remain unrolled, as do
+    all lanes without SSSE3."""
+    if width not in (8, 16, 32) or X86Feature.FeatureSSSE3 not in features:
+        return None
+    return "PABS" + {8: "B", 16: "W", 32: "D"}[width]
 
 
 def packed_minmax(kind: str, width: int, features: X86Feature) -> bool:
