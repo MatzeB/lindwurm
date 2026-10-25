@@ -87,7 +87,7 @@ def _align_up(size: int, alignment: int) -> int:
     return (size + alignment - 1) & -alignment
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, frozen=True)
 class DataLayout:
     """A snapshot of a module's layout specification.
 
@@ -95,6 +95,9 @@ class DataLayout:
     function-pointer alignment) are validated but do not affect the type
     queries here; non-integral address spaces are only recorded. Unknown
     specifications are rejected.
+
+    Immutable once parsed: only parsing sets the fields. The tables are left
+    out of the hash; the specification determines them.
     """
 
     specification: bytes | str = b""
@@ -106,14 +109,16 @@ class DataLayout:
     # Address spaces whose pointers have no fixed integer value (`ni:`).
     non_integral_address_spaces: frozenset[int] = field(init=False, default=frozenset())
     _integers: dict[int, int] = field(
-        init=False, default_factory=lambda: {8: 1, 16: 2, 32: 4, 64: 4}
+        init=False, hash=False, default_factory=lambda: {8: 1, 16: 2, 32: 4, 64: 4}
     )
     _floats: dict[int, int] = field(
-        init=False, default_factory=lambda: {16: 2, 32: 4, 64: 8, 128: 16}
+        init=False,
+        hash=False,
+        default_factory=lambda: {16: 2, 32: 4, 64: 8, 128: 16},
     )
-    _vectors: dict[int, int] = field(init=False, default_factory=dict)
+    _vectors: dict[int, int] = field(init=False, hash=False, default_factory=dict)
     _pointers: dict[int, _PointerLayout] = field(
-        init=False, default_factory=lambda: {0: _PointerLayout(64, 8, 64)}
+        init=False, hash=False, default_factory=lambda: {0: _PointerLayout(64, 8, 64)}
     )
     _aggregate_alignment: int = field(init=False, default=1)
     _vectors_element_aligned: bool = field(init=False, default=False)
@@ -135,14 +140,18 @@ class DataLayout:
                     f"Invalid data layout {component!r}: {error}"
                 ) from error
 
+    def _set(self, name: str, value: object) -> None:
+        """Parsing sets a field of the otherwise frozen layout."""
+        object.__setattr__(self, name, value)
+
     def _parse_component(self, component: str) -> None:
         if not component:
             raise LayoutError("Empty specification")
         if component in ("e", "E"):
-            self.little_endian = component == "e"
+            self._set("little_endian", component == "e")
             return
         if component == "ve":
-            self._vectors_element_aligned = True
+            self._set("_vectors_element_aligned", True)
             return
         kind, rest = component[0], component[1:]
         if kind in "ifv":
@@ -157,7 +166,7 @@ class DataLayout:
             fields = rest.split(":")
             if fields[0] and _number(fields[0], allow_zero=True) != 0:
                 raise LayoutError("Aggregate size must be absent or zero")
-            self._aggregate_alignment = _alignments(fields[1:], aggregate=True)
+            self._set("_aggregate_alignment", _alignments(fields[1:], aggregate=True))
         elif kind == "p":
             fields = rest.split(":")
             if not 3 <= len(fields) <= 5:
@@ -171,19 +180,23 @@ class DataLayout:
                 raise LayoutError("Pointer index width exceeds pointer size")
             self._pointers[address_space] = _PointerLayout(size, alignment, index)
         elif kind == "S":
-            self.stack_alignment = _alignment(rest)
+            self._set("stack_alignment", _alignment(rest))
         elif kind in "PGA":
             address_space = _number(rest, allow_zero=True)
             if kind == "P":
-                self.program_address_space = address_space
+                self._set("program_address_space", address_space)
             elif kind == "G":
-                self.globals_address_space = address_space
+                self._set("globals_address_space", address_space)
             else:
-                self.alloca_address_space = address_space
+                self._set("alloca_address_space", address_space)
         elif component.startswith("ni:"):
-            self.non_integral_address_spaces = self.non_integral_address_spaces | {
-                _number(address_space) for address_space in component[3:].split(":")
-            }
+            self._set(
+                "non_integral_address_spaces",
+                self.non_integral_address_spaces
+                | {
+                    _number(address_space) for address_space in component[3:].split(":")
+                },
+            )
         elif kind == "n":
             for width in rest.split(":"):
                 _number(width)
