@@ -760,16 +760,6 @@ global-plus-constant addresses would allow CSE across the store.
 `s235`'s rows and `s233` likewise. This confirms item 22's TSVC cases on
 current main.
 
-**L8. Work for one edge computed before the branch, address folding blocked
-(placement/selection, M).** miniFE `sum_in_symm_elem_matrix` (inlined
-`std::lower_bound`): +426M (+34.6%). Each probe computes `not`/`add`/`lea`/
-`lea` for the "go right" edge before `cmp`/`jge`, and loads into a register
-because the address is shared with that `lea`:
-`lea (%r12,%rdx,4),%r11; lea 0x4(%r11),%rbx; mov (%r11),%r11d; cmp %esi,%r11d`.
-llc has `shr $1,%r11; cmp %ebp,(%rax,%r11,4); jge` and does the update in the
-taken block. The values are used only on one edge, whose split block exists.
-Sink there, and keep the compare's address foldable.
-
 **L9. Row prologues of short CSR rows (allocation, M).** Parts (a) and (c)
 are done (benchmark log 2026-10-23, "short rows"): row bounds load with
 `movslq` and compare through their low halves, the remainder join's exit and
@@ -2230,8 +2220,6 @@ not a commitment to replace an entire hot function.
 | High | PAQ8p `ContextMap::mix1` | Recheck historical load/sign-extension and shift-count-extension cases against the newly landed folding and mask-selection work. Remaining addressing/control-flow costs need a reduction. | Small/medium |
 | High | PAQ8p `Mixer::p`, `contextModel2` | Main vector bodies match in instructions per iteration; repeated max/rounding setup, wide-factor multiplication and surrounding copies remain. | Medium |
 | High | Bullet support-point scan, stackless ray walk | Scalarized short vectors, eager FP blend chains and scalar predicates rebuilt as vector masks; packed compares/conversions survive in llc. Shares the vector/media legalization lead. | Medium/large |
-| High | miniFE symmetric element assembly | Binary-search next-pointer/count arithmetic speculated before its branch, plus an unfolded memory compare. | Medium |
-| High | miniFE `impose_dirichlet` | Tree-search key load then compare versus llc's folded memory compare; the local discrepancy nearly accounts for the function gap. | Small/medium |
 | High | Minisat `Solver::propagate` | Duplicate bit test and predicate materialization on the common watch path, consumed only on a less frequent path; end-pointer copies also differ. | Medium |
 | Paused | Life `living::sums` | Repeated input reloads around unrolled virtual calls versus callee-saved residency; exact path attribution is in the log. | Medium/large allocator work |
 | High | HACC gravity kernels | Explicit fast/contract/reciprocal permissions are not used for multiply/add contraction and reciprocal-square-root refinement; constants and accumulators add pressure. Keep strict-FP behavior separate. | Medium/large |

@@ -36,6 +36,63 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-24: miniFE search probes: memory compares, one side's work behind the branch
+
+Branch `claude_3_minife`: 57874e6c selects a comparison once for all its
+users in its block, so that it folds the key's load (`cmp %key,
+(%p,%half,4)`, `cmp %key, 32(%node)`), folds an address used only by
+loads and constant-offset sums into each instead of sharing a `lea`, and
+lets cmov conversion sink the work that only one side of the new branch
+needs into that side. 281b5eee keeps a comparison out of sharing when an
+`adc`/`sbb` would read its `zext` or `sext`. Counts only: DynamoRIO
+main-image instructions, `-e ''`, `-march=native` on an i5-1340P, llc
+21.1.8 `-O2`, base main c89450f9, new 281b5eee (measured as 761e69bd,
+before rebasing onto f52c9a6f), each built in a separate worktree. States `~/bench_state_claude3_leads` (run `run-cmoz2f19`),
+`~/bench_state_claude3_s332ext` (zstd e71fb9c, SPEC `--core any`,
+`run-1yh8muwm`), `~/bench_state_claude3_s332fb` (function_bench 0cdf56f,
+`run-ioylbpey`).
+
+| Workload | base | new | llc |
+|---|---:|---:|---:|
+| LLVM test suite, 290 workloads | 2,320,992,097,230 | -735,564,128 | 2,335,581,074,939 |
+| miniFE | 15,598,561,404 | -576,757,910 | 14,889,021,140 |
+| gobmk, 15 inputs | 360,706,113,357 | -768,236,244 | 359,549,138,811 |
+| gcc, 2 inputs | 7,030,286,442 | -78,441 | 7,052,712,250 |
+| hmmer, 2 inputs | 253,572,057,549 | -146 | 255,828,346,622 |
+| libquantum, 2 inputs | 6,280,086,915 | 0 | 6,938,417,789 |
+| zstd test, train, ref, decompress | 128,922,027,887 | -13,748 | 128,964,977,234 |
+| function_bench, 39 workloads | 1,159,076,818,341 | 0 | 1,323,046,457,535 |
+
+(miniFE's row is the whole process, as are its llc counts.)
+
+| Function | base | new | llc |
+|---|---:|---:|---:|
+| miniFE `sum_in_symm_elem_matrix` | 1,659,659,384 | 1,280,574,242 | 1,230,116,453 |
+| miniFE `impose_dirichlet` | 1,725,790,476 | 1,537,706,237 | 1,553,780,005 |
+| miniFE `find_row_for_id` | 402,619,481 | 393,033,297 | 364,274,849 |
+
+`sum_in_symm_elem_matrix` is the `std::lower_bound` probe: `mov; shr;
+cmp mem; jge`, and only the side where the probe is less computes `lea
+4(p,i,4); not; add`, -127M `lea` and -77M moves; llc's loop is one
+instruction shorter, the `mov`, a copy the allocator does not coalesce. `impose_dirichlet`'s
+`std::set::find` loop is the same as llc's, `cmpl %edi, 32(%rdx)` in
+place of `movl 32(%r8),%r13d; cmpl`. Also gobmk
+`compute_connection_distances` -369.7M on arend and -89.2M on arion,
+`store_persistent_reading_cache` -34.6M (both `lea`s no longer shared),
+nbench `DoNumSortIteration` -54.3M, lua `luaH_getn` -29.4M, hash2 `main`
+-20.0M, gsm `Short_term_analysis_filtering` -18.5M, CLAMR
+`calc_finite_difference` -16.3M, Obsequi `sort_moves` -7.6M. Of 97 LLVM
+test suite functions that changed, 9 grew, the most enc-rc4 `main` by
++1.2M; gobmk's 31 longer functions are led by `new_position`, +0.7M
+(+1.2%) on connect, spills.
+
+Without 281b5eee (run `run-s2uqhxhv`), PAQ8p's `ContextMap::mix1`
+executed +1,086M (+2.4%): an `icmp eq i8 (load), 0` read by cmovs, by a
+`zext` added to a sum and by a `sext` gave up `cmp $1; adc` for `setcc;
+movzx; add` and `setcc; movzx; shl; sar`, and one more value lived across
+the block, spilled. With it the function compiles as on main.
+
+
 ## 2026-10-24: andn from memory, and chain links from the rewritten head
 
 Branch `claude_2_andn_mem`, TODO.md's SPEC lead 6, gcc's
