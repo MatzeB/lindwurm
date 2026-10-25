@@ -564,6 +564,10 @@ class _Instance:
         # even though no other ordinary use happens to need it widened too.
         self.chain_registers: set[Register] = set()
         self.lcssa_phis: list[Phi] = []
+        # The value that rewriting gave an operand, by user and original
+        # operand, where it is the operand's whole expression: not for a
+        # comparison against zero, whose two sides then split the formula.
+        self.expanded_operands: dict[tuple[Instruction, Value], Value] = {}
         self._nsw: set[Expression] | None = None
 
     # Dominance of instructions.
@@ -3087,6 +3091,7 @@ class _Instance:
             if compare_side is not None:
                 set_operand(user, compare_side, value)
             else:
+                self.expanded_operands[user, fixup.operand] = value
                 for index, operand in enumerate(user.operands):
                     if operand is fixup.operand:
                         set_operand(user, index, value)
@@ -3208,6 +3213,11 @@ class _Instance:
         source = chain.source
         if source is None:
             return
+        # As in LLVM, the links go from the head's operand as rewriting
+        # left it: the expansion of the head's own fixup is the same value,
+        # from the registers the solution chose, where the original operand
+        # would keep its own counter live.
+        source = self.expanded_operands.get((chain.increments[0].user, source), source)
         source_type = source.type
         bits = type_bits(source_type)
         assert bits is not None

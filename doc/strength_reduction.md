@@ -94,7 +94,16 @@ component, in the order `LSRInstance` runs them:
    and `GenerateIVChain()` computes each from the previous one instead of
    from the counter. It runs where the target says the number of registers
    dominates the cost (`isNumRegsMajorCostOfLSR()`), the default that x86
-   keeps.
+   keeps. Chains are generated after the fixups are rewritten, and the
+   links go from the head's operand as rewriting left it: where the head
+   is itself a fixup, that is its expansion from the solution's registers,
+   and the original counter, read by nothing else, dies. Our port finds
+   the head's operand before rewriting, since `describe()` knows nothing
+   of the expansion, and rewriting records the expansion that replaced it.
+   A comparison against zero records none: its rewriting splits the
+   formula over both sides, and the side where the counter was may then
+   hold an invariant. LLVM looks for the operand whose SCEV is still the
+   head's expression; ours keeps the original counter.
 8. **Expansion.** `ImplementSolution()` rewrites each fixup with the chosen
    formula: `Expand()` builds the formula with SCEVExpander, placing
    invariant parts in the preheader, creating one phi per add recurrence and

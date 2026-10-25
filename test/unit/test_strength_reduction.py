@@ -846,6 +846,122 @@ declare noalias ptr @malloc(i64 noundef)
     assert adds[1] == "%lsr.add1 = add i64 %lsr.add, 1"
 
 
+def test_chain_links_follow_the_rewritten_head() -> None:
+    # gcc's sbitmap_union_of_diff, unrolled by two: each source's first
+    # word is a fixup that the solution rewrites to the shared index, and
+    # its second word is the next link of a chain from that load. The links
+    # go from the head's address as rewriting left it, as LLVM's
+    # GenerateIVChain finds it, so the pointer phis die; from the original
+    # operand they kept a counter per array beside the index.
+    source = """
+define void @f(ptr %d, ptr %a, ptr %b, ptr %c, i32 %n) {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %i.next, %second ]
+  %pa = phi ptr [ %a, %entry ], [ %pa.next, %second ]
+  %pb = phi ptr [ %b, %entry ], [ %pb.next, %second ]
+  %pc = phi ptr [ %c, %entry ], [ %pc.next, %second ]
+  %pd = phi ptr [ %d, %entry ], [ %pd.next, %second ]
+  %pa1 = getelementptr inbounds nuw i8, ptr %pa, i64 8
+  %pb1 = getelementptr inbounds nuw i8, ptr %pb, i64 8
+  %pc1 = getelementptr inbounds nuw i8, ptr %pc, i64 8
+  %x0 = load i64, ptr %pa, align 8
+  %y0 = load i64, ptr %pb, align 8
+  %w0 = load i64, ptr %pc, align 8
+  %v0 = or i64 %x0, %y0
+  %z0 = or i64 %v0, %w0
+  %o0 = load i64, ptr %pd, align 8
+  %same0 = icmp eq i64 %o0, %z0
+  br i1 %same0, label %first, label %store0
+store0:
+  store i64 %z0, ptr %pd, align 8
+  br label %first
+first:
+  %pd1 = getelementptr inbounds nuw i8, ptr %pd, i64 8
+  %pa.next = getelementptr inbounds nuw i8, ptr %pa, i64 16
+  %pb.next = getelementptr inbounds nuw i8, ptr %pb, i64 16
+  %pc.next = getelementptr inbounds nuw i8, ptr %pc, i64 16
+  %x1 = load i64, ptr %pa1, align 8
+  %y1 = load i64, ptr %pb1, align 8
+  %w1 = load i64, ptr %pc1, align 8
+  %v1 = or i64 %x1, %y1
+  %z1 = or i64 %v1, %w1
+  %o1 = load i64, ptr %pd1, align 8
+  %same1 = icmp eq i64 %o1, %z1
+  br i1 %same1, label %second, label %store1
+store1:
+  store i64 %z1, ptr %pd1, align 8
+  br label %second
+second:
+  %pd.next = getelementptr inbounds nuw i8, ptr %pd, i64 16
+  %i.next = add i32 %i, 2
+  %stop = icmp eq i32 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    text = _reduced(source)
+    body = text[text.index("loop:") : text.index("exit:")]
+    lines = body.split("\n")
+    phis = [line.strip() for line in lines if " = phi " in line]
+    assert phis == ["%lsr.iv = phi i64 [%lsr.iv.next, %second], [0, %entry]"]
+    for name, base in (("%x1", "%scevgep"), ("%y1", "%scevgep1"), ("%w1", "%scevgep2")):
+        (line,) = [line for line in lines if f"  {name} = load" in line]
+        address = line.split("ptr ")[1].split(",")[0]
+        assert f"{address} = getelementptr i8, ptr {base}, i64 8" in body
+
+
+def test_chain_from_a_compare_head_keeps_its_counter() -> None:
+    # zstd's ZSTD_countSeqStoreLiteralsBytes, unrolled by two: the chain's
+    # head is a comparison against zero, whose rewriting splits the formula
+    # over both sides and puts the invariant %pos where the counter was.
+    # The links still go from the counter, not from %pos.
+    source = """
+define i64 @f(ptr %seq, i64 %n, i32 %pos32) {
+entry:
+  %pos = zext i32 %pos32 to i64
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %join1 ]
+  %s = phi i64 [ 0, %entry ], [ %s.next, %join1 ]
+  %p0 = getelementptr inbounds i64, ptr %seq, i64 %i
+  %x0 = load i64, ptr %p0, align 8
+  %s0 = add i64 %s, %x0
+  %at0 = icmp eq i64 %i, %pos
+  br i1 %at0, label %long0, label %join0
+long0:
+  %s0.long = add i64 %s0, 65536
+  br label %join0
+join0:
+  %t0 = phi i64 [ %s0, %loop ], [ %s0.long, %long0 ]
+  %i1 = or disjoint i64 %i, 1
+  %p1 = getelementptr inbounds i64, ptr %seq, i64 %i1
+  %x1 = load i64, ptr %p1, align 8
+  %s1 = add i64 %t0, %x1
+  %at1 = icmp eq i64 %i1, %pos
+  br i1 %at1, label %long1, label %join1
+long1:
+  %s1.long = add i64 %s1, 65536
+  br label %join1
+join1:
+  %s.next = phi i64 [ %s1, %join0 ], [ %s1.long, %long1 ]
+  %i.next = add nuw i64 %i, 2
+  %stop = icmp eq i64 %i.next, %n
+  br i1 %stop, label %exit, label %loop
+exit:
+  ret i64 %s.next
+}
+"""
+    text = _reduced(source)
+    body = text[text.index("loop:") : text.index("exit:")]
+    assert "%at0 = icmp eq i64 %pos, %i" in body
+    assert "%lsr.add = add i64 %i, 1" in body
+    assert "%at1 = icmp eq i64 %lsr.add, %pos" in body
+    assert "%lsr.add1 = add i64 %lsr.add, 1" in body
+
+
 def test_long_chain_of_users() -> None:
     # Far deeper than the recursion limit: the call is the only use.
     length = 5000
