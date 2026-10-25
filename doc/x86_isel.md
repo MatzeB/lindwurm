@@ -503,9 +503,12 @@ now compares the key in memory, `cmp %key, 32(%node)`, as llc does.
 lifetimes overlap, the scheduler repeats the comparison, unfolding the load
 into a register first (`x86/flags.py`). Flags that reached another block
 would have the scheduler repeat the comparison there, which it cannot do
-for one that reads memory. The `adc`/`sbb` forms of a shared comparison
-are left out, since they would compare again: a carry from `cmp` with
-swapped operands or an adjusted constant needs a comparison of its own. Before the `setcc` case was recognized, every
+for one that reads memory. A comparison whose `zext` or `sext` an
+addition or subtraction reads is not shared: that user's `adc`/`sbb`
+wants a carry from `cmp` with swapped operands or an adjusted constant, a
+comparison of its own, and the others keep theirs. Sharing it anyway gave
+the users a `setcc`, `movzx` and `add` instead, and a `shl`/`sar` pair for
+the `sext`; PAQ8p's context mixing has such comparisons. Before the `setcc` case was recognized, every
 comparison whose result was returned or stored loaded first and compared
 registers; llc's sqlite3 executes 144M more ALU instructions with a memory
 operand than ours did, `add mem, reg` alone 89.6M against 0.95M.

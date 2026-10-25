@@ -2461,8 +2461,35 @@ def _flags_stay_in_block(comparison: Operation) -> bool:
 
 def _shares_flags(comparison: Operation) -> bool:
     """Whether several users in its block read `comparison`: they share one
-    selection of it (`ctx.shared_flags`)."""
-    return len(g.data_uses(comparison)) > 1 and _flags_stay_in_block(comparison)
+    selection of it (`ctx.shared_flags`). Not where one of them adds or
+    takes away its `zext` or `sext`, which `_isel_carry_arithmetic()`
+    does with `adc`/`sbb` on a comparison of its own."""
+    return (
+        len(g.data_uses(comparison)) > 1
+        and _flags_stay_in_block(comparison)
+        and not any(_carry_term_use(use) for use in g.data_uses(comparison))
+    )
+
+
+_CARRY_ARITHMETIC = frozenset(
+    (generic_ops.I_Add, generic_ops.I_Sub, generic_ops.I_PtrAdd)
+)
+
+
+def _carry_term_use(use: Operand) -> bool:
+    """Whether `use` is a `zext` or `sext` that an addition or subtraction
+    alone reads (`_match_carry_term()`)."""
+    if not isinstance(use, OpOperand) or use.owner.name not in (
+        generic_ops.I_ZExt,
+        generic_ops.I_SExt,
+    ):
+        return False
+    term_uses = g.data_uses(use.owner)
+    return (
+        len(term_uses) == 1
+        and isinstance(term_uses[0], OpOperand)
+        and term_uses[0].owner.name in _CARRY_ARITHMETIC
+    )
 
 
 def _isel_icmp_flags(
@@ -3414,9 +3441,7 @@ def _carry_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[Value, bool] | Non
         ccode, flags = _isel_icmp_flags(ctx, llvm_icmp)
         assert ccode in (CCODE.BELOW, CCODE.ABOVE_EQUAL), ccode
         return flags, ccode is CCODE.BELOW
-    if bits not in _CMP_FORMS or _shares_flags(llvm_icmp):
-        # The other users' comparison may have folded a load this one would
-        # read from a register: one compare for all of them.
+    if bits not in _CMP_FORMS:
         return None
     users = g.data_uses(llvm_icmp)
     fold_loads = (
