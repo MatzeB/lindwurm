@@ -1418,6 +1418,113 @@ Beyond parsing: nearly everything the parser accepts is more than instruction
 selection compiles; `scripts/backend_inventory.py` ranks what is missing
 there. Calling conventions other than C are recorded but not honoured.
 
+## Leads 2026-10-25 llvm-test-suite round
+
+From the LLVM test-suite round on main `bf0a608a` (doc/benchmark_log.md,
+2026-10-25, both entries; the counts are there). Workloads where llc takes
+fewer cycles than llpc. Ranked within each group by the instructions a fix
+would remove.
+
+### claude_2: life, flops, bintr, lists, ft
+
+Fixable without register allocation:
+
+1. **Order the other readers of a tied input before the instruction that
+   overwrites it** (Misc/flops-7, all three unrolled copies). x feeds
+   `vfmadd213sd` as its tied operand and two `vshufpd` that do not depend
+   on the FMA. The normal scheduler (`--scheduler=current`) orders the
+   shuffles first, as llc does, and the FMA updates x in place; the
+   pressure scheduler, the default, moves the FMA in front of them, so x is
+   copied (`vmovaps %xmm4,%xmm6`) to survive it, one copy per unrolled
+   copy. `scheduler/pressure.py` counts live values but not that a tied
+   input still live after its instruction costs a copy and a register:
+   charge that in its objective (an instruction more, a value live
+   alongside the result), so the order that lets the tied input die at its
+   instruction wins, as LLVM's two-address pass arranges
+   (`rescheduleMIBelowKill`, `rescheduleKillAboveMI`). Where several
+   inputs could be the tied one, the FMA form (132/213/231) whose tied
+   input dies there decides the same.
+2. **Before a call, schedule what turns several values live across it into
+   fewer** (Prolangs-C++/life `grass::next`). The IR compares the two
+   loaded sums before `operator new`, and the `select` of two constant
+   vtable addresses needs only that flag; both schedulers emit the compare
+   and the `cmov` after the call, so both sums cross it in RBX and R14 and `this`
+   goes to the stack. Computing the select before the call keeps one
+   pointer across it (llc). The flags cannot cross the call, so the CMP,
+   which the CMOV needs right before it, is the anchor: prefer schedules
+   that put a value's consumers in front of a call when the inputs die
+   there and fewer results than inputs survive it. The pressure scheduler
+   (`scheduler/pressure.py`, the default) tracks live values per bank but
+   not which of them cross a call; counting those against the callee-saved
+   registers is the liveness-based form of `--sethi-ullman-clobbers`,
+   which doc/scheduling.md ("Experiment: calls in the register need")
+   rejected for lacking exactly that.
+
+Register allocation (paused since 2026-10-22):
+
+3. **At a call, exchange a value into a callee-saved register held by the
+   caller's entry value** (life `living::sums`, its largest gap).
+   Straight-line code with eight virtual calls reads `this`, the board and
+   the sums array after each one. They arrive in RDI, RSI and RDX;
+   `_spill_across_call()` asks `_try_preserve()` for a free surviving
+   register, and the callee-saved ones all still hold the caller's
+   values, so all three are stored and reloaded after every call. llc
+   saves RBX, R14 and R15 once and keeps them there. Proposal: let
+   preservation evict an entry value that only waits for the return when
+   the value at risk has more weighted reads before its death than the
+   entry value's save and restore (one each, at the function's entry
+   frequency), and turn its slot into a push. The bounded exchange
+   experiment `call-preserve-exchange` (codex branches, `cfefae05`, never
+   merged) did this; its guards in doc/regalloc_ideas.md (tak, gobmk's
+   `trymove`, FixAndPrintObject) still apply. Reduced case: three pointer
+   arguments, each read after each of four or five calls in one block.
+4. **Spill a loop invariant at its definition, not at the eviction inside
+   the loop** (Misc/flops-5, -6, -8). The scale `piref / (three * N)` and
+   A5 enter the loop in XMM2 and XMM3, the body evicts them, the eviction
+   stores the scale every round, and the back edge reloads both into the
+   registers the header expects. An SSA value's slot stays valid once
+   written: store it where it is defined (outside the loop, as LLVM's
+   InlineSpiller hoists spills), give the header's entry state the value in
+   memory, and drop the back edge's reloads. Same class as lead 1 of
+   "Leads 2026-10-22 SPEC (claude_2)" (values stored every round although
+   their slot is valid).
+5. **Fold a reload whose register would not live to the next read**
+   (flops-6, -8, -5). `_fold_reload()` keeps a reload separate when a
+   later operation in the block reads the same value, so that the reads
+   share the register; in these loops each of the next reads reloads it
+   again anyway, since the FMA chains evict it in between. llc folds three
+   of its memory reads per round, llpc one (`vfmadd213sd 0x20(%rsp)` only
+   in the third copy). Fold when the value's next read in the block lies
+   beyond the point where the register is given up (a Belady distance
+   larger than the free registers allow), or commute `vmulsd` to fold the
+   scale.
+6. **At the return block, keep the caller's values in their registers when
+   a predecessor brings them there** (McCat/17-bintr
+   `memberOfBinaryTreeRecurs`). The null-pointer exit goes straight to the
+   shared return; the loop exits reach it with R13 to R15 already stored.
+   The return block is allocated after the loop and takes the stored
+   state from those predecessors, so the null exit's edge stores all three
+   (`entry_bb7`), the frame's users then cover both paths, shrink-wrapping
+   keeps the save point at the entry and the pushes run on the base case
+   too. Choosing the register state at that join costs reloads only on the
+   loop-exit edges, which the slow path pays in the join anyway, and
+   nothing on the fast path; doc/x86_isel.md, "Shrink-wrapping", assumes
+   exactly this reconciliation. Compare the two join states by edge
+   frequency for values whose only remaining use is the return. Reduced
+   case: the function itself (a search recursing on the left child,
+   looping on the right).
+7. **Give a block argument the fixed register its first use wants when it
+   dies there** (Shootout-C++/lists, the two delete loops). The node
+   pointer is the loop's argument, read once to load its successor and
+   then passed to `operator delete` in RDI; llpc carries it in R14 and
+   copies it to RDI and its successor from R15 to R14 every round, llc
+   carries it in RDI and copies only the successor. The counts explain
+   only a fraction of this workload's cycle gap.
+
+No lead: Ptrdist/ft executes fewer instructions than llc in every function
+that differs, with as many branch misses; its cycle gap needs a cycles
+profile per function, outside this phase.
+
 ## Leads 2026-10-24 pass merging
 
 Which adjacent passes of `pipeline_stages()` can share their walks of the

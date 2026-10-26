@@ -36,6 +36,57 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-25: leads from the LLVM test suite round: life, flops, bintr, lists
+
+Lead generation from the round below, no compiler changes and no new timing:
+DynamoRIO counts of that round's run `run-rhre_236`, read per instruction
+from `RUN/<config>/<bench>/*.instructions.csv`, and the allocator's trace
+(`cg_test.py -d regalloc.regalloc`) on the extracted functions. The leads
+are in TODO.md, "Leads 2026-10-25 llvm-test-suite round". Counts are
+executed instructions of the executable, llpc - llc.
+
+| Workload | Function | Per execution | Total | Cause | Bound by |
+|---|---|---:|---:|---|---|
+| Prolangs-C++/life | `living::sums` | +21 per call (123 vs 102) | +303M | 3 arguments spilled across 8 calls, 24 reloads | regalloc |
+| Prolangs-C++/life | `grass::next` | +1 per call (22 vs 21) | +12.9M | compare and `cmov` after `operator new`: two values across the call | scheduling |
+| Misc/flops-5 | `main` | +1 per round (73 vs 72) | +52.1M | loop invariant stored every round | regalloc |
+| Misc/flops-6, -8 | `main` | +3 per round (70 vs 67, 73 vs 70) | +156M each | the same, and fewer folded reloads | regalloc |
+| Misc/flops-7 | `main` | +3 per round (47 vs 44) | +156M | one `vmovaps` per FMA, tied input still read | scheduling |
+| McCat/17-bintr | `memberOfBinaryTreeRecurs` | +6 per null call | +8.6M (+10.0%) | 3 pushes and pops on the base case | regalloc |
+| Shootout-C++/lists | `test_lists` | +1 per node freed | +30.0M (+1.1%) | node pointer kept in r14, copied to RDI per call | regalloc |
+| Ptrdist/ft | `DeleteMin` | -1 per round | -18.0M (-13.9%) | none found | |
+
+- **life `living::sums`**: llc moves `this`, the board and the sums array
+  into RBX, R14 and R15 once (three pushes, pops and moves); llpc stores
+  all three and reloads them after each of the eight virtual calls
+  (24 loads, 3 stores, `sub`/`add rsp`). The sums are 14.44M calls.
+- **life `grass::next`**: the IR compares the two loaded sums before
+  `operator new`; llpc compares and selects after it, so both sums live
+  across the call in RBX and R14 and `this` goes to the stack; llc selects
+  the vtable before the call and keeps one pointer in R14. 12.88M calls.
+- **flops-5, -6, -8**: 52.08M rounds of a loop unrolled three times. The
+  scale `piref / (three * N)` and A5 enter the loop in XMM2 and XMM3; the
+  body evicts them, stores the scale (`vmovups %xmm2,0x40(%rsp)`) every
+  round and the back edge reloads both. Memory reads per round, separate
+  and folded: llpc 7 and 1, llc 4 and 3 (flops-8), llc also has a
+  `vxorps` per round that llpc does without.
+- **flops-7**: llpc 47 instructions per round, llc 44: three `vmovaps`
+  that copy x before a `vfmadd213sd` overwrites it, because the two
+  `vshufpd` that read x come after the FMA; llc orders them first. So does
+  `--scheduler=current`: compiled with it the loop is 43 instructions,
+  with the default pressure scheduler 46 (static, the same IR).
+- **bintr**: half of the 4.31M calls take the null-pointer exit, where llc
+  saves nothing; llpc's position spread for this workload was 10.0%
+  (0.958 to 1.058 of the mean), so its cycle ratio is within noise.
+- **lists**: 30.0M nodes in the two delete loops, llpc 7 instructions per
+  node, llc 6; the comparison loop is one instruction shorter in llpc
+  (no `setne`/`test`). That leaves the 1.34% cycle gap unexplained by the
+  counts (+0.14% instructions).
+- **Ptrdist/ft**: llpc executes 2.5% fewer instructions (DeleteMin's
+  pointer increment folded into the address, Connect and Insert trade
+  pushes for stack accesses) and 1.16% more cycles at a 0.6% spread;
+  branch misses are within 0.3%. Nothing in the counts explains it.
+
 ## 2026-10-25: LLVM test suite round, llpc against llc and clang
 
 A measurement round of the LLVM test-suite set on main `bf0a608a`, no
