@@ -1,7 +1,8 @@
-# Tail duplication of return blocks
+# Tail duplication
 
 `scheduler/tail_duplication.py` copies a small block that leaves the function
-into the predecessors that jump to it. Its interface is documented at the top
+into the predecessors that jump to it, and after layout a small block that
+jumps on in place of the jumps to it. Its interface is documented at the top
 of the module; this document covers why, where it runs, and the limits.
 
 ## What it saves
@@ -85,6 +86,37 @@ register allocation and in block placement:
    to the return through such blocks takes a copy too, composing the edge
    values along the way.
 
+## After layout
+
+Blocks that jump on are copied too, but only once layout has fixed the
+order (`duplicate_jump_targets()`, `x86_duplicate_jump_targets()`, right
+after `layout_blocks()`). A jump to a block of at most two instructions
+(`X86Policy.tail_duplication`, the jump included) takes a copy of that
+block when the block does not come next and does not fall through itself:
+the path then runs the copy's instruction and its jump instead of the jump
+to the block, the instruction and the block's jump, one taken branch less.
+Where the block falls through into its successor, a copy would trade a jump
+for a jump and only add bytes, so it stays. A block whose predecessors all
+took a copy goes. This is what LLVM's post-allocation `TailDuplicator`
+does for blocks of `TailDupSize` instructions with an unconditional branch,
+except that it runs before `MachineBlockPlacement` and copies into every
+predecessor that ends in a jump.
+
+Before layout the same copies can cost: a predecessor that layout would
+have placed in front of the block, which falls into its successor, had no
+jump at all, and its copy then ends in one. A loop latch of one increment
+shared by several paths is the typical case; block layout rotates the loop
+around it. After layout, every copy removes an executed jump and none adds
+one.
+
+Not copied are a block that jumps to itself, one whose address is taken
+(an indirect branch still reaches it), a landing pad, the entry, a block
+whose arguments or results are used beyond its outgoing edge (its copies
+would need SSA repair: the successor it dominates reads its values
+directly), and anything the target cannot clone. Interpreter loops gain
+most: sqlite3's `sqlite3VdbeExec` ends many opcodes in a shared reload and a
+jump to the dispatch.
+
 ## Limits
 
 LLVM duplicates at most `TailDupSize` instructions: 2 at `-O2`, 4 at `-O3`
@@ -142,13 +174,13 @@ or removes them as before.
 
 ## Not done
 
-- **Other small blocks.** LLVM also duplicates blocks of at most two
-  instructions that end in an unconditional jump, saving the jump where the
-  predecessor cannot fall through, and blocks that end in an indirect
-  branch (interpreter dispatch, up to 20 instructions before allocation).
-  Ours copies only blocks that leave the function, which need no SSA
-  updating; copying a block with successors means more incoming edges for
-  them and, where its values are used further on, new block arguments.
+- **Other small blocks.** LLVM also duplicates blocks that end in an
+  indirect branch (interpreter dispatch, up to 20 instructions before
+  allocation). Before layout ours copies only blocks that leave the
+  function, which need no SSA updating, and after layout blocks of two
+  instructions that jump on, whose values nothing beyond their edge reads;
+  copying a block whose values are used further on would need new block
+  arguments in the blocks it dominates.
 - **Frequency-based decisions in layout.** LLVM's `MachineBlockPlacement`
   duplicates a block into a hot predecessor when that gives a fall-through
   the frequencies favour, and leaves cold predecessors jumping. Ours copies

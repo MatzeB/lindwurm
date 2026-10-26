@@ -1,0 +1,93 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// A block that ends the lifetime of a stack object and jumps on emits
+// nothing but its jump. Layout forwards it like an empty block
+// (doc/block_layout.md, "Forwarding"): the branch after the second call of
+// `use` goes straight to the join instead of to a `jmp`.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @use(ptr)
+declare void @g()
+declare void @forward(i1)
+declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture)
+declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture)
+}
+g = import generic
+func @forward {
+  ^entry(%0:state, %c:llvm<i1>):
+    %1:llvm<i64> = g.iconst [16]
+    %2:llvm<i64> = g.iconst [16]
+    %3:llvm<i64> = g.iconst [16]
+    %llvm.lifetime.end.p0:llvm<ptr> = g.global [@llvm.lifetime.end.p0]
+    %g:llvm<ptr> = g.global [@g]
+    %use:llvm<ptr> = g.global [@use]
+    %4:llvm<i64> = g.iconst [16]
+    %llvm.lifetime.start.p0:llvm<ptr> = g.global [@llvm.lifetime.start.p0]
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<i32> = g.iconst [1]
+    %a:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[16 x i8]>] %6
+    %b:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<[16 x i8]>] %5
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^first %0
+    > ^second %0
+  ^first(%7:state):
+    %8:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %4, %a, %7
+    %x:llvm<i1>, %9:state = g.call [function_type=llvm<"i1 (ptr)">] %use, %a, %8
+    g.br [probabilities=(0x40000000, 0x40000000)] %x
+    > ^first.end %9
+    > ^first.more %9
+  ^first.more(%10:state):
+    %11:state = g.call [function_type=llvm<"void ()">] %g, %10
+    g.br
+    > ^first.end %11
+  ^first.end(%12:state):
+    %13:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %3, %a, %12
+    g.br
+    > ^join %13
+  ^second(%14:state):
+    %15:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %2, %b, %14
+    %y:llvm<i1>, %16:state = g.call [function_type=llvm<"i1 (ptr)">] %use, %b, %15
+    g.br [probabilities=(0x40000000, 0x40000000)] %y
+    > ^second.end %16
+    > ^second.more %16
+  ^second.more(%17:state):
+    %18:state = g.call [function_type=llvm<"void ()">] %g, %17
+    g.br
+    > ^second.end %18
+  ^second.end(%19:state):
+    %20:state = g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %b, %19
+    g.br
+    > ^join %20
+  ^join(%21:state):
+    %22:state = g.call [function_type=llvm<"void ()">] %g, %21
+    g.return
+    > ^exit %22
+  ^exit(%23:state):
+}
+// ```output
+// forward:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	testb	$1, %dil
+// 	jne	.LBB0_4
+// 	leaq	16(%rsp), %rdi
+// 	callq	use@PLT
+// 	testb	$1, %al
+// 	jne	.LBB0_3
+// 	callq	g@PLT
+// .LBB0_3:
+// 	callq	g@PLT
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_4:
+// 	.cfi_def_cfa_offset 48
+// 	leaq	(%rsp), %rdi
+// 	callq	use@PLT
+// 	testb	$1, %al
+// 	jne	.LBB0_3
+// 	callq	g@PLT
+// 	jmp	.LBB0_3
+// 	.cfi_endproc
+// ```

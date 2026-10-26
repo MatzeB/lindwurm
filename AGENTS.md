@@ -104,7 +104,8 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 `schedule_function` → `widen_setcc` →
 `x86_allocate_registers` → `x86_reconstruct_stack_contents` →
 `hoist_edge_moves` → [`x86_layout_frame` → `x86_prologue_epilogue`] → [`x86_late_combine` →
-`x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_break_false_dependencies`] → `x86_emit_function`
+`x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_duplicate_jump_targets` →
+`x86_break_false_dependencies`] → `x86_emit_function`
 
 See `cg_test.py:cg_function()` for the active usage. Each MIR pass result is
 checked by `check_function()` from `mir/verify.py`; the passes in brackets
@@ -166,7 +167,8 @@ The surrounding passes and callee-save value model make allocation tractable:
   that jump to them: right after critical edge splitting the joins of
   values, so each path returns its own values without join copies, and
   again after the epilogue is in place, any return of at most two
-  instructions.
+  instructions. After block layout, a jump to a block of two instructions
+  that jumps on, where layout left the jump taken, takes a copy of it.
 - **Block layout** (`scheduler/block_layout.py`, libfirm's greedy algorithm)
   runs after frame layout as an in-place pass. It reorders the function blocks,
   rewrites forwarding edges and their arguments, removes unreachable and safe

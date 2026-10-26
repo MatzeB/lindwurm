@@ -1,6 +1,6 @@
 """
-Tail duplication of return blocks: a copy of a small block that leaves the
-function in place of each jump to it.
+Tail duplication: a copy of a small block that leaves the function, or after
+layout one that jumps on, in place of each jump to it.
 
 ## Interface
 
@@ -40,6 +40,16 @@ feed, so a copy that reads them in place of the arguments is correct as is.
   allocation it is not, as in LLVM: a call constrains allocation and saving
   around it at each copy.
 
+`duplicate_jump_targets(function, clone_properties, limit)` runs after
+`layout_blocks()` (it requires `BLOCKS_LAYOUTED`) and replaces the jump that
+ends a block with a copy of its target where that target holds at most
+`limit` instructions, ends in an unconditional jump of its own, and neither
+comes next nor falls through into its successor. The copy's jump gets an
+edge to that successor, passing what the target passed, mapped through the
+copy. A target whose predecessors all took copies goes. Targets that are
+entered by an indirect branch, landing pads, the entry, blocks that jump to
+themselves and blocks whose values are used beyond their outgoing edge stay.
+
 Why, where it runs, and the limits: doc/tail_duplication.md.
 """
 
@@ -47,6 +57,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from copy import copy
+from itertools import pairwise
 
 from analysis.block_frequency import (
     compute_block_frequencies,
@@ -64,9 +75,12 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, remove_edge
 from mir.branch_probability import mir_branch_probabilities
+from mir.infinite_loops import emitted_blocks
 from mir.mifunction import (
+    BLOCKS_LAYOUTED,
     REGISTERS_ASSIGNED,
     MIFunction,
+    block_address,
     is_landing_pad,
 )
 from mir.mioperation import (
@@ -80,7 +94,7 @@ from mir.mioperation import (
 )
 from mir.mistate import StateType
 from mir.traits import NO_CODE, UNSCHEDULED
-from scheduler.block_layout import forwarding_blocks
+from scheduler.block_layout import forwarded_value, forwarding_blocks
 
 CloneProperties = Callable[[Operation], MIOperationProperties | None]
 
@@ -104,16 +118,21 @@ def _shape(block: Block) -> ControlFlowShape | None:
 
 
 def _self_contained(block: Block) -> bool:
-    """Whether the values `block` defines are used only in it and on its
-    outgoing edges, so that copies need no SSA repair."""
-    for operation in block.operations:
-        for result in operation.results:
-            for use in result.uses:
-                if isinstance(use, BlockEdgeOperand):
-                    if use.owner.source is not block:
-                        return False
-                elif not isinstance(use, OpOperand) or use.owner.block is not block:
+    """Whether the values `block` defines, its arguments included, are used
+    only in it and on its outgoing edges, so that copies need no SSA
+    repair. An argument of a block with successors can have other uses, in
+    the blocks it dominates."""
+    values = [
+        *block.arguments,
+        *(result for operation in block.operations for result in operation.results),
+    ]
+    for value in values:
+        for use in value.uses:
+            if isinstance(use, BlockEdgeOperand):
+                if use.owner.source is not block:
                     return False
+            elif not isinstance(use, OpOperand) or use.owner.block is not block:
+                return False
     return True
 
 
@@ -136,6 +155,7 @@ def _jump_predecessors(
         seen.add(source)
         if forward.get(source) is block:
             # A jump-only block: its predecessors pass its arguments.
+            values = [forwarded_value(value, source) for value in values]
             for edge in source.ins:
                 passed = [operand.value for operand in edge.operands]
                 composed = [
@@ -283,3 +303,65 @@ def duplicate_return_blocks(
             _copy_into(block, predecessor, values, clone_properties)
         if not block.ins:
             _remove_block(function, block)
+
+
+def _jumps(block: Block) -> bool:
+    """Whether `block` ends in an unconditional jump without results."""
+    return (
+        len(block.outs) == 1
+        and _shape(block) is ControlFlowShape.JUMP
+        and not block.terminator().results
+    )
+
+
+def _jump_tail(
+    block: Block,
+    following: dict[Block, Block],
+    limit: int,
+    clone_properties: CloneProperties,
+) -> bool:
+    """Whether a jump to `block` may take a copy of it after layout."""
+    return (
+        _jumps(block)
+        and not is_landing_pad(block)
+        and block_address(block) is None
+        and block.outs[0].dest is not block
+        # A block that falls through saves nothing by being copied.
+        and following.get(block) is not block.outs[0].dest
+        and instruction_count(block) <= limit
+        and _self_contained(block)
+        and _clonable(block, clone_properties)
+    )
+
+
+def duplicate_jump_targets(
+    function: MIFunction, clone_properties: CloneProperties, limit: int
+) -> None:
+    """After layout, replace each jump to a block of at most `limit`
+    instructions that ends in a jump of its own, does not come next and
+    does not fall through, with a copy of that block (see the module
+    documentation)."""
+    assert function.has_property(BLOCKS_LAYOUTED)
+    if limit <= 0:
+        return
+    entry = function.entry()
+    layout = emitted_blocks(function.blocks[:-1])
+    following = dict(pairwise(layout))
+    targets: list[Block] = []
+    for source in layout:
+        if not _jumps(source):
+            continue
+        target = source.outs[0].dest
+        if (
+            target is source
+            or target is entry
+            or following.get(source) is target
+            or not _jump_tail(target, following, limit, clone_properties)
+        ):
+            continue
+        values = [operand.value for operand in source.outs[0].operands]
+        _copy_into(target, source, values, clone_properties)
+        targets.append(target)
+    for target in targets:
+        if target.parent is not None and not target.ins:
+            _remove_block(function, target)

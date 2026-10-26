@@ -33,7 +33,10 @@ on both edges and then replaces it with an element address.
 
 Just before layout, `x86_duplicate_return_blocks()` copies return blocks of
 at most two instructions, epilogue included, into the blocks that jump to
-them (doc/tail_duplication.md), so layout has fewer jumps to arrange.
+them (doc/tail_duplication.md), so layout has fewer jumps to arrange. Right
+after it, `x86_duplicate_jump_targets()` copies a block of at most two
+instructions that jumps on in place of each jump to it that layout left
+taken, where the block itself does not fall through.
 
 ## Liveness for edge moves
 
@@ -111,7 +114,13 @@ and loop compaction keep ordinary conditional regions and loops together.
    where its jump leads, following chains of such blocks. Edge arguments are
    composed along the chain and their use lists are updated. A block with
    additional operations or arguments used outside its outgoing edge stays,
-   so forwarding does not erase a needed SSA definition. A ring of empty
+   so forwarding does not erase a needed SSA definition. Operations that
+   emit nothing and only pass state on (`NO_CODE`, one state read and one
+   state write, no other result in use) do not count: the end of a stack
+   object's lifetime, which frame layout has consumed by then, would
+   otherwise keep a block that a conditional branch then reaches only to
+   jump on. A bypassing edge passes the state such an operation reads
+   (`forwarded_value()`), and the operation goes with the block. A ring of empty
    blocks stays, since it has nowhere else to go. After register allocation an
    edge carries no moves — every edge operand already sits in the register of
    the block argument it feeds — so such a block really does nothing.
@@ -414,11 +423,10 @@ the cut by cost (step 6) came later.
 - **Cold code at the end.** Blocks with low frequency — error paths, the
   `abort` after a failed check — could go after everything hot rather than
   where the walk happens to reach them.
-- **Tail duplication.** A small block with several predecessors that end in
-  jumps (a shared return, for instance) could be copied into each of them to
-  save the jumps.
-- **Threading non-empty blocks.** A block holding a single cheap instruction
-  and a jump is not forwarded today.
+- **Layout-aware tail duplication.** Duplication after layout copies a
+  small block only where layout already left a jump to it. Deciding the
+  copies while linking, as LLVM's `MachineBlockPlacement` does, could also
+  pick the fall-through that a copy makes possible.
 - **The ILP formulation** in libfirm's file finds the optimum and could serve
   as a yardstick for the greedy result on the benchmarks.
 
@@ -433,7 +441,8 @@ the cut by cost (step 6) came later.
   skip an arm, reduced from nsieve-bits, ks and sieve, and
   `loop_rotation_asm.mi` shows their assembly.
 - `test/x86/frame_layout/unreachable_asm.mi` and the other `*_asm.mi` tests
-  show the layout in the emitted assembly.
+  show the layout in the emitted assembly; `lifetime_forwarding_asm.mi`
+  forwarding past the end of a lifetime.
 
 Join-register coalescing also affects the graph this pass sees. A split
 bypass containing an edge copy remains a real block and can hide the

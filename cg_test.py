@@ -126,6 +126,7 @@ from x86.macro_fusion import X86MacroFusion
 from x86.parse import parse_mir
 from x86.passes import (
     x86_calls_itself,
+    x86_duplicate_jump_targets,
     x86_duplicate_return_blocks,
     x86_place_operations,
     x86_schedule,
@@ -755,6 +756,15 @@ def _stage_layout_blocks(state: StageContext) -> None:
     )
 
 
+def _stage_x86_duplicate_jump_targets(state: StageContext) -> None:
+    run_pass(
+        state.codegen.pass_context,
+        x86_duplicate_jump_targets,
+        state.mir(),
+        state.policy.tail_duplication,
+    )
+
+
 def _stage_x86_break_false_dependencies(state: StageContext) -> None:
     run_pass(state.codegen.pass_context, x86_break_false_dependencies, state.mir())
 
@@ -827,6 +837,10 @@ def pipeline_stages() -> tuple[Stage, ...]:
             ),
             Stage(pass_name(x86_insert_vzeroupper), _stage_x86_insert_vzeroupper),
             Stage(pass_name(layout_blocks), _stage_layout_blocks),
+            Stage(
+                pass_name(x86_duplicate_jump_targets),
+                _stage_x86_duplicate_jump_targets,
+            ),
             Stage(
                 pass_name(x86_break_false_dependencies),
                 _stage_x86_break_false_dependencies,

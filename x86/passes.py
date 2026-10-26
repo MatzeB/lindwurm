@@ -11,7 +11,7 @@ from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
 from scheduler.pressure import schedule_pressure
 from scheduler.schedule import schedule_function
-from scheduler.tail_duplication import duplicate_return_blocks
+from scheduler.tail_duplication import duplicate_jump_targets, duplicate_return_blocks
 from x86.cse import X86CSE
 from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
 from x86.gen.instructions import I_CALL64pcrel32, I_CALL64pcrel32_INVOKE
@@ -72,6 +72,12 @@ def x86_duplicate_return_blocks(
         with_arguments=True,
         calls=False,
     )
+
+
+def x86_duplicate_jump_targets(function: MIFunction, limit: int) -> None:
+    """After layout, copy each small block that jumps on in place of a jump
+    to it that layout left taken."""
+    duplicate_jump_targets(function, clone_properties, limit)
 
 
 # Register sign extensions: what placement's CSE offers again to the copies it

@@ -24,7 +24,9 @@ costs nothing, going by the `ControlFlowShape` of the block's terminator:
 
 Forwarding composes block-edge arguments along jump chains and updates their
 use lists. Blocks with additional operations or arguments used outside their
-outgoing edge stay in the function. Rings of jump blocks stay as well. The ABI
+outgoing edge stay in the function; operations that emit nothing and only
+pass state on do not count, and a bypassing edge passes the state they read
+(`forwarded_value()`). Rings of jump blocks stay as well. The ABI
 exit remains in the function but is not emitted.
 
 With `loop_alignment` above 1, blocks of hot loops that are mostly entered by
@@ -63,7 +65,9 @@ from graph.loops import Loop, LoopInfo, compute_loopinfo
 from ir.ir import (
     Block,
     BlockEdgeOperand,
+    Operand,
     Operation,
+    OpOperand,
     Value,
     predecessor_blocks,
     successor_blocks,
@@ -80,7 +84,8 @@ from mir.mifunction import (
     is_landing_pad,
     set_block_alignment,
 )
-from mir.mioperation import ControlFlowShape, MIOperationName
+from mir.mioperation import ControlFlowShape, MIOperationName, ReadState, WriteState
+from mir.traits import NO_CODE
 
 
 @dataclass(slots=True)
@@ -178,6 +183,55 @@ def _preserves_join_order(
     return True
 
 
+def _passed_state(operation: Operation) -> Value | None:
+    """The state that `operation` reads, if it emits nothing, passes that
+    state on as its only result with uses, and is no terminator; None
+    otherwise."""
+    name = operation.name
+    if not isinstance(name, MIOperationName) or not name.has_trait(NO_CODE):
+        return None
+    if name.control_flow is not ControlFlowShape.NONE:
+        return None
+    reads = [s.operand_index for s in name.operands_results if isinstance(s, ReadState)]
+    writes = [
+        s.result_index for s in name.operands_results if isinstance(s, WriteState)
+    ]
+    if len(reads) != 1 or len(writes) != 1:
+        return None
+    if any(
+        result.uses
+        for index, result in enumerate(operation.results)
+        if index != writes[0]
+    ):
+        return None
+    return operation.operands[reads[0]].value
+
+
+def _definitions(block: Block) -> list[Value]:
+    return [
+        *block.arguments,
+        *(result for operation in block.operations for result in operation.results),
+    ]
+
+
+def _local_use(use: Operand, block: Block) -> bool:
+    """Whether `use` is in `block` or on its edges out."""
+    if isinstance(use, BlockEdgeOperand):
+        return use.owner.source is block
+    return isinstance(use, OpOperand) and use.owner.block is block
+
+
+def forwarded_value(value: Value, block: Block) -> Value:
+    """What an edge that bypasses the jump-only `block` passes for `value`,
+    which the edge out of `block` passes: the state read by the operations
+    that `forwarding_blocks()` let stay in it, not their results."""
+    while isinstance(value.owner, Operation) and value.owner.block is block:
+        passed = _passed_state(value.owner)
+        assert passed is not None
+        value = passed
+    return value
+
+
 def forwarding_blocks(function: MIFunction) -> dict[Block, Block]:
     """Blocks that hold nothing but a jump, each mapped to where following
     such jumps ends up.
@@ -199,15 +253,20 @@ def forwarding_blocks(function: MIFunction) -> dict[Block, Block]:
             continue
         if name.control_flow is not ControlFlowShape.JUMP:
             continue
-        # Keep definitions with uses outside the outgoing edge: bypassing the
-        # block must not leave a value without a dominating definition.
+        # Keep definitions with uses outside the block and its outgoing edge:
+        # bypassing the block must not leave a value without a dominating
+        # definition. Operations that emit nothing and pass state on, such as
+        # the end of a stack object's lifetime, may stay behind; a bypassing
+        # edge passes the state they read.
         outgoing = block.outs[0]
-        if len(block.operations) != 1 or terminator.results:
+        if terminator.results or not all(
+            _passed_state(operation) is not None for operation in block.operations[:-1]
+        ):
             continue
         if any(
-            not isinstance(use, BlockEdgeOperand) or use.owner is not outgoing
-            for argument in block.arguments
-            for use in argument.uses
+            not _local_use(use, block)
+            for value in _definitions(block)
+            for use in value.uses
         ):
             continue
         jumps[block] = outgoing.dest
@@ -826,7 +885,9 @@ def _rewrite_forwarded_edges(function: MIFunction, forward: dict[Block, Block]) 
             block = block.outs[0].dest
         for block in reversed(path):
             outgoing = block.outs[0]
-            arguments = tuple(operand.value for operand in outgoing.operands)
+            arguments = tuple(
+                forwarded_value(operand.value, block) for operand in outgoing.operands
+            )
             if outgoing.dest in values:
                 arguments = tuple(
                     arguments[value.number]
