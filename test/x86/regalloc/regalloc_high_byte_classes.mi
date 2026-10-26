@@ -3,11 +3,12 @@
 // addresses around them x.gr64_norex (regalloc/class_constraints.py), and
 // keep it: @narrow loads the entry into RCX, which also serves the shift
 // count; @across_call keeps it in RBX across the call, while the spilled
-// pointer comes back in RAX; @five_words holds five such words at once, one
-// more than the class has, and spills and reloads within it. In
-// @restored_in_r8 the inline assembly that clobbers RAX to RDX spills the
-// word, the next reloads it into R8, and the store copies it from there into
-// RAX for its operand.
+// pointer comes back in RAX. @five_words holds five such words at once: two
+// take the class, the other three a copy in front of their stores, and
+// nothing spills. @next_block reads the word in another block, so the store
+// reads a copy. In @restored_in_r8 the inline assembly that clobbers RAX to
+// RDX spills the word, the next reloads it into R8, and the store copies it
+// from there into RAX for its operand.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -16,6 +17,7 @@ declare i64 @narrow(ptr, ptr, ptr, ptr, i64)
 declare i64 @across_call(ptr, ptr)
 declare i64 @five_words(ptr, ptr)
 declare void @restored_in_r8(ptr, ptr)
+declare void @next_block(ptr, ptr)
 }
 g = import generic
 x = import x86
@@ -97,33 +99,27 @@ func @five_words scheduled {
 // ```output
 // func @five_words scheduled registers_assigned {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:state = g.frame_setup %0:state
-//     %11:state, %12:x.gr64_abcd<sub_32bit>[x.rax] = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
-//     %13:state, %14:x.gr64_abcd<sub_32bit>[x.rcx] = x.MOVZX32rm16 [2(#1)] %0:state, %1:x.gr64
-//     %15:state, %16:x.gr64_abcd<sub_32bit>[x.rdx] = x.MOVZX32rm16 [4(#1)] %0:state, %1:x.gr64
-//     %17:state = x.MOV64mr [stack] %10:state, %4:x.gr64
-//     %18:state, %19:x.gr64_abcd<sub_32bit>[x.rbx] = x.MOVZX32rm16 [6(#1)] %0:state, %1:x.gr64
-//     %20:state = x.MOV64mr [stack.0] %10:state, %19:x.gr64
-//     %21:state, %22:x.gr64_abcd<sub_32bit>[x.rbx] = x.MOVZX32rm16 [8(#1)] %0:state, %1:x.gr64
-//     %23:state = g.state_join %11:state, %13:state, %15:state, %18:state, %21:state
-//     %24:state = x.MOV8mr_NOREX [(#2)] %23:state, %12:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
-//     %25:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %12:x.gr64, %14:x.gr64
-//     %26:state = x.MOV8mr_NOREX [1(#2)] %24:state, %14:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
-//     %27:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %25:x.gr64, %16:x.gr64
-//     %28:state = x.MOV8mr_NOREX [2(#2)] %26:state, %16:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
-//     %29:state, %30:x.gr64_abcd[x.rcx] = x.MOV64rm [stack.0] %10:state
-//     %31:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %27:x.gr64, %30:x.gr64
-//     %32:state = x.MOV8mr_NOREX [3(#2)] %28:state, %30:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
-//     %33:state = x.MOV8mr_NOREX [4(#2)] %32:state, %22:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
-//     %34:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %31:x.gr64, %22:x.gr64
-//     %35:state, %36:x.gr64[x.rbx] = x.MOV64rm [stack] %10:state
+//     %10:state, %11:x.gr64_abcd<sub_32bit>[x.rax] = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     %12:state, %13:x.gr64_abcd<sub_32bit>[x.rcx] = x.MOVZX32rm16 [2(#1)] %0:state, %1:x.gr64
+//     %14:state, %15:x.gr64<sub_32bit>[x.rdx] = x.MOVZX32rm16 [4(#1)] %0:state, %1:x.gr64
+//     %16:state, %17:x.gr64<sub_32bit>[x.r8] = x.MOVZX32rm16 [6(#1)] %0:state, %1:x.gr64
+//     %18:state, %19:x.gr64<sub_32bit>[x.rdi] = x.MOVZX32rm16 [8(#1)] %0:state, %1:x.gr64
+//     %20:state = g.state_join %10:state, %12:state, %14:state, %16:state, %18:state
+//     %21:state = x.MOV8mr_NOREX [(#2)] %20:state, %11:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
+//     %22:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %11:x.gr64, %13:x.gr64
+//     %23:state = x.MOV8mr_NOREX [1(#2)] %21:state, %13:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
+//     %24:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %22:x.gr64, %15:x.gr64
+//     %25:x.gr64_abcd[x.rdx] = x.MOV64rr %15:x.gr64
+//     %26:state = x.MOV8mr_NOREX [2(#2)] %23:state, %25:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
+//     %27:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %24:x.gr64, %17:x.gr64
+//     %28:x.gr64_abcd[x.rcx] = x.MOV64rr %17:x.gr64
+//     %29:state = x.MOV8mr_NOREX [3(#2)] %26:state, %28:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
+//     %30:x.gr64_abcd[x.rcx] = x.MOV64rr %19:x.gr64
+//     %31:state = x.MOV8mr_NOREX [4(#2)] %29:state, %30:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
+//     %32:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %27:x.gr64, %19:x.gr64
 //     x.RET64
-//     > ^exit %33, %34, %3, %36, %5, %6, %7, %8, %9
-//   ^exit(%37:state, %38:x.rax, %39:x.rsp, %40:x.rbx, %41:x.rbp, %42:x.r12, %43:x.r13, %44:x.r14, %45:x.r15):
-//   frame {
-//     stack: size=8, align=8, does_not_escape=true, model=direct
-//     stack.0: size=8, align=8, does_not_escape=true, model=direct
-//   }
+//     > ^exit %31, %32, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%33:state, %34:x.rax, %35:x.rsp, %36:x.rbx, %37:x.rbp, %38:x.r12, %39:x.r13, %40:x.r14, %41:x.r15):
 // }
 // ```
 func @restored_in_r8 scheduled {
@@ -155,5 +151,30 @@ func @restored_in_r8 scheduled {
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //   }
+// }
+// ```
+func @next_block scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+    x.JMP_1
+    > ^store %10
+  ^store(%12:state):
+    %13:state = x.MOV8mr_NOREX [(#2)] %12:state, %11:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
+    x.RET64
+    > ^exit %13, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%14:state, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+}
+// ```output
+// func @next_block scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state, %11:x.gr64<sub_32bit>[x.rdi] = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     x.JMP_1
+//     > ^store %10
+//   ^store(%12:state):
+//     %13:x.gr64_abcd[x.rax] = x.MOV64rr %11:x.gr64
+//     %14:state = x.MOV8mr_NOREX [(#2)] %12:state, %13:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
+//     x.RET64
+//     > ^exit %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```

@@ -7,17 +7,20 @@ that takes a REX prefix. The allocator only keeps a value in its own class
 (doc/x86_isel.md, "High-byte registers"), so each such value either gets
 the operand's class as its own, as LLVM's `constrainRegClass()` does, or a
 copy in that class right in front of the reader where narrowing would leave
-it too few registers, or where its definition decides its register.
+it too few registers, where its definition decides its register, where it
+lives beyond its block, or where half the class already holds narrowed
+values at the same time.
 
-Requires `operand_constraints()` on every operation; the copy hook must
-insert its copy in front of the operation it is given.
+Requires `operand_constraints()` on every operation and a scheduled
+function; the copy hook must insert its copy in front of the operation it is
+given.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
-from ir.ir import Operation, Value
+from ir.ir import Block, BlockEdgeOperand, Operation, OpOperand, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
@@ -30,6 +33,9 @@ from mir.register import RegisterClass, RegisterUnits
 
 type MakeCopy = Callable[[Operation, Value], Value]
 type CopyRegisterClass = Callable[[Value], RegisterClass | None]
+# Half-open ranges of positions in a block, twice the operation's index, a
+# copy taking the odd position in front of its reader.
+type Ranges = dict[RegisterClass, list[tuple[int, int]]]
 
 
 def subclass_of(narrow: RegisterClass, wide: RegisterClass) -> bool:
@@ -47,11 +53,48 @@ def fits_class(value: Value, register_class: RegisterClass) -> bool:
     return True
 
 
+def _allocatable(
+    register_class: RegisterClass, unallocatable_units: RegisterUnits
+) -> int:
+    return sum(
+        1
+        for register in register_class
+        if not register.register_units & unallocatable_units
+    )
+
+
+def _local_range(
+    value: Value, block: Block, positions: dict[Operation, int]
+) -> tuple[int, int] | None:
+    """Where `value` lives in `block`, or None if it lives beyond it."""
+    owner = value.owner
+    if owner is block:
+        start = -1
+    elif isinstance(owner, Operation) and owner.block is block:
+        start = 2 * positions[owner]
+    else:
+        return None
+    end = start + 1
+    for use in value.uses:
+        if isinstance(use, OpOperand) and use.owner.block is block:
+            end = max(end, 2 * positions[use.owner])
+        elif isinstance(use, BlockEdgeOperand) and use.owner.source is block:
+            end = max(end, 2 * len(positions))
+        else:
+            return None
+    return start, end
+
+
+def _overlapping(ranges: list[tuple[int, int]], live: tuple[int, int]) -> int:
+    start, end = live
+    return sum(1 for other in ranges if other[0] < end and start < other[1])
+
+
 def _can_narrow(
     function: MIFunction,
     value: Value,
     register_class: RegisterClass,
-    unallocatable_units: RegisterUnits,
+    allocatable: int,
     min_registers: int,
 ) -> bool:
     constraint = value.type
@@ -61,11 +104,6 @@ def _can_narrow(
         return False
     if not subclass_of(register_class, constraint.register_class):
         return False
-    allocatable = sum(
-        1
-        for register in register_class
-        if not register.register_units & unallocatable_units
-    )
     return allocatable >= min_registers
 
 
@@ -92,10 +130,17 @@ def constrain_operand_classes(
     not another view of them, such as the XMM register inside a YMM one.
     Narrowing needs the class to keep `min_registers` allocatable registers
     (LLVM's MinRCSize, 4). A fixed register outside the class, and an entry
-    argument, take the copy.
+    argument, take the copy. So does a value that lives beyond its block, or
+    one that would make more than half the class's allocatable registers
+    hold narrowed values at once in the block's order: a narrowed value
+    keeps the class for its whole life, which the allocator cannot split,
+    while a copy holds it for one instruction.
     """
     for block in function.blocks:
-        for operation in list(block.operations):
+        operations = list(block.operations)
+        positions = {operation: index for index, operation in enumerate(operations)}
+        ranges: Ranges = {}
+        for operation in operations:
             constraints = operand_constraints(operation)
             for operand, constraint in zip(
                 operation.operands, constraints, strict=True
@@ -109,13 +154,23 @@ def constrain_operand_classes(
                 home = copy_register_class(value)
                 if home is None or not subclass_of(register_class, home):
                     continue
+                allocatable = _allocatable(register_class, unallocatable_units)
+                class_ranges = ranges.setdefault(register_class, [])
                 if _can_narrow(
-                    function, value, register_class, unallocatable_units, min_registers
+                    function, value, register_class, allocatable, min_registers
                 ):
-                    _narrow(value, register_class)
-                    continue
+                    live = _local_range(value, block, positions)
+                    if (
+                        live is not None
+                        and 2 * (_overlapping(class_ranges, live) + 1) <= allocatable
+                    ):
+                        _narrow(value, register_class)
+                        class_ranges.append(live)
+                        continue
                 copy = make_copy(operation, value)
                 copy_type = copy.type
                 assert isinstance(copy_type, RegisterClassResult)
                 copy_type.register_class = register_class
                 operand.set(copy)
+                position = 2 * positions[operation]
+                class_ranges.append((position - 1, position))

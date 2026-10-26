@@ -178,9 +178,18 @@ first.
   value has to carry the class its readers need. Before allocation,
   `constrain_operand_classes()` (`regalloc/class_constraints.py`) gives
   each value read by an operand of a smaller class that class, as LLVM's
-  instruction emitter does with `constrainRegClass()`, or, where that would
-  leave fewer than 4 allocatable registers (LLVM's `MinRCSize`), a copy in
-  that class in front of the reader. The combine copies a fixed register
+  instruction emitter does with `constrainRegClass()`, or a copy in that
+  class in front of the reader. The copy is taken where narrowing would
+  leave fewer than 4 allocatable registers (LLVM's `MinRCSize`), where the
+  value lives beyond its block (edges out of its block count as its end),
+  and where the value's life in the block's order overlaps so many values
+  already narrowed to the class that more than half of its allocatable
+  registers would hold them at once. A narrowed value keeps the four
+  registers of `x.gr64_abcd` for its whole life, and the allocator cannot
+  split it; a copy holds one for an instruction, which is what LLVM's
+  live-range splitting arrives at. The four state words of an AES round,
+  each read for all four of its bytes, would otherwise fill RAX to RDX
+  between them and spill the rest. The combine copies a fixed register
   outside the class first, such as an argument in R8: the verifier does not
   let a fixed register feed an operand whose class it is not in.
   `copy_register_class()` answers with the narrowed class, so preservation
@@ -191,15 +200,14 @@ first.
   outside an operand's class, restored into a fixed register for another
   reader for instance, is copied into it for that operand
   (`_copy_into_class()`).
-- **What is left.** The class holds for the value's whole life. A value
-  with several readers, or long-lived, takes one of four registers
-  throughout, and five such values live at once spill where the shifted
-  copies would have found registers (`five_words` in
-  `test/x86/regalloc/regalloc_high_byte_classes.mi`). Neither the pressure
-  scheduler nor the allocator's choice of what to spill sees the class; a
-  copy into the class next to the reader, which LLVM's live-range splitting
-  amounts to, would bound it. LLVM's third use, `xor %ah, %al` for the last
-  step of a parity computation, is not selected, nor are 16-bit shifts.
+- **What is left.** The limit counts only values narrowed within one
+  block in their scheduled order; fixed registers of the class, such as
+  RCX for a shift count or RAX and RDX for a division, take from the
+  same four without being counted, and neither the pressure scheduler nor
+  the allocator's choice of what to spill sees the class. A narrowed value
+  read across a call needs RBX or a spill. LLVM's third use,
+  `xor %ah, %al` for the last step of a parity computation, is not
+  selected, nor are 16-bit shifts.
 
 ## Fixed vectors
 
