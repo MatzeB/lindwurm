@@ -4741,20 +4741,14 @@ func @ashr_v2i64_63 {
 }
 // ```output
 // func @ashr_v2i64_63 {
-//   constant_pool {
-//     @const.ashr_v2i64_63.v128.00000000000000010000000000000001 = private unnamed_addr constant <2 x i64> <i64 1, i64 1>, align 16
-//   }
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
-//     %11:state = x.MOVUPSmr [(#2)] %18:state, %17:x.vr128, %3:x.gr64
-//     %12:x.vr128 = x.PSRLQri [63] %19:x.vr128
-//     %13:state, %14:x.vr128 = x.MOVUPSrm [@const.ashr_v2i64_63.v128.00000000000000010000000000000001@RIPREL] %15:state
-//     %15:state = g.arbitrary [state]
-//     %16:x.vr128 = x.XORPSrr %12:x.vr128, %14:x.vr128
-//     %17:x.vr128 = x.PSUBQrr %16:x.vr128, %14:x.vr128
-//     %18:state, %19:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
+//     %11:state = x.MOVUPSmr [(#2)] %14:state, %13:x.vr128, %3:x.gr64
+//     %12:x.vr128 = x.PSHUFDri [245] %15:x.vr128
+//     %13:x.vr128 = x.PSRADri [31] %12:x.vr128
+//     %14:state, %15:x.vr128 = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
 //     > ^exit %11, %4, %5, %6, %7, %8, %9, %10
-//   ^exit(%20:state, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+//   ^exit(%16:state, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
 // Guard zext_v3i8_i64: zext <3 x i8> %a to <3 x i64>; preserve matching lanes

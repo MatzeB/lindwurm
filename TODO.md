@@ -823,13 +823,16 @@ zero and one `vpmuludq` would do. llpc emits 3 `vpmuludq`, 2 `vpsrlq`,
 (rechecked by compiling zstd's IR on `16709397`). llc's `combineMulToPMULDQ`/
 `PMULUDQ` checks sign and zero bits.
 
-**L13. `llvm.abs` on qword vectors scalarized (vector legalization, S).** zstd
-`ZSTD_splitBlock` (codex_3's lead, verified in the zstd train profile and by
-compiling its IR on `16709397`): each `llvm.abs.v4i64` becomes
-`vmovq`/`vpextrq`, `neg`/`test`/`cmovs` and `vpinsrq`/ `vinserti128`, 48
-`neg`/`cmovs` in the function. llc uses `vpsubq` from zero and `vblendvpd` on
-the sign (AVX2; SSE4.2 `pcmpgtq`/`pxor`/`psubq` otherwise). The vector path is
-cold in zstd's train input (about 0.2M), but the shape is common.
+**L13. `llvm.abs` on qword vectors scalarized (vector legalization):
+implemented.** Vector legalization expands qword `abs` without AVX-512, and
+dword `abs` without SSSE3, to `(x ^ s) - s` (`expands_abs()`); selection
+makes the qword sign with `pshufd`/`psrad` on SSE2 and with SSE4.1 blends
+`0 - x` and `x` on the sign bit (`psubq`, `blendvpd`, in YMM with AVX2), as
+llc does; AVX-512 with VL selects `vpabsq`. See doc/x86_vectors.md and
+`test/x86/vector/vector_abs_asm.mi`. Left: byte and word `abs` without
+SSSE3 (LLVM's `smax`/`umin` of x and `0 - x`); the legacy `blendvpd` takes
+a copy of x for XMM0, which the allocator could avoid when x dies there.
+Results in `doc/benchmark_log.md`.
 
 **L14. FP negation folded into FMA (selection): implemented.**
 Signed FMA selection now absorbs negated addends as well as factors, after

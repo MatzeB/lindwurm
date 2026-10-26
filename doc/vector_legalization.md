@@ -194,8 +194,9 @@ decides for an operation on legal types:
 - **legal**: selection has a form for it (x86 calls this custom where it
   takes several instructions; to legalization it is all the same);
 - **expand**: a generic expansion into other vector operations, which are
-  then legalized themselves: a reduction into a shuffle tree of halves, an
-  `abs` into compare and select, a byte shift into word shifts and masks.
+  then legalized themselves: a reduction into a shuffle tree of halves, a
+  min/max into compare and select, an `abs` into `(x ^ s) - s` with the
+  sign s, a byte shift into word shifts and masks.
   Before any of this, a chain of shuffles whose lanes come from constants
   and one scalar is composed into one blend of a splat with a constant
   (isel/shuffle_chains.py), as LLVM's DAG combine composes shuffles, so
@@ -551,7 +552,13 @@ code shows in the existing captures and is checked there.
     becomes a compare and a select (LLVM's `expandIntMINMAX()`); x86 does
     so where it has the compare but not the min/max, and calls the
     expansion before its masks become integer lanes (isel/vector_masks.py),
-    so that the compare's mask does as well. Unsupported lane widths or
+    so that the compare's mask does as well. An element-wise integer `abs`
+    the policy expands becomes `(x ^ s) - s`, s the arithmetic shift of x
+    by one less than the lane width, the last form of LLVM's
+    `expandABS()`, its input frozen for its three readers; x86 does so for
+    dwords without SSSE3 and for qwords without AVX-512, and selection
+    turns the qword form into what LLVM's `LowerABS()` makes (doc/x86_vectors.md).
+    Unsupported lane widths or
     features retain the unrolled reduction. Variable shifts without AVX2 (LLVM's shifts by
     each splat count, blended) and division by
     differing constants (per-lane magic numbers) are selection work as
@@ -565,8 +572,9 @@ split (step 5), lanes of odd integer widths (step 8), demanded lanes
 through vector operations ("Unread pieces"), 256-bit types with
 AVX alone and the outliers of the YMM cost estimate (step 9), and what the
 operation table of doc/x86_vectors.md lists as unrolled for want of a
-packed form in selection: qword min/max without SSE4.2, qword `abs` and
-`abs` without SSSE3, unsupported reduction shapes,
+packed form in selection: qword min/max without SSE4.2, byte and word
+`abs` without SSSE3 (LLVM's `smax(x, 0 - x)` and `umin(x, 0 - x)`),
+unsupported reduction shapes,
 variable shifts, division by differing constants, conversions of qword
 integer lanes, qword compares without SSE4.1/4.2 and vector GEPs.
 

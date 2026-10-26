@@ -223,7 +223,8 @@ class OperationAction(Enum):
     EXPAND = auto()
     """It becomes other vector operations, which are then legalized
     themselves (`expand_vector_operations()`): a reduction a shuffle tree
-    of halves, an integer min/max a compare and a select."""
+    of halves, an integer min/max a compare and a select, an integer abs
+    a shift, an xor and a subtraction."""
     STACK = auto()
     """`extractelement` or `insertelement` at a variable index: the vector
     goes through a stack slot, the lane at the index clamped to the lanes
@@ -2745,7 +2746,7 @@ def expand_vector_operations(
 ) -> bool:
     """Replace the operations the policy expands by other vector operations;
     whether there were any. Reductions go first, as their trees are made of
-    the min/max that the second walk may expand. `legalize_vectors()`
+    the min/max that the second walk may expand, along with abs. `legalize_vectors()`
     starts with this; a target whose masks become integer lanes before
     (isel/vector_masks.py) calls it first, so that the compares and selects
     of expanded min/max do as well."""
@@ -2770,7 +2771,38 @@ def expand_vector_operations(
             ):
                 replace_pure(operation, _compare_select_minmax(operation))
                 changed = True
+            elif (
+                operation.name is ops.I_Call
+                and _call_name(operation).startswith("llvm.abs.")
+                and isinstance(g.value_type(operation.results[0]), VectorType)
+                and policy.operation_action(operation, layout) is OperationAction.EXPAND
+            ):
+                replace_pure(operation, _shift_abs(operation))
+                changed = True
     return changed
+
+
+def _shift_abs(operation: Operation) -> Operation:
+    """Integer abs of vector `x` as `(x ^ s) - s`, s the sign of each lane
+    in every bit (`x >> (bits - 1)`, arithmetic), as LLVM's `expandABS()`
+    has it where no min/max does. The input is frozen, as the three uses
+    must see the same choice of an undefined lane. A minimum lane stays
+    itself, which is right whether or not it is poison."""
+    typ = g.value_type(operation.results[0])
+    assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
+    argument = g.call_arguments(operation)[0]
+    x: Value | Operation = (
+        argument
+        if g.matches(argument, ops.I_Constant)
+        else emit_before(operation, ops.I_Freeze, typ, (argument,))
+    )
+    bits = typ.element_type.bits
+    count = ConstantVector(
+        typ, [ConstantInt(typ.element_type, bits - 1)] * typ.num_elements
+    )
+    sign = emit_before(operation, ops.I_AShr, typ, (x, count))
+    flipped = emit_before(operation, ops.I_Xor, typ, (x, sign))
+    return emit_before(operation, ops.I_Sub, typ, (flipped, sign))
 
 
 _MINMAX_PREDICATES = {

@@ -88,9 +88,17 @@ truncation first, doc/x86_isel.md), integer `bitreverse` with GFNI or
 SSSE3, integer `ctpop`, `ctlz` and `cttz` ("Bit counts"), integer `abs`
 of byte, word and dword lanes with SSSE3 (`pabsb`/`pabsw`/`pabsd`, which
 map the minimum to itself whatever the poison flag says; `abs_opcode()` in
-x86/isel/integer_minmax.py), and supported integer min/max packed. Qword
-`abs` needs AVX-512's `vpabsq`, and without SSSE3 LLVM's SSE2 sequence of a
-sign mask, `pxor` and `psub` would serve; both still unroll. Byte and word `sadd.sat`, `ssub.sat`, `uadd.sat`
+x86/isel/integer_minmax.py), qword `abs` with AVX-512 and VL (`vpabsq`),
+and supported integer min/max packed. Dword `abs` without SSSE3 and qword
+`abs` otherwise expand to `(x ^ s) - s`, s the sign in every bit
+(`expands_abs()`): `psrad`, `pxor` and `psubd` for dwords, as LLVM's
+SSE2 sequence; for qwords the sign is that of the high dwords
+(`pshufd` and `psrad`), and with SSE4.1 selection instead blends `0 - x`
+and `x` on the sign bit of x (`psubq` from zero and `blendvpd`,
+`_blended_abs()`), as LLVM's `LowerABS()` does, in YMM registers with
+AVX2. The legacy `blendvpd` reads its mask from a copy of x in XMM0: the
+allocator cannot give one value both XMM0 and the tied operand. Byte and
+word `abs` without SSSE3 still unroll. Byte and word `sadd.sat`, `ssub.sat`, `uadd.sat`
 and `usub.sat` also stay packed: SSE2's `padds*`, `psubs*`, `paddus*` and
 `psubus*`, or their VEX/AVX2 forms. The shared opcode lookup in
 `x86/isel/integer_saturation.py` keeps legality and selection in step.
@@ -310,7 +318,9 @@ Implemented operations:
   cross into a byte masked off; an arithmetic shift of bytes shifts
   logically and moves the sign down with `(x ^ m) - m`, m the shifted sign
   bit, as LLVM does, and so does an arithmetic shift of qwords, which has
-  no SSE2 PSRAQ. Different constant counts use the variable forms below;
+  no SSE2 PSRAQ; by 63, the sign in every bit, it is `pshufd` of the high
+  dwords and `psrad` by 31, and AVX-512 with VL has `vpsraq`. Different
+  constant counts use the variable forms below;
   two logical qword lanes without a native form shift separately and join
   with SHUFPD.
 - Runtime shifts use SSE2's shared low-qword XMM count for splats of word,

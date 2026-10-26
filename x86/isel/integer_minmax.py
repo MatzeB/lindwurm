@@ -34,12 +34,28 @@ def minmax_opcode(kind: str, width: int, features: X86Feature) -> str | None:
 
 
 def abs_opcode(width: int, features: X86Feature) -> str | None:
-    """The SSSE3 opcode of `llvm.abs` on `width`-bit lanes, or None. Qwords
-    have no packed absolute value before AVX-512 and remain unrolled, as do
-    all lanes without SSSE3."""
+    """The opcode of `llvm.abs` on `width`-bit lanes, or None: SSSE3's
+    `pabsb`/`pabsw`/`pabsd`, and AVX-512's `vpabsq` with VL. Others become
+    other operations (`expands_abs()`) or remain unrolled."""
+    if (
+        width == 64
+        and X86Feature.FeatureAVX512 in features
+        and X86Feature.FeatureVLX in features
+    ):
+        return "VPABSQZ128"
     if width not in (8, 16, 32) or X86Feature.FeatureSSSE3 not in features:
         return None
     return "PABS" + {8: "B", 16: "W", 32: "D"}[width]
+
+
+def expands_abs(width: int, features: X86Feature) -> bool:
+    """Whether `llvm.abs` on `width`-bit lanes without its own instruction
+    becomes `(x ^ s) - s`, s the sign `x >> (width - 1)` in every bit, as
+    in LLVM's `expandABS()`: dwords, whose sign `psrad` makes, and qwords,
+    for which selection takes the sign from the high dwords, or with SSE4.1
+    blends `0 - x` and `x` on the sign bit, as LLVM's x86 `LowerABS()`
+    does. Bytes and words without SSSE3 remain unrolled."""
+    return abs_opcode(width, features) is None and width in (32, 64)
 
 
 def packed_minmax(kind: str, width: int, features: X86Feature) -> bool:

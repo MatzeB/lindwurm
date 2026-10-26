@@ -1253,17 +1253,11 @@ func @abs_lanes {
 // 	movups	32(%rdi), %xmm0
 // 	pabsb	%xmm0, %xmm0
 // 	movups	%xmm0, 32(%rsi)
-// 	movq	48(%rdi), %rax
-// 	movq	%rax, %rcx
-// 	negq	%rcx
-// 	testq	%rax, %rax
-// 	cmovsq	%rcx, %rax
-// 	movq	56(%rdi), %rdi
-// 	movq	%rax, 48(%rsi)
-// 	movq	%rdi, %rax
-// 	negq	%rax
-// 	testq	%rdi, %rdi
-// 	cmovsq	%rax, %rdi
-// 	movq	%rdi, 56(%rsi)
+// 	movups	48(%rdi), %xmm0
+// 	pshufd	$245, %xmm0, %xmm1
+// 	psrad	$31, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	psubq	%xmm1, %xmm0
+// 	movups	%xmm0, 48(%rsi)
 // 	retq
 // ```

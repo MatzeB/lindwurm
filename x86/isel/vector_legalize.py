@@ -50,6 +50,7 @@ from x86.gen.features import X86Feature
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel.integer_minmax import (
     abs_opcode,
+    expands_abs,
     expands_minmax,
     folded_saturation_only,
     minmax_opcode,
@@ -122,6 +123,20 @@ def _expanded_minmax(operation: Operation, features: X86Feature) -> bool:
         and expands_minmax(kind, width, features)
         and not folded_saturation_only(operation)
     )
+
+
+def _expanded_abs(operation: Operation, features: X86Feature) -> bool:
+    """Whether a lane-wise `llvm.abs` becomes a shift, an xor and a
+    subtraction (`expands_abs()`)."""
+    if operation.name is not ops.I_Call:
+        return False
+    typ = g.attr(operation, "function_type").return_type
+    if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
+        return False
+    width = typ.element_type.bits
+    return _call_target(
+        operation
+    ) == f"llvm.abs.v{typ.num_elements}i{width}" and expands_abs(width, features)
 
 
 def _call_target(operation: Operation) -> str:
@@ -809,8 +824,10 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     def operation_action(
         self, operation: Operation, layout: DataLayout
     ) -> OperationAction:
-        if _shuffle_reduction(operation, self.features) or _expanded_minmax(
-            operation, self.features
+        if (
+            _shuffle_reduction(operation, self.features)
+            or _expanded_minmax(operation, self.features)
+            or _expanded_abs(operation, self.features)
         ):
             return OperationAction.EXPAND
         if (

@@ -105,6 +105,8 @@ _YMM_FORMS = {
     ins.I_VPBLENDVBrrr: ins.I_VPBLENDVBYrrr,
     ins.I_V_SET0: ins.I_AVX_SET0,
     ins.I_V_SETALLONES: ins.I_AVX2_SETALLONES,
+    ins.I_VPABSQZ128rr: ins.I_VPABSQZ256rr,
+    ins.I_VPSRAQZ128ri: ins.I_VPSRAQZ256ri,
     ins.I_VPSRAQZ128rr: ins.I_VPSRAQZ256rr,
     ins.I_VPSRAVQZ128rr: ins.I_VPSRAVQZ256rr,
     ins.I_VPSLLVWZ128rr: ins.I_VPSLLVWZ256rr,
@@ -2112,9 +2114,16 @@ def _packed_shift(ctx: X86ISel, instruction: Operation) -> Value:
     if width == 8:
         return _byte_shift(ctx, block, instruction.name, source, min(count, 8))
     if width == 64 and instruction.name is generic_ops.I_AShr:
+        count = min(count, 63)
+        features = ctx.policy.features
+        if X86Feature.FeatureAVX512 in features and X86Feature.FeatureVLX in features:
+            return _unary(ctx, block, ins.I_VPSRAQZ128ri, source, count)
+        if count == 63:
+            # The sign in every bit: that of the high dwords, as LLVM has it.
+            high = _unary(ctx, block, ins.I_PSHUFDri, source, 0xF5)
+            return _unary(ctx, block, ins.I_PSRADri, high, 31)
         # No psraq: shift logically, then move the sign down with
         # (x ^ m) - m, m the shifted sign bit.
-        count = min(count, 63)
         logical = _unary(ctx, block, ins.I_PSRLQri, source, count)
         sign = _bits(ctx, sum((1 << (63 - count)) << (64 * i) for i in range(2)))
         flipped = _binary(ctx, block, ins.I_XORPSrr, logical, sign)
@@ -3394,6 +3403,44 @@ def _blend(ctx: X86ISel, value: Operation) -> Value | None:
     return None
 
 
+def _blended_abs(ctx: X86ISel, value: Operation) -> Value | None:
+    """`(x ^ s) - s` of qword lanes, s the sign `x >> 63` (how vector
+    legalization expands `llvm.abs`), as `0 - x` and `x` blended on the
+    sign bit of x by `blendvpd`, with SSE4.1, as LLVM's x86 `LowerABS()`
+    has it."""
+    if X86Feature.FeatureSSE41 not in ctx.policy.features:
+        return None
+    flipped, sign = g.data_inputs(value)
+    if not (
+        g.matches(flipped, generic_ops.I_Xor) and g.matches(sign, generic_ops.I_AShr)
+    ):
+        return None
+    x, count = g.data_inputs(g.operation(sign))
+    if _splat_lane(count) != 63 or sign not in g.data_inputs(g.operation(flipped)):
+        return None
+    if x not in g.data_inputs(g.operation(flipped)):
+        return None
+    block = isel_parent(ctx, value)
+    zero = _lane_bits(ctx, 0)
+    negated = _binary(ctx, block, ins.I_PSUBQrr, zero, x)
+    if X86Feature.FeatureAVX in ctx.policy.features:
+        op = _form(ctx, ins.I_VBLENDVPDrrr)
+        operation = new_mi_operation(op, block)
+        isel._isel_reg_op(ctx, operation, op.OP_src1, x)
+        add_reg_op(operation, op.OP_src2, negated)
+        isel._isel_reg_op(ctx, operation, op.OP_src3, x)
+        return add_reg_res(operation, op.RES_dst)
+    op = ins.I_BLENDVPDrr0
+    # The allocator cannot give one value both XMM0 and the tied operand,
+    # so the mask is a copy.
+    mask = isel._register_move(ctx, block, ins.I_MOVAPSrr, x)
+    operation = new_mi_operation(op, block)
+    add_reg_op(operation, op.OP_XMM0, mask)
+    isel._isel_reg_op(ctx, operation, op.OP_src1, x)
+    add_reg_op(operation, op.OP_src2, negated)
+    return add_reg_res(operation, op.RES_dst)
+
+
 def _complemented(value: Value) -> Value | None:
     """`x` where `value` is `x ^ -1` of vector lanes."""
     if not g.matches(value, generic_ops.I_Xor):
@@ -3524,6 +3571,10 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
             blended = _blend(ctx, value)
             if blended is not None:
                 return blended
+        if value.name is generic_ops.I_Sub and width == 64:
+            absolute = _blended_abs(ctx, value)
+            if absolute is not None:
+                return absolute
         if value.name is generic_ops.I_And:
             # `~m & b`, as blends of masks have it, is one andnps.
             a, b = g.data_inputs(value)
