@@ -8,8 +8,8 @@ that takes a REX prefix. The allocator only keeps a value in its own class
 the operand's class as its own, as LLVM's `constrainRegClass()` does, or a
 copy in that class right in front of the reader where narrowing would leave
 it too few registers, where its definition decides its register, where it
-lives beyond its block, or where half the class already holds narrowed
-values at the same time.
+lives beyond its block, or where the class's registers would all hold
+narrowed values at some point of its life.
 
 Requires `operand_constraints()` on every operation and a scheduled
 function; the copy hook must insert its copy in front of the operation it is
@@ -36,7 +36,7 @@ type CopyRegisterClass = Callable[[Value], RegisterClass | None]
 # Positions in a block are twice an operation's index, a copy taking the odd
 # position in front of its reader; ranges of them are half-open.
 type Positions = dict[Operation, int]
-type Ranges = dict[RegisterClass, list[tuple[int, int]]]
+type Ranges = list[tuple[int, int, RegisterClass]]
 
 
 def subclass_of(narrow: RegisterClass, wide: RegisterClass) -> bool:
@@ -86,9 +86,29 @@ def _local_range(
     return start, end
 
 
-def _overlapping(ranges: list[tuple[int, int]], live: tuple[int, int]) -> int:
+def _most_live(
+    ranges: Ranges, live: tuple[int, int], register_class: RegisterClass
+) -> int:
+    """The most of `ranges` in registers of `register_class` that are live at
+    once at some position of `live`."""
     start, end = live
-    return sum(1 for other in ranges if other[0] < end and start < other[1])
+    within = [
+        (other_start, other_end)
+        for other_start, other_end, other_class in ranges
+        if other_start < end
+        and start < other_end
+        and subclass_of(other_class, register_class)
+    ]
+    most = 0
+    for position, _ in within:
+        position = max(position, start)
+        count = sum(
+            1
+            for other_start, other_end in within
+            if other_start <= position < other_end
+        )
+        most = max(most, count)
+    return most
 
 
 def _can_narrow(
@@ -132,10 +152,11 @@ def constrain_operand_classes(
     Narrowing needs the class to keep `min_registers` allocatable registers
     (LLVM's MinRCSize, 4). A fixed register outside the class, and an entry
     argument, take the copy. So does a value that lives beyond its block, or
-    one that would make more than half the class's allocatable registers
-    hold narrowed values at once in the block's order: a narrowed value
-    keeps the class for its whole life, which the allocator cannot split,
-    while a copy holds it for one instruction.
+    one during whose life, in the block's order, values narrowed to the
+    class or to a class within it, and copies, already fill all of its
+    allocatable registers at some point: a narrowed value keeps the class
+    for its whole life, which the allocator cannot split, while a copy
+    holds it for one instruction.
     """
     for block in function.blocks:
         operations = list(block.operations)
@@ -143,7 +164,7 @@ def constrain_operand_classes(
             operation: 2 * index for index, operation in enumerate(operations)
         }
         block_end = 2 * len(operations)
-        ranges: Ranges = {}
+        ranges: Ranges = []
         for operation in operations:
             constraints = operand_constraints(operation)
             for operand, constraint in zip(
@@ -159,17 +180,16 @@ def constrain_operand_classes(
                 if home is None or not subclass_of(register_class, home):
                     continue
                 allocatable = _allocatable(register_class, unallocatable_units)
-                class_ranges = ranges.setdefault(register_class, [])
                 if _can_narrow(
                     function, value, register_class, allocatable, min_registers
                 ):
                     live = _local_range(value, block, positions, block_end)
                     if (
                         live is not None
-                        and 2 * (_overlapping(class_ranges, live) + 1) <= allocatable
+                        and _most_live(ranges, live, register_class) < allocatable
                     ):
                         _narrow(value, register_class)
-                        class_ranges.append(live)
+                        ranges.append((*live, register_class))
                         continue
                 copy = make_copy(operation, value)
                 copy_type = copy.type
@@ -180,4 +200,4 @@ def constrain_operand_classes(
                 copy_operation = copy.owner
                 assert isinstance(copy_operation, Operation)
                 positions[copy_operation] = position - 1
-                class_ranges.append((position - 1, position))
+                ranges.append((position - 1, position, register_class))

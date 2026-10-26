@@ -182,14 +182,19 @@ first.
   class in front of the reader. The copy is taken where narrowing would
   leave fewer than 4 allocatable registers (LLVM's `MinRCSize`), where the
   value lives beyond its block (edges out of its block count as its end),
-  and where the value's life in the block's order overlaps so many values
-  already narrowed to the class that more than half of its allocatable
-  registers would hold them at once. A narrowed value keeps the four
-  registers of `x.gr64_abcd` for its whole life, and the allocator cannot
-  split it; a copy holds one for an instruction, which is what LLVM's
-  live-range splitting arrives at. The four state words of an AES round,
-  each read for all four of its bytes, would otherwise fill RAX to RDX
-  between them and spill the rest. The combine copies a fixed register
+  and where, at some point of the value's life in the block's order, the
+  values already narrowed to the class or to one within it, and the copies
+  already made, take all of its allocatable registers: an address in
+  `x.gr64_norex` counts the words narrowed to `x.gr64_abcd`, whose
+  registers it shares. The count is of what is live at once, not of
+  everything the value's life overlaps, so the output pointers of a
+  Huffman loop, live through all of it, stay narrowed beside the table
+  entries that come and go. A narrowed value keeps the class for its whole
+  life, and the allocator cannot split it; a copy holds a register for an
+  instruction, which is what LLVM's live-range splitting arrives at. The
+  state words of AES rounds, each read for all four of its bytes and
+  overlapping the next round's, would otherwise fill RAX to RDX between
+  them and spill the rest. The combine copies a fixed register
   outside the class first, such as an argument in R8: the verifier does not
   let a fixed register feed an operand whose class it is not in.
   `copy_register_class()` answers with the narrowed class, so preservation
@@ -201,8 +206,13 @@ first.
   reader for instance, is copied into it for that operand
   (`_copy_into_class()`).
 - **What is left.** The limit counts only values narrowed within one
-  block in their scheduled order; fixed registers of the class, such as
-  RCX for a shift count or RAX and RDX for a division, take from the
+  block in their scheduled order, and the copies made before a value is
+  decided on, not those its later readers will need: values narrowed early
+  can fill the class, so that a later copy spills one of them
+  (`copied_twice` in `test/x86/regalloc/regalloc_high_byte_classes.mi`).
+  A value read by two high-byte operands, and not narrowed, takes a copy
+  for each where one would serve both. Fixed registers of the class, such
+  as RCX for a shift count or RAX and RDX for a division, take from the
   same four without being counted, and neither the pressure scheduler nor
   the allocator's choice of what to spill sees the class. A narrowed value
   read across a call needs RBX or a spill. LLVM's third use,
