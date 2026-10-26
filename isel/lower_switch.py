@@ -6,7 +6,9 @@ and a bounded jump-table dispatch remain explicit operations for target selectio
 Unreachable blocks are removed after all switches have been materialized.
 The current materializer supports scalar selectors and integer results up to
 64 bits, with 32/64-bit comparison words. Memory result tables remain unsupported
-and must be disabled in the supplied policy.
+and must be disabled in the supplied policy. A selector narrower than 32 bits
+whose cases lie closer together as unsigned values is zero-extended before
+planning, as CodeGenPrepare's optimizeSwitchType does.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes
-from isel.rewrite import as_value, emit
+from isel.rewrite import as_value, emit, emit_before
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -469,22 +471,22 @@ def _materialize(
 
 
 def _switch_masses(
-    switch: Operation, bits: int
+    switch: Operation, bits: int, low: int, high: int
 ) -> tuple[SwitchFacts | None, _Masses | None]:
     """Case weights for the planner and value masses for the new branches,
     from the probabilities of the switch's edges: slot 0 is the default,
-    then one per case."""
+    then one per case. The selector holds values from `low` to `high`."""
     probabilities = successor_probabilities(switch.block)
     if probabilities is None:
         return None, None
-    low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    signed_high = (1 << (bits - 1)) - 1
     weights: dict[int, float] = {}
     for operand, numerator in zip(switch.operands[1:], probabilities[1:], strict=True):
         integer = g.int_constant(operand.value)
         if integer is None:
             return None, None
         value = integer & ((1 << bits) - 1)
-        weights[value - (1 << bits) if value > high else value] = (
+        weights[value - (1 << bits) if value > signed_high else value] = (
             numerator / DENOMINATOR
         )
     default = probabilities[0] / DENOMINATOR
@@ -492,7 +494,40 @@ def _switch_masses(
     masses = _Masses(
         low, high, sorted(weights), weights, default / others if others else 0.0
     )
-    return SwitchFacts(case_weights=weights, default_weight=default), masses
+    return SwitchFacts(low, high, weights, default), masses
+
+
+def _unsigned_spans_less(switch: Operation, bits: int) -> bool:
+    """Whether the case values of a switch on `bits` lie closer together as
+    unsigned values than as signed ones."""
+    values = [
+        integer & ((1 << bits) - 1)
+        for operand in switch.operands[1:]
+        if (integer := g.int_constant(operand.value)) is not None
+    ]
+    if not values:
+        return False
+    signed = [value - (1 << bits) if value >> (bits - 1) else value for value in values]
+    return max(values) - min(values) < max(signed) - min(signed)
+
+
+def _zero_extend_selector(switch: Operation, bits: int, width: int) -> list[Value]:
+    """Switch on the zero-extension of the selector to `width` bits, with
+    the case values extended alike: what CodeGenPrepare's
+    optimizeSwitchType does before SelectionDAG plans the switch. Returns
+    the new case values, which only the switch reads."""
+    wide = IntegerType(width)
+    selector = switch.operands[0].value
+    extended = emit_before(switch, ops.I_ZExt, wide, (selector,))
+    switch.operands[0].set(extended.results[0])
+    cases: list[Value] = []
+    for operand in switch.operands[1:]:
+        integer = g.int_constant(operand.value)
+        assert integer is not None
+        case = as_value(switch.block, ConstantInt(wide, integer & ((1 << bits) - 1)))
+        operand.set(case)
+        cases.append(case)
+    return cases
 
 
 def _remove_unreachable(function: MIFunction) -> None:
@@ -538,8 +573,19 @@ def lower_switches(
             raise ValueError(
                 "Switch materialization requires integer widths 1 through 64"
             )
-        facts, masses = _switch_masses(switch, typ.bits)
-        plan = plan_switch(switch, policy, facts=facts, layout=layout)
+        bits = typ.bits
+        low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+        cases: list[Value] = []
+        if 1 < bits < 32 and _unsigned_spans_less(switch, bits):
+            cases = _zero_extend_selector(switch, bits, 32)
+            bits, low, high = 32, 0, (1 << bits) - 1
+        facts, masses = _switch_masses(switch, bits, low, high)
+        plan = plan_switch(
+            switch,
+            policy,
+            facts=facts or SwitchFacts(low, high),
+            layout=layout,
+        )
         block = switch.block
         assert block.outs
         state = block.outs[0].operands[0].value
@@ -557,6 +603,9 @@ def lower_switches(
         for edge in tuple(block.outs):
             remove_edge(edge)
         invalidate_operation(switch)
+        for case in cases:
+            if not case.uses and isinstance(case.owner, Operation):
+                invalidate_operation(case.owner)
         if plan.bits < ctx.width:
             extension = ops.I_SExt
             if _zero_extends(plan.root):
@@ -565,8 +614,7 @@ def lower_switches(
             ctx.selector = _emit(
                 ctx, block, extension, IntegerType(ctx.width), (ctx.selector,)
             ).results[0]
-        low = -(1 << (plan.bits - 1))
-        _materialize(ctx, block, plan.root, [(low, -low - 1)])
+        _materialize(ctx, block, plan.root, [(low, high)])
     if switches:
         _remove_unreachable(function)
     return bool(switches)

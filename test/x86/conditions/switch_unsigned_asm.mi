@@ -1,0 +1,172 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// An i8 switch whose cases, 120 to 127 and -128 to -125, lie together as
+// unsigned values, 120 to 131 (doc/switch_lowering.md, "Selector
+// extension"): it is planned on the zero-extended selector, one jump table
+// of 12 entries behind one range check, and the load zero-extends.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @op(i32)
+declare void @dispatch(ptr)
+}
+g = import generic
+func @dispatch {
+  ^entry(%0:state, %pc:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [11]
+    %2:llvm<i32> = g.iconst [10]
+    %3:llvm<i32> = g.iconst [9]
+    %4:llvm<i32> = g.iconst [8]
+    %5:llvm<i32> = g.iconst [7]
+    %6:llvm<i32> = g.iconst [6]
+    %7:llvm<i32> = g.iconst [5]
+    %8:llvm<i32> = g.iconst [4]
+    %9:llvm<i32> = g.iconst [3]
+    %10:llvm<i32> = g.iconst [2]
+    %11:llvm<i32> = g.iconst [1]
+    %12:llvm<i32> = g.iconst [0]
+    %op:llvm<ptr> = g.global [@op]
+    %13:llvm<i8> = g.iconst [-125]
+    %14:llvm<i8> = g.iconst [-126]
+    %15:llvm<i8> = g.iconst [-127]
+    %16:llvm<i8> = g.iconst [-128]
+    %17:llvm<i8> = g.iconst [127]
+    %18:llvm<i8> = g.iconst [126]
+    %19:llvm<i8> = g.iconst [125]
+    %20:llvm<i8> = g.iconst [124]
+    %21:llvm<i8> = g.iconst [123]
+    %22:llvm<i8> = g.iconst [122]
+    %23:llvm<i8> = g.iconst [121]
+    %24:llvm<i8> = g.iconst [120]
+    %opcode:llvm<i8>, %25:state = g.load [align=1] %pc, %0
+    g.switch [probabilities=(0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a, 0x09d89d8a)] %opcode, %24, %23, %22, %21, %20, %19, %18, %17, %16, %15, %14, %13
+    > ^default %25
+    > ^case0 %25
+    > ^case1 %25
+    > ^case2 %25
+    > ^case3 %25
+    > ^case4 %25
+    > ^case5 %25
+    > ^case6 %25
+    > ^case7 %25
+    > ^case8 %25
+    > ^case9 %25
+    > ^case10 %25
+    > ^case11 %25
+  ^case0(%26:state):
+    %27:state = g.call [function_type=llvm<"void (i32)">] %op, %12, %26
+    g.return
+    > ^exit %27
+  ^case1(%28:state):
+    %29:state = g.call [function_type=llvm<"void (i32)">] %op, %11, %28
+    g.return
+    > ^exit %29
+  ^case2(%30:state):
+    %31:state = g.call [function_type=llvm<"void (i32)">] %op, %10, %30
+    g.return
+    > ^exit %31
+  ^case3(%32:state):
+    %33:state = g.call [function_type=llvm<"void (i32)">] %op, %9, %32
+    g.return
+    > ^exit %33
+  ^case4(%34:state):
+    %35:state = g.call [function_type=llvm<"void (i32)">] %op, %8, %34
+    g.return
+    > ^exit %35
+  ^case5(%36:state):
+    %37:state = g.call [function_type=llvm<"void (i32)">] %op, %7, %36
+    g.return
+    > ^exit %37
+  ^case6(%38:state):
+    %39:state = g.call [function_type=llvm<"void (i32)">] %op, %6, %38
+    g.return
+    > ^exit %39
+  ^case7(%40:state):
+    %41:state = g.call [function_type=llvm<"void (i32)">] %op, %5, %40
+    g.return
+    > ^exit %41
+  ^case8(%42:state):
+    %43:state = g.call [function_type=llvm<"void (i32)">] %op, %4, %42
+    g.return
+    > ^exit %43
+  ^case9(%44:state):
+    %45:state = g.call [function_type=llvm<"void (i32)">] %op, %3, %44
+    g.return
+    > ^exit %45
+  ^case10(%46:state):
+    %47:state = g.call [function_type=llvm<"void (i32)">] %op, %2, %46
+    g.return
+    > ^exit %47
+  ^case11(%48:state):
+    %49:state = g.call [function_type=llvm<"void (i32)">] %op, %1, %48
+    g.return
+    > ^exit %49
+  ^default(%50:state):
+    g.return
+    > ^exit %50
+  ^exit(%51:state):
+}
+// ```output
+// dispatch:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %edi
+// 	subl	$120, %edi
+// 	cmpl	$11, %edi
+// 	ja	.LBB0_2
+// 	leaq	.LJTI0_0_dispatch(%rip), %rax
+// 	movslq	(%rax,%rdi,4), %rdi
+// 	addq	%rdi, %rax
+// 	jmpq	*%rax
+// .LBB0_2:
+// 	retq
+// .LBB0_3:
+// 	xorl	%edi, %edi
+// 	jmp	op@PLT
+// .LBB0_4:
+// 	movl	$1, %edi
+// 	jmp	op@PLT
+// .LBB0_5:
+// 	movl	$2, %edi
+// 	jmp	op@PLT
+// .LBB0_6:
+// 	movl	$3, %edi
+// 	jmp	op@PLT
+// .LBB0_7:
+// 	movl	$4, %edi
+// 	jmp	op@PLT
+// .LBB0_8:
+// 	movl	$5, %edi
+// 	jmp	op@PLT
+// .LBB0_9:
+// 	movl	$6, %edi
+// 	jmp	op@PLT
+// .LBB0_10:
+// 	movl	$7, %edi
+// 	jmp	op@PLT
+// .LBB0_11:
+// 	movl	$8, %edi
+// 	jmp	op@PLT
+// .LBB0_12:
+// 	movl	$9, %edi
+// 	jmp	op@PLT
+// .LBB0_13:
+// 	movl	$10, %edi
+// 	jmp	op@PLT
+// .LBB0_14:
+// 	movl	$11, %edi
+// 	jmp	op@PLT
+// 	.cfi_endproc
+// .section	.rodata
+// .LJTI0_0_dispatch:
+// 	.long	.LBB0_3-.LJTI0_0_dispatch
+// 	.long	.LBB0_4-.LJTI0_0_dispatch
+// 	.long	.LBB0_5-.LJTI0_0_dispatch
+// 	.long	.LBB0_6-.LJTI0_0_dispatch
+// 	.long	.LBB0_7-.LJTI0_0_dispatch
+// 	.long	.LBB0_8-.LJTI0_0_dispatch
+// 	.long	.LBB0_9-.LJTI0_0_dispatch
+// 	.long	.LBB0_10-.LJTI0_0_dispatch
+// 	.long	.LBB0_11-.LJTI0_0_dispatch
+// 	.long	.LBB0_12-.LJTI0_0_dispatch
+// 	.long	.LBB0_13-.LJTI0_0_dispatch
+// 	.long	.LBB0_14-.LJTI0_0_dispatch
+// ```

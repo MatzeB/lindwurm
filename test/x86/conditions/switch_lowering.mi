@@ -319,23 +319,23 @@ func @narrow {
 //     g.br
 //     > ^two %17
 //   ^switch7(%18:state):
-//     %19:llvm<i32> = g.iconst [128]
+//     %19:llvm<i32> = g.iconst [100]
 //     %20:llvm<i1> = g.icmp [pred=$g.eq] %5, %19
 //     g.br %20
 //     > ^switch8 %18
 //     > ^switch9 %18
 //   ^switch8(%21:state):
 //     g.br
-//     > ^one %21
+//     > ^three %21
 //   ^switch9(%22:state):
-//     %23:llvm<i32> = g.iconst [100]
+//     %23:llvm<i32> = g.iconst [128]
 //     %24:llvm<i1> = g.icmp [pred=$g.eq] %5, %23
 //     g.br %24
 //     > ^switch10 %22
 //     > ^switch11 %22
 //   ^switch10(%25:state):
 //     g.br
-//     > ^three %25
+//     > ^one %25
 //   ^switch11(%26:state):
 //     g.br
 //     > ^out %26

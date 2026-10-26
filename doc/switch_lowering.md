@@ -399,6 +399,19 @@ values of the cases (`_case_value()`). A loaded selector then extends as
 the load does by itself, `movzwl`. Otherwise the selector is
 sign-extended, which the ordered comparisons of a split need.
 
+The planner orders cases as signed values, so a switch on an `i8` or `i16`
+whose cases lie on both sides of the sign boundary, such as sqlite's
+opcodes 1 to 125 and 138 to 142 (-118 to -114 as `i8`), would span almost
+the whole signed range and get a table twice the size it needs. Before
+planning, a selector narrower than 32 bits whose case values lie closer
+together as unsigned values than as signed ones is replaced by its zero
+extension to 32 bits, and the cases by their unsigned values
+(`_zero_extend_selector()`); the planner learns that the selector lies from
+0 to the largest unsigned value. This is CodeGenPrepare's
+`optimizeSwitchType`, which LLVM applies to every narrow selector unless it
+is a `signext` argument; ours keeps the signed order where it is no worse,
+so ordered splits of switches around zero stay as they were.
+
 ## Integration with our selector and MIR
 
 `lower_x86_switches()` runs before generic expansion, ABI planning and scalar
