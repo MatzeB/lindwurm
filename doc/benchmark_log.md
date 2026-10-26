@@ -36,6 +36,74 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-26: pressure scheduler, tied inputs and values across calls
+
+The two scheduler leads of the 2026-10-25 round (TODO.md, claude_2 items 1
+and 2), on branch `claude_2_pressure_ties` from main `4a35fdec`, whose
+compiler is that of the round's `bf0a608a`. DynamoRIO executed instructions
+of the benchmark's own image (`-e '' --profile-summary`), no timing.
+Configurations: **base** main; **tied** a copy charged for a tied input
+that survives its instruction; **calls** each value×call crossing counted
+and work moved in front of calls where the complete schedule ranks better;
+**once** each value saved around calls counted once and a move kept only
+where spills, copies or saved values fall. Measured as `cfb49b09`,
+`af42e103` and `80ded84d` on `4a35fdec`; rebased onto `0de5da01` they are
+`58a34533`, `010d97e6` and `250f3c55`. The branch is **once**. Runs: LLVM
+set `work/run-t45b3uqi` (base, tied), `run-zj2phgg0` (calls), `run-q17sv_6_` (once); zstd `run-sbfrbp8s`; SPEC
+train `run-tr67vyc4`, in `~/llparse_bench_state_claude2_round_20261025`.
+
+| Set | base | tied | calls | once | once − base |
+|---|---:|---:|---:|---:|---:|
+| LLVM default, 290 workloads | 2,316,827,993,053 | +50,680,687 | +42,913,222 | −11,949,725 | −0.0005% |
+| zstd, 4 workloads | 128,920,547,637 | −9,834,130 | | −7,074,448 | −0.0055% |
+| SPEC 2006 train, 11 workloads | 553,942,852,906 | −26,568,972 | | −28,888,032 | −0.0052% |
+
+Deltas against base. LLVM set, once against base: 65 workloads better, 29
+worse, 196 the same.
+
+| Workload | tied − base | once − tied |
+|---|---:|---:|
+| VersaBench/8b10b | −1,164,080,001 (−5.88%) | 0 |
+| Misc/flops-7 | −156,249,999 (−6.38%) | 0 |
+| nbench | −53,230,442 (−1.06%) | −8,435 |
+| CoyoteBench/almabench | 0 | −35,794,500 (−0.73%) |
+| PAQ8p/paq8p | −29,889,081 (−0.03%) | 0 |
+| Misc/fbench | 0 | −22,000,000 (−1.97%) |
+| TSVC/ControlFlow-dbl | −18,600,000 (−0.18%) | 0 |
+| Prolangs-C++/life | 0 | −12,881,298 (−0.49%) |
+| lua | +1,418,668,530 (+1.45%) | −4 |
+| Shootout-C++/hash2 | +50,430,442 (+0.94%) | 0 |
+| Ptrdist/bc | +24,376,676 (+2.07%) | −134,640 |
+| Fhourstones-3.1 | +20,390,907 (+0.51%) | 0 |
+| FreeBench/fourinarow | +9,002,556 (+0.44%) | 0 |
+| Misc/whetstone | 0 | +6,400,000 (+1.24%) |
+| CoyoteBench/fftbench | +6,291,507 (+0.44%) | 0 |
+| Olden/tsp | 0 | +4,194,300 (+0.34%) |
+| zstd/decompress | +53,186,646 (+0.10%) | −831 |
+
+- flops-7 `main` executes 156.25M fewer `vmovaps` (one copy fewer in each
+  of the three unrolled FMA chains); life `grass::next` 12.88M fewer
+  pushes and as many fewer pops (one callee-saved register fewer per call).
+- lua: all in `luaV_execute`. `mov %rax,%rdx` falls by 389M, the copy the
+  lead removes, but the dispatch join's argument moved from RBX to R14, and
+  the handlers that bring it in RBX now copy it: `mov %r14,%rbx` +911M,
+  `mov %rbx,%r14` +835M. An allocation knock-on; hash2, bc and fhourstones
+  gain moves and `lea` the same way.
+- With **calls**, almabench `planetpv` executes 23.4M more instructions
+  (vector spills and reloads) and whetstone `main` 6.4M more. In whetstone
+  `t*sin*cos` moved in front of two `cos` calls and crosses them instead of
+  `cos`; one value crosses either way, and the move was kept for lower
+  peaks alone. **once** gives almabench back more than it lost, and
+  restoring the old acceptance with the new count loses it again.
+  whetstone's product is now placed there by the search itself; its reload
+  cannot fold into the dividend of `vdivsd`.
+- Olden/tsp `build_tree`: **calls** computed `n/2` before the first call,
+  **once** lets `n` cross it (one value either way; the per-block count
+  cannot see that `n/2` lives on), one callee-saved register fewer but
+  more stack traffic.
+- zstd/decompress: `ZSTD_decompressSequences` executes 426M fewer stack
+  loads and stores and 476M more moves and 45M more `xchg`.
+
 ## 2026-10-25: sqlite3 leads: frame density order, tail duplication after layout, unsigned switches
 
 The three fixable sqlite3 leads of R1 (TODO.md, "Leads 2026-10-25

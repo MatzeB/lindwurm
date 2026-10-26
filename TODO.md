@@ -1430,35 +1430,28 @@ would remove.
 Fixable without register allocation:
 
 1. **Order the other readers of a tied input before the instruction that
-   overwrites it** (Misc/flops-7, all three unrolled copies). x feeds
-   `vfmadd213sd` as its tied operand and two `vshufpd` that do not depend
-   on the FMA. The normal scheduler (`--scheduler=current`) orders the
-   shuffles first, as llc does, and the FMA updates x in place; the
-   pressure scheduler, the default, moves the FMA in front of them, so x is
-   copied (`vmovaps %xmm4,%xmm6`) to survive it, one copy per unrolled
-   copy. `scheduler/pressure.py` counts live values but not that a tied
-   input still live after its instruction costs a copy and a register:
-   charge that in its objective (an instruction more, a value live
-   alongside the result), so the order that lets the tied input die at its
-   instruction wins, as LLVM's two-address pass arranges
-   (`rescheduleMIBelowKill`, `rescheduleKillAboveMI`). Where several
-   inputs could be the tied one, the FMA form (132/213/231) whose tied
-   input dies there decides the same.
+   overwrites it (done 2026-10-26).** Misc/flops-7. The pressure scheduler
+   charges a copy for a tied input that outlives its instruction, unless a
+   dying input can be commuted in (doc/scheduling.md, "The pressure
+   scheduler"; benchmark log 2026-10-26). Left: in lua's `luaV_execute`
+   the dispatch join's argument moved from RBX to R14 while most handlers
+   still bring the value in RBX, so each copies it on its way back. The
+   allocator picks a join argument's register without weighing what its
+   incoming edges bring (regalloc, recorded only). zstd's
+   `ZSTD_decompressSequences` trades stack accesses for more moves and
+   `xchg` at its joins, likewise from allocation.
 2. **Before a call, schedule what turns several values live across it into
-   fewer** (Prolangs-C++/life `grass::next`). The IR compares the two
-   loaded sums before `operator new`, and the `select` of two constant
-   vtable addresses needs only that flag; both schedulers emit the compare
-   and the `cmov` after the call, so both sums cross it in RBX and R14 and `this`
-   goes to the stack. Computing the select before the call keeps one
-   pointer across it (llc). The flags cannot cross the call, so the CMP,
-   which the CMOV needs right before it, is the anchor: prefer schedules
-   that put a value's consumers in front of a call when the inputs die
-   there and fewer results than inputs survive it. The pressure scheduler
-   (`scheduler/pressure.py`, the default) tracks live values per bank but
-   not which of them cross a call; counting those against the callee-saved
-   registers is the liveness-based form of `--sethi-ullman-clobbers`,
-   which doc/scheduling.md ("Experiment: calls in the register need")
-   rejected for lacking exactly that.
+   fewer (done 2026-10-26).** Prolangs-C++/life `grass::next`. The
+   pressure scheduler counts each value saved around a call once and,
+   after its search, moves work behind a call in front of it where that
+   saves spills, copies or saved values (doc/scheduling.md; benchmark log
+   2026-10-26). Left: the count is per block, so it cannot tell which of
+   two values crossing a call lives on into later blocks (Olden/tsp
+   `build_tree` lets `n` cross the first call and computes `n/2` after
+   it); and it does not see that a reload folds into its only use, which
+   a value computed in front of the calls loses (Misc/whetstone keeps
+   `t*sin*cos` across two `cos` calls, and the dividend of `vdivsd` cannot
+   be a memory operand).
 
 Register allocation (paused since 2026-10-22):
 
