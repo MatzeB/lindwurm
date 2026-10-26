@@ -36,6 +36,50 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-26: qword vector abs and known-bits qword products
+
+TODO.md L13 and L12, on branch `claude_3_qword_abs` from main `9ff709b5`.
+DynamoRIO executed instructions of the benchmark's own image (`-e ''
+--profile-summary`), `-march=native` (Raptor Lake, AVX2), no timing.
+Configurations: **base** main; **abs** `2e19ff9b`, qword `llvm.abs`
+expanded to `(x ^ s) - s` and selected as `vpsubq`/`vblendvpd`; **mul**
+`62047020`, PMULDQ/PMULUDQ decided by sign bits and known zero high
+dwords. Runs `work/run-b53s3sp1` (zstd) and `work/run-a83mrmux` (LLVM) in
+`~/bench_state_claude3_leads`. The LLVM set is 58 programs: the 36 TSVC
+ones, MiBench and mediabench gsm and jpeg, JM lencod and ldecod, SMG2000,
+SIBsim4, CrystalMk, beamformer, nine Polybench kernels, and sqlite3, lua
+and oggenc as controls; those with qword `abs` or qword vector multiplies
+in their IR were chosen.
+
+| Set | base | abs | mul | llc |
+|---|---:|---:|---:|---:|
+| zstd train | 17,684,747,641 | −510,813 | −1,468,838 | 17,743,287,305 |
+| zstd decompress | 54,459,445,872 | −3,968,601 | −4,929,929 | 54,170,730,863 |
+| LLVM, 58 programs | 833,735,464,403 | 0 | −7,708,988 | 827,349,587,485 |
+
+No workload executes more instructions in either step. What moved, base →
+mul (llc):
+
+| Function | base | mul | llc |
+|---|---:|---:|---:|
+| zstd decompress `ZSTD_splitBlock` | 5,761,145 | 1,792,544 | 1,638,065 |
+| zstd train `ZSTD_splitBlock` | 58,059,866 | 57,549,053 | 57,520,596 |
+| zstd decompress `HUF_compress_internal` | 2,099,782 | 1,138,454 | 1,130,777 |
+| zstd train `HUF_optimalTableLog` | 898,708 | 518,174 | 489,302 |
+| zstd train `HUF_compress_internal` | 750,424 | 420,544 | 418,564 |
+| zstd train `HUF_estimateCompressedSize` | 457,082 | 209,471 | 203,737 |
+| MiBench gsm `Gsm_RPE_Encoding` | 35,587,526 | 28,799,586 | 24,656,173 |
+| mediabench gsm `Gsm_RPE_Encoding` | 4,522,954 | 3,656,370 | 3,131,592 |
+| cjpeg `jpeg_fdct_islow` | 639,952 | 585,488 | 673,141 |
+
+Static instructions (main image): zstd 170,346 → 170,061 (abs) → 169,912
+(mul), llc 145,230; on the LLVM set only gsm (−50 each), jpeg (−149 each)
+and sqlite3 (−8) change, all in **mul**. In ZSTD_splitBlock the 48
+`neg`/`cmovs` of the scalarized `llvm.abs.v4i64` became 12 `vblendvpd`.
+What is left of `Gsm_RPE_Encoding`'s gap includes one product of a
+broadcast scalar that keeps the long sequence (TODO.md L12).
+
+
 ## 2026-10-26: pressure scheduler, tied inputs and values across calls
 
 The two scheduler leads of the 2026-10-25 round (TODO.md, claude_2 items 1
