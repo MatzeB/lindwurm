@@ -174,13 +174,13 @@ The search ranks partial schedules by this lexicographic key:
 
 ```text
 (peak_excess, adjacency_misses, excess_area, sum_b peak_b, live_area,
- unspillable_area, tied_copies + call_crossings)
+ unspillable_area, tied_copies + call_crossed)
 ```
 
 and complete ones, the incumbent among them, by
 
 ```text
-(peak_excess, adjacency_misses, excess_area, tied_copies + call_crossings,
+(peak_excess, adjacency_misses, excess_area, tied_copies + call_crossed,
  sum_b peak_b, live_area, unspillable_area)
 ```
 
@@ -189,9 +189,10 @@ and complete ones, the incumbent among them, by
 boundaries; it prefers shorter fixed-register lifetimes after the pressure
 metrics tie. `tied_copies` counts tied inputs that outlive their instruction
 and that no dying input can be commuted with: each is a copy the allocator
-inserts. `call_crossings` counts, at each operation that clobbers registers,
-the values of the clobbered banks that live past it: each takes a
-callee-saved register or a spill. A peak below capacity costs nothing in a
+inserts. `call_crossed` counts the values of a bank that some operation
+clobbers which live past such an operation: each takes a callee-saved
+register or a spill, once, however many calls it lives across. The first
+four components form the cost key. A peak below capacity costs nothing in a
 finished schedule, a copy costs an instruction; in a partial one the peak still predicts excess to come,
 and ranking copies ahead of it there loses schedules without excess.
 All exact ties retain stable input-derived order; a complete tie with the
@@ -219,7 +220,9 @@ Beam search is not guaranteed to beat greedy, which is why both answers are
 retained. The better one then gets a pass over its calls: work behind a call
 that, with its predecessors behind the call, does not depend on it and in
 which an input from in front of the call dies moves in front of the call,
-kept where the complete schedule ranks better (`_hoist_above_calls()`).
+kept where the cost key of the complete schedule improves
+(`_hoist_above_calls()`). Lower peaks alone do not keep a move: a value
+that lives across a call is stored and reloaded whatever the peak.
 
 The prototype's tunable `PressureScheduleOptions` defaults are:
 

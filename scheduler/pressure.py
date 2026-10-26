@@ -96,7 +96,8 @@ class _State:
     peaks: tuple[int, ...]
     excess_area: int = 0
     copies: int = 0
-    call_crossings: int = 0
+    # Values live across some clobbering operation, as bits.
+    crossed: int = 0
     live_area: int = 0
     unspillable_area: int = 0
     adjacency_misses: int = 0
@@ -134,20 +135,27 @@ class _BlockProblem:
             sum(state.peaks),
             state.live_area,
             state.unspillable_area,
-            state.copies + state.call_crossings,
+            state.copies + state.crossed.bit_count(),
         )
 
     def final_key(self, state: _State) -> tuple[int, ...]:
         """Rank complete schedules: a copy is an instruction, a lower peak
         within capacity is not."""
         return (
-            self._excess(state),
-            state.adjacency_misses,
-            state.excess_area,
-            state.copies + state.call_crossings,
+            *self.cost_key(state),
             sum(state.peaks),
             state.live_area,
             state.unspillable_area,
+        )
+
+    def cost_key(self, state: _State) -> tuple[int, ...]:
+        """The part of the final key that predicts instructions: spills,
+        separated pairs, copies and values saved around calls."""
+        return (
+            self._excess(state),
+            state.adjacency_misses,
+            state.excess_area,
+            state.copies + state.crossed.bit_count(),
         )
 
     def _excess(self, state: _State) -> int:
@@ -193,12 +201,13 @@ class _BlockProblem:
             if tied & through and not partners & ~through:
                 copies += 1
         # Every value of a bank a call clobbers that lives past it takes a
-        # callee-saved register, saved and restored, or a spill.
-        crossings = 0
+        # callee-saved register, saved and restored, or a spill. Either is
+        # paid once, however many calls the value lives across.
+        crossed = state.crossed
         clobbered_banks = self.clobbered_banks[index]
         if clobbered_banks:
             for bank_index in _bits(clobbered_banks):
-                crossings += (through & self.bank_values[bank_index]).bit_count()
+                crossed |= through & self.bank_values[bank_index]
         misses, pending = state.adjacency_misses, state.pending_first
         if weight:
             if pending >= 0 and pending != index:
@@ -216,7 +225,7 @@ class _BlockProblem:
                 for count, bank in zip(pressure, self.banks, strict=True)
             ),
             state.copies + copies,
-            state.call_crossings + crossings,
+            crossed,
             state.live_area
             + weight * sum((live & mask).bit_count() for mask in self.bank_values),
             state.unspillable_area + weight * unspillable_count,
@@ -458,7 +467,7 @@ def _hoist_above_calls(
     statistics: PressureScheduleStatistics,
 ) -> _State:
     """Move work that follows a call, with what it needs from behind the
-    call, in front of it, where that improves the final key.
+    call, in front of it, where that improves the cost key.
 
     The search builds schedules from the bottom: it places such work below
     the call while the call is still unscheduled and only sees what living
@@ -518,7 +527,9 @@ def _hoist_above_calls(
                 *(i for i in behind if not group >> i & 1),
             ]
             score = _evaluate_indices(problem, initial, trial)
-            if score is not None and problem.final_key(score) < problem.final_key(best):
+            # Lower peaks alone do not pay for moving work: what lives
+            # across a call is stored and reloaded whatever the peak.
+            if score is not None and problem.cost_key(score) < problem.cost_key(best):
                 # The rest of the loop walks the old order behind the call;
                 # what moved is no longer behind it.
                 order = trial
@@ -537,7 +548,7 @@ def _dominates(first: _State, second: _State) -> bool:
         and all(a <= b for a, b in zip(first.peaks, second.peaks, strict=True))
         and first.excess_area <= second.excess_area
         and first.copies <= second.copies
-        and first.call_crossings <= second.call_crossings
+        and not first.crossed & ~second.crossed
         and first.live_area <= second.live_area
         and first.unspillable_area <= second.unspillable_area
         and first.adjacency_misses <= second.adjacency_misses

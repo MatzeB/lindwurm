@@ -86,12 +86,12 @@ func @lib_bump {
 // 	data16
 // 	rex64
 // 	callq	__tls_get_addr@PLT
-// 	movq	(%rsp), %rcx
-// 	addl	(%rax), %ecx
-// 	movl	%ecx, (%rax)
-// 	movslq	%ecx, %rbx
+// 	movq	(%rsp), %rbx
+// 	addl	(%rax), %ebx
+// 	movl	%ebx, (%rax)
 // 	leaq	lib_ld_zero@TLSLD(%rip), %rdi
 // 	callq	__tls_get_addr@PLT
+// 	movslq	%ebx, %rbx
 // 	movq	(%rsp), %rcx
 // 	movslq	%ecx, %rdx
 // 	movq	%rdx, %rsi
