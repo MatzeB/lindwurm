@@ -44,6 +44,7 @@ class OperandType:
 
 FIELD_SPECS = {
     "AddressProperties": "field(init=False, default_factory=AddressProperties)",
+    "NoRexAddress": "field(init=False, default_factory=NoRexAddress)",
     "XMMIndexAddress": "field(init=False, default_factory=XMMIndexAddress)",
     "YMMIndexAddress": "field(init=False, default_factory=YMMIndexAddress)",
 }
@@ -71,6 +72,11 @@ OPERAND_TYPES = {
     "brtarget32": OperandType("BranchTargetOperand", "32", None),
     "i8mem": OperandType(
         "AddressOperand", "8", "AddressProperties", variable_operands=True
+    ),
+    # The address of an instruction with a high-byte register operand: no
+    # register in it may need a REX prefix.
+    "i8mem_NOREX": OperandType(
+        "AddressOperand", "8", "NoRexAddress", variable_operands=True
     ),
     "i16mem": OperandType(
         "AddressOperand", "16", "AddressProperties", variable_operands=True
@@ -808,6 +814,7 @@ from x86.operands import (
     CCodeOperand,
     ImmediateOperand,
     ConstantAddress,
+    NoRexAddress,
     XMMIndexAddress,
     YMMIndexAddress,
 )

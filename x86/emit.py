@@ -50,7 +50,12 @@ from mir.mioperation import (
     is_mi_operation,
     operand_constraints,
 )
-from mir.register import Register, get_recursive_sub_register, outer_register
+from mir.register import (
+    Register,
+    SubRegIndex,
+    get_recursive_sub_register,
+    outer_register,
+)
 from mir.traits import NO_CODE
 
 from .gen.instructions import (
@@ -65,7 +70,18 @@ from .gen.instructions import (
     I_TLS_desc64,
     I_TLSCall_64,
 )
-from .gen.registers import CLS_GR64, X86SubReg
+from .gen.registers import (
+    CLS_GR8,
+    CLS_GR8_ABCD_H,
+    CLS_GR8_NOREX,
+    CLS_GR16,
+    CLS_GR16_NOREX,
+    CLS_GR32,
+    CLS_GR32_NOREX,
+    CLS_GR64,
+    CLS_GR64_NOREX,
+    X86SubReg,
+)
 from .inline_asm import (
     I_INLINEASM,
     AsmOperand,
@@ -457,6 +473,60 @@ def _operand_register(operation: MIOperation, operand_index: int) -> str:
     return _att_register(register)
 
 
+def _named_registers(operation: MIOperation) -> list[Register]:
+    """The registers the instruction names, as it names them: operands and
+    results with their subregister index applied, address registers too."""
+    registers: list[Register] = []
+    for operand, constraint in zip(
+        operation.operands, operand_constraints(operation), strict=True
+    ):
+        if not isinstance(constraint, (FixedRegisterOperand, RegisterClassOperand)):
+            continue
+        value_type = operand.value.type
+        if is_arbitrary(operand.value) or not isinstance(
+            value_type, (FixedRegisterResult, RegisterClassResult)
+        ):
+            continue
+        registers.append(_selected(value_type.register, constraint.subregister_index))
+    for result in operation.results:
+        result_type = result.type
+        if isinstance(result_type, (FixedRegisterResult, RegisterClassResult)):
+            registers.append(
+                _selected(result_type.register, result_type.subregister_index)
+            )
+    return registers
+
+
+def _selected(register: Register, subregister_index: SubRegIndex | None) -> Register:
+    if subregister_index is None:
+        return register
+    sub_register = get_recursive_sub_register(register, subregister_index)
+    assert sub_register is not None
+    return sub_register
+
+
+_GENERAL_PURPOSE = (CLS_GR8, CLS_GR16, CLS_GR32, CLS_GR64)
+_NO_REX = (CLS_GR8_NOREX, CLS_GR16_NOREX, CLS_GR32_NOREX, CLS_GR64_NOREX)
+
+
+def _check_high_byte_encoding(operation: MIOperation) -> None:
+    """An instruction naming AH, BH, CH or DH has no REX prefix, so none of
+    its other registers may need one: R8 to R15 or SIL, DIL, BPL and SPL.
+    The NOREX instructions' register classes (`x.gr64_abcd`, `x.gr64_norex`)
+    ensure this; the register verifier checks those classes."""
+    registers = _named_registers(operation)
+    if not any(register in CLS_GR8_ABCD_H for register in registers):
+        return
+    for register in registers:
+        if any(register in cls for cls in _GENERAL_PURPOSE) and not any(
+            register in cls for cls in _NO_REX
+        ):
+            raise ValueError(
+                f"{operation.name.name} names a high-byte register and "
+                f"{register.asmname}, which needs a REX prefix"
+            )
+
+
 def _read_register_op(operation: MIOperation, spec: ReadRegister) -> str:
     return _operand_register(operation, spec.operand_index)
 
@@ -738,6 +808,7 @@ def _emit_operation(
         _emit_inline_asm(ctx, operation)
         return
 
+    _check_high_byte_encoding(operation)
     invoke_begin = _begin_call_site(ctx, operation)
     out.write("\t")
     template = (

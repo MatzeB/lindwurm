@@ -64,6 +64,7 @@ from mir.register import Register, RegisterClass, RegisterUnits
 from mir.registers import assigned_register
 from mir.traits import AS_CHEAP_AS_MOVE, REMATERIALIZABLE, UNSCHEDULED
 
+from .class_constraints import subclass_of
 from .flow import FlowCursor, FlowInfo, Hint, Summary, compute_flow
 from .liveness import (
     LivenessInfo,
@@ -423,12 +424,80 @@ def _assign_register(
         # A value keeps one register for its whole life; a restored value is a
         # new value and gets its own.
         assert value_type._register is None or value_type._register is register
+        if original is not value:
+            _keep_class(value_type, original, register)
         value_type._register = register
     else:
         assert (
             isinstance(value_type, FixedRegisterResult)
             and value_type.register is register
         )
+
+
+def _keep_class(
+    value_type: RegisterClassResult, original: Value, register: Register
+) -> None:
+    """A restore or copy of a value narrowed to a smaller class
+    (regalloc/class_constraints.py) stays in that class where its register
+    lies in it, so that moving it later keeps it there too."""
+    original_type = original.type
+    if (
+        isinstance(original_type, RegisterClassResult)
+        and original_type.register_class is not value_type.register_class
+        and register in original_type.register_class
+        and subclass_of(original_type.register_class, value_type.register_class)
+    ):
+        value_type.register_class = original_type.register_class
+
+
+def _reload_class(
+    ctx: RegAllocContext, original: Value, register_class: RegisterClass
+) -> RegisterClass:
+    """Where an operand of `register_class` reloads `original`: in the
+    value's own class where that is smaller, so that a later operand asking
+    for the smaller class finds it there."""
+    home = ctx.copy_register_class(original)
+    if (
+        home is not None
+        and home is not register_class
+        and subclass_of(home, register_class)
+    ):
+        return home
+    return register_class
+
+
+def _copy_into_class(
+    state: RegAllocState,
+    operation: MIOperation,
+    operands: list[OpOperand],
+    operand: OpOperand,
+    value: Value,
+    register: Register,
+    register_class: RegisterClass,
+    pinned: ValueSet,
+    last_uses: set[OpOperand],
+) -> tuple[Value, Register]:
+    """Copy `value` from `register`, outside the class an operand asks
+    for, into a register inside it, in front of the operation. Narrowing
+    keeps values in the classes their operands need; a value restored into
+    a fixed register, or one of a class two operands ask differently of,
+    arrives elsewhere. The copy lives for this operand only."""
+    target = _take_register(state, register_class, operation, pinned)
+    copy = _copy_value(state, value, insert_before=operation)
+    if operand in last_uses:
+        remaining = [
+            other for other in operands if other is not operand and other.value is value
+        ]
+        if remaining:
+            # Another operand still reads the value; it dies there instead.
+            last_uses.add(remaining[-1])
+        else:
+            _free_register(state, value, register, " (last use)")
+    operand.set(copy)
+    _assign_register(state, copy, target)
+    pinned.add(copy)
+    last_uses.add(operand)
+    return copy, target
 
 
 def _free_register(
@@ -1656,15 +1725,27 @@ def _resolve_operands(
             if current_register is None:
                 original = _origin(state.ctx, operand_value)
                 reload_register = _take_register(
-                    state, register_class, operation, pinned
+                    state,
+                    _reload_class(state.ctx, original, register_class),
+                    operation,
+                    pinned,
                 )
                 reloaded = _restore_value(state, original, operation, reload_register)
                 operand.set(reloaded)
                 current_value = reloaded
                 current_register = reload_register
             elif current_register not in register_class:
-                print(f"Reg: ${current_register} cls: {register_class}")
-                raise Exception("Resolve class constraint")
+                current_value, current_register = _copy_into_class(
+                    state,
+                    operation,
+                    operands,
+                    operand,
+                    current_value,
+                    current_register,
+                    register_class,
+                    pinned,
+                    last_uses,
+                )
 
             tied_to = constraint.tied_to
             if tied_to is None:

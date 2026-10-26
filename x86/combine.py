@@ -5,8 +5,10 @@ Turn low-byte/word masks into untied zero extensions, remove redundant
 extensions and fold byte condition stores while retaining the original
 memory-state dependencies. Read the low half of a YMM register in place
 instead of copying it out, and let a VEX instruction's XMM result serve as
-the low half of a YMM value instead of inserting it into a zeroed one. Remove
-the ordinary stores to a local stack object outside its bounds.
+the low half of a YMM value instead of inserting it into a zeroed one. Read
+the second byte of a register as AH, BH, CH or DH where its zero extension or
+store is the only reader of a shift right by 8. Remove the ordinary stores to
+a local stack object outside its bounds.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from isel.extension import (
 )
 from mir.mioperation import (
     AntiDependencyState,
+    FixedRegisterResult,
     MIOperandSpec,
     MIOperationName,
     ReadRegister,
@@ -49,6 +52,7 @@ from mir.mioperation import (
     operand_constraints,
 )
 from mir.mistack import StackObject
+from mir.register import RegisterClass
 from scheduler.schedule import block_rpo
 
 from .extension import x86_extension_rule
@@ -64,15 +68,22 @@ from .gen.instructions import (
     I_LEA64_32r,
     I_LEA64r,
     I_MOV8mr,
+    I_MOV8mr_NOREX,
     I_MOV32ri,
     I_MOV32rr,
     I_MOV64ri,
     I_MOV64ri32,
+    I_MOV64rr,
     I_MOVZX32rr8,
+    I_MOVZX32rr8_NOREX,
     I_MOVZX32rr16,
     I_NEG32r,
+    I_SAR32ri,
+    I_SAR64ri,
     I_SETCCm,
     I_SETCCr,
+    I_SHR32ri,
+    I_SHR64ri,
     I_SUB32ri,
     I_SUB32rr,
     I_SUB64ri32,
@@ -80,13 +91,20 @@ from .gen.instructions import (
     I_VINSERTI128rri,
     MOV32riProperties,
 )
-from .gen.registers import CLS_VR128, CLS_VR256, X86SubReg
+from .gen.registers import (
+    CLS_GR64_ABCD,
+    CLS_GR64_NOREX,
+    CLS_VR128,
+    CLS_VR256,
+    X86SubReg,
+)
 from .instruction_lists import FULL_STORES, REGISTER_EXTENSIONS
 from .operands import (
     AddressOperand,
     AddressProperties,
     RelocationType,
     add_address_op,
+    add_high_byte_op,
     add_reg_op,
     add_reg_res,
     add_state_op,
@@ -236,6 +254,101 @@ def _combine_mask(operation: Operation) -> Operation | None:
     return combined
 
 
+_HIGH_BYTE_SHIFTS = frozenset({I_SHR32ri, I_SHR64ri, I_SAR32ri, I_SAR64ri})
+
+
+def _high_byte_source(value: Value) -> Value | None:
+    """The register whose bits 8 to 15 the low byte of `value` holds:
+    `value` shifts it right by 8, without flags anyone reads, for one reader
+    (LLVM's `srl_su`). A shift with other readers stays, and a high-byte read
+    beside it would only add the register constraints."""
+    shift = value.owner
+    if (
+        not isinstance(shift, Operation)
+        or shift.name not in _HIGH_BYTE_SHIFTS
+        or shift.properties.src2 != 8
+        or len(value.uses) != 1
+        or shift.results[1].uses
+    ):
+        return None
+    return shift.operands[0].value
+
+
+def _in_class(value: Value, register_class: RegisterClass, block: Block) -> Value:
+    """`value`, or a copy of it where it arrives in a fixed register outside
+    `register_class`, such as an argument in R8. Allocation narrows other
+    values to the class (regalloc/class_constraints.py)."""
+    constraint = value.type
+    if (
+        not isinstance(constraint, FixedRegisterResult)
+        or constraint.register in register_class
+    ):
+        return value
+    copy = new_mi_operation(I_MOV64rr, block)
+    add_reg_op(copy, I_MOV64rr.OP_src, value)
+    return add_reg_res(copy, I_MOV64rr.RES_dst)
+
+
+def _combine_high_byte_extension(operation: Operation) -> Operation | None:
+    """`movzbl %ah`: zero-extend the second byte of a register in place of
+    shifting it down first (doc/x86_isel.md, "High-byte registers")."""
+    if operation.name is not I_MOVZX32rr8:
+        return None
+    shifted = operation.operands[0].value
+    source = _high_byte_source(shifted)
+    if source is None:
+        return None
+    op = I_MOVZX32rr8_NOREX
+    combined = new_mi_operation(op, operation.block)
+    add_high_byte_op(
+        combined, op.OP_src, _in_class(source, CLS_GR64_ABCD, operation.block)
+    )
+    value = add_reg_res(combined, op.RES_dst)
+    shift = shifted.owner
+    assert isinstance(shift, Operation)
+    replace_uses_with(operation.results[0], value)
+    invalidate_operation(operation)
+    invalidate_operation(shift)
+    return combined
+
+
+def _combine_high_byte_store(operation: Operation, source: Value) -> Operation | None:
+    """`movb %ah, (addr)`: store the second byte of a register in place of
+    shifting it down first. Base and index may not need a REX prefix either
+    (`NoRexAddress`)."""
+    high = _high_byte_source(source)
+    if high is None:
+        return None
+    op = I_MOV8mr_NOREX
+    combined = new_mi_operation(op, operation.block, op.properties_type())
+    add_state_op(combined, op.OP_state, operand_value(operation, I_MOV8mr.OP_state))
+    block = operation.block
+    add_high_byte_op(combined, op.OP_src, _in_class(high, CLS_GR64_ABCD, block))
+    address = operation.properties.dst
+    base = operation.operands[address.base].value if address.base >= 0 else None
+    index = operation.operands[address.index].value if address.index >= 0 else None
+    if base is not None:
+        base = _in_class(base, CLS_GR64_NOREX, block)
+    if index is not None:
+        index = _in_class(index, CLS_GR64_NOREX, block)
+    add_address_op(
+        combined,
+        op.OP_dst,
+        copy(address.address),
+        base,
+        index,
+        address.scale,
+        address.segment,
+    )
+    state = add_state_res(combined, op.RES_state)
+    shift = source.owner
+    assert isinstance(shift, Operation)
+    replace_uses_with(result(operation, I_MOV8mr.RES_state), state)
+    invalidate_operation(operation)
+    invalidate_operation(shift)
+    return combined
+
+
 def _combine_compared_lea(operation: Operation) -> Operation | None:
     """Expose a displacement-only difference when a live CMP can share flags.
 
@@ -322,7 +435,7 @@ def _combine_byte_store(operation: Operation) -> Operation | None:
         or len(source.uses) != 1
         or source.owner.block is not operation.block
     ):
-        return None
+        return _combine_high_byte_store(operation, source)
     setcc = source.owner
     op = I_SETCCm
     combined = new_mi_operation(
@@ -515,6 +628,8 @@ def _combine_operation(ctx: CombineContext, operation: Operation) -> Operation |
     if _combine_redundant_extension(ctx, operation):
         return None
     if combined := _combine_mask(operation):
+        return combined
+    if combined := _combine_high_byte_extension(operation):
         return combined
     if combined := _combine_compared_lea(operation):
         return combined

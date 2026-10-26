@@ -137,6 +137,70 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
   plans an operation that costs neither an instruction nor a register.
 
+## High-byte registers
+
+Bits 8 to 15 of RAX, RBX, RCX and RDX have names of their own: AH, BH, CH
+and DH. A Huffman decoder stores the symbol of a table entry while the
+entry's low byte shifts its bit container (`movb %ah, (%rdx)`), and a byte
+histogram indexes its second table with the second byte of a loaded word
+(`movzbl %dh, %esi`). Without the names each takes a copy and a shift
+first.
+
+- **Selection.** `x86/combine.py` matches what LLVM matches on x86-64: a
+  `MOVZX32rr8` or a byte store `MOV8mr` whose operand is a shift right by 8
+  (`SHR` or `SAR`, 32 or 64 bits) without flags anyone reads and without
+  another reader (`srl_su`) becomes `MOVZX32rr8_NOREX` or `MOV8mr_NOREX`,
+  which read the shift's operand in place. The masks reach it as
+  `MOVZX32rr8` (`_combine_mask()`), the stores after their extensions are
+  stripped. A shift that something else reads stays: the high-byte read
+  beside it would only add constraints.
+- **Encoding.** No instruction that names AH, BH, CH or DH can have a REX
+  prefix, and every register numbered 8 to 15, at any width, needs one, as
+  do SIL, DIL, BPL and SPL. In an address too: `movb %ah, (%r9)` does not
+  exist. So the other registers of these instructions must do without one
+  as well. LLVM's forms say so in their classes, which the generator
+  takes over: `MOVZX32rr8_NOREX` reads `GR8_NOREX` and writes `GR32_NOREX`,
+  `MOV8mr_NOREX` stores `GR8_NOREX` through `i8mem_NOREX`, an address of
+  `GR64_NOREX` registers.
+- **Constraints.** The high byte is a subregister operand,
+  `x.gr64_abcd<sub_8bit_hi>` (`add_high_byte_op()`): a value of a 64-bit
+  register of RAX to RDX, read through `sub_8bit_hi`. The extension's
+  result is `x.gr64_norex<sub_32bit>`. `i8mem_NOREX` becomes a
+  `NoRexAddress`, whose base and index operands ask for `x.gr64_norex`.
+  The verifier checks after allocation that every register lies in its
+  operand's class; with these classes none of an instruction naming a high
+  byte needs a REX prefix. Emission checks the same from the registers it
+  prints (`_check_high_byte_encoding()`), so the two cannot disagree
+  silently. Reload folding leaves a high-byte operand alone: the byte lies
+  at offset 1 of the slot.
+- **Getting values into the classes.** The allocator gives a value a
+  register of its own class and moves it only within that class, so the
+  value has to carry the class its readers need. Before allocation,
+  `constrain_operand_classes()` (`regalloc/class_constraints.py`) gives
+  each value read by an operand of a smaller class that class, as LLVM's
+  instruction emitter does with `constrainRegClass()`, or, where that would
+  leave fewer than 4 allocatable registers (LLVM's `MinRCSize`), a copy in
+  that class in front of the reader. The combine copies a fixed register
+  outside the class first, such as an argument in R8: the verifier does not
+  let a fixed register feed an operand whose class it is not in.
+  `copy_register_class()` answers with the narrowed class, so preservation
+  copies, edge transfers and split loop invariants stay in it; a reload for
+  a reader of a wider class lands in the value's own class
+  (`_reload_class()`), and a restored or copied value keeps the class where
+  its register lies in it (`_keep_class()`). A value that still arrives
+  outside an operand's class, restored into a fixed register for another
+  reader for instance, is copied into it for that operand
+  (`_copy_into_class()`).
+- **What is left.** The class holds for the value's whole life. A value
+  with several readers, or long-lived, takes one of four registers
+  throughout, and five such values live at once spill where the shifted
+  copies would have found registers (`five_words` in
+  `test/x86/regalloc/regalloc_high_byte_classes.mi`). Neither the pressure
+  scheduler nor the allocator's choice of what to spill sees the class; a
+  copy into the class next to the reader, which LLVM's live-range splitting
+  amounts to, would bound it. LLVM's third use, `xor %ah, %al` for the last
+  step of a parity computation, is not selected, nor are 16-bit shifts.
+
 ## Fixed vectors
 
 Fixed vectors use XMM registers, with SSE2 selection in `_isel_vectors.py` and

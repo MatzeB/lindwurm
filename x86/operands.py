@@ -51,9 +51,13 @@ from .gen.registers import (
     CLS_FR32,
     CLS_FR64,
     CLS_GR8,
+    CLS_GR8_NOREX,
     CLS_GR16,
     CLS_GR32,
+    CLS_GR32_NOREX,
     CLS_GR64,
+    CLS_GR64_ABCD,
+    CLS_GR64_NOREX,
     CLS_VR128,
     CLS_VR256,
     X86SubReg,
@@ -141,17 +145,34 @@ class AddressProperties:
     def operand_indices(self) -> Iterable[int]:
         return (self.base, self.index)
 
+    def base_class(self) -> RegisterClass:
+        return CLS_GR64
+
     def index_class(self) -> RegisterClass:
         return CLS_GR64
 
     def operand_classes(self) -> Iterable[tuple[int, RegisterClass]]:
         """Base and index are 64-bit registers (`add_address_op()`), the
         index of a VSIB address a vector register."""
-        return ((self.base, CLS_GR64), (self.index, self.index_class()))
+        return ((self.base, self.base_class()), (self.index, self.index_class()))
 
     def remap_operands(self, mapping: Sequence[int | None]) -> None:
         self.base = remapped_operand_index(mapping, self.base)
         self.index = remapped_operand_index(mapping, self.index)
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class NoRexAddress(AddressProperties):
+    """The address of an instruction that reads or writes a high-byte
+    register (AH, BH, CH, DH), which no instruction with a REX prefix can
+    encode: base and index are registers that need none (LLVM's
+    `i8mem_NOREX`)."""
+
+    def base_class(self) -> RegisterClass:
+        return CLS_GR64_NOREX
+
+    def index_class(self) -> RegisterClass:
+        return CLS_GR64_NOREX
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -355,6 +376,23 @@ def add_reg_op(
     return operand
 
 
+def add_high_byte_op(
+    operation: MIOperation,
+    operand_spec: MIOperandSpec,
+    value: Value,
+) -> OpOperand:
+    """Read bits 8 to 15 of `value` as the GR8_NOREX operand of a NOREX
+    instruction: AH, BH, CH or DH, which only RAX, RBX, RCX and RDX have."""
+    assert isinstance(operand_spec, ReadRegister)
+    assert operand_spec.constraint is CLS_GR8_NOREX
+    assert operand_spec.operand_index == len(operation.operands)
+    constraint = RegisterClassOperand(CLS_GR64_ABCD)
+    constraint.subregister_index = X86SubReg.sub_8bit_hi
+    operand = add_mi_operand(operation, constraint)
+    operand.set(value)
+    return operand
+
+
 def add_reg_res_direct(
     operation: MIOperation,
     constraint: ResultConstraintType,
@@ -370,11 +408,13 @@ def add_reg_res_direct(
                 else X86SubReg.sub_16bit
             )
             constraint.register_class = CLS_GR64
-    if (
-        isinstance(constraint, RegisterClassResult)
-        and constraint.register_class is CLS_GR32
+    if isinstance(constraint, RegisterClassResult) and constraint.register_class in (
+        CLS_GR32,
+        CLS_GR32_NOREX,
     ):
-        constraint.register_class = CLS_GR64
+        constraint.register_class = (
+            CLS_GR64 if constraint.register_class is CLS_GR32 else CLS_GR64_NOREX
+        )
         constraint.subregister_index = X86SubReg.sub_32bit
     elif (
         isinstance(constraint, FixedRegisterResult) and constraint.register in CLS_GR32
@@ -438,7 +478,7 @@ def add_address_op(
     properties.scale = scale
     properties.segment = segment
     if base is not None:
-        constraint = RegisterClassOperand(CLS_GR64)
+        constraint = RegisterClassOperand(properties.base_class())
         operand = add_mi_operand(operation, constraint)
         properties.base = operand.number
         operand.set(base)

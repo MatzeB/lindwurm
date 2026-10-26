@@ -304,11 +304,10 @@ func @ctpop16 {
 // 	shrl	$4, %eax
 // 	andl	$3855, %eax
 // 	addl	%eax, %edi
-// 	movzwl	%di, %eax
-// 	shrl	$8, %eax
-// 	movzbl	%al, %eax
-// 	movzbl	%dil, %edi
-// 	addl	%edi, %eax
+// 	movzbl	%dil, %eax
+// 	movzwl	%di, %ecx
+// 	movzbl	%ch, %ecx
+// 	addl	%ecx, %eax
 // 	retq
 // ```
 func @ctpop32 {

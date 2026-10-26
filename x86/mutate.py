@@ -290,7 +290,9 @@ def _vector_bytes(value: Value) -> int:
             return 32
         return 16 if constraint.register in CLS_VR128 else 0
     assert isinstance(constraint, RegisterClassResult)
-    assert constraint.register_class in (CLS_GR64, CLS_VR128, CLS_VR256)
+    assert constraint.register_class in (CLS_GR64, CLS_VR128, CLS_VR256) or all(
+        register in CLS_GR64 for register in constraint.register_class
+    )
     if constraint.register_class is CLS_VR256:
         return 32
     return 16 if constraint.register_class is CLS_VR128 else 0
@@ -298,14 +300,16 @@ def _vector_bytes(value: Value) -> int:
 
 def copy_register_class(value: Value) -> RegisterClass | None:
     """GPR/XMM/YMM locations supported by make_copy; flags cannot be
-    preserved."""
+    preserved. A value narrowed to a smaller GPR class, such as one read as
+    a high byte (`x.gr64_abcd`), stays in it."""
     constraint = value.type
     if isinstance(constraint, RegisterClassResult):
-        return (
-            constraint.register_class
-            if constraint.register_class in (CLS_GR64, CLS_VR128, CLS_VR256)
-            else None
-        )
+        register_class = constraint.register_class
+        if register_class in (CLS_GR64, CLS_VR128, CLS_VR256):
+            return register_class
+        if all(register in CLS_GR64 for register in register_class):
+            return register_class
+        return None
     if isinstance(constraint, FixedRegisterResult):
         for cls in (CLS_GR64, CLS_VR128, CLS_VR256):
             if constraint.register in cls:

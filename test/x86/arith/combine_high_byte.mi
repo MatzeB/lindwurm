@@ -1,0 +1,141 @@
+// RUN: --run-pass=x86.combine.x86_combine
+// The second byte of a register as AH, BH, CH or DH: a zero extension or a
+// byte store that is the only reader of a shift right by 8 with dead flags
+// reads it in place (MOVZX32rr8_NOREX, MOV8mr_NOREX). The operand asks for
+// x.gr64_abcd, the address and the result for x.gr64_norex; an argument in
+// R8 or R9 is copied first. A shift with another reader, live flags or
+// another count stays.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+func @extend32 {
+  ^entry(%s:state, %a:x.rdi):
+    %h:x.gr64<sub_32bit>, %hf:x.eflags = x.SHR32ri [8] %a:x.gr64<sub_32bit>
+    %v:x.gr64<sub_32bit>, %f:x.eflags = x.AND32ri [255] %h:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+// ```output
+// func @extend32 {
+//   ^entry(%s:state, %a:x.rdi):
+//     %0:x.gr64_norex<sub_32bit> = x.MOVZX32rr8_NOREX %1:x.gr64_abcd<sub_8bit_hi>
+//     %1:x.gr64 = x.MOV64rr %a:x.gr64
+//     x.RET64
+//     > ^exit %s, %0
+//   ^exit(%end:state, %out:x.gr64):
+// }
+// ```
+func @extend64_loaded {
+  ^entry(%s:state, %p:x.rdi):
+    %s1:state, %w:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %s:state, %p:x.gr64
+    %h:x.gr64, %hf:x.eflags = x.SAR64ri [8] %w:x.gr64
+    %v:x.gr64, %f:x.eflags = x.AND64ri32 [255] %h:x.gr64
+    x.RET64
+    > ^exit %s1, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+// ```output
+// func @extend64_loaded {
+//   ^entry(%s:state, %p:x.rdi):
+//     %s1:state, %w:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %s:state, %p:x.gr64
+//     %0:x.gr64_norex<sub_32bit> = x.MOVZX32rr8_NOREX %w:x.gr64_abcd<sub_8bit_hi>
+//     x.RET64
+//     > ^exit %s1, %0
+//   ^exit(%end:state, %out:x.gr64):
+// }
+// ```
+func @store64 {
+  ^entry(%s:state, %p:x.rdi, %q:x.rsi, %i:x.rdx):
+    %s1:state, %w:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %s:state, %p:x.gr64
+    %h:x.gr64, %hf:x.eflags = x.SHR64ri [8] %w:x.gr64
+    %s2:state = x.MOV8mr [3(#2,#3,1)] %s1:state, %h:x.gr64<sub_8bit>, %q:x.gr64, %i:x.gr64
+    x.RET64
+    > ^exit %s2, %w
+  ^exit(%end:state, %out:x.gr64):
+}
+// ```output
+// func @store64 {
+//   ^entry(%s:state, %p:x.rdi, %q:x.rsi, %i:x.rdx):
+//     %s1:state, %w:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %s:state, %p:x.gr64
+//     %0:state = x.MOV8mr_NOREX [3(#2,#3)] %s1:state, %w:x.gr64_abcd<sub_8bit_hi>, %q:x.gr64_norex, %i:x.gr64_norex
+//     x.RET64
+//     > ^exit %0, %w
+//   ^exit(%end:state, %out:x.gr64):
+// }
+// ```
+func @argument_registers {
+  ^entry(%s:state, %a:x.r8, %q:x.r9):
+    %h:x.gr64<sub_32bit>, %hf:x.eflags = x.SHR32ri [8] %a:x.gr64<sub_32bit>
+    %s1:state = x.MOV8mr [(#2)] %s:state, %h:x.gr64<sub_8bit>, %q:x.gr64
+    x.RET64
+    > ^exit %s1
+  ^exit(%end:state):
+}
+// ```output
+// func @argument_registers {
+//   ^entry(%s:state, %a:x.r8, %q:x.r9):
+//     %0:state = x.MOV8mr_NOREX [(#2)] %s:state, %1:x.gr64_abcd<sub_8bit_hi>, %2:x.gr64_norex
+//     %1:x.gr64 = x.MOV64rr %a:x.gr64
+//     %2:x.gr64 = x.MOV64rr %q:x.gr64
+//     x.RET64
+//     > ^exit %0
+//   ^exit(%end:state):
+// }
+// ```
+func @shift_read_twice {
+  ^entry(%s:state, %a:x.rdi, %q:x.rsi):
+    %h:x.gr64<sub_32bit>, %hf:x.eflags = x.SHR32ri [8] %a:x.gr64<sub_32bit>
+    %s1:state = x.MOV8mr [(#2)] %s:state, %h:x.gr64<sub_8bit>, %q:x.gr64
+    x.RET64
+    > ^exit %s1, %h
+  ^exit(%end:state, %out:x.gr64):
+}
+// ```output
+// func @shift_read_twice {
+//   ^entry(%s:state, %a:x.rdi, %q:x.rsi):
+//     %h:x.gr64<sub_32bit>, %hf:x.eflags = x.SHR32ri [8] %a:x.gr64<sub_32bit>
+//     %s1:state = x.MOV8mr [(#2)] %s:state, %h:x.gr64<sub_8bit>, %q:x.gr64
+//     x.RET64
+//     > ^exit %s1, %h
+//   ^exit(%end:state, %out:x.gr64):
+// }
+// ```
+func @shift_flags_read {
+  ^entry(%s:state, %a:x.rdi, %q:x.rsi):
+    %h:x.gr64<sub_32bit>, %hf:x.eflags = x.SHR32ri [8] %a:x.gr64<sub_32bit>
+    %s1:state = x.MOV8mr [(#2)] %s:state, %h:x.gr64<sub_8bit>, %q:x.gr64
+    %c:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %hf:x.eflags
+    x.RET64
+    > ^exit %s1, %c
+  ^exit(%end:state, %out:x.gr64):
+}
+// ```output
+// func @shift_flags_read {
+//   ^entry(%s:state, %a:x.rdi, %q:x.rsi):
+//     %h:x.gr64<sub_32bit>, %hf:x.eflags = x.SHR32ri [8] %a:x.gr64<sub_32bit>
+//     %s1:state = x.MOV8mr [(#2)] %s:state, %h:x.gr64<sub_8bit>, %q:x.gr64
+//     %c:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %hf:x.eflags
+//     x.RET64
+//     > ^exit %s1, %c
+//   ^exit(%end:state, %out:x.gr64):
+// }
+// ```
+func @shift_by_16 {
+  ^entry(%s:state, %a:x.rdi):
+    %h:x.gr64<sub_32bit>, %hf:x.eflags = x.SHR32ri [16] %a:x.gr64<sub_32bit>
+    %v:x.gr64<sub_32bit>, %f:x.eflags = x.AND32ri [255] %h:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %s, %v
+  ^exit(%end:state, %out:x.gr64):
+}
+// ```output
+// func @shift_by_16 {
+//   ^entry(%s:state, %a:x.rdi):
+//     %h:x.gr64<sub_32bit>, %hf:x.eflags = x.SHR32ri [16] %a:x.gr64<sub_32bit>
+//     %0:x.gr64<sub_32bit> = x.MOVZX32rr8 %h:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %s, %0
+//   ^exit(%end:state, %out:x.gr64):
+// }
+// ```

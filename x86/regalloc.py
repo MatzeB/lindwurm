@@ -16,6 +16,7 @@ from mir.mioperation import (
 from mir.mistack import StackObject
 from mir.register import RegisterClass
 from regalloc.check import OperandSource, ValueFlowHooks
+from regalloc.class_constraints import constrain_operand_classes
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 from regalloc.two_phase import allocate_two_phase
@@ -149,6 +150,10 @@ def x86_allocate_registers(
     if policy.reserve_frame_pointer:
         unallocatable_units |= R_RBP.register_units
         unallocatable_modeled.add(R_RBP)
+    # High-byte reads and NOREX addresses (doc/x86_isel.md).
+    constrain_operand_classes(
+        function, make_copy, copy_register_class, unallocatable_units, 4
+    )
     liveness = compute_liveness(unallocatable_modeled, function)
     # What the allocator hands out, to measure a loop's room in.
     pressure_banks = (

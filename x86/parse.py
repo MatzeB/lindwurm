@@ -64,6 +64,7 @@ from .operands import (
     CCODE,
     AddressProperties,
     ConstantAddress,
+    NoRexAddress,
     RelocationType,
     Segment,
     XMMIndexAddress,
@@ -349,6 +350,8 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
             return parse.expect_number(f"a value for '{field.name}'")
         case "AddressProperties":
             return _parse_address(parse)
+        case "NoRexAddress":
+            return _parse_address(parse, NoRexAddress)
         case "XMMIndexAddress":
             return _parse_address(parse, XMMIndexAddress)
         case "YMMIndexAddress":
