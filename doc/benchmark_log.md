@@ -49,8 +49,9 @@ and work moved in front of calls where the complete schedule ranks better;
 where spills, copies or saved values fall. Measured as `cfb49b09`,
 `af42e103` and `80ded84d` on `4a35fdec`; rebased onto `0de5da01` they are
 `58a34533`, `010d97e6` and `250f3c55`. The branch is **once**. Runs: LLVM
-set `work/run-t45b3uqi` (base, tied), `run-zj2phgg0` (calls), `run-q17sv_6_` (once); zstd `run-sbfrbp8s`; SPEC
-train `run-tr67vyc4`, in `~/llparse_bench_state_claude2_round_20261025`.
+set `work/run-t45b3uqi` (base, tied), `run-zj2phgg0` (calls),
+`run-q17sv_6_` (once); zstd `run-sbfrbp8s`; SPEC train `run-tr67vyc4`, in
+`~/llparse_bench_state_claude2_round_20261025`.
 
 | Set | base | tied | calls | once | once − base |
 |---|---:|---:|---:|---:|---:|
