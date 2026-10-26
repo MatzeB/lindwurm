@@ -155,6 +155,8 @@ The surrounding passes and callee-save value model make allocation tractable:
   Private spill slots and proven direct-access locals with noninterfering
   contents share offsets by default;
   `--no-stack-coloring` disables sharing in `cg_test.py` and `llpc`.
+  The most frequently accessed bytes go nearest the addressing register,
+  for one-byte displacements.
 - **Prologue/epilogue lowering** replaces `FrameSetup` with the pushes and a
   `sub rsp`, and inserts the `add rsp` and pops before returns and tail calls,
   removing the spills and reloads they replace. Their RSP, EFLAGS, and state

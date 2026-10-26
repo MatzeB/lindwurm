@@ -66,10 +66,10 @@ func @unbalanced_capture scheduled registers_assigned {
 //     > ^exit %30, %29, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%31:state, %32:x.rax, %33:x.rsp, %34:x.rbx, %35:x.rbp, %36:x.r12, %37:x.r13, %38:x.r14, %39:x.r15):
 //   frame {
-//     a: size=64, align=16, does_not_escape=true, lifetime_scoped=true, offset=0
-//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=64
-//     b: size=64, align=16, does_not_escape=true, lifetime_scoped=true, offset=80
-//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=64
+//     a: size=64, align=16, does_not_escape=true, lifetime_scoped=true, offset=80
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     b: size=64, align=16, does_not_escape=true, lifetime_scoped=true, offset=16
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=0
 //     size=152
 //   }
 // }
@@ -128,10 +128,10 @@ func @early_memory scheduled registers_assigned {
 //     > ^exit %31, %30, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%32:state, %33:x.rax, %34:x.rsp, %35:x.rbx, %36:x.rbp, %37:x.r12, %38:x.r13, %39:x.r14, %40:x.r15):
 //   frame {
-//     a: size=64, align=16, does_not_escape=true, lifetime_scoped=true, offset=0
-//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=64
-//     b: size=64, align=16, does_not_escape=true, lifetime_scoped=true, offset=80
-//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=64
+//     a: size=64, align=16, does_not_escape=true, lifetime_scoped=true, offset=80
+//     stack: size=8, align=8, does_not_escape=true, model=ssa, offset=0
+//     b: size=64, align=16, does_not_escape=true, lifetime_scoped=true, offset=16
+//     stack.0: size=8, align=8, does_not_escape=true, model=ssa, offset=0
 //     size=152
 //   }
 // }

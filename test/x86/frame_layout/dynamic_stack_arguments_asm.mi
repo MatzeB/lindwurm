@@ -164,17 +164,17 @@ func @loop_args {
 // 	movl	$5, %r8d
 // 	movl	$6, %r9d
 // 	movsd	.Lconst.loop_args.f64.3fe0000000000000(%rip), %xmm0
-// 	movq	%rdi, -40(%rbp)
+// 	movq	%rdi, -16(%rbp)
 // 	movl	$1, %edi
 // 	callq	many@PLT
 // 	leaq	16(%rsp), %rsp
 // 	.cfi_def_cfa_offset 80
-// 	movq	%r15, -32(%rbp)
-// 	.cfi_offset %r15, -48
-// 	movq	%r14, -24(%rbp)
-// 	.cfi_offset %r14, -40
-// 	movq	%r13, -16(%rbp)
-// 	.cfi_offset %r13, -32
+// 	movq	%r15, -40(%rbp)
+// 	.cfi_offset %r15, -56
+// 	movq	%r14, -32(%rbp)
+// 	.cfi_offset %r14, -48
+// 	movq	%r13, -24(%rbp)
+// 	.cfi_offset %r13, -40
 // 	xorl	%r15d, %r15d
 // 	movq	%rax, %r14
 // 	.p2align	4
@@ -205,14 +205,14 @@ func @loop_args {
 // 	addq	%rax, %r14
 // 	movq	%r12, %rsp
 // 	incq	%r15
-// 	cmpq	-40(%rbp), %r15
+// 	cmpq	-16(%rbp), %r15
 // 	jb	.LBB1_1
 // 	movq	%r14, %rax
 // 	movq	-48(%rbp), %rbx
 // 	movq	-64(%rbp), %r12
-// 	movq	-16(%rbp), %r13
-// 	movq	-24(%rbp), %r14
-// 	movq	-32(%rbp), %r15
+// 	movq	-24(%rbp), %r13
+// 	movq	-32(%rbp), %r14
+// 	movq	-40(%rbp), %r15
 // 	leaq	-64(%rbp), %rsp
 // 	.cfi_def_cfa %rsp, 80
 // 	movq	(%rbp), %rbp

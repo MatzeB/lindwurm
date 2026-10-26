@@ -261,36 +261,36 @@ func @main {
 // 	callq	add_zext@PLT
 // 	movl	$100, %edi
 // 	movl	$100, %esi
-// 	movq	%rax, 80(%rsp)
+// 	movq	%rax, 88(%rsp)
 // 	callq	add_sext@PLT
 // 	movl	$1, %esi
 // 	movq	$-1, %rdi
-// 	movq	%rax, 88(%rsp)
+// 	movq	%rax, 96(%rsp)
 // 	callq	add_is_zero@PLT
 // 	movq	$-2, %rdi
 // 	movl	$1, %esi
-// 	movq	%rax, 96(%rsp)
+// 	movq	%rax, 104(%rsp)
 // 	callq	add_is_zero@PLT
 // 	movq	$-30000, %rdi
 // 	movl	$10000, %esi
-// 	movq	%rax, 104(%rsp)
+// 	movq	%rax, 112(%rsp)
 // 	callq	sub_slt@PLT
 // 	movl	$500, %edi
-// 	movq	%rax, 112(%rsp)
+// 	movq	%rax, 120(%rsp)
 // 	callq	sub_immediate@PLT
 // 	movq	$-86, %rdi
 // 	movl	$15, %esi
-// 	movq	%rax, 120(%rsp)
+// 	movq	%rax, 128(%rsp)
 // 	callq	bitwise@PLT
 // 	movq	$-6, %rdi
 // 	movl	$10, %esi
-// 	movq	%rax, 128(%rsp)
+// 	movq	%rax, 136(%rsp)
 // 	callq	add_udiv@PLT
 // 	movq	$-6, %rdi
 // 	movl	$10, %esi
-// 	movq	%rax, 136(%rsp)
+// 	movq	%rax, 144(%rsp)
 // 	callq	add_lshr@PLT
-// 	leaq	144(%rsp), %rdi
+// 	leaq	80(%rsp), %rdi
 // 	movq	$-56, %rsi
 // 	movl	$100, %edx
 // 	movq	%rax, 152(%rsp)
@@ -311,11 +311,11 @@ func @main {
 // 	movl	$125, %edi
 // 	movq	%rax, 192(%rsp)
 // 	callq	count_i8@PLT
-// 	movq	120(%rsp), %rcx
-// 	movq	%rcx, (%rsp)
 // 	movq	128(%rsp), %rcx
-// 	movq	%rcx, 8(%rsp)
+// 	movq	%rcx, (%rsp)
 // 	movq	136(%rsp), %rcx
+// 	movq	%rcx, 8(%rsp)
+// 	movq	144(%rsp), %rcx
 // 	movq	%rcx, 16(%rsp)
 // 	movq	152(%rsp), %rcx
 // 	movq	%rcx, 24(%rsp)
@@ -333,11 +333,11 @@ func @main {
 // 	movq	%rax, 72(%rsp)
 // 	xorl	%eax, %eax
 // 	leaq	.L.fmt(%rip), %rdi
-// 	movq	80(%rsp), %rsi
-// 	movq	88(%rsp), %rdx
-// 	movq	96(%rsp), %rcx
-// 	movq	104(%rsp), %r8
-// 	movq	112(%rsp), %r9
+// 	movq	88(%rsp), %rsi
+// 	movq	96(%rsp), %rdx
+// 	movq	104(%rsp), %rcx
+// 	movq	112(%rsp), %r8
+// 	movq	120(%rsp), %r9
 // 	callq	printf@PLT
 // 	xorl	%eax, %eax
 // 	addq	$200, %rsp

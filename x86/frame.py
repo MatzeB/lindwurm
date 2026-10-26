@@ -339,6 +339,51 @@ def _lifetime_events(
     return events
 
 
+def _take_hole(holes: list[tuple[int, int]], size: int, alignment: int) -> int | None:
+    """The lowest offset in `holes` that fits `size` bytes at `alignment`,
+    taken out of them, or None."""
+    for index, (start, end) in enumerate(holes):
+        offset = _align_up(start, alignment)
+        if offset + size > end:
+            continue
+        rest = [(start, offset), (offset + size, end)]
+        holes[index : index + 1] = [hole for hole in rest if hole[0] < hole[1]]
+        return offset
+    return None
+
+
+def _by_density(
+    function: MIFunction,
+    units: list[StackColor | StackObject],
+    colors: dict[StackObject, StackColor],
+    from_top: bool,
+) -> list[StackColor | StackObject]:
+    """`units` in allocation order, starting at the bottom of the frame: the
+    most frequently accessed bytes first, nearest the stack pointer, so that
+    their accesses get 8-bit displacements, or last, nearest the frame
+    pointer, when `from_top` says that stack objects are addressed from it.
+    Accesses count with the frequency of their block. Ties keep the order of
+    `units`, first reference first."""
+    if len(units) < 2:
+        return units
+    frequencies = _block_frequencies(function)
+    weights: dict[StackColor | StackObject, float] = dict.fromkeys(units, 0.0)
+    for operation, _, properties in stack_addresses(function):
+        address = properties.address
+        assert address is not None
+        stack_object = address.symbol_or_stackaddress
+        assert isinstance(stack_object, StackObject)
+        unit = colors.get(stack_object, stack_object)
+        if unit in weights:
+            weights[unit] += frequencies.bounded_weight(operation.block)
+    sign = 1 if from_top else -1
+    keys = {
+        unit: (sign * weights[unit] / max(unit.size_bytes, 1), index)
+        for index, unit in enumerate(units)
+    }
+    return sorted(units, key=keys.__getitem__)
+
+
 def x86_layout_frame(
     function: MIFunction,
     policy: X86Policy | None = None,
@@ -350,10 +395,12 @@ def x86_layout_frame(
     Record each object's body-rsp-relative offset and the frame size, then set
     FRAME_LAYOUTED. The slots of pushed callee-saved registers go at the top,
     in push order, just below the return address. Prologue/epilogue lowering
-    resolves the symbolic addresses. By default, private contents-SSA objects
-    with disjoint lifetimes share offsets. Opaque objects with proven scoped,
-    nonescaping uses can share separate region colors. stack_coloring=False
-    disables both.
+    resolves the symbolic addresses. Objects go in order of access density,
+    weighted by block frequency, the densest nearest the register that
+    addresses them. By default, private contents-SSA objects with disjoint
+    lifetimes share offsets. Opaque objects with proven scoped, nonescaping
+    uses can share separate region colors. stack_coloring=False disables
+    both.
     """
     assert not function.has_property(FRAME_LAYOUTED), "Frame is already laid out"
     if policy is None:
@@ -362,7 +409,7 @@ def x86_layout_frame(
     pushed = {push.slot for push in pushes}
     address_properties = [props for _, _, props in stack_addresses(function)]
 
-    # Collect objects in first-use order so the layout is deterministic.
+    # Collect objects in first-use order, which breaks ties of density.
     stack_objects: list[StackObject] = []
     seen: set[StackObject] = set()
     for properties in address_properties:
@@ -396,7 +443,6 @@ def x86_layout_frame(
                 _lifetime_events(function, stack_objects, pushed),
             )
         )
-    color_offsets: dict[StackColor, int] = {}
     # Reserve the maximum outgoing argument area at rsp+0. Locals and spills
     # must never overlap it, even when their first reference precedes a call.
     size = max(
@@ -407,6 +453,10 @@ def x86_layout_frame(
         ),
         default=0,
     )
+    # What gets an offset of its own: a stack color, shared by its members,
+    # or an uncolored object.
+    units: list[StackColor | StackObject] = []
+    placed: set[StackColor] = set()
     for stack_object in stack_objects:
         if (
             stack_object.alignment <= 0
@@ -429,15 +479,28 @@ def x86_layout_frame(
         if stack_object in pushed:
             continue
         color = colors.get(stack_object)
-        if color is not None and color in color_offsets:
-            offsets[stack_object] = color_offsets[color]
-            continue
-        alignment = color.alignment if color is not None else stack_object.alignment
-        size = _align_up(size, alignment)
-        offsets[stack_object] = size
-        if color is not None:
-            color_offsets[color] = size
-        size += color.size_bytes if color is not None else stack_object.size_bytes
+        if color is None:
+            units.append(stack_object)
+        elif color not in placed:
+            placed.add(color)
+            units.append(color)
+    unit_offsets: dict[StackColor | StackObject, int] = {}
+    # Alignment padding left behind, as [start, end) ranges a later, smaller
+    # unit can take.
+    holes: list[tuple[int, int]] = []
+    for unit in _by_density(function, units, colors, policy.has_frame_pointer):
+        offset = _take_hole(holes, unit.size_bytes, unit.alignment)
+        if offset is None:
+            offset = _align_up(size, unit.alignment)
+            if offset > size:
+                holes.append((size, offset))
+            size = offset + unit.size_bytes
+        unit_offsets[unit] = offset
+    for stack_object in stack_objects:
+        color = colors.get(stack_object)
+        unit = stack_object if color is None else color
+        if unit in unit_offsets:
+            offsets[stack_object] = unit_offsets[unit]
 
     # Pushed registers sit directly below the return address, and so does the
     # frame record, regardless of padding: [rbp] holds the caller's rbp and

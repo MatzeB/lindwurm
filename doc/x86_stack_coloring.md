@@ -44,12 +44,29 @@ keep their existing treatment. Private objects carrying contents SSA are
 eligible; callers using allocation and layout directly without reconstruction
 simply retain separate offsets.
 
-The outgoing argument area remains reserved at the bottom. In first-reference
-order, layout allocates each color once with its maximum size and alignment,
-then gives every member that offset. Uncolored locals retain independent
-storage. Pushed registers and any frame-pointer record remain at the top;
-final call alignment and displacement checks are unchanged. All accesses keep
-their original `StackObject`, including subobject offsets and contents types.
+The outgoing argument area remains reserved at the bottom. Layout allocates
+each color once with its maximum size and alignment, then gives every member
+that offset. Uncolored locals retain independent storage. Pushed registers
+and any frame-pointer record remain at the top; final call alignment and
+displacement checks are unchanged. All accesses keep their original
+`StackObject`, including subobject offsets and contents types.
+
+Colors and uncolored objects are allocated by density, densest first: the
+accesses of each, weighted by the frequency of their blocks, divided by its
+size. An x86 memory operand encodes a displacement from -128 to 127 in one
+byte and anything else in four, so the slots a hot loop touches should sit
+within 127 bytes of the register that addresses them. Allocation starts
+above the outgoing argument area, next to RSP. In a function with a frame
+pointer, whose locals are addressed from RBP at the top, the order is
+reversed, so the densest come last, just below the pushed registers. Ties
+keep the order of first reference, which is also the old order. Sorting by
+density can leave alignment padding, such as an 8-byte slot followed by a
+16-byte aligned object; a later object that fits takes such a hole, first
+fit, before the frame grows. This follows LLVM's
+`X86FrameLowering::orderFrameObjects`, which sorts by uses per byte without
+weighting them by frequency, and places the densest objects where the
+displacements are smallest. Only offsets change: no
+allocation decision and no instruction does.
 
 Coloring is enabled by default. Both `cg_test.py` and `llpc` accept
 `--stack-coloring` and `--no-stack-coloring`. The latter disables offset sharing

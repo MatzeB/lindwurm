@@ -227,18 +227,18 @@ func @call_double {
 // ```output
 // call_double:
 // 	.cfi_startproc
-// 	subq	$40, %rsp
-// 	.cfi_def_cfa_offset 48
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
 // 	vbroadcastsd	(%rdi), %ymm0
-// 	vmovups	%ymm0, (%rsp)
-// 	movq	%rsi, 32(%rsp)
+// 	vmovups	%ymm0, 16(%rsp)
+// 	movq	%rsi, (%rsp)
 // 	vzeroupper
 // 	callq	overwrite@PLT
-// 	vmovups	(%rsp), %ymm0
-// 	movq	32(%rsp), %rax
+// 	vmovups	16(%rsp), %ymm0
+// 	movq	(%rsp), %rax
 // 	vmovups	%ymm0, (%rax)
 // 	vextracti128	$0, %ymm0, %xmm0
-// 	addq	$40, %rsp
+// 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	vzeroupper
 // 	retq

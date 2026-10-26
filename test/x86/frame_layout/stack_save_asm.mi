@@ -246,8 +246,8 @@ func @elsewhere {
 // 	movq	%rbp, 16(%rsp)
 // 	.cfi_offset %rbp, -16
 // 	leaq	16(%rsp), %rbp
-// 	movq	%rbx, -16(%rbp)
-// 	.cfi_offset %rbx, -32
+// 	movq	%rbx, -8(%rbp)
+// 	.cfi_offset %rbx, -24
 // 	movq	%rsp, %rbx
 // 	xorl	%eax, %eax
 // 	testb	$1, %sil
@@ -258,19 +258,19 @@ func @elsewhere {
 // 	subq	%rdi, %rax
 // 	movq	%rax, %rsp
 // 	.cfi_def_cfa %rbp, 16
-// 	movq	%rbx, -8(%rbp)
+// 	movq	%rbx, -16(%rbp)
 // 	movq	%rsp, %rbx
 // 	movq	%rbx, %rdi
 // 	callq	use@PLT
 // 	movl	(%rbx), %ebx
 // 	movq	%rbx, %rax
-// 	movq	-8(%rbp), %rbx
+// 	movq	-16(%rbp), %rbx
 // .LBB3_2:
 // 	movq	%rbx, %rsp
 // 	movq	%rax, %rbx
 // 	callq	other@PLT
 // 	movq	%rbx, %rax
-// 	movq	-16(%rbp), %rbx
+// 	movq	-8(%rbp), %rbx
 // 	leaq	-16(%rbp), %rsp
 // 	.cfi_def_cfa %rsp, 32
 // 	movq	(%rbp), %rbp
