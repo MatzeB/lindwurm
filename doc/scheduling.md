@@ -164,6 +164,21 @@ reserved stack/frame pointers. See
 [scheduling_plan.md](scheduling_plan.md) for the design and limitations.
 `--scheduler=current` stops after the order above.
 
+A tied input that is still live after its instruction costs a copy: the
+allocator keeps the value and overwrites a duplicate. Its demand already
+counts that duplicate's register, but a register below capacity is free and a
+copy is an instruction, so the scheduler also counts these copies. An input
+the allocator can commute into the tied position (`CommutationInfo`, from the
+target's `can_commute`) costs none when it dies there. The count decides
+between complete schedules right after the excess pressure terms, ahead of
+the summed peaks; while the search ranks partial schedules it comes last,
+since a peak below capacity there still predicts the excess the rest of the
+block may add. In Misc/flops-7's loop, an FMA (`vfmadd213sd`) overwrites x,
+which two shuffles also read: ahead of them it lowers the peak by one, below
+capacity, and costs a `vmovaps` per unrolled copy, so the order with the
+shuffles first, which the normal scheduler gives, stays
+(`test/x86/schedule/pressure_tied_input.mi`).
+
 ## Registers the allocator does not assign
 
 The stack pointer, and the frame pointer where one is reserved, are not

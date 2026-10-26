@@ -18,7 +18,7 @@ from x86.gen.instructions import I_CALL64pcrel32, I_CALL64pcrel32_INVOKE
 from x86.gen.registers import R_RBP, R_RSP
 from x86.instruction_lists import REGISTER_EXTENSIONS
 from x86.macro_fusion import X86MacroFusion
-from x86.mutate import fold_constant_loads, make_jump
+from x86.mutate import can_commute, fold_constant_loads, make_jump
 from x86.placement import clone_properties
 from x86.policy import X86Policy, function_policy
 from x86.regalloc import UNSPILLABLE_REGISTERS
@@ -141,6 +141,7 @@ def x86_schedule(
             banks,
             UNSPILLABLE_REGISTERS | reserved,
             should_schedule_adjacent=adjacency,
+            can_commute=can_commute,
         )
     else:
         assert scheduler == "current"

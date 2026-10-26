@@ -23,17 +23,17 @@ func @reverse_v4i32 {
 // 	.cfi_startproc
 // 	movups	(%rdi), %xmm0
 // 	pshufb	.Lconst.reverse_v4i32.v128.0c0d0e0f08090a0b0405060700010203(%rip), %xmm0
-// 	movups	.Lconst.reverse_v4i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm1
-// 	movaps	%xmm0, %xmm2
-// 	pand	%xmm1, %xmm2
-// 	psrlw	$4, %xmm0
-// 	pand	%xmm1, %xmm0
-// 	movups	.Lconst.reverse_v4i32.v128.f070b030d0509010e060a020c0408000(%rip), %xmm1
-// 	pshufb	%xmm2, %xmm1
-// 	movups	.Lconst.reverse_v4i32.v128.0f070b030d0509010e060a020c040800(%rip), %xmm2
+// 	movaps	%xmm0, %xmm1
+// 	psrlw	$4, %xmm1
+// 	movups	.Lconst.reverse_v4i32.v128.0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f(%rip), %xmm2
+// 	pand	%xmm2, %xmm0
+// 	pand	%xmm2, %xmm1
+// 	movups	.Lconst.reverse_v4i32.v128.f070b030d0509010e060a020c0408000(%rip), %xmm2
 // 	pshufb	%xmm0, %xmm2
-// 	por	%xmm2, %xmm1
-// 	movups	%xmm1, (%rsi)
+// 	movups	.Lconst.reverse_v4i32.v128.0f070b030d0509010e060a020c040800(%rip), %xmm0
+// 	pshufb	%xmm1, %xmm0
+// 	por	%xmm0, %xmm2
+// 	movups	%xmm2, (%rsi)
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

@@ -1027,13 +1027,13 @@ func @nested_constant {
 // nested_constant:
 // 	.cfi_startproc
 // 	movups	.Lconst.nested_constant.v128.0123456789abcdeffedcba9876543210(%rip), %xmm0
-// 	movaps	%xmm0, %xmm1
-// 	psrldq	$8, %xmm1
-// 	movq	%xmm1, %rax
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
 // 	movq	%rax, %xmm1
 // 	movq	%xmm0, %rax
 // 	movq	%rax, %xmm0
-// 	shufpd	$0, %xmm1, %xmm0
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
 // .section	.rodata

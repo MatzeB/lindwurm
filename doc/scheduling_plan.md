@@ -170,14 +170,28 @@ The area sums exclude `NO_CODE` operations such as `StateJoin`: they retain
 their dependency edges and live-set pressure, but contribute no execution
 interval. Search budgets still count these DAG nodes.
 
-The prototype minimizes this lexicographic key:
+The search ranks partial schedules by this lexicographic key:
 
 ```text
-(peak_excess, excess_area, sum_b peak_b, live_area, unspillable_area)
+(peak_excess, adjacency_misses, excess_area, sum_b peak_b, live_area,
+ unspillable_area, tied_copies)
 ```
 
-The last term counts live tracked-unspillable values at instruction boundaries.
-It prefers shorter fixed-register lifetimes after the pressure metrics tie.
+and complete ones, the incumbent among them, by
+
+```text
+(peak_excess, adjacency_misses, excess_area, tied_copies, sum_b peak_b,
+ live_area, unspillable_area)
+```
+
+`adjacency_misses` counts requested pairs (macro fusion) left apart.
+`unspillable_area` counts live tracked-unspillable values at instruction
+boundaries; it prefers shorter fixed-register lifetimes after the pressure
+metrics tie. `tied_copies` counts tied inputs that outlive their instruction
+and that no dying input can be commuted with: each is a copy the allocator
+inserts. A peak below capacity costs nothing in a finished schedule, a copy
+costs an instruction; in a partial one the peak still predicts excess to come,
+and ranking copies ahead of it there loses schedules without excess.
 All exact ties retain stable input-derived order; a complete tie with the
 incumbent keeps the incumbent.
 
@@ -279,7 +293,8 @@ artifacts under `build/`; keep results out of this design document.
 
 The next algorithm experiments, in priority order, are:
 
-- Source-sharing and phi/tied-copy preferences, evaluated independently.
+- Source-sharing and phi-copy preferences, evaluated independently (tied
+  copies are counted, see "Objective").
 - A top-down candidate using remaining-use counts, compared as a separate
   complete schedule before considering a converging implementation.
 - Adaptive effort based on actual excess pressure and ready-set width; hotness

@@ -9,14 +9,21 @@ membership changes. See doc/scheduling_plan.md for research and design limits.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from itertools import starmap
+from typing import TYPE_CHECKING
 
 from analysis.register_pressure import PressureBank, instruction_pressure
 from ir.ir import TERMINATOR, Block, Operation, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
-from mir.mioperation import FixedRegisterResult, clobbered_register_units
+from mir.mioperation import (
+    FixedRegisterResult,
+    RegisterClassOperand,
+    clobbered_register_units,
+    operand_constraints,
+)
 from mir.register import Register
 from mir.traits import NO_CODE, UNSCHEDULED
 from regalloc.liveness import compute_liveness
@@ -27,6 +34,11 @@ from scheduler.adjacency import (
     emits_instruction,
     requested_pairs,
 )
+
+if TYPE_CHECKING:
+    from regalloc.regalloc import CommutationInfo
+
+CanCommute = Callable[[Operation], tuple["CommutationInfo", ...]]
 
 
 @dataclass(slots=True, frozen=True)
@@ -79,6 +91,7 @@ class _State:
     reverse_order: tuple[int, ...]
     peaks: tuple[int, ...]
     excess_area: int = 0
+    copies: int = 0
     live_area: int = 0
     unspillable_area: int = 0
     adjacency_misses: int = 0
@@ -96,21 +109,43 @@ class _BlockProblem:
     definitions: list[int]
     successors: list[int]
     clobbers: list[int]
+    # Per operation: each tied input's bit and the bits of the inputs it can
+    # be commuted with.
+    ties: list[tuple[tuple[int, int], ...]]
     adjacency_predecessors: dict[int, int] = field(default_factory=dict)
     # Footprint depends on which operands cross, not on unrelated live values.
     footprints: dict[tuple[int, int, int], int] = field(default_factory=dict)
 
     def key(self, state: _State) -> tuple[int, ...]:
+        """Rank partial schedules: peaks below capacity still predict the
+        excess the rest of the block may add."""
         return (
-            sum(
-                max(0, peak - len(bank.registers))
-                for peak, bank in zip(state.peaks, self.banks, strict=True)
-            ),
+            self._excess(state),
             state.adjacency_misses,
             state.excess_area,
             sum(state.peaks),
             state.live_area,
             state.unspillable_area,
+            state.copies,
+        )
+
+    def final_key(self, state: _State) -> tuple[int, ...]:
+        """Rank complete schedules: a copy is an instruction, a lower peak
+        within capacity is not."""
+        return (
+            self._excess(state),
+            state.adjacency_misses,
+            state.excess_area,
+            state.copies,
+            sum(state.peaks),
+            state.live_area,
+            state.unspillable_area,
+        )
+
+    def _excess(self, state: _State) -> int:
+        return sum(
+            max(0, peak - len(bank.registers))
+            for peak, bank in zip(state.peaks, self.banks, strict=True)
         )
 
     def step(self, state: _State, index: int) -> _State | None:
@@ -143,6 +178,12 @@ class _BlockProblem:
                 self.footprints[cache_key] = footprint
             pressure.append((through & mask).bit_count() + footprint)
         weight = 0 if self.operations[index].has_trait(NO_CODE) else 1
+        # A tied input that outlives its instruction is copied first, unless
+        # the allocator can commute in an input that dies here instead.
+        copies = 0
+        for tied, partners in self.ties[index]:
+            if tied & through and not partners & ~through:
+                copies += 1
         misses, pending = state.adjacency_misses, state.pending_first
         if weight:
             if pending >= 0 and pending != index:
@@ -159,6 +200,7 @@ class _BlockProblem:
                 max(0, count - len(bank.registers))
                 for count, bank in zip(pressure, self.banks, strict=True)
             ),
+            state.copies + copies,
             state.live_area
             + weight * sum((live & mask).bit_count() for mask in self.bank_values),
             state.unspillable_area + weight * unspillable_count,
@@ -173,6 +215,7 @@ def _problem(
     banks: tuple[PressureBank, ...],
     unspillable: frozenset[Register],
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
+    can_commute: CanCommute | None = None,
 ) -> tuple[_BlockProblem, _State]:
     operations = tuple(op for op in block.operations if not op.has_trait(UNSCHEDULED))
     positions = {op: i for i, op in enumerate(operations)}
@@ -210,6 +253,7 @@ def _problem(
     uses: list[int] = []
     definitions: list[int] = []
     clobbers: list[int] = []
+    ties: list[tuple[tuple[int, int], ...]] = []
     for i, operation in enumerate(operations):
         inputs = [operand.value for operand in operation.operands]
         dependencies = list(inputs)
@@ -236,6 +280,7 @@ def _problem(
             result_bits |= value_bit(value)
         definitions.append(result_bits)
         clobbers.append(clobbered_register_units(operation) & unspillable_units)
+        ties.append(_ties(operation, value_bit, can_commute))
     live = 0
     for value in live_out:
         live |= value_bit(value)
@@ -249,6 +294,7 @@ def _problem(
         definitions,
         successors,
         clobbers,
+        ties,
     )
     initial = _State(
         (1 << len(operations)) - 1,
@@ -281,6 +327,33 @@ def _problem(
                 elif index > b:
                     successors[b] |= 1 << index
     return problem, initial
+
+
+def _ties(
+    operation: Operation,
+    value_bit: Callable[[Value], int],
+    can_commute: CanCommute | None,
+) -> tuple[tuple[int, int], ...]:
+    operands = operation.operands
+    commutations = can_commute(operation) if can_commute is not None else ()
+    ties: list[tuple[int, int]] = []
+    for index, constraint in enumerate(operand_constraints(operation)):
+        if (
+            not isinstance(constraint, RegisterClassOperand)
+            or constraint.tied_to is None
+        ):
+            continue
+        tied = value_bit(operands[index].value)
+        if not tied:
+            continue
+        partners = 0
+        for commutation in commutations:
+            if commutation.index0 == index:
+                partners |= value_bit(operands[commutation.index1].value)
+            elif commutation.index1 == index:
+                partners |= value_bit(operands[commutation.index0].value)
+        ties.append((tied, partners & ~tied))
+    return tuple(ties)
 
 
 def _evaluate_order(
@@ -349,6 +422,7 @@ def _dominates(first: _State, second: _State) -> bool:
         and first.live == second.live
         and all(a <= b for a, b in zip(first.peaks, second.peaks, strict=True))
         and first.excess_area <= second.excess_area
+        and first.copies <= second.copies
         and first.live_area <= second.live_area
         and first.unspillable_area <= second.unspillable_area
         and first.adjacency_misses <= second.adjacency_misses
@@ -408,7 +482,7 @@ def _search(
                 break
     statistics.candidate_evaluations += evaluations
     best = min(beam, key=problem.key)
-    return best if problem.key(best) < problem.key(baseline) else baseline
+    return best if problem.final_key(best) < problem.final_key(baseline) else baseline
 
 
 def schedule_pressure(
@@ -418,12 +492,15 @@ def schedule_pressure(
     options: PressureScheduleOptions = DEFAULT_OPTIONS,
     *,
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
+    can_commute: CanCommute | None = None,
 ) -> PressureScheduleStatistics:
     """Improve block orders after flag normalization, with bounded search.
 
     Input order is always a candidate. Large blocks use a width-one search;
     oversized blocks and incomplete searches retain the input. An additional
     greedy run makes the beam experiment at least as good as that run's score.
+    `can_commute` gives the operand swaps the allocator may make, so that a
+    tied input it can swap for one that dies costs no copy.
     """
     if not function.has_property(SCHEDULED) or function.has_property(
         REGISTERS_ASSIGNED
@@ -449,6 +526,7 @@ def schedule_pressure(
             banks,
             unspillable_registers,
             should_schedule_adjacent,
+            can_commute,
         )
         baseline = initial
         for index in reversed(range(size)):
@@ -463,7 +541,7 @@ def schedule_pressure(
             alternative = _search(
                 problem, initial, baseline, options, statistics, options.beam_width
             )
-            if problem.key(alternative) < problem.key(best):
+            if problem.final_key(alternative) < problem.final_key(best):
                 best = alternative
         if best is baseline:
             continue

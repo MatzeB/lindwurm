@@ -260,23 +260,20 @@ func @ctpop8 {
 }
 // ```output
 // ctpop8:
-// 	movq	%rdi, %rax
-// 	andl	$85, %eax
-// 	movzbl	%dil, %edi
-// 	shrl	$1, %edi
+// 	movzbl	%dil, %eax
 // 	andl	$85, %edi
+// 	shrl	$1, %eax
+// 	andl	$85, %eax
 // 	addl	%edi, %eax
-// 	movq	%rax, %rcx
-// 	andl	$51, %ecx
-// 	movzbl	%al, %eax
-// 	shrl	$2, %eax
+// 	movzbl	%al, %ecx
 // 	andl	$51, %eax
+// 	shrl	$2, %ecx
+// 	andl	$51, %ecx
 // 	addl	%ecx, %eax
-// 	movq	%rax, %rcx
-// 	andl	$15, %ecx
-// 	movzbl	%al, %eax
-// 	shrl	$4, %eax
+// 	movzbl	%al, %ecx
 // 	andl	$15, %eax
+// 	shrl	$4, %ecx
+// 	andl	$15, %ecx
 // 	addl	%ecx, %eax
 // 	retq
 // ```
@@ -292,29 +289,26 @@ func @ctpop16 {
 }
 // ```output
 // ctpop16:
-// 	movq	%rdi, %rax
-// 	andl	$21845, %eax
-// 	movzwl	%di, %edi
-// 	shrl	$1, %edi
+// 	movzwl	%di, %eax
 // 	andl	$21845, %edi
-// 	addl	%edi, %eax
-// 	movq	%rax, %rcx
-// 	andl	$13107, %ecx
-// 	movzwl	%ax, %eax
+// 	shrl	$1, %eax
+// 	andl	$21845, %eax
+// 	addl	%eax, %edi
+// 	movzwl	%di, %eax
+// 	andl	$13107, %edi
 // 	shrl	$2, %eax
 // 	andl	$13107, %eax
-// 	addl	%eax, %ecx
-// 	movq	%rcx, %rax
+// 	addl	%eax, %edi
+// 	movzwl	%di, %eax
+// 	andl	$3855, %edi
+// 	shrl	$4, %eax
 // 	andl	$3855, %eax
-// 	movzwl	%cx, %ecx
-// 	shrl	$4, %ecx
-// 	andl	$3855, %ecx
-// 	addl	%ecx, %eax
-// 	movzwl	%ax, %ecx
-// 	shrl	$8, %ecx
-// 	movzbl	%cl, %ecx
+// 	addl	%eax, %edi
+// 	movzwl	%di, %eax
+// 	shrl	$8, %eax
 // 	movzbl	%al, %eax
-// 	addl	%ecx, %eax
+// 	movzbl	%dil, %edi
+// 	addl	%edi, %eax
 // 	retq
 // ```
 func @ctpop32 {
@@ -349,9 +343,8 @@ func @ctpop32 {
 // 	shrl	$8, %eax
 // 	andl	$16711935, %eax
 // 	addl	%eax, %ecx
-// 	movq	%rcx, %rax
-// 	shrl	$16, %eax
-// 	movzwl	%cx, %ecx
+// 	movzwl	%cx, %eax
+// 	shrl	$16, %ecx
 // 	addl	%ecx, %eax
 // 	retq
 // ```

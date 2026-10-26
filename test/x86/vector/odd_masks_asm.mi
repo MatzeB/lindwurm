@@ -236,10 +236,9 @@ func @ugt_7xi16 {
 // 	pcmpgtw	%xmm4, %xmm0
 // 	pblendvb	%xmm0, %xmm1, %xmm3
 // 	movsd	%xmm3, (%rdx)
-// 	movaps	%xmm3, %xmm0
-// 	psrldq	$8, %xmm0
-// 	movss	%xmm0, 8(%rdx)
 // 	pextrw	$6, %xmm3, %eax
+// 	psrldq	$8, %xmm3
+// 	movss	%xmm3, 8(%rdx)
 // 	movw	%ax, 12(%rdx)
 // 	retq
 // .section	.rodata
