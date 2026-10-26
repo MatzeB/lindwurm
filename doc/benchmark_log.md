@@ -80,6 +80,69 @@ What is left of `Gsm_RPE_Encoding`'s gap includes one product of a
 broadcast scalar that keeps the long sequence (TODO.md L12).
 
 
+## 2026-10-26: high-byte registers
+
+TODO.md "Huffman and histogram high-byte extraction", on branch
+`claude_2_high_byte` from main `9ff709b5`: AH, BH, CH and DH read for a
+zero extension or byte store of a shift right by 8, with the NOREX classes
+LLVM uses (doc/x86_isel.md, "High-byte registers"). DynamoRIO executed
+instructions of the benchmark's own image (`-e '' --profile-summary`), no
+timing. Configurations: **base** `9ff709b5`; **all** every value read as a
+high byte narrowed to `x.gr64_abcd` for its whole life (`2faf4270`,
+measured as `f18bd496`, the same Python code); **half** values narrowed only
+within their block and while overlapping narrowed values of the same class
+leave half its registers free (`5f3b9030`); **live** narrowed while the
+values live at once, in the class or one within it, leave a register for
+it (`116207c3`). Rebased onto `c67685dc` they are `9ac903c5`, `c0a2dff6`,
+`dca2bbd5` and `81b783c8`. The branch is **live**. Runs, in
+`~/llparse_bench_state_claude2_round_20261025`: all, zstd `run-yk6nbvii`,
+SPEC train `run-yh7ruq85`, LLVM set `run-llt4m02g`; half, `run-lif7iwxk`,
+`run-vcrri1w0`, `run-3ug7ul0i`; live, `run-z9_lu32g`, `run-6tf8w_pl`,
+`run-9budsdx4`.
+
+| Set | base | all | half | live | live − base |
+|---|---:|---:|---:|---:|---:|
+| zstd, 4 workloads | 128,909,339,614 | −1,025,137,505 | −771,845,089 | −1,025,137,505 | −0.7952% |
+| SPEC 2006 train, 11 workloads | 553,897,194,082 | 0 | 0 | 0 | 0 |
+| LLVM default, 290 workloads | 2,317,178,622,977 | −7,499,630 | −17,160,034 | −13,100,654 | −0.0006% |
+
+Deltas against base. All four zstd workloads get better: decompress
+−686,664,249 (−1.26%), ref −271,092,953 (−0.53%), train −58,288,214
+(−0.33%), test −9,092,089 (−0.16%). In decompress
+`HUF_decompress4X1_usingDTable_internal` executes 16.9% fewer instructions
+(3,741,454,420 → 3,108,567,480, with 2.1% more stack accesses) and
+`HIST_count_parallel_wksp` 15.5% fewer (347,531,707 → 293,756,515).
+
+LLVM set, live against base: 9 workloads better, 1 worse, 280 the same.
+
+| Workload | all − base | half − base | live − base |
+|---|---:|---:|---:|
+| sqlite3 | −6,915,692 (−0.05%) | −5,730,441 | −5,730,441 (−0.04%) |
+| MiBench/security-rijndael | +3,450,348 (+1.97%) | −8,118,885 (−4.64%) | −4,059,505 (−2.32%) |
+| MiBench/automotive-bitcount | −2,250,000 (−0.48%) | −2,250,000 | −2,250,000 (−0.48%) |
+| MallocBench/espresso | −1,403,180 (−0.09%) | −679,622 | −679,622 (−0.05%) |
+| ClamAV/clamscan | −414,520 (−0.14%) | −414,520 | −414,520 (−0.14%) |
+| Trimaran/netbench-url | +33,597 | +33,597 | +33,597 (+0.00%) |
+
+With every value narrowed, rijndael's `decrypt` holds the four AES state
+words in RAX to RDX and spills around them (+31.5M stack accesses). half
+removes that but copies the fourth output pointer and two table entries
+of the Huffman loop in front of their stores. Two more limits were
+measured on rijndael and zstd against all (`run-mr5f0aal` and
+`run-kg8s_ba_`, `run-zccxpf6h` and `run-4gq3bxrw`), counting a narrowed
+`x.gr64_abcd` value against `x.gr64_norex` too:
+
+| Limit | rijndael − all | zstd − all |
+|---|---:|---:|
+| overlapping values, all registers | −7,306,884 (−4.10%) | +126,730,862 (+0.0991%) |
+| overlapping values, one register spare | −11,772,202 (−6.60%) | +152,195,400 (+0.1190%) |
+| values live at once, all registers (live) | −7,509,853 (−4.21%) | 0 |
+| values live at once, one register spare | −8,727,667 (−4.89%) | +152,195,400 (+0.1190%) |
+
+netbench-url's +33,597 is `find_lcs` (+0.2%), a little more stack traffic
+and alignment padding.
+
+
 ## 2026-10-26: pressure scheduler, tied inputs and values across calls
 
 The two scheduler leads of the 2026-10-25 round (TODO.md, claude_2 items 1

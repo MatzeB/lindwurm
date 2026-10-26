@@ -1825,16 +1825,24 @@ legalization workstream.
   value. Remaining decoder stack traffic and high-byte extraction are
   separate follow-ups. The BLSR/BSR follow-up is described below.
 
-- **Huffman and histogram high-byte extraction.**
-  `HUF_decompress4X1_usingDTable_internal` shifts a loaded table entry in
-  llpc (`mov entry,tmp; shr $8,tmp; mov tmp.low,(out)`); llc stores
-  `%ah` directly. `HIST_count_parallel_wksp` uses
-  `mov word,tmp; shr $8,tmp; movzbl tmp.low,tmp` where llc uses
-  `movzbl %dh,index`. Huffman also retains variable-shift masks. High-byte
-  selection is medium-to-large effort: AH/BH/CH/DH cannot coexist with a
-  REX prefix, including one needed by an address register. LLVM's register
-  choices make the instructions encodable; replacing the final opcode
-  alone would be wrong. Separate this from the simpler shift-mask combine.
+- **Huffman and histogram high-byte extraction implemented.**
+  `HUF_decompress4X1_usingDTable_internal` stores a table entry's symbol
+  with `movb %ah, (out)` and `HIST_count_parallel_wksp` indexes with
+  `movzbl %dh, index`, as llc does: a zero extension or byte store that is
+  the only reader of a shift right by 8 reads the high byte
+  (`MOVZX32rr8_NOREX`, `MOV8mr_NOREX`). Their operands and addresses ask for
+  `x.gr64_abcd` and `x.gr64_norex`; values take those classes before
+  allocation, which keeps them there (doc/x86_isel.md, "High-byte
+  registers"; benchmark log 2026-10-26). A value keeps the class only
+  while it lives within its block and the values narrowed beside it leave
+  a register of the class; other readers take a copy. Left: the count does
+  not foresee the copies later readers will need, so values narrowed early
+  can fill the class and a later copy spills one; a value copied for two
+  high-byte readers takes two copies; fixed registers of the class (RCX
+  shift counts, RAX/RDX for division) are not counted, and neither the
+  pressure scheduler nor spill choice sees the class; LLVM's
+  `xor %ah, %al` parity step; 16-bit shifts. Huffman also retains
+  variable-shift masks.
 
 - **Decode table residency is a local issue, not the whole remaining gap.**
   The sequence loop reloads bases from stack slots after clobbering their
