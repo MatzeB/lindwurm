@@ -36,6 +36,146 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-25: LLVM test suite round, llpc against llc and clang
+
+A measurement round of the LLVM test-suite set on main `bf0a608a`, no
+compiler changes. llpc compiler snapshot `d7bdce0f…`; llc and clang
+21.1.8; suite `4eee8855a`; IR from clang 21.1.8 `-O3 -march=native`
+(Raptor Lake, AVX2/FMA, no AVX-512), the same IR for all three
+configurations (`llc -O2 -relocation-model=pic`; clang `-O3` optimizes
+it again). Default selection, `--code-size all`: 290 workloads of upstream
+`TEST_SUITE_BENCHMARKING_ONLY`, every one passing its output check in all
+three configurations. 65 of them are timed; the others are `timed = false`
+in `scripts/benchmarks.toml` (too short, I/O bound), checked and counted
+only. i5-1340P, fresh state `~/llparse_bench_state_claude2_round_20261025`,
+whose `reports/` holds the commands, outputs, JSON and `round.html`.
+
+- **perf**: user-space cycles, instructions, branch misses, `-r 3`, the
+  median of the three at each of four code positions (`--offsets 4`; no
+  timed entry is marked layout-insensitive) and their mean, pinned to
+  P-core CPU 2 (`--cpu 2` in the final run, since the perf key holds the
+  CPU), `-j 1`. In batches of 20 workloads, each started at a one-minute
+  load below 2 (0.89-1.09 at every start, about 1 during the runs).
+- **DynamoRIO 11.3.0** executed instructions of all 290 workloads, built
+  and profiled first with `-e '' -j 12` under `nice`, before any timing.
+
+```sh
+STATE=~/llparse_bench_state_claude2_round_20261025
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py --state $STATE \
+  --code-size all -c llpc -c llc -c clang -e '' --profile-summary \
+  --summary-top 0 -j 12 --json $STATE/reports/profile.json
+# perf, in batches of names from that run, each at load < 2
+.venv/bin/python scripts/bench.py --state $STATE --code-size all \
+  -c llpc -c llc -c clang -r 3 --offsets 4 -j 1 NAMES...
+# all cached but one batch, which moved from CPU 6 to CPU 2
+.venv/bin/python scripts/bench.py --state $STATE --code-size all \
+  -c llpc -c llc -c clang -r 3 --offsets 4 -j 1 --cpu 2 --profile-summary \
+  --summary-top 10 --json $STATE/reports/round.json \
+  --html $STATE/reports/round.html
+.venv/bin/python scripts/bench_diff.py dynamic $STATE/work/run-rhre_236 \
+  --a llc --b llpc --top 40 --json $STATE/reports/dynamic_all.json
+```
+
+Totals, ratios to llpc (the geometric mean of per-workload ratios in
+brackets):
+
+| Set | Metric | llpc | llc | clang |
+|---|---|---:|---:|---:|
+| 65 timed | cycles | 215.82G | 1.0236 [1.0241] | 1.0192 [1.0157] |
+| 65 timed | instructions | 470.79G | 1.0167 [1.0190] | 1.0128 [0.9997] |
+| 65 timed | branch misses | 1.131G | 1.0172 [1.0570] | 1.0171 [1.0706] |
+| 290 | DynamoRIO, whole process | 2511.05G | 1.0070 | 1.0014 |
+| 290 | DynamoRIO, executable | 2316.83G | 1.0076 | 1.0015 |
+
+llpc takes more than 2% more cycles than llc on 5 of the 65 timed
+workloads, and more than 2% fewer on 18. The worst by cycles, llpc/llc
+and llpc/clang (above 1: llpc slower); `spread` is the larger of llpc's
+and llc's range of cycles over the four code positions, relative to the
+mean; `sibling` is the most any sample saw the SMT sibling busy:
+
+| Workload | llpc cycles | /llc | /clang | llpc instructions | /llc | /clang | spread | sibling |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Prolangs-C++/life | 2.066G | 1.0538 | 1.0521 | 5.285G | 1.0636 | 1.0637 | 1.2% | 1.7% |
+| Shootout-C++/methcall | 10.049G | 1.0452 | 1.0452 | 20.673G | 1.0001 | 1.0001 | 7.1% | 0.4% |
+| Applications/sqlite3 | 4.410G | 1.0376 | 1.0604 | 14.918G | 0.9829 | 1.0026 | 2.6% | 0.8% |
+| Misc/flops-5 | 1.504G | 1.0372 | 1.4793 | 3.811G | 1.0143 | 1.4068 | 0.0% | 2.3% |
+| Shootout/fib2 | 4.179G | 1.0257 | 1.0257 | 9.695G | 0.7306 | 0.7306 | 23.9% | 0.9% |
+| McCat/17-bintr | 0.224G | 1.0176 | 1.0135 | 0.157G | 1.0656 | 1.0705 | 10.0% | 0.0% |
+| Shootout-C++/lists | 6.900G | 1.0134 | 1.0109 | 21.846G | 1.0014 | 1.0009 | 0.0% | 0.5% |
+| Ptrdist/ft | 1.675G | 1.0116 | 1.0357 | 0.701G | 0.9750 | 1.0118 | 1.4% | 2.1% |
+| Misc/flops-8 | 1.473G | 1.0107 | 1.0087 | 3.802G | 1.0429 | 1.0405 | 0.0% | 2.4% |
+| Misc/salsa20 | 11.639G | 1.0073 | 1.0079 | 44.715G | 1.0212 | 0.9970 | 0.0% | 0.0% |
+
+The worst by instructions:
+
+| Workload | llpc cycles | /llc | /clang | llpc instructions | /llc | /clang | spread | sibling |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Misc/mandel | 0.691G | 0.9604 | 0.9637 | 2.496G | 1.0830 | 1.0820 | 0.0% | 0.0% |
+| McCat/12-IOtest | 0.528G | 0.9992 | 0.9992 | 1.044G | 1.0721 | 1.0721 | 8.3% | 5.0% |
+| Misc/flops-7 | 1.275G | 1.0038 | 1.0038 | 2.453G | 1.0700 | 1.0700 | 0.0% | 0.0% |
+| McCat/17-bintr | 0.224G | 1.0176 | 1.0135 | 0.157G | 1.0656 | 1.0705 | 10.0% | 0.0% |
+| Prolangs-C++/life | 2.066G | 1.0538 | 1.0521 | 5.285G | 1.0636 | 1.0637 | 1.2% | 1.7% |
+| Misc/pi | 1.360G | 1.0018 | 0.9956 | 0.801G | 1.0527 | 0.9302 | 0.7% | 2.6% |
+| Fhourstones-3.1 | 2.325G | 1.0059 | 1.0017 | 4.022G | 1.0455 | 1.0462 | 2.1% | 1.4% |
+| Misc/flops-6 | 1.392G | 1.0069 | 1.0069 | 3.646G | 1.0429 | 1.0429 | 0.0% | 2.4% |
+| Misc/flops-8 | 1.473G | 1.0107 | 1.0087 | 3.802G | 1.0429 | 1.0405 | 0.0% | 2.4% |
+| CoyoteBench/huffbench | 25.927G | 0.9572 | 0.9601 | 76.724G | 1.0390 | 1.0390 | 7.2% | 0.3% |
+
+The largest wins by cycles: Shootout-C++/ackermann 0.6291, Trimaran/enc-md5
+0.7881, BenchmarkGame/recursive 0.7920, FreeBench/mason 0.8721,
+Rodinia/pathfinder 0.9178, Shootout/methcall 0.9279.
+
+**Per function**, DynamoRIO, executable instructions, llpc - llc, the
+largest excess in the timed workloads (`(%rsp)` counts loads, stores and
+read-modify-writes):
+
+| Workload | Function | llc | llpc | llpc - llc | `(%rsp)` |
+|---|---|---:|---:|---:|---:|
+| CoyoteBench/huffbench | `compdecomp` | 73.59G | 76.48G | +2.89G (+3.9%) | +360 |
+| Misc/salsa20 | `salsa20` | 39.77G | 41.29G | +1.51G (+3.8%) | -134M |
+| Prolangs-C++/life | `living::sums` | 1.473G | 1.776G | +303M (+20.6%) | +404M |
+| Adobe-C++/functionobjects | `less_than_function2` | 683M | 911M | +228M (+33.3%) | 0 |
+| Misc/mandel | `mandel` | 875M | 1.075G | +200M (+22.9%) | -25M |
+| PathFinder | `Bitfield_nodeVisited` | 1.463G | 1.659G | +195M (+13.3%) | 0 |
+| Fhourstones-3.1 | `ab` | 3.685G | 3.862G | +177M (+4.8%) | +169M |
+| Applications/sqlite3 | `sqlite3VdbeExec` | 4.144G | 4.317G | +173M (+4.2%) | +7M |
+| Misc/flops-6, -7, -8 | `main` | | | +156M each | |
+| McGill/queens | `find` | 4.209G | 4.339G | +131M (+3.1%) | +379M |
+| BitBench/five11 | `main` | 1.759G | 1.875G | +116M (+6.6%) | +49M |
+
+Over all 290 workloads llpc executes 0.8% fewer instructions than llc in
+the executable: 14.4G fewer pushes and 11.7G fewer pops, 9.8G more
+`(%rsp)` accesses, 2.1G fewer direct and indirect jumps.
+`dynamic_all.txt` in the reports lists the 40 largest function changes
+over the whole set, untimed workloads included.
+
+What the five cycle losses above 2% look like in the counts:
+
+- **life**: `living::sums` executes 20.6% more instructions, a third of
+  them `(%rsp)` accesses (+404M), the program's whole instruction excess.
+- **Shootout-C++/methcall**: the same instructions as llc within a few;
+  the C version of the same program is 0.9279 the other way, and the
+  positions spread 7.1% (C 25.1%). Likely layout, not code.
+- **sqlite3**: 1.7% fewer instructions but 3.8% more cycles;
+  `sqlite3VdbeExec` executes 173M more, `sqlite3MemCompare` 143M and
+  `patternCompare` 110M fewer.
+- **flops-5**: `main` 1.4% more instructions, 416M `vmovups` where llc
+  has 312M `vmovsd`, and 52M `vxorps` fewer; against clang, which
+  reoptimizes, 1.48.
+- **fib2**: 26.9% fewer instructions in `fib`, 2.6% more cycles, with a
+  23.9% spread over code positions; the C++ `fibo`, the same function,
+  is at 0.9929. Within layout noise.
+
+**Noise.** Three samples ran with the SMT sibling busy for more than 5%
+(Misc/flops-1 with clang, BenchmarkGame/recursive with llc and clang);
+they were measured again with `--remeasure-perf` at loads of 0.8 and
+1.3, and the numbers here are those: at most 5.0% sibling activity
+(McCat/12-IOtest). Code position dominates the layout-sensitive
+programs: yacr2 moves by 26.4%, Shootout/methcall 25.1%, fibo 24.7%,
+fib2 23.9%, ackermann 20.2% and 17.5%, so their ratios within that range
+say little about code quality. A first pass had batch 4 measured on CPU 6; the
+final run on CPU 2 measured those 20 workloads again.
+
 ## 2026-10-25: sign extension of a sum of two values, `zext nneg` merged
 
 Branch `claude_2_sext_sum`, TODO.md "Leads 2026-10-22 SPEC (claude_2)"
