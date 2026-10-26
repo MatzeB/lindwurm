@@ -179,6 +179,22 @@ capacity, and costs a `vmovaps` per unrolled copy, so the order with the
 shuffles first, which the normal scheduler gives, stays
 (`test/x86/schedule/pressure_tied_input.mi`).
 
+A value of a bank that a call clobbers and that lives across the call takes
+a callee-saved register, saved and restored, or a stack slot. The demand at
+the call counts the clobbered registers, so such values show as excess only
+once they outnumber the callee-saved registers; below that the scheduler
+counts them as well, at each call, together with the copies. The search
+cannot find most of the orders that need fewer: it builds a schedule from
+the bottom and places work behind a call while the call itself is still
+unscheduled, and it sees what crossing the call costs only when it reaches
+the call. After the search, every call therefore gets a second look: work
+behind it moves in front of it, together with whatever it needs from behind
+the call, where one of its inputs from in front of the call dies there and
+the complete schedule ranks better. In Prolangs-C++/life's `grass::next`
+the comparison of two loaded counts and the `cmov` selecting a vtable go in
+front of `operator new`, and the selected pointer crosses it instead of
+both counts (`test/x86/schedule/pressure_call_crossing.mi`).
+
 ## Registers the allocator does not assign
 
 The stack pointer, and the frame pointer where one is reserved, are not

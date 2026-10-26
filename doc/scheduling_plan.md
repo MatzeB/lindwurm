@@ -174,14 +174,14 @@ The search ranks partial schedules by this lexicographic key:
 
 ```text
 (peak_excess, adjacency_misses, excess_area, sum_b peak_b, live_area,
- unspillable_area, tied_copies)
+ unspillable_area, tied_copies + call_crossings)
 ```
 
 and complete ones, the incumbent among them, by
 
 ```text
-(peak_excess, adjacency_misses, excess_area, tied_copies, sum_b peak_b,
- live_area, unspillable_area)
+(peak_excess, adjacency_misses, excess_area, tied_copies + call_crossings,
+ sum_b peak_b, live_area, unspillable_area)
 ```
 
 `adjacency_misses` counts requested pairs (macro fusion) left apart.
@@ -189,8 +189,10 @@ and complete ones, the incumbent among them, by
 boundaries; it prefers shorter fixed-register lifetimes after the pressure
 metrics tie. `tied_copies` counts tied inputs that outlive their instruction
 and that no dying input can be commuted with: each is a copy the allocator
-inserts. A peak below capacity costs nothing in a finished schedule, a copy
-costs an instruction; in a partial one the peak still predicts excess to come,
+inserts. `call_crossings` counts, at each operation that clobbers registers,
+the values of the clobbered banks that live past it: each takes a
+callee-saved register or a spill. A peak below capacity costs nothing in a
+finished schedule, a copy costs an instruction; in a partial one the peak still predicts excess to come,
 and ranking copies ahead of it there loses schedules without excess.
 All exact ties retain stable input-derived order; a complete tie with the
 incumbent keeps the incumbent.
@@ -214,7 +216,10 @@ the next live frontier, and cumulative objective. Start with the incumbent as a
 complete valid answer. Perform a width-one greedy run, then a beam run when the
 block is small enough. Compare their complete answers against the incumbent.
 Beam search is not guaranteed to beat greedy, which is why both answers are
-retained.
+retained. The better one then gets a pass over its calls: work behind a call
+that, with its predecessors behind the call, does not depend on it and in
+which an input from in front of the call dies moves in front of the call,
+kept where the complete schedule ranks better (`_hoist_above_calls()`).
 
 The prototype's tunable `PressureScheduleOptions` defaults are:
 
@@ -225,6 +230,7 @@ The prototype's tunable `PressureScheduleOptions` defaults are:
 | Largest block searched at all | 512 operations |
 | Legal ready candidates considered per state | 32 |
 | Candidate evaluations per search run | 20,000 |
+| Orders tried per block by moving work in front of a call | 64 |
 
 These are initial engineering budgets, not empirically established best values.
 A block can run both searches, so the total evaluation budget is twice the

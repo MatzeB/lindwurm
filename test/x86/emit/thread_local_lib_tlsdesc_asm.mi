@@ -65,9 +65,9 @@ func @lib_bump {
 // 	addl	%fs:(%rax), %ecx
 // 	movl	%ecx, %fs:(%rax)
 // 	movslq	%ecx, %rcx
-// 	movslq	%edi, %rdx
 // 	leaq	_TLS_MODULE_BASE_@tlsdesc(%rip), %rax
 // 	callq	*_TLS_MODULE_BASE_@tlscall(%rax)
+// 	movslq	%edi, %rdx
 // 	movq	%rdx, %rsi
 // 	addq	%fs:lib_ld@DTPOFF(%rax), %rsi
 // 	addq	%rsi, %rcx

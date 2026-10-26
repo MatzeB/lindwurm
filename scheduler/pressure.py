@@ -19,6 +19,7 @@ from ir.ir import TERMINATOR, Block, Operation, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
+    MI_CLOBBERS,
     FixedRegisterResult,
     RegisterClassOperand,
     clobbered_register_units,
@@ -48,6 +49,8 @@ class PressureScheduleOptions:
     max_operations: int = 512
     ready_limit: int = 32
     max_evaluations: int = 20_000
+    # Orders tried per block by moving work in front of a call.
+    max_call_hoists: int = 64
 
     def __post_init__(self) -> None:
         if (
@@ -57,6 +60,7 @@ class PressureScheduleOptions:
                 self.max_operations,
                 self.ready_limit,
                 self.max_evaluations,
+                self.max_call_hoists,
             )
             < 1
         ):
@@ -92,6 +96,7 @@ class _State:
     peaks: tuple[int, ...]
     excess_area: int = 0
     copies: int = 0
+    call_crossings: int = 0
     live_area: int = 0
     unspillable_area: int = 0
     adjacency_misses: int = 0
@@ -112,6 +117,9 @@ class _BlockProblem:
     # Per operation: each tied input's bit and the bits of the inputs it can
     # be commuted with.
     ties: list[tuple[tuple[int, int], ...]]
+    # Per operation: the banks, as bits of their indices, whose registers it
+    # clobbers.
+    clobbered_banks: list[int]
     adjacency_predecessors: dict[int, int] = field(default_factory=dict)
     # Footprint depends on which operands cross, not on unrelated live values.
     footprints: dict[tuple[int, int, int], int] = field(default_factory=dict)
@@ -126,7 +134,7 @@ class _BlockProblem:
             sum(state.peaks),
             state.live_area,
             state.unspillable_area,
-            state.copies,
+            state.copies + state.call_crossings,
         )
 
     def final_key(self, state: _State) -> tuple[int, ...]:
@@ -136,7 +144,7 @@ class _BlockProblem:
             self._excess(state),
             state.adjacency_misses,
             state.excess_area,
-            state.copies,
+            state.copies + state.call_crossings,
             sum(state.peaks),
             state.live_area,
             state.unspillable_area,
@@ -184,6 +192,13 @@ class _BlockProblem:
         for tied, partners in self.ties[index]:
             if tied & through and not partners & ~through:
                 copies += 1
+        # Every value of a bank a call clobbers that lives past it takes a
+        # callee-saved register, saved and restored, or a spill.
+        crossings = 0
+        clobbered_banks = self.clobbered_banks[index]
+        if clobbered_banks:
+            for bank_index in _bits(clobbered_banks):
+                crossings += (through & self.bank_values[bank_index]).bit_count()
         misses, pending = state.adjacency_misses, state.pending_first
         if weight:
             if pending >= 0 and pending != index:
@@ -201,6 +216,7 @@ class _BlockProblem:
                 for count, bank in zip(pressure, self.banks, strict=True)
             ),
             state.copies + copies,
+            state.call_crossings + crossings,
             state.live_area
             + weight * sum((live & mask).bit_count() for mask in self.bank_values),
             state.unspillable_area + weight * unspillable_count,
@@ -254,6 +270,7 @@ def _problem(
     definitions: list[int] = []
     clobbers: list[int] = []
     ties: list[tuple[tuple[int, int], ...]] = []
+    clobbered_banks: list[int] = []
     for i, operation in enumerate(operations):
         inputs = [operand.value for operand in operation.operands]
         dependencies = list(inputs)
@@ -281,6 +298,12 @@ def _problem(
         definitions.append(result_bits)
         clobbers.append(clobbered_register_units(operation) & unspillable_units)
         ties.append(_ties(operation, value_bit, can_commute))
+        banks_clobbered = 0
+        if operation.has_trait(MI_CLOBBERS):
+            for bank_index, bank in enumerate(banks):
+                if bank.mask(operation.properties.clobbers):
+                    banks_clobbered |= 1 << bank_index
+        clobbered_banks.append(banks_clobbered)
     live = 0
     for value in live_out:
         live |= value_bit(value)
@@ -295,6 +318,7 @@ def _problem(
         successors,
         clobbers,
         ties,
+        clobbered_banks,
     )
     initial = _State(
         (1 << len(operations)) - 1,
@@ -415,6 +439,96 @@ def schedule_adjacent(
             block.operations[:] = candidate
 
 
+def _evaluate_indices(
+    problem: _BlockProblem, initial: _State, order: list[int]
+) -> _State | None:
+    state: _State | None = initial
+    for index in reversed(order):
+        state = problem.step(state, index)
+        if state is None:
+            return None
+    return state
+
+
+def _hoist_above_calls(
+    problem: _BlockProblem,
+    initial: _State,
+    state: _State,
+    options: PressureScheduleOptions,
+    statistics: PressureScheduleStatistics,
+) -> _State:
+    """Move work that follows a call, with what it needs from behind the
+    call, in front of it, where that improves the final key.
+
+    The search builds schedules from the bottom: it places such work below
+    the call while the call is still unscheduled and only sees what living
+    across the call costs once it reaches the call. A comparison and the
+    `cmov` reading its flags, both behind the call, keep their two inputs
+    live across it where the selected value alone would do.
+    """
+    calls = [i for i in reversed(state.reverse_order) if problem.clobbered_banks[i]]
+    if not calls:
+        return state
+    predecessors = [0] * len(problem.operations)
+    for index, successors in enumerate(problem.successors):
+        for successor in _bits(successors):
+            predecessors[successor] |= 1 << index
+    order = list(reversed(state.reverse_order))
+    best = state
+    tries = 0
+    for call in calls:
+        position = order.index(call)
+        after = 0
+        for index in order[position + 1 :]:
+            after |= 1 << index
+        for candidate in order[position + 1 :]:
+            if not after >> candidate & 1:
+                continue
+            # What the candidate needs from behind the call moves with it.
+            group = 0
+            pending = 1 << candidate
+            while pending:
+                bit = pending & -pending
+                pending ^= bit
+                if not group & bit:
+                    group |= bit
+                    pending |= predecessors[bit.bit_length() - 1] & after
+            if any(predecessors[i] >> call & 1 for i in _bits(group)):
+                continue
+            # Only a group in which an input from in front of the call dies
+            # can shorten what crosses it.
+            reads = defined = later = 0
+            for i in _bits(group):
+                reads |= problem.uses[i]
+                defined |= problem.definitions[i]
+            for i in _bits(after & ~group):
+                later |= problem.uses[i]
+            if not reads & ~defined & ~later & ~initial.live:
+                continue
+            if tries == options.max_call_hoists:
+                statistics.budget_exhaustions += 1
+                statistics.candidate_evaluations += tries
+                return best
+            tries += 1
+            behind = order[position + 1 :]
+            trial = [
+                *order[:position],
+                *(i for i in behind if group >> i & 1),
+                call,
+                *(i for i in behind if not group >> i & 1),
+            ]
+            score = _evaluate_indices(problem, initial, trial)
+            if score is not None and problem.final_key(score) < problem.final_key(best):
+                # The rest of the loop walks the old order behind the call;
+                # what moved is no longer behind it.
+                order = trial
+                best = score
+                position = order.index(call)
+                after &= ~group
+    statistics.candidate_evaluations += tries
+    return best
+
+
 def _dominates(first: _State, second: _State) -> bool:
     """Only compare equivalent suffix sets; future live sets then agree."""
     return (
@@ -423,6 +537,7 @@ def _dominates(first: _State, second: _State) -> bool:
         and all(a <= b for a, b in zip(first.peaks, second.peaks, strict=True))
         and first.excess_area <= second.excess_area
         and first.copies <= second.copies
+        and first.call_crossings <= second.call_crossings
         and first.live_area <= second.live_area
         and first.unspillable_area <= second.unspillable_area
         and first.adjacency_misses <= second.adjacency_misses
@@ -543,6 +658,7 @@ def schedule_pressure(
             )
             if problem.final_key(alternative) < problem.final_key(best):
                 best = alternative
+        best = _hoist_above_calls(problem, initial, best, options, statistics)
         if best is baseline:
             continue
         unscheduled = [op for op in block.operations if op.has_trait(UNSCHEDULED)]
