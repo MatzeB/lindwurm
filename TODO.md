@@ -814,14 +814,15 @@ bits (`imul %ebp,%r10d; shl $0x21`): only the low 31 bits of the product are
 demanded.
 
 **L12. Vector qword multiplies from narrower values (selection with known
-bits, S).** gsm `Gsm_RPE_Encoding`: +11M (+45%). `mul <N x i64>` of
-sign-extended dwords uses the three-`vpmuludq` expansion, where llc uses
-`vpmuldq`. zstd `HUF_compress_internal` (codex_3's lead, verified): the
-operands are `and splat(255)` and `zext <4 x i32>`, so the upper dwords are
-zero and one `vpmuludq` would do. llpc emits 3 `vpmuludq`, 2 `vpsrlq`,
-`vpsllq` and 2 `vpaddq` per multiply, after a `vandps` and a `vpmovzxdq`
-(rechecked by compiling zstd's IR on `16709397`). llc's `combineMulToPMULDQ`/
-`PMULUDQ` checks sign and zero bits.
+bits): implemented.** `qword_product_opcode()` decides PMULDQ/PMULUDQ by
+sign bits and known zero high dwords, as LLVM's `combineMulToPMULDQ()`
+does, through constants, extensions, shifts, masks, logic and sums
+(x86/isel/integer_multiply.py): zstd `HUF_compress_internal`'s `and
+splat(255)` times `zext` is one `vpmuludq`, gsm `Gsm_RPE_Encoding`'s sums
+of word extensions times constants are `vpmuldq`. Left: a factor that is
+a broadcast scalar (one product in `Gsm_RPE_Encoding`); LLVM follows the
+scalar's bits. See `test/x86/vector/multiply_bounds_asm.mi`. Results in
+`doc/benchmark_log.md`.
 
 **L13. `llvm.abs` on qword vectors scalarized (vector legalization):
 implemented.** Vector legalization expands qword `abs` without AVX-512, and

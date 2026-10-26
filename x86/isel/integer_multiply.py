@@ -12,7 +12,7 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import declare_function, emit_before, replace_pure
-from llvm_ir.constants import ConstantInt, ConstantVector
+from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType
 from mir.mifunction import MIFunction
 from x86.gen.features import X86Feature
@@ -23,45 +23,124 @@ PMADD_INTRINSICS = {
 }
 
 
-def _fits_dwords(value: Value, *, signed: bool) -> bool:
-    """Every qword is an exact signed/unsigned extension of a dword."""
+# How deep the known-bits walks below look through operands.
+_KNOWN_BITS_DEPTH = 6
+
+
+def _lanes(value: Value) -> list[int] | None:
+    """The lanes of a constant integer vector, None for another value."""
+    if not g.matches(value, ops.I_Constant):
+        return None
+    constant = g.payload(value)
+    if isinstance(constant, ConstantAggregateZero):
+        return [0]
+    if isinstance(constant, ConstantVector) and all(
+        isinstance(lane, ConstantInt) for lane in constant.operands
+    ):
+        return [lane.value for lane in constant.operands]  # ty: ignore[unresolved-attribute]
+    return None
+
+
+def _lane_bits(value: Value) -> int | None:
+    """The width of the integer lanes of `value`, None for another type."""
+    typ = g.value_type(value)
+    if isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType):
+        return typ.element_type.bits
+    return None
+
+
+def _counts(value: Value, width: int) -> list[int] | None:
+    """The constant shift counts of a vector, if all are in range."""
+    counts = _lanes(value)
+    if counts is None or not all(0 <= count < width for count in counts):
+        return None
+    return counts
+
+
+def sign_bits(value: Value, depth: int = 0) -> int:
+    """How many of the high bits of every lane of `value` are known to equal
+    its sign bit, at least 1, as LLVM's `ComputeNumSignBits()` counts them
+    for constants, extensions, shifts by constants, sums and logic."""
+    width = _lane_bits(value)
+    if width is None:
+        return 1
+    lanes = _lanes(value)
+    if lanes is not None:
+        return min(
+            width + 1 - (lane if lane >= 0 else ~lane).bit_length() for lane in lanes
+        )
     operation = g.defining_op(value)
-    if operation is None:
-        return False
-    if operation.name in (ops.I_SExt, ops.I_ZExt):
-        source = g.value_type(operation.operands[0].value)
-        if not isinstance(source, VectorType) or not isinstance(
-            source.element_type, IntegerType
-        ):
-            return False
-        width = source.element_type.bits
-        return width <= 32 and (
-            (operation.name is ops.I_SExt and signed)
-            or (operation.name is ops.I_ZExt and (not signed or width < 32))
-        )
-    if operation.name is (ops.I_AShr if signed else ops.I_LShr):
-        counts = g.payload(operation.operands[1].value)
-        return isinstance(counts, ConstantVector) and all(
-            isinstance(lane, ConstantInt) and 32 <= lane.value < 64
-            for lane in counts.operands
-        )
-    return False
+    if operation is None or depth > _KNOWN_BITS_DEPTH:
+        return 1
+    name = operation.name
+    inputs = g.data_inputs(operation)
+    source = _lane_bits(inputs[0]) if inputs else None
+    if name is ops.I_SExt and source is not None:
+        return width - source + sign_bits(inputs[0], depth + 1)
+    if name is ops.I_ZExt and source is not None and source < width:
+        return width - source + zero_bits(inputs[0], depth + 1)
+    if name in (ops.I_AShr, ops.I_LShr, ops.I_Shl):
+        counts = _counts(inputs[1], width)
+        if counts is None:
+            return 1
+        if name is ops.I_Shl:
+            return max(1, sign_bits(inputs[0], depth + 1) - max(counts))
+        if name is ops.I_LShr:
+            return max(1, zero_bits(value, depth))
+        return min(width, sign_bits(inputs[0], depth + 1) + min(counts))
+    if name in (ops.I_Add, ops.I_Sub):
+        return max(1, min(sign_bits(v, depth + 1) for v in inputs) - 1)
+    if name in (ops.I_And, ops.I_Or, ops.I_Xor):
+        return min(sign_bits(v, depth + 1) for v in inputs)
+    return 1
+
+
+def zero_bits(value: Value, depth: int = 0) -> int:
+    """How many of the high bits of every lane of `value` are known to be
+    zero, as LLVM's `computeKnownBits()` finds them for constants,
+    extensions, right shifts by constants, masks and logic."""
+    width = _lane_bits(value)
+    if width is None:
+        return 0
+    lanes = _lanes(value)
+    if lanes is not None:
+        return min(width - lane.bit_length() if lane >= 0 else 0 for lane in lanes)
+    operation = g.defining_op(value)
+    if operation is None or depth > _KNOWN_BITS_DEPTH:
+        return 0
+    name = operation.name
+    inputs = g.data_inputs(operation)
+    source = _lane_bits(inputs[0]) if inputs else None
+    if name is ops.I_ZExt and source is not None:
+        return width - source + zero_bits(inputs[0], depth + 1)
+    if name is ops.I_SExt and source is not None:
+        known = zero_bits(inputs[0], depth + 1)
+        return width - source + known if known else 0
+    if name in (ops.I_LShr, ops.I_AShr):
+        counts = _counts(inputs[1], width)
+        known = zero_bits(inputs[0], depth + 1)
+        if counts is None or (name is ops.I_AShr and not known):
+            return 0
+        return min(width, known + min(counts))
+    if name is ops.I_And:
+        return max(zero_bits(v, depth + 1) for v in inputs)
+    if name in (ops.I_Or, ops.I_Xor):
+        return min(zero_bits(v, depth + 1) for v in inputs)
+    return 0
 
 
 def qword_product_opcode(a: Value, b: Value, features: X86Feature) -> str | None:
-    """Multiply bounded qword lanes with one widening dword multiply.
+    """Multiply bounded qword lanes with one widening dword multiply, as
+    LLVM's `combineMulToPMULDQ()` does: PMULDQ with SSE4.1 where both
+    factors have more than 32 sign bits (`sign_bits()`), else PMULUDQ where
+    the high dwords of both are zero (`zero_bits()`).
 
-    The selected instruction reads each qword's low dword, interpreting it
-    according to the proven extension. Full-width and mixed signed/unsigned
-    factors retain the ordinary modulo-i64 sequence.
+    The selected instruction reads each qword's low dword, which then holds
+    the whole factor. Other factors retain the modulo-i64 sequence.
     """
-    if (
-        X86Feature.FeatureSSE41 in features
-        and _fits_dwords(a, signed=True)
-        and _fits_dwords(b, signed=True)
-    ):
+    if X86Feature.FeatureSSE41 in features and sign_bits(a) > 32 and sign_bits(b) > 32:
         return "PMULDQ"
-    if _fits_dwords(a, signed=False) and _fits_dwords(b, signed=False):
+    if zero_bits(a) >= 32 and zero_bits(b) >= 32:
         return "PMULUDQ"
     return None
 

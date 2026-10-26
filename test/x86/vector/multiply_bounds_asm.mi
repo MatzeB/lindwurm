@@ -1,0 +1,222 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Qword products whose factors known bits bound to dwords take one
+// vpmuludq (high dwords zero) or vpmuldq (more than 32 sign bits): masks,
+// sums of extensions, shifts and constants. A 33-bit mask keeps the full
+// product. Execution: cg.multiply_bounds.t.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare void @masks(ptr, ptr, ptr) #0
+declare void @wide_mask(ptr, ptr, ptr) #0
+declare void @sum_constant(ptr, ptr, ptr) #0
+declare void @shifts(ptr, ptr, ptr) #0
+declare void @mask_constant(ptr, ptr, ptr) #0
+attributes #0 = { nounwind "target-features"="+avx2" }
+}
+g = import generic
+func @masks {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4294967295, i64 4294967295, i64 4294967295, i64 4294967295>"]
+    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 255, i64 255, i64 255, i64 255>"]
+    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %4:state = g.load [align=1] %b, %0
+    %xm:llvm<<4 x i64>> = g.and %x, %2
+    %ym:llvm<<4 x i64>> = g.and %y, %1
+    %r:llvm<<4 x i64>> = g.mul %xm, %ym
+    %5:state = g.store [align=1] %r, %out, %6
+    %6:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// masks:
+// 	vmovups	.Lconst.masks.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff(%rip), %ymm0
+// 	vandps	(%rdi), %ymm0, %ymm0
+// 	vmovups	.Lconst.masks.v256.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff(%rip), %ymm1
+// 	vandps	(%rsi), %ymm1, %ymm1
+// 	vpmuludq	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.masks.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff:
+// 	.quad	255
+// 	.quad	255
+// 	.quad	255
+// 	.quad	255
+// .section	.rodata
+// .Lconst.masks.v256.00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff:
+// 	.quad	4294967295
+// 	.quad	4294967295
+// 	.quad	4294967295
+// 	.quad	4294967295
+// ```
+func @wide_mask {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 255, i64 255, i64 255, i64 255>"]
+    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 8589934591, i64 8589934591, i64 8589934591, i64 8589934591>"]
+    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %4:state = g.load [align=1] %b, %0
+    %xm:llvm<<4 x i64>> = g.and %x, %2
+    %ym:llvm<<4 x i64>> = g.and %y, %1
+    %r:llvm<<4 x i64>> = g.mul %xm, %ym
+    %5:state = g.store [align=1] %r, %out, %6
+    %6:state = g.state_join %3:state, %4:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// wide_mask:
+// 	vmovups	.Lconst.wide_mask.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff(%rip), %ymm0
+// 	vandps	(%rsi), %ymm0, %ymm0
+// 	vmovups	.Lconst.wide_mask.v256.00000001ffffffff00000001ffffffff00000001ffffffff00000001ffffffff(%rip), %ymm1
+// 	vandps	(%rdi), %ymm1, %ymm1
+// 	vpsrlq	$32, %ymm0, %ymm2
+// 	vpmuludq	%ymm2, %ymm1, %ymm2
+// 	vpsrlq	$32, %ymm1, %ymm3
+// 	vpmuludq	%ymm0, %ymm3, %ymm3
+// 	vpaddq	%ymm3, %ymm2, %ymm2
+// 	vpmuludq	%ymm0, %ymm1, %ymm1
+// 	vpsllq	$32, %ymm2, %ymm2
+// 	vpaddq	%ymm2, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdx)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.wide_mask.v256.00000001ffffffff00000001ffffffff00000001ffffffff00000001ffffffff:
+// 	.quad	8589934591
+// 	.quad	8589934591
+// 	.quad	8589934591
+// 	.quad	8589934591
+// .section	.rodata
+// .Lconst.wide_mask.v256.00000000000000ff00000000000000ff00000000000000ff00000000000000ff:
+// 	.quad	255
+// 	.quad	255
+// 	.quad	255
+// 	.quad	255
+// ```
+func @sum_constant {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 -374, i64 -374, i64 -374, i64 -374>"]
+    %x:llvm<<4 x i64>>, %2:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %3:state = g.load [align=1] %b, %0
+    %xw:llvm<<4 x i16>> = g.trunc %x
+    %yw:llvm<<4 x i16>> = g.trunc %y
+    %xs:llvm<<4 x i64>> = g.sext %xw
+    %ys:llvm<<4 x i64>> = g.sext %yw
+    %s:llvm<<4 x i64>> = g.add %xs, %ys
+    %r:llvm<<4 x i64>> = g.mul %s, %1
+    %4:state = g.store [align=1] %r, %out, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// sum_constant:
+// 	vmovups	(%rdi), %ymm0
+// 	vpshufd	$136, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpunpcklqdq	%xmm1, %xmm0, %xmm1
+// 	vpslld	$16, %xmm1, %xmm1
+// 	vpsrad	$16, %xmm1, %xmm1
+// 	vpackssdw	%xmm1, %xmm1, %xmm1
+// 	vpmovsxwq	%xmm1, %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpshufd	$136, %ymm1, %ymm1
+// 	vextracti128	$1, %ymm1, %xmm2
+// 	vpunpcklqdq	%xmm2, %xmm1, %xmm2
+// 	vpslld	$16, %xmm2, %xmm2
+// 	vpsrad	$16, %xmm2, %xmm2
+// 	vpackssdw	%xmm2, %xmm2, %xmm2
+// 	vpmovsxwq	%xmm2, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	vpmuldq	.Lconst.sum_constant.v256.fffffffffffffe8afffffffffffffe8afffffffffffffe8afffffffffffffe8a(%rip), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.sum_constant.v256.fffffffffffffe8afffffffffffffe8afffffffffffffe8afffffffffffffe8a:
+// 	.quad	18446744073709551242
+// 	.quad	18446744073709551242
+// 	.quad	18446744073709551242
+// 	.quad	18446744073709551242
+// ```
+func @shifts {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 33, i64 33, i64 33, i64 33>"]
+    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 40, i64 40, i64 40, i64 40>"]
+    %3:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 40, i64 40, i64 40, i64 40>"]
+    %x:llvm<<4 x i64>>, %4:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %5:state = g.load [align=1] %b, %0
+    %xl:llvm<<4 x i64>> = g.shl %x, %3
+    %xs:llvm<<4 x i64>> = g.ashr %xl, %2
+    %ys:llvm<<4 x i64>> = g.lshr %y, %1
+    %r:llvm<<4 x i64>> = g.mul %xs, %ys
+    %6:state = g.store [align=1] %r, %out, %7
+    %7:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6
+  ^exit(%8:state):
+}
+// ```output
+// shifts:
+// 	vmovups	(%rdi), %ymm0
+// 	vpsllq	$40, %ymm0, %ymm0
+// 	vpsrlq	$40, %ymm0, %ymm0
+// 	vmovups	.Lconst.shifts.v256.0000000000800000000000000080000000000000008000000000000000800000(%rip), %ymm1
+// 	vxorps	%ymm1, %ymm0, %ymm0
+// 	vpsubq	%ymm1, %ymm0, %ymm0
+// 	vmovups	(%rsi), %ymm1
+// 	vpsrlq	$33, %ymm1, %ymm1
+// 	vpmuldq	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.shifts.v256.0000000000800000000000000080000000000000008000000000000000800000:
+// 	.quad	8388608
+// 	.quad	8388608
+// 	.quad	8388608
+// 	.quad	8388608
+// ```
+func @mask_constant {
+  attributes nounwind "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 70000, i64 70000, i64 70000, i64 70000>"]
+    %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 65535, i64 65535, i64 65535, i64 65535>"]
+    %x:llvm<<4 x i64>>, %3:state = g.load [align=1] %a, %0
+    %xm:llvm<<4 x i64>> = g.and %x, %2
+    %r:llvm<<4 x i64>> = g.mul %xm, %1
+    %4:state = g.store [align=1] %r, %out, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// mask_constant:
+// 	vmovups	.Lconst.mask_constant.v256.000000000000ffff000000000000ffff000000000000ffff000000000000ffff(%rip), %ymm0
+// 	vandps	(%rdi), %ymm0, %ymm0
+// 	vpmuludq	.Lconst.mask_constant.v256.0000000000011170000000000001117000000000000111700000000000011170(%rip), %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdx)
+// 	vzeroupper
+// 	retq
+// .section	.rodata
+// .Lconst.mask_constant.v256.0000000000011170000000000001117000000000000111700000000000011170:
+// 	.quad	70000
+// 	.quad	70000
+// 	.quad	70000
+// 	.quad	70000
+// .section	.rodata
+// .Lconst.mask_constant.v256.000000000000ffff000000000000ffff000000000000ffff000000000000ffff:
+// 	.quad	65535
+// 	.quad	65535
+// 	.quad	65535
+// 	.quad	65535
+// ```

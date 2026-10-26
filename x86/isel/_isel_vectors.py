@@ -2051,9 +2051,6 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
                 return folded
         return _multiply_dwords(ctx, block, a, b)
     assert element_bits(typ) == 64
-    narrowed = qword_product_opcode(a, b, ctx.policy.features)
-    if narrowed is not None:
-        return _binary(ctx, block, getattr(ins, f"I_{narrowed}rr"), a, b)
     factor = _splat_lane(a)
     if factor is not None:
         a, b = b, a
@@ -2064,14 +2061,17 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
         if factor & (factor - 1) == 0:
             # A GEP's stride: a shift.
             return _unary(ctx, block, ins.I_PSLLQri, a, factor.bit_length() - 1)
-        if factor < 1 << 32:
-            # No high half: the low product and one cross product, as LLVM
-            # multiplies by such a constant.
-            even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)
-            high_a = _unary(ctx, block, ins.I_PSRLQri, a, 32)
-            cross = _binary(ctx, block, ins.I_PMULUDQrr, high_a, b)
-            cross = _unary(ctx, block, ins.I_PSLLQri, cross, 32)
-            return _binary(ctx, block, ins.I_PADDQrr, even, cross)
+    narrowed = qword_product_opcode(a, b, ctx.policy.features)
+    if narrowed is not None:
+        return _binary(ctx, block, getattr(ins, f"I_{narrowed}rr"), a, b)
+    if factor is not None and 0 < factor < 1 << 32:
+        # No high half: the low product and one cross product, as LLVM
+        # multiplies by such a constant.
+        even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)
+        high_a = _unary(ctx, block, ins.I_PSRLQri, a, 32)
+        cross = _binary(ctx, block, ins.I_PMULUDQrr, high_a, b)
+        cross = _unary(ctx, block, ins.I_PSLLQri, cross, 32)
+        return _binary(ctx, block, ins.I_PADDQrr, even, cross)
     # (a0 + a1*2^32)(b0 + b1*2^32) modulo 2^64 needs the low product plus
     # both cross products; the high-high term disappears.
     even = _binary(ctx, block, ins.I_PMULUDQrr, a, b)

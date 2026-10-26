@@ -222,12 +222,18 @@ Implemented operations:
   remain available for other users. Currently only whole XMM and AVX2 YMM
   shapes match; wider and short shapes keep ordinary legalization.
 - Qword multiplies whose factors fit signed dwords use PMULDQ with
-  SSE4.1, or PMULUDQ when both fit unsigned dwords. Explicit extensions
-  and constant arithmetic/logical right shifts by at least 32 establish
-  these bounds. The existing extended operands supply the low dwords, so
-  this removes cross-product arithmetic without changing their meaning.
-  Factors without a proven common dword interpretation retain modulo-i64
-  multiplication. Native dword multiplication tries its memory form before
+  SSE4.1, or PMULUDQ when both fit unsigned dwords, as LLVM's
+  `combineMulToPMULDQ()` decides: more than 32 sign bits in both factors,
+  or zero high dwords in both. Known bits establish these bounds
+  (`sign_bits()` and `zero_bits()` in x86/isel/integer_multiply.py, after
+  LLVM's `ComputeNumSignBits()` and `computeKnownBits()`): constants,
+  extensions, shifts by constants, masks, other logic and sums, a few
+  operations deep. The factors' low dwords then hold their whole values,
+  so this removes cross-product arithmetic without changing their meaning.
+  A power-of-two constant factor stays a shift. Factors without a proven
+  common dword interpretation retain modulo-i64 multiplication; the bounds
+  do not follow broadcasts of scalars yet, whose bits LLVM's analysis
+  reads. Native dword multiplication tries its memory form before
   returning the PMULLD register form; short vectors cannot read a whole
   register from memory, and legacy SSE memory operands require alignment.
 - Scalar loads inserted into vectors fold into PINSRB/W/D, INSERTPS or
