@@ -33,8 +33,9 @@ from mir.register import RegisterClass, RegisterUnits
 
 type MakeCopy = Callable[[Operation, Value], Value]
 type CopyRegisterClass = Callable[[Value], RegisterClass | None]
-# Half-open ranges of positions in a block, twice the operation's index, a
-# copy taking the odd position in front of its reader.
+# Positions in a block are twice an operation's index, a copy taking the odd
+# position in front of its reader; ranges of them are half-open.
+type Positions = dict[Operation, int]
 type Ranges = dict[RegisterClass, list[tuple[int, int]]]
 
 
@@ -64,22 +65,22 @@ def _allocatable(
 
 
 def _local_range(
-    value: Value, block: Block, positions: dict[Operation, int]
+    value: Value, block: Block, positions: Positions, block_end: int
 ) -> tuple[int, int] | None:
     """Where `value` lives in `block`, or None if it lives beyond it."""
     owner = value.owner
     if owner is block:
         start = -1
     elif isinstance(owner, Operation) and owner.block is block:
-        start = 2 * positions[owner]
+        start = positions[owner]
     else:
         return None
     end = start + 1
     for use in value.uses:
         if isinstance(use, OpOperand) and use.owner.block is block:
-            end = max(end, 2 * positions[use.owner])
+            end = max(end, positions[use.owner])
         elif isinstance(use, BlockEdgeOperand) and use.owner.source is block:
-            end = max(end, 2 * len(positions))
+            end = max(end, block_end)
         else:
             return None
     return start, end
@@ -138,7 +139,10 @@ def constrain_operand_classes(
     """
     for block in function.blocks:
         operations = list(block.operations)
-        positions = {operation: index for index, operation in enumerate(operations)}
+        positions: Positions = {
+            operation: 2 * index for index, operation in enumerate(operations)
+        }
+        block_end = 2 * len(operations)
         ranges: Ranges = {}
         for operation in operations:
             constraints = operand_constraints(operation)
@@ -159,7 +163,7 @@ def constrain_operand_classes(
                 if _can_narrow(
                     function, value, register_class, allocatable, min_registers
                 ):
-                    live = _local_range(value, block, positions)
+                    live = _local_range(value, block, positions, block_end)
                     if (
                         live is not None
                         and 2 * (_overlapping(class_ranges, live) + 1) <= allocatable
@@ -172,5 +176,8 @@ def constrain_operand_classes(
                 assert isinstance(copy_type, RegisterClassResult)
                 copy_type.register_class = register_class
                 operand.set(copy)
-                position = 2 * positions[operation]
+                position = positions[operation]
+                copy_operation = copy.owner
+                assert isinstance(copy_operation, Operation)
+                positions[copy_operation] = position - 1
                 class_ranges.append((position - 1, position))
