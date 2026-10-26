@@ -36,6 +36,68 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-25: sqlite3 leads: frame density order, tail duplication after layout, unsigned switches
+
+The three fixable sqlite3 leads of R1 (TODO.md, "Leads 2026-10-25
+llvm-test-suite round"), one commit each on branch
+`claude_3_sqlite3_leads` from main `4a35fdec`: `aaef1054` frame objects by
+frequency-weighted density (l1), `2d90ba5e` tail duplication after layout
+and forwarding past lifetime ends (l2), `301c9914` unsigned planning of
+narrow switch selectors (l3). Each step is measured against the previous
+one, from pinned worktrees, with DynamoRIO executed instructions of the
+benchmark image (`-e '' --core any --profiler dynamorio`), no timing. IR as
+bench.py builds it (`-march=native`, i5-1340P), state
+`~/bench_state_claude3_leads`, runs `run-c0_89hqc` (zstd `train` and
+`decompress`; SPEC 2006 `403.gcc train.integrate`, `445.gobmk
+train.nicklas4`, `456.hmmer train.leng100`, `462.libquantum train.143_25`)
+and `run-pk44_1cd` (27 LLVM test-suite programs: sqlite3, lua, siod, SPASS,
+minisat, lencod, oggenc, ClamAV, kimwitu++, hexxagon, lambda, spiff, aha,
+mafft, Ptrdist bc, fourinarow, netbench-url, consumer-jpeg, Olden power,
+Prolangs-C++ life, evalloop, methcall, fib2, huffbench, queens, fannkuch,
+Stanford Perm). "Text" is the executable's `.text` size; "executed bytes"
+the bytes of the distinct instructions that ran; "disp32" executions of
+rsp-relative accesses with a 4-byte displacement. Instruction counts leave
+out alignment padding (`nop*`, `xchg %ax,%ax`), which moves with code size:
+with it, l1 adds 164M executed instructions on the LLVM set, all padding
+(lambda `reduce_number` +94M, lua +88M), and no other instruction.
+
+| zstd + SPEC (6) | base | l1 | l2 | l3 | llc |
+|---|---:|---:|---:|---:|---:|
+| text | 6,093,774 | 6,023,007 | 6,023,871 | 6,023,599 | 4,854,588 |
+| executed bytes | 1,623,814 | 1,605,918 | 1,605,964 | 1,605,928 | 1,370,493 |
+| disp32 executions | 37,634.2M | 5,982.7M | 5,982.7M | 5,982.7M | 40,745.4M |
+| instructions | 355,051.2M | 355,051.2M | 355,049.5M | 355,049.6M | 358,314.3M |
+| direct jmp executions | 1,683.4M | 1,683.4M | 1,681.7M | 1,681.7M | 1,248.1M |
+
+disp32 executions by program, base to l1: hmmer 24,913.7M to 162.2M, zstd
+decompress 9,414.5M to 4,381.1M, zstd train 1,727.6M to 622.9M, gobmk
+1,432.3M to 691.8M, libquantum 121.5M to 110.6M, gcc 24.5M to 14.1M.
+
+| LLVM test suite (27) | base | l1 | l2 | l3 | llc |
+|---|---:|---:|---:|---:|---:|
+| text | 5,293,675 | 5,242,666 | 5,243,898 | 5,243,786 | 4,299,540 |
+| executed bytes | 1,320,011 | 1,308,060 | 1,308,046 | 1,308,023 | 1,126,013 |
+| disp32 executions | 9,994.9M | 9,487.3M | 9,487.3M | 9,487.3M | 9,158.6M |
+| instructions | 449,890.2M | 449,890.2M | 449,872.4M | 449,810.6M | 453,154.5M |
+| direct jmp executions | 7,189.8M | 7,189.8M | 7,172.0M | 7,172.0M | 6,533.3M |
+
+| sqlite3 | base | l1 | l2 | l3 | llc |
+|---|---:|---:|---:|---:|---:|
+| text | 622,415 | 613,871 | 614,319 | 614,271 | 503,375 |
+| executed bytes | 137,118 | 134,264 | 134,277 | 134,237 | 117,679 |
+| disp32 executions | 609.4M | 393.8M | 393.8M | 393.8M | 332.9M |
+| instructions | 14,252.1M | 14,252.1M | 14,235.2M | 14,173.4M | 14,492.3M |
+| direct jmp executions | 407.3M | 407.3M | 390.5M | 390.5M | 391.7M |
+
+In `sqlite3VdbeExec` alone (compiled by itself), l2 takes the jumps into a
+block of one instruction and a jump from 22 to 1 and conditional branches to
+a jump-only block from 18 to 0; l3 shrinks the opcode jump table from 244
+entries to llc's 142 and saves 6 instructions. No program executes more
+instructions after any step, beyond a few thousand (SPASS +5,362 and gcc
++19,229 with l3, siod +64,255 with l1, out of billions). The front-end
+effect on cycles is not measured; a counter window would show whether
+sqlite3's L1i and DSB misses fell with its executed bytes.
+
 ## 2026-10-25: round leads, sqlite3, methcall and fib2
 
 Root causes for three timed programs of the round below, where llpc

@@ -1542,50 +1542,25 @@ the program executes takes more distinct bytes than llc's code (counted in
 bytes are rsp-relative spill code, followed by longer encodings and longer
 jumps. The parts, by owner:
 
-- **Frame objects in first-use order (fixable, M).** `x86_layout_frame()` in
-  `x86/frame.py` places objects and stack colors in the order of their
-  first reference. In `sqlite3VdbeExec`, with a frame of more than 512
-  bytes, the hottest slots get 32-bit displacements: `0x40(%rsp)` and
-  `0x120(%rsp)` are touched on every opcode dispatch, and most other hot
-  slots lie beyond 127 bytes. LLVM's `X86FrameLowering::orderFrameObjects`
-  sorts objects by density, their uses per byte, and puts the densest
-  nearest the stack pointer, so that they get 8-bit displacements. Do the
-  same with the block frequencies `frame.py` already computes: weight each
-  color's accesses by the frequency of their blocks, divide by its size,
-  and allocate densest first above the outgoing argument area. The outgoing
-  area and pushed slots keep their places. Estimated from the round's rows,
-  this moves most executed disp32 accesses to disp8 and saves a fifth of the
-  hot-code growth. It changes no allocation decision: only offsets move, so
-  `.mi` frame outputs change while the instructions stay the same.
+- **Frame objects in first-use order (done 2026-10-25).** Frame layout now
+  allocates by frequency-weighted access density, the densest nearest the
+  addressing register (doc/x86_stack_coloring.md, "Frame layout").
 - **More spill instructions and slots (regalloc, paused).** Most of the
   growth is the allocator spilling in more places than llc: far more
   distinct executed rsp instructions, nearly twice the slots in
   `sqlite3VdbeExec`, and a frame twice the size of llc's (log). This is
   allocator work and is recorded only; it belongs with "Spilling under real
   pressure".
-- **Shared two-instruction tails cost a jump (fixable, S-M).** Paths of
-  the opcode loop end in a common block of a reload and a `jmp` to the
-  dispatch (`mov 0x40(%rsp),%r14; jmp`), or of one store and a `jmp`.
-  Their predecessors jump to that block instead of copying it, and one jump
-  goes to a block that holds nothing but a `jmp`. llc's code has neither of
-  these on its hot paths. The post-frame tail duplication in
-  `scheduler/tail_duplication.py` copies only blocks that return. Extend
-  it to blocks of at most two instructions that end in an unconditional
-  jump, copied into the predecessors that jump to them, as LLVM's
-  TailDuplicator does after register allocation. Physical registers need
-  no SSA repair there, unlike the open item under "Tail duplication". Then
-  forward a conditional branch to a jump-only block straight to its target.
-  The `OP_Next` path of `sqlite3VdbeExec` takes three jumps where llc's
-  takes two.
-- **Narrow switch selectors planned in signed order (fixable, S).** The
-  opcode switch is on an `i8` with cases 1-125 and 138-142. Planned in
-  signed order, its jump table spans -118 to 125, almost twice llc's 1 to
-  142, and selection sign-extends the opcode. CodeGenPrepare's
-  `optimizeSwitchType` zero-extends a narrow selector before lowering, so
-  its cases sort unsigned. Plan an unsigned order when the selector is
-  narrower than its register and the unsigned range is the smaller one
-  (doc/switch_lowering.md, "Selector extension"). Instruction counts stay
-  the same; the table shrinks.
+- **Shared two-instruction tails cost a jump (done 2026-10-25).** After
+  layout, a jump to a block of two instructions that jumps on takes a copy
+  of it, and layout forwards blocks that only end a lifetime
+  (doc/tail_duplication.md, "After layout"). Copying before layout was
+  tried and dropped. Left: a shared tail whose successor it dominates reads
+  its values directly and would need new block arguments in the copies.
+- **Narrow switch selectors planned in signed order (done 2026-10-25).**
+  A narrow selector whose cases lie closer together unsigned is
+  zero-extended before planning (doc/switch_lowering.md, "Selector
+  extension").
 
 **R2. methcall: same instructions, cycles depend on placement.** The hot
 loops are instruction for instruction the same as llc's: a virtual call
