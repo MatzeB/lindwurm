@@ -1525,6 +1525,112 @@ No lead: Ptrdist/ft executes fewer instructions than llc in every function
 that differs, with as many branch misses; its cycle gap needs a cycles
 profile per function, outside this phase.
 
+### claude_3: sqlite3, methcall, fib2
+
+Three timed programs where llpc takes more cycles than llc. Each was checked
+in the DynamoRIO per-instruction rows of the round and the code of both
+binaries; one window of front-end counters followed ("2026-10-25: round
+leads, sqlite3, methcall and fib2" in the log).
+
+**R1. sqlite3: hot code too large for the front end.** Fewer instructions
+than llc, yet more cycles at every code position, so this is not a layout
+accident. The difference is in the front end: more L1i and DSB misses, more
+instruction cache stall cycles and a larger front-end bound share in the
+topdown counters, with branch misses and back-end stalls about even. What
+the program executes takes more distinct bytes than llc's code (counted in
+64-byte lines, in executed instructions and in bytes). Most of the extra
+bytes are rsp-relative spill code, followed by longer encodings and longer
+jumps. The parts, by owner:
+
+- **Frame objects in first-use order (fixable, M).** `x86_layout_frame()` in
+  `x86/frame.py` places objects and stack colors in the order of their
+  first reference. In `sqlite3VdbeExec`, with a frame of more than 512
+  bytes, the hottest slots get 32-bit displacements: `0x40(%rsp)` and
+  `0x120(%rsp)` are touched on every opcode dispatch, and most other hot
+  slots lie beyond 127 bytes. LLVM's `X86FrameLowering::orderFrameObjects`
+  sorts objects by density, their uses per byte, and puts the densest
+  nearest the stack pointer, so that they get 8-bit displacements. Do the
+  same with the block frequencies `frame.py` already computes: weight each
+  color's accesses by the frequency of their blocks, divide by its size,
+  and allocate densest first above the outgoing argument area. The outgoing
+  area and pushed slots keep their places. Estimated from the round's rows,
+  this moves most executed disp32 accesses to disp8 and saves a fifth of the
+  hot-code growth. It changes no allocation decision: only offsets move, so
+  `.mi` frame outputs change while the instructions stay the same.
+- **More spill instructions and slots (regalloc, paused).** Most of the
+  growth is the allocator spilling in more places than llc: far more
+  distinct executed rsp instructions, nearly twice the slots in
+  `sqlite3VdbeExec`, and a frame twice the size of llc's (log). This is
+  allocator work and is recorded only; it belongs with "Spilling under real
+  pressure".
+- **Shared two-instruction tails cost a jump (fixable, S-M).** Paths of
+  the opcode loop end in a common block of a reload and a `jmp` to the
+  dispatch (`mov 0x40(%rsp),%r14; jmp`), or of one store and a `jmp`.
+  Their predecessors jump to that block instead of copying it, and one jump
+  goes to a block that holds nothing but a `jmp`. llc's code has neither of
+  these on its hot paths. The post-frame tail duplication in
+  `scheduler/tail_duplication.py` copies only blocks that return. Extend
+  it to blocks of at most two instructions that end in an unconditional
+  jump, copied into the predecessors that jump to them, as LLVM's
+  TailDuplicator does after register allocation. Physical registers need
+  no SSA repair there, unlike the open item under "Tail duplication". Then
+  forward a conditional branch to a jump-only block straight to its target.
+  The `OP_Next` path of `sqlite3VdbeExec` takes three jumps where llc's
+  takes two.
+- **Narrow switch selectors planned in signed order (fixable, S).** The
+  opcode switch is on an `i8` with cases 1-125 and 138-142. Planned in
+  signed order, its jump table spans -118 to 125, almost twice llc's 1 to
+  142, and selection sign-extends the opcode. CodeGenPrepare's
+  `optimizeSwitchType` zero-extends a narrow selector before lowering, so
+  its cases sort unsigned. Plan an unsigned order when the selector is
+  narrower than its register and the unsigned range is the smaller one
+  (doc/switch_lowering.md, "Selector extension"). Instruction counts stay
+  the same; the table shrinks.
+
+**R2. methcall: same instructions, cycles depend on placement.** The hot
+loops are instruction for instruction the same as llc's: a virtual call
+per iteration to `Toggle::activate` or `NthToggle::activate`, which update
+the object in memory. The only differences are addresses, main's frame
+(llpc pushes two registers, llc four) and a duplicated `mov; ret` tail in
+`NthToggle::activate`. In the round, each binary is stable across its runs
+at a given code position, and llpc is slower at three of the four
+positions. In the counter run, from a shell with a much larger environment
+(which moves the stack), llpc's cycles rose and varied from run to run of
+the same binary, while llc's stayed where they were. The extra cycles are
+back-end and memory bound in the topdown; L1i, DSB and branch misses are
+negligible in both. So the cause sits in the memory pipeline and depends
+on addresses, such as 4K aliasing between the stack (return addresses) and
+the object, or the store forwarding predictor on the object's
+read-modify-write chain. It is not code quality. Next step, when a timing
+window allows: `ld_blocks.store_forward`, `ld_blocks_partial.address_alias`
+and `mem_trans_retired` for both binaries under `setarch -R` with a few
+environment sizes. No compiler change is proposed until that points at
+something we emit.
+
+**R3. fib2: position, not code.** llpc runs fewer instructions than llc
+(shrink-wrapped base case: `cmp; jb; mov; ret` against llc's pushes and
+pops on every call), with the same number of calls, returns and taken
+branches. Cycles follow the code position far more than the compiler: the
+spread across the four positions is several times the round's difference
+in means, and runs at one position agree closely. The counters show
+fetch-latency bound code whose share and branch misses move with the
+offset, in both binaries. Not a regression; leave it. Two optional
+follow-ups:
+
+- **Base case of a self-recursive function as fall-through (S, weak).**
+  `n < 2` is taken on most calls, since a recursion tree has more leaves
+  than inner nodes, but the static probabilities make it the unlikely side.
+  A hand edit that lays out the base case as the fall-through, removing a
+  taken branch per leaf call, came out slightly faster on average, but by
+  less than the position spread. Only worth a heuristic in
+  `llvm_analysis/branch_probability.py` (branches to a block that returns
+  without the recursive call are likely) if other recursive benchmarks
+  agree. LLVM has no such heuristic.
+- **Reporting.** Mark workloads whose position spread exceeds their ratio
+  to llc as position-dominated in the round report, instead of ranking
+  them with real differences. More offsets would also help, such as eight
+  steps of 8 bytes.
+
 ## Leads 2026-10-24 pass merging
 
 Which adjacent passes of `pipeline_stages()` can share their walks of the

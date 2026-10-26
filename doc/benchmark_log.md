@@ -36,6 +36,83 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-25: round leads, sqlite3, methcall and fib2
+
+Root causes for three timed programs of the round below, where llpc
+needs more cycles than llc (TODO.md, "Leads 2026-10-25 llvm-test-suite
+round", R1-R3). No compiler changes. Sources: the round's perf results
+per code position (`work/run-rhre_236/*/*.perf.json`), its DynamoRIO
+per-instruction rows (`*.instructions.csv`), and one window of front-end
+counters afterwards: `perf stat -x,` in three event groups, one run per
+group, of the round's binaries, pinned to CPU 2 at load 0.1. That run
+was started from a Nix shell, not with bench.py's small environment, so
+its stack sits elsewhere (this matters for methcall). Positions are 0,
+16, 32 and 48 bytes of padding; cycles are in G, llpc / llc.
+
+**sqlite3**: cycles 4.463/4.412/4.414/4.350 against 4.263/4.210/4.274/4.248
+in the round, slower at every position (+2.4% to +4.8%). DynamoRIO
+instructions of the benchmark image are 14.27G against 14.53G (−1.8%), and
+`sqlite3VdbeExec` executes +173M (+4.2%).
+
+| Executed code | llpc | llc |
+|---|---:|---:|
+| 64-byte lines holding executed instructions | 3405 | 2895 |
+| lines covering 99% of executions | 1230 | 1047 |
+| distinct executed instructions | 32,727 | 30,927 |
+| their bytes | 137,745 | 118,849 |
+| mean length, weighted by executions | 4.02 | 3.70 |
+| distinct executed rsp-memory instructions | 5753 | 3376 |
+| their bytes (mean length) | 35,019 (6.09) | 18,941 (5.61) |
+| distinct executed push/pop (bytes) | 1000 (1,629) | 2452 (4,053) |
+| distinct executed rsp accesses with disp32 | 2255 | 709 |
+| their executions | 609.4M | 332.9M |
+| `sqlite3VdbeExec` frame (`sub rsp`) | 768 | 344 |
+| its distinct rsp offsets (executed) | 77 (57) | 42 (40) |
+| its distinct executed disp32 rsp accesses | 188 | 83 |
+| direct `jmp` executions | 407.3M | 391.7M |
+| of them into one instruction and a `jmp` | 18.3M | 0.8M |
+
+Moving each function's 14 most executed 8-byte slots below offset 128
+(above 16 bytes of outgoing arguments) would bring disp32 executions from
+609M to about 169M and save about 4.1 KB of executed bytes; the same
+estimate for llc gives 333M to 106M and 0.3 KB. The opcode switch of
+`sqlite3VdbeExec` has a 244-entry jump table (signed -118 to 125) against
+llc's 142 entries (1 to 142).
+
+| Counters, range over the 4 positions | llpc | llc |
+|---|---:|---:|
+| cycles | 4.38-4.49G | 4.23-4.28G |
+| `frontend_retired.l1i_miss` | 65.2-69.4M | 48.2-52.5M |
+| `icache_data.stalls` | 78.1-82.1M | 55.8-61.8M |
+| `frontend_retired.dsb_miss` | 252-268M | 203-225M |
+| `br_misp_retired.all_branches` | 16.7-17.1M | 17.0-17.6M |
+| topdown front-end bound | 37.3-39.2% | 33.3-35.3% |
+| topdown bad speculation | 7.8-8.3% | 8.2-9.4% |
+| topdown back-end bound | 3.9-4.3% | 3.1-3.5% |
+
+**methcall** (Shootout-C++): DynamoRIO counts are equal (20.67G; llpc's
+`main` executes 5 instructions more over the whole run). Round cycles
+9.68/9.86/10.40/10.25 against 9.74/9.25/9.75/9.74, with the three runs at
+each position within 0.8% of each other. In the counter window, the same
+llpc binaries took 11.67/11.93/11.67/12.79G (first group) and up to 13.33G
+in another group's run; llc took 9.75/9.29/9.84/9.92G. Topdown back-end
+bound was 5.5-9.0% against 1.1-1.9%, memory bound 1.2-2.5% against
+0.4-0.8%, front-end bound 55.7-57.6% against 57.6-59.6%. L1i misses are
+below 0.1M and branch misses at most 1M in both.
+
+**fib2** (Shootout): round cycles 4.564/3.973/3.960/4.193 against
+4.313/3.527/3.958/4.500, so the position spread (up to 28%) is far larger
+than the 2.6% difference of the means. Runs at one position are within
+1.6% of each other. DynamoRIO: 9.69G against 13.26G (−26.9%); calls
+(701M), returns (701M) and taken conditional branches (867M) are equal. In
+the counter window: fetch latency 14.5-32.2% of slots against 4.7-27.1%,
+front-end bound 54-66% against 38-52%. Branch misses are 18-21M at positions
+16-48 and 5.7M at 0 for llpc, against 5.7-7.6M for llc. A hand-edited llpc
+`fib` with the base case as fall-through (no taken `jb` on leaf calls,
+9.42G instructions) took 4.76/3.72/3.74/4.16G (mean 4.10), against llpc's
+4.57/4.23/4.13/4.18G (4.28) and llc's 4.32/3.53/3.95/4.50G (4.08) in the
+same window.
+
 ## 2026-10-25: leads from the LLVM test suite round: life, flops, bintr, lists
 
 Lead generation from the round below, no compiler changes and no new timing:
