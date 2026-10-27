@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Literal
 
 from analysis.register_pressure import PressureBank
-from ir.ir import Operation, OperationName, OpOperand
+from ir.ir import Operation, OperationName, OpOperand, Value
+from isel.extension import ExtensionKind, KnownExtensions
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
     MIOperation,
@@ -21,6 +23,7 @@ from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
 from regalloc.two_phase import allocate_two_phase
 
+from .extension import x86_extension_rule
 from .gen import registers
 from .gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
 from .mutate import (
@@ -29,15 +32,19 @@ from .mutate import (
     commutable_operands,
     copy_register_class,
     fold_reload,
+    folded_whole_reads,
+    is_narrow,
     make_copy,
     make_jump,
     make_spill_slot,
+    operand_bits,
     recreated_constants,
     reload,
     rematerialize,
     replacement_operands,
     spill,
     swap,
+    value_bits,
 )
 from .policy import X86Policy, function_policy
 from .trap import I_TRAP_KEEP, fold_trap, trap_operands
@@ -83,6 +90,8 @@ VALUE_FLOW_HOOKS = ValueFlowHooks(
     commutable_operands,
     _replacement_operands,
     recreated_constants,
+    value_bits,
+    operand_bits,
 )
 
 
@@ -132,6 +141,43 @@ def _use_class(
     return smallest
 
 
+@dataclass(slots=True)
+class _SpillSlots:
+    """make_spill_slot(), with the narrow values whose slot keeps 8 bytes."""
+
+    whole: set[Value]
+
+    def __call__(self, value: Value) -> StackObject:
+        if value in self.whole:
+            return make_spill_slot(value, whole=True)
+        return make_spill_slot(value)
+
+
+def _widen_sign_extended_arguments(function: MIFunction) -> None:
+    """Make a narrow block argument whose register is known to hold its sign
+    beyond bit 31 a full register value.
+
+    Combining removes a sign extension of an argument whose incoming values
+    all are sign-extended already (x86/extension.py), and the readers then
+    take the argument's whole register. The narrow copies, spills and reloads
+    of x86/mutate.py would clear its upper half instead. Facts of zeros above
+    the value survive them, and any other narrow value's facts lie within 32
+    bits: only an argument, the meet of its incoming values, can have a
+    32-bit type and a 64-bit sign extension.
+    """
+    known = KnownExtensions(x86_extension_rule)
+    for block in function.blocks:
+        for argument in block.arguments:
+            typ = argument.type
+            if not isinstance(typ, RegisterClassResult) or not is_narrow(argument):
+                continue
+            if any(
+                fact.kind is ExtensionKind.SIGN and fact.bits <= 32 < fact.width
+                for fact in known.facts(argument)
+            ):
+                typ.subregister_index = None
+
+
 def x86_allocate_registers(
     function: MIFunction,
     policy: X86Policy | None = None,
@@ -146,6 +192,7 @@ def x86_allocate_registers(
     if policy is None:
         policy = function_policy(function)
     _narrow_to_use_classes(function)
+    _widen_sign_extended_arguments(function)
     unallocatable_modeled = {R_RSP}
     if policy.reserve_frame_pointer:
         unallocatable_units |= R_RBP.register_units
@@ -171,7 +218,7 @@ def x86_allocate_registers(
         rematerialize=rematerialize,
         can_commute=can_commute,
         fold_reload=_fold_reload,
-        make_spill_slot=make_spill_slot,
+        make_spill_slot=_SpillSlots(folded_whole_reads(function)),
         spill=spill,
         reload=reload,
         swap=swap,

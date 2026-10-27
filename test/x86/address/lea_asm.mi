@@ -155,7 +155,7 @@ func @sub_flags_shared {
 // 	movq	%rsi, %rax
 // 	retq
 // .LBB5_2:
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	retq
 // .Lfunc_end5:
 // .size	sub_flags_shared, .Lfunc_end5-sub_flags_shared

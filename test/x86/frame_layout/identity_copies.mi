@@ -1,0 +1,62 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+// A copy of a register onto itself goes: always a `movq`, a `movl` where
+// the upper half is zero already (zero_extended). A `movl` of a value whose
+// upper half is unknown clears it, as instruction selection extends an
+// `i32` with it (unknown_upper), and stays.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @whole scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %c:x.gr64[x.rdi] = x.MOV64rr %p:x.gr64
+    %r:x.gr64[x.rax] = x.LEA64r [1(#0)] %c:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @whole scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rdi):
+//     %r:x.gr64[x.rax] = x.LEA64r [1(#0)] %p:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```
+func @zero_extended scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %v:x.gr64<sub_32bit>[x.rdi] = x.LEA64_32r [1(#0)] %p:x.gr64
+    %c:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %v:x.gr64<sub_32bit>
+    %r:x.gr64[x.rax] = x.LEA64r [1(#0)] %c:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @zero_extended scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rdi):
+//     %0:x.gr64<sub_32bit>[x.rdi], %1:x.eflags = x.INC32r %p:x.gr64<sub_32bit>
+//     %r:x.gr64[x.rax] = x.LEA64r [1(#0)] %0:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```
+func @unknown_upper scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi):
+    %c:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %p:x.gr64<sub_32bit>
+    %r:x.gr64[x.rax] = x.LEA64r [1(#0)] %c:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @unknown_upper scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rdi):
+//     %c:x.gr64<sub_32bit>[x.rdi] = x.MOV32rr %p:x.gr64<sub_32bit>
+//     %r:x.gr64[x.rax] = x.LEA64r [1(#0)] %c:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```

@@ -41,7 +41,14 @@ allocated function or a spill slot.
 
 - An original operation defines its results as themselves.
 - A copy or swap passes on what its operands hold; a spill store passes a
-  value's set into its slot, a reload out of it.
+  value's set into its slot, a reload out of it. A transfer of only the low
+  bits of a register (x86's `movl`, `xchgl` and 4-byte slots, the `bits` of
+  `Move`, `SlotStore` and `SlotLoad`) passes on a value as it is where the
+  value is that narrow (`ValueFlowHooks.value_bits`), and otherwise as
+  truncated: only an operand reading no more bits
+  (`ValueFlowHooks.operand_bits`) or an original argument of no more bits
+  accepts that in place of the value. A narrow move of a wide value into
+  anything that reads it whole is an error, which `movq` would not be.
 - Anything else the allocator inserted is a rematerialization when an
   original operation with the same name and properties, no register operands
   and no ordering exists (its state operands are ARBITRARY); it holds those
@@ -123,6 +130,9 @@ nothing into the slot. That path is usually the missing spill.
   verifier's; the semantics of rewritten instructions are not checked, so a
   commuted `cmov` or `cmp` passes whether or not its conditions were
   adjusted.
+- Widths come from types: a narrow value counts as all of itself after a
+  32-bit move, which clears the upper half. That something reads that half
+  as zero only, which the target ensures (doc/x86_isel.md), is not checked.
 - Memory other than spill slots is not modeled. A target has to recognize
   the slots its spills and reloads address (`classify`).
 - An original operation may disappear only if it reads no register and is

@@ -136,6 +136,30 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
      original access.
 - **Undef and poison** select as zero (`_match_immediate_simple()`); TODO.md
   plans an operation that costs neither an instruction nor a register.
+- **Copies, spills and reloads keep the width.** A value whose type has a
+  subregister index (`x.gr64<sub_32bit>`, `<sub_16bit>`, `<sub_8bit>`,
+  `<sub_8bit_hi>`) is narrow: the allocator copies it with `movl`, swaps two
+  of them with `xchgl`, and spills it to a 4-byte slot with `movl` both ways
+  (`is_narrow()`, `make_copy()`, `make_spill_slot()`, `spill()` and
+  `reload()` in `x86/mutate.py`), without the REX.W prefix and in a smaller
+  frame. A 32-bit write zero-extends, so no partial register is written;
+  the copy, and a reload, are narrow values again, as is an argument the
+  allocator adds for one, so a chain of them stays narrow. What these moves
+  change is the upper half of the register, which they clear, and nothing
+  reads that but as zero: the facts of `x86/extension.py` say a 32-bit
+  write leaves zeros there, and zeros above a value survive. A sign
+  extension above bit 31 would not. Only a block argument, the meet of its
+  incoming values, can have one with a narrow type, and
+  `_widen_sign_extended_arguments()` (`x86/regalloc.py`) makes such an
+  argument a full register value before allocation; selection itself gives
+  `phi`s full registers. A narrow value that an instruction with a memory
+  form reads as a whole register, such as a zero-extended `i32` subtracted
+  from an `i64`, keeps an 8-byte slot (`folded_whole_reads()`), so that the
+  instruction can still read it from there (`subq 8(%rsp), %rax`); from a
+  4-byte slot `fold_reload()` would read past it and declines. Values of
+  64 bits, among them the callee-saved registers' and `phi`s, and values
+  sharing a slot with one (doc/regalloc.md) keep `movq` and 8 bytes; their
+  narrow uses would need an analysis of the readers of each value.
 
 ## High-byte registers
 
@@ -1792,8 +1816,11 @@ library instead (TODO.md, "Library calls LLVM's backend expands").
 
 A whole-register `MOV64rr` whose allocated source and destination agree is
 removed, redirecting its result's SSA uses to the input. This includes
-preservation copies that stayed in their input register under pressure.
-Narrower copies remain: a 32-bit self-move can clear the register's upper bits.
+preservation copies that stayed in their input register under pressure. A
+32-bit self-move clears the register's upper bits, as selection's `movl`
+zero extension does on purpose, and goes only where they are zero already
+(`x86/extension.py`): after any 32-bit write, which most narrow values the
+allocator copies with it come from.
 
 `x86_late_combine()` (`x86/late_combine.py`) runs after register allocation,
 frame layout and prologue/epilogue lowering, so that it sees the frame's own
@@ -1805,7 +1832,8 @@ must already share a register, so no copies or rescheduling are needed.
 An addition of a negation that nothing else reads, where neither reads
 flags, becomes a subtraction: `neg %r; add %r, %d` is `sub %r, %d`, and
 `mov %x, %r; neg %r; add %b, %r` is `mov %b, %r; sub %x, %r` at the ADD
-when nothing in between writes the register of `%x`. The register holds
+when nothing in between writes the register of `%x`; the copy may be the
+`movl` of a narrow `%x` whose upper half is zero. The register holds
 the value before the negation where it held the negation, so no
 assignment changes. GEPs stepping back by a computed amount take this
 form, such as the bit-stream reloads of zstd's Huffman, FSE and sequence

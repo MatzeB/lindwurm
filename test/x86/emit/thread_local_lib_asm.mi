@@ -245,7 +245,7 @@ func @lib_cold {
 // 	movq	lib_ie@GOTTPOFF(%rip), %rcx
 // 	movl	%fs:(%rcx), %ecx
 // 	addl	lib_ld@DTPOFF(%rax), %ecx
-// 	movq	%rcx, %rax
+// 	movl	%ecx, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq

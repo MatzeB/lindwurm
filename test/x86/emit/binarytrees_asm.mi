@@ -190,9 +190,9 @@ func @bottom_up_tree {
 // 	jmp	.LBB1_3
 // .LBB1_2:
 // 	leal	-1(%rdi), %ebx
-// 	movq	%rbx, %rdi
+// 	movl	%ebx, %edi
 // 	callq	bottom_up_tree
-// 	movq	%rbx, %rdi
+// 	movl	%ebx, %edi
 // 	movq	%rax, %rbx
 // 	callq	bottom_up_tree
 // .LBB1_3:

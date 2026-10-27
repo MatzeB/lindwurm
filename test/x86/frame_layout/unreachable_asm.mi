@@ -123,7 +123,7 @@ func @pressure {
 // 	movq	%rax, %rdi
 // 	cmpl	%r14d, %ecx
 // 	jne	.LBB2_2
-// 	movq	%rcx, %rax
+// 	movl	%ecx, %eax
 // 	movq	16(%rsp), %r14
 // 	movq	24(%rsp), %r15
 // 	addq	$40, %rsp

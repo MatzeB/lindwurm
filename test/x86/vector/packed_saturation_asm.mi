@@ -847,7 +847,7 @@ func @sadd_sat_4i32_0 {
 // sadd_sat_4i32_0:
 // 	.cfi_startproc
 // 	movl	12(%rdi), %eax
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	sarl	$31, %ecx
 // 	xorl	$2147483647, %ecx
 // 	movl	12(%rsi), %r8d
@@ -857,7 +857,7 @@ func @sadd_sat_4i32_0 {
 // 	testl	%r8d, %eax
 // 	cmovsl	%ecx, %r9d
 // 	movl	8(%rdi), %eax
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	sarl	$31, %ecx
 // 	xorl	$2147483647, %ecx
 // 	movl	8(%rsi), %r8d
@@ -867,7 +867,7 @@ func @sadd_sat_4i32_0 {
 // 	testl	%r8d, %eax
 // 	cmovsl	%ecx, %r10d
 // 	movl	4(%rdi), %eax
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	sarl	$31, %ecx
 // 	xorl	$2147483647, %ecx
 // 	movl	4(%rsi), %r8d
@@ -878,7 +878,7 @@ func @sadd_sat_4i32_0 {
 // 	cmovsl	%ecx, %r11d
 // 	movl	(%rdi), %edi
 // 	movl	(%rsi), %esi
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	sarl	$31, %eax
 // 	xorl	$2147483647, %eax
 // 	leal	(%rdi,%rsi), %ecx
@@ -910,22 +910,22 @@ func @ssub_sat_4i32_0 {
 // ssub_sat_4i32_0:
 // 	.cfi_startproc
 // 	movl	12(%rdi), %eax
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	sarl	$31, %ecx
 // 	xorl	$2147483647, %ecx
 // 	movl	12(%rsi), %r8d
-// 	movq	%rax, %r9
+// 	movl	%eax, %r9d
 // 	subl	%r8d, %r9d
 // 	xorl	%eax, %r8d
 // 	xorl	%r9d, %eax
 // 	testl	%r8d, %eax
 // 	cmovsl	%ecx, %r9d
 // 	movl	8(%rdi), %eax
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	sarl	$31, %ecx
 // 	xorl	$2147483647, %ecx
 // 	movl	8(%rsi), %r8d
-// 	movq	%rax, %r10
+// 	movl	%eax, %r10d
 // 	subl	%r8d, %r10d
 // 	xorl	%eax, %r8d
 // 	xorl	%r10d, %eax
@@ -933,10 +933,10 @@ func @ssub_sat_4i32_0 {
 // 	cmovsl	%ecx, %r10d
 // 	movl	4(%rdi), %eax
 // 	movl	4(%rsi), %ecx
-// 	movq	%rax, %r8
+// 	movl	%eax, %r8d
 // 	subl	%ecx, %r8d
 // 	xorl	%eax, %ecx
-// 	movq	%rax, %r11
+// 	movl	%eax, %r11d
 // 	sarl	$31, %r11d
 // 	xorl	$2147483647, %r11d
 // 	xorl	%r8d, %eax
@@ -944,10 +944,10 @@ func @ssub_sat_4i32_0 {
 // 	cmovsl	%r11d, %r8d
 // 	movl	(%rdi), %edi
 // 	movl	(%rsi), %esi
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	subl	%esi, %eax
 // 	xorl	%edi, %esi
-// 	movq	%rdi, %rcx
+// 	movl	%edi, %ecx
 // 	sarl	$31, %ecx
 // 	xorl	$2147483647, %ecx
 // 	xorl	%eax, %edi
@@ -977,23 +977,23 @@ func @uadd_sat_4i32_0 {
 // uadd_sat_4i32_0:
 // 	.cfi_startproc
 // 	movl	12(%rdi), %eax
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	addl	12(%rsi), %ecx
 // 	movq	$-1, %r8
 // 	cmpl	%eax, %ecx
 // 	cmovbl	%r8d, %ecx
 // 	movl	8(%rdi), %eax
-// 	movq	%rax, %r9
+// 	movl	%eax, %r9d
 // 	addl	8(%rsi), %r9d
 // 	cmpl	%eax, %r9d
 // 	cmovbl	%r8d, %r9d
 // 	movl	4(%rdi), %eax
-// 	movq	%rax, %r10
+// 	movl	%eax, %r10d
 // 	addl	4(%rsi), %r10d
 // 	cmpl	%eax, %r10d
 // 	cmovbl	%r8d, %r10d
 // 	movl	(%rdi), %edi
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	addl	(%rsi), %eax
 // 	cmpl	%edi, %eax
 // 	cmovbl	%r8d, %eax

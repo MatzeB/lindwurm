@@ -57,6 +57,7 @@ from mir.mioperation import (
     RegisterClassResult,
     clobbered_register_units,
     operand_constraints,
+    stand_in_type,
 )
 from mir.mistack import StackObject, is_frame_ready
 from mir.mistate import AntiDependencyType, StateType, type_state
@@ -289,6 +290,8 @@ class RegAllocContext:
     # Noninterfering phi-connected values may share a slot. Computed on the
     # original MIR; never infer aliasing merely from similar edge positions.
     spill_leader: dict[Value, Value] = field(default_factory=dict, repr=False)
+    # The values sharing each leader's slot, which has to hold every one.
+    spill_groups: dict[Value, list[Value]] = field(default_factory=dict, repr=False)
     # Where each value was evicted from the live set, in allocation order. The
     # store that fills its slot has to reach all of them, but need not sit at
     # any: _emit_deferred_spills() picks the placement once they are all known.
@@ -869,10 +872,22 @@ def _stack_object(ctx: RegAllocContext, value: Value) -> StackObject:
         leader = ctx.spill_leader.get(value, value)
         stack_object = ctx.spill_infos.get(leader)
         if stack_object is None:
-            stack_object = ctx.make_spill_slot(value)
+            # A slot as large as the largest of them (x86: a narrow value
+            # sharing it with a wider one).
+            stack_object = max(
+                (
+                    ctx.make_spill_slot(member)
+                    for member in ctx.spill_groups.get(leader, (value,))
+                ),
+                key=_slot_size,
+            )
             ctx.spill_infos[leader] = stack_object
         ctx.spill_infos[value] = stack_object
     return stack_object
+
+
+def _slot_size(slot: StackObject) -> int:
+    return slot.size_bytes
 
 
 def _spill_value(
@@ -3915,7 +3930,7 @@ def _seed_state(
                 else ctx.copy_register_class(value)
             )
             constraint = (
-                RegisterClassResult(register_class)
+                stand_in_type(value, register_class)
                 if register_class is not None
                 else copy(value.type)
             )
@@ -4196,6 +4211,9 @@ def _coalesce_spill_slots(ctx: RegAllocContext, function: MIFunction) -> None:
             leaders[value] = left
         groups[left].update(groups.pop(right))
     ctx.spill_leader = leaders
+    ctx.spill_groups = {
+        leader: list(members) for leader, members in groups.items() if len(members) > 1
+    }
 
 
 def _value_order(function: MIFunction) -> dict[Value, int]:

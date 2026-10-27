@@ -292,7 +292,7 @@ func @place {
 // 	leal	1(%rsi), %ebx
 // 	movq	%rdi, %r15
 // 	movq	%rdx, %r14
-// 	movq	%rbx, %r13
+// 	movl	%ebx, %r13d
 // 	xorl	%ebx, %ebx
 // 	.p2align	4
 // .LBB3_2:
@@ -300,7 +300,7 @@ func @place {
 // 	je	.LBB3_4
 // 	movb	$0, (%r15,%rbx)
 // 	movq	%r15, %rdi
-// 	movq	%r13, %rsi
+// 	movl	%r13d, %esi
 // 	movq	%r14, %rdx
 // 	callq	place@PLT
 // 	movb	$1, (%r15,%rbx)

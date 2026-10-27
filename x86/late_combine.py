@@ -8,7 +8,9 @@ the CPU resolves without executing it. Both introduce flags and so require
 dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
 Zero moves can move before a local flags definition when their assigned
 register is untouched across the move; all other instruction order is kept.
-Whole-register GPR copies whose source and destination agree are removed.
+Whole-register GPR copies whose source and destination agree are removed,
+and 32-bit ones (`movl %eax, %eax`, which clears the upper half) where the
+upper half is known to be zero already (x86/extension.py).
 An addition of a negation that nothing else reads becomes a subtraction.
 Branch terminators and their ordered successor probabilities stay intact.
 A shared base/index LEA folds into nearby local memory users when its source
@@ -33,6 +35,7 @@ from dataclasses import fields
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from isel.extension import ExtensionKind, KnownExtensions
 from mir.arbitrary import arbitrary_value
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -45,6 +48,7 @@ from mir.mioperation import (
 from mir.registers import assigned_register, step_backward
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
+from .extension import x86_extension_rule
 from .gen.instructions import (
     I_AVX_SET0,
     I_V_SET0,
@@ -61,6 +65,7 @@ from .gen.instructions import (
     I_LEA64r,
     I_MOV32r0,
     I_MOV32ri,
+    I_MOV32rr,
     I_MOV64rr,
     I_NEG32r,
     I_NEG64r,
@@ -303,7 +308,7 @@ def _subtraction(
     invalidate_operation(operation)
 
 
-def _fold_negation(operation: Operation) -> bool:
+def _fold_negation(operation: Operation, extensions: KnownExtensions) -> bool:
     """An addition of a negation that nothing else reads, where neither
     reads flags, is a subtraction, as GEPs that step back by an amount
     select (zstd's bit-stream reloads, `ptr -= bitsConsumed >> 3`):
@@ -312,7 +317,8 @@ def _fold_negation(operation: Operation) -> bool:
       before the negation until the SUB, for exactly as long as it held
       the negation.
     - `mov %x, %r; neg %r; add %b, %r` is `mov %b, %r; sub %x, %r` at the
-      ADD, where nothing in between writes the register of `%x`.
+      ADD, where nothing in between writes the register of `%x`. The copy
+      may be `movl` where the upper half of `%x` is zero (`extensions`).
 
     No assignment changes. Selection keeps the LEA, which ties no register:
     a SUB selected there instead made the allocator copy and spill around
@@ -335,12 +341,16 @@ def _fold_negation(operation: Operation) -> bool:
     copy = negation.operands[0].value.owner
     if (
         not isinstance(copy, Operation)
-        or copy.name is not I_MOV64rr
+        or copy.name not in (I_MOV64rr, I_MOV32rr)
         or copy.block is not block
         or len(copy.results[0].uses) != 1
     ):
         return False
     source = copy.operands[0].value
+    if copy.name is I_MOV32rr and not extensions.is_extended(
+        source, 32, ExtensionKind.ZERO, 64
+    ):
+        return False
     register = assigned_register(operation.results[0])
     if assigned_register(source) is register or not _keeps_register(
         source, copy, operation
@@ -561,6 +571,19 @@ def _fold_shared_lea(operation: Operation) -> bool:
     return True
 
 
+def _identity_copy(operation: Operation, extensions: KnownExtensions) -> bool:
+    """Whether `operation` copies a register onto itself and changes none of
+    its bits."""
+    if operation.name not in (I_MOV64rr, I_MOV32rr):
+        return False
+    source = operation.operands[0].value
+    if assigned_register(operation.results[0]) is not assigned_register(source):
+        return False
+    return operation.name is I_MOV64rr or extensions.is_extended(
+        source, 32, ExtensionKind.ZERO, 64
+    )
+
+
 def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:
     """Simplify allocated arithmetic, preserving dependencies and assignments.
 
@@ -580,6 +603,9 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
     # A pop only defines a register more: cached facts stay true, if
     # conservative, and the cursor steps across it.
     pop_liveness: RegisterLivenessQuery | None = None
+    # Removing an identity copy leaves its readers a value with the same
+    # facts, so they stay true.
+    extensions = KnownExtensions(x86_extension_rule)
     for block in function.blocks:
         for operation in reversed(block.operations.copy()):
             if operation.block is not block:
@@ -600,9 +626,7 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                     )
                 _pop_slot(operation, pop_liveness)
                 continue
-            if operation.name is I_MOV64rr and assigned_register(
-                operation.results[0]
-            ) is assigned_register(operation.operands[0].value):
+            if _identity_copy(operation, extensions):
                 replace_uses_with(operation.results[0], operation.operands[0].value)
                 invalidate_operation(operation)
                 continue
@@ -617,4 +641,4 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                 match = _match_incdec(operation)
             if match is not None:
                 operation = _replace(operation, match)
-            _fold_negation(operation)
+            _fold_negation(operation, extensions)

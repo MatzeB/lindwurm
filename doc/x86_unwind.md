@@ -287,7 +287,9 @@ save slot and slots addressed through RBP alike.
 - At entry: R itself.
 - An instruction writing a register or a slot removes it from every set;
   a call removes the registers it clobbers. A copy, store, reload, push or
-  pop that moves the caller's value adds its destination.
+  pop that moves the caller's value adds its destination; only the 64-bit
+  ones do, while a narrow value's `movl` and 4-byte slot (doc/x86_isel.md)
+  only write.
 - A slot that ends up more than 128 bytes below RSP is removed: a signal
   handler's frame may overwrite it, but the System V ABI keeps it out of
   the red zone right below RSP, so a pop leaves its slot valid, and the

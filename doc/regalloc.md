@@ -559,7 +559,10 @@ allocator already tracks, and its last-use operands carry over. On x86,
 `RELOAD_FOLDS` lists the memory forms: scalar and packed arithmetic, integer
 arithmetic and comparisons, `cmp` and `test` against an immediate, which
 carries over, and multiply-adds, which read the addend in the `213` or `231`
-form and a multiplicand in the `132` form. An operand that names the low
+form and a multiplicand in the `132` form. A memory form reading more bytes
+than the slot holds, a 64-bit one from a narrow value's 4-byte slot, is
+declined; the x86 slot of a value that such an instruction reads keeps 8
+bytes instead. An operand that names the low
 part of a wider value reads the start of its slot: `testb $1, 24(%rsp)`
 tests bit 0 of a spilled 64-bit value that a `trunc` to i1 left as it was.
 Repeated operands may fold together when the value dies at this operation
@@ -651,7 +654,10 @@ loop-entry policy. Admission checks still reject registers lost before use.
 This is a deterministic heuristic, not a frequency-optimal join decision.
 
 Live-through values receive synthetic entry arguments with the selected
-register. Uses inside the block read these representatives. Edge reconciliation
+register, of the original's width (`stand_in_type()`): an argument standing
+in for a value of a subregister is one too, so that a target can keep
+copying and spilling it as narrowly as the value itself, as carried loop
+invariants' arguments do. Uses inside the block read these representatives. Edge reconciliation
 fills their operands from the actual predecessor definition, including when
 no instruction is needed because the registers already agree. Parallel copies,
 swaps, and reloads likewise wire their resulting definitions into the edge.
@@ -960,7 +966,10 @@ earlier merge. Definition positions count, even for locally unused results,
 because deferred stores may be emitted there.
 
 This only coalesces slots; it does not change which values are spilled or force
-them into the same register. If an incoming value already has a valid copy in
+them into the same register. The shared slot is the largest the target's
+`make_spill_slot` makes for any member, so a narrow value's group with a wide
+one gets the wide slot; the target stores whatever the slot is wide enough
+for (x86: doc/x86_isel.md). If an incoming value already has a valid copy in
 the destination's shared slot, edge reconciliation needs no memory transfer.
 This removes substantial load/store traffic in loops with more phis than
 registers. Interfering values, including simultaneously live destination

@@ -108,7 +108,7 @@ func @boyer_moore scheduled {
 //     %18:x.gr64<sub_32bit>[x.rbx] = x.LEA64_32r [-1(#0)] %4:x.gr64
 //     %19:state = x.MOV64mr [stack.0] %13:state, %11:x.gr64
 //     %20:x.gr64[x.r14] = x.MOVSX64rr32 %18:x.gr64<sub_32bit>
-//     %21:state = x.MOV64mr [stack.1] %13:state, %18:x.gr64
+//     %21:state = x.MOV32mr [stack.1] %13:state, %18:x.gr64<sub_32bit>
 //     %22:state = x.MOV64mr [stack.2] %13:state, %12:x.gr64
 //     %23:state = x.MOV64mr [stack.3] %13:state, %10:x.gr64
 //     %24:state = x.MOV64mr [stack.4] %13:state, %9:x.gr64
@@ -141,7 +141,7 @@ func @boyer_moore scheduled {
 //     x.RET64
 //     > ^exit %33, %35, %6, %37, %39, %41, %43, %45, %47
 //   ^bb6(%48:state):
-//     %49:state, %50:x.gr64[x.rax] = x.MOV64rm [stack.1] %13:state
+//     %49:state, %50:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [stack.1] %13:state
 //     %51:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %81:x.gr64, %50:x.gr64
 //     %52:x.gr64<sub_32bit>[x.rcx] = x.LEA64_32r [(#0,#1)] %51:x.gr64, %85:x.gr64
 //     %53:x.eflags = x.CMP32rr %52:x.gr64<sub_32bit>, %83:x.gr64<sub_32bit>
@@ -198,7 +198,7 @@ func @boyer_moore scheduled {
 //     > ^bb3_bb5
 //     > ^bb3_bb4
 //   ^bb3_bb4:
-//     %98:x.gr64[x.r12] = x.MOV64rr %95:x.gr64
+//     %98:x.gr64<sub_32bit>[x.r12] = x.MOV32rr %95:x.gr64<sub_32bit>
 //     x.JMP_1
 //     > ^bb4 %94, %98, %96
 //   ^bb3_bb5:
@@ -208,7 +208,7 @@ func @boyer_moore scheduled {
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct
-//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=4, align=4, does_not_escape=true, model=direct
 //     stack.2: size=8, align=8, does_not_escape=true, model=direct
 //     stack.3: size=8, align=8, does_not_escape=true, model=direct
 //     stack.4: size=8, align=8, does_not_escape=true, model=direct

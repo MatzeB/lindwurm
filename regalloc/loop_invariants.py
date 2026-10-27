@@ -45,6 +45,7 @@ from mir.mioperation import (
     FixedRegisterResult,
     RegisterClassResult,
     operand_constraints,
+    stand_in_type,
 )
 from mir.register import RegisterClass
 from regalloc.liveness import compute_liveness
@@ -276,7 +277,7 @@ def _split(
     for loop in loops:
         header = loop.members[0]
         assert isinstance(header, Block)
-        argument = header.add_argument(RegisterClassResult(register_class=cls))
+        argument = header.add_argument(stand_in_type(value, cls))
         for edge in header.ins:
             assert len(edge.operands) == argument.number
             edge.add_operand()
@@ -286,9 +287,7 @@ def _split(
         ssa_seal_predecessors(ssa_values(construct, block))
 
     def read(block: Block) -> Value:
-        return ssa_read(
-            ssa_values(construct, block), 0, RegisterClassResult(register_class=cls)
-        )
+        return ssa_read(ssa_values(construct, block), 0, stand_in_type(value, cls))
 
     for use in uses:
         assert isinstance(use, (OpOperand, BlockEdgeOperand))

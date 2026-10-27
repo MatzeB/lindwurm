@@ -47,7 +47,7 @@ func @control_word {
 // 	#APP
 // 	fldcw (%rax)
 // 	#NO_APP
-// 	movq	%rcx, %rax
+// 	movl	%ecx, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq

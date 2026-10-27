@@ -172,7 +172,7 @@ func @pass scheduled {
 //     %25:state = x.MOV64mr [stack.5] %14:state, %11:x.gr64
 //     %26:x.gr64<sub_32bit>[x.r14] = x.MOV32ri [0]
 //     %27:x.gr64<sub_32bit>[x.r14], %28:x.eflags = x.SAR32ri [0] %26:x.gr64<sub_32bit>
-//     %29:state = x.MOV64mr [stack.6] %14:state, %27:x.gr64
+//     %29:state = x.MOV32mr [stack.6] %14:state, %27:x.gr64<sub_32bit>
 //     %30:state = x.MOV64mr [stack.7] %14:state, %12:x.gr64
 //     %31:state = x.MOV64mr [stack.8] %14:state, %10:x.gr64
 //     %32:state = x.MOV64mr [stack.9] %14:state, %9:x.gr64
@@ -227,7 +227,7 @@ func @pass scheduled {
 //     %100:state, %101:x.gr64[x.rbx] = x.MOV64rm [stack] %14:state
 //     x.RET64
 //     > ^exit %98, %99, %6, %101, %8, %9, %10, %11, %12
-//   ^record(%102:state, %103:x.gr64[x.r15], %104:x.gr64[x.r12], %105:x.gr64[x.r13], %106:x.gr64[x.rbp], %107:x.gr64[x.r14]):
+//   ^record(%102:state, %103:x.gr64[x.r15], %104:x.gr64[x.r12], %105:x.gr64[x.r13], %106:x.gr64[x.rbp], %107:x.gr64<sub_32bit>[x.r14]):
 //     %108:x.eflags = x.CMP32ri [69] %107:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.less, probabilities=(0x3e800000, 0x41800000)] %108:x.eflags
 //     > ^switch11 %102
@@ -313,7 +313,7 @@ func @pass scheduled {
 //     %143:x.gr64[x.rsi] = x.MOV64rr %138:x.gr64
 //     %144:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [0]
 //     %145:state, %146:x.rax = x.CALL64pcrel32 [@copy@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %140:state, %142:x.rdi, %143:x.rsi, %144:x.rdx, %14:state
-//     %147:state, %148:x.gr64[x.r14] = x.MOV64rm [stack.6] %14:state
+//     %147:state, %148:x.gr64<sub_32bit>[x.r14] = x.MOV32rm [stack.6] %14:state
 //     x.JMP_1
 //     > ^record %145, %103, %104, %105, %106, %148
 //   ^body(%149:state):
@@ -355,7 +355,7 @@ func @pass scheduled {
 //     stack.3: size=8, align=8, does_not_escape=true, model=direct
 //     stack.4: size=8, align=8, does_not_escape=true, model=direct
 //     stack.5: size=8, align=8, does_not_escape=true, model=direct
-//     stack.6: size=8, align=8, does_not_escape=true, model=direct
+//     stack.6: size=4, align=4, does_not_escape=true, model=direct
 //     stack.7: size=8, align=8, does_not_escape=true, model=direct
 //     stack.8: size=8, align=8, does_not_escape=true, model=direct
 //     stack.9: size=8, align=8, does_not_escape=true, model=direct

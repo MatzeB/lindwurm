@@ -314,15 +314,15 @@ func @load_divided_v4i32 {
 // 	movq	%rdx, %r10
 // 	xorl	%edx, %edx
 // 	divl	%esi
-// 	movq	%rax, %rsi
+// 	movl	%eax, %esi
 // 	movq	%r11, %rax
 // 	xorl	%edx, %edx
 // 	divl	%r9d
-// 	movq	%rax, %r9
+// 	movl	%eax, %r9d
 // 	movq	(%rsp), %rax
 // 	xorl	%edx, %edx
 // 	divl	%r8d
-// 	movq	%rax, %r8
+// 	movl	%eax, %r8d
 // 	movq	%rdi, %rax
 // 	xorl	%edx, %edx
 // 	divl	%ecx

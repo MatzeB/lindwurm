@@ -40,7 +40,7 @@ func @sum {
 // 	leaq	ld@TLSLD(%rip), %rdi
 // 	callq	*__tls_get_addr@GOTPCREL(%rip)
 // 	addl	ld@DTPOFF(%rax), %ebx
-// 	movq	%rbx, %rax
+// 	movl	%ebx, %eax
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq

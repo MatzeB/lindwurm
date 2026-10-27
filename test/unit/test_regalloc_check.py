@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from io import StringIO
 from pathlib import Path
 
 from cg_test import CGContext, cg_function
-from ir.ir import Operation
+from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
@@ -14,6 +15,7 @@ from passes.run import PassRunContext, pass_name
 from regalloc.check import (
     SlotLoad,
     SlotStore,
+    Transfer,
     ValueFlowSnapshot,
     check_value_flow,
 )
@@ -102,3 +104,71 @@ def test_exchanged_operands_are_reported() -> None:
     errors = check_value_flow(function, snapshot, VALUE_FLOW_HOOKS)
     assert len(errors) == 2
     assert all("expected" in error for error in errors)
+
+
+@dataclass(slots=True)
+class _Narrowed:
+    """VALUE_FLOW_HOOKS.classify, with `store` keeping the low 32 bits only,
+    as a `movl` into a 4-byte slot would."""
+
+    store: Operation
+
+    def __call__(self, operation: Operation) -> Transfer | None:
+        kind = VALUE_FLOW_HOOKS.classify(operation)
+        if operation is self.store:
+            assert isinstance(kind, SlotStore)
+            return SlotStore(kind.slot, kind.operand, 32)
+        return kind
+
+
+def _wide_spill(function: MIFunction) -> Operation:
+    """A spill store of a value of 64 bits whose slot something reloads."""
+    reloaded = {
+        kind.slot
+        for op in _operations(function)
+        if isinstance(kind := VALUE_FLOW_HOOKS.classify(op), SlotLoad)
+    }
+    return next(
+        op
+        for op in _operations(function)
+        if isinstance(kind := VALUE_FLOW_HOOKS.classify(op), SlotStore)
+        and kind.slot in reloaded
+        and kind.bits is None
+        and VALUE_FLOW_HOOKS.value_bits(op.operands[kind.operand].value) is None
+    )
+
+
+def test_truncated_wide_value_is_reported() -> None:
+    # The accumulators of spill.ll are block arguments of 64 bits, read by
+    # 64-bit LEAs: a 32-bit store into their slot loses half of each.
+    function, snapshot = _allocated()
+    hooks = replace(VALUE_FLOW_HOOKS, classify=_Narrowed(_wide_spill(function)))
+    errors = check_value_flow(function, snapshot, hooks)
+    assert errors
+    assert "(low 32 bits)" in "\n".join(errors)
+
+
+def _returned_narrow(value: Value) -> int | None:
+    """32 bits for the arguments of the exit block, which receive what the
+    function returns, 64 for everything else."""
+    owner = value.owner
+    return 32 if isinstance(owner, Block) and not owner.outs else 64
+
+
+def test_truncation_is_accepted_by_narrow_reads() -> None:
+    # The same store, with every operand reading 32 bits only and the
+    # returned value being 32 bits: what it truncates is read as a narrow
+    # value only.
+    function, snapshot = _allocated()
+    store = _wide_spill(function)
+    hooks = replace(
+        VALUE_FLOW_HOOKS,
+        classify=_Narrowed(store),
+        operand_bits=lambda *_: 32,
+        value_bits=_returned_narrow,
+    )
+    assert check_value_flow(function, snapshot, hooks) == []
+    # Returning all 64 bits, it is not.
+    hooks.value_bits = lambda _: 64
+    errors = check_value_flow(function, snapshot, hooks)
+    assert "(low 32 bits)" in "\n".join(errors)

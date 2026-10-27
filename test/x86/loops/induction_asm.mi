@@ -186,7 +186,7 @@ func @wraps {
 // 	jmp	.LBB2_2
 // 	.p2align	4
 // .LBB2_1:
-// 	movq	%rcx, %rax
+// 	movl	%ecx, %eax
 // .LBB2_2:
 // 	leal	1(%rax), %ecx
 // 	cmpl	%ecx, %edi
@@ -285,7 +285,7 @@ func @left {
 // 	.cfi_startproc
 // 	movl	%edi, %eax
 // 	subl	%esi, %edi
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	xorl	%eax, %eax
 // 	.p2align	4
 // .LBB4_1:

@@ -11,6 +11,7 @@ from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mioperation import (
     AntiDependencyState,
+    FixedRegisterOperand,
     FixedRegisterResult,
     MIOperandSpec,
     MIOperation,
@@ -50,10 +51,13 @@ from .gen.instructions import (
     I_CMP16mi,
     I_CMP32mi,
     I_CMP64mi32,
+    I_MOV32mr,
     I_MOV32r0,
     I_MOV32r1,
     I_MOV32r_1,
     I_MOV32ri,
+    I_MOV32rm,
+    I_MOV32rr,
     I_MOV64mr,
     I_MOV64rm,
     I_MOV64rr,
@@ -70,6 +74,7 @@ from .gen.instructions import (
     I_VMOVUPSrm,
     I_VMOVUPSYmr,
     I_VMOVUPSYrm,
+    I_XCHG32rr,
     I_XCHG64rr,
     MOV32riProperties,
 )
@@ -298,6 +303,30 @@ def _vector_bytes(value: Value) -> int:
     return 16 if constraint.register_class is CLS_VR128 else 0
 
 
+# The subregisters of a general purpose value within its low 32 bits.
+_NARROW_SUBREGISTERS = frozenset(
+    {
+        X86SubReg.sub_8bit,
+        X86SubReg.sub_8bit_hi,
+        X86SubReg.sub_16bit,
+        X86SubReg.sub_32bit,
+    }
+)
+
+
+def is_narrow(value: Value) -> bool:
+    """Whether `value` is a general purpose value of at most 32 bits, by its
+    own type: a 32-bit copy, spill or reload moves all of it. The upper half
+    of the register is not, which is cleared instead; nothing may rely on it
+    other than to be zero (x86_allocate_registers() widens the arguments
+    that something reads as sign-extended)."""
+    constraint = value.type
+    return (
+        isinstance(constraint, (RegisterClassResult, FixedRegisterResult))
+        and constraint.subregister_index in _NARROW_SUBREGISTERS
+    )
+
+
 def copy_register_class(value: Value) -> RegisterClass | None:
     """GPR/XMM/YMM locations supported by make_copy; flags cannot be
     preserved. A value narrowed to a smaller GPR class, such as one read as
@@ -318,7 +347,12 @@ def copy_register_class(value: Value) -> RegisterClass | None:
 
 
 def make_copy(before: MIOperation, value: Value) -> Value:
-    op = {0: I_MOV64rr, 16: I_MOVAPSrr, 32: I_VMOVAPSYrr}[_vector_bytes(value)]
+    """A copy of `value` in front of `before`; a narrow value is copied with
+    `movl`, which leaves the copy a narrow value too."""
+    if is_narrow(value):
+        op = I_MOV32rr
+    else:
+        op = {0: I_MOV64rr, 16: I_MOVAPSrr, 32: I_VMOVAPSYrr}[_vector_bytes(value)]
     properties = MIOperationProperties()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -337,7 +371,7 @@ def swap(before: Operation, first: Value, second: Value) -> tuple[Value, Value] 
     vector registers, which have no swap."""
     if _vector_bytes(first) or _vector_bytes(second):
         return None
-    op = I_XCHG64rr
+    op = I_XCHG32rr if is_narrow(first) and is_narrow(second) else I_XCHG64rr
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=MIOperationProperties()
     )
@@ -407,16 +441,19 @@ def rematerialize(before: Operation, value: Value) -> Value:
     return result
 
 
-def make_spill_slot(value: Value) -> StackObject:
+def make_spill_slot(value: Value, whole: bool = False) -> StackObject:
     """A frame slot able to hold `value`'s register.
 
     Deciding a value needs a slot and filling it are separate steps: the
     allocator hands out the address as soon as something reloads from it, and
     places the store that fills it once it knows every point that needs it.
+    A narrow value takes 4 bytes, other general purpose values 8, as does a
+    narrow value with `whole`, which an instruction reads as a whole register
+    and could read from the slot instead (folded_whole_reads()).
     """
     # Preserve the complete modeled register, including XMM upper lanes. A
     # YMM slot keeps the frame's 16-byte alignment: vmovups needs no more.
-    size = _vector_bytes(value) or 8
+    size = _vector_bytes(value) or (4 if is_narrow(value) and not whole else 8)
     return StackObject(
         size_bytes=size,
         alignment=min(size, 16),
@@ -425,14 +462,62 @@ def make_spill_slot(value: Value) -> StackObject:
     )
 
 
+def _whole_register_folds() -> frozenset[OperationName]:
+    """The instructions whose reload folds read 64 bits of a slot."""
+    names: set[OperationName] = {I_TEST64rr}
+    for (register, _), (memory, _) in RELOAD_FOLDS.items():
+        if any(
+            isinstance(spec, AddressOperand) and spec.size == 64
+            for spec in memory.operands_results
+        ):
+            names.add(register)
+    return frozenset(names)
+
+
+_WHOLE_REGISTER_FOLDS = _whole_register_folds()
+
+
+def folded_whole_reads(function: MIFunction) -> set[Value]:
+    """The narrow values that an instruction reads as a whole register, such
+    as a zero-extended `i32` added to an `i64`, where fold_reload() could
+    read them from a spill slot: their slot keeps 8 bytes, so that it still
+    can."""
+    values: set[Value] = set()
+    for block in function.blocks:
+        for operation in block.operations:
+            if operation.name not in _WHOLE_REGISTER_FOLDS:
+                continue
+            for operand, constraint in zip(
+                operation.operands, operand_constraints(operation), strict=True
+            ):
+                if (
+                    isinstance(constraint, RegisterClassOperand)
+                    and constraint.subregister_index is None
+                    and is_narrow(operand.value)
+                ):
+                    values.add(operand.value)
+    return values
+
+
+# The allocator's stores and loads, by the size of the slot.
+_SPILLS = {4: I_MOV32mr, 8: I_MOV64mr, 16: I_MOVUPSmr, 32: I_VMOVUPSYmr}
+_RELOADS = {4: I_MOV32rm, 8: I_MOV64rm, 16: I_MOVUPSrm, 32: I_VMOVUPSYrm}
+
+
 def spill(before: Operation, value: Value, stack_address: StackObject) -> Value:
-    """Store `value` to the frame, into the slot `stack_address` names."""
+    """Store `value` to the frame, into the slot `stack_address` names.
+
+    The slot's size decides how much: a 4-byte slot belongs to a narrow
+    value, and whatever else is stored there carries its bits, such as a
+    wider value an edge passes to a narrow block argument.
+    """
     block = before.block
     function = block.parent
     assert isinstance(function, MIFunction)
     frame_state = frame_setup(function)
 
-    op = {0: I_MOV64mr, 16: I_MOVUPSmr, 32: I_VMOVUPSYmr}[_vector_bytes(value)]
+    op = _SPILLS[stack_address.size_bytes]
+    assert (op in (I_MOV32mr, I_MOV64mr)) == (_vector_bytes(value) == 0)
     properties = op.properties_type()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -548,6 +633,15 @@ def _fold_operand(
         if entry is None:
             return None
         memory, renames = entry
+    slot = address.symbol_or_stackaddress
+    access = next(
+        spec.size
+        for spec in memory.operands_results
+        if isinstance(spec, AddressOperand)
+    )
+    if isinstance(slot, StackObject) and access > 8 * slot.size_bytes:
+        # A 64-bit read of a narrow value's 4-byte slot.
+        return None
     constraint = operand_constraints(operation)[index]
     if (
         isinstance(constraint, RegisterClassOperand)
@@ -673,9 +767,9 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     function = block.parent
     assert isinstance(function, MIFunction)
 
-    # Allocator spill slots are 8-byte GPRs, 16-byte XMMs or 32-byte YMMs,
-    # never user allocas.
-    op = {8: I_MOV64rm, 16: I_MOVUPSrm, 32: I_VMOVUPSYrm}[stack_address.size_bytes]
+    # Allocator spill slots are 4-byte narrow or 8-byte GPRs, 16-byte XMMs
+    # or 32-byte YMMs, never user allocas. A 4-byte reload is a narrow value.
+    op = _RELOADS[stack_address.size_bytes]
     properties = op.properties_type()
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=properties
@@ -697,9 +791,11 @@ def reload(before: Operation, stack_address: StackObject) -> Value:
     return result_value
 
 
-_COPIES = frozenset({I_MOV64rr, I_MOVAPSrr, I_VMOVAPSrr, I_VMOVAPSYrr})
-_SLOT_STORES = frozenset({I_MOV64mr, I_MOVUPSmr, I_VMOVUPSmr, I_VMOVUPSYmr})
-_SLOT_LOADS = frozenset({I_MOV64rm, I_MOVUPSrm, I_VMOVUPSrm, I_VMOVUPSYrm})
+_COPIES = frozenset({I_MOV32rr, I_MOV64rr, I_MOVAPSrr, I_VMOVAPSrr, I_VMOVAPSYrr})
+_SLOT_STORES = frozenset({I_MOV32mr, I_MOV64mr, I_MOVUPSmr, I_VMOVUPSmr, I_VMOVUPSYmr})
+_SLOT_LOADS = frozenset({I_MOV32rm, I_MOV64rm, I_MOVUPSrm, I_VMOVUPSrm, I_VMOVUPSYrm})
+# The transfers that keep only the low 32 bits of a general purpose register.
+_NARROW_TRANSFERS = frozenset({I_MOV32rr, I_MOV32mr, I_MOV32rm, I_XCHG32rr})
 
 
 def _spill_slot(operation: Operation, spec: MIOperandSpec) -> StackObject | None:
@@ -724,33 +820,70 @@ def classify_transfer(operation: Operation) -> Transfer | None:
     regalloc/check.py: the copies, swaps, spills and reloads made above,
     also in the VEX forms use_vex_moves() gives them."""
     op = operation.name
+    bits = 32 if op in _NARROW_TRANSFERS else None
     if op in _COPIES:
         assert isinstance(op, MIOperationName)
         src = cast(ReadRegister, op.OP_src)
         dst = cast(WriteRegister, op.RES_dst)
-        return Move(((src.operand_index, dst.result_index),))
-    if op is I_XCHG64rr:
-        src1 = cast(ReadRegister, I_XCHG64rr.OP_src1)
-        src2 = cast(ReadRegister, I_XCHG64rr.OP_src2)
-        dst1 = cast(WriteRegister, I_XCHG64rr.RES_dst1)
-        dst2 = cast(WriteRegister, I_XCHG64rr.RES_dst2)
+        return Move(((src.operand_index, dst.result_index),), bits)
+    if op in (I_XCHG32rr, I_XCHG64rr):
+        assert isinstance(op, MIOperationName)
+        src1 = cast(ReadRegister, op.OP_src1)
+        src2 = cast(ReadRegister, op.OP_src2)
+        dst1 = cast(WriteRegister, op.RES_dst1)
+        dst2 = cast(WriteRegister, op.RES_dst2)
         # dst1 receives what src2 held, dst2 what src1 held.
         return Move(
             (
                 (src1.operand_index, dst2.result_index),
                 (src2.operand_index, dst1.result_index),
-            )
+            ),
+            bits,
         )
     if op in _SLOT_STORES:
         assert isinstance(op, MIOperationName)
         slot = _spill_slot(operation, op.OP_dst)
         if slot is not None:
-            return SlotStore(slot, cast(ReadRegister, op.OP_src).operand_index)
+            return SlotStore(slot, cast(ReadRegister, op.OP_src).operand_index, bits)
     if op in _SLOT_LOADS:
         assert isinstance(op, MIOperationName)
         slot = _spill_slot(operation, op.OP_src)
         if slot is not None:
-            return SlotLoad(slot, cast(WriteRegister, op.RES_dst).result_index)
+            return SlotLoad(slot, cast(WriteRegister, op.RES_dst).result_index, bits)
+    return None
+
+
+# The bits of a general purpose register that a subregister reaches up to.
+_SUBREGISTER_BITS = {
+    X86SubReg.sub_8bit: 8,
+    X86SubReg.sub_8bit_hi: 16,
+    X86SubReg.sub_16bit: 16,
+    X86SubReg.sub_32bit: 32,
+}
+
+
+def value_bits(value: Value) -> int | None:
+    """How many low bits of its register `value` is, for regalloc/check.py;
+    None for all of them."""
+    constraint = value.type
+    if isinstance(constraint, (RegisterClassResult, FixedRegisterResult)):
+        index = constraint.subregister_index
+        return None if index is None else _SUBREGISTER_BITS.get(index)
+    return None
+
+
+def operand_bits(operation: Operation, index: int) -> int | None:
+    """How many low bits of its register operand `index` of `operation`
+    reads, for regalloc/check.py; None for all of them."""
+    constraint = operand_constraints(operation)[index]
+    if (
+        isinstance(constraint, (RegisterClassOperand, FixedRegisterOperand))
+        and constraint.subregister_index is not None
+        and not (
+            isinstance(constraint, RegisterClassOperand) and constraint.outer_class
+        )
+    ):
+        return _SUBREGISTER_BITS.get(constraint.subregister_index)
     return None
 
 
@@ -849,12 +982,14 @@ def replacement_operands(
     slot = None if address is None else _spill_slot(operation, address)
     if slot is None:
         return []
+    assert address is not None
+    read = SlotRead(slot, address.size or None)
     if _SELF_TEST_FOLDS.get(original) is memory:
         if getattr(operation.properties, "src2", None) != 0:
             return []
         # Both original TEST operands read the one spilled value; CMP's
         # immediate zero is part of this target-certified replacement.
-        return [(SlotRead(slot), SlotRead(slot))]
+        return [(read, read)]
     count = (
         max(
             (
@@ -887,7 +1022,7 @@ def replacement_operands(
                 mapping[spec.operand_index] = implicit_reads.get(spec.constraint)
             elif isinstance(spec, ReadRegister):
                 mapping[spec.operand_index] = (
-                    SlotRead(slot) if spec.name == folded else reads.get(spec.name)
+                    read if spec.name == folded else reads.get(spec.name)
                 )
         result.append(tuple(mapping))
         if original in COMPARISONS and can_invert_ccode_uses(

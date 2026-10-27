@@ -48,7 +48,18 @@ from mir.mioperation import FixedRegisterResult, RegisterClassResult
 from mir.mistack import is_frame_ready
 from mir.stack_model import StackContentsType
 
-type Contents = frozenset[Value]
+
+@dataclass(slots=True, frozen=True)
+class Truncated:
+    """The low `bits` bits of `value`, which is wider: what a transfer of
+    `bits` bits leaves of it. Only a read of at most `bits` bits finds
+    `value` in it."""
+
+    value: Value
+    bits: int
+
+
+type Contents = frozenset[Value | Truncated]
 type Location = Value | object
 type FlowState = dict[Location, Contents]
 
@@ -60,10 +71,12 @@ class Move:
     """Results receive operands: `(operand index, result index)` pairs.
 
     All operands are read before any result is written, so a swap is a
-    `Move` with two crossed pairs.
+    `Move` with two crossed pairs. With `bits`, only the low `bits` bits of
+    each register arrive, as with every transfer below.
     """
 
     pairs: tuple[tuple[int, int], ...]
+    bits: int | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -72,6 +85,7 @@ class SlotStore:
 
     slot: object
     operand: int
+    bits: int | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -80,6 +94,7 @@ class SlotLoad:
 
     slot: object
     result: int
+    bits: int | None = None
 
 
 type Transfer = Move | SlotStore | SlotLoad
@@ -87,9 +102,11 @@ type Transfer = Move | SlotStore | SlotLoad
 
 @dataclass(slots=True, frozen=True)
 class SlotRead:
-    """A replacement operation reading an operand from the spill slot `slot`."""
+    """A replacement operation reading an operand from the spill slot `slot`:
+    its low `bits` bits, or all of it."""
 
     slot: object
+    bits: int | None = None
 
 
 # Where a replacement operation reads an operand of the operation it replaced:
@@ -119,6 +136,13 @@ class ValueFlowHooks:
     # flag-clobbering `xor` zeroing as `mov $0`.
     recreates: Callable[[Operation], tuple[OperationName, ...]] = field(
         default=lambda _: ()
+    )
+    # How many low bits of its register a value is, and how many an operand
+    # of an operation reads; None for all of them. A narrow transfer of a
+    # wider value only satisfies the narrow reads and arguments.
+    value_bits: Callable[[Value], int | None] = field(default=lambda _: None)
+    operand_bits: Callable[[Operation, int], int | None] = field(
+        default=lambda *_: None
     )
 
 
@@ -349,10 +373,40 @@ class _Checker:
     traced: set[Value] = field(default_factory=set)
     # Every spill slot the function stores to.
     slots: set[object] = field(default_factory=set)
+    # The widths of the narrow transfers that left a `Truncated` value.
+    truncations: set[int] = field(default_factory=set)
 
-    def name(self, value: Value) -> str:
+    def name(self, value: Value | Truncated) -> str:
+        if isinstance(value, Truncated):
+            return f"{self.name(value.value)} (low {value.bits} bits)"
         name = self.snapshot.names.get(value)
         return name if name is not None else str(value)
+
+    def truncate(self, contents: Contents, bits: int | None) -> Contents:
+        """What a transfer of the low `bits` bits leaves of `contents`."""
+        if bits is None or not contents:
+            return contents
+        return frozenset(self._truncated(item, bits) for item in contents)
+
+    def _truncated(self, item: Value | Truncated, bits: int) -> Value | Truncated:
+        if isinstance(item, Truncated):
+            return item if item.bits <= bits else Truncated(item.value, bits)
+        width = self.hooks.value_bits(item)
+        if width is not None and width <= bits:
+            return item
+        self.truncations.add(bits)
+        return Truncated(item, bits)
+
+    def holds(self, contents: Contents, value: Value, bits: int | None) -> bool:
+        """Whether a read of the low `bits` bits (all, for None) of a
+        location holding `contents` finds `value`."""
+        if value in contents:
+            return True
+        return bits is not None and any(
+            Truncated(value, width) in contents
+            for width in self.truncations
+            if width >= bits
+        )
 
     def describe(self, contents: Contents) -> str:
         if not contents:
@@ -363,9 +417,10 @@ class _Checker:
         """A new instance of `value` makes every copy of the old one stale."""
         if value in self.snapshot.invariant_values:
             return
+        stale = {value, *(Truncated(value, bits) for bits in self.truncations)}
         for location, contents in state.items():
-            if value in contents:
-                state[location] = contents - {value}
+            if not stale.isdisjoint(contents):
+                state[location] = contents - stale
 
     def join(
         self,
@@ -396,7 +451,10 @@ class _Checker:
             matched = {
                 argument
                 for argument in matched
-                if argument not in expected or expected[argument] in incoming
+                if argument not in expected
+                or self.holds(
+                    incoming, expected[argument], self.hooks.value_bits(argument)
+                )
             }
         if result is None:
             return frozenset(matched)
@@ -496,15 +554,15 @@ class _Checker:
                 for (operand, _), (result, contents) in zip(
                     kind.pairs, moved, strict=True
                 ):
-                    state[result] = contents
+                    state[result] = self.truncate(contents, kind.bits)
                     self.origins[result] = describe_operation(operation)
                     self.sources[result] = _Moved(operation.operands[operand].value)
             elif isinstance(kind, SlotStore):
                 value = operation.operands[kind.operand].value
-                state[kind.slot] = state.get(value, _UNKNOWN)
+                state[kind.slot] = self.truncate(state.get(value, _UNKNOWN), kind.bits)
             elif isinstance(kind, SlotLoad):
                 result = operation.results[kind.result]
-                state[result] = state.get(kind.slot, _UNKNOWN)
+                state[result] = self.truncate(state.get(kind.slot, _UNKNOWN), kind.bits)
                 self.origins[result] = f"reload by {describe_operation(operation)}"
                 self.sources[result] = _Loaded(kind.slot, block)
             else:
@@ -547,10 +605,13 @@ class _Checker:
             )
             return
         actual = [state.get(operand.value, _UNKNOWN) for operand in operands]
+        bits = [
+            self.hooks.operand_bits(operation, index) for index in range(len(expected))
+        ]
 
         def holds(order: Iterable[int]) -> bool:
             return all(
-                value is None or value in actual[index]
+                value is None or self.holds(actual[index], value, bits[index])
                 for value, index in zip(expected, order, strict=True)
             )
 
@@ -563,7 +624,7 @@ class _Checker:
             if holds(order):
                 return
         for index, value in enumerate(expected):
-            if value is not None and value not in actual[index]:
+            if value is not None and not self.holds(actual[index], value, bits[index]):
                 self.mismatch(f"{where} operand {index}", value, operands[index].value)
 
     def check_replacement(
@@ -582,6 +643,18 @@ class _Checker:
                 return _UNKNOWN
             return state.get(operands[source].value, _UNKNOWN)
 
+        def read_bits(source: OperandSource) -> int | None:
+            if isinstance(source, SlotRead):
+                return source.bits
+            if source is None or source >= len(operands):
+                return None
+            return self.hooks.operand_bits(operation, source)
+
+        def found(value: Value | None, source: OperandSource) -> bool:
+            return value is None or self.holds(
+                contents(source), value, read_bits(source)
+            )
+
         mappings = self.hooks.replacement_operands(name, operation)
 
         def source(mapping: tuple[OperandSource, ...], index: int) -> OperandSource:
@@ -589,7 +662,7 @@ class _Checker:
 
         for mapping in mappings:
             if all(
-                value is None or value in contents(source(mapping, index))
+                found(value, source(mapping, index))
                 for index, value in enumerate(expected)
             ):
                 return
@@ -602,7 +675,7 @@ class _Checker:
             return
         for index, value in enumerate(expected):
             read = source(mappings[0], index)
-            if value is None or value in contents(read):
+            if value is None or found(value, read):
                 continue
             if isinstance(read, SlotRead):
                 self.errors.append(
@@ -761,7 +834,11 @@ class _Checker:
                 if argument not in expected:
                     continue  # ARBITRARY
                 value = edge.operands[argument.number].value
-                if expected[argument] not in state.get(value, _UNKNOWN):
+                if not self.holds(
+                    state.get(value, _UNKNOWN),
+                    expected[argument],
+                    self.hooks.value_bits(argument),
+                ):
                     self.mismatch(
                         f"edge {get_value_name(block)} -> {get_value_name(target)}"
                         f" argument {self.name(argument)}",

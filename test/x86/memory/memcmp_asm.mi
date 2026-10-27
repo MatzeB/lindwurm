@@ -377,8 +377,8 @@ func @memcmp_12 {
 // 	jne	.LBB14_2
 // 	movbel	8(%rdi), %edi
 // 	movbel	8(%rsi), %esi
-// 	movq	%rdi, %rax
-// 	movq	%rsi, %rcx
+// 	movl	%edi, %eax
+// 	movl	%esi, %ecx
 // 	cmpq	%rsi, %rdi
 // 	je	.LBB14_3
 // .LBB14_2:
@@ -409,8 +409,8 @@ func @memcmp_7 {
 // 	jne	.LBB15_2
 // 	movbel	3(%rdi), %edi
 // 	movbel	3(%rsi), %esi
-// 	movq	%rdi, %rax
-// 	movq	%rsi, %rcx
+// 	movl	%edi, %eax
+// 	movl	%esi, %ecx
 // 	cmpl	%esi, %edi
 // 	je	.LBB15_3
 // .LBB15_2:

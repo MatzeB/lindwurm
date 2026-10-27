@@ -37,7 +37,7 @@ func @find {
 // 	pcmpeqd	%xmm1, %xmm0
 // 	movmskps	%xmm0, %eax
 // 	bsfl	%eax, %ecx
-// 	movq	%rcx, %rax
+// 	movl	%ecx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

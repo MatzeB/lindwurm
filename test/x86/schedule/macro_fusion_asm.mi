@@ -113,7 +113,7 @@ func @byte_flags {
 // 	.p2align	4
 // .LBB1_1:
 // 	incq	%rcx
-// 	movq	%r8, %rdx
+// 	movl	%r8d, %edx
 // 	cmpq	%rcx, %rsi
 // 	je	.LBB1_4
 // .LBB1_2:

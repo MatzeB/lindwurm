@@ -129,9 +129,8 @@ def test_live_spare_registers_are_not_clobbered() -> None:
         %f:x.eflags = x.TEST64rr %x:x.gr64, %x:x.gr64
         %b:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.not_equal] %f:x.eflags
         %v:x.gr64<sub_32bit>[x.rax] = x.MOVZX32rr8 %b:x.gr64<sub_8bit>
-        %r:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %v:x.gr64<sub_32bit>
         x.RET64
-        > ^exit %s, %r, {uses}
+        > ^exit %s, %v, {uses}
         ^exit(%s1:state, %result:x.rax, {outputs}):
     }}""")
     before = _print(function)

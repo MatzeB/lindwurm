@@ -214,7 +214,7 @@ func @main {
 // 	movq	8(%rsp), %rcx
 // 	leal	-1(%rcx), %edx
 // 	movq	%rax, %rdi
-// 	movq	%rdx, %rbx
+// 	movl	%edx, %ebx
 // 	xorl	%eax, %eax
 // 	xorl	%ebp, %ebp
 // 	.p2align	4
@@ -238,7 +238,7 @@ func @main {
 // 	cmpl	%ecx, %edx
 // 	je	.LBB0_13
 // .LBB0_9:
-// 	movq	%rsi, %r10
+// 	movl	%esi, %r10d
 // 	xorl	%r9d, %r9d
 // 	.p2align	4
 // .LBB0_10:
@@ -265,12 +265,12 @@ func @main {
 // 	je	.LBB0_16
 // 	movslq	%eax, %rax
 // 	movl	$4294967295, 4(%rdi,%rax,4)
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	jmp	.LBB0_7
 // 	.p2align	4
 // .LBB0_16:
 // 	incl	%ebp
-// 	movq	%rbx, %rax
+// 	movl	%ebx, %eax
 // 	jmp	.LBB0_7
 // .LBB0_17:
 // 	movq	%rcx, %rbx

@@ -205,7 +205,7 @@ func @init_array scheduled {
 //     %59:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
 //     x.JMP_1
 //     > ^bb89 %55, %59, %57
-//   ^bb53(%60:state, %61:x.gr64[x.r10]):
+//   ^bb53(%60:state, %61:x.gr64<sub_32bit>[x.r10]):
 //     %62:x.eflags = x.TEST8rr %61:x.gr64<sub_8bit>, %61:x.gr64<sub_8bit>
 //     x.JCC_1 [$x.not_equal] %62:x.eflags
 //     > ^bb56 %60
@@ -214,7 +214,7 @@ func @init_array scheduled {
 //     %63:x.gr64<sub_32bit>[x.r9] = x.MOV32ri [0]
 //     x.JMP_1
 //     > ^bb20 %60, %63, %61
-//   ^bb20(%64:state, %65:x.gr64[x.r9], %66:x.gr64[x.r10]):
+//   ^bb20(%64:state, %65:x.gr64[x.r9], %66:x.gr64<sub_32bit>[x.r10]):
 //     %67:x.eflags = x.TEST8rr %66:x.gr64<sub_8bit>, %66:x.gr64<sub_8bit>
 //     x.JCC_1 [$x.not_equal] %67:x.eflags
 //     > ^bb20_bb53

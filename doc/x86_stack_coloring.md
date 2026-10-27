@@ -62,7 +62,8 @@ reversed, so the densest come last, just below the pushed registers. Ties
 keep the order of first reference, which is also the old order. Sorting by
 density can leave alignment padding, such as an 8-byte slot followed by a
 16-byte aligned object; a later object that fits takes such a hole, first
-fit, before the frame grows. This follows LLVM's
+fit, before the frame grows, as a narrow value's 4-byte spill slot
+(doc/x86_isel.md) does after another one. This follows LLVM's
 `X86FrameLowering::orderFrameObjects`, which sorts by uses per byte without
 weighting them by frequency, and places the densest objects where the
 displacements are smallest. Only offsets change: no

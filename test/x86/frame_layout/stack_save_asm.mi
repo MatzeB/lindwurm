@@ -196,7 +196,7 @@ func @nested {
 // 	movl	(%r15), %r15d
 // 	movq	%r14, %rsp
 // 	callq	other@PLT
-// 	movq	%r15, %rax
+// 	movl	%r15d, %eax
 // 	movq	-32(%rbp), %rbx
 // 	movq	-24(%rbp), %r14
 // 	movq	-16(%rbp), %r15
@@ -263,7 +263,7 @@ func @elsewhere {
 // 	movq	%rbx, %rdi
 // 	callq	use@PLT
 // 	movl	(%rbx), %ebx
-// 	movq	%rbx, %rax
+// 	movl	%ebx, %eax
 // 	movq	-16(%rbp), %rbx
 // .LBB3_2:
 // 	movq	%rbx, %rsp

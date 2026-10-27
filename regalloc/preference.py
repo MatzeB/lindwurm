@@ -21,6 +21,7 @@ from mir.mioperation import (
     RegisterClassResult,
     clobbered_register_units,
     operand_constraints,
+    stand_in_type,
 )
 from mir.register import Register
 from mir.registers import assigned_register
@@ -342,7 +343,7 @@ def localize_live_ins(ctx: RegAllocContext, function: MIFunction) -> None:
                     constraint.register, constraint.subregister_index
                 )
             else:
-                ty = RegisterClassResult(cls)
+                ty = stand_in_type(value, cls)
             local[value] = block.add_argument(ty)
     for block in function.blocks:
         local = parameters[block]

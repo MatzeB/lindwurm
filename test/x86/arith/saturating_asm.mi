@@ -144,7 +144,7 @@ func @ctpop4 {
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
 // 	andl	$15, %eax
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	andl	$85, %ecx
 // 	shrl	$1, %eax
 // 	andl	$85, %eax

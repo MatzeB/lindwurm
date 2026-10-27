@@ -72,7 +72,7 @@ func @liberties {
 // .LBB0_3:
 // 	movzbl	-1(%rax,%rdi), %eax
 // 	movq	%rcx, %rsi
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	movq	%rsi, %rax
 // 	.p2align	4
 // .LBB0_4:

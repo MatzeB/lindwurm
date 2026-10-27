@@ -87,6 +87,17 @@ class RegisterClassResult(Type):
         return register
 
 
+def stand_in_type(value: Value, register_class: RegisterClass) -> RegisterClassResult:
+    """The type of a value in `register_class` that holds `value`, such as a
+    block argument the allocator adds for it: of the same bits, if `value`
+    is only a subregister."""
+    result = RegisterClassResult(register_class)
+    constraint = value.type
+    if isinstance(constraint, (RegisterClassResult, FixedRegisterResult)):
+        result.subregister_index = constraint.subregister_index
+    return result
+
+
 type OperandConstraintType = (
     FixedRegisterOperand | RegisterClassOperand | StateType | StackContentsType
 )

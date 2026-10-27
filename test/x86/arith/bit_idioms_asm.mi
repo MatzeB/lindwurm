@@ -358,7 +358,7 @@ func @index_shared32 {
 // index_shared32:
 // 	.cfi_startproc
 // 	lzcntl	%edi, %edi
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	xorl	$31, %eax
 // 	addl	%edi, %eax
 // 	retq
