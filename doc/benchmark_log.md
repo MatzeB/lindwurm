@@ -36,6 +36,150 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-27: zstd and sqlite3 timing on main a6c98b2c
+
+A timing round of the four zstd workloads and the LLVM test suite's
+`Applications/sqlite3`, llpc against llc and clang, no compiler changes.
+llparse `a6c98b2c` from a pinned worktree; zstd_bench `e71fb9c`; llc and
+clang 21.1.8 from the same IR (`clang -O3 -march=native`, i5-1340P, AVX2,
+no AVX-512). perf of user-space events, `-r 3`, the median at each of four
+code positions and their mean (`--offsets 4 --all-offsets`), pinned to
+P-core CPU 2 (sibling CPU 3), `-j 1`, every sample fresh
+(`--remeasure-perf`). The machine had no other timing: load 1.55 at the
+start of the zstd batch, which had just finished building, 0.67-1.07 for
+the sqlite3 batches; at most 1.7% of any sample saw the SMT sibling busy.
+DynamoRIO executed instructions came first, under `nice` on CPUs 4-15.
+State `~/llparse_bench_state_claude2_round_20261025`, reports in
+`reports/t1027/` (commands, outputs, JSON, `round.html`); runs
+`run-hbgwn6ms` (DynamoRIO), `run-sf4dl4ry` (zstd perf), `run-gnf_rfpi`
+(sqlite3 perf), `run-ff1wmgdj` (everything from the cache, page and diffs).
+
+```sh
+ST=~/llparse_bench_state_claude2_round_20261025
+Z="--external-flake zstd=$HOME/dev/zstd_bench"
+W="zstd/decompress zstd/ref zstd/test zstd/train"
+W="$W MultiSource/Applications/sqlite3"
+C="-c llpc=llpc:$WORKTREE -c llc -c clang"
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py --state $ST $Z \
+  $C -e '' --profile-summary --summary-top 0 -j 12 $W
+# zstd, then sqlite3, each started at load < 2
+.venv/bin/python scripts/bench.py --state $ST $Z $C -r 3 --offsets 4 \
+  --all-offsets --cpu 2 -j 1 --remeasure-perf zstd/...
+# front-end counters, three groups, the same binaries and positions
+.venv/bin/python scripts/bench.py --state $ST $C -r 3 --offsets 4 \
+  --all-offsets --cpu 2 -j 1 -e EVENTS MultiSource/Applications/sqlite3
+.venv/bin/python scripts/bench.py --state $ST $Z $C -r 3 --offsets 4 \
+  --all-offsets --cpu 2 -j 4 --profile --profile-summary --summary-top 10 \
+  --json $ST/reports/t1027/round.json --html $ST/reports/t1027/round.html $W
+.venv/bin/python scripts/bench_diff.py dynamic $ST/work/run-ff1wmgdj zstd \
+  --a llc --b llpc --top 25 --opcodes 4
+```
+
+Ratios are llc / llpc and clang / llpc, so above 1 means llpc does better;
+`spread` is the range of llpc's cycles over the four positions, relative to
+their mean (llc's in brackets).
+
+| Workload | llpc cycles | llc | clang | llpc instructions | llc | clang | spread |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| zstd/decompress | 16.753G | 1.0309 | 1.0313 | 53.399G | 1.0306 | 1.0329 | 0.4% (0.4%) |
+| zstd/ref | 18.065G | 1.0110 | 1.0102 | 50.557G | 1.0153 | 1.0151 | 0.4% (0.7%) |
+| zstd/test | 2.063G | 1.0207 | 1.0271 | 5.790G | 1.0250 | 1.0284 | 0.1% (0.3%) |
+| zstd/train | 6.189G | 1.0078 | 1.0053 | 17.611G | 1.0094 | 1.0060 | 0.3% (0.6%) |
+| zstd, 4 workloads | 43.070G | 1.0188 | 1.0185 | 127.357G | 1.0213 | 1.0219 | |
+| Applications/sqlite3 | 4.367G | 0.9731 | 0.9531 | 14.834G | 1.0235 | 1.0035 | 3.1% (1.4%) |
+
+Branch misses are within 1.1% of llc's on zstd (decompress 1.0111) and
+1.0244 on sqlite3. llpc is now faster than both on every zstd workload,
+and 2.8% slower than llc and 4.9% slower than clang on sqlite3. The round
+of 2026-10-25 had sqlite3 at 0.9638 (4.410G against 4.250G); llpc's
+cycles fell by 1.0% since, llc's are the same.
+
+DynamoRIO, executed instructions of the executable (whole process within
+0.9G of these):
+
+| Workload | llpc | llc | clang |
+|---|---:|---:|---:|
+| zstd/decompress | 52.541G | 1.0310 | 1.0334 |
+| zstd/ref | 50.345G | 1.0154 | 1.0152 |
+| zstd/test | 5.786G | 1.0250 | 1.0280 |
+| zstd/train | 17.580G | 1.0093 | 1.0061 |
+| zstd, 4 workloads | 126.252G | 1.0215 | 1.0221 |
+| Applications/sqlite3 | 14.185G | 1.0242 | 1.0032 |
+
+On 2026-10-22 ("zstd: gap narrowed in some workloads, not closed") llpc
+executed 133.49G on zstd against llc's 128.97G; now 126.25G.
+
+**zstd per function**, DynamoRIO, llpc - llc summed over the four
+workloads; `(%rsp)` counts loads, stores and read-modify-writes:
+
+| Function | llc | llpc | llpc - llc | `(%rsp)` |
+|---|---:|---:|---:|---:|
+| `ZSTD_compressBlock_lazy2_row` | 2.060G | 2.523G | +463M (+22.5%) | +449M |
+| `ZSTD_compressBlock_doubleFast` | 1.827G | 1.906G | +79M (+4.3%) | -64M |
+| `ZSTD_insertBt1` | 371M | 394M | +23M (+6.1%) | -14M |
+| `HUF_compress1X_usingCTable_internal` | 1.347G | 1.366G | +19M (+1.4%) | +1M |
+| `HUF_buildCTable_wksp` | 215M | 227M | +12M (+5.5%) | 0 |
+| `FSE_decompress_wksp_bmi2` | 132M | 142M | +10M (+7.8%) | +8M |
+| `FSE_readNCount_bmi2` | 203M | 213M | +10M (+4.8%) | +5M |
+| `HUF_readStats_wksp` | 108M | 116M | +8M (+7.3%) | +1M |
+| `ZSTD_decompressSequences` | 42.476G | 41.394G | -1.082G (-2.5%) | -1.450G |
+| `ZSTD_compressBlock_opt2` | 14.406G | 13.867G | -539M (-3.7%) | +539M |
+| `HUF_decompress4X2_usingDTable_internal` | 7.623G | 7.106G | -517M (-6.8%) | -619M |
+| `ZSTD_btGetAllMatches_noDict_3` | 11.303G | 11.061G | -243M (-2.1%) | -59M |
+| `HUF_decompress4X1_usingDTable_internal` | 4.115G | 3.889G | -226M (-5.5%) | +26M |
+| `ZSTD_encodeSequences` | 4.578G | 4.429G | -149M (-3.3%) | 0 |
+| `ZSTD_compressBlock_fast` | 2.611G | 2.473G | -138M (-5.3%) | -75M |
+
+`ZSTD_compressBlock_lazy2_row` (451M of it in `ref` and `train`) is the
+one large excess, almost all of it stack accesses: +449M, of 463M. Over
+all four workloads llpc has 1.29G fewer `(%rsp)` loads and 0.42G fewer stores,
+0.30G fewer pushes and pops, 1.55G fewer moves, 0.39G more direct jumps
+and 0.58G more `lea`.
+
+**sqlite3 front end.** Whether the frame density order, tail duplication
+after layout and unsigned switches (entry "sqlite3 leads" of 2026-10-25)
+closed the front-end gap: the counters of that entry, in three groups of
+the same events (`cycles,frontend_retired.l1i_miss,icache_data.stalls`;
+`cycles,frontend_retired.dsb_miss,br_misp_retired.all_branches`;
+`slots,topdown-fe-bound,topdown-bad-spec,topdown-be-bound,topdown-retiring`),
+now with bench.py at the four positions, means with the range of the
+positions' medians. The columns of 2026-10-25 are that entry's ranges.
+
+| Counter | llpc | llc | clang | llpc 10-25 | llc 10-25 |
+|---|---:|---:|---:|---:|---:|
+| cycles | 4.37G (4.29-4.43) | 4.25G (4.21-4.28) | 4.15G | 4.38-4.49G | 4.23-4.28G |
+| `frontend_retired.l1i_miss` | 65.9M (64.8-68.0) | 50.8M (48.4-52.3) | 48.9M | 65.2-69.4M | 48.2-52.5M |
+| `icache_data.stalls` | 70.6M (68.7-72.2) | 56.4M (53.1-59.7) | 53.1M | 78.1-82.1M | 55.8-61.8M |
+| `frontend_retired.dsb_miss` | 251M (240-264) | 212M (201-220) | 201M | 252-268M | 203-225M |
+| `br_misp_retired.all_branches` | 16.9M | 17.3M | 16.9M | 16.7-17.1M | 17.0-17.6M |
+| front-end bound | 38.0% | 34.4% | 33.9% | 37.3-39.2% | 33.3-35.3% |
+| bad speculation | 8.4% | 9.1% | 9.1% | 7.8-8.3% | 8.2-9.4% |
+| back-end bound | 4.0% | 2.9% | 3.5% | 3.9-4.3% | 3.1-3.5% |
+| retiring | 50.2% | 53.7% | 53.4% | | |
+
+The gap is still there: llpc takes 30% more L1i misses than llc (1.30;
+1.34 between the middles of the ranges then), 18% more DSB misses and 3.6
+points more front-end bound slots. Only the instruction cache stalls fell,
+by about 12%, which the other counters do not echo. The executed code
+shrank a little, measured from the DynamoRIO rows of both rounds in the
+same way (instruction lengths from the next address, padding included):
+
+| Executed code | llpc 10-25 | llpc | llc | clang |
+|---|---:|---:|---:|---:|
+| 64-byte lines holding executed instructions | 3448 | 3371 | 2930 | 2949 |
+| lines covering 99% of executions | 1245 | 1224 | 1064 | 1083 |
+| distinct executed instructions | 32,727 | 32,697 | 30,927 | 31,071 |
+| their bytes | 137,737 | 134,771 | 118,841 | 119,731 |
+| mean length, weighted by executions | 4.02 | 3.97 | 3.70 | 3.74 |
+
+So 2.2% fewer executed bytes, against a 13.4% excess over llc that
+remains, and L1i misses that did not move. `sqlite3VdbeExec` executes
++96M (+2.3%) over llc, from +173M (+4.2%) on 2026-10-25;
+`sqlite3MemCompare` (-143M) and `patternCompare` (-110M) still execute
+fewer, `sqlite3BtreeInitPage` (+26M), `sqlite3BtreeMoveto` (+24M) and
+`sqlite3ValueText` (+23M) more. The static code is 144,902 instructions
+against llc's 124,682, with 23,969 `(%rsp)` accesses against 11,274.
+
 ## 2026-10-27: loop-carried copies in the pressure scheduler
 
 TODO.md "Checksum constant residency versus destructive memory folding",
