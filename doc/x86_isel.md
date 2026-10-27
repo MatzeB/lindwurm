@@ -1552,13 +1552,14 @@ register. Where every reader looks at the low byte alone, the `movzx` is
 for nothing (`_byte_boolean()`): branches and selects on the boolean, which
 test that byte, and `and`, `or` and `xor` of booleans read that way, which
 are then done on bytes themselves (`_isel_byte_logic()`, `andb` and the
-like, and `xorb $1` for a negation). A branch or select on such a byte
+like, and `xorb $1` for a negation), as are their logical forms `select a,
+b, false` and `select a, true, b`, which C's `&&` and `||` become. A branch or select on such a byte
 operation reuses its flags, which are those a `test` would set.
 PathFinder's `findNextLabel` returns early unless four pointers are set:
 four `test`/`setne` and three `andb`, the last of which the branch reads,
-where it extended each byte and tested the 32-bit `and`. A select whose own
-value is a boolean does not count as reading only the byte: selection turns
-it into 32-bit arithmetic on its condition.
+where it extended each byte and tested the 32-bit `and`. A logical and/or
+whose own value is read in full is 32-bit arithmetic, and its operands are
+extended.
 
 Testing the whole byte relies on it holding 0 or 1, as a compare's boolean
 does, and a constant's, a load's and logic or a select of such booleans

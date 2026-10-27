@@ -2846,7 +2846,7 @@ def _isel_condition(
         return CCODE.NOT_EQUAL, _emit_flag_operation(
             ctx, block, _TEST_FORMS, 8, operands
         )
-    if g.matches(llvm_conv, *_BOOLEAN_LOGIC):
+    if g.matches(llvm_conv, *_BOOLEAN_LOGIC) or logical_parts(llvm_conv):
         # A byte `and`/`or`/`xor` leaves the flags `test` would.
         value = _isel_value_now(ctx, llvm_conv)
         if (
@@ -3814,8 +3814,9 @@ _BYTE_FORMS = frozenset(op for forms in _BYTE_LOGIC.values() for op in forms)
 def _byte_boolean(value: Value, depth: int = 8) -> bool:
     """Whether every reader of boolean `value` looks at its low byte only:
     branches and selects on it, which test that byte, and `and`, `or` and
-    `xor` of booleans read the same way, which are then done on bytes
-    (`_isel_byte_logic()`). Such a comparison needs no `movzx` after its
+    `xor` of booleans read the same way, and their logical forms of
+    `select`, which are then done on bytes (`_isel_byte_logic()`,
+    `_isel_select()`). Such a comparison needs no `movzx` after its
     `setcc`: PathFinder's `findNextLabel` combines four null tests with
     `and` and branches on the result."""
     if g.value_type(value) != LLVMIntegerType(1):
@@ -3825,15 +3826,20 @@ def _byte_boolean(value: Value, depth: int = 8) -> bool:
             return False
         user = use.owner
         if user.name is generic_ops.I_Br or (
-            # A select of booleans is a logical and/or, which selection
-            # turns into 32-bit arithmetic on its condition.
+            # A select of booleans is a logical and/or, below.
             user.name is generic_ops.I_Select
             and use.number == 0
             and g.value_type(user.results[0]) != LLVMIntegerType(1)
         ):
             continue
         if (
-            user.name in _BOOLEAN_LOGIC
+            (
+                user.name in _BOOLEAN_LOGIC
+                or (
+                    user.name is generic_ops.I_Select
+                    and logical_parts(user.results[0]) is not None
+                )
+            )
             and depth > 0
             and _byte_boolean(user.results[0], depth - 1)
         ):
@@ -5832,6 +5838,8 @@ def _isel_select(ctx: X86ISel, llvm_select: Operation) -> Value:
         # only where b is poison, which machine code does not have.
         is_and, first, second = parts
         op = I_AND32rr if is_and else I_OR32rr
+        if _byte_boolean(llvm_select.results[0]):
+            op = _BYTE_LOGIC[op][0]
         operation = new_mi_operation(op, isel_parent(ctx, llvm_select))
         _isel_reg_op(ctx, operation, op.OP_src1, first)
         _isel_reg_op(ctx, operation, op.OP_src2, second)
