@@ -1471,7 +1471,9 @@ the mask's bits matter (`_isel_narrow_test()`), as LLVM's selection of
 - A zero extension's source of at least the mask's width is tested itself,
   so that a load the extension would have read folds into the `test`: scalar
   legalization narrows `load i32` read through a byte mask to a byte load and
-  its `zext`.
+  its `zext`. Only an extension in the block of the `and` qualifies: its
+  load folds where the extension is, and a `test` in another block would
+  read it there.
 
 ZF is the same for every narrow test, CF and OF are clear in all, and PF,
 which only floating-point conditions read, need not be kept. SF is the top

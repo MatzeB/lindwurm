@@ -7,7 +7,8 @@
 // a narrowed load. Where SF matters the narrow test must keep its bit:
 // sign_16 and sign_byte_32 stay, memory_sign_16 tests the top byte. A
 // mask of the whole byte tests the register with itself, and a register's
-// zero extension is tested in its source. A volatile load is not folded.
+// zero extension is tested in its source. A volatile load is not folded,
+// nor the load of an extension in another block than the `and`.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -24,6 +25,7 @@ declare i32 @memory_narrowed_load(ptr)
 declare i32 @memory_volatile(ptr)
 declare i32 @whole_byte_32(i32)
 declare i32 @extended_register(i16)
+declare i32 @memory_extension_elsewhere(ptr)
 }
 g = import generic
 x = import x86
@@ -320,5 +322,36 @@ func @extended_register {
 //     x.RET64
 //     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
 //   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @memory_extension_elsewhere {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32 = g.iconst [0]
+    %2:i32 = g.iconst [12]
+    %3:i32<i8>, %4:state = g.load %p, %0
+    %5:i32 = g.zext %3
+    g.br
+    > ^next %4
+  ^next(%6:state):
+    %a:i32 = g.and %5, %2
+    %c:i32<i1> = g.icmp [pred=$g.eq] %a, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %6, %r
+  ^exit(%7:state, %8:i32[x.rax]):
+}
+// ```output
+// func @memory_extension_elsewhere {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state, %10:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
+//     x.JMP_1
+//     > ^next %9
+//   ^next(%11:state):
+//     %12:x.eflags = x.TEST8ri [12] %10:x.gr64<sub_8bit>
+//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %12:x.eflags
+//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %11, %14, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```

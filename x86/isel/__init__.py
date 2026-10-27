@@ -2248,9 +2248,13 @@ def _isel_narrow_test(
         return None
     sign_used = ccode in _SIGN_CONDITIONS
     tested, tested_bits = value, bits
+    # The extension's load folds where the extension is, so it has to be in
+    # the block of the `and`, which is the comparison's.
     if (
         g.matches(value, generic_ops.I_ZExt)
-        and len(g.data_uses(value)) == 1
+        and len(users := g.data_uses(value)) == 1
+        and isinstance(users[0], OpOperand)
+        and g.value_block(value) is g.value_block(users[0].owner)
         and g.result_value(value) not in ctx.value_map
     ):
         source = g.input_value(value, 0)
