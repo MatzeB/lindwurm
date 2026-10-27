@@ -10,7 +10,9 @@ counts expose executed stack traffic, moves and control flow, not cycles.
 It reads bench.py's profiles and executables without rerunning the workload.
 Static run/compile modes count each emitted instruction once. Both use
 asm_summary's AT&T classification and show totals, category deltas, opcode
-deltas and optional distances to llc. --json exports per-function/benchmark rows.
+deltas and optional distances to llc; dynamic totals also show the bytes of
+the executed instructions and the executed alignment padding apart. --json
+exports per-function/benchmark rows.
 Functions match by symbol name; absent symbols are listed separately (inlining
 can change boundaries). Duplicate static symbols are qualified by unit name;
 objdump cannot recover translation-unit names, so dynamic duplicates aggregate.
@@ -30,6 +32,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from itertools import starmap
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -242,6 +245,12 @@ def _total(functions: Iterable[FunctionStats]) -> FunctionStats:
     return total
 
 
+def _values(total: FunctionStats, keys: Sequence[str]) -> list[int]:
+    """The totals table's columns of `total`."""
+    named = {"instructions": total.insts, "rsp": total.rsp, "jmp": total.jmp}
+    return [named.get(key, total.counts[key]) for key in keys]
+
+
 def _ratio(new: int, old: int) -> str:
     return f"{new / old:.3f}" if old else "-"
 
@@ -270,34 +279,39 @@ def report(
     rows = [(a_label, ta), (b_label, tb)]
     if llc is not None:
         rows.append(("llc", _total(fl.values())))
+    # Instruction rows from objdump carry encoded lengths, assembly's not.
+    keys = ["instructions", "rsp", "jmp"]
+    if ta.counts["bytes"] or tb.counts["bytes"]:
+        keys += ["bytes", "padding"]
+
+    headings = {"instructions": "insts", "rsp": "(%rsp)"}
     cells = [
-        ["", "insts", "(%rsp)", "jmp"],
+        ["", *(headings.get(key, key) for key in keys)],
         *[
             [
                 label,
-                *(
-                    asm_summary.format_count(value)
-                    for value in (total.insts, total.rsp, total.jmp)
-                ),
+                *(asm_summary.format_count(value) for value in _values(total, keys)),
             ]
             for label, total in rows
         ],
         [
             "B - A",
             *(
-                asm_summary.delta_count(delta, ta.insts)
-                for delta in (tb.insts - ta.insts, tb.rsp - ta.rsp, tb.jmp - ta.jmp)
+                asm_summary.delta_count(new - old, old if key == "bytes" else ta.insts)
+                for key, new, old in zip(
+                    keys, _values(tb, keys), _values(ta, keys), strict=True
+                )
             ),
         ],
         [
             "B/A",
-            _ratio(tb.insts, ta.insts),
-            _ratio(tb.rsp, ta.rsp),
-            _ratio(tb.jmp, ta.jmp),
+            *starmap(_ratio, zip(_values(tb, keys), _values(ta, keys), strict=True)),
         ],
     ]
     for line in asm_summary.format_table(cells):
         write(line)
+    if "bytes" in keys:
+        write("bytes: executed bytes of the instructions but padding (alignment nops)")
 
     write("classes, B - A: " + asm_summary.category_delta(ta, tb))
     for label, functions in ((a_label, fa), (b_label, fb)):
@@ -407,7 +421,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         "Delta percentages use baseline total instructions in the same scope: "
         "A for B - A, llc for llc gaps. Function rows use that function; totals "
         "and opcode rows use the compared program set. Class/stack/jump deltas "
-        "use total instructions, never their own class count. Zero baselines: n/a. "
+        "use total instructions, never their own class count; executed bytes "
+        "use A's executed bytes. Zero baselines: n/a. "
         "Percentages have an explicit sign and one decimal; opcode changes below "
         "0.1% show signed <0.1%. JSON counts remain integers."
     )

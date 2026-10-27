@@ -606,6 +606,61 @@ the larger timed variant, use its displayed argument name, for example
 `bigfib@th_75000`; the `@` suffix joins arguments with underscores. Exact full
 names and final path components take precedence over substring matches.
 
+## Code size
+
+`--code-bytes` measures how large the code is and how large the code that
+runs is, side by side for every configuration with the ratio to the first:
+
+```sh
+.venv/bin/python scripts/bench.py --state ~/my_bench_state -e '' --code-bytes \
+  --summary-top 10 -c llpc -c llc -c clang --html sizes.html PROGRAM...
+```
+
+Four numbers per program, each without alignment padding:
+
+- static instructions and static bytes: the instructions of the objects
+  `link()` assembles from the configuration's assembly, the program's own
+  code, and the sum of their encoded lengths. crt, PLT stubs and libraries
+  are not part of it; neither are data in other sections, such as jump
+  tables and constant pools.
+- executed instructions and executed bytes: from the selected profiler's
+  counts of the executable's instructions (DynamoRIO by default), each
+  instruction of those functions as often as it ran, and its length as
+  often. Executed bytes are a measure of the instruction stream the front
+  end decodes, not of cycles or of the cache footprint, which the static
+  bytes of the hot functions describe better.
+
+Padding is what assemblers and linkers fill alignment gaps with: `nop` of
+any length and `66 90`, which objdump prints as `xchg %ax,%ax`
+(`asm_summary.is_padding()`). Executed padding is the nops that run into an
+aligned loop header. It changes with every shift of the code in front of
+it, so a change that only shortens or lengthens instructions moves executed
+instruction counts that include it; the Ir counter and `--profile-summary`
+include it, `--code-bytes` does not. A `nop` the program asks for counts as
+padding too.
+
+The lengths come from objdump with `--insn-width=15`, which keeps every
+encoding, x86's longest included, on its instruction's line. The cached
+instruction rows (`PROGRAM.instructions.csv`) have them in a tenth column,
+and the DuckDB `instructions` table in `size`, so the executed bytes of a
+selection are `sum(count * size)`.
+
+The console prints a table per number, programs by configuration with
+totals, and then for each program the `--summary-top` functions with the
+most executed bytes in the first configuration (static bytes when it ran
+without a profile), executed and static bytes side by side. HTML adds the
+same totals as a pivot table, and of every program the functions among the
+top ones by executed or static bytes in any configuration. JSON has
+`code_size` per result: each function's `insts`, `bytes`, `executed` and
+`executed_bytes`. With `--no-run`, only the static numbers. Functions match
+by symbol name, as in `bench_diff.py`; static functions of the same name in
+different units add up. With `--profiler bolt`, the functions BOLT leaves
+uncounted (see "BOLT instrumentation") show no executed bytes.
+
+`bench_diff.py dynamic` reads the same rows and adds executed bytes and
+executed padding to its totals; the B - A percentage of bytes is of A's
+bytes.
+
 ## Cache keys
 
 Measurements are keyed by what decides them, so that checkouts, state
@@ -767,6 +822,7 @@ Older cached profiles remain readable: missing branch data is shown as `?`,
 not invented not-taken counts. DuckDB `instructions` gains nullable `taken`
 and `fallthrough`; new operands are AT&T and `syntax='att'`. Existing rows
 retain `syntax='intel'`, so queries mixing syntax must filter that column.
+`size`, the encoded length (see "Code size"), is NULL in rows from before it.
 
 `bench_diff.py dynamic` reads cached profiles/executables, reusing bench.py's
 instruction-row cache; it never executes the workload. `--state` overrides

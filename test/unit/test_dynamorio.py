@@ -100,6 +100,29 @@ def test_branches_and_shared_rows(tmp_path: Path, _tools: dynamorio.Tools) -> No
         assert cg == dr
 
 
+def test_code_bytes(tmp_path: Path, _tools: dynamorio.Tools) -> None:
+    if not shutil.which("llc"):
+        pytest.skip("requires llc")
+    source = ROOT / "test/unit/inputs/bench_code_bytes.ll"
+    assembly = tmp_path / "program.s"
+    compiled = bench.run(
+        ["llc", "-O2", "-relocation-model=pic", str(source), "-o", str(assembly)]
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    benchmark = bench.Benchmark("bench_code_bytes", source)
+    exe = bench.link(benchmark, [assembly])
+    sizes = bench.object_code_sizes(exe)
+    bench.cached_dynamorio(benchmark, exe, tmp_path / "state")
+    rows = bench.cached_instruction_rows(
+        exe.with_suffix(".dynamorio"), exe, tmp_path / "state"
+    )
+    instructions = asm_summary.read_instruction_rows(rows)
+    asm_summary.count_executed(sizes, instructions)
+    # The counts bench_code_bytes.ll states; the padding ran but does not count.
+    assert sizes["spin"] == asm_summary.CodeSize(6, 11, 15, 29)
+    assert asm_summary.summarize(instructions)["spin"].counts["padding"] > 0
+
+
 def test_rep_policy(tmp_path: Path, _tools: dynamorio.Tools) -> None:
     exe, benchmark = compile_fixture(tmp_path, "bench_rep")
     bench.cached_dynamorio(benchmark, exe, tmp_path / "state")

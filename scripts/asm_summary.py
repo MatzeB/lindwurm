@@ -28,6 +28,14 @@ instructions/explicit memory operands, not bytes, cycles, or proven spills:
   scalar SSE instructions are included, so this is not a SIMD-lane count.
 * fp_function is an unweighted display heuristic: rbp-based data access or
   adjacent push rbp; mov rsp,rbp. It does not alter stack categorization.
+* padding: alignment no-ops (`is_padding()`); of the other classes only
+  instructions includes them. bytes: the weighted encoded length of the
+  other instructions, where the rows carry one (objdump's, not assembly's).
+
+Code size (`code_sizes()`, `count_executed()`) counts, per function and
+without padding, the instructions of the code and their bytes, and how many
+of them ran and how many bytes those took up: an instruction that ran N
+times counts N times.
 
 Assembly/objdump readers, CSV adapters, summaries and table formatting live here
 so bench.py and bench_diff.py use the same classifier. Shared-library executions
@@ -248,6 +256,7 @@ STORES = re.compile(
 )
 OBJDUMP_INSTRUCTION = re.compile(r"^\s*([0-9a-fA-F]+):\s+(.*)$")
 OBJDUMP_FUNCTION = re.compile(r"^[0-9a-fA-F]+ <(.+)>:$")
+OBJDUMP_BYTES = re.compile(r"[0-9a-fA-F]{2}(?: [0-9a-fA-F]{2})*")
 BASE = re.compile(r"\(\s*%(rsp|esp|rbp|ebp)\s*[,)]")
 CATEGORIES = (
     "instructions",
@@ -288,6 +297,29 @@ class Instruction:
     operands: str
     taken: int | None = None
     fallthrough: int | None = None
+    # Encoded length in bytes; 0 where the input has none (assembly).
+    size: int = 0
+
+
+@dataclass(slots=True)
+class CodeSize:
+    """The code of one function without padding: its instructions and their
+    bytes, and if it was profiled, the instructions that ran and their bytes,
+    each as often as it ran."""
+
+    insts: int = 0
+    bytes: int = 0
+    executed: int | None = None
+    executed_bytes: int | None = None
+
+    def add(self, other: CodeSize) -> None:
+        self.insts += other.insts
+        self.bytes += other.bytes
+        if other.executed is not None:
+            self.executed = (self.executed or 0) + other.executed
+            self.executed_bytes = (self.executed_bytes or 0) + (
+                other.executed_bytes or 0
+            )
 
 
 def split_instruction(text: str) -> tuple[str, str, str]:
@@ -337,6 +369,16 @@ def operands(text: str) -> list[str]:
     return result
 
 
+def is_padding(row: Instruction) -> bool:
+    """Whether `row` is a no-op of the kind assemblers and linkers fill
+    alignment gaps with: `nop` of any length, and `66 90`, which objdump
+    prints as `xchg %ax,%ax`. A `nop` the program asked for counts too."""
+    mnemonic = row.mnemonic.lower()
+    return scalar_mnemonic(mnemonic) == "nop" or (
+        scalar_mnemonic(mnemonic) == "xchg" and row.operands == "%ax,%ax"
+    )
+
+
 def register(operand: str) -> bool:
     return operand.startswith("%") and ":" not in operand
 
@@ -358,6 +400,10 @@ def classify(row: Instruction) -> Counter[str]:
     """Weighted categories for one AT&T instruction, without function heuristics."""
     count = row.count
     result: Counter[str] = Counter(instructions=count)
+    if is_padding(row):
+        result["padding"] += count
+        return result
+    result["bytes"] += count * row.size
     mnemonic = row.mnemonic.lower()
     base = scalar_mnemonic(mnemonic)
     family = normalize_mnemonic(mnemonic)
@@ -574,6 +620,8 @@ def assembly_rows(text: str, *, include_unscoped: bool = False) -> list[Instruct
 
 
 def objdump_rows(text: str) -> list[Instruction]:
+    """objdump -d's instructions; with raw bytes on the line, as
+    `--insn-width=15` keeps them for every instruction, their sizes."""
     result = []
     function = ""
     for line in text.splitlines():
@@ -583,19 +631,56 @@ def objdump_rows(text: str) -> list[Instruction]:
             continue
         match = OBJDUMP_INSTRUCTION.match(line)
         if match and function:
-            instruction = re.sub(r"^(?:[0-9a-fA-F]{2}\s+)+", "", match[2])
+            size = 0
+            encoding, tab, instruction = match[2].partition("\t")
+            if tab and OBJDUMP_BYTES.fullmatch(encoding.strip()):
+                size = len(encoding.split())
+            else:
+                instruction = re.sub(r"^(?:[0-9a-fA-F]{2}\s+)+", "", match[2])
             prefixes, mnemonic, args = split_instruction(instruction)
             if mnemonic:
                 result.append(
                     Instruction(
-                        function, int(match[1], 16), 1, prefixes, mnemonic, args
+                        function,
+                        int(match[1], 16),
+                        1,
+                        prefixes,
+                        mnemonic,
+                        args,
+                        size=size,
                     )
                 )
     return result
 
 
+def code_sizes(code: Iterable[Instruction]) -> dict[str, CodeSize]:
+    """Per function, the instructions of `code` (rows of the program's own
+    objects) and their bytes, without padding."""
+    sizes: dict[str, CodeSize] = {}
+    for row in code:
+        if not is_padding(row):
+            size = sizes.setdefault(row.function, CodeSize())
+            size.insts += 1
+            size.bytes += row.size
+    return sizes
+
+
+def count_executed(sizes: dict[str, CodeSize], executed: Iterable[Instruction]) -> None:
+    """Add to `sizes` how many instructions ran and their bytes, from profiled
+    rows of the executable, without padding. Rows of functions `sizes` does
+    not have, the executable's crt and PLT stubs, are left out."""
+    for size in sizes.values():
+        size.executed = size.executed_bytes = 0
+    for row in executed:
+        size = sizes.get(row.function)
+        if size is not None and row.count and not is_padding(row):
+            size.executed = (size.executed or 0) + row.count
+            size.executed_bytes = (size.executed_bytes or 0) + row.count * row.size
+
+
 def read_instruction_rows(path: Path) -> list[Instruction]:
-    """Read bench.py's AT&T CSV: six base columns, normalized, taken, fallthrough."""
+    """Read bench.py's AT&T CSV: six base columns, normalized, taken,
+    fallthrough and size, which older rows lack."""
     with path.open(encoding="utf-8", newline="") as file:
         return [
             Instruction(
@@ -607,6 +692,7 @@ def read_instruction_rows(path: Path) -> list[Instruction]:
                 row[5],
                 int(row[7]) if row[7] else None,
                 int(row[8]) if row[8] else None,
+                int(row[9]) if len(row) > 9 and row[9] else 0,
             )
             for row in csv.reader(file)
         ]

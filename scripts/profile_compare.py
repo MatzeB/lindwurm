@@ -60,7 +60,7 @@ def compare(exe: Path, callgrind: Path, dynamorio: Path) -> dict[str, Any]:
     differences = []
     functions: dict[str, Counter[str]] = {}
     for left, right in zip(cg, dr, strict=True):
-        function, address, count, prefixes, mnemonic, operands, _, taken, fall = left
+        function, address, count, prefixes, mnemonic, operands, _, taken, fall, _ = left
         dc, dt, df = right[2], right[7], right[8]
         values = functions.setdefault(function, Counter())
         values.update(callgrind=count, dynamorio=dc)

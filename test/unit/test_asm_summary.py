@@ -227,3 +227,80 @@ def test_wide_table_exact_mode_preserves_numeric_rows() -> None:
     assert "80,744,928,305" in "\n".join(summary.table(functions, exact=True))
     assert summary.summary_rows(functions) == before
     assert before[0]["instructions"] == 80_744_928_305
+
+
+# objdump --insn-width=15 of bench_code_bytes.ll's @spin, padding included,
+# and of the start of the function after it.
+SPIN = """
+Disassembly of section .text:
+
+0000000000000000 <spin>:
+   0:\t89 f9                                        \tmov    %edi,%ecx
+   2:\t31 c0                                        \txor    %eax,%eax
+   4:\t66 2e 0f 1f 84 00 00 00 00 00                \tcs nopw 0x0(%rax,%rax,1)
+   e:\t66 90                                        \txchg   %ax,%ax
+  10:\t01 c8                                        \tadd    %ecx,%eax
+  12:\tff c9                                        \tdec    %ecx
+  14:\t75 fa                                        \tjne    10 <spin+0x10>
+  16:\tc3                                           \tret
+  17:\t66 0f 1f 84 00 00 00 00 00                   \tnopw   0x0(%rax,%rax,1)
+
+0000000000000020 <main>:
+  20:\t50                                           \tpush   %rax
+"""
+
+
+def test_objdump_sizes_and_padding() -> None:
+    rows = summary.objdump_rows(SPIN)
+    assert [(row.mnemonic, row.size) for row in rows] == [
+        ("mov", 2),
+        ("xor", 2),
+        ("nopw", 10),
+        ("xchg", 2),
+        ("add", 2),
+        ("dec", 2),
+        ("jne", 2),
+        ("ret", 1),
+        ("nopw", 9),
+        ("push", 1),
+    ]
+    assert rows[2].prefixes == "cs" and rows[6].operands == "10 <spin+0x10>"
+    assert [summary.is_padding(row) for row in rows] == [
+        *[False] * 2,
+        True,
+        True,
+        *[False] * 4,
+        True,
+        False,
+    ]
+    assert not summary.is_padding(instruction("xchgw %ax, %bx"))
+    # Without raw bytes there is no size.
+    assert summary.objdump_rows("0 <f>:\n   0:\tret\n")[0].size == 0
+
+
+def test_code_sizes_without_padding() -> None:
+    rows = summary.objdump_rows(SPIN)
+    sizes = summary.code_sizes(rows)
+    assert sizes == {
+        "spin": summary.CodeSize(6, 11),
+        "main": summary.CodeSize(1, 1),
+    }
+    # @spin(4): the entry and the padding once, the loop four times; and a
+    # function of the executable that is not the program's own.
+    counts = [1, 1, 1, 1, 4, 4, 4, 1, 0, 1]
+    executed = [
+        replace(row, count=count) for row, count in zip(rows, counts, strict=True)
+    ]
+    executed.append(summary.Instruction("_start", 64, 1, "", "ret", "", size=1))
+    summary.count_executed(sizes, executed)
+    assert sizes["spin"] == summary.CodeSize(6, 11, 15, 29)
+    assert sizes["main"] == summary.CodeSize(1, 1, 1, 1)
+    total = summary.CodeSize()
+    for size in sizes.values():
+        total.add(size)
+    assert total == summary.CodeSize(7, 12, 16, 30)
+    stats = summary.summarize(executed)["spin"]
+    assert stats.counts["padding"] == 2
+    assert stats.counts["bytes"] == 29
+    assert stats.counts["xchg"] == 0
+    assert stats.insts == 17

@@ -930,9 +930,9 @@ def _profiled_program(
             f"{exe}:     file format elf64-x86-64\n\n"
             "Disassembly of section .text:\n\n"
             "0000000000001000 <main>:\n"
-            "    1000:\tvzeroupper\n"
-            "    1004:\tnotrack jne    1000 <main>\n"
-            "    1006:\tmov    0x10(%rip),%eax        # 2000 <g>\n",
+            "    1000:\tc5 f8 77 \tvzeroupper\n"
+            "    1004:\t3e 75 f9 \tnotrack jne    1000 <main>\n"
+            "    1006:\t8b 05 10 00 00 00 \tmov    0x10(%rip),%eax        # 2000 <g>\n",
             "",
         )
 
@@ -944,9 +944,9 @@ def _profiled_program(
 def test_instruction_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     profile, exe = _profiled_program(tmp_path, monkeypatch)
     assert bench.instruction_rows(profile, exe) == [
-        ("main", 0x1000, 7, "", "vzeroupper", "", "vzeroupper", None, None),
-        ("main", 0x1004, 7, "notrack", "jne", "1000 <main>", "jcc", None, None),
-        ("main", 0x1006, 0, "", "mov", "0x10(%rip),%eax", "mov", None, None),
+        ("main", 0x1000, 7, "", "vzeroupper", "", "vzeroupper", None, None, 3),
+        ("main", 0x1004, 7, "notrack", "jne", "1000 <main>", "jcc", None, None, 3),
+        ("main", 0x1006, 0, "", "mov", "0x10(%rip),%eax", "mov", None, None, 6),
     ]
 
 
@@ -978,6 +978,11 @@ def test_instruction_db_appends_runs(
             "select normalized, sum(count) from instructions join latest_programs "
             "using (program) group by normalized order by normalized"
         ).fetchall() == [("jcc", 7), ("mov", 0), ("vzeroupper", 7)]
+        # Executed bytes.
+        assert connection.execute(
+            "select sum(count * size) from instructions join latest_programs "
+            "using (program)"
+        ).fetchone() == (42,)
         assert connection.execute("select count(*) from instructions").fetchone() == (
             6,
         )
@@ -1244,7 +1249,7 @@ def test_setup_error_does_not_stop_other_benchmarks(
     monkeypatch.setattr(
         bench, "measure", lambda *_args: (bench.Result("good", "llc"), "exit 0\n")
     )
-    monkeypatch.setattr(bench, "report", lambda *_args: None)
+    monkeypatch.setattr(bench, "report", lambda *_args, **_options: None)
     args = Namespace(
         benchmarks=["bad.ll", "good.ll"],
         suite=tmp_path,
@@ -2061,7 +2066,12 @@ def test_untimed_inputs_are_instruction_profiled(
     monkeypatch.setattr(bench, "prepare_ir", lambda *_args: {"untimed": [source]})
     monkeypatch.setattr(bench, "assembly", lambda *_args: tmp_path / "p.s")
     monkeypatch.setattr(
-        bench, "measure", lambda *_args: (bench.Result("untimed", "llc"), "exit 0\n")
+        bench,
+        "measure",
+        lambda *_args: (
+            bench.Result("untimed", "llc", code_size=_sized(main=(1, 1))),
+            "exit 0\n",
+        ),
     )
     selected = profiler if profiler in ("callgrind", "bolt") else "dynamorio"
     profile = tmp_path / f"p.{selected}"
@@ -2081,7 +2091,7 @@ def test_untimed_inputs_are_instruction_profiled(
         monkeypatch.setattr(bench.dynamorio, "setup", _rejected_dynamorio)
     rows = tmp_path / "cached-rows.csv"
     (tmp_path / "p.instructions.csv").symlink_to(rows)
-    rows.write_text("main,4096,10,,ret,,ret,,\n", encoding="utf-8")
+    rows.write_text("main,4096,10,,ret,,ret,,,1\n", encoding="utf-8")
     monkeypatch.setattr(bench, "cached_instruction_rows", lambda *_args: rows)
     monkeypatch.setattr(bench, "pick_cpu", _unexpected_profile_run)
     args = Namespace(
@@ -2106,6 +2116,7 @@ def test_untimed_inputs_are_instruction_profiled(
         summary_top=1,
         profiler=selected,
         instruction_db=None,
+        code_bytes=True,
         html=tmp_path / "report.html",
         json=tmp_path / "report.json",
     )
@@ -2127,7 +2138,12 @@ def test_untimed_inputs_are_instruction_profiled(
         assert (tmp_path / "p.profile").resolve() == profile
     assert result["profiler"] == selected
     assert result["instruction_summary"][0]["instructions"] == 10
+    assert result["code_size"] == {
+        "main": {"insts": 1, "bytes": 1, "executed": 10, "executed_bytes": 10}
+    }
     output = capsys.readouterr().out
+    assert f"code size without alignment padding (executed: {selected};" in output
+    assert "executed bytes  llc\nuntimed          10\n" in output
     assert f"Ir ({selected}" in output
     assert f"{selected} executed instructions" in output
     assert '"metric": "Ir", "value": 10' in args.html.read_text(encoding="utf-8")
@@ -2346,8 +2362,11 @@ def test_instruction_db_migrates_old_syntax(
             "select syntax, count(*) from instructions group by syntax order by syntax"
         ).fetchall() == [("att", 3), ("intel", 1)]
         assert connection.execute(
-            "select taken, fallthrough from instructions where function='old'"
-        ).fetchall() == [(None, None)]
+            "select taken, fallthrough, size from instructions where function='old'"
+        ).fetchall() == [(None, None, None)]
+        assert connection.execute(
+            "select size from instructions where syntax = 'att' order by address"
+        ).fetchall() == [(3,), (3,), (6,)]
 
 
 def test_jump_collection_fills_zero_taken_contexts(
@@ -2361,11 +2380,11 @@ def test_jump_collection_fills_zero_taken_contexts(
     )
     rows = bench.instruction_rows(profile, exe)
     assert rows[1][2] == 7
-    assert rows[1][-2:] == (1, 6)
+    assert rows[1][7:9] == (1, 6)
     profile.write_text(
         profile.read_text().replace("desc: bench.collect-jumps=yes\n", "")
     )
-    assert bench.instruction_rows(profile, exe)[1][-2:] == (1, 1)
+    assert bench.instruction_rows(profile, exe)[1][7:9] == (1, 1)
 
 
 def test_jump_manifest_excludes_inherited_and_helper_images(tmp_path: Path) -> None:
@@ -2428,3 +2447,88 @@ def test_recover_unknown_elf_sections(
         assert main[0x1000].count == 1
         assert main[0x1030].count == 2
         assert main[0x1000].jumps_collected
+
+
+def _sized(**functions: tuple[int, ...]) -> dict[str, object]:
+    return {
+        name: bench.asm_summary.CodeSize(*values) for name, values in functions.items()
+    }
+
+
+def test_code_size_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    configs = [bench.Config("llpc", "llpc"), bench.Config("llc", "llc")]
+    results = [
+        bench.Result(
+            "a", "llpc", code_size=_sized(f=(10, 40, 100, 300), g=(5, 9, 0, 0))
+        ),
+        bench.Result("a", "llc", code_size=_sized(f=(8, 30, 90, 270), g=(5, 9, 0, 0))),
+        bench.Result("b", "llpc", code_size=_sized(main=(4, 16, 4, 16))),
+        bench.Result("b", "llc", "BUILD"),
+    ]
+    bench.report(results, configs, (), set(), top=1)
+    output = capsys.readouterr().out
+    assert output.split("code size", 1)[1] == (
+        " without alignment padding (executed: dynamorio; ratio to llpc)\n"
+        "\n"
+        "static instructions  llpc         llc\n"
+        "a                      15  13 (0.867)\n"
+        "b                       4           -\n"
+        "\n"
+        "static bytes  llpc         llc\n"
+        "a               49  39 (0.796)\n"
+        "b               16           -\n"
+        "\n"
+        "executed instructions  llpc         llc\n"
+        "a                       100  90 (0.900)\n"
+        "b                         4           -\n"
+        "\n"
+        "executed bytes  llpc          llc\n"
+        "a                300  270 (0.900)\n"
+        "b                 16            -\n"
+        "\n"
+        "a: the functions with the most executed bytes in llpc\n"
+        "function  executed llpc  executed llc  static llpc  static llc\n"
+        "f                   300   270 (0.900)           40  30 (0.750)\n"
+        "\n"
+        "b: the functions with the most executed bytes in llpc\n"
+        "function  executed llpc  executed llc  static llpc  static llc\n"
+        "main                 16             -           16           -\n"
+        "BUILD: b [llc] \n"
+    )
+    html = tmp_path / "report.html"
+    bench.write_html_report(html, results, configs, (), set(), top=1)
+    text = html.read_text(encoding="utf-8")
+    assert "code size without alignment padding (ratio to llpc)" in text
+    assert '"metric": "executed bytes", "value": 270' in text
+    assert '"function": "f", "config": "llc", "metric": "static bytes"' in text
+    assert '"function": "g"' not in text
+    assert "toFixed(3)" in text
+
+
+@pytest.mark.skipif(
+    platform.system() != "Linux"
+    or platform.machine() != "x86_64"
+    or not all(shutil.which(tool) for tool in ("clang", "llc", "valgrind", "objdump")),
+    reason="requires x86-64 Linux, clang, llc, valgrind and objdump",
+)
+def test_callgrind_live_code_bytes(tmp_path: Path) -> None:
+    source = ROOT / "test/unit/inputs/bench_code_bytes.ll"
+    assembly = tmp_path / "program.s"
+    compiled = bench.run(
+        ["llc", "-O2", "-relocation-model=pic", str(source), "-o", str(assembly)]
+    )
+    assert compiled.returncode == 0, compiled.stderr
+    benchmark = bench.Benchmark("code_bytes", source)
+    exe = bench.link(benchmark, [assembly])
+    sizes = bench.object_code_sizes(exe)
+    # Only the program's own functions, with @spin's padding left out.
+    assert set(sizes) == {"spin", "main"}
+    assert sizes["spin"] == bench.asm_summary.CodeSize(6, 11)
+    bench.cached_callgrind(benchmark, exe, tmp_path / "state")
+    rows = bench.cached_instruction_rows(
+        exe.with_suffix(".callgrind"), exe, tmp_path / "state"
+    )
+    instructions = bench.asm_summary.read_instruction_rows(rows)
+    bench.asm_summary.count_executed(sizes, instructions)
+    assert sizes["spin"] == bench.asm_summary.CodeSize(6, 11, 15, 29)
+    assert bench.asm_summary.summarize(instructions)["spin"].counts["padding"] > 0

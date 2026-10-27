@@ -171,20 +171,26 @@ to `instructions`: function, address in the executable, execution count
 (space-separated; REX bytes and encoding pseudo-prefixes are dropped), the
 AT&T-syntax mnemonic, operands, and `normalized`, the mnemonic with a
 condition code folded into its family (`jcc`, `setcc`, `cmovcc`), taken and
-fallthrough counts (NULL without jump data), and syntax. Older rows keep their
-Intel syntax marker. The view
+fallthrough counts (NULL without jump data), syntax, and `size`, the encoded
+length in bytes. Older rows keep their Intel syntax marker. The view
 `latest_programs` holds the newest run of each benchmark and configuration:
 
     select p.config, sum(i.count) from instructions i
     join latest_programs p using (program)
     where i.mnemonic = 'vzeroupper' group by p.config
 
-`--html PATH` writes the same results as an HTML page: one
-sortable pivot table of the perf events and one of the static counts, each
-with the ratio to the first configuration. The tables are Pivoette's
-`<pivoette-table>` element, editable in place and with a `<pivoette-editor>`
-panel below each; the page loads them from PIVOETTE_ELEMENT, so viewing it
-needs network access.
+`--code-bytes` reports the code size without alignment padding, side by
+side with the ratio to the first configuration: per program and function the
+instructions and bytes of its objects, and with a profile the instructions
+that ran and their bytes, as often as they ran (doc/bench.md, "Code size").
+It implies --profile unless --no-run.
+
+`--html PATH` writes the same results as an HTML page: one sortable pivot
+table of the perf events and one of the static counts, each with the ratio
+to the first configuration, and those of --code-bytes. The tables are
+Pivoette's `<pivoette-table>` element, editable in place and with a
+`<pivoette-editor>` panel below each; the page loads them from
+PIVOETTE_ELEMENT, so viewing it needs network access.
 """
 
 from __future__ import annotations
@@ -469,6 +475,8 @@ class Result:
     profiler: str = "dynamorio"
     profiles: list[dict[str, Any]] = field(default_factory=list)
     instruction_summary: list[dict[str, str | int | bool]] = field(default_factory=list)
+    # --code-bytes: the program's functions, by name, without padding.
+    code_size: dict[str, asm_summary.CodeSize] = field(default_factory=dict)
 
 
 def fail(message: str) -> NoReturn:
@@ -2144,6 +2152,19 @@ def link(benchmark: Benchmark, asms: list[Path], *, relocations: bool = False) -
     return exe
 
 
+def object_code_sizes(exe: Path) -> dict[str, asm_summary.CodeSize]:
+    """The code of the objects `link()` made `exe` of, the program's own
+    functions, by function: instructions and bytes without padding."""
+    directory = exe.with_name(exe.name + ".objects")
+    objects = sorted(
+        directory.glob("unit-*.o"), key=lambda path: int(path.stem.split("-")[1])
+    )
+    result = run(["objdump", "-d", "--insn-width=15", *map(str, objects)])
+    if result.returncode:
+        raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
+    return asm_summary.code_sizes(asm_summary.objdump_rows(result.stdout))
+
+
 def static_counts(asms: list[Path]) -> dict[str, int]:
     functions = asm_summary.summarize(
         row
@@ -3311,7 +3332,7 @@ def cached_bolt(
         "options": BOLT_OPTIONS,
         "linker": tool_version(compiler(benchmark)),
         "cpu_identity": cpu_identity(),
-        "format": 1,
+        "format": 2,
     }
     store = ArtifactStore(build)
     with store.entry("bolt", key) as (directory, reused):
@@ -3364,11 +3385,13 @@ create or replace view latest_programs as
 """
 
 
-InstructionRow = tuple[str, int, int, str, str, str, str, int | None, int | None]
+InstructionRow = tuple[str, int, int, str, str, str, str, int | None, int | None, int]
 
 
 def objdump_instructions(exe: Path) -> list[asm_summary.Instruction]:
-    result = run(["objdump", "-d", "--no-show-raw-insn", str(exe)])
+    """`exe`'s instructions with their sizes: 15 bytes, the longest an x86
+    instruction can be, keep every encoding on its instruction's line."""
+    result = run(["objdump", "-d", "--insn-width=15", str(exe)])
     if result.returncode:
         raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
     return asm_summary.objdump_rows(result.stdout)
@@ -3407,6 +3430,7 @@ def counted_rows(
                 normalize_mnemonic(row.mnemonic),
                 taken,
                 fallthrough,
+                row.size,
             )
         )
     return rows
@@ -3418,7 +3442,7 @@ def cached_instruction_rows(profile: Path, exe: Path, build: Path) -> Path:
         "profile": profile_identity(profile),
         "executable": executable_identity(exe),
         "tool": tool_version("objdump"),
-        "format": 6,
+        "format": 7,
     }
     store = ArtifactStore(build)
     with store.entry("instruction_rows", key) as (directory, reused):
@@ -3489,6 +3513,7 @@ def _write_instruction_db(
             ("taken", "ubigint"),
             ("fallthrough", "ubigint"),
             ("syntax", "varchar default 'intel'"),
+            ("size", "utinyint"),
         ):
             if name not in columns:
                 connection.execute(f"alter table instructions add column {name} {kind}")
@@ -3540,12 +3565,13 @@ def _write_instruction_db(
                 ],
             )
             connection.execute(
-                "insert into instructions select ?, *, 'att' from read_csv(?, "
-                "header = false, columns = {'function': 'varchar', "
-                "'address': 'ubigint', 'count': 'ubigint', 'prefixes': 'varchar', "
-                "'mnemonic': 'varchar', 'operands': 'varchar', "
-                "'normalized': 'varchar', 'taken': 'ubigint', "
-                "'fallthrough': 'ubigint'})",
+                "insert into instructions by name select ? as program, *, "
+                "'att' as syntax from read_csv(?, header = false, columns = "
+                "{'function': 'varchar', 'address': 'ubigint', 'count': 'ubigint', "
+                "'prefixes': 'varchar', 'mnemonic': 'varchar', "
+                "'operands': 'varchar', 'normalized': 'varchar', "
+                "'taken': 'ubigint', 'fallthrough': 'ubigint', "
+                "'size': 'utinyint'})",
                 [program_id, str(program.rows)],
             )
         connection.execute("commit")
@@ -3579,6 +3605,8 @@ def measure(
 ) -> tuple[Result, str | None]:
     result = Result(benchmark.name, config.label, static=static_counts(asms))
     exe = link(benchmark, asms)
+    if getattr(args, "code_bytes", False):
+        result.code_size = object_code_sizes(exe)
     output = execute(benchmark, exe)
     wrong = check_output(benchmark, output, expected)
     if wrong is not None:
@@ -3627,8 +3655,11 @@ def report(
     configs: list[Config],
     events: tuple[str, ...],
     untimed: set[str],
+    *,
+    top: int = 10,
 ) -> None:
-    """Tables of the timed benchmarks per event, then static counts of all."""
+    """Tables of the timed benchmarks per event, then static counts of all,
+    and the code sizes of --code-bytes with their `top` functions."""
     by = {(r.benchmark, r.config): r for r in results}
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     timed = [b for b in benchmarks if b not in untimed]
@@ -3696,12 +3727,151 @@ def report(
             text = f"{s['insts']:,}/{s['jmp']:,}/{s['rsp']:,}" if s else "-"
             cells.append(f"{text:>20}")
         print(f"{name:<{width}}" + "".join(cells))
+    for line in code_size_report(results, configs, top):
+        print(line)
     note = disturbed_note(results)
     if note:
         print(f"\n! {note}")
     for r in results:
         if r.status != "ok":
             print(problem_line(r))
+
+
+# --code-bytes metrics, as CodeSize fields and their names in the reports.
+CODE_SIZE_METRICS = (
+    ("insts", "static instructions"),
+    ("bytes", "static bytes"),
+    ("executed", "executed instructions"),
+    ("executed_bytes", "executed bytes"),
+)
+
+
+def code_size_total(result: Result | None, metric: str) -> int | None:
+    """`metric` summed over `result`'s functions; None without code sizes,
+    or for an executed metric if the program was not profiled."""
+    if result is None or not result.code_size:
+        return None
+    values = [getattr(size, metric) for size in result.code_size.values()]
+    if any(value is None for value in values):
+        return None
+    return sum(values)
+
+
+def _size_cell(value: int | None, base: int | None, ratio: bool) -> str:
+    if value is None:
+        return "-"
+    text = f"{value:,}"
+    if ratio and base:
+        text += f" ({value / base:.3f})"
+    return text
+
+
+def code_size_report(
+    results: list[Result], configs: list[Config], top: int
+) -> list[str]:
+    """Tables of --code-bytes: per metric the programs side by side with the
+    ratio to the first configuration, then per program the `top` functions
+    with the most executed bytes in the first one (static bytes if it ran
+    unprofiled)."""
+    by = {(r.benchmark, r.config): r for r in results}
+    benchmarks = list(dict.fromkeys(r.benchmark for r in results if r.code_size))
+    if not benchmarks:
+        return []
+    base = configs[0].label
+    labels = [c.label for c in configs]
+    profilers = sorted(
+        {
+            r.profiler
+            for r in results
+            if any(size.executed is not None for size in r.code_size.values())
+        }
+    )
+    lines = [
+        "",
+        "code size without alignment padding (executed: "
+        f"{'/'.join(profilers) or 'not profiled'}; ratio to {base})",
+    ]
+    for metric, title in CODE_SIZE_METRICS:
+        values = {
+            (name, label): code_size_total(by.get((name, label)), metric)
+            for name in benchmarks
+            for label in labels
+        }
+        if all(value is None for value in values.values()):
+            continue
+        rows = [[title, *labels]]
+        for name in benchmarks:
+            rows.append(
+                [
+                    name,
+                    *(
+                        _size_cell(
+                            values[name, label], values[name, base], label != base
+                        )
+                        for label in labels
+                    ),
+                ]
+            )
+        if len(benchmarks) > 1 and all(v is not None for v in values.values()):
+            totals = {
+                label: sum(values[name, label] or 0 for name in benchmarks)
+                for label in labels
+            }
+            rows.append(
+                [
+                    "total",
+                    *(
+                        _size_cell(totals[label], totals[base], label != base)
+                        for label in labels
+                    ),
+                ]
+            )
+        lines.append("")
+        lines.extend(asm_summary.format_table(rows))
+    for name in benchmarks if top else []:
+        own = by.get((name, base))
+        if own is None or not own.code_size:
+            continue
+        executed = code_size_total(own, "executed_bytes") is not None
+        metric = "executed_bytes" if executed else "bytes"
+        functions = sorted(
+            own.code_size,
+            key=lambda function: (
+                -(getattr(own.code_size[function], metric)),
+                function,
+            ),
+        )[:top]
+        metrics = ("executed_bytes", "bytes") if executed else ("bytes",)
+        rows = [
+            [
+                "function",
+                *(
+                    f"{'executed' if m == 'executed_bytes' else 'static'} {label}"
+                    for m in metrics
+                    for label in labels
+                ),
+            ]
+        ]
+        for function in functions:
+            cells = [function]
+            for m in metrics:
+                base_value = getattr(own.code_size[function], m)
+                for label in labels:
+                    result = by.get((name, label))
+                    size = result.code_size.get(function) if result else None
+                    cells.append(
+                        _size_cell(
+                            getattr(size, m) if size else None,
+                            base_value,
+                            label != base,
+                        )
+                    )
+            rows.append(cells)
+        what = "executed bytes" if executed else "bytes"
+        lines.append("")
+        lines.append(f"{name}: the functions with the most {what} in {base}")
+        lines.extend(asm_summary.format_table(rows))
+    return lines
 
 
 def disturbed_note(results: list[Result]) -> str | None:
@@ -3736,16 +3906,147 @@ def _embed_bundle(bundle: dict[str, object], id: str) -> str:
     )
 
 
+def _ratio_axis(configs: list[Config], decimals: int) -> dict[str, object]:
+    """The config axis of a Pivoette table with a `ratio` member per non-base
+    config, computed in the browser from that config's and the base's own
+    cells rather than baked into the data, so it sits as a sibling of the
+    config members instead of a second measure."""
+    base = configs[0].label
+    return {
+        "field": "config",
+        "computed": [
+            {
+                "id": f"ratio_{other.label}",
+                "label": "ratio",
+                "inputs": {"base": {"member": base}, "other": {"member": other.label}},
+                # A string result bypasses Intl formatting, the only way to
+                # drop the leading 0 (Intl can't go below 1 integer digit).
+                "compute": (
+                    f"base ? (other / base).toFixed({decimals})"
+                    ".replace(/^0\\./, '.') : null"
+                ),
+                "place": {"after": other.label},
+            }
+            for other in configs
+            if other.label != base
+        ],
+    }
+
+
+def code_size_bundles(
+    results: list[Result],
+    configs: list[Config],
+    sets: dict[str, str],
+    pivot_rows: list[dict[str, str]],
+    top: int,
+) -> list[dict[str, object]]:
+    """Pivoette tables of --code-bytes: the programs' totals per metric, and
+    of each program the `top` functions of most executed bytes, or static
+    bytes, in any configuration."""
+    rows = [
+        {
+            "set": sets[r.benchmark],
+            "benchmark": r.benchmark,
+            "config": r.config,
+            "metric": title,
+            "value": value,
+        }
+        for r in results
+        for metric, title in CODE_SIZE_METRICS
+        for value in [code_size_total(r, metric)]
+        if value is not None
+    ]
+    if not rows:
+        return []
+    names = list(dict.fromkeys(row["benchmark"] for row in rows))
+    axis = _ratio_axis(configs, 3)
+    display = {
+        "frameless": True,
+        "hideRules": True,
+        "zebra": True,
+        "groupSpacing": 12,
+        "indexGap": 8,
+    }
+    bundles: list[dict[str, object]] = [
+        {
+            "title": "code size without alignment padding (ratio to "
+            + configs[0].label
+            + ")",
+            "data": {"rows": rows},
+            "view": {
+                "pivotRows": pivot_rows,
+                "pivotColumns": [{"field": "metric"}, axis],
+                "columns": [{"id": "value", "agg": "sum", "summaryAgg": "sum"}],
+                "showSummary": True,
+            },
+            "display": display,
+            "height": min(600, 90 + 28 * (len(names) + 1)),
+        }
+    ]
+    function_rows = []
+    for name in names if top else []:
+        programs = [r for r in results if r.benchmark == name and r.code_size]
+        chosen: set[str] = set()
+        for metric in ("executed_bytes", "bytes"):
+            for r in programs:
+                ranked = sorted(
+                    (
+                        (-value, function)
+                        for function, size in r.code_size.items()
+                        for value in [getattr(size, metric)]
+                        if value
+                    ),
+                )
+                chosen.update(function for _, function in ranked[:top])
+        for r in programs:
+            for function in sorted(chosen & set(r.code_size)):
+                size = r.code_size[function]
+                for metric, title in CODE_SIZE_METRICS[1::2]:
+                    value = getattr(size, metric)
+                    if value is not None:
+                        function_rows.append(
+                            {
+                                "benchmark": name,
+                                "function": function,
+                                "config": r.config,
+                                "metric": title,
+                                "value": value,
+                            }
+                        )
+    if function_rows:
+        bundles.append(
+            {
+                "title": f"code size of functions: per program the {top} with "
+                "the most executed or static bytes in any configuration",
+                "data": {"rows": function_rows},
+                "view": {
+                    "pivotRows": [
+                        {"field": "benchmark", "sort": "asc"},
+                        {"field": "function", "sort": "asc"},
+                    ],
+                    "pivotColumns": [{"field": "metric"}, axis],
+                    "columns": [{"id": "value", "agg": "sum"}],
+                },
+                "display": display,
+                "height": 600,
+            }
+        )
+    return bundles
+
+
 def write_html_report(
     path: Path,
     results: list[Result],
     configs: list[Config],
     events: tuple[str, ...],
     untimed: set[str],
+    *,
+    top: int = 10,
 ) -> None:
     """The same results as report(), as an HTML page: one
-    Pivoette pivot table for the timed events, one for static counts, and
-    the same failure/disturbed-run notes report() prints as text."""
+    Pivoette pivot table for the timed events, one for static counts, those
+    of --code-bytes, and the same failure/disturbed-run notes report()
+    prints as text."""
     by = {(r.benchmark, r.config): r for r in results}
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     base = configs[0].label
@@ -3785,27 +4086,7 @@ def write_html_report(
             if value is not None
         ]
 
-    # A `ratio` member per non-base config, computed in the browser from that
-    # config's and the base's own cells rather than baked into the data, so it
-    # sits as a sibling of the config members instead of a second measure.
-    config_axis = {
-        "field": "config",
-        "computed": [
-            {
-                "id": f"ratio_{other.label}",
-                "label": "ratio",
-                "inputs": {"base": {"member": base}, "other": {"member": other.label}},
-                # A string result bypasses Intl formatting, the only way to
-                # drop the leading 0 (Intl can't go below 1 integer digit).
-                "compute": (
-                    "base ? (other / base).toFixed(2).replace(/^0\\./, '.') : null"
-                ),
-                "place": {"after": other.label},
-            }
-            for other in configs
-            if other.label != base
-        ],
-    }
+    config_axis = _ratio_axis(configs, 2)
 
     bundles: list[dict[str, object]] = []
     if events:
@@ -3877,6 +4158,7 @@ def write_html_report(
             "height": min(600, 90 + 28 * len(benchmarks)),
         }
     )
+    bundles.extend(code_size_bundles(results, configs, sets, pivot_rows, top))
 
     summary_data = [
         {
@@ -4093,6 +4375,13 @@ def main() -> None:
         "database; implies --profile and needs the bench dependency group",
     )
     parser.add_argument(
+        "--code-bytes",
+        action="store_true",
+        help="code size without alignment padding: instructions and bytes of "
+        "each function, and of the instructions that ran, from the selected "
+        "profiler; implies --profile unless --no-run",
+    )
+    parser.add_argument(
         "--profiler",
         choices=("dynamorio", "callgrind", "bolt"),
         default="dynamorio",
@@ -4128,6 +4417,8 @@ def main() -> None:
     if args.callgrind_summary:
         if args.no_run:
             fail("--profile-summary/--callgrind-summary needs the programs to run")
+        args.callgrind = True
+    if args.code_bytes and not args.no_run:
         args.callgrind = True
     if args.instruction_db:
         if args.no_run:
@@ -4511,14 +4802,19 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                             )["profiles"]
                         else:
                             result.profiles = [profile_metadata(stored)]
-                    if args.instruction_db or getattr(args, "callgrind_summary", False):
+                    if (
+                        args.instruction_db
+                        or getattr(args, "callgrind_summary", False)
+                        or result.code_size
+                    ):
                         if profiler != "bolt":
                             rows = cached_instruction_rows(stored, exe, args.build)
                             symlink(rows, exe.with_name(exe.name + ".instructions.csv"))
-                        functions = asm_summary.summarize(
-                            asm_summary.read_instruction_rows(rows)
-                        )
+                        instructions = asm_summary.read_instruction_rows(rows)
+                        functions = asm_summary.summarize(instructions)
                         result.instruction_summary = asm_summary.summary_rows(functions)
+                        if result.code_size:
+                            asm_summary.count_executed(result.code_size, instructions)
                         if args.instruction_db:
                             recorded.append(
                                 ProfiledProgram(
@@ -4556,7 +4852,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     events = args.events if not args.no_run else ()
     if args.callgrind and not args.no_run:
         events = (*events, "Ir")
-    report(results, configs, events, untimed)
+    report(results, configs, events, untimed, top=getattr(args, "summary_top", 10))
     if getattr(args, "callgrind_summary", False):
         for result in results:
             if result.instruction_summary:
@@ -4582,7 +4878,14 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     )
                 )
     if args.html:
-        write_html_report(args.html, results, configs, events, untimed)
+        write_html_report(
+            args.html,
+            results,
+            configs,
+            events,
+            untimed,
+            top=getattr(args, "summary_top", 10),
+        )
     if args.json:
         args.json.write_text(
             json.dumps(

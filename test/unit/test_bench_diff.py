@@ -199,3 +199,33 @@ def test_help_defines_exact_and_percentages(
     assert "--exact" in text
     assert "Class/stack/jump deltas use total instructions" in text
     assert "Zero baselines: n/a" in text
+
+
+def _profiled(loop: int, padding: int) -> dict[str, dict[str, object]]:
+    """A program of a 2-byte instruction run `loop` times and a 10-byte nop
+    run `padding` times."""
+    asm_summary = bench_diff.asm_summary
+    rows = [
+        asm_summary.Instruction("f", 0, loop, "", "addl", "%ecx,%eax", size=2),
+        asm_summary.Instruction("f", 2, padding, "", "nopw", "", size=10),
+    ]
+    return {"p": asm_summary.summarize(rows)}
+
+
+def test_dynamic_totals_show_executed_bytes_and_padding() -> None:
+    lines: list[str] = []
+    bench_diff.report("a", _profiled(10, 1), "b", _profiled(8, 1), write=lines.append)
+    # Instructions count the padding, bytes do not.
+    assert lines[1:7] == [
+        "             insts      (%rsp)         jmp        bytes     padding",
+        "a               11           0           0           20           1",
+        "b                9           0           0           16           1",
+        "B - A  -2 (-18.2%)  +0 (+0.0%)  +0 (+0.0%)  -4 (-20.0%)  +0 (+0.0%)",
+        "B/A          0.818           -           -        0.800       1.000",
+        "bytes: executed bytes of the instructions but padding (alignment nops)",
+    ]
+    # Assembly has no encoded lengths, and the table no byte columns.
+    lines.clear()
+    static = {"p": bench_diff.function_stats(ASM)}
+    bench_diff.report("a", static, "b", static, write=lines.append)
+    assert lines[1].split() == ["insts", "(%rsp)", "jmp"]
