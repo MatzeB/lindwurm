@@ -1432,6 +1432,15 @@ Further rules:
   operands; a non-canonical constant on the left swaps them and commutes the
   condition (`CCODE_INVERTED`, which maps a condition to its form for swapped
   operands — not to its negation).
+- A 16-bit `cmp` with an immediate that is no signed byte compares both
+  sides extended to 32 bits instead (`_isel_promoted_compare()`), as LLVM's
+  `EmitCmp`: `cmpw $imm16` has a length-changing prefix, which stalls the
+  legacy decoders of Intel cores. Signed conditions sign-extend, the others
+  zero-extend, and equality sign-extends a register known to be so already;
+  an extension known to be there costs nothing. A load the `cmp` would fold
+  stays `cmpw` on memory, and so does everything under `minsize` and on
+  CPUs with fast 16-bit immediates (`fast-imm16`, AMD's Zen among them;
+  `promote_imm16_compares` of the policy).
 - Against zero, `test` and `cmp` leave OF clear, so `< 0` and `>= 0` are the
   sign tests `js`/`jns`; `x > -1` is how LLVM writes `x >= 0`.
 - A comparison next to a `sub` of the same operands shares the `sub`'s flags

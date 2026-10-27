@@ -80,6 +80,10 @@ class X86Policy:
     # Expand constant-size memcmp/bcmp calls (isel/memcmp.py); off with
     # `minsize`, as LLVM's ExpandMemCmp.
     expand_memcmp: bool = True
+    # Compare 16-bit values with an immediate beyond a byte as extended 32-bit
+    # ones, avoiding the length-changing prefix of the 16-bit immediate; off
+    # with `minsize` or where 16-bit immediates are fast, as LLVM's EmitCmp.
+    promote_imm16_compares: bool = True
     # Turn expensive integer-conditioned FP selects into conditional work.
     select_diamonds: bool = True
     # Protect pointer computations needed as values from address-mode folding.
@@ -439,6 +443,8 @@ def policy_from_attributes(
         memory_inline_max_stores=4 if optimize_for_size else 8,
         memset_inline_max_stores=8 if optimize_for_size else 16,
         expand_memcmp=not minimum_size,
+        promote_imm16_compares=not minimum_size
+        and X86Feature.TuningFastImm16 not in features,
         select_diamonds=not optimize_for_size,
         jump_tables=jump_tables,
         jump_table_density=0.4 if optimize_for_size else 0.1,

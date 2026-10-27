@@ -14,7 +14,8 @@ The rules of `x86_extension_rule()` for `isel/extension.py`:
   the bits it shifts in from the top; a left shift by a constant, or an
   `lea` of just a scaled index, moves a zero extension of its operand up by
   as many bits.
-- `movmsk` writes one bit per lane, zero above them.
+- `movmsk` writes one bit per lane, zero above them, and `pextrb`/`pextrw`
+  the lane's 8 or 16 bits.
 - `setcc` writes 0 or 1 into the low byte, which is zero from bit 1 on
   within that byte; the rest of the register stays as it was.
 - An extension also passes on a narrower fact of its operand: `movzx` of a
@@ -38,6 +39,8 @@ from .gen.instructions import (
     I_MOV64ri32,
     I_MOVMSKPDrr,
     I_MOVMSKPSrr,
+    I_PEXTRBrri,
+    I_PEXTRWrri,
     I_PMOVMSKBrr,
     I_SAR32ri,
     I_SAR64ri,
@@ -50,6 +53,8 @@ from .gen.instructions import (
     I_VMOVMSKPDYrr,
     I_VMOVMSKPSrr,
     I_VMOVMSKPSYrr,
+    I_VPEXTRBrri,
+    I_VPEXTRWrri,
     I_VPMOVMSKBrr,
 )
 from .gen.registers import X86SubReg
@@ -78,6 +83,14 @@ _MOVMSK_LANES: dict[object, int] = {
     I_VMOVMSKPSYrr: 8,
     I_PMOVMSKBrr: 16,
     I_VPMOVMSKBrr: 16,
+}
+
+# The bits of the lane a `pextrb`/`pextrw` writes, zero-extended.
+_EXTRACT_BITS: dict[object, int] = {
+    I_PEXTRBrri: 8,
+    I_VPEXTRBrri: 8,
+    I_PEXTRWrri: 16,
+    I_VPEXTRWrri: 16,
 }
 
 
@@ -194,6 +207,8 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
             facts.append(Extension(bits + address.scale, ZERO))
     elif (lanes := _MOVMSK_LANES.get(name)) is not None:
         facts.append(Extension(lanes, ZERO))
+    elif (bits := _EXTRACT_BITS.get(name)) is not None:
+        facts.append(Extension(bits, ZERO))
     elif name in (I_SAR32ri, I_SAR64ri) and result is operation.results[0]:
         width = 32 if name is I_SAR32ri else 64
         count = properties.src2 % width

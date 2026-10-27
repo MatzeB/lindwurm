@@ -1,0 +1,195 @@
+// RUN: --run-pass=x86.isel.x86_select_instructions
+// A 16-bit `cmp` with an immediate beyond a signed byte compares both sides
+// extended to 32 bits, as LLVM's EmitCmp: `cmpw $imm16` has a
+// length-changing prefix. Signed conditions sign-extend, the others
+// zero-extend, and an extension the load made already is not repeated. A
+// byte immediate, a load the `cmp` folds, `minsize` and a CPU with fast
+// 16-bit immediates keep `cmpw`.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @equal(i16)
+declare i32 @signed(i16)
+declare i32 @unsigned(i16)
+declare i32 @byte_immediate(i16)
+declare i32 @folded_load(ptr)
+declare i32 @extended_load(ptr, ptr)
+declare i32 @minimum_size(i16) #0
+declare i32 @fast_imm16(i16) #1
+attributes #0 = { minsize optsize }
+attributes #1 = { "target-cpu"="znver4" }
+}
+g = import generic
+x = import x86
+func @equal {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i16> = g.iconst [588]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %x, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @equal {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64<sub_32bit> = x.MOVZX32rr16 %1:x.gr64<sub_16bit>
+//     %10:x.eflags = x.CMP32ri [588] %9:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @signed {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i16> = g.iconst [-1000]
+    %c:i32<i1> = g.icmp [pred=$g.slt] %x, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @signed {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64<sub_32bit> = x.MOVSX32rr16 %1:x.gr64<sub_16bit>
+//     %10:x.eflags = x.CMP32ri [4294966296] %9:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.less] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @unsigned {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i16> = g.iconst [-25536]
+    %c:i32<i1> = g.icmp [pred=$g.ugt] %x, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @unsigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64<sub_32bit> = x.MOVZX32rr16 %1:x.gr64<sub_16bit>
+//     %10:x.eflags = x.CMP32ri [40000] %9:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.above] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @byte_immediate {
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i16> = g.iconst [100]
+    %c:i32<i1> = g.icmp [pred=$g.ugt] %x, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @byte_immediate {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.eflags = x.CMP16ri [100] %1:x.gr64<sub_16bit>
+//     %10:x.gr64<sub_8bit> = x.SETCCr [$x.above] %9:x.eflags
+//     %11:x.gr64<sub_32bit> = x.MOVZX32rr8 %10:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @folded_load {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi]):
+    %1:i32<i16> = g.iconst [-25536]
+    %x:i32<i16>, %2:state = g.load %p, %0
+    %c:i32<i1> = g.icmp [pred=$g.ugt] %x, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:i32[x.rax]):
+}
+// ```output
+// func @folded_load {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state, %10:x.eflags = x.CMP16mi [(#1), 40000] %0:state, %1:x.gr64
+//     %11:x.gr64<sub_8bit> = x.SETCCr [$x.above] %10:x.eflags
+//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %9, %12, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @extended_load {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+    %1:i32<i16> = g.iconst [1000]
+    %x:i32<i16>, %2:state = g.load %p, %0
+    %3:state = g.store %x, %q, %2
+    %c:i32<i1> = g.icmp [pred=$g.ne] %x, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:i32[x.rax]):
+}
+// ```output
+// func @extended_load {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state, %11:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
+//     %12:x.eflags = x.CMP32ri [1000] %11:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %12:x.eflags
+//     %14:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
+//     %15:state = x.MOV16mr [(#2)] %10:state, %11:x.gr64<sub_16bit>, %2:x.gr64
+//     x.RET64
+//     > ^exit %15, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+// }
+// ```
+func @minimum_size {
+  attributes minsize optsize
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i16> = g.iconst [588]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %x, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @minimum_size {
+//   attributes minsize optsize
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.eflags = x.CMP16ri [588] %1:x.gr64<sub_16bit>
+//     %10:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %9:x.eflags
+//     %11:x.gr64<sub_32bit> = x.MOVZX32rr8 %10:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @fast_imm16 {
+  attributes "target-cpu"="znver4"
+  ^entry(%0:state, %x:i32<i16>[x.rdi]):
+    %1:i32<i16> = g.iconst [588]
+    %c:i32<i1> = g.icmp [pred=$g.eq] %x, %1
+    %r:i32 = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:i32[x.rax]):
+}
+// ```output
+// func @fast_imm16 {
+//   attributes "target-cpu"="znver4"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.eflags = x.CMP16ri [588] %1:x.gr64<sub_16bit>
+//     %10:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %9:x.eflags
+//     %11:x.gr64<sub_32bit> = x.MOVZX32rr8 %10:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %0, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```

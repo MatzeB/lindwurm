@@ -2748,10 +2748,58 @@ def _select_icmp_flags(
         operands = _FlagOperands("rr", first=lhs, second=lhs)
         return ccode, _emit_flag_operation(ctx, block, _TEST_FORMS, bits, operands)
 
+    if (
+        bits == 16
+        and ctx.policy.promote_imm16_compares
+        and (flags := _isel_promoted_compare(ctx, block, lhs, rhs, ccode, fold_loads))
+    ):
+        return ccode, flags
     operands = _match_flag_operands(
         ctx, lhs, rhs, bits, fold_loads=fold_loads, commutative=False
     )
     return ccode, _emit_flag_operation(ctx, block, _CMP_FORMS, bits, operands)
+
+
+def _isel_promoted_compare(
+    ctx: X86ISel,
+    block: Block,
+    lhs: Value,
+    rhs: Value,
+    ccode: CCODE,
+    fold_loads: bool,
+) -> Value | None:
+    """A 16-bit `cmp` of `lhs` with an immediate that needs all 16 bits, as
+    the 32-bit `cmp` of both extended, which has no length-changing prefix:
+    LLVM's EmitCmp. Signed conditions sign-extend, the others zero-extend
+    unless the register is sign-extended already. None for an immediate of a
+    byte, and for a load the `cmp` can read itself."""
+    immediate = _match_immediate(rhs, 16)
+    if immediate is None:
+        return None
+    signed_immediate = immediate - (1 << 16) if immediate >> 15 else immediate
+    if -128 <= signed_immediate < 128:
+        return None
+    if fold_loads and _match_load_address_operand(ctx, lhs) is not None:
+        return None
+    value = _isel_value_now(ctx, lhs)
+    if value is None:
+        return None
+    signed = ccode in _SIGN_CONDITIONS or (
+        ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL)
+        and ctx.extensions is not None
+        and ctx.extensions.is_extended(value, 16, ExtensionKind.SIGN, 32)
+    )
+    extended = _isel_extended(ctx, block, lhs, 16, 32, signed=signed)
+    op = I_CMP32ri
+    operation = new_mi_operation(
+        op,
+        block,
+        op.properties_type(
+            src2=(signed_immediate if signed else immediate) & 0xFFFFFFFF
+        ),
+    )
+    add_reg_op(operation, op.OP_src1, extended)
+    return add_reg_res(operation, op.RES_EFLAGS)
 
 
 def _isel_condition(
