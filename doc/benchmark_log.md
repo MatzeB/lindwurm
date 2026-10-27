@@ -36,6 +36,74 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-27: narrow copies, spills and reloads
+
+`x86 regalloc: copy and spill narrow values with 32-bit moves` (branch
+`claude_3_narrow_spills`, `8ec20ee8`) against main `0fdd55dc`, each from a
+pinned worktree. DynamoRIO executed instructions of the benchmark's own
+image (`-e '' --profile-summary`), `-march=native`, no timing. Every
+workload passes its check. State `~/bench_state_claude3_leads`; runs zstd
+`work/run-oiq7x_83`, SPEC `work/run-kfcomloy`, LLVM `work/run-xroe5vdv`.
+SPEC: gcc `train.integrate`, gobmk `train.arb` and `nicklas4`, hmmer
+`train.leng100`, libquantum `train.143_25`. LLVM: 45 programs, the larger
+applications of the suite with `Applications/sqlite3`.
+
+```sh
+C="-c base=llpc:$BASE -c narrow=llpc:$NARROW -c llc"
+O="--state ~/bench_state_claude3_leads -e '' --core any --profiler dynamorio"
+O="$O --profile-summary --summary-top 0 -j 6"
+.venv/bin/python scripts/bench.py $O $C \
+  --external-flake zstd=$HOME/dev/zstd_bench zstd/test zstd/train zstd/ref \
+  zstd/decompress
+.venv/bin/python scripts/bench.py $O $C \
+  --external-flake spec=bench_suites/spec2006redist train.integrate \
+  train.nicklas4 train.arb train.leng100 train.143_25
+.venv/bin/python scripts/bench.py $O $C --code-size all PROGRAMS...
+```
+
+The allocator decides as before. Compiled with both checkouts, 1,717
+modules (the `.ll` files of `test/`, zstd's, those of the four SPEC
+programs and the LLVM suite's 1,049) differ only in the width of moves,
+frame offsets and sizes, CFI, and one `movl %eax, %eax` after
+`xorl %eax, %eax` that late combining now removes (ClamAV `strstrip`). Register copies `movl` 3,668 → 53,126, reloads
+5,293 → 22,177, spills 3,118 → 13,741, 22 `xchgl`.
+
+| Set | base | narrow | change | of it alignment nops | llc |
+|---|---:|---:|---:|---:|---:|
+| zstd, 4 workloads | 126,252,143,823 | 126,315,234,927 | +63,091,104 | +63,091,104 | 128,964,977,234 |
+| SPEC 2006 train, 5 workloads | 300,326,922,800 | 300,353,489,513 | +26,566,713 | +26,566,713 | 303,932,950,725 |
+| LLVM, 45 programs | 538,047,908,280 | 538,061,213,715 | +13,305,435 | +13,302,019 | 540,215,635,903 |
+| `Applications/sqlite3` | 14,184,807,608 | 14,184,101,801 | −705,807 | −705,807 | 14,528,595,704 |
+
+All of the change except 3,416 instructions is padding: shorter code moves
+the `.p2align` in front of loop headers, and the nops that fall through
+into them come and go (zstd `ZSTD_decompressSequences` +41M, lua
+`luaV_execute` +11M, bc `bc_multiply` −822k). objdump writes the two-byte
+nop as `xchg %ax,%ax`, which is why the summary's `xchg` column grows. The
+rest depends on the frame or the environment, not on the code: siod's
+`gc_mark_and_sweep` (+1,065) scans the stack conservatively; gs
+(`image_render_mono`, `gs_matrix_multiply`, `image_init`, +2,340) branches
+on uninitialized stack memory in both builds, where memcheck reports the
+same sites and the output is the same; bison's `getargs` (+12) walks
+`argv[0]`, the longer path of the `narrow` configuration; dbms's
+`updateMetricsData` (−1) reads the clock.
+
+`.text` of the linked executables:
+
+| Program | base | narrow | change | llc |
+|---|---:|---:|---:|---:|
+| zstd | 767,927 | 761,479 | −0.84% | 617,684 |
+| 403.gcc | 3,201,286 | 3,194,838 | −0.20% | 2,527,813 |
+| 445.gobmk | 884,652 | 878,540 | −0.69% | 758,956 |
+| 456.hmmer | 340,869 | 340,164 | −0.21% | 288,321 |
+| 462.libquantum | 48,658 | 48,498 | −0.33% | 44,130 |
+| LLVM, 45 programs | 9,716,315 | 9,683,639 | −0.34% | 8,093,891 |
+| `Applications/sqlite3` | 614,303 | 611,631 | −0.43% | 503,375 |
+
+No program grows; 7 of the 45 are unchanged, JM `lencod` loses the most
+(−6,496 bytes).
+
+
 ## 2026-10-27: zstd and sqlite3 timing on main a6c98b2c
 
 A timing round of the four zstd workloads and the LLVM test suite's
