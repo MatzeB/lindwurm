@@ -1846,7 +1846,9 @@ legalization workstream.
   them, and their shifts match llc's in number. What remained of that
   difference was each bit-stream reload's `neg; add` for
   `ptr -= bitsConsumed >> 3`, now one `sub` as in llc (doc/x86_isel.md,
-  "Addresses").
+  "Late combining"). Selecting that SUB instead tied the pointer and cost
+  spills in `ZSTD_decompressSequences`; a negation that also feeds an
+  address, or a LEA into a third register, stays.
 
 - **Decode table residency is a local issue, not the whole remaining gap.**
   The sequence loop reloads bases from stack slots after clobbering their

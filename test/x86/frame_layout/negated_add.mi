@@ -1,0 +1,117 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+// An addition of a negation is a subtraction: in place (in_place), and
+// through the copy the negation was made in (copied), as zstd's bit-stream
+// reloads step back with `ptr -= bitsConsumed >> 3`. A second reader of the
+// negation (shared), read flags (flags_read) and a write to the copied
+// register before the ADD (copied_overwritten) keep the instructions.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+func @in_place scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+    %shifted:x.gr64[x.rsi], %f0:x.eflags = x.SHR64ri [3] %n:x.gr64
+    %negated:x.gr64[x.rsi], %f1:x.eflags = x.NEG64r %shifted:x.gr64
+    %q:x.gr64[x.rdi], %f2:x.eflags = x.ADD64rr %p:x.gr64, %negated:x.gr64
+    %r:x.gr64[x.rax] = x.MOV64rr %q:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @in_place scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+//     %shifted:x.gr64[x.rsi], %f0:x.eflags = x.SHR64ri [3] %n:x.gr64
+//     %0:x.gr64[x.rdi], %1:x.eflags = x.SUB64rr %p:x.gr64, %shifted:x.gr64
+//     %r:x.gr64[x.rax] = x.MOV64rr %0:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```
+func @shared scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+    %negated:x.gr64[x.rsi], %f1:x.eflags = x.NEG64r %n:x.gr64
+    %q:x.gr64[x.rdi], %f2:x.eflags = x.ADD64rr %p:x.gr64, %negated:x.gr64
+    %t:x.gr64[x.rdi], %f3:x.eflags = x.ADD64rr %q:x.gr64, %negated:x.gr64
+    %r:x.gr64[x.rax] = x.MOV64rr %t:x.gr64
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @shared scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+//     %negated:x.gr64[x.rsi], %f1:x.eflags = x.NEG64r %n:x.gr64
+//     %q:x.gr64[x.rdi], %f2:x.eflags = x.ADD64rr %p:x.gr64, %negated:x.gr64
+//     %t:x.gr64[x.rdi], %f3:x.eflags = x.ADD64rr %q:x.gr64, %negated:x.gr64
+//     %r:x.gr64[x.rax] = x.MOV64rr %t:x.gr64
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```
+func @flags_read scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+    %negated:x.gr64[x.rsi], %f1:x.eflags = x.NEG64r %n:x.gr64
+    %q:x.gr64[x.rdi], %f2:x.eflags = x.ADD64rr %p:x.gr64, %negated:x.gr64
+    %r:x.gr8[x.al] = x.SETCCr [$x.below] %f2:x.eflags
+    x.RET64
+    > ^exit %s, %r
+  ^exit(%out_s:state, %out:x.al):
+}
+// ```output
+// func @flags_read scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+//     %negated:x.gr64[x.rsi], %f1:x.eflags = x.NEG64r %n:x.gr64
+//     %q:x.gr64[x.rdi], %f2:x.eflags = x.ADD64rr %p:x.gr64, %negated:x.gr64
+//     %r:x.gr8[x.al] = x.SETCCr [$x.below] %f2:x.eflags
+//     x.RET64
+//     > ^exit %s, %r
+//   ^exit(%out_s:state, %out:x.al):
+// }
+// ```
+func @copied scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %n:x.gr64
+    %negated:x.gr64[x.rax], %f1:x.eflags = x.NEG64r %copy:x.gr64
+    %other:x.gr64[x.rdx] = x.MOV64ri [7]
+    %q:x.gr64[x.rax], %f2:x.eflags = x.ADD64rr %negated:x.gr64, %p:x.gr64
+    %r:x.gr64[x.rax], %f3:x.eflags = x.ADD64rr %q:x.gr64, %n:x.gr64
+    x.RET64
+    > ^exit %s, %r, %other
+  ^exit(%out_s:state, %out:x.rax, %out2:x.rdx):
+}
+// ```output
+// func @copied scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+//     %other:x.gr64[x.rdx] = x.MOV64ri [7]
+//     %0:x.gr64[x.rax] = x.MOV64rr %p:x.gr64
+//     %1:x.gr64[x.rax], %2:x.eflags = x.SUB64rr %0:x.gr64, %n:x.gr64
+//     %r:x.gr64[x.rax], %f3:x.eflags = x.ADD64rr %1:x.gr64, %n:x.gr64
+//     x.RET64
+//     > ^exit %s, %r, %other
+//   ^exit(%out_s:state, %out:x.rax, %out2:x.rdx):
+// }
+// ```
+func @copied_overwritten scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+    %copy:x.gr64[x.rax] = x.MOV64rr %n:x.gr64
+    %negated:x.gr64[x.rax], %f1:x.eflags = x.NEG64r %copy:x.gr64
+    %other:x.gr64[x.rsi] = x.MOV64ri [7]
+    %q:x.gr64[x.rax], %f2:x.eflags = x.ADD64rr %negated:x.gr64, %p:x.gr64
+    x.RET64
+    > ^exit %s, %q, %other
+  ^exit(%out_s:state, %out:x.rax, %out2:x.rsi):
+}
+// ```output
+// func @copied_overwritten scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rdi, %n:x.rsi):
+//     %copy:x.gr64[x.rax] = x.MOV64rr %n:x.gr64
+//     %negated:x.gr64[x.rax], %f1:x.eflags = x.NEG64r %copy:x.gr64
+//     %other:x.gr64[x.rsi] = x.MOV64ri [7]
+//     %q:x.gr64[x.rax], %f2:x.eflags = x.ADD64rr %negated:x.gr64, %p:x.gr64
+//     x.RET64
+//     > ^exit %s, %q, %other
+//   ^exit(%out_s:state, %out:x.rax, %out2:x.rsi):
+// }
+// ```

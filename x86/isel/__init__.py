@@ -4592,46 +4592,7 @@ def _isel_ptradd(ctx: X86ISel, operation: Operation) -> Value:
         return result
     if (result := _isel_tls.select_tls_add(ctx, operation)) is not None:
         return result
-    if (result := _isel_pointer_subtraction(ctx, operation)) is not None:
-        return result
     return _isel_address(ctx, isel_parent(ctx, operation), g.result_value(operation))
-
-
-def _isel_pointer_subtraction(ctx: X86ISel, operation: Operation) -> Value | None:
-    """`p + (0 - x)` is `sub x, p`, where an address would take `neg x` as
-    its index, as LLVM's DAG combiner folds `add a, (sub 0, b)`. A GEP
-    stepping back by a computed amount, as zstd's bit streams do with
-    `ptr -= bitsConsumed >> 3`, has this form. Addresses that fold into a
-    memory operand keep the index; this is the pointer as a value."""
-    base, offset = g.data_inputs(operation)
-    negation = g.defining_op(offset)
-    if (
-        negation is None
-        or negation.name is not generic_ops.I_Sub
-        or _gpr_bits(operation.results[0]) != 64
-    ):
-        return None
-    zero, amount = g.data_inputs(negation)
-    if g.int_constant(zero) != 0:
-        return None
-    block = isel_parent(ctx, operation)
-    match = _match_load_address_operand(ctx, amount)
-    if match is not None:
-        llvm_load, address = match
-        op = I_SUB64rm
-        mi = new_mi_operation(op, block)
-        _isel_state_op(ctx, mi, op.OP_state, _state_input(ctx, llvm_load))
-        _isel_reg_op(ctx, mi, op.OP_src1, base)
-        _isel_address_op(ctx, mi, op.OP_src2, address)
-        isel_map_state(ctx, llvm_load, add_state_res(mi, op.RES_state))
-    else:
-        op = I_SUB64rr
-        mi = new_mi_operation(op, block)
-        _isel_reg_op(ctx, mi, op.OP_src1, base)
-        _isel_reg_op(ctx, mi, op.OP_src2, amount)
-    result = add_reg_res(mi, op.RES_dst)
-    add_reg_res(mi, op.RES_EFLAGS)
-    return result
 
 
 def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:

@@ -509,14 +509,6 @@ into a displacement off RSP, as LLVM's x86 `selectAddr()` folds a frame
 index. Only an alloca's address as a value, passed to a call or stored,
 takes a LEA.
 
-A pointer as a value that adds a negation, `p + (0 - x)`, is `sub x, p`
-(`_isel_pointer_subtraction()`), from memory when `x` is a load it can fold,
-as LLVM's DAG combiner folds `add a, (sub 0, b)`. The address matcher
-would take `neg x` as the index of `lea (p,x)` or an `add`. GEPs that step
-back by a computed amount have this form, such as the bit-stream reloads of
-zstd's Huffman, FSE and sequence decoders (`ptr -= bitsConsumed >> 3`). A
-memory access through such an address keeps the negation as its index.
-
 ## Folding loads
 
 `_match_load_address_operand()` lets an instruction read an operand straight
@@ -1809,6 +1801,21 @@ instructions too. Coalesced 32/64-bit LEAs become ADD/SUB for a displacement,
 ADD for two unscaled registers, or ADD of a register to itself for a doubled
 index. Introducing a flags result requires dead EFLAGS. Source and destination
 must already share a register, so no copies or rescheduling are needed.
+
+An addition of a negation that nothing else reads, where neither reads
+flags, becomes a subtraction: `neg %r; add %r, %d` is `sub %r, %d`, and
+`mov %x, %r; neg %r; add %b, %r` is `mov %b, %r; sub %x, %r` at the ADD
+when nothing in between writes the register of `%x`. The register holds
+the value before the negation where it held the negation, so no
+assignment changes. GEPs stepping back by a computed amount take this
+form, such as the bit-stream reloads of zstd's Huffman, FSE and sequence
+decoders (`ptr -= bitsConsumed >> 3`), which llc selects as `sub`.
+Selection keeps `neg` and an address, `lea (p,x)` or an `add`, because
+its LEA ties no register: a SUB selected for `p + (0 - x)`, as LLVM's DAG
+combiner folds `add a, (sub 0, b)`, made the allocator copy the pointer
+it still needed and spill around the SUB in the sequence decoder's loop.
+A negation that also feeds an address, or a LEA into a third register,
+stays.
 
 `X86Policy.use_inc_dec` enables INC/DEC formation for +/-1, including existing
 ADD/SUB. Used ADD/SUB flags permit conversion only when every consumer is a

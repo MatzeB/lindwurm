@@ -9,6 +9,7 @@ dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
 Zero moves can move before a local flags definition when their assigned
 register is untouched across the move; all other instruction order is kept.
 Whole-register GPR copies whose source and destination agree are removed.
+An addition of a negation that nothing else reads becomes a subtraction.
 Branch terminators and their ordered successor probabilities stay intact.
 A shared base/index LEA folds into nearby local memory users when its source
 registers keep their bits through the last address read.
@@ -61,12 +62,16 @@ from .gen.instructions import (
     I_MOV32r0,
     I_MOV32ri,
     I_MOV64rr,
+    I_NEG32r,
+    I_NEG64r,
     I_POP64r,
     I_PUSH64r,
     I_SHL32ri,
     I_SHL64ri,
     I_SUB32ri,
+    I_SUB32rr,
     I_SUB64ri32,
+    I_SUB64rr,
 )
 from .gen.registers import (
     CLS_GR64,
@@ -217,7 +222,7 @@ def _match_incdec(operation: Operation) -> Replacement | None:
     return _incdec(wide, amount), (source,), None
 
 
-def _replace(operation: Operation, match: Replacement) -> None:
+def _replace(operation: Operation, match: Replacement) -> Operation:
     opcode, sources, immediate = match
     properties = (
         opcode.properties_type()
@@ -238,6 +243,119 @@ def _replace(operation: Operation, match: Replacement) -> None:
     if len(operation.results) == 2:
         replace_uses_with(operation.results[1], flags)
     invalidate_operation(operation)
+    return replacement
+
+
+# An addition of a negation, and the subtraction that replaces both.
+_NEGATED_ADDS = {
+    I_ADD64rr: (I_NEG64r, I_SUB64rr),
+    I_ADD32rr: (I_NEG32r, I_SUB32rr),
+}
+
+
+def _negation(value: Value, name: MIOperationName, block: Block) -> Operation | None:
+    """The NEG in `block` that defines `value` for one reader, and whose
+    flags nobody reads."""
+    negation = value.owner
+    if (
+        not isinstance(negation, Operation)
+        or negation.name is not name
+        or negation.block is not block
+        or len(value.uses) != 1
+        or negation.results[1].uses
+    ):
+        return None
+    return negation
+
+
+def _keeps_register(source: Value, start: Operation, end: Operation) -> bool:
+    """Whether nothing between `start` and `end` in their block writes the
+    register of `source`."""
+    register = assigned_register(source)
+    if register is None:
+        return False
+    operations = start.block.operations
+    for between in operations[operations.index(start) + 1 : operations.index(end)]:
+        written = clobbered_register_units(between)
+        for result in between.results:
+            assigned = assigned_register(result)
+            if assigned is not None:
+                written |= assigned.register_units
+        if written & register.register_units:
+            return False
+    return True
+
+
+def _subtraction(
+    operation: Operation, subtract: MIOperationName, minuend: Value, source: Value
+) -> None:
+    """Replace `operation`, an addition, with `minuend - source` in its
+    register."""
+    replacement = Operation(subtract, INVALID_BLOCK, subtract.properties_type())
+    add_reg_op(replacement, subtract.OP_src1, minuend)
+    add_reg_op(replacement, subtract.OP_src2, source)
+    result = add_reg_res(replacement, subtract.RES_dst)
+    assert isinstance(result.type, RegisterClassResult)
+    result.type._register = assigned_register(operation.results[0])
+    add_reg_res(replacement, subtract.RES_EFLAGS)
+    insert_before(operation, replacement)
+    replace_uses_with(operation.results[0], result)
+    invalidate_operation(operation)
+
+
+def _fold_negation(operation: Operation) -> bool:
+    """An addition of a negation that nothing else reads, where neither
+    reads flags, is a subtraction, as GEPs that step back by an amount
+    select (zstd's bit-stream reloads, `ptr -= bitsConsumed >> 3`):
+
+    - `neg %r; add %r, %d` is `sub %r, %d`. The register keeps the value
+      before the negation until the SUB, for exactly as long as it held
+      the negation.
+    - `mov %x, %r; neg %r; add %b, %r` is `mov %b, %r; sub %x, %r` at the
+      ADD, where nothing in between writes the register of `%x`.
+
+    No assignment changes. Selection keeps the LEA, which ties no register:
+    a SUB selected there instead made the allocator copy and spill around
+    it."""
+    forms = _NEGATED_ADDS.get(operation.name)
+    if forms is None or operation.results[1].uses:
+        return False
+    negation_name, subtract = forms
+    block = operation.block
+    negation = _negation(operation.operands[1].value, negation_name, block)
+    if negation is not None:
+        source = negation.operands[0].value
+        assert assigned_register(source) is assigned_register(negation.results[0])
+        _subtraction(operation, subtract, operation.operands[0].value, source)
+        invalidate_operation(negation)
+        return True
+    negation = _negation(operation.operands[0].value, negation_name, block)
+    if negation is None or operation.name is not I_ADD64rr:
+        return False
+    copy = negation.operands[0].value.owner
+    if (
+        not isinstance(copy, Operation)
+        or copy.name is not I_MOV64rr
+        or copy.block is not block
+        or len(copy.results[0].uses) != 1
+    ):
+        return False
+    source = copy.operands[0].value
+    register = assigned_register(operation.results[0])
+    if assigned_register(source) is register or not _keeps_register(
+        source, copy, operation
+    ):
+        return False
+    move = Operation(I_MOV64rr, INVALID_BLOCK, I_MOV64rr.properties_type())
+    add_reg_op(move, I_MOV64rr.OP_src, operation.operands[1].value)
+    minuend = add_reg_res(move, I_MOV64rr.RES_dst)
+    assert isinstance(minuend.type, RegisterClassResult)
+    minuend.type._register = register
+    insert_before(operation, move)
+    _subtraction(operation, subtract, minuend, source)
+    invalidate_operation(negation)
+    invalidate_operation(copy)
+    return True
 
 
 def _match_zero(
@@ -464,6 +582,8 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
     pop_liveness: RegisterLivenessQuery | None = None
     for block in function.blocks:
         for operation in reversed(block.operations.copy()):
+            if operation.block is not block:
+                continue  # A negation _fold_negation() removed.
             if operation.name in (I_V_SET0, I_AVX_SET0):
                 previous = _previous_vector_zero(operation, function.entry())
                 if previous is not None:
@@ -496,4 +616,5 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
             elif policy.use_inc_dec:
                 match = _match_incdec(operation)
             if match is not None:
-                _replace(operation, match)
+                operation = _replace(operation, match)
+            _fold_negation(operation)
