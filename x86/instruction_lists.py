@@ -145,6 +145,14 @@ FLAG_PRODUCERS: dict[MIOperationName, tuple[bool, int]] = {
     ins.I_SUB64rr: (False, 64),
     ins.I_SUB64rm: (False, 64),
     ins.I_SUB64ri32: (False, 64),
+    # The byte forms are those of boolean logic (`_BYTE_LOGIC` in
+    # x86/isel/__init__.py).
+    ins.I_AND8rr: (True, 8),
+    ins.I_AND8ri: (True, 8),
+    ins.I_OR8rr: (True, 8),
+    ins.I_OR8ri: (True, 8),
+    ins.I_XOR8rr: (True, 8),
+    ins.I_XOR8ri: (True, 8),
     ins.I_AND32rr: (True, 32),
     ins.I_AND32rm: (True, 32),
     ins.I_AND32ri: (True, 32),

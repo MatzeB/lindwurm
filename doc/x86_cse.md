@@ -61,7 +61,9 @@ rebuild the required flags at the restoration point:
   result (see flag reuse in `doc/x86_isel.md`), a `test` of the result: all
   the same flags after `and`, `or` and `xor`, just ZF and SF after arithmetic,
   which is all a reused flag is read for there. This also covers an `add`
-  that reads memory, which cannot be repeated.
+  that reads memory, which cannot be repeated, and the byte `and`/`or`
+  of booleans, which would otherwise be repeated with a copy of the
+  operand its destination is tied to.
 
 If neither rule applies, `x86_prepare_flag_rematerialization()` can split a
 memory CMP/TEST into an exact-width load at its original state-chain position
@@ -95,6 +97,8 @@ one block, and a CSE rule is enough.
 
 - `test/unit/test_x86_cse.py`: the `sub`/`cmp` rules, and flags recomputed
   with `cmp` and with `test` in the scheduler.
+- `test/x86/schedule/byte_logic_flags_schedule.mi`: the flags of a byte
+  `and` recomputed in a successor with `testb`.
 - `test/unit/test_flag_rematerialization.py`: local conflicts, memory
   unfolding, shared flag copies and arithmetic condition restrictions.
 - `test/x86/address/combine_compared_lea.mi`: exposes compared differences

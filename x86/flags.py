@@ -214,6 +214,9 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
     return comparison
 
 
+_TEST_OF_WIDTH = {8: ins.I_TEST8rr, 32: ins.I_TEST32rr, 64: ins.I_TEST64rr}
+
+
 def _test_result(operation: Operation, before: Operation) -> Operation | None:
     kind = FLAG_PRODUCERS.get(operation.name)
     if kind is None:
@@ -227,7 +230,7 @@ def _test_result(operation: Operation, before: Operation) -> Operation | None:
             cond = getattr(use.owner.properties, "cond", None)
             if cond not in ZERO_SIGN_CONDITIONS:
                 return None
-    op = ins.I_TEST64rr if width == 64 else ins.I_TEST32rr
+    op = _TEST_OF_WIDTH[width]
     test = Operation(name=op, block=INVALID_BLOCK, properties=op.properties_type())
     result = flag_producer_result(operation)
     add_reg_op(test, op.OP_src1, result)

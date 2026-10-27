@@ -2847,13 +2847,16 @@ def _isel_condition(
             ctx, block, _TEST_FORMS, 8, operands
         )
     if g.matches(llvm_conv, *_BOOLEAN_LOGIC) or logical_parts(llvm_conv):
-        # A byte `and`/`or`/`xor` leaves the flags `test` would.
+        # A byte `and`/`or`/`xor` leaves the flags `test` would. One in
+        # another block keeps its own place: reading its flags here would
+        # pin it to the branch, inside a loop for a loop-invariant one.
         value = _isel_value_now(ctx, llvm_conv)
         if (
             value is not None
             and isinstance(value.owner, Operation)
             and value.owner.name in _BYTE_FORMS
             and value is value.owner.results[0]
+            and value.owner.block is block
         ):
             return CCODE.NOT_EQUAL, value.owner.results[-1]
     operation = new_mi_operation(I_TEST8rr, block)
