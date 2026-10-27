@@ -219,7 +219,7 @@ func @any_low {
 // 	.cfi_startproc
 // 	orl	%esi, %edi
 // 	xorl	%eax, %eax
-// 	testl	$255, %edi
+// 	testb	%dil, %dil
 // 	setne	%al
 // 	retq
 // 	.cfi_endproc

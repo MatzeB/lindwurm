@@ -118,7 +118,7 @@ func @byte_flags {
 // 	je	.LBB1_4
 // .LBB1_2:
 // 	movzbl	(%rdi,%rcx), %r8d
-// 	testl	$1, %edx
+// 	testb	$1, %dl
 // 	je	.LBB1_1
 // 	addl	%r8d, %eax
 // 	jmp	.LBB1_1

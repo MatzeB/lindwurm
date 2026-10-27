@@ -1403,7 +1403,9 @@ instruction by the shape of the comparison, the first match winning:
    bit in CF (`jae` for equal to zero, `jb` otherwise). Always on a register:
    `bt` with a memory operand addresses a bit string and is slow, so a load
    stays a load (`_match_bit_test()`).
-2. `(a & b) <pred> 0` otherwise, the `and` used nowhere else: `test a, b`.
+2. `(a & b) <pred> 0` otherwise, the `and` used nowhere else: `test a, b`,
+   a constant mask in a narrower `test` where that says the same (narrow
+   tests, below).
 3. `x <pred> 0` where the instruction computing `x` sets flags that say what a
    `test` of it would: reuse them (flag reuse, below).
 4. `x <pred> 0`: `test x, x`, or `cmp $0, mem` for a folded load, since `test`
@@ -1439,6 +1441,35 @@ Further rules:
   branch, `select` or byte tests the flags with the floating-point condition
   codes of `doc/x86_flags.md`, which also says how the two tests of `oeq`
   and `une` are emitted.
+
+### Narrow tests
+
+A `test` of a constant mask can read less than the whole value, since only
+the mask's bits matter (`_isel_narrow_test()`), as LLVM's selection of
+`X86ISD::CMP` and, for memory, `SimplifySetCC` narrow it:
+
+- A mask within the low byte tests that byte: `testb $2, %dil` for `x & 2`,
+  three bytes or four instead of six.
+- On memory, a mask within any one byte tests that byte at its offset:
+  `testb $8, 1(%rdi)` for a 16-bit `x & 0x800`. A register's second byte
+  would be AH, which only four registers have; LLVM no longer tests it, and
+  neither does this.
+- A 16-bit register with a wider mask is tested in 32 bits, whose bits above
+  16 the mask clears: `testw $imm16` has a length-changing prefix, which
+  stalls the legacy decoders of Intel cores. A 16-bit `test` on memory stays,
+  as loading the value first costs an instruction.
+- A 64-bit value with a mask of 32 bits is tested in 32, without REX.W.
+- A zero extension's source of at least the mask's width is tested itself,
+  so that a load the extension would have read folds into the `test`: scalar
+  legalization narrows `load i32` read through a byte mask to a byte load and
+  its `zext`.
+
+ZF is the same for every narrow test, CF and OF are clear in all, and PF,
+which only floating-point conditions read, need not be kept. SF is the top
+bit of the narrow test; a condition that reads it allows narrowing only
+where that bit is the top bit of the value too, as for the top byte in
+memory, or where the mask has neither bit, which leaves SF clear in both
+tests.
 
 ### Storing conditions
 

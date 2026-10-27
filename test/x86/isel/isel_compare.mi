@@ -194,7 +194,7 @@ func @_test_mask {
 // ```output
 // func @_test_mask {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.eflags = x.TEST32ri [12] %1:x.gr64<sub_32bit>
+//     %9:x.eflags = x.TEST8ri [12] %1:x.gr64<sub_8bit>
 //     %10:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %9:x.eflags
 //     %11:x.gr64<sub_32bit> = x.MOVZX32rr8 %10:x.gr64<sub_8bit>
 //     x.RET64
@@ -241,7 +241,7 @@ func @_test_mask_mem {
 // ```output
 // func @_test_mask_mem {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:state, %10:x.eflags = x.TEST32mi [(#1), 256] %0:state, %1:x.gr64
+//     %9:state, %10:x.eflags = x.TEST8mi [1(#1), 1] %0:state, %1:x.gr64
 //     %11:x.gr64<sub_8bit> = x.SETCCr [$x.not_equal] %10:x.eflags
 //     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
 //     x.RET64

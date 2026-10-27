@@ -2196,6 +2196,106 @@ def _match_flag_operands(
     return _FlagOperands("rr", first=first, second=second)
 
 
+# The conditions that read SF, whose bit a narrower `test` moves.
+_SIGN_CONDITIONS = frozenset(
+    (
+        CCODE.SIGN,
+        CCODE.NOT_SIGN,
+        CCODE.LESS,
+        CCODE.GREATER_EQUAL,
+        CCODE.LESS_EQUAL,
+        CCODE.GREATER,
+    )
+)
+
+
+def _narrow_test_keeps_sign(
+    mask: int, bits: int, low: int, width: int, *, sign_used: bool
+) -> bool:
+    """Whether a `test` of bits `low` to `low + width` of a `bits` wide
+    value with `mask` leaves SF as the full test would."""
+    top = low + width - 1
+    return not sign_used or top == bits - 1 or not mask & (1 << top | 1 << (bits - 1))
+
+
+def _isel_narrow_test(
+    ctx: X86ISel,
+    block: Block,
+    value: Value,
+    mask: int,
+    bits: int,
+    ccode: CCODE,
+    *,
+    fold_loads: bool,
+) -> Value | None:
+    """The flags of `test value, mask` at `bits` from a narrower `test`
+    that says the same, as LLVM's selection of X86ISD::CMP and its
+    SimplifySetCC narrow them; None where none does.
+
+    A mask of the low byte tests that byte, and on memory a mask within any
+    one byte tests the byte it is in. Otherwise a 16-bit test becomes a
+    32-bit one, avoiding the length-changing prefix of its 16-bit
+    immediate, and a 64-bit one with a mask of 32 bits loses REX.W. ZF is
+    the same for each; SF is the top bit of the narrow test, which only
+    keeps its meaning where it is the top bit of `bits` too or the mask
+    clears both. The other flags are clear or, PF, read by no integer
+    condition. A zero extension's source of at least the mask's width is
+    tested directly, so that its load folds as the extension's would.
+    """
+    mask &= (1 << bits) - 1
+    if mask == 0:
+        return None
+    sign_used = ccode in _SIGN_CONDITIONS
+    tested, tested_bits = value, bits
+    if (
+        g.matches(value, generic_ops.I_ZExt)
+        and len(g.data_uses(value)) == 1
+        and g.result_value(value) not in ctx.value_map
+    ):
+        source = g.input_value(value, 0)
+        source_bits = _gpr_bits(source)
+        # Bits the extension made zero leave SF clear in the wider test;
+        # the source's own top bit must not be tested for it then.
+        if (
+            source_bits in _TEST_FORMS
+            and mask >> source_bits == 0
+            and not (sign_used and mask >> (source_bits - 1))
+        ):
+            tested, tested_bits = source, source_bits
+    match = _match_load_address_operand(ctx, tested) if fold_loads else None
+    low_byte = ((mask & -mask).bit_length() - 1) >> 3
+    if mask >> 8 * low_byte < 1 << 8 and (low_byte == 0 or match is not None):
+        width, low = 8, 8 * low_byte
+    elif mask >> 32 == 0 and (
+        tested_bits == 64 or (tested_bits == 16 and match is None)
+    ):
+        # Memory of 16 bits has no 32 to read, and loading it into a
+        # register would cost an instruction for the prefix.
+        width, low = 32, 0
+    else:
+        return None
+    if (tested is value and width == bits) or not _narrow_test_keeps_sign(
+        mask, tested_bits, low, width, sign_used=sign_used
+    ):
+        return None
+    immediate = mask >> low
+    if match is None and immediate == (1 << width) - 1:
+        # The whole register: `test %dil, %dil` has no immediate.
+        operands = _FlagOperands("rr", first=tested, second=tested)
+    elif match is None:
+        operands = _FlagOperands("ri", first=tested, immediate=immediate)
+    else:
+        load, address = match
+        offset = low >> 3
+        if offset:
+            constant = address.address or ConstantAddress(0)
+            address = replace(
+                address, address=replace(constant, offset=constant.offset + offset)
+            )
+        operands = _FlagOperands("mi", immediate=immediate, load=load, address=address)
+    return _emit_flag_operation(ctx, block, _TEST_FORMS, width, operands)
+
+
 def _emit_flag_operation(
     ctx: X86ISel,
     block: Block,
@@ -2616,6 +2716,13 @@ def _select_icmp_flags(
             first, second = g.data_inputs(g.operation(lhs))
             if _match_immediate_simple(first) is not None:
                 first, second = second, first
+            mask = _match_immediate_simple(second)
+            if mask is not None and (
+                flags := _isel_narrow_test(
+                    ctx, block, first, mask, bits, ccode, fold_loads=fold_loads
+                )
+            ):
+                return ccode, flags
             operands = _match_flag_operands(
                 ctx, first, second, bits, fold_loads=fold_loads, commutative=True
             )

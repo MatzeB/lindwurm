@@ -185,7 +185,7 @@ func @matvec {
 // 	jge	.LBB0_4
 // 	movq	%r11, %rbx
 // 	subq	%r10, %rbx
-// 	testq	$1, %rbx
+// 	testb	$1, %bl
 // 	jne	.LBB0_1
 // 	movq	%r10, %rbx
 // 	jmp	.LBB0_2
