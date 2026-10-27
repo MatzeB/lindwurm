@@ -148,12 +148,13 @@ class _BlockProblem:
         excess the rest of the block may add."""
         return (
             self._excess(state),
+            state.carried_copies,
             state.adjacency_misses,
             state.excess_area,
             sum(state.peaks),
             state.live_area,
             state.unspillable_area,
-            state.copies + state.crossed.bit_count() + state.carried_copies,
+            state.copies + state.crossed.bit_count(),
         )
 
     def final_key(self, state: _State) -> tuple[int, ...]:
@@ -168,12 +169,15 @@ class _BlockProblem:
 
     def cost_key(self, state: _State) -> tuple[int, ...]:
         """The part of the final key that predicts instructions: spills,
-        separated pairs, copies and values saved around calls."""
+        copies on loop edges, separated pairs, other copies and values saved
+        around calls. A loop edge's copy executes every iteration, where a
+        separated pair only loses a fused decode."""
         return (
             self._excess(state),
+            state.carried_copies,
             state.adjacency_misses,
             state.excess_area,
-            state.copies + state.crossed.bit_count() + state.carried_copies,
+            state.copies + state.crossed.bit_count(),
         )
 
     def _excess(self, state: _State) -> int:
@@ -432,17 +436,22 @@ def _carried(
     live_out: int,
     bank_values: list[int],
 ) -> tuple[_Carried, ...]:
-    """The values of the block that its edges pass as the next value of an
+    """The values of the block that edges pass as the next value of an
     argument the block reads and does not pass on.
 
     As for the loop-carried order of `scheduler/schedule.py`, the edges of
     a successor only this block reaches count too: critical edge splitting
-    leaves the operands of a split edge there.
+    leaves the operands of a split edge there. So do the edges into the
+    block from elsewhere, for a loop header that computes a next value the
+    rest of the loop carries to its back edge.
     """
     edges: list[BlockEdge] = list(block.outs)
     for edge in block.outs:
         if len(edge.dest.ins) == 1 and edge.dest is not block:
             edges.extend(edge.dest.outs)
+    for edge in block.ins:
+        if not any(edge is seen for seen in edges):
+            edges.append(edge)
     carried: list[_Carried] = []
     for edge in edges:
         arguments = edge.dest.arguments
@@ -514,7 +523,8 @@ def schedule_adjacent(
     """Cluster requested pairs after flag repair, within a pressure budget.
 
     Prefer adjacency over smaller live areas/peaks while a bank still fits.
-    If it already exceeds capacity, do not increase its peak. SSA dependencies
+    If it already exceeds capacity, do not increase its peak, and never add
+    a copy on a loop edge (`_carry()`). SSA dependencies
     and physical unspillable lifetimes always take precedence. Pressure is an
     estimate before allocation, not a guarantee about fixed-register spills.
     """
@@ -542,11 +552,17 @@ def schedule_adjacent(
             if candidate is None:
                 continue
             score = _evaluate_order(problem, initial, candidate)
-            if score is None or any(
-                peak > limit for peak, limit in zip(score.peaks, limits, strict=True)
+            if (
+                score is None
+                or score.carried_copies > baseline.carried_copies
+                or any(
+                    peak > limit
+                    for peak, limit in zip(score.peaks, limits, strict=True)
+                )
             ):
                 continue
             block.operations[:] = candidate
+            baseline = score
 
 
 def _evaluate_indices(

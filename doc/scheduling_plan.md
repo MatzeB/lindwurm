@@ -182,15 +182,15 @@ interval. Search budgets still count these DAG nodes.
 The search ranks partial schedules by this lexicographic key:
 
 ```text
-(peak_excess, adjacency_misses, excess_area, sum_b peak_b, live_area,
- unspillable_area, tied_copies + call_crossed + carried_copies)
+(peak_excess, carried_copies, adjacency_misses, excess_area, sum_b peak_b,
+ live_area, unspillable_area, tied_copies + call_crossed)
 ```
 
 and complete ones, the incumbent among them, by
 
 ```text
-(peak_excess, adjacency_misses, excess_area,
- tied_copies + call_crossed + carried_copies,
+(peak_excess, carried_copies, adjacency_misses, excess_area,
+ tied_copies + call_crossed,
  sum_b peak_b, live_area, unspillable_area)
 ```
 
@@ -204,13 +204,17 @@ clobbers which live past such an operation: each takes a callee-saved
 register or a spill, once, however many calls it lives across.
 `carried_copies` counts the values a block passes along an edge as the
 next value of an argument it reads (a loop-carried value, the edges of a
-split back edge included) that cannot take the old value's register: the
+split back edge included, and the edges into a loop header from the rest of
+its loop) that cannot take the old value's register: the
 old value is still live where the new one is defined, or a value defined
 between the old value's last read and that definition lives across it and
 can take the register first. Each costs a copy on the edge. The search
 follows each such value upward from its definition until the old value's
 last read, with the values that live across the definition as the
-competitors to watch. The first four components form the cost key. A peak below capacity costs nothing in a
+competitors to watch. Such a copy executes on every iteration, so it ranks
+ahead of a separated pair, which costs one fused decode; the clustering of
+requested pairs before and after the search never adds one either. The
+first five components form the cost key. A peak below capacity costs nothing in a
 finished schedule, a copy costs an instruction; in a partial one the peak still predicts excess to come,
 and ranking copies ahead of it there loses schedules without excess.
 All exact ties retain stable input-derived order; a complete tie with the

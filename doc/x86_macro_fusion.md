@@ -5,6 +5,8 @@ profitable flag-producer/Jcc pairs. `x86_schedule` supplies this policy to both
 schedulers, with the target's GPR/XMM pressure banks and reserved registers.
 The code-generation driver supplies it to edge-move hoisting too. The generic
 scheduler owns legality and pressure; the policy only classifies instructions.
+A pair stays apart where joining it would cost a copy on a loop's back edge
+(doc/scheduling.md, "The pressure scheduler").
 
 ## CPU and encoding policy
 

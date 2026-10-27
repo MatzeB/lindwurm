@@ -244,10 +244,10 @@ func @loop65 {
 // 	jmp	.LBB8_2
 // 	.p2align	4
 // .LBB8_1:
-// 	andq	$1, %rsi
-// 	addq	%rax, %rsi
 // 	leaq	1(%rdi), %rcx
+// 	andq	$1, %rsi
 // 	cmpq	%rdi, %rcx
+// 	leaq	(%rsi,%rax), %rsi
 // 	adcq	$0, %rsi
 // 	andq	$1, %rsi
 // 	decl	%edx

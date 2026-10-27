@@ -7,6 +7,11 @@
 // copy (scheduler/pressure.py, doc/scheduling.md). The constants and the
 // callee-saved values pass through the loop unread and do not count as its
 // pressure.
+// A rotated loop's header compares its counter and computes the next one,
+// which the rest of the loop carries to the back edge. The compare reads
+// the old counter first, though putting the lea in front would fuse the
+// compare with its branch: a fused pair saves a decode, a copy on the back
+// edge costs an instruction every iteration.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
@@ -87,5 +92,71 @@ func @lanes {
 //     x.RET64
 //     > ^exit %ds, %r5, %1, %2, %3, %4, %5, %6, %7
 //   ^exit(%es:state, %ret:x.rax, %e3:x.rsp, %e4:x.rbx, %e5:x.rbp, %e6:x.r12, %e7:x.r13, %e8:x.r14, %e9:x.r15):
+// }
+// ```
+func @rotated_counter {
+  attributes "target-cpu"="x86-64" "target-features"="+macrofusion"
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp):
+    %5:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^head %0, %5
+  ^head(%6:state, %7:x.gr64):
+    %8:x.eflags = x.CMP32rr %7:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+    %9:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %7:x.gr64
+    x.JCC_1 [$x.less] %8:x.eflags
+    > ^body %6
+    > ^head_exit %6
+  ^head_exit(%10:state):
+    x.RET64
+    > ^exit %10, %9, %4
+  ^body(%11:state):
+    %12:x.eflags = x.TEST64rr %3:x.gr64, %3:x.gr64
+    x.JCC_1 [$x.equal] %12:x.eflags
+    > ^store %11
+    > ^skip %11
+  ^store(%13:state):
+    %14:state = x.MOV32mr [(#2)] %13:state, %9:x.gr64<sub_32bit>, %2:x.gr64
+    x.JMP_1
+    > ^latch %14
+  ^skip(%15:state):
+    x.JMP_1
+    > ^latch %15
+  ^latch(%16:state):
+    x.JMP_1
+    > ^head %16, %9
+  ^exit(%17:state, %18:x.rax, %19:x.rsp):
+}
+// ```output
+// func @rotated_counter scheduled {
+//   attributes "target-cpu"="x86-64" "target-features"="+macrofusion"
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp):
+//     %5:x.gr64<sub_32bit> = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^head %0, %5
+//   ^head(%6:state, %7:x.gr64):
+//     %8:x.eflags = x.CMP32rr %7:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+//     %9:x.gr64<sub_32bit> = x.LEA64_32r [1(#0)] %7:x.gr64
+//     x.JCC_1 [$x.less] %8:x.eflags
+//     > ^body %6
+//     > ^head_exit %6
+//   ^head_exit(%10:state):
+//     x.RET64
+//     > ^exit %10, %9, %4
+//   ^body(%11:state):
+//     %12:x.eflags = x.TEST64rr %3:x.gr64, %3:x.gr64
+//     x.JCC_1 [$x.equal] %12:x.eflags
+//     > ^store %11
+//     > ^skip %11
+//   ^store(%13:state):
+//     %14:state = x.MOV32mr [(#2)] %13:state, %9:x.gr64<sub_32bit>, %2:x.gr64
+//     x.JMP_1
+//     > ^latch %14
+//   ^skip(%15:state):
+//     x.JMP_1
+//     > ^latch %15
+//   ^latch(%16:state):
+//     x.JMP_1
+//     > ^head %16, %9
+//   ^exit(%17:state, %18:x.rax, %19:x.rsp):
 // }
 // ```

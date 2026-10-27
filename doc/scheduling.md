@@ -214,6 +214,13 @@ scheduler orders it, the new accumulators take their old registers
 block unread do not count as its pressure: the allocator gives up their
 registers first, and counted they made that loop look overfull, so that
 the excess terms, which rank ahead of copies, chose the grouped order.
+The header of a rotated loop counts as well when it computes the next
+value that the rest of the loop carries to the back edge, as
+`Misc/mandel-2`'s iteration counter: `cmp` of the old counter, then the
+`lea` of the next one. Moving the `lea` in front would fuse `cmp` with
+its branch, but that saves one decode where the copy costs an instruction
+on every iteration, so these copies rank ahead of fusion, and the
+clustering of fusion pairs keeps an order that avoids one.
 
 ## Registers the allocator does not assign
 
