@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, Value
+from graph.loops import LoopInfo
+from ir.ir import Block, Operation, Value
 from isel.isel import ISelContext
 from mir.mistack import StackObject
 
@@ -69,3 +70,6 @@ class X86ISel(ISelContext):
         default_factory=dict, repr=False
     )
     shared_fcmp_flags: dict[Operation, Value] = field(default_factory=dict, repr=False)
+    # The loops of the source function, computed when a selection first
+    # asks (`_flags_pin_into_loop()`).
+    source_loops: LoopInfo[Block] | None = field(default=None, repr=False)

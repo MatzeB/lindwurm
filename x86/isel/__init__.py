@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import cast
 
 from graph.dfs import postorder as postorder
+from graph.loops import compute_loopinfo
 from ir.ir import (
     INVALID_BLOCK,
     INVALID_VALUE,
@@ -2847,22 +2848,53 @@ def _isel_condition(
             ctx, block, _TEST_FORMS, 8, operands
         )
     if g.matches(llvm_conv, *_BOOLEAN_LOGIC) or logical_parts(llvm_conv):
-        # A byte `and`/`or`/`xor` leaves the flags `test` would. One in
-        # another block keeps its own place: reading its flags here would
-        # pin it to the branch, inside a loop for a loop-invariant one.
+        # A byte `and`/`or`/`xor` leaves the flags `test` would.
         value = _isel_value_now(ctx, llvm_conv)
         if (
             value is not None
             and isinstance(value.owner, Operation)
             and value.owner.name in _BYTE_FORMS
             and value is value.owner.results[0]
-            and value.owner.block is block
+            and not _flags_pin_into_loop(ctx, llvm_conv, block)
         ):
             return CCODE.NOT_EQUAL, value.owner.results[-1]
     operation = new_mi_operation(I_TEST8rr, block)
     _isel_reg_op(ctx, operation, I_TEST8rr.OP_src1, llvm_conv)
     _isel_reg_op(ctx, operation, I_TEST8rr.OP_src2, llvm_conv)
     return CCODE.NOT_EQUAL, add_reg_res(operation, I_TEST8rr.RES_EFLAGS)
+
+
+def _flags_pin_into_loop(ctx: X86ISel, llvm_value: Value, block: Block) -> bool:
+    """Whether a reader in `block` of the flags of the instruction computing
+    `llvm_value` would pin that instruction into a loop it is computed in
+    front of: placement puts it with the reader of its flags
+    (doc/placement.md), and every iteration would repeat it."""
+    source_block = g.value_block(llvm_value)
+    if ctx.value_map.get(source_block) is block:
+        return False
+    reader = next(
+        (
+            use.owner.block
+            for use in llvm_value.uses
+            if isinstance(use, OpOperand)
+            and ctx.value_map.get(use.owner.block) is block
+        ),
+        None,
+    )
+    if reader is None:
+        return False
+    if ctx.source_loops is None:
+        ctx.source_loops = compute_loopinfo(
+            ctx.source.entry(), predecessor_blocks, successor_blocks
+        )
+    loops = ctx.source_loops.node2loop
+    reader_loop = loops.get(reader)
+    loop = loops.get(source_block)
+    # Unless some loop holds the reader and not the definition, the reader's
+    # loop is the definition's or one around it.
+    while loop is not None and loop is not reader_loop:
+        loop = loop.parent
+    return reader_loop is not None and loop is None
 
 
 def _zero_or_one(value: Value, depth: int = 0) -> bool:

@@ -2,8 +2,9 @@
 // The logical forms of and/or, `select a, b, false` and `select a, true, b`,
 // on booleans only read as bytes are byte operations like `and` and `or`
 // of them (_byte_boolean()): their comparisons need no zero extension, and
-// a branch in their block reuses the flags of the `andb`/`orb`. A logical
-// and read as a value stays 32-bit, its booleans extended.
+// a branch on them reuses the flags of the `andb`/`orb` unless that puts
+// the `andb` into a loop. A logical and read as a value stays 32-bit, its
+// booleans extended.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -12,6 +13,7 @@ declare void @logical_and(i8, i8)
 declare void @nested(i32, i32, i32)
 declare i32 @value(i32, i32)
 declare void @invariant_logical_and(i32, i32, i32, ptr)
+declare void @split_or_of_ands(i64, i64, i64, i64)
 }
 g = import generic
 x = import x86
@@ -203,6 +205,64 @@ func @invariant_logical_and {
 //     %28:x.gr64 = x.MOVSX64rr32 %24:x.gr64<sub_32bit>
 //     x.JMP_1
 //     > ^latch %27
+//   ^exit(%29:state, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
+// }
+// ```
+// A branch on an or of ands, split into two: the second branch, in a block
+// of its own, reads the flags of its `andb` in the first all the same.
+func @split_or_of_ands {
+  ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi], %c:i64[x.rdx], %d:i64[x.rcx]):
+    %g:i64<ptr> = g.global [@g]
+    %c1:i32<i1> = g.icmp [pred=$g.ult] %a, %b
+    %c2:i32<i1> = g.icmp [pred=$g.ult] %c, %d
+    %and1:i32<i1> = g.and [bits=32] %c1, %c2
+    %c3:i32<i1> = g.icmp [pred=$g.ult] %b, %a
+    %c4:i32<i1> = g.icmp [pred=$g.ult] %d, %c
+    %and2:i32<i1> = g.and [bits=32] %c3, %c4
+    g.br [probabilities=(0x20000000, 0x60000000)] %and1
+    > ^t %0
+    > ^entry.cond.split %0
+  ^entry.cond.split(%1:state):
+    g.br [probabilities=(0x2aaaaaab, 0x55555555)] %and2
+    > ^t %1
+    > ^n %1
+  ^t(%2:state):
+    %3:state = g.call [function_type=llvm<"void ()">] %g, %2
+    g.br
+    > ^n %3
+  ^n(%4:state):
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// func @split_or_of_ands {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = g.frame_setup %0:state
+//     %13:x.gr64<sub_8bit>, %14:x.eflags = x.AND8rr %16:x.gr64<sub_8bit>, %18:x.gr64<sub_8bit>
+//     %15:x.eflags = x.CMP64rr %2:x.gr64, %1:x.gr64
+//     %16:x.gr64<sub_8bit> = x.SETCCr [$x.below] %15:x.eflags
+//     %17:x.eflags = x.CMP64rr %4:x.gr64, %3:x.gr64
+//     %18:x.gr64<sub_8bit> = x.SETCCr [$x.below] %17:x.eflags
+//     %19:x.gr64<sub_8bit>, %20:x.eflags = x.AND8rr %22:x.gr64<sub_8bit>, %24:x.gr64<sub_8bit>
+//     %21:x.eflags = x.CMP64rr %1:x.gr64, %2:x.gr64
+//     %22:x.gr64<sub_8bit> = x.SETCCr [$x.below] %21:x.eflags
+//     %23:x.eflags = x.CMP64rr %3:x.gr64, %4:x.gr64
+//     %24:x.gr64<sub_8bit> = x.SETCCr [$x.below] %23:x.eflags
+//     x.JCC_1 [$x.not_equal, probabilities=(0x20000000, 0x60000000)] %20:x.eflags
+//     > ^t %0
+//     > ^entry.cond.split %0
+//   ^n(%25:state):
+//     x.RET64
+//     > ^exit %25, %5, %6, %7, %8, %9, %10, %11
+//   ^entry.cond.split(%26:state):
+//     x.JCC_1 [$x.not_equal, probabilities=(0x2aaaaaab, 0x55555555)] %14:x.eflags
+//     > ^t %26
+//     > ^n %26
+//   ^t(%27:state):
+//     %28:state = x.CALL64pcrel32 [@g@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %27:state, %12:state
+//     x.JMP_1
+//     > ^n %28
 //   ^exit(%29:state, %30:x.rsp, %31:x.rbx, %32:x.rbp, %33:x.r12, %34:x.r13, %35:x.r14, %36:x.r15):
 // }
 // ```

@@ -1554,12 +1554,15 @@ test that byte, and `and`, `or` and `xor` of booleans read that way, which
 are then done on bytes themselves (`_isel_byte_logic()`, `andb` and the
 like, and `xorb $1` for a negation), as are their logical forms `select a,
 b, false` and `select a, true, b`, which C's `&&` and `||` become. A
-branch or select on such a byte operation in its own block reuses its
-flags, which are those a `test` would set. One in another block gets a
-`test` of the byte: reading the flags would pin the operation to the
-branch (doc/placement.md), and a loop-invariant `&&` in front of a loop
-would be repeated in every iteration, with a copy for its tied
-destination. LLVM selects block by block and tests it there too.
+branch or select on such a byte operation reuses its flags, which are
+those a `test` would set, unless it is in a loop the operation is computed
+in front of (`_flags_pin_into_loop()`): reading the flags pins the
+operation to the branch (doc/placement.md), and a loop-invariant `&&` would
+be repeated in every iteration, with a copy for its tied destination. That
+branch gets a `test` of the byte, as in LLVM, which selects block by
+block. A branch in another block outside such a loop still reads the
+flags: those of an or of ands, split into one branch per and
+(`split_x86_conditions`), each sit in the block before.
 PathFinder's `findNextLabel` returns early unless four pointers are set:
 four `test`/`setne` and three `andb`, the last of which the branch reads,
 where it extended each byte and tested the 32-bit `and`. A logical and/or
