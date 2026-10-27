@@ -274,7 +274,12 @@ a mask replaces several comparisons and their branches. LLVM decides by
 count instead (`isSuitableForBitTests()`: a mask where a tree would take
 three comparisons for one destination, five for two, six for three), and
 richards' state dispatch, three destinations over 0 to 7, gets masks either
-way.
+way. Since the micro-ops are not counted, a mask has to save a comparison
+to be a candidate: one destination takes two comparisons or more
+(`min_bit_test_comparisons`, LLVM's `getMinimumBitTestCmps()`). Masks of one
+value each would only add the index subtraction and the mask constants, and
+with equal costs they used to win over comparisons of the invariant
+selector in `ZSTD_compressBlock_lazy2_row`.
 
 `lower_x86_switches()` creates real generic MIR blocks and edges as each plan
 is chosen. Internal edges carry state; final edges carry the original or

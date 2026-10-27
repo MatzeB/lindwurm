@@ -1882,12 +1882,13 @@ legalization workstream.
   around `ZSTD_RowFindBestMatch_noDict_5_4`. llpc's call setup includes
   `mov %r8,slot; mov %r10,slot; mov %r9,slot`; llc carries corresponding
   loop state through preserved registers and has fewer surrounding loads.
-  There is also an independent dispatch difference: llpc materializes
-  singleton bit masks for `bt`, while llc compares the invariant selector
-  against constants. Trace the victim/path decisions before separating the
-  causes. Medium-to-large effort for residency; medium effort for a
-  frequency-aware switch choice. Do not attribute the whole function's
-  excess to the call-site snippet.
+  Trace the victim/path decisions before changing allocation;
+  medium-to-large effort. Do not attribute the whole function's excess to
+  the call-site snippet. The independent dispatch difference is fixed: llpc
+  materialized singleton bit masks for `bt` where llc compares the
+  invariant selector against constants. Bit tests now need a destination
+  with two comparisons, and a compare chain omits its last test when the
+  default is unreachable, as in LLVM (doc/switch_lowering.md).
 
 - **Checksum constant residency versus destructive memory folding.**
   `ZSTD_XXH64` repeatedly emits `movabs multiplier,tmp; imul (input),tmp`.

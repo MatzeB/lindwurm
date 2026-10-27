@@ -82,8 +82,16 @@ Rechecked against the local LLVM source at `f7e8e3d0bf7c` on 2026-10-05:
   comparison count (two for x86), and one, two or three destinations need at
   least three, five or six comparisons respectively. Our `prefers_bit_tests`
   uses this rule to reserve suitable regions from jump tables. Bit tests
-  otherwise compete with comparisons by estimated cost; the threshold is not
-  a legality restriction on an explicitly costed candidate.
+  otherwise compete with comparisons by estimated cost, but only the first
+  part of the rule is a condition for a candidate
+  (`min_bit_test_comparisons`): a mask of one value tests what an equality
+  comparison tests, and needs the index and the mask in a register besides.
+  x86 prices a bit test like a comparison, so without this condition masks
+  of single values won any tie the comparisons did not break. For
+  `ZSTD_compressBlock_lazy2_row`'s dispatch on its search method,
+  `{4, 5, 6}` with an unreachable default, they had become
+  `mov $1, %r; bt %idx, %r; jb` where LLVM compares the selector with
+  constants.
 - LLVM partitions range clusters into the fewest word-sized regions with at
   most three destinations, after jump-table partitioning. Our bounded search
   instead considers the median and large gaps, reevaluating strategies in each
@@ -193,7 +201,10 @@ constants are not uniqued in our LLVM model.
 5. A whole switch of at most three clusters (`max_chain_clusters`) is no
    split: its clusters are compared one after another, the heaviest first,
    an equality for a single value and a range check for a run, as
-   `SelectionDAGBuilder::visitSwitch` lowers such a work item; tables and
+   `SelectionDAGBuilder::visitSwitch` lowers such a work item. When the
+   default is unreachable, the last cluster takes what is left without a
+   comparison, as `lowerWorkItem()` folds it (`FallthroughUnreachable`);
+   counting that comparison made the chain look dearer than it is. Tables and
    bit tests still compete. Parts of a larger switch keep the search below,
    since LLVM forms its table clusters before that rule applies.
 6. Use memoized, bounded recursive search to compare splitting these regions

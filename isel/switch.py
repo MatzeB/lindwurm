@@ -81,6 +81,9 @@ class SwitchLoweringPolicy:
     max_table_bytes: int = 16384
     jump_table_entry_bytes: int = 4
     max_bit_test_destinations: int = 3
+    # Bit tests need a destination that takes this many comparisons, a single
+    # value counting one and a run two (LLVM's getMinimumBitTestCmps()).
+    min_bit_test_comparisons: int = 2
     max_peel_cases: int = 2
     max_search_states: int = 256
     max_split_candidates: int = 4
@@ -104,6 +107,7 @@ class SwitchLoweringPolicy:
             self.max_table_bytes,
             self.jump_table_entry_bytes,
             self.max_bit_test_destinations,
+            self.min_bit_test_comparisons,
             self.max_split_candidates,
         )
         if any(value <= 0 for value in positive):
@@ -569,11 +573,18 @@ class _Planner:
     def chain(self, runs: list[tuple[_Case, ...]], domain: _Domain) -> _Choice:
         """Each cluster tested in turn, the heaviest first, as LLVM lowers a
         work item of at most three clusters: an equality for a single value,
-        a range check for a run, and no ordered comparison of the selector,
-        so it needs no sign extension."""
+        a range check for a run, none for the last when the default is
+        unreachable, and no ordered comparison of the selector, so it needs
+        no sign extension."""
         ordered = sorted(runs, key=lambda run: -sum(c.weight for c in run))
         choice = _Choice(self.default)
-        for position in range(len(ordered) - 1, -1, -1):
+        last = len(ordered) - 1
+        if isinstance(self.default, Unreachable):
+            # The last cluster takes what is left without a comparison, as
+            # LLVM's lowerWorkItem() folds it when the default is unreachable.
+            choice = _Choice(ordered[last][0].action)
+            last -= 1
+        for position in range(last, -1, -1):
             run = ordered[position]
             index = Index(self.bits, run[0].value, len(run))
             test = Equal(index.base) if len(run) == 1 else InRange(index)
@@ -613,7 +624,7 @@ class _Planner:
     ) -> bool:
         """Whether LLVM's isSuitableForBitTests() holds, which makes its
         buildJumpTable() leave the range to bit tests: the range fits a word,
-        one destination takes at least two comparisons, and one destination
+        one destination takes `min_bit_test_comparisons`, and one destination
         takes three or more in all, two take five, or three take six."""
         if not self.policy.allow_bit_tests or index.size > self.policy.word_bits:
             return False
@@ -621,7 +632,7 @@ class _Planner:
         for action, count in clusters:
             comparisons[action] = comparisons.get(action, 0) + count
         total = sum(comparisons.values())
-        return max(comparisons.values()) >= 2 and (
+        return max(comparisons.values()) >= self.policy.min_bit_test_comparisons and (
             (len(comparisons) == 1 and total >= 3)
             or (len(comparisons) == 2 and total >= 5)
             or (len(comparisons) == 3 and total >= 6)
@@ -675,7 +686,16 @@ class _Planner:
                     1 << (case.value - index.base)
                 )
                 weights[case.action] = weights.get(case.action, 0.0) + case.weight
-            if len(masks) <= policy.max_bit_test_destinations:
+            comparisons: dict[Action, int] = {}
+            for action, count in clusters:
+                comparisons[action] = comparisons.get(action, 0) + count
+            # A mask of one value is an equality comparison that needs the
+            # index and the mask besides, so as LLVM, test masks only where
+            # one destination saves comparisons.
+            if (
+                len(masks) <= policy.max_bit_test_destinations
+                and max(comparisons.values()) >= policy.min_bit_test_comparisons
+            ):
                 ordered = sorted(masks, key=lambda action: -weights[action])
                 in_range = _Domain(
                     index.base, index.base + index.size - 1, domain.excluded

@@ -1,7 +1,10 @@
 // RUN: --run-pass=x86.isel.lower_switch.lower_x86_switches
 // masks groups dense cases into bit masks 244 and 3 behind a range guard;
 // tree partitions sparse signed cases. narrow treats i8 cases as unsigned
-// bit patterns and groups 253/254 into one bounded range.
+// bit patterns and groups 253/254 into one bounded range. selector has an
+// unreachable default: one equality for each of two values and none for the
+// last, rather than bit tests of one value each, as ZSTD_compressBlock_lazy2_row
+// dispatches on its search method.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -12,6 +15,7 @@ declare void @d()
 declare void @masks(i32)
 declare void @tree(i32)
 declare void @narrow(i8)
+declare void @selector(i32)
 }
 g = import generic
 func @masks {
@@ -340,5 +344,78 @@ func @narrow {
 //     g.br
 //     > ^out %26
 //   ^exit(%27:state):
+// }
+// ```
+func @selector {
+  ^entry(%0:state, %x:llvm<i32>):
+    %c:llvm<ptr> = g.global [@c]
+    %b:llvm<ptr> = g.global [@b]
+    %a:llvm<ptr> = g.global [@a]
+    %1:llvm<i32> = g.iconst [4]
+    %2:llvm<i32> = g.iconst [5]
+    %3:llvm<i32> = g.iconst [6]
+    g.switch %x, %1, %2, %3
+    > ^none %0
+    > ^four %0
+    > ^five %0
+    > ^six %0
+  ^four(%4:state):
+    %5:state = g.call [function_type=llvm<"void ()">] %a, %4
+    g.return
+    > ^exit %5
+  ^five(%6:state):
+    %7:state = g.call [function_type=llvm<"void ()">] %b, %6
+    g.return
+    > ^exit %7
+  ^six(%8:state):
+    %9:state = g.call [function_type=llvm<"void ()">] %c, %8
+    g.return
+    > ^exit %9
+  ^none(%10:state):
+    g.unreachable %10
+  ^exit(%11:state):
+}
+// ```output
+// func @selector {
+//   ^entry(%0:state, %x:llvm<i32>):
+//     %c:llvm<ptr> = g.global [@c]
+//     %b:llvm<ptr> = g.global [@b]
+//     %a:llvm<ptr> = g.global [@a]
+//     %1:llvm<i32> = g.iconst [4]
+//     %2:llvm<i32> = g.iconst [5]
+//     %3:llvm<i32> = g.iconst [6]
+//     %4:llvm<i32> = g.iconst [4]
+//     %5:llvm<i1> = g.icmp [pred=$g.eq] %x, %4
+//     g.br %5
+//     > ^switch6 %0
+//     > ^switch7 %0
+//   ^four(%6:state):
+//     %7:state = g.call [function_type=llvm<"void ()">] %a, %6
+//     g.return
+//     > ^exit %7
+//   ^five(%8:state):
+//     %9:state = g.call [function_type=llvm<"void ()">] %b, %8
+//     g.return
+//     > ^exit %9
+//   ^six(%10:state):
+//     %11:state = g.call [function_type=llvm<"void ()">] %c, %10
+//     g.return
+//     > ^exit %11
+//   ^switch6(%12:state):
+//     g.br
+//     > ^four %12
+//   ^switch7(%13:state):
+//     %14:llvm<i32> = g.iconst [5]
+//     %15:llvm<i1> = g.icmp [pred=$g.eq] %x, %14
+//     g.br %15
+//     > ^switch8 %13
+//     > ^switch9 %13
+//   ^switch8(%16:state):
+//     g.br
+//     > ^five %16
+//   ^switch9(%17:state):
+//     g.br
+//     > ^six %17
+//   ^exit(%18:state):
 // }
 // ```
