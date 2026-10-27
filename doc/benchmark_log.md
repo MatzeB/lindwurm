@@ -36,6 +36,74 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-26: switch dispatch without one-value masks, negations folded into subtractions
+
+Two zstd items of TODO.md, on branch `claude_3_zstd_dispatch` from main
+`a93dbbba`: the dispatch half of "Lazy matcher call-region residency and
+dispatch", and the Huffman "variable-shift masks" leftover. DynamoRIO
+executed instructions of the benchmark's own image (`-e '' --profile-summary
+--core any`), `-march=native`, no timing. Configurations: **base** main;
+**disp** bit tests only where a destination takes two comparisons, and no
+comparison for the last cluster of a chain with an unreachable default
+(`2d3c70c8`); **fold** late combining turns an addition of a negation into
+a subtraction (`f820c0c8`, on top of the reverted selection rule
+`3de03451`). State `~/bench_state_claude3_leads`; runs: zstd
+`work/run-ji_06m8l`, SPEC train `run-jx_l4szr`, LLVM set `run-vgoa086w`;
+the rejected selection rule `run-p7p4tdwg`. SPEC: gcc `train.integrate`,
+gobmk `train.nicklas4` and `train.arb`, hmmer `train.leng100`, libquantum
+`train.143_25`. The LLVM set takes the programs whose IR has the most
+switches or negated i64 offsets: CLAMR, kimwitu++, consumer-typeset,
+ClamAV, JM lencod and ldecod, sqlite3, siod, gs, lua, mafft, both jpegs,
+Bullet, make_dparser, SPASS, agrep, mybison, espresso, both ALACs, bc,
+dbms, lame, oggenc, paq8p, mpeg2decode, spiff, hbd, hexxagon, SIBsim4,
+gnugo, nbench, susan, both gsms, richards, evalloop, huffbench, BitBench
+uudecode, five11 and drop3, 8b10b, lambda and Obsequi.
+
+| Set | base | disp − base | fold − disp | fold − base |
+|---|---:|---:|---:|---:|
+| zstd, 4 workloads | 127,870,411,621 | −39,054,534 | −506,156,124 | −0.4264% |
+| SPEC 2006 train, 5 workloads | 300,304,886,999 | −335,058 | −28,091 | −0.0001% |
+| LLVM set, 45 workloads | 538,734,811,816 | −23,789,994 | −2,215,016 | −0.0048% |
+
+zstd, fold against base: decompress −390,456,765 (−0.73%), ref
+−119,399,613 (−0.24%), train −32,412,986 (−0.18%), test −2,941,294
+(−0.05%). No function executes more instructions in either step.
+
+| Function (decompress unless noted) | base | fold | llc |
+|---|---:|---:|---:|
+| ZSTD_decompressSequences | 31,623,459,540 | 31,407,412,670 | 31,506,133,840 |
+| HUF_decompress4X2_usingDTable_internal | 6,232,343,880 | 6,144,899,820 | 6,592,442,460 |
+| HUF_decompress4X1_usingDTable_internal | 3,108,567,480 | 3,029,079,040 | 3,205,405,120 |
+| ZSTD_compressBlock_lazy2_row (ref) | 1,650,727,953 | 1,625,933,946 | 1,318,739,430 |
+
+`ZSTD_compressBlock_lazy2_row` loses 24.8M in ref and 13.1M in train from
+the dispatch: `cmp $4; je; cmp $5; je` on the search method in place of
+`mov $1; bt; jb; mov $2; bt; jb`. The rest of its gap to llc is the
+call-region residency left in TODO.md. The counterexamples
+`ZSTD_btGetAllMatches_noDict_3` and `ZSTD_compressBlock_fast` execute the
+same instructions in all three configurations. Static zstd instructions:
+169,885 → 169,773 → 169,603 (llc 145,230).
+
+The Huffman decoders no longer have count masks on their shifts (the
+2026-10-23 shift-mask work removed them; shifts match llc's in number).
+Their remaining difference of that kind was the bit-stream reload
+`ptr -= bitsConsumed >> 3`, `neg; add` where llc subtracts:
+`HUF_decompress4X1_usingDTable_internal` had 43 NEGs to llc's 9, now 11.
+Selecting `ptr_add p, (sub 0, x)` as SUB64rr first (`3de03451`,
+`run-p7p4tdwg`) saved 228M in `HUF_decompress4X2` and 79M in
+`HUF_decompress4X1`, but cost +439M in `ZSTD_decompressSequences` (+216M
+stack loads, +216M stack stores, +437M moves, −216M LEAs: the tied SUB made
+the allocator copy the pointer and spill around it in the hot loop) and
++50M in `ZSTD_btGetAllMatches_noDict_3` in ref; zstd +347,518,719 against
+disp. The late fold keeps every assignment and gains in all four.
+
+SPEC and the LLVM set: no workload executes more instructions in either
+step. In the LLVM set disp is better on 6 workloads and fold on 12; the
+dispatch change is lua's `reallymarkobject` (218,865,663 → 195,077,345,
+llc 194,885,813), the fold mostly Obsequi's `does_next_player_win`
+(−1,721,726). SPEC: gobmk's `whose_moyo_restricted` −335,058 from the
+dispatch, gcc −28,091 from the fold.
+
 ## 2026-10-26: qword vector abs and known-bits qword products
 
 TODO.md L13 and L12, on branch `claude_3_qword_abs` from main `9ff709b5`.
