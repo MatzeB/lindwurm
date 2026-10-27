@@ -509,6 +509,14 @@ into a displacement off RSP, as LLVM's x86 `selectAddr()` folds a frame
 index. Only an alloca's address as a value, passed to a call or stored,
 takes a LEA.
 
+A pointer as a value that adds a negation, `p + (0 - x)`, is `sub x, p`
+(`_isel_pointer_subtraction()`), from memory when `x` is a load it can fold,
+as LLVM's DAG combiner folds `add a, (sub 0, b)`. The address matcher
+would take `neg x` as the index of `lea (p,x)` or an `add`. GEPs that step
+back by a computed amount have this form, such as the bit-stream reloads of
+zstd's Huffman, FSE and sequence decoders (`ptr -= bitsConsumed >> 3`). A
+memory access through such an address keeps the negation as its index.
+
 ## Folding loads
 
 `_match_load_address_operand()` lets an instruction read an operand straight

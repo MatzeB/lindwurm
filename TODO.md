@@ -1841,8 +1841,12 @@ legalization workstream.
   high-byte readers takes two copies; fixed registers of the class (RCX
   shift counts, RAX/RDX for division) are not counted, and neither the
   pressure scheduler nor spill choice sees the class; LLVM's
-  `xor %ah, %al` parity step; 16-bit shifts. Huffman also retains
-  variable-shift masks.
+  `xor %ah, %al` parity step; 16-bit shifts. The Huffman decoders no
+  longer keep variable-shift count masks: the shift-mask work removed
+  them, and their shifts match llc's in number. What remained of that
+  difference was each bit-stream reload's `neg; add` for
+  `ptr -= bitsConsumed >> 3`, now one `sub` as in llc (doc/x86_isel.md,
+  "Addresses").
 
 - **Decode table residency is a local issue, not the whole remaining gap.**
   The sequence loop reloads bases from stack slots after clobbering their

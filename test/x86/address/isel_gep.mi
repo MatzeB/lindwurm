@@ -1,6 +1,8 @@
 // RUN: --run-pass=x86.isel.x86_select_instructions
 // A GEP alone is a LEA: a constant index becomes the displacement, a variable
-// one the scaled index.
+// one the scaled index. A negated index is a SUB: _gep_back steps back by
+// a register (zstd's `ptr -= bitsConsumed >> 3`), _gep_back_load by a loaded
+// amount; _gep_back_address, only an address, keeps the NEG as its index.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 g = import generic
@@ -39,5 +41,65 @@ func @_gep_a {
 //     x.RET64
 //     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
 //   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @_gep_back {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %bits:i64[x.rsi]):
+    %1:i64 = g.iconst [3]
+    %2:i64 = g.iconst [0]
+    %3:i64 = g.lshr %bits, %1
+    %4:i64 = g.sub %2, %3
+    %res:i64<ptr> = g.ptr_add %p, %4
+    g.return
+    > ^exit %0, %res
+  ^exit(%5:state, %6:i64<ptr>[x.rax]):
+}
+// ```output
+// func @_gep_back {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64, %11:x.eflags = x.SUB64rr %1:x.gr64, %12:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.SHR64ri [3] %2:x.gr64
+//     x.RET64
+//     > ^exit %0, %10, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+// }
+// ```
+func @_gep_back_load {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %q:i64<ptr>[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i64, %3:state = g.load [align=8] %q, %0
+    %4:i64 = g.sub %1, %2
+    %res:i64<ptr> = g.ptr_add %p, %4
+    g.return
+    > ^exit %3, %res
+  ^exit(%5:state, %6:i64<ptr>[x.rax]):
+}
+// ```output
+// func @_gep_back_load {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state, %11:x.gr64, %12:x.eflags = x.SUB64rm [(#2)] %0:state, %1:x.gr64, %2:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
+// }
+// ```
+func @_gep_back_address {
+  ^entry(%0:state, %p:i64<ptr>[x.rdi], %a:i64[x.rsi]):
+    %1:i64 = g.iconst [0]
+    %2:i64 = g.sub %1, %a
+    %3:i64<ptr> = g.ptr_add %p, %2
+    %res:i64, %4:state = g.load [align=8] %3, %0
+    g.return
+    > ^exit %4, %res
+  ^exit(%5:state, %6:i64[x.rax]):
+}
+// ```output
+// func @_gep_back_address {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state, %11:x.gr64 = x.MOV64rm [(#1,#2)] %0:state, %1:x.gr64, %12:x.gr64
+//     %12:x.gr64, %13:x.eflags = x.NEG64r %2:x.gr64
+//     x.RET64
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
