@@ -1896,15 +1896,32 @@ legalization workstream.
   with two comparisons, and a compare chain omits its last test when the
   default is unreachable, as in LLVM (doc/switch_lowering.md).
 
-- **Checksum constant residency versus destructive memory folding.**
-  `ZSTD_XXH64` repeatedly emits `movabs multiplier,tmp; imul (input),tmp`.
-  llc holds the multiplier outside the loop and uses
-  `mov (input),tmp; imul multiplier,tmp`. Additional recurrence copies mean
-  the folded loads do not offset the repeated materializations in the
-  actual llpc loop. This is a medium-effort selection/rematerialization
-  interaction, not simply an unhoisted constant: the memory multiply
-  destroys its constant operand. Compare a preserved constant, a copy and
-  an unfolded load using their complete loop costs.
+- **Checksum constant residency versus destructive memory folding: the
+  loop gap was the schedule.** `ZSTD_XXH64` emits
+  `movabs multiplier,tmp; imul (input),tmp` per lane where llc keeps the
+  multiplier in a register and emits `mov (input),tmp; imul multiplier,tmp`.
+  Both take two instructions per lane, as does a register copy of the
+  constant in front of the folded multiply, and selecting without the
+  fold also needs one more callee-saved register. Memory folding stays
+  as it is. The difference to llc was four back-edge copies: the pressure
+  scheduler grouped the lanes' rotations ahead of their multiplies, so no
+  new accumulator could take its old one's register. It now counts those
+  copies and ignores values that only pass through a block
+  (doc/scheduling.md), and the loop matches llc's. Left:
+  - The same change reorders blocks in front of the loops of
+    `ZSTD_btGetAllMatches_noDict_3` (still ahead of llc) and gobmk's
+    `get_next_move_from_list`; their loop blocks keep their order, but
+    the allocation then needs more back-edge copies. lua's `str_gsub`
+    spills more. Recovering these is allocator work
+    (doc/regalloc_ideas.md).
+  - The competitor rule of the carried copies counts a candidate, not a
+    certainty: in a long loop block such as
+    `HUF_compress1X_usingCTable_internal`'s, every order has a value
+    defined between an old value's last read and the new definition, so
+    the count no longer separates orders, and a pointer advanced twice per
+    iteration then takes two back-edge copies. Following the chain of
+    values that hand one register on (old, intermediate, new) would
+    separate them.
 
 - **Vector legalization inside this otherwise integer suite.**
   `ZSTD_splitBlock` extracts packed qwords, applies scalar

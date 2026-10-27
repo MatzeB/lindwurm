@@ -36,6 +36,81 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-27: loop-carried copies in the pressure scheduler
+
+TODO.md "Checksum constant residency versus destructive memory folding",
+on branch `claude_2_checksum_constants`. DynamoRIO executed instructions of
+the benchmark's own image (`-e '' --profile-summary`), `-march=native`, no
+timing. Configurations, from main `a93dbbba`: **base** main; **excl**
+values that only pass through a block no longer count as its pressure;
+**carry** excl plus the count of carried copies (`ce9e1802`, measured
+before the rebase as `685e37e7`); **fix** carry plus rotated loop headers,
+carried copies ahead of macro fusion and no fusion clustering that adds
+one (`041671dc`, measured as `9296323c`). State
+`~/llparse_bench_state_claude2_round_20261025`, reports in `reports/cc/`;
+runs: base/excl/carry zstd `work/run-ufqame82`, SPEC train
+`work/run-vv3jcz0_`, LLVM `work/run-9hom49t5`; base/fix zstd
+`work/run-l7mwy1kk`, SPEC `work/run-_6ngn37w`, LLVM `work/run-7drge_m0`;
+after the rebase, main `214e2e9c` against `041671dc` on zstd
+`work/run-ti41psxw`. SPEC: gcc `train.integrate`, gobmk `train.arend`,
+`arb`, `arion`, `atari_atari`, `blunder`, `buzco`, `nicklas2` and
+`nicklas4`, hmmer `train.leng100`, libquantum `train.143_25`. LLVM: the
+290 benchmarking workloads of `--code-size all`.
+
+| Set | base | excl | carry | fix |
+|---|---:|---:|---:|---:|
+| zstd, 4 workloads | 127,870,411,621 | −883,159,589 | −1,091,997,359 | −1,058,943,297 (−0.828%) |
+| SPEC 2006 train, 11 workloads | 553,896,957,865 | +121,196,826 | +121,196,817 | +120,960,624 (+0.022%) |
+| LLVM, 290 workloads | 2,317,154,643,116 | −577,523,341 | −625,139,493 | −859,434,211 (−0.037%) |
+
+zstd, fix against base: decompress −839,036,825 (−1.56%), ref −241,961,277
+(−0.48%), train −7,304,163, test +29,358,968 (+0.51%). Rebased, against
+main `214e2e9c`: −1,073,057,140 (−0.843%) of 127,325,200,963, the same
+functions moving by the same amounts.
+
+| Function (ref unless noted) | base | fix | llc |
+|---|---:|---:|---:|
+| ZSTD_XXH64 | 946,775,193 | 824,613,448 | |
+| ZSTD_decompressSequences (decompress) | 31,623,459,540 | 30,930,811,780 | |
+| ZSTD_btGetAllMatches_noDict_3 | 5,600,546,079 | 5,709,936,095 | 5,856,139,285 |
+| HUF_compress1X_usingCTable_internal | 727,576,244 | 747,237,152 | |
+| ZSTD_compressBlock_fast (decompress) | 1,104,619,232 | 1,104,619,168 | |
+
+The llc count of `ZSTD_btGetAllMatches_noDict_3` is from
+`~/llparse_bench_state_codex3_regalloc` `work/run-yyvfjoy6`, the same
+workload.
+
+`ZSTD_XXH64`'s loop takes 27 instructions per iteration, as llc's, where
+it took 31: four back-edge copies are gone. With the input load folded
+into the multiply, kept or not, each lane takes two instructions
+(`movabs; imul (mem)`, llc's `mov (mem); imul reg`, or a copy of a
+register-resident constant and `imul (mem)`); selecting without the fold
+keeps 31 and needs `r15` as well. The pressure scheduler had grouped the
+four rotations ahead of the four multiplies because the block appeared to
+be seven GPRs over capacity (peak 22): five hoisted multipliers, a LEA,
+`rsi` and the callee-saved entry values pass through it unread. Excluding
+them alone keeps 31 (excl leaves XXH64 as it is), the carried count alone
+too; together, 27. `ZSTD_decompressSequences` −2.2% (−857,923,170
+moves, +210,892,710 stack stores) comes from the exclusion.
+
+Losers: `ZSTD_btGetAllMatches_noDict_3` +2.0% (excl): one block before its
+tree walk reorders, the loop blocks keep their order, and the allocation
+then takes 1.4 more moves per iteration and a jump; it still beats llc.
+gobmk's `get_next_move_from_list` +2.4% in `arend` (excl), the same way.
+`HUF_compress1X_usingCTable_internal` +2.7% (fix): every order of its
+65-instruction loop block counts three carried copies, so the count no
+longer separates them, and the chosen order computes the twice-advanced
+output pointer before the store that reads its intermediate value (two
+moves). lua's `str_gsub` +4.2% (+32.9M stack stores, from excl).
+`Misc/mandel-2` was +156,838,955 (+6.67%) in excl and carry: without the
+phantom pressure the fusion clustering put the `lea` of the next
+iteration count in front of the `cmp` of the old one, at a copy per
+iteration; fix restores base's loop. LLVM, fix against base: 64 better,
+37 worse; mafft `pairlocalalign` −524,203,828, paq8p −162,942,237, TSVC
+CrossingThresholds −37,632,000 twice, lua +33,744,436, cfrac +7,309,330,
+nbench +7,269,715.
+
+
 ## 2026-10-26: switch dispatch without one-value masks, negations folded into subtractions
 
 Two zstd items of TODO.md, on branch `claude_3_zstd_dispatch` from main
