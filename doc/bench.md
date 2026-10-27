@@ -637,7 +637,10 @@ aligned loop header. It changes with every shift of the code in front of
 it, so a change that only shortens or lengthens instructions moves executed
 instruction counts that include it; the Ir counter and `--profile-summary`
 include it, `--code-bytes` does not. A `nop` the program asks for counts as
-padding too.
+padding too. `--include-padding` counts it in all four numbers, for the
+code's full extent in memory and the full stream the front end decodes;
+the headings then say "with alignment padding", and JSON has
+`code_padding: true` per result.
 
 The lengths come from objdump with `--insn-width=15`, which keeps every
 encoding, x86's longest included, on its instruction's line. The cached
@@ -661,7 +664,7 @@ instrumentation") show no executed bytes.
 
 `bench_diff.py dynamic` reads the same rows and adds executed bytes and
 executed padding to its totals; the B - A percentage of bytes is of A's
-bytes.
+bytes. With `--include-padding`, its bytes include the padding's bytes.
 
 ## Cache keys
 

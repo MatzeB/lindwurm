@@ -121,6 +121,9 @@ def test_code_bytes(tmp_path: Path, _tools: dynamorio.Tools) -> None:
     # The counts bench_code_bytes.ll states; the padding ran but does not count.
     assert sizes["spin"] == asm_summary.CodeSize(6, 11, 15, 29)
     assert asm_summary.summarize(instructions)["spin"].counts["padding"] > 0
+    sizes = bench.object_code_sizes(exe, padding=True)
+    asm_summary.count_executed(sizes, instructions, padding=True)
+    assert sizes["spin"] == asm_summary.CodeSize(9, 32, 17, 41)
 
 
 def test_rep_policy(tmp_path: Path, _tools: dynamorio.Tools) -> None:

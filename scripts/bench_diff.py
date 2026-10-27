@@ -11,8 +11,9 @@ It reads bench.py's profiles and executables without rerunning the workload.
 Static run/compile modes count each emitted instruction once. Both use
 asm_summary's AT&T classification and show totals, category deltas, opcode
 deltas and optional distances to llc; dynamic totals also show the bytes of
-the executed instructions and the executed alignment padding apart. --json
-exports per-function/benchmark rows.
+the executed instructions and the executed alignment padding apart, or with
+--include-padding the bytes of both. --json exports per-function/benchmark
+rows.
 Functions match by symbol name; absent symbols are listed separately (inlining
 can change boundaries). Duplicate static symbols are qualified by unit name;
 objdump cannot recover translation-unit names, so dynamic duplicates aggregate.
@@ -245,9 +246,14 @@ def _total(functions: Iterable[FunctionStats]) -> FunctionStats:
     return total
 
 
-def _values(total: FunctionStats, keys: Sequence[str]) -> list[int]:
-    """The totals table's columns of `total`."""
+def _values(
+    total: FunctionStats, keys: Sequence[str], padding: bool = False
+) -> list[int]:
+    """The totals table's columns of `total`; bytes with the padding's if
+    `padding`."""
     named = {"instructions": total.insts, "rsp": total.rsp, "jmp": total.jmp}
+    if padding:
+        named["bytes"] = total.counts["bytes"] + total.counts["padding_bytes"]
     return [named.get(key, total.counts[key]) for key in keys]
 
 
@@ -265,9 +271,11 @@ def report(
     top: int = 20,
     opcodes: int = 15,
     exact: bool = False,
+    padding: bool = False,
     write: Callable[[str], object] = print,
 ) -> None:
-    """Print the totals, the functions B changes most, and the opcode delta."""
+    """Print the totals, the functions B changes most, and the opcode delta;
+    the totals' executed bytes include the padding's if `padding`."""
     programs = set(a) & set(b)
     missing = sorted((set(a) | set(b)) - programs)
     if missing:
@@ -290,7 +298,10 @@ def report(
         *[
             [
                 label,
-                *(asm_summary.format_count(value) for value in _values(total, keys)),
+                *(
+                    asm_summary.format_count(value)
+                    for value in _values(total, keys, padding)
+                ),
             ]
             for label, total in rows
         ],
@@ -299,18 +310,28 @@ def report(
             *(
                 asm_summary.delta_count(new - old, old if key == "bytes" else ta.insts)
                 for key, new, old in zip(
-                    keys, _values(tb, keys), _values(ta, keys), strict=True
+                    keys,
+                    _values(tb, keys, padding),
+                    _values(ta, keys, padding),
+                    strict=True,
                 )
             ),
         ],
         [
             "B/A",
-            *starmap(_ratio, zip(_values(tb, keys), _values(ta, keys), strict=True)),
+            *starmap(
+                _ratio,
+                zip(
+                    _values(tb, keys, padding), _values(ta, keys, padding), strict=True
+                ),
+            ),
         ],
     ]
     for line in asm_summary.format_table(cells):
         write(line)
-    if "bytes" in keys:
+    if "bytes" in keys and padding:
+        write("bytes: executed bytes of the instructions, padding (alignment nops) too")
+    elif "bytes" in keys:
         write("bytes: executed bytes of the instructions but padding (alignment nops)")
 
     write("classes, B - A: " + asm_summary.category_delta(ta, tb))
@@ -437,6 +458,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     dynamic.add_argument(
         "--state", type=Path, help="artifact state (default: RUN_DIR/../..)"
     )
+    dynamic.add_argument(
+        "--include-padding",
+        action="store_true",
+        help="count the bytes of the executed alignment padding (nops) in bytes",
+    )
     for command in (run, dynamic):
         command.add_argument("run_dir", type=Path)
         command.add_argument(
@@ -522,6 +548,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                 top=args.top,
                 opcodes=args.opcodes,
                 exact=args.exact,
+                padding=getattr(args, "include_padding", False),
             )
         if args.json:
             write_json(args.json, stats)

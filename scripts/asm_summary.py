@@ -30,12 +30,13 @@ instructions/explicit memory operands, not bytes, cycles, or proven spills:
   adjacent push rbp; mov rsp,rbp. It does not alter stack categorization.
 * padding: alignment no-ops (`is_padding()`); of the other classes only
   instructions includes them. bytes: the weighted encoded length of the
-  other instructions, where the rows carry one (objdump's, not assembly's).
+  other instructions, where the rows carry one (objdump's, not assembly's);
+  padding_bytes that of the padding.
 
 Code size (`code_sizes()`, `count_executed()`) counts, per function and
-without padding, the instructions of the code and their bytes, and how many
-of them ran and how many bytes those took up: an instruction that ran N
-times counts N times.
+without padding unless asked to include it, the instructions of the code and
+their bytes, and how many of them ran and how many bytes those took up: an
+instruction that ran N times counts N times.
 
 Assembly/objdump readers, CSV adapters, summaries and table formatting live here
 so bench.py and bench_diff.py use the same classifier. Shared-library executions
@@ -303,9 +304,9 @@ class Instruction:
 
 @dataclass(slots=True)
 class CodeSize:
-    """The code of one function without padding: its instructions and their
-    bytes, and if it was profiled, the instructions that ran and their bytes,
-    each as often as it ran."""
+    """The code of one function, without padding unless asked for it: its
+    instructions and their bytes, and if it was profiled, the instructions
+    that ran and their bytes, each as often as it ran."""
 
     insts: int = 0
     bytes: int = 0
@@ -402,6 +403,7 @@ def classify(row: Instruction) -> Counter[str]:
     result: Counter[str] = Counter(instructions=count)
     if is_padding(row):
         result["padding"] += count
+        result["padding_bytes"] += count * row.size
         return result
     result["bytes"] += count * row.size
     mnemonic = row.mnemonic.lower()
@@ -653,27 +655,35 @@ def objdump_rows(text: str) -> list[Instruction]:
     return result
 
 
-def code_sizes(code: Iterable[Instruction]) -> dict[str, CodeSize]:
+def code_sizes(
+    code: Iterable[Instruction], *, padding: bool = False
+) -> dict[str, CodeSize]:
     """Per function, the instructions of `code` (rows of the program's own
-    objects) and their bytes, without padding."""
+    objects) and their bytes, without padding unless `padding`."""
     sizes: dict[str, CodeSize] = {}
     for row in code:
-        if not is_padding(row):
+        if padding or not is_padding(row):
             size = sizes.setdefault(row.function, CodeSize())
             size.insts += 1
             size.bytes += row.size
     return sizes
 
 
-def count_executed(sizes: dict[str, CodeSize], executed: Iterable[Instruction]) -> None:
+def count_executed(
+    sizes: dict[str, CodeSize],
+    executed: Iterable[Instruction],
+    *,
+    padding: bool = False,
+) -> None:
     """Add to `sizes` how many instructions ran and their bytes, from profiled
-    rows of the executable, without padding. Rows of functions `sizes` does
-    not have, the executable's crt and PLT stubs, are left out."""
+    rows of the executable, without padding unless `padding`. Rows of
+    functions `sizes` does not have, the executable's crt and PLT stubs, are
+    left out."""
     for size in sizes.values():
         size.executed = size.executed_bytes = 0
     for row in executed:
         size = sizes.get(row.function)
-        if size is not None and row.count and not is_padding(row):
+        if size is not None and row.count and (padding or not is_padding(row)):
             size.executed = (size.executed or 0) + row.count
             size.executed_bytes = (size.executed_bytes or 0) + row.count * row.size
 

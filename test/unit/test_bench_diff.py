@@ -224,6 +224,18 @@ def test_dynamic_totals_show_executed_bytes_and_padding() -> None:
         "B/A          0.818           -           -        0.800       1.000",
         "bytes: executed bytes of the instructions but padding (alignment nops)",
     ]
+    # --include-padding: bytes count the padding's 10 bytes too.
+    lines.clear()
+    bench_diff.report(
+        "a", _profiled(10, 1), "b", _profiled(8, 1), padding=True, write=lines.append
+    )
+    assert lines[2:7] == [
+        "a               11           0           0           30           1",
+        "b                9           0           0           26           1",
+        "B - A  -2 (-18.2%)  +0 (+0.0%)  +0 (+0.0%)  -4 (-13.3%)  +0 (+0.0%)",
+        "B/A          0.818           -           -        0.867       1.000",
+        "bytes: executed bytes of the instructions, padding (alignment nops) too",
+    ]
     # Assembly has no encoded lengths, and the table no byte columns.
     lines.clear()
     static = {"p": bench_diff.function_stats(ASM)}

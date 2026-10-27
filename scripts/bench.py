@@ -183,7 +183,8 @@ length in bytes. Older rows keep their Intel syntax marker. The view
 side with the ratio to the first configuration: per program and function the
 instructions and bytes of its objects, and with a profile the instructions
 that ran and their bytes, as often as they ran (doc/bench.md, "Code size").
-It implies --profile unless --no-run.
+It implies --profile unless --no-run. `--include-padding` counts the padding
+too.
 
 `--html PATH` writes the same results as an HTML page: one sortable pivot
 table of the perf events and one of the static counts, each with the ratio
@@ -475,8 +476,10 @@ class Result:
     profiler: str = "dynamorio"
     profiles: list[dict[str, Any]] = field(default_factory=list)
     instruction_summary: list[dict[str, str | int | bool]] = field(default_factory=list)
-    # --code-bytes: the program's functions, by name, without padding.
+    # --code-bytes: the program's functions, by name, without padding unless
+    # code_padding (--include-padding).
     code_size: dict[str, asm_summary.CodeSize] = field(default_factory=dict)
+    code_padding: bool = False
 
 
 def fail(message: str) -> NoReturn:
@@ -2152,9 +2155,12 @@ def link(benchmark: Benchmark, asms: list[Path], *, relocations: bool = False) -
     return exe
 
 
-def object_code_sizes(exe: Path) -> dict[str, asm_summary.CodeSize]:
+def object_code_sizes(
+    exe: Path, *, padding: bool = False
+) -> dict[str, asm_summary.CodeSize]:
     """The code of the objects `link()` made `exe` of, the program's own
-    functions, by function: instructions and bytes without padding."""
+    functions, by function: instructions and bytes, without padding unless
+    `padding`."""
     directory = exe.with_name(exe.name + ".objects")
     objects = sorted(
         directory.glob("unit-*.o"), key=lambda path: int(path.stem.split("-")[1])
@@ -2162,7 +2168,9 @@ def object_code_sizes(exe: Path) -> dict[str, asm_summary.CodeSize]:
     result = run(["objdump", "-d", "--insn-width=15", *map(str, objects)])
     if result.returncode:
         raise RuntimeError(f"objdump: {result.stderr.strip()[-200:]}")
-    return asm_summary.code_sizes(asm_summary.objdump_rows(result.stdout))
+    return asm_summary.code_sizes(
+        asm_summary.objdump_rows(result.stdout), padding=padding
+    )
 
 
 def static_counts(asms: list[Path]) -> dict[str, int]:
@@ -3606,7 +3614,8 @@ def measure(
     result = Result(benchmark.name, config.label, static=static_counts(asms))
     exe = link(benchmark, asms)
     if getattr(args, "code_bytes", False):
-        result.code_size = object_code_sizes(exe)
+        result.code_padding = getattr(args, "include_padding", False)
+        result.code_size = object_code_sizes(exe, padding=result.code_padding)
     output = execute(benchmark, exe)
     wrong = check_output(benchmark, output, expected)
     if wrong is not None:
@@ -3746,6 +3755,13 @@ CODE_SIZE_METRICS = (
 )
 
 
+def code_size_title(results: list[Result]) -> str:
+    """The heading of the --code-bytes tables, which says whether they count
+    alignment padding."""
+    padding = any(r.code_padding for r in results if r.code_size)
+    return f"code size {'with' if padding else 'without'} alignment padding"
+
+
 def code_size_total(result: Result | None, metric: str) -> int | None:
     """`metric` summed over `result`'s functions; None without code sizes,
     or for an executed metric if the program was not profiled."""
@@ -3788,7 +3804,7 @@ def code_size_report(
     )
     lines = [
         "",
-        "code size without alignment padding (executed: "
+        f"{code_size_title(results)} (executed: "
         f"{'/'.join(profilers) or 'not profiled'}; ratio to {base})",
     ]
     for metric, title in CODE_SIZE_METRICS:
@@ -3969,9 +3985,7 @@ def code_size_bundles(
     }
     bundles: list[dict[str, object]] = [
         {
-            "title": "code size without alignment padding (ratio to "
-            + configs[0].label
-            + ")",
+            "title": f"{code_size_title(results)} (ratio to {configs[0].label})",
             "data": {"rows": rows},
             "view": {
                 "pivotRows": pivot_rows,
@@ -4017,7 +4031,12 @@ def code_size_bundles(
         bundles.append(
             {
                 "title": f"code size of functions: per program the {top} with "
-                "the most executed or static bytes in any configuration",
+                "the most executed or static bytes in any configuration"
+                + (
+                    ", alignment padding included"
+                    if any(r.code_padding for r in results)
+                    else ""
+                ),
                 "data": {"rows": function_rows},
                 "view": {
                     "pivotRows": [
@@ -4382,6 +4401,11 @@ def main() -> None:
         "profiler; implies --profile unless --no-run",
     )
     parser.add_argument(
+        "--include-padding",
+        action="store_true",
+        help="--code-bytes counts alignment padding (nops) as well",
+    )
+    parser.add_argument(
         "--profiler",
         choices=("dynamorio", "callgrind", "bolt"),
         default="dynamorio",
@@ -4418,6 +4442,8 @@ def main() -> None:
         if args.no_run:
             fail("--profile-summary/--callgrind-summary needs the programs to run")
         args.callgrind = True
+    if args.include_padding and not args.code_bytes:
+        fail("--include-padding needs --code-bytes")
     if args.code_bytes and not args.no_run:
         args.callgrind = True
     if args.instruction_db:
@@ -4814,7 +4840,11 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                         functions = asm_summary.summarize(instructions)
                         result.instruction_summary = asm_summary.summary_rows(functions)
                         if result.code_size:
-                            asm_summary.count_executed(result.code_size, instructions)
+                            asm_summary.count_executed(
+                                result.code_size,
+                                instructions,
+                                padding=result.code_padding,
+                            )
                         if args.instruction_db:
                             recorded.append(
                                 ProfiledProgram(

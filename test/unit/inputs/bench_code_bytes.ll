@@ -2,7 +2,10 @@
 ; its sizes do not depend on a compiler. It runs 2 instructions (4 bytes),
 ; the padding in front of its loop once, the 3-instruction loop (6 bytes)
 ; four times and its return (1 byte): 15 instructions and 29 bytes without
-; the padding; statically 6 instructions and 11 bytes.
+; the padding; statically 6 instructions and 11 bytes. The padding is 2
+; instructions of 12 bytes in front of the loop and, where @main follows
+; 16-byte aligned, a 9-byte nop after the return: with it 17 instructions
+; and 41 bytes ran, statically 9 and 32 (--include-padding).
 target triple = "x86_64-unknown-linux-gnu"
 
 module asm "\09.text"

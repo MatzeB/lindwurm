@@ -304,3 +304,17 @@ def test_code_sizes_without_padding() -> None:
     assert stats.counts["bytes"] == 29
     assert stats.counts["xchg"] == 0
     assert stats.insts == 17
+    assert stats.counts["padding_bytes"] == 12
+
+
+def test_code_sizes_with_padding() -> None:
+    rows = summary.objdump_rows(SPIN)
+    sizes = summary.code_sizes(rows, padding=True)
+    # The padding in front of the loop and that after the return.
+    assert sizes["spin"] == summary.CodeSize(9, 32)
+    counts = [1, 1, 1, 1, 4, 4, 4, 1, 0, 1]
+    executed = [
+        replace(row, count=count) for row, count in zip(rows, counts, strict=True)
+    ]
+    summary.count_executed(sizes, executed, padding=True)
+    assert sizes["spin"] == summary.CodeSize(9, 32, 17, 41)

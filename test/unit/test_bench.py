@@ -2017,6 +2017,20 @@ def test_empty_perf_events_imply_instruction_profiling(
     assert captured[0].profiler == "dynamorio"
 
 
+def test_include_padding_needs_code_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: list[Namespace] = []
+    monkeypatch.setattr(bench, "run_benchmarks", captured.append)
+    argv = ["bench.py", "--state", str(tmp_path), "--include-padding"]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit, match="--include-padding needs --code-bytes"):
+        bench.main()
+    monkeypatch.setattr(sys, "argv", [*argv, "--code-bytes"])
+    bench.main()
+    assert captured[0].include_padding and captured[0].callgrind
+
+
 @pytest.mark.parametrize("profiler", [None, "dynamorio", "callgrind", "bolt"])
 @pytest.mark.parametrize(
     "option",
@@ -2049,6 +2063,7 @@ def test_profiler_selection_and_aliases(
     assert captured[0].callgrind_summary == option.endswith("-summary")
 
 
+@pytest.mark.parametrize("padding", [False, True])
 @pytest.mark.parametrize(
     "profiler", ["callgrind", "dynamorio", "bolt", "rejected", "setup"]
 )
@@ -2057,6 +2072,7 @@ def test_untimed_inputs_are_instruction_profiled(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     profiler: str,
+    padding: bool,
 ) -> None:
     source = tmp_path / "untimed.ll"
     source.write_text("IR", encoding="utf-8")
@@ -2069,7 +2085,9 @@ def test_untimed_inputs_are_instruction_profiled(
         bench,
         "measure",
         lambda *_args: (
-            bench.Result("untimed", "llc", code_size=_sized(main=(1, 1))),
+            bench.Result(
+                "untimed", "llc", code_size=_sized(main=(1, 1)), code_padding=padding
+            ),
             "exit 0\n",
         ),
     )
@@ -2091,7 +2109,10 @@ def test_untimed_inputs_are_instruction_profiled(
         monkeypatch.setattr(bench.dynamorio, "setup", _rejected_dynamorio)
     rows = tmp_path / "cached-rows.csv"
     (tmp_path / "p.instructions.csv").symlink_to(rows)
-    rows.write_text("main,4096,10,,ret,,ret,,,1\n", encoding="utf-8")
+    # The padding, a 2-byte nop that ran twice, counts with --include-padding.
+    rows.write_text(
+        "main,4096,10,,ret,,ret,,,1\nmain,4097,2,,nop,,nop,,,2\n", encoding="utf-8"
+    )
     monkeypatch.setattr(bench, "cached_instruction_rows", lambda *_args: rows)
     monkeypatch.setattr(bench, "pick_cpu", _unexpected_profile_run)
     args = Namespace(
@@ -2137,16 +2158,27 @@ def test_untimed_inputs_are_instruction_profiled(
         assert result["profiles"][0]["Ir"] == 10
         assert (tmp_path / "p.profile").resolve() == profile
     assert result["profiler"] == selected
-    assert result["instruction_summary"][0]["instructions"] == 10
+    assert result["instruction_summary"][0]["instructions"] == 12
+    executed, executed_bytes = (12, 14) if padding else (10, 10)
     assert result["code_size"] == {
-        "main": {"insts": 1, "bytes": 1, "executed": 10, "executed_bytes": 10}
+        "main": {
+            "insts": 1,
+            "bytes": 1,
+            "executed": executed,
+            "executed_bytes": executed_bytes,
+        }
     }
+    assert result["code_padding"] == padding
     output = capsys.readouterr().out
-    assert f"code size without alignment padding (executed: {selected};" in output
-    assert "executed bytes  llc\nuntimed          10\n" in output
+    what = "with" if padding else "without"
+    assert f"code size {what} alignment padding (executed: {selected};" in output
+    assert f"executed bytes  llc\nuntimed          {executed_bytes}\n" in output
     assert f"Ir ({selected}" in output
     assert f"{selected} executed instructions" in output
-    assert '"metric": "Ir", "value": 10' in args.html.read_text(encoding="utf-8")
+    text = args.html.read_text(encoding="utf-8")
+    assert '"metric": "Ir", "value": 10' in text
+    assert f"code size {what} alignment padding (ratio to llc)" in text
+    assert ("alignment padding included" in text) == padding
 
 
 def _rejected_dynamorio(*_args: object) -> None:
@@ -2532,3 +2564,7 @@ def test_callgrind_live_code_bytes(tmp_path: Path) -> None:
     bench.asm_summary.count_executed(sizes, instructions)
     assert sizes["spin"] == bench.asm_summary.CodeSize(6, 11, 15, 29)
     assert bench.asm_summary.summarize(instructions)["spin"].counts["padding"] > 0
+    # With the padding, that after the return which aligns @main too.
+    sizes = bench.object_code_sizes(exe, padding=True)
+    bench.asm_summary.count_executed(sizes, instructions, padding=True)
+    assert sizes["spin"] == bench.asm_summary.CodeSize(9, 32, 17, 41)
