@@ -198,6 +198,23 @@ the comparison of two loaded counts and the `cmov` selecting a vtable go in
 front of `operator new`, and the selected pointer crosses it instead of
 both counts (`test/x86/schedule/pressure_call_crossing.mi`).
 
+A loop-carried value whose next value cannot take its register costs a copy
+on the back edge, which the order above avoids by reading the old value
+first (above, "Loop-carried values"). The pressure scheduler counts these
+copies too: where the new value is defined while the old one is still live,
+and where something defined after the old value's last read lives across
+the new value's definition and can take its register first. In
+`ZSTD_XXH64` each of four lanes adds its product to its accumulator, rotates
+the sum and multiplies it again for the next round, and the rotated sum is
+also read after the loop. Computing all four rotations before the four
+multiplications leaves each rotation in the register an accumulator freed,
+and every back edge then needs four copies; lane by lane, as the normal
+scheduler orders it, the new accumulators take their old registers
+(`test/x86/schedule/pressure_loop_carried.mi`). Values that pass through a
+block unread do not count as its pressure: the allocator gives up their
+registers first, and counted they made that loop look overfull, so that
+the excess terms, which rank ahead of copies, chose the grouped order.
+
 ## Registers the allocator does not assign
 
 The stack pointer, and the frame pointer where one is reserved, are not

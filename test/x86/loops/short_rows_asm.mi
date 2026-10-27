@@ -163,8 +163,8 @@ func @matvec {
 // 	ja	.LBB0_4
 // 	.p2align	4
 // .LBB0_3:
-// 	vmovsd	(%rdx,%rbx,8), %xmm1
 // 	movslq	(%rsi,%rbx,4), %r10
+// 	vmovsd	(%rdx,%rbx,8), %xmm1
 // 	vfmadd231sd	(%rcx,%r10,8), %xmm1, %xmm0
 // 	vmovsd	8(%rdx,%rbx,8), %xmm1
 // 	movslq	4(%rsi,%rbx,4), %r10

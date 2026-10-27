@@ -634,9 +634,9 @@ func @wide_loop {
 // 	movq	%rsi, %rdx
 // 	.p2align	4
 // .LBB26_1:
-// 	incq	%rdx
 // 	leaq	1(%rax), %rsi
 // 	cmpq	%rax, %rsi
+// 	leaq	1(%rdx), %rdx
 // 	adcq	$0, %rdx
 // 	movq	%rsi, %rax
 // 	decl	%ecx

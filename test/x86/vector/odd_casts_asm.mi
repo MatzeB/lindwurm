@@ -82,19 +82,19 @@ func @trunc_7xi64_i32 {
 }
 // ```output
 // trunc_7xi64_i32:
-// 	vmovups	32(%rdi), %xmm0
+// 	vmovups	(%rdi), %xmm0
 // 	vpshufd	$136, %xmm0, %xmm0
-// 	vmovsd	48(%rdi), %xmm1
+// 	vmovups	16(%rdi), %xmm1
 // 	vpshufd	$136, %xmm1, %xmm1
 // 	vpunpcklqdq	%xmm1, %xmm0, %xmm0
-// 	vmovups	(%rdi), %xmm1
+// 	vmovups	32(%rdi), %xmm1
 // 	vpshufd	$136, %xmm1, %xmm1
-// 	vmovups	16(%rdi), %xmm2
+// 	vmovsd	48(%rdi), %xmm2
+// 	vmovups	%xmm0, (%rsi)
 // 	vpshufd	$136, %xmm2, %xmm2
 // 	vpunpcklqdq	%xmm2, %xmm1, %xmm1
-// 	vmovups	%xmm1, (%rsi)
-// 	vmovsd	%xmm0, 16(%rsi)
-// 	vpextrd	$2, %xmm0, %eax
+// 	vmovsd	%xmm1, 16(%rsi)
+// 	vpextrd	$2, %xmm1, %eax
 // 	movl	%eax, 24(%rsi)
 // 	retq
 // ```

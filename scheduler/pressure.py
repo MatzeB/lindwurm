@@ -15,7 +15,7 @@ from itertools import starmap
 from typing import TYPE_CHECKING
 
 from analysis.register_pressure import PressureBank, instruction_pressure
-from ir.ir import TERMINATOR, Block, Operation, Value
+from ir.ir import TERMINATOR, Block, BlockEdge, Operation, Value
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import REGISTERS_ASSIGNED, SCHEDULED, MIFunction
 from mir.mioperation import (
@@ -102,6 +102,23 @@ class _State:
     unspillable_area: int = 0
     adjacency_misses: int = 0
     pending_first: int = -1
+    # Per carried value: the values that may take its old value's register
+    # before it is defined, as bits, while the old value's last read is
+    # still to come above; 0 once decided.
+    carried_watch: tuple[int, ...] = ()
+    carried_copies: int = 0
+
+
+@dataclass(slots=True, frozen=True)
+class _Carried:
+    """A value of the block that an edge passes back as the next value of an
+    argument the block reads, the old value."""
+
+    definition: int
+    new: int
+    old: int
+    # The bank's values, which compete for the old value's register.
+    bank: int
 
 
 @dataclass(slots=True)
@@ -122,6 +139,7 @@ class _BlockProblem:
     # clobbers.
     clobbered_banks: list[int]
     adjacency_predecessors: dict[int, int] = field(default_factory=dict)
+    carried: tuple[_Carried, ...] = ()
     # Footprint depends on which operands cross, not on unrelated live values.
     footprints: dict[tuple[int, int, int], int] = field(default_factory=dict)
 
@@ -135,7 +153,7 @@ class _BlockProblem:
             sum(state.peaks),
             state.live_area,
             state.unspillable_area,
-            state.copies + state.crossed.bit_count(),
+            state.copies + state.crossed.bit_count() + state.carried_copies,
         )
 
     def final_key(self, state: _State) -> tuple[int, ...]:
@@ -155,7 +173,7 @@ class _BlockProblem:
             self._excess(state),
             state.adjacency_misses,
             state.excess_area,
-            state.copies + state.crossed.bit_count(),
+            state.copies + state.crossed.bit_count() + state.carried_copies,
         )
 
     def _excess(self, state: _State) -> int:
@@ -208,6 +226,7 @@ class _BlockProblem:
         if clobbered_banks:
             for bank_index in _bits(clobbered_banks):
                 crossed |= through & self.bank_values[bank_index]
+        watch, carried_copies = self._carry(state, index, through)
         misses, pending = state.adjacency_misses, state.pending_first
         if weight:
             if pending >= 0 and pending != index:
@@ -231,7 +250,38 @@ class _BlockProblem:
             state.unspillable_area + weight * unspillable_count,
             misses,
             pending,
+            watch,
+            carried_copies,
         )
+
+    def _carry(
+        self, state: _State, index: int, through: int
+    ) -> tuple[tuple[int, ...], int]:
+        """Follow each carried value upwards from its definition to the last
+        read of its old value. The edge needs a copy if the old value is
+        still live where the new one is defined, or if something defined
+        in between lives across that definition: it can take the old
+        value's register, which the new value then cannot have."""
+        if not self.carried:
+            return state.carried_watch, state.carried_copies
+        copies = state.carried_copies
+        watch = list(state.carried_watch)
+        defined, used = self.definitions[index], self.uses[index]
+        for k, carried in enumerate(self.carried):
+            competitors = watch[k]
+            if competitors:
+                if defined & competitors:
+                    copies += 1
+                    competitors = 0
+                elif used & carried.old:
+                    competitors = 0
+            if index == carried.definition:
+                if through & carried.old:
+                    copies += 1
+                elif not used & carried.old:
+                    competitors = through & ~used & carried.bank
+            watch[k] = competitors
+        return tuple(watch), copies
 
 
 def _problem(
@@ -315,7 +365,12 @@ def _problem(
         clobbered_banks.append(banks_clobbered)
     live = 0
     for value in live_out:
-        live |= value_bit(value)
+        # A value that only passes through costs the allocator nothing here
+        # when it gives up its register: its next read is beyond the block,
+        # so it is the first to go. Only unspillable ones stay in the model.
+        if value in value_bits or _unspillable(value, unspillable_units):
+            live |= value_bit(value)
+    carried = _carried(block, positions, value_bits, live, bank_values)
     problem = _BlockProblem(
         operations,
         banks,
@@ -328,12 +383,14 @@ def _problem(
         clobbers,
         ties,
         clobbered_banks,
+        carried=carried,
     )
     initial = _State(
         (1 << len(operations)) - 1,
         live,
         (),
         tuple((live & mask).bit_count() for mask in bank_values),
+        carried_watch=(0,) * len(carried),
     )
     if should_schedule_adjacent is not None:
         pairs = requested_pairs(operations, should_schedule_adjacent)
@@ -360,6 +417,50 @@ def _problem(
                 elif index > b:
                     successors[b] |= 1 << index
     return problem, initial
+
+
+def _unspillable(value: Value, unspillable_units: int) -> bool:
+    return isinstance(value.type, FixedRegisterResult) and bool(
+        value.type.register.register_units & unspillable_units
+    )
+
+
+def _carried(
+    block: Block,
+    positions: dict[Operation, int],
+    value_bits: dict[Value, int],
+    live_out: int,
+    bank_values: list[int],
+) -> tuple[_Carried, ...]:
+    """The values of the block that its edges pass as the next value of an
+    argument the block reads and does not pass on.
+
+    As for the loop-carried order of `scheduler/schedule.py`, the edges of
+    a successor only this block reaches count too: critical edge splitting
+    leaves the operands of a split edge there.
+    """
+    edges: list[BlockEdge] = list(block.outs)
+    for edge in block.outs:
+        if len(edge.dest.ins) == 1 and edge.dest is not block:
+            edges.extend(edge.dest.outs)
+    carried: list[_Carried] = []
+    for edge in edges:
+        arguments = edge.dest.arguments
+        for edge_operand in edge.operands:
+            value = edge_operand.value
+            definition = value.owner
+            if not isinstance(definition, Operation) or definition not in positions:
+                continue
+            new = value_bits.get(value, 0)
+            old = value_bits.get(arguments[edge_operand.number], 0)
+            if not new or not old or old & live_out:
+                continue
+            bank = 0
+            for mask in bank_values:
+                if mask & new:
+                    bank |= mask
+            carried.append(_Carried(positions[definition], new, old, bank))
+    return tuple(carried)
 
 
 def _ties(
@@ -553,6 +654,8 @@ def _dominates(first: _State, second: _State) -> bool:
         and first.unspillable_area <= second.unspillable_area
         and first.adjacency_misses <= second.adjacency_misses
         and first.pending_first == second.pending_first
+        and first.carried_copies <= second.carried_copies
+        and first.carried_watch == second.carried_watch
     )
 
 

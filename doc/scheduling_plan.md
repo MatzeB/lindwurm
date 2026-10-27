@@ -76,10 +76,19 @@ inside blocks preserves the block definitions, external uses and CFG, so these
 boundary facts stay valid throughout search.
 
 Initialize each block from `live_out`, which includes outgoing edge values and
-values demanded by successors. Values merely passing through a block must be
-included even if no local operation reads them. Closed cycles and blocks ending
-in traps use the same liveness analysis as allocation. ARBITRARY values are
-excluded; they carry no defined bits and need no preserved location.
+values demanded by successors. Values merely passing through a block, which
+no local operation reads or defines, are left out unless they are tracked
+unspillable registers: their next read lies beyond the block, so the
+allocator gives up their registers first, storing them once in front of the
+block or, for callee-saved values, once in the prologue, and constants are
+rematerialized where they are read. Counted, they raise every point of the
+block by the same amount, and in a loop holding the callee-saved values and
+hoisted constants of the function this showed as excess where allocation
+needed no spill. The excess terms rank ahead of copies, so that fictitious
+excess decided between orders that differ in copies. Closed cycles and
+blocks ending in traps use the same liveness analysis as allocation.
+ARBITRARY values are excluded; they carry no defined bits and need no
+preserved location.
 
 For a bottom-up candidate operation `i`, with suffix live set `L`:
 
@@ -174,13 +183,14 @@ The search ranks partial schedules by this lexicographic key:
 
 ```text
 (peak_excess, adjacency_misses, excess_area, sum_b peak_b, live_area,
- unspillable_area, tied_copies + call_crossed)
+ unspillable_area, tied_copies + call_crossed + carried_copies)
 ```
 
 and complete ones, the incumbent among them, by
 
 ```text
-(peak_excess, adjacency_misses, excess_area, tied_copies + call_crossed,
+(peak_excess, adjacency_misses, excess_area,
+ tied_copies + call_crossed + carried_copies,
  sum_b peak_b, live_area, unspillable_area)
 ```
 
@@ -191,8 +201,16 @@ metrics tie. `tied_copies` counts tied inputs that outlive their instruction
 and that no dying input can be commuted with: each is a copy the allocator
 inserts. `call_crossed` counts the values of a bank that some operation
 clobbers which live past such an operation: each takes a callee-saved
-register or a spill, once, however many calls it lives across. The first
-four components form the cost key. A peak below capacity costs nothing in a
+register or a spill, once, however many calls it lives across.
+`carried_copies` counts the values a block passes along an edge as the
+next value of an argument it reads (a loop-carried value, the edges of a
+split back edge included) that cannot take the old value's register: the
+old value is still live where the new one is defined, or a value defined
+between the old value's last read and that definition lives across it and
+can take the register first. Each costs a copy on the edge. The search
+follows each such value upward from its definition until the old value's
+last read, with the values that live across the definition as the
+competitors to watch. The first four components form the cost key. A peak below capacity costs nothing in a
 finished schedule, a copy costs an instruction; in a partial one the peak still predicts excess to come,
 and ranking copies ahead of it there loses schedules without excess.
 All exact ties retain stable input-derived order; a complete tie with the
@@ -205,8 +223,9 @@ It is intentionally conservative: a profitable cross-bank tradeoff may be
 rejected. The first prototype prioritizes interpretable comparisons.
 
 This ordering is a hypothesis, not a calibrated spill-cost model. It can prefer
-less ILP even below capacity, cannot predict every allocation copy, and counts
-callee-save SSA values that allocation may spill outside the block. Keep those
+less ILP even below capacity, and cannot predict every allocation copy: a
+competitor for a loop-carried register is only a candidate, which the
+allocator may place elsewhere. Keep those
 limitations visible in evaluation. Later experiments should compare peak-only,
 area-only, capacity-threshold and latency-aware variants on identical input DAGs.
 

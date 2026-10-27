@@ -18,9 +18,11 @@ from mir.mifunction import SCHEDULED, MIFunction
 from mir.mioperation import (
     FixedRegisterResult,
     MIOperationProperties,
+    RegisterClassOperand,
     RegisterClassResult,
     add_mi_operand,
     clobbered_register_units,
+    mioperation_name,
     operand_constraints,
 )
 from mir.mistate import type_state
@@ -48,6 +50,8 @@ from x86.print import print_context
 from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import x86_allocate_registers
 from x86.register_pressure import x86_pressure_banks, x86_register_pressure
+
+READ = mioperation_name("read", "", MIOperationProperties, ())
 
 # Both loads must precede the store, including when its address aliases q.
 # The subtraction depends on both loaded values but not on the store's state.
@@ -254,15 +258,25 @@ def test_join_has_no_pressure_area_even_when_registers_are_overfull() -> None:
     states = [block.add_argument(type_state) for _ in range(2)]
     join_states(block, states)
     live = [block.add_argument(RegisterClassResult(CLS_GR64)) for _ in range(20)]
+    # Values that only pass through the block do not count; these are read
+    # below the join.
+    reader = Operation(READ, block, MIOperationProperties())
+    block.operations.append(reader)
+    for value in live:
+        add_mi_operand(reader, RegisterClassOperand(CLS_GR64), value)
     live.append(block.add_argument(FixedRegisterResult(R_EFLAGS)))
     problem, initial = _problem(
         block, dict.fromkeys(live), x86_pressure_banks(function), frozenset({R_EFLAGS})
     )
-    after = problem.step(initial, 0)
+    below = problem.step(initial, 1)
+    assert below is not None
+    after = problem.step(below, 0)
     assert after is not None
     assert after.peaks == (20, 0)
-    assert after.live == initial.live
-    assert after.excess_area == after.live_area == after.unspillable_area == 0
+    assert after.live == below.live
+    assert after.excess_area == below.excess_area
+    assert after.live_area == below.live_area
+    assert after.unspillable_area == below.unspillable_area
     assert after.remaining == 0
 
 
