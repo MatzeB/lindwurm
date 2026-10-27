@@ -36,6 +36,53 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-27: code size and executed bytes, an example of --code-bytes
+
+The first run of `bench.py --code-bytes` (branch `claude_3_code_bytes`,
+`a7c2f4af`; its compiler code is main `6b57efad`'s), llpc against llc and
+clang 21.1.8 from the same IR (`-march=native`, i5-1340P), zstd_bench
+`e71fb9c`. Executed counts are DynamoRIO's, no timing. Everything is
+without alignment padding: static numbers count the program's own objects,
+executed ones each instruction of its functions as often as it ran, and
+its encoded length as often. State `~/bench_state_claude3_leads`, run
+`work/run-dx4y__kw`.
+
+```sh
+.venv/bin/python scripts/bench.py --state ~/bench_state_claude3_leads -e '' \
+  --core any --code-bytes --summary-top 8 -j 6 -c llpc -c llc -c clang \
+  --external-flake zstd=$HOME/dev/zstd_bench zstd/test zstd/train zstd/ref \
+  zstd/decompress MultiSource/Applications/sqlite3
+```
+
+Ratios are llc / llpc and clang / llpc.
+
+| Program | static bytes llpc | llc | clang | static instructions llpc | llc | clang |
+|---|---:|---:|---:|---:|---:|---:|
+| sqlite3 | 596,770 | 0.819 | 0.843 | 144,902 | 0.860 | 0.881 |
+| zstd | 737,067 | 0.806 | 0.833 | 169,679 | 0.856 | 0.877 |
+
+| Workload | executed bytes llpc | llc | clang | executed instructions llpc | llc | clang |
+|---|---:|---:|---:|---:|---:|---:|
+| sqlite3 | 55,917,835,118 | 0.957 | 0.946 | 14,146,889,673 | 1.023 | 1.002 |
+| zstd/test | 23,754,265,952 | 0.972 | 1.006 | 5,781,028,938 | 1.024 | 1.027 |
+| zstd/train | 73,488,539,112 | 0.962 | 0.971 | 17,559,058,815 | 1.008 | 1.005 |
+| zstd/ref | 214,459,793,647 | 0.986 | 0.993 | 50,302,395,773 | 1.014 | 1.014 |
+| zstd/decompress | 241,281,302,245 | 1.033 | 1.037 | 52,526,528,330 | 1.030 | 1.032 |
+
+llpc runs fewer instructions than both everywhere, but they are longer:
+3.95 bytes per executed instruction in sqlite3, against 3.70 (llc) and 3.73
+(clang); its static code takes 22-24% more bytes than llc's and 16-17% more
+instructions. Only zstd/decompress executes fewer bytes with llpc, by its
+6.4% fewer bytes in `ZSTD_decompressSequences` (145.6G against 155.5G),
+which also executes fewer instructions. In sqlite3 llpc executes more
+bytes in `sqlite3VdbeExec` (19.11G against 18.01G for llc),
+`sqlite3VdbeRecordCompare` (2.80G against 2.27G) and
+`sqlite3BtreeParseCellPtr` (2.86G against 2.42G), fewer in
+`patternCompare` (9.74G against 10.39G). In zstd `ZSTD_XXH64_update` runs
+30% more bytes with llpc (20.50G against 15.81G in decompress), and
+`ZSTD_compressBlock_lazy2_row` 41% more (7.26G against 5.14G in ref).
+
+
 ## 2026-10-27: narrow copies, spills and reloads
 
 `x86 regalloc: copy and spill narrow values with 32-bit moves` (branch

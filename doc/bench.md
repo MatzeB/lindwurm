@@ -652,10 +652,12 @@ without a profile), executed and static bytes side by side. HTML adds the
 same totals as a pivot table, and of every program the functions among the
 top ones by executed or static bytes in any configuration. JSON has
 `code_size` per result: each function's `insts`, `bytes`, `executed` and
-`executed_bytes`. With `--no-run`, only the static numbers. Functions match
-by symbol name, as in `bench_diff.py`; static functions of the same name in
-different units add up. With `--profiler bolt`, the functions BOLT leaves
-uncounted (see "BOLT instrumentation") show no executed bytes.
+`executed_bytes`. With `--no-run`, only the static numbers. Workloads of
+one program, such as zstd's, each repeat its static numbers, and the totals
+add them up once per workload. Functions match by symbol name, as in
+`bench_diff.py`; static functions of the same name in different units add
+up. With `--profiler bolt`, the functions BOLT leaves uncounted (see "BOLT
+instrumentation") show no executed bytes.
 
 `bench_diff.py dynamic` reads the same rows and adds executed bytes and
 executed padding to its totals; the B - A percentage of bytes is of A's
