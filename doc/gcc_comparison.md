@@ -137,6 +137,19 @@ state/volatile ordering, retain the correct low-byte view and prove that the
 wide result dominates every reader. Neither changing pointer induction nor
 removing the separate hash-chain backedge jump is included in the estimate.
 
+Tested and rejected in task 5. A bounded closed graph of byte loads and
+full-register block arguments can carry the signed representation safely
+when every other observer reads only its low byte. The trial retained each
+exact-width load and all its state/content inputs, and passed checks of every
+byte, volatile overwrites, unsigned views and a frozen poison incoming edge.
+It helped the motivating hash loop, but the full-suite executed-byte count
+rose; mafft and anagram outweighed the gains. Anagram traded extensions for
+more register copies, while mafft changed pointer assignments and lengthened
+hot memory encodings. The default keeps the split representation. A future version needs a cost model for the changed register
+representation and downstream allocation, rather than a function-name guard.
+The task-5 log retains the trial's compiler snapshot and per-function ledger;
+`shared_byte_load.mi` and its companions retain the semantic regression cases.
+
 ### Materialize a dying multiply constant in the implicit accumulator
 
 The steady path of hmmer `sre_random` uses signed high multiplication for

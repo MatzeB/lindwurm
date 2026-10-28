@@ -42,6 +42,68 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+
+## 2026-10-28: GCC backend lead 3, shared signed byte loads
+
+Rejected trial `03db0fd4` on `codex11_gcc_leads`, based on main
+`3cbdf9cf`; incremental comparison against lead 2.
+DynamoRIO executed instructions and encoded executed bytes below sum the
+program-owned object functions in `code_size`, excluding padding and runtime
+libraries. These are counts, not cycle or speed measurements.
+
+| Workload | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| CoyoteBench/huffbench | +0 | +0 |
+| MultiSource/Applications/sqlite3 | +0 | +0 |
+| Shootout/hash | -43,270,421 | -115,811,263 |
+| spec/456.hmmer/train.leng100 | +0 | +0 |
+| spec/462.libquantum/train.143_25 | +0 | +0 |
+| zstd/binary | +0 | +0 |
+| zstd/text | +0 | +0 |
+| Total of these seven checks | -43,270,421 | -115,811,263 |
+
+All seven output checks pass. Targeted per-function ledger:
+`/tmp/codex11-leads-loads-ledger.json`; raw report
+`/tmp/codex11-leads-loads.json`.
+
+The full LLVM comparison rejects this trial: 287 matched successful workloads,
+−461,133,945 instructions but **+888,673,148 executed bytes**. The three
+nonpassing workloads match the other configurations: methcall frontend error,
+ClamAV unsupported i256, and consumer-typeset's pre-existing font error.
+The successful-workload static delta is −198 instructions / −552 bytes.
+Source and ledger: `/tmp/codex11-leads-llvm-loads.json`,
+`/tmp/codex11-leads-llvm-loads-ledger.json`; reference
+`/tmp/codex11-leads-llvm-leas.json` (`run-elivr6w5`), trial `run-8ge8vznh`.
+The four supplemental zstd/SPEC workloads are unchanged, so they cannot
+rescue the byte gate. The implementation is removed; the semantic MIR/LLVM
+regressions remain with the original split load/extension lowering.
+
+Largest regressions:
+
+| Function | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| mafft `G__align11_noalign` | −2,254,515 | +1,042,566,107 |
+| mafft `L__align11` | +7,971,995 | +1,089,260,166 |
+| anagram `BuildWord` | +12,231,912 | +82,275,541 |
+
+`BuildWord` adds 34,523,799 register moves while removing 22,291,887
+extensions; its stack loads/stores and branches stay equal. In mafft
+`L__align11`, a hot `vmovss %xmm7,0x4(%rsi)` (5 bytes) becomes
+`vmovss %xmm7,0x4(%r12)` (7 bytes), executed 525,098,001 times.
+R12 adds a SIB byte and needs the longer VEX prefix. Other pointer-register
+swaps offset some of this cost, but not enough. Counts grouped by opcode
+and encoding size are `/tmp/codex11-leads-mafft-{leas,loads}.json`; the raw
+instruction rows remain in each run. This is downstream allocation and
+encoding cost, not a license to change the programs' loops or guard by name.
+The trial's semantic checks pass, including volatile/state order and poison;
+its profitability is the reason it is not enabled.
+
+Largest affected functions in the targeted profiles:
+
+| Workload/function | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| Shootout/hash / `main` | -43,270,421 | -115,811,263 |
+
 ## 2026-10-28: GCC backend lead 2, shared doubling in two LEAs
 
 Implementation `d47808e6` on `codex11_gcc_leads`, based on main

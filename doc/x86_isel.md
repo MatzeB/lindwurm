@@ -126,6 +126,15 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
      and logical right shifts vote for sign and zero extension too; their
      count operands do not vote. Ties retain zero extension, and mixed users
      still receive whichever explicit extension they require;
+     a trial promotion of shared byte loads through closed block-argument
+     graphs to a signed 64-bit view was rejected by the full-suite byte
+     check. It removed the hash loop's separate MOVSX while preserving
+     exact accesses and state order, but regressed mafft and anagram.
+     The current split load/extension representation remains. The task-5
+     benchmark entry records the negative result; `shared_byte_load.mi`
+     and its assembly/runtime companions retain the signedness, volatile
+     overwrite, upper-bit observation and frozen-poison guards for future
+     work on a costed version.
   6. a comparison result read as more than a byte goes into a register
      zeroed in front of the comparison before allocation
      (doc/x86_flags.md), instead of `setcc` and `movzbl`;
