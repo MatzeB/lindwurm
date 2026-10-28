@@ -13,7 +13,8 @@ of the pinned core was busy. Unless an entry says otherwise:
 - **Benchmarks**: the llvm-test-suite programs the backend compiles
   completely, as `scripts/benchmarks.toml` lists them, compiled to `.ll` with
   `clang -O3 -DNDEBUG -w -fomit-frame-pointer` and the flags the suite adds
-  for some, then by `cg_test.py` and by `llc -O2 -relocation-model=pic`. All
+  for some, then by `cg_test.py` and by `llc -O2 -relocation-model=pic`
+  (`-O3` since 2026-10-28, the entry of that day). All
   produce the suite's reference output. Until 2026-09-26 these were 14
   (`BenchmarkGame/nsieve-bits`, `recursive`; `Shootout/ackermann`, `fib2`,
   `hello`, `nestedloop`, `sieve`, `strcat`; `Shootout-C++/ackermann`,
@@ -34,6 +35,40 @@ of the pinned core was busy. Unless an entry says otherwise:
   several times the usual branch misses with the same code; the median keeps
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
+
+
+## 2026-10-28: llc -O2 against -O3, static code size
+
+The llc configuration compiles with `-O3` from `9d2798be` on (branch
+`claude_3_no_clang`), `-O2` before; the clang configuration is gone. The
+static code size of both levels, from the same IR (sqlite3 `e6d2e6de`,
+zstd `9445920f`; `clang -O3 -march=native`, i5-1340P), llc 21.1.8,
+zstd_bench `e71fb9c`: `--code-bytes --no-run`, so nothing ran, without
+alignment padding. `-O2` from a pinned worktree of main `efb74cee`, `-O3`
+from one of `9d2798be`. State `~/bench_state_claude3_leads`, runs
+`work/run-_tkfd3uf` (`-O2`) and `work/run-1l8q7c8f` (`-O3`).
+
+```sh
+.venv/bin/python $WORKTREE/scripts/bench.py --state ~/bench_state_claude3_leads \
+  --no-run --code-bytes --summary-top 0 -j 6 -c llc \
+  --external-flake zstd=$HOME/dev/zstd_bench zstd/test zstd/train zstd/ref \
+  zstd/decompress MultiSource/Applications/sqlite3
+```
+
+The four zstd workloads are one program and have the same numbers.
+
+| Program | bytes -O2 | bytes -O3 | ratio | instructions -O2 | instructions -O3 | ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| sqlite3 | 488,898 | 497,325 | 1.017 | 124,682 | 126,668 | 1.016 |
+| zstd (test, train, ref, decompress) | 593,744 | 600,351 | 1.011 | 145,226 | 146,540 | 1.009 |
+
+`-O3` changes 185 of sqlite3's 643 functions and 130 of zstd's 508; 178
+and 127 of them grow. The largest additions are in sqlite3's `dump_callback`
+(+868 bytes), `sqlite3VdbeMakeReady` (+656) and `lookupName` (+458), and in
+zstd's `ZSTD_compressBlock_lazy2_dictMatchState`,
+`ZSTD_compressBlock_lazy2_dedicatedDictSearch` and
+`ZSTD_compressBlock_btlazy2_dictMatchState` (+312 each). No function
+shrinks by more than 16 bytes.
 
 
 ## 2026-10-27: zstd and sqlite3 timing and code size on main 40606478
