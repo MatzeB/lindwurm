@@ -151,6 +151,172 @@ No program grows; 7 of the 45 are unchanged, JM `lencod` loses the most
 (−6,496 bytes).
 
 
+||||||| parent of a8ac117e (doc: benchmark log of the narrow `test` and byte boolean commits)
+
+## 2026-10-27: narrow `test`, 16-bit compares in 32 bits, byte booleans
+
+Branch `claude_2_narrow_test` from main `0fdd55dc`, selection and combine
+only. DynamoRIO counts of the benchmark's own image (`-e ''
+--profile-summary`), `-march=native`, no timing, under `nice` on CPUs 4-15.
+Executed bytes weigh each executed instruction with its length, taken as
+the address difference to the next one in the annotated disassembly;
+"static" is the sum of those lengths over the instructions that ran at
+least once. Configurations: **base** `0fdd55dc`; **test** narrow `test`
+of a constant mask (`ffd78627`); **cmp** test plus 16-bit compares with a
+wide immediate in 32 bits (`025f72d8`); **bool** cmp plus `and`/`or` of
+byte booleans on bytes (`27c8dc0f`); **fix** bool plus a loop-invariant
+byte `and`/`or` kept in front of the loop and its flags recomputed with
+`testb` (`9d039aeb`); **loop** fix plus the flags of byte logic reused
+across blocks unless that enters a loop (`67443fd4`); **final** loop plus
+the extension fix below (`fc597c5a`). State
+`~/llparse_bench_state_claude2_round_20261025`, reports in `reports/nt/`;
+runs base/test/cmp/bool zstd `work/run-_gj5yfiw`, SPEC `work/run-rhx7vt4l`,
+LLVM `work/run-3ibjc3z_`; base/bool/fix `work/run-8o3nkstj`,
+`work/run-klvyhfb9`, `work/run-xftwt786`; base/bool/loop
+`work/run-1ymskglq`, `work/run-2i27_neb`, `work/run-wjs1czur`;
+base/bool/loop/final `work/run-_61d6pk6`, `work/run-jmes07uw`,
+`work/run-oyb2ova_`. The llc counts of sqlite3 are from `work/run-ff1wmgdj`.
+
+```sh
+ST=~/llparse_bench_state_claude2_round_20261025
+C="-c base=llpc:$TM/base -c bool=llpc:$TM/c3 -c loop=llpc:$TM/c5 ..."
+B="nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py --state $ST"
+$B --external-flake zstd=$HOME/dev/zstd_bench $C -e '' --profile-summary \
+  --summary-top 0 -j 12 zstd/decompress zstd/ref zstd/test zstd/train
+$B --external-flake spec=bench_suites/spec2006redist $C -e '' \
+  --profile-summary --summary-top 0 -j 12 train
+$B --code-size all $C -e '' --profile-summary --summary-top 0 -j 12
+```
+
+Every commit before `fc597c5a` failed to compile SPEC gcc (predict.c and
+dwarf2out.c, "does not dominate the use" after instruction selection):
+the narrow `test` of a zero extension folded the extension's load into a
+`test` in another block. The SPEC rows of the commits are therefore the
+ten workloads without gcc; gcc is measured for final alone.
+
+Executed instructions, and their change against base:
+
+| Set | base | test | cmp | bool | fix | loop |
+|---|---:|---:|---:|---:|---:|---:|
+| zstd, 4 workloads | 126,252,143,823 | −6,181,044 | −6,181,044 | −50,441,984 | −50,478,635 | −50,533,671 (−0.040%) |
+| SPEC train, 10 workloads | 551,054,413,742 | −99,712,607 | −99,712,607 | −599,412,822 | −790,108,022 | −790,459,456 (−0.143%) |
+| LLVM, 290 workloads | 2,316,269,202,836 | −98,788,812 | −88,040,350 | −579,116,342 | −368,016,329 | −528,283,565 (−0.023%) |
+
+Without executed nops, the alignment padding in front of loop blocks,
+which moves whenever code before it changes length:
+
+| Set | test | cmp | bool | fix | loop |
+|---|---:|---:|---:|---:|---:|
+| zstd | +1,704,029 | +1,704,029 | −42,559,833 | −42,596,484 | −42,651,520 |
+| SPEC, 10 workloads | −90,744,893 | −90,744,893 | −590,747,317 | −781,442,207 | −781,793,641 |
+| LLVM | −207,283,949 | −196,551,297 | −697,832,713 | −481,925,574 | −642,259,242 |
+
+Executed bytes, and executed static bytes:
+
+| Set | base | test | cmp | bool | fix | loop |
+|---|---:|---:|---:|---:|---:|---:|
+| zstd | 557,403,598,303 | −125,890,878 | −125,890,878 | −209,124,256 | −209,486,336 | −209,596,408 (−0.038%) |
+| SPEC, 10 workloads | 2,218,572,851,820 | −1,170,648,968 | −1,170,637,713 | −1,655,835,434 | −3,033,188,021 | −3,034,242,296 (−0.137%) |
+| LLVM | 10,546,532,400,640 | −4,718,507,331 | −4,654,607,380 | −6,604,402,533 | +10,011,298,211 | +9,730,549,710 (+0.092%) |
+| zstd static | 512,706 | −547 | −547 | −938 | −1,412 | −1,420 |
+| SPEC static | 3,315,585 | −8,460 | −8,451 | −12,757 | −13,526 | −13,694 |
+| LLVM static | 5,790,630 | −7,915 | −7,313 | −15,584 | −16,070 | −17,079 |
+
+Final executes as loop on zstd, on the ten SPEC workloads and on all 290
+LLVM workloads, instruction for instruction. SPEC gcc `train.integrate`,
+final against base: 2,961,585,485 → 2,945,034,742 instructions
+(−16,550,743, −0.559%), −16,336,402 without nops, executed bytes
+−66,238,443 (−0.606%), static −5,637; spread over the compiler
+(`compute_use_by_pseudos` −1.81M, `cse_insn` −1.35M, `delete_reg_equiv`
+−1.18M). All eleven SPEC workloads, final against base: −807,010,199
+(−0.146%) of 554,015,999,227 executed instructions, −798,130,043 without
+nops, −3,100,480,739 bytes (−0.139%).
+
+**test.** The largest gains are aha −72.3M (−0.669%), sqlite3 −52.8M
+(−0.372%, −936M bytes), lambda −44.4M, gobmk `arend` −55.3M; gobmk
+`blunder` +3.05M (+0.097%) is the one loser of note. Most of the byte
+gain is the shorter encoding: `testb $2, %dil` is four bytes where
+`testl $2, %edi` is six. The 108.5M more executed nops on LLVM are layout:
+CrystalMk `Crystal_Cholesky` executes 106M more instructions, all nops,
+because `testq` becoming `testb` shortened the code in front of a hot
+loop, whose alignment padding then took two executed nops per entry. The
+code of the loop itself is unchanged.
+
+**cmp.** No instruction is saved: a 16-bit compare with an immediate
+that needs 16 bits becomes `movzwl` and `cmpl $imm32`, one instruction
+more, to avoid the length-changing prefix of `cmpw $imm16`, which stalls
+the legacy decoders of Intel cores and which DynamoRIO cannot see. llc
+emits the same `movzwl; cmpl` (lua `luaD_call`, where we emitted `cmpw
+$199`). Its cost: lua `lapi` +9.08M, sqlite3 +0.74M, g721 encode +0.46M,
+telecomm-gsm +0.40M; SPEC +11k bytes, no instructions.
+
+**bool.** CoMD −339M (−5.13%), hexxagon −36.6M, Olden power −26.3M,
+mason −26.2M, bc −20.8M, gobmk −0.13% to −0.21%. Its commit message
+claims "most of the zeroing xors beyond llc's"; it removes few of them
+(below). Losers: HYPRE_pcg +22.2M without nops: in
+`hypre_CyclicReduction` a loop-invariant `andb` of two booleans was
+recomputed in the loop as `mov` and `andb`, which fix moves in front of
+the loop. syrk +5.6M, a different register shuffle around a runtime alias
+check.
+
+**fix** against bool: SPEC −190.7M (gobmk), HYPRE_pcg −28.2M, but LLVM
++215.9M: IRSmk +115.6M, because the chain of alias checks that
+`split_x86_conditions` makes in `rmatmult3` took a `testb` per link once
+flags were reused only within the defining block. **loop** reuses them
+across blocks unless the reader is in a loop the definition is not in;
+`rmatmult3` is again bool's code.
+
+Loop against bool on LLVM: 25 workloads better and 12 worse by more than
+1000 instructions, +55.6M without nops in all, +16.3G bytes. Better:
+HYPRE_pcg −21.4M, bullet `BenchmarkDemo` −8.0M, cholesky −4.0M (−1.17G
+bytes). Worse, all Polybench, where the byte test itself never costs an
+instruction (`testb` of the hoisted boolean replaces `mov; andb` or `mov;
+orb`) and the allocation and layout around it change:
+
+| Workload | without nops | bytes | difference |
+|---|---:|---:|---|
+| floyd-warshall | +31,362,797 | +17,812,479,984 | a counter copied into another register around the inner loop and back; `%r13` as the base of the hot inner loop's addresses |
+| heat-3d | +27,201,001 | −129,496,976 | a loop counter spilled and reloaded in each middle iteration |
+| lu `init_array` | +16,000,002 | +63,996,006 | a `jmp` to the latch and a zeroing `xor` per middle iteration |
+| ludcmp `init_array` | +16,000,002 | +63,996,012 | the same |
+
+floyd-warshall's bytes are one zero displacement per access: `(%r13,%r15,4)`
+needs a displacement byte, as every address based on `r13` or `rbp` does,
+and the inner loop has two such accesses in each of two loops of 4.39G
+iterations. An allocator that prefers other bases for addresses in hot
+loops would remove it.
+
+**Zeroing xors**, the third item of the task. Static count in sqlite3: llc
+4,108, base 6,198, bool 5,906. `sqlite3Parser` holds +824 of the excess:
+constant-zero block arguments on 341 switch-case edges, three `xorl` and a
+`jmp` each, an edge-copy and allocation matter. Executed, DynamoRIO:
+
+| Build | distinct executed xors | executions |
+|---|---:|---:|
+| base | 1,239 | 285.08M |
+| bool | 1,176 | 279.89M |
+| llc | 872 | 229.96M |
+
+The excess over llc by function: `sqlite3VdbeCursorMoveto` +9.47M,
+`sqlite3ValueText` +7.67M, `sqlite3MemCompare` +7.67M,
+`sqlite3BtreeDataSize` +6.30M, `sqlite3VdbeRecordCompare` +4.91M,
+`sqlite3BtreeInitPage` +3.71M, `pageDestructor` +3.34M, `sqlite3_malloc`
++3.15M; `sqlite3VdbeExec` executes 11.7M fewer than llc's, `sqlite3Parser`
+1.08M fewer. Causes, none of them selection:
+
+- Placement CSE merges a `MOV32ri 0` of a cold call's argument with that
+  of a `return 0` into the entry block, so the zero runs on the hot path,
+  and allocation then rematerializes another for the return
+  (`sqlite3VdbeCursorMoveto`, `sqlite3BtreeDataSize`).
+- A zero return value is set up before an early-exit branch
+  (`sqlite3ValueText`, `sqlite3_malloc`).
+- `xor; cmp; setg` and cmov zero idioms (`sqlite3MemCompare`,
+  `pageDestructor`).
+
+Not done: testing AH and the other high bytes (LLVM removed that), and the
+imm16 forms of `or` and `mov` on memory, which execute rarely or as llc's.
+
+
 ## 2026-10-27: zstd and sqlite3 timing on main a6c98b2c
 
 A timing round of the four zstd workloads and the LLVM test suite's
