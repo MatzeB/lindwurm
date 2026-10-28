@@ -12,7 +12,6 @@ from llvm_ir.types import (
     IntegerType,
     PointerType,
     StructType,
-    typ_double,
     typ_void,
 )
 from x86.calling_convention import (
@@ -82,11 +81,6 @@ def test_sret_definitions_return_the_pointer() -> None:
     assert convention.return_values == [R_RAX]
 
 
-def test_x87_results_and_nested_aggregates_are_refused() -> None:
-    # llc returns a third and fourth double in ST0 and ST1.
-    with pytest.raises(ValueError, match="x87"):
-        decide_calling_conv(
-            FunctionType(StructType((typ_double,) * 3), (), False), for_call=True
-        )
+def test_nested_aggregates_are_refused() -> None:
     with pytest.raises(ValueError, match="aggregate"):
         aggregate_members(StructType((StructType((i64,)), i64)))

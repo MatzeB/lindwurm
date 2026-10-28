@@ -8,8 +8,10 @@ from mir.register import Register, RegisterUnits
 @dataclass(slots=True, frozen=True)
 class StackBlock:
     """The stack location of an argument passed in memory as a whole, a
-    `byval` one: `size` bytes at byte `offset` from the caller's stack
-    pointer before CALL, aligned to `align`."""
+    `byval` one or a target ABI's memory-passed scalar: `size` bytes at
+    byte `offset` from the caller's stack pointer before CALL, aligned to
+    `align`. The target decides whether the IR value is the block's address
+    or the scalar stored in it."""
 
     offset: int
     size: int

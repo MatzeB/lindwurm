@@ -112,6 +112,46 @@ The programs' own code, without padding, ratio to llpc:
   totals compare directly.
 
 
+## 2026-10-28: external fp80 ABI and libm boundaries (task 3)
+
+Scalar fp80 arguments now use **16-byte aligned, 16-byte stack slots** with
+**10-byte** accesses. Return bridges populate/drain ST0/ST1, including third
+and fourth float/double aggregate members, pairs of extended members,
+unused results and invoke normal continuations. Large aggregate results use
+the existing hidden memory result. fp80 `va_arg` consumes the aligned
+overflow area without advancing GP/XMM cursors. The internal x87 stack is
+empty at actual calls; fixed ST values exist only at the result boundary.
+No allocator policy or experiment default changed.
+
+The LLVM IR runtime checker links llpc and LLVM 23.1.0 callers/callees in
+both directions. It checks **2^63+1**, values beyond binary64's exponent
+range, negative zero and NaN payloads, mixed integer/fp80 stack slots,
+ST0/ST1 pair returns, aggregate memory returns, variadic retrieval, normal
+and shared-normal invokes, two-result invokes and an actual C++ exception.
+An `fxsave` tag-byte check verifies an empty stack at callbacks and after
+consuming or discarding results. All reference combinations pass.
+
+libm intrinsic lowering now accepts f80 for the scalar functions already
+supported for float/double; `frem` calls `fmodl`, and `fma.f80` calls `fmal`.
+The runtime checker distinguishes single-rounding FMA from separate extended
+multiply/add using **(2^32+1)^2 − (2^64+2^33) = 1**, and checks fmodl/sinl.
+
+An oracle caveat was discovered rather than hidden: LLVM **23.1.0** lowers
+its generic `va_arg x86_fp80` through the XMM save area, while its callers
+correctly put the values on the overflow stack. The initial LLVM-callee
+reference failed only this check. `fp80_va_arg_oracle.ll` supplies an explicit
+SysV overflow-area reference definition, overriding the weak test definition
+only for the LLVM-callee link. llpc's generic va_arg implementation is tested
+unchanged against **both** callers. No compiler behavior follows the faulty
+reference lowering.
+
+After updating obsolete rejection expectations, the full suite passed
+**8,687 tests, 390 skipped**, in **125.64 s** with 8 workers. Lint/type checks
+pass. The unsupported-opcode diagnostic test now uses a genuinely unknown
+MIR opcode instead of fp80 frem, which is implemented. The new functional
+coverage is in LLVM IR runtime modules and a MIR assembly capture.
+
+
 ## 2026-10-28: exact-width fp80 memory and pure intrinsics (task 3)
 
 Explicit fp80 memory is supported with stateful balanced pseudos: user

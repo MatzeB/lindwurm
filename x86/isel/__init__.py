@@ -1119,6 +1119,8 @@ def _member_moves(typ: LLVMType) -> tuple[MIOperationName, MIOperationName]:
         return I_MOVSSrm, I_MOVSSmr
     if typ is typ_double:
         return I_MOVSDrm, I_MOVSDmr
+    if typ is typ_x86_fp80:
+        return _isel_fp80.opcodes.LOAD80, _isel_fp80.opcodes.STORE80
     if isinstance(typ, LLVMVectorType):
         return I_MOVUPSrm, I_MOVUPSmr
     bits = 64 if isinstance(typ, LLVMPointerType) else cast(LLVMIntegerType, typ).bits
@@ -1135,13 +1137,24 @@ def _member_moves(typ: LLVMType) -> tuple[MIOperationName, MIOperationName]:
 
 def _incoming_stack_value(ctx: X86ISel, location: int, typ: LLVMType) -> Value:
     """Load an argument of `typ` from its incoming stack slot at the entry."""
-    slot = StackObject(8, 8, incoming_offset=8 + location)
+    extended = typ is typ_x86_fp80
+    slot = StackObject(
+        16 if extended else 8, 16 if extended else 8, incoming_offset=8 + location
+    )
     op = (
-        I_MOVSSrm if typ is typ_float else I_MOVSDrm if typ is typ_double else I_MOV64rm
+        _isel_fp80.opcodes.LOAD80
+        if extended
+        else I_MOVSSrm
+        if typ is typ_float
+        else I_MOVSDrm
+        if typ is typ_double
+        else I_MOV64rm
     )
     operation = new_mi_operation(op, ctx.entry)
     add_state_op(operation, op.OP_state, ctx.entry_state)
     add_address_op(operation, op.OP_src, _stack_address(slot), None, None, 0)
+    if extended:
+        _isel_fp80._scratch_addresses(ctx, operation, op)
     ctx.entry_state = add_state_res(operation, op.RES_state)
     return add_reg_res(operation, op.RES_dst)
 
@@ -1166,14 +1179,29 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
             parts: list[Value] = []
             for member in members:
                 location = next(locations)
-                if isinstance(location, int):
-                    parts.append(_incoming_stack_value(ctx, location, member))
+                if isinstance(location, int) or (
+                    isinstance(location, StackBlock) and member is typ_x86_fp80
+                ):
+                    parts.append(
+                        _incoming_stack_value(
+                            ctx,
+                            location.offset
+                            if isinstance(location, StackBlock)
+                            else location,
+                            member,
+                        )
+                    )
                 else:
                     assert isinstance(location, Register)
                     parts.append(register_values[location])
             ctx.aggregate_parts[llvm_arg] = tuple(parts)
             continue
         location = next(locations)
+        if isinstance(location, StackBlock) and g.value_type(llvm_arg) is typ_x86_fp80:
+            isel_map_value(
+                ctx, llvm_arg, _incoming_stack_value(ctx, location.offset, typ_x86_fp80)
+            )
+            continue
         if isinstance(location, StackBlock):
             # The caller copied the memory there: its address is the value.
             block_slot = StackObject(
@@ -1455,6 +1483,27 @@ def _isel_va_arg(ctx: X86ISel, instruction: Operation) -> tuple[Value, Value]:
     pointer = instruction.operands[0].value
     _va_pointer(pointer)
     result_type = g.value_type(instruction.results[0])
+    if result_type is typ_x86_fp80:
+        access = _MemoryAccess(ctx, instruction)
+        overflow = access.load(I_MOV64rm, pointer, 8)
+        block = isel_parent(ctx, instruction)
+        aligned = overflow
+        for op, immediate in (
+            (x86_instructions.I_ADD64ri32, 15),
+            (x86_instructions.I_AND64ri32, -16),
+        ):
+            operation = new_mi_operation(op, block, op.properties_type(src2=immediate))
+            add_reg_op(operation, op.OP_src1, aligned)
+            aligned = add_reg_res(operation, op.RES_dst)
+            add_reg_res(operation, op.RES_EFLAGS)
+        result = access.load(_isel_fp80.opcodes.LOAD80, aligned, 0)
+        advance = new_mi_operation(I_LEA64r, block)
+        add_address_op(
+            advance, I_LEA64r.OP_src, ConstantAddress(offset=16), aligned, None, 0
+        )
+        next_overflow = add_reg_res(advance, I_LEA64r.RES_dst)
+        access.store(I_MOV64mr, pointer, 8, next_overflow)
+        return access.finish(), result
     floating = result_type in (typ_float, typ_double)
     if floating:
         bits = 32 if result_type is typ_float else 64
@@ -1930,6 +1979,25 @@ def _isel_call(
     for (argument, _, typ), location in zip(
         arguments, calling_convention.argument_locations, strict=True
     ):
+        if isinstance(location, StackBlock) and typ is typ_x86_fp80:
+            if tail:
+                raise ValueError(
+                    "An fp80 stack argument cannot be forwarded by a tail call"
+                )
+            slot = (
+                area_pointer
+                if area_pointer is not None
+                else StackObject(
+                    location.size, location.align, outgoing_offset=location.offset
+                )
+            )
+            stack_access.store(
+                _isel_fp80.opcodes.STORE80,
+                slot,
+                location.offset if area_pointer is not None else 0,
+                argument,
+            )
+            continue
         if isinstance(location, StackBlock):
             if tail:
                 raise ValueError("A tail call cannot pass memory byval")
@@ -2073,6 +2141,19 @@ def _isel_call(
     results = tuple(
         add_reg_res_direct(operation, constraint) for constraint in result_constraints
     )
+    if not invoke and not tail:
+        returned_type = llvm_function_type.return_type
+        returned_types = _isel_eh.scalar_parts(returned_type) or (returned_type,)
+        result_state, results = _isel_fp80.bridge_abi(
+            ctx,
+            llvm_call,
+            results,
+            returned_types,
+            calling_convention.return_values,
+            result_state,
+            returning=False,
+        )
+        isel_map_state(ctx, llvm_call, result_state)
     if (
         _isel_eh.scalar_parts(g.attr(llvm_call, "function_type").return_type)
         is not None
@@ -2996,13 +3077,17 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     because its storage must remain alive until the callee has returned.
     """
     function = ctx.source
-    if ctx.calling_convention.return_pointer:
+    if ctx.calling_convention.return_pointer or any(
+        register in (_isel_fp80.R_ST0, _isel_fp80.R_ST1)
+        for register in ctx.calling_convention.return_values
+    ):
         return None
     call = ctx.previous_effect.get(llvm_return)
     if call is None or call.name is not generic_ops.I_Call:
         return None
     if any(
         _isel_eh.scalar_parts(g.value_type(arg)) is not None
+        or g.value_type(arg) is typ_x86_fp80
         for arg in g.call_arguments(call)
     ):
         # An i128, struct or array passes as several parts, which the count
@@ -3151,6 +3236,26 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
         isel_add_callee_save_return_operands(ctx, edge)
         return
     assert len(ctx.return_values) == len(returned)
+    bridged = any(
+        register in (_isel_fp80.R_ST0, _isel_fp80.R_ST1)
+        for register in ctx.calling_convention.return_values
+    )
+    if bridged:
+        returned_type = cast(
+            LLVMFunctionType, g.function_declaration(ctx.source).value_type
+        ).return_type
+        returned_types = _isel_eh.scalar_parts(returned_type) or (returned_type,)
+        state, converted = _isel_fp80.bridge_abi(
+            ctx,
+            llvm_return,
+            returned,
+            returned_types,
+            ctx.calling_convention.return_values,
+            source_block.outs[0].operands[0].value,
+            returning=True,
+        )
+        returned = list(converted)
+        operand.set(state)
     for value in returned:
         if g.is_selected(value, ctx.function):
             edge.add_operand(value)
@@ -3159,7 +3264,8 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
 
     isel_add_callee_save_return_operands(ctx, edge)
 
-    _set_or_enqueue_block_end(ctx, operand, source_block)
+    if not bridged:
+        _set_or_enqueue_block_end(ctx, operand, source_block)
 
 
 def _isel_unreachable(ctx: X86ISel, llvm_unreachable: Operation) -> Value:

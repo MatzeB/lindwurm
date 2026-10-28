@@ -151,15 +151,17 @@ def test_selection_uses_current_edge_arguments() -> None:
 
 def test_unsupported_operation_has_an_opcode_diagnostic() -> None:
     source, function = _prepare("""
-        define double @f(double %a, double %b) {
-          %x = fpext double %a to x86_fp80
-          %y = fpext double %b to x86_fp80
-          %r = frem x86_fp80 %x, %y
-          %t = fptrunc x86_fp80 %r to double
-          ret double %t
+        define i32 @f(i32 %a, i32 %b) {
+          %sum = add i32 %a, %b
+          ret i32 %sum
         }
     """)
-    with pytest.raises(NotImplementedError, match=r"g.frem"):
+    # Use a genuinely unknown generic opcode: fp80 frem is now supported.
+    (operation,) = _operations(function, ops.I_Add)
+    operation.name = OperationName(
+        "I_Unsupported", namespace="generic", text_name="unsupported"
+    )
+    with pytest.raises(NotImplementedError, match=r"g.unsupported"):
         x86_select_instructions(function, x86_policy(source))
 
 

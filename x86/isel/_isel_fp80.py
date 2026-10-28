@@ -11,24 +11,32 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, Value
+from ir.ir import Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.isel import Forward, isel_parent
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_double, typ_float, typ_x86_fp80
+from llvm_ir.types import Type as LLVMType
 from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName, ReadRegister, new_mi_operation
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
+from mir.register import Register
 from x86 import fp80 as opcodes
 from x86 import fp80_expression, isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
-from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128
+from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_ST0, R_ST1
 from x86.isel import _isel_vectors as vectors
 from x86.isel.isel_context import X86ISel
-from x86.operands import add_address_op, add_reg_op, add_reg_res, add_state_op
+from x86.operands import (
+    add_address_op,
+    add_reg_op,
+    add_reg_res,
+    add_state_op,
+    add_state_res,
+)
 from x86.policy import X86Policy
 
 
@@ -37,12 +45,22 @@ def require_features(function: MIFunction, policy: X86Policy) -> None:
     required = X86Feature.FeatureX87 | X86Feature.FeatureSSE1 | X86Feature.FeatureSSE2
     if required in policy.features:
         return
-    if any(
-        g.value_type(value) is typ_x86_fp80
+    values = (
+        value
         for block in function
-        for instruction in block
-        for value in (*instruction.results, *(o.value for o in instruction.operands))
-        if value.type is not type_state
+        for value in (
+            *block.arguments,
+            *(
+                v
+                for op in block
+                for v in (*op.results, *(o.value for o in op.operands))
+            ),
+            *(o.value for edge in block.outs for o in edge.operands),
+        )
+    )
+    if any(
+        value.type is not type_state and g.value_type(value) is typ_x86_fp80
+        for value in values
     ):
         raise ValueError(f"@{function.name}: internal fp80 requires x87 and SSE2")
 
@@ -441,3 +459,47 @@ def intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         ctx, block, ins.I_ANDPSrr, arguments[1], vectors._bits(ctx, 1 << 79)
     )
     return vectors._binary(ctx, block, ins.I_ORPSrr, magnitude, sign)
+
+
+def bridge_abi(
+    ctx: X86ISel,
+    anchor: Operation,
+    values: Sequence[Value],
+    types: Sequence[LLVMType],
+    registers: Sequence[Register],
+    state: Value,
+    *,
+    returning: bool,
+    block: Block | None = None,
+) -> tuple[Value, tuple[Value, ...]]:
+    positions = [i for i, reg in enumerate(registers) if reg in (R_ST0, R_ST1)]
+    if not positions:
+        return state, tuple(values)
+    required = X86Feature.FeatureX87 | X86Feature.FeatureSSE1 | X86Feature.FeatureSSE2
+    if required not in ctx.policy.features:
+        raise ValueError("The x87 result ABI requires x87 and SSE2")
+    kinds = tuple(
+        80 if types[i] is typ_x86_fp80 else 32 if types[i] is typ_float else 64
+        for i in positions
+    )
+    opcode = (opcodes.ABI_TO if returning else opcodes.ABI_FROM)[kinds]
+    operation = new_mi_operation(opcode, block or isel_parent(ctx, anchor))
+    if g.is_selected(state, ctx.function):
+        add_state_op(operation, opcode.OP_state, state)
+    else:
+        isel._isel_state_op(ctx, operation, opcode.OP_state, state)
+    for number, position in enumerate(positions, start=1):
+        spec = getattr(opcode, f"OP_src{number}")
+        source = values[position]
+        if g.is_selected(source, ctx.function):
+            add_reg_op(operation, spec, source)
+        else:
+            isel._isel_reg_op(ctx, operation, spec, source)
+    _scratch_addresses(ctx, operation, opcode)
+    state = add_state_res(operation, opcode.RES_state)
+    converted = list(values)
+    for number, position in enumerate(positions, start=1):
+        converted[position] = add_reg_res(
+            operation, getattr(opcode, f"RES_dst{number}")
+        )
+    return state, tuple(converted)

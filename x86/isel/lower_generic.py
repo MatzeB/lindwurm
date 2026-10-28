@@ -151,18 +151,24 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
     ):
         # `roundss`/`roundsd` (`_rounding_intrinsic()` in x86/isel).
         return False
-    if len(parts) == 3 and parts[1] in _LIBM and parts[2] in ("f32", "f64"):
-        typ = typ_float if parts[2] == "f32" else typ_double
+    if (
+        len(parts) == 3
+        and (parts[1] in _LIBM or (parts[1] == "fma" and parts[2] == "f80"))
+        and parts[2] in ("f32", "f64", "f80")
+    ):
+        typ = {"f32": typ_float, "f64": typ_double, "f80": typ_x86_fp80}[parts[2]]
         arguments = g.call_arguments(operation)
         if (
             g.attr(operation, "function_type").return_type is not typ
-            or len(arguments) != (2 if parts[1] == "pow" else 1)
+            or len(arguments)
+            != (3 if parts[1] == "fma" else 2 if parts[1] == "pow" else 1)
             or any(g.value_type(arg) is not typ for arg in arguments)
         ):
             raise ValueError(f"Invalid floating-point intrinsic {name}")
         call = _emit_runtime_call(
             operation,
-            parts[1] + ("f" if typ is typ_float else ""),
+            parts[1]
+            + ("f" if typ is typ_float else "l" if typ is typ_x86_fp80 else ""),
             typ,
             tuple(arguments),
         )
@@ -583,15 +589,15 @@ def _lower_frem(operation: Operation, function: MIFunction) -> bool:
     dividend. Like LLVM's libcall from the entry chain, the call takes the
     ARBITRARY state: `frem` is pure, and `fmod` at most sets `errno`, which
     LLVM does not order either. Vector legalization has unrolled vector
-    `frem` into these; fp80 waits for the external fp80 ABI (`fmodl`)."""
+    `frem` into these; extended precision uses `fmodl`."""
     if operation.name is not ops.I_FRem:
         return False
     typ = g.value_type(operation.results[0])
-    if typ is not typ_float and typ is not typ_double:
+    if typ not in (typ_float, typ_double, typ_x86_fp80):
         return False
     call = _emit_runtime_call(
         operation,
-        "fmod" if typ is typ_double else "fmodf",
+        "fmod" if typ is typ_double else "fmodl" if typ is typ_x86_fp80 else "fmodf",
         typ,
         (operation.operands[0].value, operation.operands[1].value),
     )

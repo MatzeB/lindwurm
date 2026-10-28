@@ -13,12 +13,13 @@ from llvm_ir.types import PointerType as LLVMPointerType
 from llvm_ir.types import StructType as LLVMStructType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.types import VectorType as LLVMVectorType
-from llvm_ir.types import typ_double, typ_float
+from llvm_ir.types import typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import typ_void as llvm_typ_void
 from mir.register import Register, RegisterUnits
 
 from .gen.registers import (
     CLS_GR64,
+    CLS_RST,
     CLS_VR128,
     R_EFLAGS,
     R_R8,
@@ -35,6 +36,8 @@ from .gen.registers import (
     R_RDX,
     R_RSI,
     R_RSP,
+    R_ST0,
+    R_ST1,
 )
 
 GR_CALLEE_SAVED = (
@@ -150,24 +153,32 @@ def _return_registers(return_types: Sequence[LLVMType]) -> list[Register] | None
     """The registers of RetCC_X86_64_C for the members of a result, or None
     when they do not fit and the result goes to memory instead: more than
     three integer registers' worth, or more than four floating-point members.
-    LLVM returns a third and fourth float or double in x87's ST0 and ST1,
-    which is not implemented."""
+    Extended results and a third/fourth float or double use ST0/ST1.
+    Explicit bridges drain or populate the x87 stack at those boundaries."""
     floating = sum(
         typ in (typ_float, typ_double) or _sse_vector(typ) for typ in return_types
     )
+    extended = sum(typ is typ_x86_fp80 for typ in return_types)
     integer = sum(
         2 if isinstance(typ, LLVMIntegerType) and 64 < typ.bits <= 128 else 1
         for typ in return_types
-        if not (typ in (typ_float, typ_double) or _sse_vector(typ))
+        if typ is not typ_x86_fp80
+        and not (typ in (typ_float, typ_double) or _sse_vector(typ))
     )
-    if integer > len(GR_RETURN_REGS) or floating > 4:
+    if integer > len(GR_RETURN_REGS) or max(0, floating - 2) + extended > 2:
         return None
-    if floating > len(FP_RETURN_REGS):
-        raise ValueError("Results returning members in x87 registers")
     return_values: list[Register] = []
     gr_return_index = 0
     fp_return_index = 0
+    x87_return_index = 0
     for return_type in return_types:
+        if return_type is typ_x86_fp80 or (
+            return_type in (typ_float, typ_double)
+            and fp_return_index >= len(FP_RETURN_REGS)
+        ):
+            return_values.append((R_ST0, R_ST1)[x87_return_index])
+            x87_return_index += 1
+            continue
         if return_type in (typ_float, typ_double) or _sse_vector(return_type):
             if fp_return_index >= len(FP_RETURN_REGS):
                 return None
@@ -243,6 +254,15 @@ def decide_calling_conv(
     else:
         return_types = (llvm_return_type,)
     registers = _return_registers(return_types)
+    # Ordinary ST live ranges never cross calls: explicit bridges populate
+    # returns or drain call results. Only result-bearing calls expose the
+    # x87 bank in MIR, including its unused physical stack registers.
+    if (
+        for_call
+        and registers is not None
+        and any(reg in (R_ST0, R_ST1) for reg in registers)
+    ):
+        clobbers |= CLS_RST.register_units
     return_pointer = registers is None
     if registers is None:
         # Too many members for the registers: LLVM demotes the result to an
@@ -267,6 +287,11 @@ def decide_calling_conv(
             stack_offset = (stack_offset + memory.size + 7) & -8
             continue
         for llvm_parameter_type in aggregate_members(parameter_type):
+            if llvm_parameter_type is typ_x86_fp80:
+                stack_offset = (stack_offset + 15) & -16
+                argument_locations.append(StackBlock(stack_offset, 16, 16))
+                stack_offset += 16
+                continue
             if _sse_vector(llvm_parameter_type):
                 if fp_parameter_index >= len(FP_PARAMETER_REGS):
                     raise Exception("TODO: vector arguments on the stack")

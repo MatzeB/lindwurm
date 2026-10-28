@@ -128,14 +128,15 @@ backends and the i128 helper calls too.
 
 **4. Calling-convention boundaries.**
 `x86/calling_convention.py:aggregate_members()` does not recursively flatten
-aggregates or accept wide-integer members; `_return_registers()` rejects
-results needing x87 ST0/ST1. `x86/isel/__init__.py:_isel_call()` rejects
+aggregates or accept wide-integer members. Scalar fp80 arguments, ST0/ST1
+results and third/fourth float/double result members now have explicit
+bridges, including invoke continuations and fp80 va_arg. `x86/isel/__init__.py:_isel_call()` rejects
 memory results on tail calls/invokes, and `_match_tail_call()` declines
 aggregate/wide arguments and byval forwarding: its eligibility check does not
 account for multipart argument placement. Other calling conventions and
 attributes such as `inreg`, `inalloca`, `preallocated` and Swift ABI attributes
 need lowering.
-`_isel_va_arg()` only retrieves scalar integer/pointer/float/double values;
+`_isel_va_arg()` retrieves scalar integer/pointer/float/double/fp80 values;
 `_setup_function_arguments()` does not prune saves or guard XMM saves with AL.
 Regressions: `test/x86/calls/aggregate_arguments_asm.mi`,
 `memory_arguments_asm.mi`, `tailcall_asm.mi`, and the rejection cases in
@@ -158,11 +159,12 @@ Regressions: `test/x86/frame_layout/dynamic_stack_arguments.mi`,
 objects is a separate optimization, not missing alignment support.
 
 **6. Floating-point and vector arithmetic boundaries.**
-`x86/isel/_isel_fp80.py` lacks the external fp80 ABI and further
-extended-precision intrinsics beyond fabs/copysign/sqrt. Explicit fp80 memory
-accesses and expanded scratch costs are implemented; shared values and block
-arguments still need stack-aware region planning. Scalar `llvm.fma` has no
-single-rounding lowering (`_isel_intrinsics.py`); vector saturation still
+`x86/isel/_isel_fp80.py` now supports the external fp80 ABI, explicit
+memory, pure fabs/copysign/sqrt and scalar libm boundaries including fmodl and
+single-rounding fmal. Further constrained and extended intrinsics remain.
+Expanded scratch costs are implemented; shared values and block arguments
+still need stack-aware region planning. Scalar `llvm.fma` for float/double
+has no single-rounding lowering (`_isel_intrinsics.py`); vector saturation still
 unrolls in `vector_legalize.py`, and packed bit counts in `_isel_vectors.py`
 do not select AVX-512 VPOPCNT/VPLZCNT forms. The select policy in
 `x86/isel/lower_selects.py` needs grouped selects and a profitability model

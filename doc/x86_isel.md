@@ -1335,10 +1335,29 @@ payloads and signed zero. Atomic fp80 accesses are rejected.
 `fabs.f80` and `copysign.f80` clear/copy bit 79 in the internal representation,
 so they preserve the payload and do not use the x87 stack. `sqrt.f80` uses a
 balanced `fsqrt` sequence and retains the extended exponent range. Constrained
-intrinsics remain unsupported. The external fp80 calling convention and libm
-boundaries still require explicit ABI bridges; the internal XMM convention
-must not silently stand in for stack arguments or ST0 results. The sweep
-input is `analysis/codex11_x87/sweep.ll`.
+intrinsics remain unsupported. External fp80 arguments occupy aligned ABI
+stack blocks; selection loads their ten significant bytes into the internal
+representation and stores outgoing values through the same memory pseudos.
+`va_arg` reads only the overflow area, aligns its cursor and advances by the
+ABI slot size; it consumes no GP or XMM save-area slot.
+
+Extended return members use ST0/ST1. A stateful bridge populates those fixed
+registers before the return epilogue, or drains them immediately after a call.
+Third/fourth float or double aggregate members use the same bridges, with
+rounding to their semantic type when consumed. Unused call results are still
+drained. Invokes drain on a dedicated normal continuation; the exception edge
+has no result. Thus the internal representation crosses CFG edges normally,
+and every actual call begins with an empty x87 stack. These boundary values
+need no ordinary x87 spill allocator or allocator policy change. Tail-call
+optimization is conservatively declined where a bridge or fp80 stack argument
+is needed. Results too large for the register return ABI use the existing
+hidden result pointer and exact-width member loads/stores.
+
+The scalar libm intrinsic lowering also accepts f80, calling the `l` variants;
+`frem` uses `fmodl` and `fma.f80` uses the single-rounding `fmal` helper.
+Ordinary default FP environment semantics apply. The sweep input is
+`analysis/codex11_x87/sweep.ll`; mixed LLVM/llpc ABI runtime tests cover both
+calling directions, precision, NaN/zero encodings and unwinding.
 
 ## Scalar floating-point selects
 
@@ -1750,8 +1769,9 @@ this hook.
   passes a frame slot in `rdi`, in front of the arguments, and loads the
   members back after the call; the callee stores them, poison ones left
   out, and returns the pointer in `rax`. Calls returning in memory are not
-  made tail calls or invokes. LLVM returns a third and fourth float or
-  double in x87's `st0` and `st1`; such results are refused. Members that
+  made tail calls or invokes. Third and fourth float or double members,
+  and extended members, use x87's `st0` and `st1`, with explicit bridges to
+  the internal representation. Members that
   are aggregates themselves, or `i128`, are not supported. A vector of up to 16 bytes of floats, doubles or whole-byte
   integers is SysV's SSE class: one XMM register, the next floating-point
   one, as argument and as result (`<2 x float>` in the low half). Wider
@@ -1850,12 +1870,12 @@ this hook.
   stay packed. `llvm.modf` calls `modf`
   or `modff` with a frame slot for the integral part, read back after the
   call, and rebuilds its pair with `insertvalue` (`_lower_modf()`).
-  A `float` or `double` `frem` calls `fmodf` or `fmod` (`_lower_frem()`),
+  A scalar `frem` calls `fmodf`, `fmod` or `fmodl` by type (`_lower_frem()`),
   which computes the same remainder, and a vector `frem` unrolls into them
   lane by lane. Like LLVM's libcall, which hangs off the entry chain, the
   call takes the ARBITRARY state: `frem` orders nothing, and `fmod` at most
   sets `errno`, which LLVM does not order either. `frem` of `x86_fp80` waits
-  for the external fp80 ABI (`fmodl`).
+  through the explicit fp80 ABI bridges (`fmodl`).
 - **Invokes** (`x86/isel/_isel_eh.py`): the call becomes the terminator of its
   block (`CALL64pcrel32_INVOKE` and friends, which `adjust()` in
   `x86/llvmtables/make_instruction_defs.py` copies from the calls), with the
