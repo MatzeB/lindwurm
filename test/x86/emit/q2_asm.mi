@@ -236,14 +236,14 @@ func @main {
 // .LBB0_8:
 // 	incl	%edx
 // 	cmpl	%ecx, %edx
-// 	je	.LBB0_13
+// 	je	.LBB0_16
 // .LBB0_9:
 // 	movl	%esi, %r10d
 // 	xorl	%r9d, %r9d
 // 	.p2align	4
 // .LBB0_10:
 // 	cmpq	%r9, %r8
-// 	je	.LBB0_14
+// 	je	.LBB0_13
 // 	movl	(%rdi,%r9), %r11d
 // 	movq	%rdx, %r14
 // 	subl	%r11d, %r14d
@@ -255,23 +255,23 @@ func @main {
 // 	cmpl	%r10d, %r11d
 // 	jne	.LBB0_10
 // 	jmp	.LBB0_8
-// .LBB0_13:
-// 	movq	%rcx, %rdx
-// 	jmp	.LBB0_6
 // 	.p2align	4
-// .LBB0_14:
+// .LBB0_13:
 // 	movl	%edx, (%rdi,%rax,4)
 // 	cmpl	%ebx, %eax
-// 	je	.LBB0_16
+// 	je	.LBB0_15
 // 	movslq	%eax, %rax
 // 	movl	$4294967295, 4(%rdi,%rax,4)
 // 	movl	%esi, %eax
 // 	jmp	.LBB0_7
 // 	.p2align	4
-// .LBB0_16:
+// .LBB0_15:
 // 	incl	%ebp
 // 	movl	%ebx, %eax
 // 	jmp	.LBB0_7
+// .LBB0_16:
+// 	movq	%rcx, %rdx
+// 	jmp	.LBB0_6
 // .LBB0_17:
 // 	movq	%rcx, %rbx
 // 	callq	free@PLT

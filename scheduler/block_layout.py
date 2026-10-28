@@ -51,7 +51,7 @@ the fewest branches within it.
 
 from __future__ import annotations
 
-from collections import deque
+import heapq
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import pairwise
@@ -794,7 +794,10 @@ def layout_blocks(
     # Step 4: place, following the links from the entry.
     placed: list[Block] = []
     visited: set[Block] = set()
-    worklist: deque[Block] = deque()
+    # Chains some placed block branches to, hottest head first, then in
+    # the order they were found.
+    worklist: list[tuple[float, int, Block]] = []
+    found = 0
     chain_heads: dict[Block, Block] = {}
     block: Block | None = entry
     while block is not None:
@@ -827,7 +830,10 @@ def layout_blocks(
                 chain_heads[member] = head
             chain_heads[successor] = head
             if head not in visited:
-                worklist.append(head)
+                found += 1
+                heapq.heappush(
+                    worklist, (-frequencies.bounded_weight(head), found, head)
+                )
 
         following = next_block.get(block)
         if following is not None:
@@ -851,7 +857,7 @@ def layout_blocks(
 
         block = None
         while worklist:
-            candidate = worklist.popleft()
+            candidate = heapq.heappop(worklist)[2]
             if candidate not in visited:
                 block = candidate
                 break

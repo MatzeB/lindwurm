@@ -103,7 +103,7 @@ func @inline {
 // 	callq	may_throw@PLT
 // .Leh0_2:
 // 	cmpl	$7, (%rsp)
-// 	ja	.LBB0_5
+// 	ja	.LBB0_11
 // 	leaq	.LJTI0_0_inline(%rip), %rax
 // 	movq	(%rsp), %rcx
 // 	movl	%ecx, %edx
@@ -111,70 +111,71 @@ func @inline {
 // 	addq	%rdx, %rax
 // 	jmpq	*%rax
 // .LBB0_3:
-// 	movq	%rax, (%rsp)
-// 	callq	cleanup@PLT
-// 	movq	(%rsp), %rdi
-// 	callq	_Unwind_Resume@PLT
-// 	ud2
-// .LBB0_5:
-// 	movq	$-1, %rax
-// 	popq	%rcx
-// 	.cfi_def_cfa_offset 8
-// 	retq
-// .LBB0_6:
-// 	.cfi_def_cfa_offset 16
 // 	leal	(%rcx,%rcx,2), %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_7:
+// .LBB0_4:
 // 	.cfi_def_cfa_offset 16
 // 	leal	100(%rcx), %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_8:
+// .LBB0_5:
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	xorl	$5, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_9:
+// .LBB0_6:
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	imull	%ecx, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_10:
+// .LBB0_7:
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	shll	$4, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_11:
+// .LBB0_8:
 // 	.cfi_def_cfa_offset 16
 // 	movl	$50, %eax
 // 	subl	%ecx, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_12:
+// .LBB0_9:
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	orl	$64, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB0_13:
+// .LBB0_10:
 // 	.cfi_def_cfa_offset 16
 // 	movq	%rcx, %rax
 // 	shrl	$1, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq
+// .LBB0_11:
+// 	.cfi_def_cfa_offset 16
+// 	movq	$-1, %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB0_12:
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rax, (%rsp)
+// 	callq	cleanup@PLT
+// 	movq	(%rsp), %rdi
+// 	callq	_Unwind_Resume@PLT
+// 	ud2
 // .Lfunc_end0:
 // .size	inline, .Lfunc_end0-inline
 // 	.cfi_endproc
@@ -189,7 +190,7 @@ func @inline {
 // .Lcst_begin0:
 // 	.uleb128 .Leh0_1-.Lfunc_begin0
 // 	.uleb128 .Leh0_2-.Leh0_1
-// 	.uleb128 .LBB0_3-.Lfunc_begin0
+// 	.uleb128 .LBB0_12-.Lfunc_begin0
 // 	.uleb128 0
 // 	.uleb128 .Leh0_2-.Lfunc_begin0
 // 	.uleb128 .Lfunc_end0-.Leh0_2
@@ -199,12 +200,12 @@ func @inline {
 // .section	.rodata.inline,"aG",@progbits,inline,comdat
 // .p2align	2
 // .LJTI0_0_inline:
+// 	.long	.LBB0_3-.LJTI0_0_inline
+// 	.long	.LBB0_4-.LJTI0_0_inline
+// 	.long	.LBB0_5-.LJTI0_0_inline
 // 	.long	.LBB0_6-.LJTI0_0_inline
 // 	.long	.LBB0_7-.LJTI0_0_inline
 // 	.long	.LBB0_8-.LJTI0_0_inline
 // 	.long	.LBB0_9-.LJTI0_0_inline
 // 	.long	.LBB0_10-.LJTI0_0_inline
-// 	.long	.LBB0_11-.LJTI0_0_inline
-// 	.long	.LBB0_12-.LJTI0_0_inline
-// 	.long	.LBB0_13-.LJTI0_0_inline
 // ```

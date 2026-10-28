@@ -166,8 +166,15 @@ and loop compaction keep ordinary conditional regions and loops together.
 4. **Placement.** A walk from the entry follows the links. Where a chain ends
    it continues with the most frequent successor that can be reached by
    fall-through and that nothing links to yet,
-   and failing that with the oldest chain some placed block branches to (a
-   FIFO worklist). A ring is cut where the walk first reaches it: entering the
+   and failing that with the hottest chain some placed block branches to,
+   by the frequency of its first block, the one found first on a tie. That
+   is LLVM's choice from its worklist (`selectBestCandidateBlock()`): a
+   rarely taken branch to an error path is found early but placed after
+   the hotter chains found later, rather than between them, where it would
+   take up cache lines of the hot code and lengthen its branches. Loop
+   compaction (step 5) then keeps each loop's members together, so a cold
+   member goes to the end of its loop rather than of the function. A ring
+   is cut where the walk first reaches it: entering the
    loop `header -> body -> latch -> header` at the header cuts the link out of
    the header, and the loop is laid out `body, latch, header`. That is the
    rotation: the latch falls through into the header, the header's exit falls
@@ -420,9 +427,19 @@ the cut by cost (step 6) came later.
 - **Bounded padding.** LLVM can cap the bytes spent on one alignment
   (`getMaxPermittedBytesForAlignment`, 0 on x86). A cap would matter for
   alignments beyond 16 bytes or when padding runs on a fall-through.
-- **Cold code at the end.** Blocks with low frequency — error paths, the
-  `abort` after a failed check — could go after everything hot rather than
-  where the walk happens to reach them.
+- **Cold code at the end.** The walk takes the hottest pending chain next,
+  but a chain still extends into a cold fall-through successor, and loop
+  compaction keeps a loop's cold members inside it. Blocks with low
+  frequency — error paths, the `abort` after a failed check — could go
+  after everything hot of the function. LLVM keeps them in their loop too
+  unless it has profile data (`collectLoopBlockSet()`).
+- **Ties between the arms of a branch.** On equal estimates the not-taken
+  edge wins: the false successor of the IR branch, since instruction
+  selection branches to the true one. LLVM keeps the original block order
+  instead, which usually puts the `then` arm first. Breaking ties towards
+  the taken edge instead was tried and lost (`doc/benchmark_log.md`,
+  2026-10-28): the IR's block order, not the edge order, would be the
+  thing to follow.
 - **Layout-aware tail duplication.** Duplication after layout copies a
   small block only where layout already left a jump to it. Deciding the
   copies while linking, as LLVM's `MachineBlockPlacement` does, could also

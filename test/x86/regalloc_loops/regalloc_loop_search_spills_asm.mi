@@ -96,7 +96,7 @@ func @boyer_moore scheduled {
 // 	.cfi_startproc
 // 	movq	$-1, %rax
 // 	cmpl	%esi, %ecx
-// 	jg	.LBB0_2
+// 	jg	.LBB0_10
 // 	pushq	%rbp
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %rbp, -16
@@ -127,54 +127,38 @@ func @boyer_moore scheduled {
 // 	movq	%rdi, %r15
 // 	movq	%rcx, %rbp
 // 	movq	%r8, %r13
-// 	jmp	.LBB0_6
-// .LBB0_2:
-// 	.cfi_def_cfa_offset 8
-// 	.cfi_restore %rbp
-// 	.cfi_restore %r15
-// 	.cfi_restore %r14
-// 	.cfi_restore %r13
-// 	.cfi_restore %r12
-// 	.cfi_restore %rbx
-// 	retq
+// 	jmp	.LBB0_5
 // 	.p2align	4
-// .LBB0_3:
-// 	.cfi_def_cfa_offset 80
-// 	.cfi_offset %rbp, -16
-// 	.cfi_offset %r15, -24
-// 	.cfi_offset %r14, -32
-// 	.cfi_offset %r13, -40
-// 	.cfi_offset %r12, -48
-// 	.cfi_offset %rbx, -56
+// .LBB0_2:
 // 	addl	%r12d, %r10d
 // 	leal	(%r10,%rbp), %ecx
 // 	cmpl	%ebx, %ecx
-// 	jg	.LBB0_7
+// 	jg	.LBB0_6
 // 	movl	%r10d, %r12d
-// .LBB0_5:
+// .LBB0_4:
 // 	movq	%rcx, %r10
-// .LBB0_6:
+// .LBB0_5:
 // 	movslq	%r10d, %r10
 // 	movzbl	-1(%r15,%r10), %r10d
 // 	movl	(%r13,%r10,4), %r10d
 // 	testl	%r10d, %r10d
-// 	jne	.LBB0_3
-// .LBB0_7:
+// 	jne	.LBB0_2
+// .LBB0_6:
 // 	movslq	%r12d, %rax
 // 	leaq	(%r15,%rax), %rsi
 // 	movq	8(%rsp), %rdi
 // 	movq	%r14, %rdx
 // 	callq	bcmp@PLT
 // 	cmpl	%ebx, %r12d
-// 	jge	.LBB0_9
+// 	jge	.LBB0_8
 // 	testl	%eax, %eax
 // 	je	.LBB0_11
-// .LBB0_9:
+// .LBB0_8:
 // 	movl	(%rsp), %eax
 // 	addl	%eax, %r12d
 // 	leal	(%r12,%rbp), %ecx
 // 	cmpl	%ebx, %ecx
-// 	jle	.LBB0_5
+// 	jle	.LBB0_4
 // 	movq	$-1, %rax
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 56
@@ -191,8 +175,22 @@ func @boyer_moore scheduled {
 // 	popq	%rbp
 // 	.cfi_def_cfa_offset 8
 // 	retq
+// .LBB0_10:
+// 	.cfi_restore %rbp
+// 	.cfi_restore %r15
+// 	.cfi_restore %r14
+// 	.cfi_restore %r13
+// 	.cfi_restore %r12
+// 	.cfi_restore %rbx
+// 	retq
 // .LBB0_11:
 // 	.cfi_def_cfa_offset 80
+// 	.cfi_offset %rbp, -16
+// 	.cfi_offset %r15, -24
+// 	.cfi_offset %r14, -32
+// 	.cfi_offset %r13, -40
+// 	.cfi_offset %r12, -48
+// 	.cfi_offset %rbx, -56
 // 	movq	%r12, %rax
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 56
