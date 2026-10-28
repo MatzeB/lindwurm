@@ -517,6 +517,18 @@ operation; the allocator takes the first that helps. So the live coefficient of 
 and the dying partial sum is overwritten. Two operands holding the same
 value never trade places: nothing would change but the last-use bookkeeping.
 
+A tied operand that lives on also trades places with a rematerializable
+operand that holds no register at the operation: the constant is rebuilt in
+the result's register, where it dies, and the other value is read where it
+is. Without the trade the allocator copied the value to the result's
+register and rebuilt the constant beside it, one instruction more: zstd's
+doubleFast hashes multiply a position that lives on by a 64-bit prime the
+loop has no register for, `mov %rcx,%rdx; movabs $K,%r9; imul %r9,%rdx`
+where `movabs $K,%rdx; imul %rcx,%rdx` does
+(test/x86/regalloc/commute_rematerialized.mi). Last uses mark operands, so
+the constant's marker moves with it, and the value read in place is pinned
+while the result's register is chosen.
+
 x86 lists the legal trades in `x86/instruction_lists.py`: integer `add`,
 `and`, `or`, `xor`, `test` and `imul` of every width, scalar `addss`/`sd`
 and `mulss`/`sd` (whose upper lanes only scalar values use, so nothing reads

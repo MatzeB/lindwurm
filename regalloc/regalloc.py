@@ -1563,7 +1563,10 @@ def _pin_fixed_and_tied(
             # Commute when the other operand's register suits the tied result
             # better: it holds the desired register, or it dies here and can
             # simply be overwritten where this operand would need a copy.
+            # Also when this operand lives on and the other is a constant in
+            # no register: rebuilt in the result's register, it needs no copy.
             commuted = False
+            rebuilt = False
             for commutation_info in state.ctx.can_commute(operation):
                 other: int | None
                 if commutation_info.index0 == index:
@@ -1614,10 +1617,31 @@ def _pin_fixed_and_tied(
                             last_uses.add(operand)
                         commuted = True
                         break
+                    if (
+                        not same
+                        and not last_use
+                        and current_register is not None
+                        and other_register is None
+                        and _is_rematerializable(_origin(state.ctx, other_value))
+                    ):
+                        commutation_info.commute(operation)
+                        # Last uses mark operands: the constant's moves with
+                        # it, and the value now read in place keeps its
+                        # register while the result's is chosen.
+                        if other_operand in last_uses:
+                            last_uses.remove(other_operand)
+                            last_uses.add(operand)
+                        pinned.add(current_value)
+                        rebuilt = True
+                        break
             if commuted:
                 # No need to update `value`, `current_register`, etc. as we
                 # immediately continue.
                 continue
+            if rebuilt:
+                operand_value = operand.value
+                current_value, current_register = _remap_operand(state, operand)
+                assert current_register is None
 
             if last_use and _tie_coalesces(
                 state,
