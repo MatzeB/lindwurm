@@ -336,6 +336,52 @@ instructions in longer branch encodings.
   → 21.2M instructions but 133.7M → 107.9M bytes; sqlite3VdbeExec 243 →
   234 executed lines.
 
+## 2026-10-28: x87 integer conversion selection (codex11_x87)
+
+The first fix selects `fisttp` for signed conversion when SSE3 is enabled,
+retains the control-word fallback for older targets, and supplies narrow
+signed/unsigned conversions plus full unsigned i64 conversion in both
+directions. Unsigned fp80-to-i64 subtracts 2^63 conditionally before signed
+conversion and restores the integer high bit; unsigned i64-to-fp80 corrects
+a signed conversion by exactly 2^64 for negative input bits. These thresholds
+are exactly representable in extended precision. The fptoui input range is
+tested through 2^64−2048 via double inputs and through 2^64−1 by an internal
+unsigned roundtrip; signed i64 endpoints roundtrip without binary64 loss.
+
+`fp80_conversions.mi` checks selection with and without SSE3;
+`cg.fp80_conversions.t` runs the LLVM IR checker against llpc and llc `-O3
+-relocation-model=pic`. The checker repeats all 4 rounding modes 32 times,
+checks truncation independently of the mode and verifies that the mode is
+preserved. NaN/out-of-range float-to-integer results are poison and are not
+given expected integer values. Direct and oracle runtime checks passed.
+Lint passed; the full suite passed **8,618 tests, 364 skipped**, in **46.11 s**.
+
+Fresh baseline DynamoRIO data is retained in
+`/tmp/codex11-x87-baseline-profile.json`, work `run-p_ket3zb`, from the
+unchanged compiler at `f449fccd`. IR digests with default clang 23.1.0/native:
+
+| Program | IR SHA-256 | fp80 in optimized IR |
+|---|---|---|
+| sqlite3 | `1643e85ee5efb9cb762e583417a59d4e057be2db7301600351024e26fbc78b99` | yes |
+| automotive-basicmath | `e0405d30b8a487ed12407b6f1bcc93846689ca2f17f2a6086b1d386e0b7f1fef` | yes, cubic.c |
+| spirit | `c0cba41e7ee496150b769466483cf94d5bb57be6658578e51c968f01e7cd7036` | no |
+| consumer-lame | `2e2136071dc4e24cd51497c375f525b4cb8519c76cde02441047a77c129e435e` | no |
+
+Source spelling alone over-selects long-double benchmarks: spirit and lame
+have no optimized fp80 IR here and become controls, not x87 improvement
+claims. The immutable IR set is `data/376abd92b9d7ce61dbc7868acd4476ff5f13796cbaa0f4fbf7f70752cf2281ce.ll_files`
+under the existing state. Baseline whole-function counts including padding:
+
+| Function | llpc executed instructions | llc executed instructions |
+|---|---:|---:|
+| sqlite3 vxprintf | 7,560,788 | 5,134,132 |
+| basicmath SolveCubic | 14,797,419 | 4,950,609 |
+
+The pinned baseline checkout `/tmp/codex11-x87-base` is at `c103c999` with
+identical generated tables; it supports explicit base/fix comparisons while
+this branch continues. Per-fix measurements will name the measured commit.
+
+
 ## 2026-10-28: x87 sweep baseline (codex11_x87)
 
 Branch `codex11_x87` starts at `c103c999` (the local project main, fetched

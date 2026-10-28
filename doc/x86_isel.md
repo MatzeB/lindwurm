@@ -1272,11 +1272,19 @@ store XMM inputs into a private frame scratch area, compute with x87, store the
 including across branches and calls. No stack-register allocator is needed.
 
 Supported operations are add/subtract/multiply/divide, fneg, comparisons,
-selects, constants, phis, float/double extension and truncation, signed i32/i64
-conversions, and `llvm.fmuladd.f80` (separate multiply/add, even on FMA targets).
-Integer conversion temporarily selects truncation in the x87 control word and
-restores the original word. Ordinary default-environment FP semantics apply;
-constrained operations and dynamic rounding are unsupported.
+selects, constants, phis, float/double extension and truncation, signed and
+unsigned integer conversions through i64, and `llvm.fmuladd.f80` (separate
+multiply/add, even on FMA targets). Integer conversion uses `fisttp` when SSE3
+is enabled: it truncates independently of the ambient rounding mode without
+changing the x87 control word. Older targets temporarily select truncation in
+the control word, then restore it. Narrow results use a signed conversion wide
+enough to contain every valid result. Unsigned i32 uses the signed i64 form;
+unsigned i64 conditionally subtracts the exactly representable upper-half
+threshold and restores the high bit after signed conversion. Unsigned i64
+inputs convert as signed and add the exactly representable correction for a
+negative input. All these sequences balance the x87 stack. Out-of-range and
+NaN integer conversions retain LLVM's poison semantics. Ordinary
+default-environment FP semantics apply; constrained operations are unsupported.
 
 The scratch area is private and shared by these indivisible pseudos. They depend
 on FrameSetup, so placement cannot move them before stack allocation. They
@@ -1288,8 +1296,8 @@ allocation. Scratch traffic makes this a correctness implementation rather than
 an efficient x87 scheduler; instruction cost estimates do not yet price each
 sequence in detail.
 
-The external fp80 calling convention, explicit fp80 loads/stores, unsigned
-conversions and the other extended-precision intrinsics remain unsupported.
+The external fp80 calling convention, explicit fp80 loads/stores and the other
+extended-precision intrinsics remain unsupported.
 SQLite's formatting and numeric parsing use the supported internal subset.
 
 ## Scalar floating-point selects

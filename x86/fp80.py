@@ -157,6 +157,41 @@ TO_INT = {
     )
     for bits, cls, move, suffix in ((32, CLS_GR32, "l", "l"), (64, CLS_GR64, "q", "ll"))
 }
+TO_INT_TRUNCATE = {
+    bits: _opcode(
+        f"X87_80TOSI{bits}_TRUNCATE",
+        f"movups\t$src1, $a\n\tfldt\t$a\n\tfisttp{suffix}\t$b\n\tmov{move}\t$b, $dst",
+        destination=cls,
+    )
+    for bits, cls, move, suffix in ((32, CLS_GR32, "l", "l"), (64, CLS_GR64, "q", "ll"))
+}
+FROM_UINT64 = _opcode(
+    "X87_UI64TO80",
+    "movq\t$src1, $a\n\tfildll\t$a\n\ttestq\t$src1, $src1\n\tjns\t1f\n\t"
+    "movl\t$1602224128, $b\n\tfadds\t$b\n1:\n\tfstpt\t$b\n\tmovups\t$b, $dst",
+    source=CLS_GR64,
+    flags=True,
+)
+TO_UINT64 = {
+    truncate: _opcode(
+        "X87_80TOUI64" + ("_TRUNCATE" if truncate else ""),
+        "movups\t$src1, $a\n\tmovl\t$1593835520, $b\n\t"
+        + (
+            ""
+            if truncate
+            else "fnstcw\t$cw\n\tfnstcw\t$trunc_cw\n\torw\t$3072, $trunc_cw\n\t"
+            "fldcw\t$trunc_cw\n\t"
+        )
+        + "fldt\t$a\n\tflds\t$b\n\tfxch\t%st(1)\n\t"
+        "fucomi\t%st(1), %st\n\tfldz\n\tfcmovnb\t%st(2), %st\n\t"
+        "fstp\t%st(2)\n\tfsubp\t%st, %st(1)\n\t"
+        + ("fisttpll\t$b\n\t" if truncate else "fistpll\t$b\n\tfldcw\t$cw\n\t")
+        + "setae\t$a\n\tmovzbq\t$a, $dst\n\tshlq\t$63, $dst\n\txorq\t$b, $dst",
+        destination=CLS_GR64,
+        flags=True,
+    )
+    for truncate in (False, True)
+}
 OPCODES = (
     *BINARY.values(),
     *COMPARE.values(),
@@ -164,4 +199,7 @@ OPCODES = (
     *TRUNCATE.values(),
     *FROM_INT.values(),
     *TO_INT.values(),
+    *TO_INT_TRUNCATE.values(),
+    FROM_UINT64,
+    *TO_UINT64.values(),
 )

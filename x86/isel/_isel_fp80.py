@@ -57,7 +57,10 @@ def _select(
         operands,
         strict=True,
     ):
-        isel._isel_reg_op(ctx, operation, spec, value)
+        if g.is_selected(value, ctx.function):
+            add_reg_op(operation, spec, value)
+        else:
+            isel._isel_reg_op(ctx, operation, spec, value)
     if ctx.fp80_scratch is None:
         ctx.fp80_scratch = StackObject(
             48, 16, name="fp80.scratch", does_not_escape=True
@@ -77,7 +80,12 @@ def _select(
             0,
         )
     result = add_reg_res(operation, opcode.RES_dst)
-    if opcode in (*opcodes.TO_INT.values(), *opcodes.COMPARE.values()):
+    if opcode in (
+        *opcodes.TO_INT.values(),
+        *opcodes.COMPARE.values(),
+        opcodes.FROM_UINT64,
+        *opcodes.TO_UINT64.values(),
+    ):
         add_reg_res(operation, opcode.RES_EFLAGS)
     return result
 
@@ -126,15 +134,35 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
                 opcodes.EXTEND[g.value_type(value.operands[0].value)],
                 g.data_inputs(value),
             )
-        if value.name is generic_ops.I_SIToFP:
+        if value.name in (generic_ops.I_SIToFP, generic_ops.I_UIToFP):
             source = g.value_type(value.operands[0].value)
-            if isinstance(source, IntegerType) and source.bits in opcodes.FROM_INT:
-                return _select(
-                    ctx,
-                    value,
-                    opcodes.FROM_INT[source.bits],
-                    g.data_inputs(value),
+            if isinstance(source, IntegerType) and 1 <= source.bits <= 64:
+                unsigned = value.name is generic_ops.I_UIToFP
+                operand = value.operands[0].value
+                carrier = 32 if source.bits < 32 else 64
+                if source.bits != 32 and source.bits < carrier:
+                    operand = isel._isel_extended(
+                        ctx,
+                        isel_parent(ctx, value),
+                        operand,
+                        source.bits,
+                        carrier,
+                        signed=not unsigned,
+                    )
+                elif unsigned and source.bits == 32:
+                    operand = isel._register_move(
+                        ctx, isel_parent(ctx, value), ins.I_MOV32rr, operand
+                    )
+                opcode = (
+                    opcodes.FROM_UINT64
+                    if unsigned and source.bits == 64
+                    else opcodes.FROM_INT[
+                        64
+                        if source.bits > 32 or (unsigned and source.bits == 32)
+                        else 32
+                    ]
                 )
+                return _select(ctx, value, opcode, [operand])
         if value.name is generic_ops.I_FNeg:
             return vectors._binary(
                 ctx,
@@ -164,7 +192,8 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
             return None
         raise ValueError(f"Unsupported internal fp80 operation: {type(value).__name__}")
     if (
-        value.name in (generic_ops.I_FPTrunc, generic_ops.I_FPToSI)
+        value.name
+        in (generic_ops.I_FPTrunc, generic_ops.I_FPToSI, generic_ops.I_FPToUI)
         and g.value_type(value.operands[0].value) is typ_x86_fp80
     ):
         if (
@@ -177,14 +206,24 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
                 opcodes.TRUNCATE[g.value_type(value.results[0])],
                 g.data_inputs(value),
             )
-        if (
-            isinstance(g.value_type(value.results[0]), IntegerType)
-            and g.integer_bits(value.results[0]) in opcodes.TO_INT
+        if isinstance(g.value_type(value.results[0]), IntegerType) and (
+            1 <= (bits := g.integer_bits(value.results[0])) <= 64
         ):
+            truncate = X86Feature.FeatureSSE3 in ctx.policy.features
+            unsigned = value.name is generic_ops.I_FPToUI
+            if unsigned and bits == 64:
+                opcode = opcodes.TO_UINT64[truncate]
+            else:
+                width = 64 if bits > 32 or (unsigned and bits == 32) else 32
+                opcode = (
+                    opcodes.TO_INT_TRUNCATE[width]
+                    if truncate
+                    else opcodes.TO_INT[width]
+                )
             return _select(
                 ctx,
                 value,
-                opcodes.TO_INT[g.integer_bits(value.results[0])],
+                opcode,
                 g.data_inputs(value),
             )
         raise ValueError("Unsupported fp80 conversion")
