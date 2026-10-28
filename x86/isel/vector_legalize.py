@@ -59,7 +59,7 @@ from x86.isel.integer_minmax import (
 from x86.isel.integer_multiply import PMADD_INTRINSICS, combine_word_products
 from x86.isel.integer_saturation import saturation_opcode
 from x86.isel.lower_generic import expand_round
-from x86.isel.vector import element_bits, require_vector_features
+from x86.isel.vector import element_bits, lane_only, require_vector_features
 from x86.isel.vector_shifts import (
     scalar_splat,
     uniform_shift_opcode,
@@ -810,10 +810,9 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         widens every short x86 vector. `<N x i1>` masks are legal where a
         compare makes them for its extensions (`operation_action()` rejects
         the others)."""
-        element = typ.element_type
-        if element == typ_i1:
+        if typ.element_type == typ_i1:
             return TypeAction.LEGAL
-        if isinstance(element, IntegerType) and element.bits not in (8, 16, 32, 64):
+        if lane_only(typ):
             return TypeAction.SCALARIZE
         parts = self.pieces(typ, layout)
         if parts == (typ,):
@@ -1054,10 +1053,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         """An insert is one instruction where `_cheap_insert()` says so,
         else a mask, a shift and an or. An extract is one `pextrw`, with
         SSE4.1 one `pextrb/d/q` or `extractps`, else a shuffle and a move."""
-        element = typ.element_type
-        if element == typ_i1 or (
-            isinstance(element, IntegerType) and element.bits not in (8, 16, 32, 64)
-        ):
+        if typ.element_type == typ_i1 or lane_only(typ):
             # Lanes of masks, or of a type that only goes lane by lane.
             return 3, 2
         bits = element_bits(typ)
@@ -1111,9 +1107,10 @@ def _component_policy(
             typ = g.value_type(value)
             if not isinstance(typ, VectorType):
                 continue
-            if typ.element_type == typ_i1:
+            if typ.element_type == typ_i1 or lane_only(typ):
                 # The mask of a compare its extensions read has their
-                # lanes; what makes or reads any other unrolls.
+                # lanes; what makes or reads any other unrolls, as does
+                # what touches lanes no register holds.
                 continue
             bits = element_bits(typ) * typ.num_elements
             if bits % 256 and not _legal_bits(bits):
@@ -1148,6 +1145,7 @@ def _vector_types(operation: Operation) -> list[VectorType]:
         if v.type is not type_state
         and isinstance(t := g.value_type(v), VectorType)
         and t.element_type != typ_i1
+        and not lane_only(t)
     ]
 
 

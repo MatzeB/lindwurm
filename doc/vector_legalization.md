@@ -141,7 +141,11 @@ type and per operation instead of per graph.
 - **promote**: integer lanes of another width, as `<N x i1>` masks get the
   lanes of the compare that makes them, or `<4 x i24>` gets `i32` lanes;
 - **scalarize**: a one-lane vector, or lanes no vector of the target holds
-  (wider than 64 bits), as separate scalars for scalar legalization.
+  (wider than 64 bits), as separate scalars for scalar legalization. x86
+  scalarizes integer lanes of any width but 8, 16, 32 and 64 bits this way
+  (`lane_only()`), `<2 x i2>` and `<4 x i24>` too, rather than promoting
+  them; its policy leaves such types out wherever it sizes the vectors of
+  a graph, as it does masks.
 
 The action depends on the type and the target's features alone, not on the
 operations around the value. Block arguments, constants and the values
@@ -309,6 +313,13 @@ vector operations before types are legalized, independent of them:
   selects each lane over the previous result in increasing lane order,
   starting from the supplied fallback. This keeps the highest active lane,
   preserves its bits, and returns the fallback for an empty mask.
+- Packed memory (`_packed_memory()` in `expand_vector_operations()`): the
+  data layout packs lanes that are no whole bytes, lane 0 in the low bits,
+  and pads the vector only to a whole byte, so a load or store of
+  `<4 x i2>` is one of `i8`, a bitcast taking the integer apart or putting
+  it together lane by lane, as LLVM's `scalarizeVectorLoad()` and
+  `scalarizeVectorStore()` go through an integer. The access keeps its
+  attributes and state; element-wise accesses are left alone.
 - Aggregates with vector members: `insertvalue`/`extractvalue` of a
   vector of a legal type need nothing. An illegal one would have to be
   taken apart into its members first, as `ComputeValueVTs()` does (step 5
@@ -502,8 +513,10 @@ code shows in the existing captures and is checked there.
    any set lane, still promotes even when another reader goes lane by lane
    (cttz_shared_mask.mi).
    Lanes of other integer widths (`<4 x i24>`) still go lane by lane, as
-   scalar legalization then promotes each one; the benchmark IR has none,
-   and lanes over 64 bits scalarize as before.
+   scalar legalization then promotes each one, and lanes over 64 bits
+   scalarize as before. Since LLVM 23, libquantum's `quantum_gate2` tests
+   two lanes of a compare at once through `bitcast <4 x i1> to <2 x i2>`;
+   the bitcast and the compare go lane by lane (odd_lanes_legalize.mi).
 9. **YMM registers** (done, differently than planned). An operation
    without a 256-bit form works on 128-bit halves, taken out of its YMM
    values and put back together (`narrow_lanes()`, `vextracti128`/

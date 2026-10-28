@@ -217,7 +217,6 @@ def test_division_lanes_remain_in_the_state_chain() -> None:
             "store volatile <4 x double> zeroinitializer, ptr %p\n ret void",
             "volatile or atomic",
         ),
-        ("%v = load <3 x i5>, ptr %p\n ret void", "packed vector memory"),
         ("%v = load <vscale x 4 x i32>, ptr %p\n ret void", "scalable"),
     ],
 )
@@ -225,6 +224,26 @@ def test_rejected_memory_forms(body: str, match: str) -> None:
     source, function = _transfer(f"define void @f(ptr %p) {{ {body} }}")
     with pytest.raises(ValueError, match=match):
         _legalize(source, function)
+
+
+def test_packed_lanes_are_accessed_as_an_integer() -> None:
+    """Five-bit lanes are packed into 15 bits: one load of i15 and one
+    store, the lanes taken apart and put together around them."""
+    source, function = _transfer("""
+        define void @f(ptr %p, ptr %q) {
+            %v = load volatile <3 x i5>, ptr %p
+            %r = add <3 x i5> %v, <i5 1, i5 2, i5 3>
+            store <3 x i5> %r, ptr %q
+            ret void
+        }
+    """)
+    assert _legalize(source, function)
+    (load,) = _ops(function, ops.I_Load)
+    (store,) = _ops(function, ops.I_Store)
+    assert g.value_type(load.results[0]) == IntegerType(15)
+    assert g.attr(load, "volatile")
+    assert g.value_type(store.operands[0].value) == IntegerType(15)
+    assert len(_ops(function, ops.I_Add)) == 3
 
 
 def test_target_intrinsic_on_an_illegal_type() -> None:

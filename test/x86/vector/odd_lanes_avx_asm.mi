@@ -1,0 +1,522 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Vectors of integer lanes no register holds from odd_lanes_avx.ll, run to
+// emission with AVX2: the lanes go one by one (doc/vector_legalization.md,
+// "Type actions"), the two-bit lanes of a compare from its lanes' scalar
+// compares, and packed two-bit lanes in memory as one byte. odd_lanes_check.ll
+// runs them (cg.odd_lanes.t).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @low_pair(ptr, i32) #0
+declare i32 @high_pair(<4 x i32>, <4 x i32>) #0
+declare i32 @nibbles(<8 x i16>) #0
+declare <4 x i32> @pairs_to_mask(i8, <4 x i32>, <4 x i32>) #0
+declare i32 @add_i3(<4 x i32>, <4 x i32>) #0
+declare <4 x i32> @sext_i5(<4 x i32>) #0
+declare <4 x i32> @mul_i24(<4 x i32>, <4 x i32>) #0
+declare i32 @insert_i12(ptr, i32) #0
+declare <2 x i64> @lshr_i48(<2 x i64>) #0
+declare void @add_i128(ptr, ptr, ptr) #0
+declare i32 @load_i2(ptr) #0
+declare void @store_i2(ptr, <4 x i32>) #0
+attributes #0 = { "target-features"="+avx,+avx2,+sse4.1,+sse4.2" }
+}
+g = import generic
+func @low_pair {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i2> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<4 x float>> = g.constant [constant="<4 x float> zeroinitializer"]
+    %v:llvm<<4 x float>>, %5:state = g.load [align=4] %p, %0
+    %m:llvm<<4 x i1>> = g.fcmp [pred=$g.une] %v, %4
+    %pairs:llvm<<2 x i2>> = g.bitcast %m
+    %low:llvm<i2> = g.extract_element %pairs, %3
+    %none:llvm<i1> = g.icmp [pred=$g.eq] %low, %2
+    %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %none, %1, %x
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// low_pair:
+// 	.cfi_startproc
+// 	vmovss	(%rdi), %xmm0
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	vucomiss	%xmm1, %xmm0
+// 	setne	%al
+// 	setp	%cl
+// 	orl	%ecx, %eax
+// 	vmovss	4(%rdi), %xmm0
+// 	xorl	%ecx, %ecx
+// 	xorl	%edx, %edx
+// 	vucomiss	%xmm1, %xmm0
+// 	setne	%cl
+// 	setp	%dl
+// 	orl	%edx, %ecx
+// 	shll	$1, %ecx
+// 	xorl	%edx, %edx
+// 	orl	%edx, %eax
+// 	orl	%ecx, %eax
+// 	testl	%eax, %eax
+// 	movl	%esi, %eax
+// 	cmovel	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @high_pair {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %1:llvm<i64> = g.iconst [1]
+    %m:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %a, %b
+    %pairs:llvm<<2 x i2>> = g.bitcast %m
+    %high:llvm<i2> = g.extract_element %pairs, %1
+    %r:llvm<i32> = g.zext %high
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// high_pair:
+// 	.cfi_startproc
+// 	vpextrd	$2, %xmm0, %eax
+// 	vpextrd	$3, %xmm0, %ecx
+// 	vpextrd	$2, %xmm1, %edx
+// 	xorl	%esi, %esi
+// 	cmpl	%edx, %eax
+// 	vpextrd	$3, %xmm1, %eax
+// 	setg	%sil
+// 	cmpl	%eax, %ecx
+// 	movl	$0, %eax
+// 	setg	%al
+// 	xorl	%ecx, %ecx
+// 	orl	%esi, %ecx
+// 	shll	$1, %eax
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @nibbles {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %a:llvm<<8 x i16>>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %m:llvm<<8 x i1>> = g.icmp [pred=$g.slt] %a, %3
+    %n:llvm<<2 x i4>> = g.bitcast %m
+    %lo:llvm<i4> = g.extract_element %n, %2
+    %hi:llvm<i4> = g.extract_element %n, %1
+    %l:llvm<i32> = g.zext %lo
+    %h:llvm<i32> = g.zext %hi
+    %r:llvm<i32> = g.add %l, %h
+    g.return
+    > ^exit %0, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// nibbles:
+// 	.cfi_startproc
+// 	vmovd	%xmm0, %eax
+// 	xorl	%ecx, %ecx
+// 	testw	%ax, %ax
+// 	sets	%cl
+// 	xorl	%eax, %eax
+// 	orl	%eax, %ecx
+// 	vpextrw	$1, %xmm0, %edx
+// 	xorl	%esi, %esi
+// 	testw	%dx, %dx
+// 	sets	%sil
+// 	shll	$1, %esi
+// 	orl	%esi, %ecx
+// 	vpextrw	$2, %xmm0, %edx
+// 	xorl	%esi, %esi
+// 	testw	%dx, %dx
+// 	sets	%sil
+// 	shll	$2, %esi
+// 	orl	%esi, %ecx
+// 	vpextrw	$3, %xmm0, %edx
+// 	xorl	%esi, %esi
+// 	testw	%dx, %dx
+// 	sets	%sil
+// 	shll	$3, %esi
+// 	orl	%esi, %ecx
+// 	vpextrw	$4, %xmm0, %edx
+// 	xorl	%esi, %esi
+// 	testw	%dx, %dx
+// 	sets	%sil
+// 	orl	%esi, %eax
+// 	vpextrw	$5, %xmm0, %edx
+// 	xorl	%esi, %esi
+// 	testw	%dx, %dx
+// 	sets	%sil
+// 	shll	$1, %esi
+// 	orl	%esi, %eax
+// 	vpextrw	$6, %xmm0, %edx
+// 	xorl	%esi, %esi
+// 	testw	%dx, %dx
+// 	sets	%sil
+// 	shll	$2, %esi
+// 	orl	%esi, %eax
+// 	vpextrw	$7, %xmm0, %edx
+// 	xorl	%esi, %esi
+// 	testw	%dx, %dx
+// 	sets	%sil
+// 	shll	$3, %esi
+// 	orl	%esi, %eax
+// 	addl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pairs_to_mask {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %bits:llvm<i8>, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %t:llvm<i4> = g.trunc %bits
+    %p:llvm<<2 x i2>> = g.bitcast %t
+    %m:llvm<<4 x i1>> = g.bitcast %p
+    %r:llvm<<4 x i32>> = g.select %m, %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// pairs_to_mask:
+// 	.cfi_startproc
+// 	testb	$1, %dil
+// 	vmovd	%xmm1, %eax
+// 	vmovd	%xmm0, %ecx
+// 	cmovnel	%ecx, %eax
+// 	vmovd	%eax, %xmm2
+// 	movl	%edi, %eax
+// 	andl	$3, %eax
+// 	shrl	$1, %eax
+// 	testb	$1, %al
+// 	vpextrd	$1, %xmm1, %eax
+// 	vpextrd	$1, %xmm0, %ecx
+// 	cmovnel	%ecx, %eax
+// 	vpinsrd	$1, %eax, %xmm2, %xmm2
+// 	andl	$15, %edi
+// 	shrl	$2, %edi
+// 	testb	$1, %dil
+// 	vpextrd	$2, %xmm1, %eax
+// 	vpextrd	$2, %xmm0, %ecx
+// 	cmovnel	%ecx, %eax
+// 	vpinsrd	$2, %eax, %xmm2, %xmm2
+// 	vpextrd	$3, %xmm1, %eax
+// 	andl	$3, %edi
+// 	shrl	$1, %edi
+// 	testb	$1, %dil
+// 	vpextrd	$3, %xmm0, %ecx
+// 	cmovnel	%ecx, %eax
+// 	vpinsrd	$3, %eax, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_i3 {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %1:llvm<i32> = g.iconst [24]
+    %2:llvm<i32> = g.iconst [16]
+    %3:llvm<i32> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [3]
+    %5:llvm<i64> = g.iconst [2]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [0]
+    %x:llvm<<4 x i3>> = g.trunc %a
+    %y:llvm<<4 x i3>> = g.trunc %b
+    %s:llvm<<4 x i3>> = g.add %x, %y
+    %e:llvm<<4 x i32>> = g.zext %s
+    %r0:llvm<i32> = g.extract_element %e, %7
+    %r1:llvm<i32> = g.extract_element %e, %6
+    %r2:llvm<i32> = g.extract_element %e, %5
+    %r3:llvm<i32> = g.extract_element %e, %4
+    %s0:llvm<i32> = g.shl %r1, %3
+    %s1:llvm<i32> = g.shl %r2, %2
+    %s2:llvm<i32> = g.shl %r3, %1
+    %o0:llvm<i32> = g.or %r0, %s0
+    %o1:llvm<i32> = g.or %o0, %s1
+    %o2:llvm<i32> = g.or %o1, %s2
+    g.return
+    > ^exit %0, %o2
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// add_i3:
+// 	.cfi_startproc
+// 	vpextrd	$1, %xmm0, %eax
+// 	vpextrd	$1, %xmm1, %ecx
+// 	addl	%ecx, %eax
+// 	andl	$7, %eax
+// 	shll	$8, %eax
+// 	vmovd	%xmm0, %ecx
+// 	vmovd	%xmm1, %edx
+// 	addl	%edx, %ecx
+// 	andl	$7, %ecx
+// 	orl	%ecx, %eax
+// 	vpextrd	$2, %xmm0, %ecx
+// 	vpextrd	$2, %xmm1, %edx
+// 	addl	%edx, %ecx
+// 	andl	$7, %ecx
+// 	shll	$16, %ecx
+// 	orl	%ecx, %eax
+// 	vpextrd	$3, %xmm0, %ecx
+// 	vpextrd	$3, %xmm1, %edx
+// 	addl	%edx, %ecx
+// 	andl	$7, %ecx
+// 	shll	$24, %ecx
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sext_i5 {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %a:llvm<<4 x i32>>):
+    %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
+    %2:llvm<<4 x i5>> = g.constant [constant="<4 x i5> zeroinitializer"]
+    %3:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 3, i32 2, i32 1, i32 0>"]
+    %4:llvm<<4 x i5>> = g.poison
+    %x:llvm<<4 x i5>> = g.trunc %a
+    %r:llvm<<4 x i5>> = g.shuffle_vector %x, %4, %3
+    %neg:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %r, %2
+    %e:llvm<<4 x i32>> = g.sext %r
+    %z:llvm<<4 x i32>> = g.select %neg, %1, %e
+    g.return
+    > ^exit %0, %z
+  ^exit(%5:state, %6:llvm<<4 x i32>>):
+}
+// ```output
+// sext_i5:
+// 	.cfi_startproc
+// 	vpextrd	$3, %xmm0, %eax
+// 	shll	$27, %eax
+// 	sarl	$27, %eax
+// 	xorl	%ecx, %ecx
+// 	testl	%eax, %eax
+// 	cmovsl	%ecx, %eax
+// 	vmovd	%eax, %xmm1
+// 	vpextrd	$2, %xmm0, %eax
+// 	shll	$27, %eax
+// 	sarl	$27, %eax
+// 	testl	%eax, %eax
+// 	cmovsl	%ecx, %eax
+// 	vpinsrd	$1, %eax, %xmm1, %xmm1
+// 	vpextrd	$1, %xmm0, %eax
+// 	shll	$27, %eax
+// 	sarl	$27, %eax
+// 	testl	%eax, %eax
+// 	cmovsl	%ecx, %eax
+// 	vpinsrd	$2, %eax, %xmm1, %xmm1
+// 	vmovd	%xmm0, %eax
+// 	shll	$27, %eax
+// 	sarl	$27, %eax
+// 	testl	%eax, %eax
+// 	cmovsl	%ecx, %eax
+// 	vpinsrd	$3, %eax, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul_i24 {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %a:llvm<<4 x i32>>, %b:llvm<<4 x i32>>):
+    %x:llvm<<4 x i24>> = g.trunc %a
+    %y:llvm<<4 x i24>> = g.trunc %b
+    %p:llvm<<4 x i24>> = g.mul %x, %y
+    %e:llvm<<4 x i32>> = g.sext %p
+    g.return
+    > ^exit %0, %e
+  ^exit(%1:state, %2:llvm<<4 x i32>>):
+}
+// ```output
+// mul_i24:
+// 	.cfi_startproc
+// 	vmovd	%xmm0, %eax
+// 	vmovd	%xmm1, %ecx
+// 	imull	%ecx, %eax
+// 	shll	$8, %eax
+// 	sarl	$8, %eax
+// 	vmovd	%eax, %xmm2
+// 	vpextrd	$1, %xmm0, %eax
+// 	vpextrd	$1, %xmm1, %ecx
+// 	imull	%ecx, %eax
+// 	shll	$8, %eax
+// 	sarl	$8, %eax
+// 	vpinsrd	$1, %eax, %xmm2, %xmm2
+// 	vpextrd	$2, %xmm0, %eax
+// 	vpextrd	$2, %xmm1, %ecx
+// 	imull	%ecx, %eax
+// 	shll	$8, %eax
+// 	sarl	$8, %eax
+// 	vpinsrd	$2, %eax, %xmm2, %xmm2
+// 	vpextrd	$3, %xmm0, %eax
+// 	vpextrd	$3, %xmm1, %ecx
+// 	imull	%ecx, %eax
+// 	shll	$8, %eax
+// 	sarl	$8, %eax
+// 	vpinsrd	$3, %eax, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @insert_i12 {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>, %v:llvm<i32>):
+    %1:llvm<i36> = g.iconst [6]
+    %2:llvm<i64> = g.iconst [1]
+    %a:llvm<<3 x i32>>, %3:state = g.load [align=4] %p, %0
+    %x:llvm<<3 x i12>> = g.trunc %a
+    %t:llvm<i12> = g.trunc %v
+    %y:llvm<<3 x i12>> = g.insert_element %x, %t, %2
+    %w:llvm<i36> = g.bitcast %y
+    %s:llvm<i36> = g.lshr %w, %1
+    %r:llvm<i32> = g.trunc %s
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// insert_i12:
+// 	.cfi_startproc
+// 	movl	%esi, %eax
+// 	andl	$4095, %eax
+// 	shlq	$12, %rax
+// 	movzwl	(%rdi), %ecx
+// 	andl	$4095, %ecx
+// 	xorl	%edx, %edx
+// 	orq	%rcx, %rdx
+// 	orq	%rdx, %rax
+// 	movzwl	8(%rdi), %edi
+// 	shlq	$24, %rdi
+// 	orq	%rdi, %rax
+// 	movabsq	$68719476735, %rcx
+// 	andq	%rcx, %rax
+// 	shrq	$6, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lshr_i48 {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %a:llvm<<2 x i64>>):
+    %1:llvm<<2 x i48>> = g.constant [constant="<2 x i48> <i48 4, i48 8>"]
+    %x:llvm<<2 x i48>> = g.trunc %a
+    %s:llvm<<2 x i48>> = g.lshr %x, %1
+    %e:llvm<<2 x i64>> = g.zext %s
+    g.return
+    > ^exit %0, %e
+  ^exit(%2:state, %3:llvm<<2 x i64>>):
+}
+// ```output
+// lshr_i48:
+// 	.cfi_startproc
+// 	vmovq	%xmm0, %rax
+// 	movabsq	$281474976710655, %rcx
+// 	andq	%rcx, %rax
+// 	shrq	$4, %rax
+// 	andq	%rcx, %rax
+// 	vmovq	%rax, %xmm1
+// 	vpextrq	$1, %xmm0, %rax
+// 	andq	%rcx, %rax
+// 	shrq	$8, %rax
+// 	andq	%rcx, %rax
+// 	vpinsrq	$1, %rax, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_i128 {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<<2 x i128>>, %1:state = g.load [align=16] %a, %0
+    %y:llvm<<2 x i128>>, %2:state = g.load [align=16] %b, %0
+    %s:llvm<<2 x i128>> = g.add %x, %y
+    %3:state = g.store [align=16] %s, %out, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// add_i128:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	movq	(%rdx), %rcx
+// 	addq	%rax, %rcx
+// 	cmpq	%rax, %rcx
+// 	movq	8(%rsi), %rax
+// 	movq	8(%rdx), %r8
+// 	leaq	(%rax,%r8), %rax
+// 	movq	16(%rsi), %r8
+// 	movq	24(%rsi), %rsi
+// 	movq	16(%rdx), %r9
+// 	movq	24(%rdx), %rdx
+// 	leaq	(%rsi,%rdx), %rsi
+// 	movq	%rcx, (%rdi)
+// 	adcq	$0, %rax
+// 	movq	%rax, 8(%rdi)
+// 	addq	%r8, %r9
+// 	cmpq	%r8, %r9
+// 	movq	%r9, 16(%rdi)
+// 	adcq	$0, %rsi
+// 	movq	%rsi, 24(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load_i2 {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [4]
+    %2:llvm<i64> = g.iconst [3]
+    %3:llvm<i64> = g.iconst [0]
+    %v:llvm<<4 x i2>>, %4:state = g.load [align=1] %p, %0
+    %e:llvm<<4 x i32>> = g.zext %v
+    %r0:llvm<i32> = g.extract_element %e, %3
+    %r3:llvm<i32> = g.extract_element %e, %2
+    %s:llvm<i32> = g.shl %r3, %1
+    %r:llvm<i32> = g.or %r0, %s
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// load_i2:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %eax
+// 	movl	%eax, %ecx
+// 	andl	$3, %ecx
+// 	shrl	$6, %eax
+// 	andl	$3, %eax
+// 	shll	$4, %eax
+// 	orl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store_i2 {
+  attributes "target-features"="+avx,+avx2,+sse4.1,+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<<4 x i32>>):
+    %x:llvm<<4 x i2>> = g.trunc %a
+    %1:state = g.store [align=1] %x, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store_i2:
+// 	.cfi_startproc
+// 	vmovd	%xmm0, %eax
+// 	andl	$3, %eax
+// 	xorl	%ecx, %ecx
+// 	orl	%eax, %ecx
+// 	vpextrd	$1, %xmm0, %eax
+// 	andl	$3, %eax
+// 	shll	$2, %eax
+// 	orl	%eax, %ecx
+// 	vpextrd	$2, %xmm0, %eax
+// 	andl	$3, %eax
+// 	shll	$4, %eax
+// 	orl	%eax, %ecx
+// 	vpextrd	$3, %xmm0, %eax
+// 	shll	$6, %eax
+// 	orl	%eax, %ecx
+// 	movb	%cl, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

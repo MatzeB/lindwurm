@@ -481,15 +481,7 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
             or g.attr(operation, "elementwise", False)
         ):
             return "Cannot split volatile or atomic vector memory"
-        typ = (
-            g.value_type(operation.results[0])
-            if name is ops.I_Load
-            else g.value_type(operation.operands[0].value)
-        )
-        assert isinstance(typ, VectorType)
-        element = typ.element_type
-        if isinstance(element, IntegerType) and element.bits % 8:
-            return "Cannot scalarize packed vector memory"
+        # Packed lanes became integer accesses (`_packed_memory()`).
     elif name in (ops.I_ExtractElement, ops.I_InsertElement):
         if g.int_constant(g.data_inputs(operation)[-1]) is None:
             if operation not in ctx.stacked:
@@ -2749,8 +2741,12 @@ def expand_vector_operations(
     the min/max that the second walk may expand, along with abs. `legalize_vectors()`
     starts with this; a target whose masks become integer lanes before
     (isel/vector_masks.py) calls it first, so that the compares and selects
-    of expanded min/max do as well."""
+    of expanded min/max do as well. Memory of lanes that are no whole bytes
+    becomes an integer access (`_packed_memory()`), whatever the policy."""
     changed = False
+    for block in function:
+        for operation in list(block.operations):
+            changed |= _packed_memory(operation)
     for block in function:
         for operation in list(block.operations):
             if (
@@ -2780,6 +2776,43 @@ def expand_vector_operations(
                 replace_pure(operation, _shift_abs(operation))
                 changed = True
     return changed
+
+
+def _packed_memory(operation: Operation) -> bool:
+    """Load or store a vector of lanes that are no whole bytes, `<4 x i2>`,
+    as the integer of its bits, which a bitcast takes apart or puts
+    together: the data layout packs such lanes, lane 0 in the low bits on a
+    little-endian target, and pads the vector only to a whole byte, as
+    LLVM's `scalarizeVectorLoad()` and `scalarizeVectorStore()` do through
+    an integer. The access keeps its attributes and its state; whether it
+    happened. Element-wise accesses stay as they are."""
+    if operation.name is ops.I_Load:
+        value = operation.results[0]
+    elif operation.name is ops.I_Store:
+        value = operation.operands[0].value
+    else:
+        return False
+    typ = g.value_type(value)
+    if (
+        not isinstance(typ, VectorType)
+        or not isinstance(typ.element_type, IntegerType)
+        or typ.element_type.bits % 8 == 0
+        or g.attr(operation, "elementwise", False)
+    ):
+        return False
+    integer = IntegerType(typ.element_type.bits * typ.num_elements)
+    if operation.name is ops.I_Store:
+        packed = emit_before(operation, ops.I_BitCast, integer, (value,))
+        operation.operands[0].set(packed.results[0])
+        return True
+    uses = list(value.uses)
+    value.type = LLVMValueType(integer)
+    block = operation.block
+    after = block.operations[block.operations.index(operation) + 1]
+    vector = emit_before(after, ops.I_BitCast, typ, (value,))
+    for use in uses:
+        use.set(vector.results[0])
+    return True
 
 
 def _shift_abs(operation: Operation) -> Operation:

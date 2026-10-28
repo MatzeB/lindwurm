@@ -39,6 +39,19 @@ def element_bits(typ: VectorType) -> int:
     raise ValueError(f"Unsupported X86 vector element type: {element}")
 
 
+def lane_only(typ: VectorType) -> bool:
+    """Integer lanes of a width no x86 vector register holds, `<2 x i2>` or
+    `<4 x i24>`, or wider than 64 bits: vector legalization scalarizes them
+    (doc/vector_legalization.md, "Type actions"), and `element_bits()` has
+    no answer for them."""
+    element = typ.element_type
+    return (
+        isinstance(element, IntegerType)
+        and element.bits != 1
+        and element.bits not in (8, 16, 32, 64)
+    )
+
+
 def vector_bits(typ: Type) -> int:
     assert isinstance(typ, VectorType)
     bits = element_bits(typ) * typ.num_elements
