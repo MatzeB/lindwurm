@@ -641,6 +641,51 @@ places to measure first.
   opt; nothing checks MIR's probabilities against llc's machine block
   probabilities (`llc -print-after=finalize-isel` prints them).
 
+## Block placement against LLVM's MachineBlockPlacement
+
+Compared on sqlite3 and zstd with `--code-bytes --include-padding`,
+DynamoRIO instruction rows and the executed 64-byte lines they touch
+(doc/benchmark_log.md, 2026-10-28, has the numbers). The hottest pending
+chain now goes next (doc/block_layout.md, step 4); what is left:
+
+- **The footprint is code size, not layout.** sqlite3 touches more
+  executed lines than llc's build in about the proportion by which the
+  executed instructions take more bytes; the lines a perfect packing
+  would need grow alike, and both compilers spread the hottest bytes
+  over a similar multiple of that packing. The bytes come from longer
+  encodings (more `(%rsp)` accesses than llc, which pushes and pops
+  more), see "Narrow copies and spills" and "Pushing callee-saved
+  registers"; layout cannot make that up.
+- **Ties between a branch's arms.** With no static bias (a pointer `<`
+  compare, which no LLVM heuristic covers) layout lets the IR branch's
+  false successor fall through, LLVM the block that comes next in the IR,
+  usually the `then` arm. In `sqlite3VdbeExec`'s `OP_Column` header loop
+  the `then` arm always runs and takes three branches per iteration with
+  us, one with llc. Preferring the taken edge instead lost (more jumps in
+  zstd, longer branches in sqlite3), so the IR block order itself would
+  have to reach layout; split blocks are inserted after their source and
+  do not keep it. Weigh deriving it against carrying an order number from
+  `llvm2mir` (both ends need care: inserted blocks have no IR position).
+- **Static estimates at the opcode dispatch.** In `sqlite3VdbeExec` the
+  most frequent path into the switch dispatch jumps over a never-run
+  block and a less frequent one to reach it, because the estimates make
+  the release path the likelier fall-through. llc's dispatch is entered
+  by jumps as often; it is not a difference to llc, but tail duplicating
+  the dispatch (LLVM's `TailDupIndirectBranchSize`, see "Tail
+  duplication") would remove those jumps for both.
+- **Cold blocks inside loops.** Loop compaction keeps every member of a
+  loop together, so cold members stay inside the loop (at its end, since
+  the hottest chain goes first); LLVM does the same without profile data
+  (`collectLoopBlockSet()`). Moving blocks the estimate makes very cold
+  (into `unreachable`, `noreturn` or `cold` calls) behind the function's
+  hot code would shrink sqlite3VdbeExec's hot span; a chain also still
+  extends into a cold fall-through successor where it ends.
+- **Executed padding** is lower than llc's in sqlite3 and zstd. The
+  largest, the copy loop of `ZSTD_decompressSequences`, runs about once
+  per entry but is estimated at 32 iterations and aligned by both
+  compilers (the `_PADDED_ITERATIONS` rule and LLVM's alignBlocks()); no
+  static rule tells it apart from a long loop.
+
 ## Tail duplication
 
 Small return and tail-call blocks are duplicated both before register

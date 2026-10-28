@@ -37,6 +37,108 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: block placement against llc, the hottest pending chain next
+
+Where llpc's sqlite3 and zstd code sits in the cache against llc -O3, and the
+change of `bfa325cc` (branch `claude_3_block_placement`, on main
+`ccb8007a`): when a chain ends, block layout continues with the hottest
+pending chain rather than the first one found. DynamoRIO counts only,
+`--code-bytes --include-padding`, so static and executed bytes include
+alignment padding; IR as in the entry below, llc 21.1.8. State
+`~/bench_state_claude3_leads`, every configuration from a pinned worktree.
+
+```sh
+B=".venv/bin/python $WORKTREE/scripts/bench.py --state ~/bench_state_claude3_leads"
+Z="--external-flake zstd=$HOME/dev/zstd_bench zstd/test zstd/train zstd/ref zstd/decompress"
+# llpc ccb8007a against llc: work/run-8h1_yh9f
+$B -c llpc -c llc -e '' --code-bytes --include-padding --summary-top 0 -j 12 \
+  $Z MultiSource/Applications/sqlite3
+# base ccb8007a against an experiment: exp1 work/run-hpa645fz, the change
+# (b8169663, the code of bfa325cc) work/run-hhyisu1f
+$B -c base=llpc:$BASE -c exp=llpc:$EXP -e '' --code-bytes --include-padding \
+  --summary-top 0 -j 12 $Z MultiSource/Applications/sqlite3
+# SPEC train: work/run-4xd7vgir; zstd again: work/run-a7h3g8w5
+$B --external-flake spec=bench_suites/spec2006redist -c base=llpc:$BASE \
+  -c fix=llpc:$FIX -e '' --code-bytes --include-padding --summary-top 0 -j 12 train
+```
+
+Executed 64-byte lines and the rest come from the instruction rows of the
+DynamoRIO profile: a line counts as executed when an executed instruction
+overlaps it; "ideal" is the executed bytes packed without gaps.
+
+### llpc against llc
+
+| Program | executed instructions llpc | llc | llc/llpc | executed bytes llpc | llc | llc/llpc |
+|---|---:|---:|---:|---:|---:|---:|
+| sqlite3 | 14,103,661,291 | 14,461,035,173 | 1.025 | 55,031,078,303 | 53,565,540,159 | 0.973 |
+| zstd/test | | | 1.023 | | | 0.978 |
+| zstd/train | | | 1.009 | | | 0.967 |
+| zstd/ref | | | 1.014 | | | 0.990 |
+| zstd/decompress | 52,578,508,180 | 54,140,543,128 | 1.030 | 241,616,448,131 | 249,830,055,366 | 1.034 |
+
+Static bytes with padding: sqlite3 608,901 llpc, 511,573 llc (0.840);
+zstd 759,510 and 623,902.
+
+| | executed lines | ideal | cold bytes in executed lines | executed padding |
+|---|---:|---:|---:|---:|
+| sqlite3 llpc | 3,408 | 2,249 | 73,218 | 17,490,311 instructions, 133.7M bytes |
+| sqlite3 llc | 3,069 | 2,028 | 64,412 | 37,174,930 instructions, 232.5M bytes |
+| zstd/decompress llpc | 2,094 | 1,662 | | 53.1M instructions |
+| zstd/decompress llc | 1,786 | 1,487 | | 77.4M instructions |
+
+- 99% of sqlite3's executed bytes lie in 1,211 lines for llpc (773 packed),
+  1,080 for llc (696 packed): both pack about equally badly, and the larger
+  footprint follows from the larger code, 3.95 against 3.70 bytes per
+  executed instruction.
+- sqlite3, bench_diff: llpc executes 471.98M direct jumps against llc's
+  426.69M, 864.9M taken conditional branches against 993.7M, 1.337G taken
+  branches in all against 1.420G. Its (%rsp) accesses are 1.084G against
+  1.486G, its pushes and pops far fewer.
+- sqlite3VdbeExec has +61.8M direct jumps. Its opcode dispatch is reached
+  by a jump 30.5M times with both compilers. The header loop of OP_Column
+  (15.4M iterations) takes three branches per iteration with llpc, one
+  with llc, which keeps the IR order of the arms of an unbiased branch.
+- zstd: both compilers execute the same 40,959,080 padding nops in
+  ZSTD_decompressSequences, in front of a copy loop of about 1.35
+  iterations per entry; executed padding is lower with llpc throughout.
+
+### Rejected: ties favor the taken edge (exp1)
+
+Breaking frequency ties toward the branch's taken target (IR true) in the
+diamond rule and the order of edges:
+
+| Program | executed instructions | exp1/base | executed bytes | exp1/base |
+|---|---:|---:|---:|---:|
+| sqlite3 | 14,106,259,333 | 1.000 | 55,966,869,732 | 1.017 |
+| zstd/test | 5,836,507,681 | 1.008 | 23,966,319,705 | 1.007 |
+| zstd/train | 17,647,869,872 | 1.005 | 73,624,819,406 | 1.000 |
+| zstd/ref | 50,510,906,057 | 1.004 | 215,733,382,457 | 1.005 |
+| zstd/decompress | 52,602,474,555 | 1.000 | 242,944,127,175 | 1.005 |
+| total | 140,704,017,498 | 1.002 | 612,235,518,475 | 1.006 |
+
+zstd/test and zstd/ref run 183M more direct jumps; sqlite3 executes as many
+instructions in longer branch encodings.
+
+### The hottest pending chain next
+
+| Program | static bytes base | fix | ratio | executed instructions base | fix | ratio | executed bytes base | fix | ratio |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| sqlite3 | 608,901 | 606,753 | 0.996 | 14,103,661,291 | 14,103,745,952 | 1.000 | 55,031,078,303 | 54,925,695,987 | 0.998 |
+| zstd/test | 759,510 | 757,748 | 0.998 | 5,788,580,734 | 5,788,668,070 | 1.000 | 23,802,100,629 | 23,596,067,779 | 0.991 |
+| zstd/train | | | | 17,567,532,121 | 17,567,651,715 | 1.000 | 73,598,276,983 | 73,187,014,950 | 0.994 |
+| zstd/ref | | | | 50,332,831,047 | 50,334,308,256 | 1.000 | 214,724,408,966 | 213,941,122,480 | 0.996 |
+| zstd/decompress | | | | 52,578,508,180 | 52,579,473,307 | 1.000 | 241,616,448,131 | 240,997,754,459 | 0.997 |
+| SPEC train (11) | 10,561,901 | 10,546,408 | 0.999 | 553,276,226,226 | 553,348,588,766 | 1.000 | 2,222,599,935,080 | 2,221,534,177,562 | 1.000 |
+
+- SPEC by program: 403.gcc executed bytes 1.005 at equal instructions,
+  445.gobmk arend 0.999, 456.hmmer 1.000 (+40M instructions, +0.02%),
+  462.libquantum 1.000. The llvm-test-suite run was cut short; sqlite3
+  stands for it.
+- sqlite3: executed lines 3,408 → 3,364, the lines holding 99% of the
+  executed bytes 1,211 → 1,186; direct jumps −3.6M; executed padding 17.5M
+  → 21.2M instructions but 133.7M → 107.9M bytes; sqlite3VdbeExec 243 →
+  234 executed lines.
+
 ## 2026-10-28: sqlite3 on Genoa — assembly hypotheses (codex11 step 4)
 
 These are the top 5 candidates from the **hardware-cycle** table in step 3,
@@ -428,6 +530,7 @@ Validation before timing: `bash scripts/lint.sh` passed;
 Setup, profiler building and tests were allowed to finish before timed work.
 
 
+||||||| parent of 62d0ba21 (TODO, benchmark_log: block placement against llc)
 ## 2026-10-28: llc -O2 against -O3, static code size
 
 The llc configuration compiles with `-O3` from `9d2798be` on (branch
