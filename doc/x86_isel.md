@@ -972,6 +972,16 @@ for one variable, which it does, where llc calls again.
   into the matching memory form. Contracting the input state retains sibling
   reads and maps both the load and division outputs to the new state. Narrow
   divisors keep their extension and register divide, avoiding over-reads.
+  For unsigned i64 operations, the upper-bound analysis can prove both operands
+  fit i32 and select a single native 32-bit divide. If only the divisor fits,
+  `x86/division.py` supplies a balanced pseudo that tests the dividend's upper
+  half and chooses DIV32 or DIV64. Both paths produce full-width quotient and
+  remainder; DIV32 zeroes their upper halves. The divisor's proven bound is
+  essential: an arbitrary i64 divisor must never be truncated. The pseudo
+  retains the native fixed-register inputs, outputs, state and flag clobber;
+  its explicit RDX input excludes an overlapping live divisor while the
+  width test uses RDX as scratch. A narrowed logical i64 divisor load stays
+  separate, so its access width and state are preserved.
   Before selection, `x86/isel/divrem.py` pairs a quotient and remainder of
   the same SSA operands, logical width and signedness in one block. They
   share an input state or have a state chain from the first to the second,

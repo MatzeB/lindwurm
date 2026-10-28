@@ -1,0 +1,166 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @narrow_pair(i32, i32, ptr)
+declare i64 @guarded_pair(i64, i32, ptr)
+declare i64 @wide_divisor(i32, i64, ptr)
+declare i64 @masked_pair(i64, i64, ptr)
+declare i64 @digit_loop(i64, i8, ptr)
+}
+g = import generic
+func @narrow_pair {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %out:llvm<ptr>):
+    %x:llvm<i64> = g.zext %a
+    %y:llvm<i64> = g.zext %b
+    %r:llvm<i64>, %1:state = g.urem %x, %y, %0
+    %2:state = g.store %r, %out, %1
+    %q:llvm<i64>, %3:state = g.udiv %x, %y, %2
+    g.return
+    > ^exit %3, %q
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// narrow_pair:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	movl	%esi, %esi
+// 	movq	%rdx, %rcx
+// 	xorl	%edx, %edx
+// 	divl	%esi
+// 	movq	%rdx, (%rcx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @guarded_pair {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i32>, %out:llvm<ptr>):
+    %y:llvm<i64> = g.zext %b
+    %r:llvm<i64>, %1:state = g.urem %a, %y, %0
+    %2:state = g.store %r, %out, %1
+    %q:llvm<i64>, %3:state = g.udiv %a, %y, %2
+    g.return
+    > ^exit %3, %q
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// guarded_pair:
+// 	.cfi_startproc
+// 	movl	%esi, %esi
+// 	movq	%rdx, %rcx
+// 	xorl	%edx, %edx
+// 	movq	%rdi, %rax
+// 	movq	%rax, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	xorl	%edx, %edx
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 2:
+// 	movq	%rdx, (%rcx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @wide_divisor {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i64>, %out:llvm<ptr>):
+    %x:llvm<i64> = g.zext %a
+    %q:llvm<i64>, %1:state = g.udiv %x, %b, %0
+    %r:llvm<i64>, %2:state = g.urem %x, %b, %1
+    %3:state = g.store %r, %out, %2
+    g.return
+    > ^exit %3, %q
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// wide_divisor:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	movq	%rdx, %rcx
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 	movq	%rdx, (%rcx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @masked_pair {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [255]
+    %2:llvm<i64> = g.iconst [4294967295]
+    %x:llvm<i64> = g.and %a, %2
+    %y:llvm<i64> = g.and %b, %1
+    %q:llvm<i64>, %3:state = g.udiv %x, %y, %0
+    %r:llvm<i64>, %4:state = g.urem %x, %y, %3
+    %5:state = g.store %r, %out, %4
+    g.return
+    > ^exit %5, %q
+  ^exit(%6:state, %7:llvm<i64>):
+}
+// ```output
+// masked_pair:
+// 	.cfi_startproc
+// 	movl	$4294967295, %eax
+// 	andq	%rdi, %rax
+// 	movzbl	%sil, %esi
+// 	movq	%rdx, %rcx
+// 	xorl	%edx, %edx
+// 	divl	%esi
+// 	movq	%rdx, (%rcx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @digit_loop {
+  ^entry(%0:state, %value:llvm<i64>, %base:llvm<i8>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %divisor:llvm<i64> = g.zext %base
+    g.br
+    > ^loop %0, %value, %out
+  ^loop(%3:state, %n:llvm<i64>, %p:llvm<ptr>):
+    %r:llvm<i64>, %4:state = g.urem %n, %divisor, %3
+    %digit:llvm<i8> = g.trunc %r
+    %5:state = g.store %digit, %p, %4
+    %next:llvm<ptr> = g.ptr_add %p, %2
+    %q:llvm<i64>, %6:state = g.udiv %n, %divisor, %5
+    %last:llvm<i1> = g.icmp [pred=$g.eq] %q, %1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %last
+    > ^exit %6
+    > ^loop %6, %q, %next
+  ^exit(%7:state):
+    %end:llvm<i64> = g.ptrtoint %next
+    %start:llvm<i64> = g.ptrtoint %out
+    %length:llvm<i64> = g.sub %end, %start
+    g.return
+    > ^abi_exit %7, %length
+  ^abi_exit(%8:state, %9:llvm<i64>):
+}
+// ```output
+// digit_loop:
+// 	.cfi_startproc
+// 	movzbl	%sil, %esi
+// 	movq	%rdx, %rcx
+// 	movq	%rdi, %rax
+// 	movq	%rdx, %rdi
+// 	.p2align	4
+// .LBB4_1:
+// 	xorl	%edx, %edx
+// 	movq	%rax, %rdx
+// 	shrq	$32, %rdx
+// 	jnz	1f
+// 	xorl	%edx, %edx
+// 	divl	%esi
+// 	jmp	2f
+// 1:
+// 	xorl	%edx, %edx
+// 	divq	%rsi
+// 2:
+// 	movb	%dl, (%rdi)
+// 	incq	%rdi
+// 	testq	%rax, %rax
+// 	jne	.LBB4_1
+// 	movq	%rdi, %rax
+// 	subq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

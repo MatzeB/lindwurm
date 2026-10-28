@@ -123,6 +123,7 @@ from mir.register import Register, RegisterClass
 from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
+from x86.division import I_DIV64r_FAST32
 from x86.isel.abi_phases import ABIPlan, call_argument_attributes
 from x86.isel.legalize import prune_constant_pool
 from x86.policy import X86Policy, decide_frame_pointer
@@ -5317,9 +5318,19 @@ def _isel_divrem(
         return constant_state, value
 
     lhs, rhs = g.data_inputs(instruction)
+    fast32 = False
+    if bits == 64 and not signed and unsigned_upper_bound(rhs) < 1 << 32:
+        if unsigned_upper_bound(lhs) < 1 << 32:
+            bits = 32
+        else:
+            fast32 = True
     # The native divide reads 32 or 64 bits. Narrow divisors still need their
     # explicit extension; folding those loads would over-read their storage.
-    match = _match_load_address_operand(ctx, rhs) if bits in (32, 64) else None
+    match = (
+        _match_load_address_operand(ctx, rhs)
+        if bits == typ.bits and bits in (32, 64) and not fast32
+        else None
+    )
     state_input = _state_input(ctx, instruction)
     if match is not None:
         load, _address = match
@@ -5347,7 +5358,7 @@ def _isel_divrem(
     else:
         # MOV32 zeroes the whole register, including RDX's upper half for DIV64.
         high_value = _isel_int_constant(ctx, 0, 32)
-        op = I_DIV32r if bits <= 32 else I_DIV64r
+        op = I_DIV32r if bits <= 32 else I_DIV64r_FAST32 if fast32 else I_DIV64r
     if match is not None:
         op = (
             (x86_instructions.I_IDIV32m if signed else x86_instructions.I_DIV32m)

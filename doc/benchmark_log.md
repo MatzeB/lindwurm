@@ -336,6 +336,42 @@ instructions in longer branch encodings.
   → 21.2M instructions but 133.7M → 107.9M bytes; sqlite3VdbeExec 243 →
   234 executed lines.
 
+## 2026-10-28: bounded unsigned division width (codex11_x87)
+
+The digit-loop dividend is a full i64 loop value; it is **not statically
+known to fit i32**. Its divisor is a zero-extended byte. llc 23 emits an
+upper-half test and DIV32/DIV64 alternatives, not unconditional narrowing.
+The selector now uses unsigned bounds for both operands: two bounded operands
+select DIV32 directly; a bounded divisor with an unbounded dividend selects
+a guarded DIV32/DIV64 pseudo. Arbitrary wide divisors retain DIV64.
+
+`divrem_width_asm.mi` checks static narrowing, the guard and wide-divisor
+fallback. The LLVM runtime checker compares quotient and remainder at the
+2^32 boundary, near 2^64, with large divisors and in a digit loop. Both llpc
+and llc `-O3` pass. The full suite after both division fixes passed **8,635
+tests, 372 skipped**, in **121.21 s** with 8 workers and the required prysk
+guard. Lint and type checks pass. Toolchain remains clang/llc **23.1.0**,
+Python **3.14.7**, perf **7.2.7**, DynamoRIO **11.3.0-1**, native target.
+
+The expression-only snapshot **459af0e3** completed separately in
+`/tmp/codex11-x87-expression-profile.json`, work `run-fupxz41o`; all reference
+outputs passed. Same IR hashes and baseline as the conversion entry below.
+Counts here include function padding:
+
+| Function | c103c999 | conversion fix | expression fix | llc |
+|---|---:|---:|---:|---:|
+| vxprintf | 7,560,788 | 7,173,263 | 6,398,213 | 5,134,132 |
+| SolveCubic | 14,797,419 | 14,797,419 | 8,537,207 | 4,950,609 |
+
+Expression fusion removes a further **775,050 instructions** from vxprintf
+and **6,260,212 (42.31%)** from SolveCubic. Against the original baseline,
+vxprintf improves **15.38%**. SolveCubic RSP loads/stores fall from
+5,065,910/5,057,093 to 2,351,903/2,343,086. Whole basicmath matched-image
+instructions excluding padding fall **46,723,592 → 40,463,380 (13.40%)**;
+sqlite3 falls **14,519,635,716 → 14,518,473,141**. These are instruction
+counts, not a claim about end-to-end cycle improvements.
+
+
 ## 2026-10-28: quotient/remainder sharing across ordinary memory
 
 The sqlite3 integer digit loop has an ordinary table load and output-byte

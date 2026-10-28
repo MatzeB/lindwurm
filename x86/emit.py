@@ -59,6 +59,7 @@ from mir.register import (
 from mir.traits import NO_CODE
 
 from . import fp80_expression
+from .division import I_DIV64r_FAST32
 from .gen.instructions import (
     I_AVX2_SETALLONES,
     I_AVX_SET0,
@@ -450,7 +451,11 @@ def _arbitrary_register(
     return next(iter(constraint.register_class))
 
 
-def _operand_register(operation: MIOperation, operand_index: int) -> str:
+def _operand_register(
+    operation: MIOperation,
+    operand_index: int,
+    view: SubRegIndex | None = None,
+) -> str:
     operands = operation.operands
     constraints = operand_constraints(operation)
     operand = operands[operand_index]
@@ -471,6 +476,10 @@ def _operand_register(operation: MIOperation, operand_index: int) -> str:
         register = sub_register
     if isinstance(constraint, RegisterClassOperand) and constraint.outer_class:
         register = outer_register(register, constraint.outer_class)
+    if view is not None:
+        sub_register = get_recursive_sub_register(register, view)
+        assert sub_register is not None
+        register = sub_register
     return _att_register(register)
 
 
@@ -861,6 +870,12 @@ def _emit_operation(
                 asmstring = asmstring.replace(
                     f"$input{index}", _operand_register(operation, index)
                 )
+    if operation_name is I_DIV64r_FAST32:
+        # One modeled full-width divisor is read through both register views.
+        asmstring = asmstring.replace(
+            "$divisor32",
+            _operand_register(operation, 3, X86SubReg.sub_32bit),
+        )
     if operation_name is I_TLS_desc64:
         address = operation.properties.sym.address
         assert isinstance(address, ConstantAddress)

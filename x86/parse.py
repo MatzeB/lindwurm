@@ -49,6 +49,7 @@ from mir.symbol import SymbolName
 from x86.lifetime import LIFETIME_MARKERS
 
 from . import generic_ops
+from .division import I_DIV64r_FAST32
 from .fp80 import OPCODES as FP80_OPCODES
 from .fp80_expression import OPCODES as FP80_EXPRESSION_OPCODES
 from .fp80_expression import ExpressionProgram
@@ -92,6 +93,7 @@ def _operation_names() -> dict[str, OperationName]:
         I_INLINEASM.name: I_INLINEASM,
         LOOP_INFINITE.name: LOOP_INFINITE,
         I_SETCC32r.name: I_SETCC32r,
+        I_DIV64r_FAST32.name: I_DIV64r_FAST32,
     }
     for value in vars(instructions).values():
         if isinstance(value, MIOperationName):
