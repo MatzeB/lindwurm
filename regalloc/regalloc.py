@@ -1067,6 +1067,11 @@ def _prepare_loop_costs(
                 )
                 for bank in ctx.pressure_banks
             }
+    # Once the outer loops' uses are known too (_has_room()).
+    for loop in loops:
+        if loop.depth == 0:
+            continue
+        members = ctx.loop_members[loop]
         header = loop.members[0]
         assert isinstance(header, Block)
         for value in ctx.liveness[header].live_in:
@@ -1104,20 +1109,23 @@ def _reads_in_place(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bo
 
 def _has_room(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bool:
     """Whether the registers of `value`'s bank hold the peak demand of `loop`,
-    which counts `value` if it lives through the loop, but for the function
-    arguments that live through it unread: the callee-saved registers above
-    all, which leave theirs for a push and a pop per call."""
+    which counts `value` if it lives through the loop, but for the values
+    that live through the outermost loop around it unread: those give up a
+    register for a store before it and a reload after, at most, such as the
+    callee-saved registers, pushed and popped once per call, and constants
+    of later code."""
     peak = ctx.loop_pressure.get(loop)
     if peak is None:
         return False
+    outermost = loop
+    while outermost.parent is not None and outermost.parent.depth > 0:
+        outermost = outermost.parent
     header = loop.members[0]
     assert isinstance(header, Block)
     passing = [
         live
         for live in ctx.liveness[header].live_in
-        if isinstance(live.owner, Block)
-        and not live.owner.ins
-        and live not in ctx.loop_uses[loop]
+        if live not in ctx.loop_uses[outermost]
     ]
     return all(
         peak[bank.name] - sum(1 for live in passing if bank.domain(live.type))

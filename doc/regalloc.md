@@ -459,12 +459,15 @@ edge operand feeding a block argument need a copy anyway; recreating the
 constant there costs no more instructions. In bytes it can: x86's 64-bit
 immediates take a ten-byte `movabs` where a copy takes three, so a tied
 read of one counts as a read in place (the target's `copy_cheaper`) where
-the loop has a register for it: where its peak demand, less the function
-arguments that pass through it unread, fits the bank (`_has_room()`). Those
-arguments are mostly the callee-saved registers, which leave the loop their
-registers for a push and a pop per call. A byte saving is not worth a spill:
-it trades no instruction for an instruction, often in an outer loop, as in
-SIBsim4's `link_msps`. XXH64's loop multiplies four words by PRIME64_2, each
+the loop has a register for it: where its peak demand, less the values
+that live through the outermost loop around it unread, fits the bank
+(`_has_room()`). Those give up their registers for a store before that loop
+and a reload after, at most: the callee-saved registers, pushed and popped
+once per call, and constants of later code, such as the primes XXH64 uses
+only for its last bytes. A value an outer loop reads does not count as
+passing, since spilling it costs a reload per outer iteration. A byte
+saving is not worth a spill: it trades no instruction for an instruction,
+often in an outer loop, as in SIBsim4's `link_msps`. XXH64's loop multiplies four words by PRIME64_2, each
 `imul` overwriting it; the loop copies it from a register four times a round
 instead of rebuilding it, while `best_row`'s inner loop, which needs every
 register, rebuilds it (test/x86/regalloc/xxh64_rounds_asm.mi). Loop-entry
