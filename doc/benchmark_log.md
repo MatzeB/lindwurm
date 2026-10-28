@@ -696,7 +696,6 @@ Validation before timing: `bash scripts/lint.sh` passed;
 Setup, profiler building and tests were allowed to finish before timed work.
 
 
-||||||| parent of 62d0ba21 (TODO, benchmark_log: block placement against llc)
 ## 2026-10-28: llc -O2 against -O3, static code size
 
 The llc configuration compiles with `-O3` from `9d2798be` on (branch
