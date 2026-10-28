@@ -202,8 +202,14 @@ unpaired bytes and shared intermediates retain individual inserts. Left:
 - Aggregates with a vector member that splits, which LLVM never sees as it
   takes aggregates apart into their members (`ComputeValueVTs()`); the
   benchmark IR has none.
-- Lanes of odd integer widths (`<4 x i24>`) go lane by lane rather than
-  promoted.
+- Lanes of odd integer widths (`<4 x i24>`, `<2 x i2>`) go lane by lane
+  rather than promoted, and packed ones in memory through an integer of
+  their bits (doc/vector_legalization.md). A mask bitcast to two-bit lanes,
+  libquantum's `quantum_gate2`, compares each lane on its own where one
+  `movmsk` and a test would do, as LLVM combines it. Floating-point lanes
+  other than float and double (`half`, `bfloat`, `x86_fp80`) still stop
+  compilation in `element_bits()`; scalar `half` has no legalization
+  either (LLVM promotes it to float, with F16C or libcalls).
 - A widened load of an odd lane count on SSE2 puts its last lanes in with
   constant masks, a shift and an `or` (`<3 x i32>`: `movsd`, `movd`, two
   `andps`, `pslldq`, `orps`; test/x86/vector/odd_masks_asm.mi) where LLVM

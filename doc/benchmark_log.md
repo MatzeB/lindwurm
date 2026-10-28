@@ -40,6 +40,37 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: 462.libquantum from the LLVM 23 IR
+
+Branch `claude_3_libquantum_i2`, `c1a9657d` on main `6cfb2523`: vector
+legalization scalarizes integer lanes of odd widths with AVX2 too, and
+accesses packed ones in memory through an integer. With 23.1.0, clang
+turns `quantum_gate2`'s test of two flags into `bitcast <4 x i1> to
+<2 x i2>`, and every configuration of llpc failed to compile
+462.libquantum. DynamoRIO counts, `--toolchain llvm23`, pinned worktrees;
+work/run-benqpcl9.
+
+```sh
+.venv/bin/python scripts/bench.py --state ~/bench_state_claude3_leads --toolchain llvm23 \
+  --external-flake spec=bench_suites/spec2006redist -c base=llpc:$BASE \
+  -c fix=llpc:$FIX -c llc -e '' --code-bytes --include-padding --summary-top 0 -j 12 libquantum
+```
+
+| Workload | base | fix | llc | fix/llc |
+|---|---:|---:|---:|---:|
+| test.33_5, executed instructions | build fails | 159,356,126 | 174,941,463 | 0.911 |
+| train.143_25, executed instructions | build fails | 6,116,931,271 | 6,740,670,634 | 0.907 |
+| train.143_25, executed bytes | | 23,950,509,853 | 31,093,406,239 | 0.770 |
+| static instructions | | 11,926 | 10,774 | 1.107 |
+
+- Both pass the suite's check on test and train. ref.1397_8 exceeds
+  bench.py's 120-second run limit under DynamoRIO with llc as well; run
+  natively, the outputs of both match the reference.
+- Against llc on train: `quantum_cnot` −714.3M (−48.5%), the rest within a
+  few percent: `quantum_swaptheleads` +41.3M, `quantum_toffoli` +23.6M,
+  `quantum_objcode_put` +20.7M. `quantum_gate2` is not among the hot
+  functions.
+
 ## 2026-10-28: constants copied below the common dominator of their uses
 
 The zeroing-xor task (claude_2's sqlite3 dig, the entry "narrow `test`,
