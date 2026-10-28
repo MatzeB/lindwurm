@@ -1,5 +1,29 @@
 # TODO
 
+## GCC comparison: backend leads
+
+See `doc/gcc_comparison.md` for the assembly evidence and the dated task-4
+entry in `doc/benchmark_log.md` for local weighted budgets. The order weighs
+the observed removable work against implementation/proof scope; it does not
+rank whole-function compiler totals. Keep allocator experiments default-off.
+
+| Priority | Lead | Local gain / effort | Required boundary |
+|---|---|---|---|
+| 1 | Decoder exit comparison reuse, huffbench `compdecomp` | Largest flag budget / medium | A search-loop CMP/JB is immediately followed by the same CMP/JNE; llc keeps flags, GCC also repeats a comparison. Trace dominating flags through the exit edge; extend the existing decoder lead, without changing the loop. |
+| 2 | Shared doubling into LEA users, huffbench decoder | Largest arithmetic budget / medium | GCC/llc use two scaled LEAs for `2*x+1`/`2*x+2`; ours first doubles then uses two displacement LEAs. Prove source-register stability, exclusive uses and dead ADD flags before folding the shared value. |
+| 3 | Shared extending byte loads, Shootout `hash` | High / medium | GCC feeds a signed hash update and low-byte zero test from one MOVSX load; llpc/llc separately extend a MOVZX result. Preserve the single memory access, state/volatile order and both typed views across the loop argument. |
+| 4 | Implicit multiply constant placement, hmmer `sre_random` | High / medium | GCC puts an already-rematerialized magic constant in RAX and multiplies the original variable, avoiding our fixed-register copy. Price commutation/rematerialization against other uses; preserve the signed high half. No generic divrem work. |
+| 5 | Character coalescing, sqlite3 `patternCompare` | High / large | GCC and llc keep the character/table result in eax; ours copies from r8 twice. Trace loop arguments, fixed demands and edge reconciliation. Extend the existing allocator lead rather than adding a function-specific rename. |
+| 6 | Cold register demand in hot leaf prologues, `sre_random` | High / medium-large | Avoid an unconditional save/restore for a register used only by initialization, or preserve it on cold paths with complete restore/CFI coverage. Keep the initialization-loop transform out of the estimate. |
+| 7 | Branch/SETCC flag reuse, sqlite3 `sqlite3MemCompare` | Medium / medium | Pre-zeroing destroys flags and causes a duplicate CMP; SETCC+MOVZX can retain them and unlock source-load folding. Price the dependent transformations together; GCC's lower call count is inlining, not this gain. |
+| 8 | Branch-only conjunction expansion, sqlite3 `likeFunc` | Smaller / medium | GCC's optimized GIMPLE retains boolean AND, then backend expansion branches directly on each pointer comparison. Preserve effects and poison semantics; compare extra branches against SETCC/AND cost. |
+| 9 | Cleanup at acyclic clean/dirty joins, `likeFunc` | Smaller / medium | Keep VZEROUPPER on the cold YMM paths instead of their shared warm return. Price duplicated sites and check YMM liveness; current loop-entry cleanup alone does not cover this case. |
+
+Plain base-only 64-bit LEA to MOV is implemented in `x86/late_combine.py`;
+`test/x86/frame_layout/identity_lea.mi` covers its flags and address boundaries.
+This comparison does not justify changes to inlining, IPA, vectorization,
+loop counters, rotation or unrolling.
+
 ## Loop pointer lifetimes
 
 - GCC's `hashtab.c:htab_traverse` retains both the old slot pointer and
