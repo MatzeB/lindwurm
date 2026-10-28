@@ -40,6 +40,81 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: whole-register values read narrow move narrow
+
+`x86 regalloc: move whole-register values read only narrow as narrow
+values` (branch `claude_2_narrow_defs`, `716035d6`, measured as `ef8c617d`,
+which generates the same code) against main `ccb8007a`, each from a
+pinned worktree. DynamoRIO executed instructions and bytes of the
+benchmark's own image (`-e '' --profile-summary --code-bytes`),
+`-march=native`, no timing; the totals below are bench.py's, without
+alignment padding. Every workload passes its check. State
+`~/llparse_bench_state_claude2_round_20261025`; runs zstd
+`work/run-alfdtwfo`, SPEC `work/run-d23lrfic`, LLVM `work/run-yrtovmw0`.
+SPEC: the 11 train workloads of gcc, gobmk, hmmer and libquantum. LLVM:
+`--code-size all`, 290 workloads.
+
+```sh
+C="-c base=llpc:$BASE -c narrow=llpc:$NARROW"
+O="--state $STATE -e '' --profile-summary --summary-top 0 -j 12 --code-bytes"
+.venv/bin/python scripts/bench.py $O $C \
+  --external-flake zstd=$HOME/dev/zstd_bench zstd/decompress zstd/ref \
+  zstd/test zstd/train
+.venv/bin/python scripts/bench.py $O $C \
+  --external-flake spec=bench_suites/spec2006redist train
+.venv/bin/python scripts/bench.py $O $C --code-size all
+```
+
+The allocator decides as before. Of 2,342 modules compiled with both
+checkouts (the `.ll` files of `test/`, zstd's, those of the four SPEC
+programs and the LLVM suite's 1,643), all pass `--check-regalloc` and the
+MIR verifier, and 2,337 differ only in the width of moves, frame offsets
+and sizes and CFI; the others in a negation fold that now applies (upack),
+labels after a removed identity move (nbench1), shifted rbp offsets (one
+gcc file) and the new test functions. Register copies `movl` 68,914 →
+88,823, 4-byte spills 25,148 → 46,055, 4-byte reloads 35,664 → 59,510,
+`xchgl` 33 → 54, identity moves 1,522 → 1,138.
+
+| Set | executed instructions | change | executed bytes | change |
+|---|---:|---:|---:|---:|
+| zstd, 4 workloads | 126,124,626,863 | −13,498,568 | 552,853,078,292 | −1,987,310,178 (−0.36%) |
+| SPEC 2006 train, 11 workloads | 551,953,736,934 | −5,664,688 | 2,215,298,873,363 | −6,105,929,142 (−0.28%) |
+| LLVM, 290 workloads | 2,303,700,818,831 | −17,668,227 | 10,461,811,373,963 | −12,039,105,535 (−0.12%) |
+| `Applications/sqlite3` | 14,086,170,980 | −157,527 | 54,897,333,781 | −282,418,421 (−0.51%) |
+
+Static bytes: zstd 735,604 → 733,096, sqlite3 594,127 → 591,539, gcc
+3,091,311 → 3,084,400, gobmk 843,524 → 839,064, hmmer 324,013 → 323,219,
+libquantum 44,623 → 44,457; the LLVM workloads together 18,625,549 →
+18,582,915.
+
+Per function, counted without nops: in zstd 6 functions lose more than
+1,000 instructions and none gains, the most `ZSTD_compressBlock_fast_extDict_generic`
+(−6.4M in `ref` and in `decompress`), where a reload that is now 32 bits
+leaves an identity `movl` that late combining removes. In SPEC 67 lose,
+none gains; gobmk's `do_find_defense` loses the most (−1.9M in `arend`).
+In LLVM 33 lose, SPASS `term_VariableSymbols` the most (−13.5M), and one
+gains: gs `gs_matrix_multiply` (+1,791), with the same code in both
+builds; it branches on uninitialized stack memory (the entry "narrow
+copies, spills and reloads"). By bytes, functions whose instructions are
+the same grow where frame layout moved a hot slot: density orders the
+slots, a 4-byte slot with half the accesses of an 8-byte one ties with it,
+and the 8-byte one moved from `(%rsp)` to `0x8(%rsp)` or `0x10(%rsp)` (lua
+`luaD_precall` +642M, gobmk `do_trymove` +140M in `arend`) or past
+`0x7f(%rsp)` (zstd `ZSTD_compressBlock_lazy2_row` +26M in `ref`).
+
+A follow-up put the most accessed object at offset 0 where the
+displacement bytes estimated from block frequencies said that saves bytes
+(`d07aa681`, runs zstd `work/run-8cin30g3`, SPEC `work/run-8n0uyebt`,
+LLVM `work/run-r_jm3396`, against `ef8c617d`). It changes no executed
+instruction count beyond siod's conservative stack scan, and executed
+bytes by zstd +140,625,437, SPEC −177,416,772, LLVM −17,431,982,726, of
+which huffbench `compdecomp` −17,262,192,990 and `luaD_precall`
+−892,903,328. gobmk's `find_connection_moves` (+400M in `arend`) and
+`hashtable_partially_clear` (+140M) lose more than `do_trymove` gains:
+the frequencies rank a large local above the spill slots, which move
+beyond 8-bit reach. It was reverted (`0b1ba0a5`; TODO.md).
+
+
 ## 2026-10-28: block placement against llc, the hottest pending chain next
 
 Where llpc's sqlite3 and zstd code sits in the cache against llc -O3, and the
