@@ -296,12 +296,12 @@ func @load_divided_v4i32 {
 // 	movq	%rbx, 8(%rsp)
 // 	.cfi_offset %rbx, -24
 // 	movl	8(%rdi), %ebx
-// 	movq	%rbx, (%rsp)
+// 	movl	%ebx, (%rsp)
 // 	movq	8(%rsp), %rbx
 // 	jmp	.LBB7_7
 // .LBB7_6:
 // 	.cfi_restore %rbx
-// 	movq	%rax, (%rsp)
+// 	movl	%eax, (%rsp)
 // .LBB7_7:
 // 	testl	%ecx, %ecx
 // 	je	.LBB7_9
@@ -310,20 +310,20 @@ func @load_divided_v4i32 {
 // .LBB7_9:
 // 	xorl	%edi, %edi
 // .LBB7_10:
-// 	movq	%r10, %rax
+// 	movl	%r10d, %eax
 // 	movq	%rdx, %r10
 // 	xorl	%edx, %edx
 // 	divl	%esi
 // 	movl	%eax, %esi
-// 	movq	%r11, %rax
+// 	movl	%r11d, %eax
 // 	xorl	%edx, %edx
 // 	divl	%r9d
 // 	movl	%eax, %r9d
-// 	movq	(%rsp), %rax
+// 	movl	(%rsp), %eax
 // 	xorl	%edx, %edx
 // 	divl	%r8d
 // 	movl	%eax, %r8d
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	xorl	%edx, %edx
 // 	divl	%ecx
 // 	movl	%esi, (%r10)

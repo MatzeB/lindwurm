@@ -289,7 +289,7 @@ func @single_lane {
 // 	andq	$63, %rax
 // 	movq	%rax, %r8
 // 	negq	%r8
-// 	movq	%r8, %rcx
+// 	movl	%r8d, %ecx
 // 	movq	%rsi, %r9
 // 	shrq	%cl, %r9
 // 	testq	%rax, %rax
@@ -311,7 +311,7 @@ func @single_lane {
 // 	leaq	(%rdi,%rdi), %r9
 // 	cmpq	%rdi, %r9
 // 	adcq	$0, %rsi
-// 	movq	%r8, %rcx
+// 	movl	%r8d, %ecx
 // 	movq	%rsi, %rdi
 // 	shlq	%cl, %rdi
 // 	testq	%rax, %rax

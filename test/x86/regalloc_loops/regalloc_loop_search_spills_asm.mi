@@ -122,10 +122,10 @@ func @boyer_moore scheduled {
 // 	movl	%ebx, (%rsp)
 // 	movq	%rdx, 8(%rsp)
 // 	xorl	%r12d, %r12d
-// 	movq	%rcx, %r10
-// 	movq	%rsi, %rbx
+// 	movl	%ecx, %r10d
+// 	movl	%esi, %ebx
 // 	movq	%rdi, %r15
-// 	movq	%rcx, %rbp
+// 	movl	%ecx, %ebp
 // 	movq	%r8, %r13
 // 	jmp	.LBB0_5
 // 	.p2align	4
@@ -136,7 +136,7 @@ func @boyer_moore scheduled {
 // 	jg	.LBB0_6
 // 	movl	%r10d, %r12d
 // .LBB0_4:
-// 	movq	%rcx, %r10
+// 	movl	%ecx, %r10d
 // .LBB0_5:
 // 	movslq	%r10d, %r10
 // 	movzbl	-1(%r15,%r10), %r10d

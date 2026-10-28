@@ -22,12 +22,9 @@ from .regalloc import RegAllocContext
 DEBUG = False
 
 
-def allocate_two_phase(
-    ctx: RegAllocContext,
-    function: MIFunction,
-    make_jump: Callable[[Block], Operation],
-) -> SpillStatistics:
-    assert function.has_property(SCHEDULED)
+def check_two_phase_support(function: MIFunction) -> None:
+    """Refuse a function that two-phase allocation cannot handle yet, before
+    a target prepares it for allocation."""
     for block in function.blocks:
         for operation in block.operations:
             name = operation.name
@@ -38,6 +35,15 @@ def allocate_two_phase(
                 raise NotImplementedError(
                     "two-phase allocation does not yet support invoke/unwind edges"
                 )
+
+
+def allocate_two_phase(
+    ctx: RegAllocContext,
+    function: MIFunction,
+    make_jump: Callable[[Block], Operation],
+) -> SpillStatistics:
+    assert function.has_property(SCHEDULED)
+    check_two_phase_support(function)
 
     def edge_insertion_point(operand: BlockEdgeOperand) -> Operation:
         edge = operand.owner

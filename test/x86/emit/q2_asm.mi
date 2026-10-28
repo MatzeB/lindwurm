@@ -245,7 +245,7 @@ func @main {
 // 	cmpq	%r9, %r8
 // 	je	.LBB0_13
 // 	movl	(%rdi,%r9), %r11d
-// 	movq	%rdx, %r14
+// 	movl	%edx, %r14d
 // 	subl	%r11d, %r14d
 // 	je	.LBB0_8
 // 	subl	%edx, %r11d

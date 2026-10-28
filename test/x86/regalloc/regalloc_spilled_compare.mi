@@ -80,9 +80,9 @@ func @unsigned_compare32 scheduled {
 }
 // ```output
 // func @unsigned_compare32 scheduled registers_assigned {
-//   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+//   ^entry(%s:state, %x:x.rdi<sub_32bit>, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
 //     %frame:state = g.frame_setup %s:state
-//     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
+//     %0:state = x.MOV32mr [stack] %frame:state, %x:x.gr64<sub_32bit>
 //     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
 //     %1:state, %flags:x.eflags = x.CMP32rm [stack] %frame:state, %rhs:x.gr64<sub_32bit>
 //     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.below] %flags:x.eflags
@@ -102,7 +102,7 @@ func @unsigned_compare32 scheduled {
 //     > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
 //   ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
 //   frame {
-//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack: size=4, align=4, does_not_escape=true, model=direct
 //   }
 // }
 // ```
@@ -184,11 +184,11 @@ func @signed_compare16 scheduled {
 }
 // ```output
 // func @signed_compare16 scheduled registers_assigned {
-//   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+//   ^entry(%s:state, %x:x.rdi<sub_32bit>, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
 //     %frame:state = g.frame_setup %s:state
-//     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
+//     %0:state = x.MOV32mr [stack] %frame:state, %x:x.gr64<sub_32bit>
 //     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
-//     %1:state, %2:x.gr64[x.rcx] = x.MOV64rm [stack] %frame:state
+//     %1:state, %2:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack] %frame:state
 //     %flags:x.eflags = x.CMP16rr %2:x.gr64<sub_16bit>, %rhs:x.gr64<sub_16bit>
 //     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.above] %flags:x.eflags
 //     %equal:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.equal] %flags:x.eflags
@@ -207,7 +207,7 @@ func @signed_compare16 scheduled {
 //     > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
 //   ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
 //   frame {
-//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack: size=4, align=4, does_not_escape=true, model=direct
 //   }
 // }
 // ```
@@ -236,11 +236,11 @@ func @signed_compare8 scheduled {
 }
 // ```output
 // func @signed_compare8 scheduled registers_assigned {
-//   ^entry(%s:state, %x:x.rdi, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
+//   ^entry(%s:state, %x:x.rdi<sub_32bit>, %sp:x.rsp, %saved0:x.rbx, %saved1:x.rbp, %saved2:x.r12, %saved3:x.r13, %saved4:x.r14, %saved5:x.r15):
 //     %frame:state = g.frame_setup %s:state
-//     %0:state = x.MOV64mr [stack] %frame:state, %x:x.gr64
+//     %0:state = x.MOV32mr [stack] %frame:state, %x:x.gr64<sub_32bit>
 //     %called:state, %rhs:x.rax = x.CALL64pcrel32 [@compare_rhs@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %s:state, %frame:state
-//     %1:state, %2:x.gr64[x.rcx] = x.MOV64rm [stack] %frame:state
+//     %1:state, %2:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack] %frame:state
 //     %flags:x.eflags = x.CMP8rr %2:x.gr64<sub_8bit>, %rhs:x.gr64<sub_8bit>
 //     %unsigned:x.gr64<sub_8bit>[x.rax] = x.SETCCr [$x.above] %flags:x.eflags
 //     %equal:x.gr64<sub_8bit>[x.rcx] = x.SETCCr [$x.equal] %flags:x.eflags
@@ -259,7 +259,7 @@ func @signed_compare8 scheduled {
 //     > ^exit %called, %zero, %u, %e, %sp, %saved0, %saved1, %saved2, %saved3, %saved4, %saved5
 //   ^exit(%s_out:state, %r:x.rax, %u_out:x.rdx, %e_out:x.rcx, %sp_out:x.rsp, %restore0:x.rbx, %restore1:x.rbp, %restore2:x.r12, %restore3:x.r13, %restore4:x.r14, %restore5:x.r15):
 //   frame {
-//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack: size=4, align=4, does_not_escape=true, model=direct
 //   }
 // }
 // ```

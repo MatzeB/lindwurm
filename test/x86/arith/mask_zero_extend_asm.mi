@@ -24,7 +24,7 @@ func @mask_word_shift {
 // mask_word_shift:
 // 	.cfi_startproc
 // 	movzwl	%di, %eax
-// 	movq	%rsi, %rcx
+// 	movl	%esi, %ecx
 // 	shrl	%cl, %eax
 // 	retq
 // .Lfunc_end0:

@@ -6,6 +6,9 @@ from dataclasses import dataclass, replace
 from io import StringIO
 from pathlib import Path
 
+import pytest
+
+import x86.regalloc
 from cg_test import CGContext, cg_function
 from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation
@@ -138,9 +141,16 @@ def _wide_spill(function: MIFunction) -> Operation:
     )
 
 
-def test_truncated_wide_value_is_reported() -> None:
-    # The accumulators of spill.ll are block arguments of 64 bits, read by
-    # 64-bit LEAs: a 32-bit store into their slot loses half of each.
+def _whole(_function: MIFunction) -> set[Value]:
+    """narrow_reads() that finds no value read narrow only."""
+    return set()
+
+
+def test_truncated_wide_value_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Without narrow_reads(), spill.ll spills whole registers only, the
+    # caller's callee-saved ones and accumulators read by 32-bit LEAs: a
+    # 32-bit store into such a slot loses half of a value.
+    monkeypatch.setattr(x86.regalloc, "narrow_reads", _whole)
     function, snapshot = _allocated()
     hooks = replace(VALUE_FLOW_HOOKS, classify=_Narrowed(_wide_spill(function)))
     errors = check_value_flow(function, snapshot, hooks)
@@ -155,10 +165,13 @@ def _returned_narrow(value: Value) -> int | None:
     return 32 if isinstance(owner, Block) and not owner.outs else 64
 
 
-def test_truncation_is_accepted_by_narrow_reads() -> None:
+def test_truncation_is_accepted_by_narrow_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # The same store, with every operand reading 32 bits only and the
     # returned value being 32 bits: what it truncates is read as a narrow
     # value only.
+    monkeypatch.setattr(x86.regalloc, "narrow_reads", _whole)
     function, snapshot = _allocated()
     store = _wide_spill(function)
     hooks = replace(

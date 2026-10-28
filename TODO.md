@@ -1284,22 +1284,26 @@ investigation in doc/benchmark_log.md.
 
 ## Narrow copies and spills: what is left
 
-Step 1 is done (doc/x86_isel.md, "Copies, spills and reloads keep the
-width"): values of a subregister type are copied with `movl` and spilled to
-4-byte slots. Left:
+Steps 1 and 2 are done (doc/x86_isel.md, "Copies, spills and reloads keep
+the width" and "Values read narrow move narrow"): values of a subregister
+type, and whole register values whose readers all read 32 bits or fewer,
+are copied with `movl` and spilled to 4-byte slots. Left:
 
-- Step 2: values of 64-bit type whose readers all read 32 bits or fewer,
-  through copies, slots and block arguments; `phi`s of narrow LLVM types,
-  which selection types as whole registers, are most of them. It needs an
-  analysis of the readers before allocation, like
-  `_narrow_to_use_classes()`, and it would also narrow the shared slots of
-  `phi` groups, which now take 8 bytes whenever one member is wide.
+- Call arguments and returned values of `i32` and narrower types are
+  whole registers to the allocator (`%1:x.rdi` as the operand of a call),
+  so a value passed or returned keeps `movq` and 8 bytes. The ABI leaves
+  the upper half undefined; selection could give these operands and the
+  exit block's return argument a subregister, and the value-flow check
+  would then accept the truncation there.
+- Late combining keeps an identity `movl` whose upper half is not known to
+  be zero and whose result reaches a block argument, even one read narrow:
+  removing it changes the facts of that argument, which other rewrites may
+  have read already. A post-allocation `narrow_reads()` that runs before
+  the rewrites could decide these.
 - Narrow values read as whole registers by an instruction with a memory
   form keep 8-byte slots so the read still folds; a slot of 4 bytes and a
   `movl` reload before such a reader would save the frame space and lose
   the fold.
-- An identity `movl` stays where the upper half is not known to be zero,
-  as for the copy of an 8- or 16-bit result.
 - `i8` and `i16` values could take 1- and 2-byte slots; `movl` keeps
   partial register writes out, and 4 bytes cost little.
 

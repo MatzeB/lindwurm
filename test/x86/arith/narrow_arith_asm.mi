@@ -300,16 +300,16 @@ func @main {
 // 	movq	%rax, 160(%rsp)
 // 	callq	add_return@PLT
 // 	movl	$3, %edi
-// 	movq	%rax, 168(%rsp)
+// 	movl	%eax, 84(%rsp)
 // 	callq	not_i1@PLT
 // 	movl	$9, %edi
-// 	movq	%rax, 176(%rsp)
+// 	movq	%rax, 168(%rsp)
 // 	callq	not_i1@PLT
 // 	movq	$-126, %rdi
-// 	movq	%rax, 184(%rsp)
+// 	movq	%rax, 176(%rsp)
 // 	callq	count_i8@PLT
 // 	movl	$125, %edi
-// 	movq	%rax, 192(%rsp)
+// 	movq	%rax, 184(%rsp)
 // 	callq	count_i8@PLT
 // 	movq	128(%rsp), %rcx
 // 	movq	%rcx, (%rsp)
@@ -321,14 +321,14 @@ func @main {
 // 	movq	%rcx, 24(%rsp)
 // 	movq	160(%rsp), %rcx
 // 	movq	%rcx, 32(%rsp)
-// 	movq	168(%rsp), %rcx
+// 	movl	84(%rsp), %ecx
 // 	movsbl	%cl, %ecx
 // 	movq	%rcx, 40(%rsp)
-// 	movq	176(%rsp), %rcx
+// 	movq	168(%rsp), %rcx
 // 	movq	%rcx, 48(%rsp)
-// 	movq	184(%rsp), %rcx
+// 	movq	176(%rsp), %rcx
 // 	movq	%rcx, 56(%rsp)
-// 	movq	192(%rsp), %rcx
+// 	movq	184(%rsp), %rcx
 // 	movq	%rcx, 64(%rsp)
 // 	movq	%rax, 72(%rsp)
 // 	xorl	%eax, %eax

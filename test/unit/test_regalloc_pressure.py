@@ -76,13 +76,13 @@ def test_xmm_pressure_does_not_spill_integer_values(
     original = x86.regalloc.make_spill_slot
     slots = 0
 
-    def make_slot(value: Value) -> StackObject:
+    def make_slot(value: Value, whole: bool, narrow: bool) -> StackObject:
         nonlocal slots
         # GPR indices/pointers and ABI values are live at the same points,
         # but their disjoint register bank has sufficient capacity.
         assert copy_register_class(value) is CLS_VR128
         slots += 1
-        return original(value)
+        return original(value, whole, narrow)
 
     monkeypatch.setattr(x86.regalloc, "make_spill_slot", make_slot)
     module = parse(StringIO(source))

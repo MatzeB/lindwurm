@@ -18,9 +18,9 @@ func @preserve_rcx scheduled {
 }
 // ```output
 // func @preserve_rcx scheduled registers_assigned {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi<sub_32bit>, %3:x.rdx<sub_32bit>, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
 //     %12:x.gr64[x.rax] = x.MOV64rr %4:x.gr64
-//     %13:x.gr64[x.rcx] = x.MOV64rr %2:x.gr64
+//     %13:x.gr64<sub_32bit>[x.rcx] = x.MOV32rr %2:x.gr64<sub_32bit>
 //     %14:x.gr64[x.rdi], %15:x.eflags = x.SHL64rCL %13:x.rcx<sub_8bit>, %1:x.gr64
 //     %16:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %14:x.gr64, %12:x.gr64
 //     x.RET64
@@ -110,10 +110,10 @@ func @preserve_then_spill scheduled {
 }
 // ```output
 // func @preserve_then_spill scheduled registers_assigned {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi<sub_32bit>, %3:x.rdx<sub_32bit>, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
 //     %12:state = g.frame_setup %0:state
 //     %13:state = x.MOV64mr [stack] %12:state, %4:x.gr64
-//     %14:x.gr64[x.rcx] = x.MOV64rr %2:x.gr64
+//     %14:x.gr64<sub_32bit>[x.rcx] = x.MOV32rr %2:x.gr64<sub_32bit>
 //     %15:x.gr64[x.rdi], %16:x.eflags = x.SHL64rCL %14:x.rcx<sub_8bit>, %1:x.gr64
 //     %17:x.gr64<sub_32bit>[x.rsi] = x.MOV32ri [2]
 //     %18:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [3]

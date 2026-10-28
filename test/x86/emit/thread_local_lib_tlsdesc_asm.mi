@@ -61,7 +61,7 @@ func @lib_bump {
 // 	.cfi_def_cfa_offset 16
 // 	leaq	lib_gd@tlsdesc(%rip), %rax
 // 	callq	*lib_gd@tlscall(%rax)
-// 	movq	%rdi, %rcx
+// 	movl	%edi, %ecx
 // 	addl	%fs:(%rax), %ecx
 // 	movl	%ecx, %fs:(%rax)
 // 	movslq	%ecx, %rcx
@@ -73,7 +73,7 @@ func @lib_bump {
 // 	addq	%rsi, %rcx
 // 	movq	%rsi, %fs:lib_ld@DTPOFF(%rax)
 // 	andq	$3, %rdx
-// 	movq	%rdi, %rsi
+// 	movl	%edi, %esi
 // 	addl	%fs:lib_ld_zero@DTPOFF(%rax,%rdx,4), %esi
 // 	movl	%esi, %fs:lib_ld_zero@DTPOFF(%rax,%rdx,4)
 // 	movslq	%esi, %rsi

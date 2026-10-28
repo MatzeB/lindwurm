@@ -45,7 +45,6 @@ from mir.mioperation import (
     FixedRegisterResult,
     RegisterClassResult,
     operand_constraints,
-    stand_in_type,
 )
 from mir.register import RegisterClass
 from regalloc.liveness import compute_liveness
@@ -110,6 +109,7 @@ def carry_loop_invariants(
     loop_info: LoopInfo[Block],
     frequencies: BlockFrequencyInfo[Block],
     register_class: Callable[[Value], RegisterClass | None],
+    stand_in: Callable[[Value, RegisterClass], RegisterClassResult],
     rematerializable: Callable[[Value], bool],
     rematerialize: Callable[[Operation, Value], Value],
 ) -> tuple[dict[Value, CarriedValue], bool]:
@@ -123,7 +123,8 @@ def carry_loop_invariants(
     The rest goes to the invariants the loop reads most often, as long as that
     beats restoring them at their reads. `pressure` is that of the function
     as it is (`compute_register_pressure()`). `register_class` says where a
-    copy of a value may live, None for nowhere.
+    copy of a value may live, None for nowhere, and `stand_in` the type of
+    a header argument for it there.
 
     A value the allocator rebuilds from its definition, carried only through
     loops without calls, gets no header argument,
@@ -229,7 +230,7 @@ def carry_loop_invariants(
             by_value.setdefault(value, []).append(loop)
     carried: dict[Value, CarriedValue] = {}
     for value, loops in by_value.items():
-        carried.update(_split(function, value, loops, register_class))
+        carried.update(_split(function, value, loops, register_class, stand_in))
     return carried, bool(chosen)
 
 
@@ -256,6 +257,7 @@ def _split(
     value: Value,
     loops: list[Loop[Block]],
     register_class: Callable[[Value], RegisterClass | None],
+    stand_in: Callable[[Value, RegisterClass], RegisterClassResult],
 ) -> dict[Value, CarriedValue]:
     """Give `value` a new definition at each loop header and rebuild SSA.
 
@@ -277,7 +279,7 @@ def _split(
     for loop in loops:
         header = loop.members[0]
         assert isinstance(header, Block)
-        argument = header.add_argument(stand_in_type(value, cls))
+        argument = header.add_argument(stand_in(value, cls))
         for edge in header.ins:
             assert len(edge.operands) == argument.number
             edge.add_operand()
@@ -287,7 +289,7 @@ def _split(
         ssa_seal_predecessors(ssa_values(construct, block))
 
     def read(block: Block) -> Value:
-        return ssa_read(ssa_values(construct, block), 0, stand_in_type(value, cls))
+        return ssa_read(ssa_values(construct, block), 0, stand_in(value, cls))
 
     for use in uses:
         assert isinstance(use, (OpOperand, BlockEdgeOperand))

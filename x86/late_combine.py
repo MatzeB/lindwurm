@@ -10,7 +10,8 @@ Zero moves can move before a local flags definition when their assigned
 register is untouched across the move; all other instruction order is kept.
 Whole-register GPR copies whose source and destination agree are removed,
 and 32-bit ones (`movl %eax, %eax`, which clears the upper half) where the
-upper half is known to be zero already (x86/extension.py).
+upper half is known to be zero already (x86/extension.py) or no reader
+looks at it.
 An addition of a negation that nothing else reads becomes a subtraction.
 Branch terminators and their ordered successor probabilities stay intact.
 A shared base/index LEA folds into nearby local memory users when its source
@@ -92,7 +93,7 @@ from .gen.registers import (
     R_RSI,
     R_RSP,
 )
-from .mutate import insert_before
+from .mutate import insert_before, operand_bits
 from .operands import (
     CCODE,
     AddressProperties,
@@ -573,15 +574,21 @@ def _fold_shared_lea(operation: Operation) -> bool:
 
 def _identity_copy(operation: Operation, extensions: KnownExtensions) -> bool:
     """Whether `operation` copies a register onto itself and changes none of
-    its bits."""
+    its bits that are read: a `movl` clears the upper half, which matters
+    unless it is zero already or every reader reads 32 bits or fewer. A
+    reader through a block argument counts as whole, so the facts of values
+    behind it stay what they were."""
     if operation.name not in (I_MOV64rr, I_MOV32rr):
         return False
     source = operation.operands[0].value
     if assigned_register(operation.results[0]) is not assigned_register(source):
         return False
-    return operation.name is I_MOV64rr or extensions.is_extended(
-        source, 32, ExtensionKind.ZERO, 64
-    )
+    if operation.name is I_MOV64rr:
+        return True
+    return all(
+        isinstance(use, OpOperand) and operand_bits(use.owner, use.number) is not None
+        for use in operation.results[0].uses
+    ) or extensions.is_extended(source, 32, ExtensionKind.ZERO, 64)
 
 
 def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:

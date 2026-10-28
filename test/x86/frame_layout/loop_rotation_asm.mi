@@ -57,7 +57,7 @@ func @clear_bits {
 // ```output
 // clear_bits:
 // 	.cfi_startproc
-// 	movq	%rsi, %rcx
+// 	movl	%esi, %ecx
 // 	jmp	.LBB0_2
 // 	.p2align	4
 // .LBB0_1:
@@ -65,7 +65,7 @@ func @clear_bits {
 // 	cmpl	%edx, %ecx
 // 	ja	.LBB0_4
 // .LBB0_2:
-// 	movq	%rcx, %rax
+// 	movl	%ecx, %eax
 // 	shrl	$5, %eax
 // 	movl	(%rdi,%rax,4), %r8d
 // 	btl	%ecx, %r8d

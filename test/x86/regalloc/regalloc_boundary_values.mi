@@ -42,7 +42,7 @@ func @boundary_join scheduled {
 //     @const.boundary_join.f64.4000000000000000 = private unnamed_addr constant double 2.000000e+00, align 8
 //     @const.boundary_join.f64.4014000000000000 = private unnamed_addr constant double 5.000000e+00, align 8
 //   }
-//   ^entry(%0:state, %1:x.xmm0, %2:x.rdi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//   ^entry(%0:state, %1:x.xmm0, %2:x.rdi<sub_32bit>, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
 //     %11:state = g.arbitrary [state]
 //     %12:x.eflags = x.TEST8ri [1] %2:x.gr64<sub_8bit>
@@ -105,14 +105,14 @@ func @sibling_restores scheduled {
 }
 // ```output
 // func @sibling_restores scheduled registers_assigned {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi<sub_32bit>, %3:x.rdx<sub_32bit>, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:state = x.MOV64mr [stack] %11:state, %1:x.gr64
-//     %13:state = x.MOV64mr [stack.0] %11:state, %3:x.gr64
+//     %13:state = x.MOV32mr [stack.0] %11:state, %3:x.gr64<sub_32bit>
 //     %14:state = x.MOV64mr [stack.1] %11:state, %10:x.gr64
 //     %15:state = x.MOV64mr [stack.2] %11:state, %9:x.gr64
 //     %16:x.gr64<sub_32bit>[x.r15] = x.MOV32ri [0]
-//     %17:x.gr64[x.r14] = x.MOV64rr %2:x.gr64
+//     %17:x.gr64<sub_32bit>[x.r14] = x.MOV32rr %2:x.gr64<sub_32bit>
 //     x.JMP_1
 //     > ^loop %0, %16, %17
 //   ^left(%18:state):
@@ -126,13 +126,13 @@ func @sibling_restores scheduled {
 //     %30:state, %31:x.rax = x.TAILJMPd64 [@take_right@PLT] %25:state, %37:x.rdi, %11:state
 //     > ^exit %30, %31, %4, %5, %6, %7, %8, %27, %29
 //   ^after(%32:state):
-//     %33:state, %34:x.gr64[x.rdx] = x.MOV64rm [stack.0] %11:state
+//     %33:state, %34:x.gr64<sub_32bit>[x.rdx] = x.MOV32rm [stack.0] %11:state
 //     %35:x.eflags = x.TEST8ri [1] %34:x.gr64<sub_8bit>
 //     %36:state, %37:x.gr64[x.rdi] = x.MOV64rm [stack] %11:state
 //     x.JCC_1 [$x.not_equal] %35:x.eflags
 //     > ^left %32
 //     > ^right %32
-//   ^loop(%38:state, %39:x.gr64[x.r15], %40:x.gr64[x.r14]):
+//   ^loop(%38:state, %39:x.gr64<sub_32bit>[x.r15], %40:x.gr64<sub_32bit>[x.r14]):
 //     %41:x.eflags = x.CMP32rr %39:x.gr64<sub_32bit>, %40:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.below] %41:x.eflags
 //     > ^body %38
@@ -145,7 +145,7 @@ func @sibling_restores scheduled {
 //   ^exit(%45:state, %46:x.rax, %47:x.rsp, %48:x.rbx, %49:x.rbp, %50:x.r12, %51:x.r13, %52:x.r14, %53:x.r15):
 //   frame {
 //     stack: size=8, align=8, does_not_escape=true, model=direct
-//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=4, align=4, does_not_escape=true, model=direct
 //     stack.1: size=8, align=8, does_not_escape=true, model=direct
 //     stack.2: size=8, align=8, does_not_escape=true, model=direct
 //   }

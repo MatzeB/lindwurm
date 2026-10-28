@@ -397,6 +397,18 @@ class _Checker:
         self.truncations.add(bits)
         return Truncated(item, bits)
 
+    def _with_low_bits(self, contents: Contents) -> Contents:
+        """`contents` and the truncations of each of them it implies."""
+        implied = set(contents)
+        for item in contents:
+            for bits in self.truncations:
+                if isinstance(item, Truncated):
+                    if bits < item.bits:
+                        implied.add(Truncated(item.value, bits))
+                else:
+                    implied.add(self._truncated(item, bits))
+        return frozenset(implied)
+
     def holds(self, contents: Contents, value: Value, bits: int | None) -> bool:
         """Whether a read of the low `bits` bits (all, for None) of a
         location holding `contents` finds `value`."""
@@ -433,6 +445,8 @@ class _Checker:
         What every edge agrees on, less this block's own original arguments:
         an argument reaching its own block again is a previous instance.
         Plus each original argument whose incoming value every edge carries.
+        An edge that carries a value carries its low bits too, so where one
+        edge has only those of it, the location holds them.
         """
         own = self.snapshot.arguments.get(block, ())
         result: Contents | None = None
@@ -441,6 +455,8 @@ class _Checker:
             incoming = contents(edge)
             if incoming is None:
                 continue
+            if self.truncations:
+                incoming = self._with_low_bits(incoming)
             result = incoming if result is None else result & incoming
             expected = self.snapshot.incoming.get(edge)
             if expected is None:

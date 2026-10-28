@@ -58,13 +58,13 @@ func @scan {
 // 	.cfi_lsda 27, .Lexception0
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
+// 	movl	%edi, (%rsp)
 // 	xorl	%edi, %edi
 // .Leh0_1:
 // 	callq	make@PLT
 // .Leh0_2:
 // 	movq	%rax, %rcx
-// 	movq	(%rsp), %rdx
+// 	movl	(%rsp), %edx
 // 	.p2align	4
 // .LBB0_2:
 // 	movl	(%rcx), %esi

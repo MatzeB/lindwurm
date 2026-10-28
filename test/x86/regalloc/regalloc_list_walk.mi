@@ -34,11 +34,11 @@ func @list_walk scheduled {
 }
 // ```output
 // func @list_walk scheduled registers_assigned {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx<sub_32bit>, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.gr64[x.rax] = x.MOV64rr %2:x.gr64
 //     x.JMP_1
 //     > ^loop %0, %11, %1, %3, %2
-//   ^loop(%12:state, %13:x.gr64[x.rax], %14:x.gr64[x.rdi], %15:x.gr64[x.rdx], %16:x.gr64[x.rsi]):
+//   ^loop(%12:state, %13:x.gr64[x.rax], %14:x.gr64[x.rdi], %15:x.gr64<sub_32bit>[x.rdx], %16:x.gr64[x.rsi]):
 //     %17:state, %18:x.eflags = x.CMP32mr [(#2)] %12:state, %15:x.gr64<sub_32bit>, %13:x.gr64
 //     x.JCC_1 [$x.equal] %18:x.eflags
 //     > ^loop_exit.0
@@ -92,11 +92,11 @@ func @cold_backedge scheduled {
 }
 // ```output
 // func @cold_backedge scheduled registers_assigned {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx<sub_32bit>, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.gr64[x.rax] = x.MOV64rr %2:x.gr64
 //     x.JMP_1
 //     > ^loop %0, %11, %1, %3, %2
-//   ^loop(%12:state, %13:x.gr64[x.rax], %14:x.gr64[x.rdi], %15:x.gr64[x.rdx], %16:x.gr64[x.rsi]):
+//   ^loop(%12:state, %13:x.gr64[x.rax], %14:x.gr64[x.rdi], %15:x.gr64<sub_32bit>[x.rdx], %16:x.gr64[x.rsi]):
 //     %17:state, %18:x.eflags = x.CMP32mr [(#2)] %12:state, %15:x.gr64<sub_32bit>, %13:x.gr64
 //     x.JCC_1 [$x.equal] %18:x.eflags
 //     > ^loop_exit.0
@@ -154,11 +154,11 @@ func @dying_input_home scheduled {
 }
 // ```output
 // func @dying_input_home scheduled registers_assigned {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx<sub_32bit>, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:x.gr64[x.rax] = x.MOV64rr %2:x.gr64
 //     x.JMP_1
 //     > ^loop %0, %11, %1, %3, %2
-//   ^loop(%12:state, %13:x.gr64[x.rax], %14:x.gr64[x.rdi], %15:x.gr64[x.rdx], %16:x.gr64[x.rsi]):
+//   ^loop(%12:state, %13:x.gr64[x.rax], %14:x.gr64[x.rdi], %15:x.gr64<sub_32bit>[x.rdx], %16:x.gr64[x.rsi]):
 //     %17:state, %18:x.eflags = x.CMP32mr [(#2)] %12:state, %15:x.gr64<sub_32bit>, %13:x.gr64
 //     x.JCC_1 [$x.equal] %18:x.eflags
 //     > ^loop_exit.0

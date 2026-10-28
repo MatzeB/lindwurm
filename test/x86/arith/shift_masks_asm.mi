@@ -217,7 +217,7 @@ func @masked_extract64 {
 // ```output
 // masked_extract64:
 // 	.cfi_startproc
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	negl	%eax
 // 	shrxq	%rax, %rdi, %rdi
 // 	andl	$63, %esi
@@ -247,7 +247,7 @@ func @masked_extract32 {
 // ```output
 // masked_extract32:
 // 	.cfi_startproc
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	negl	%eax
 // 	shrxl	%eax, %edi, %edi
 // 	andl	$31, %esi
@@ -358,7 +358,7 @@ func @baseline_shift64 {
 // ```output
 // baseline_shift64:
 // 	.cfi_startproc
-// 	movq	%rsi, %rcx
+// 	movl	%esi, %ecx
 // 	movq	%rdi, %rax
 // 	shrq	%cl, %rax
 // 	retq
@@ -380,7 +380,7 @@ func @baseline_low_mask {
 // baseline_low_mask:
 // 	.cfi_startproc
 // 	movq	$-1, %rax
-// 	movq	%rsi, %rcx
+// 	movl	%esi, %ecx
 // 	shlq	%cl, %rax
 // 	notq	%rax
 // 	andq	%rdi, %rax

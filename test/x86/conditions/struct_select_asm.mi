@@ -33,12 +33,12 @@ func @better {
 // 	callq	best@PLT
 // 	movq	(%rsp), %rdi
 // 	movq	8(%rsp), %rsi
-// 	movq	%rdx, (%rsp)
-// 	movq	%rax, 8(%rsp)
+// 	movl	%edx, 8(%rsp)
+// 	movq	%rax, (%rsp)
 // 	callq	best@PLT
-// 	movq	(%rsp), %rcx
+// 	movl	8(%rsp), %ecx
 // 	cmpl	%edx, %ecx
-// 	movq	8(%rsp), %rsi
+// 	movq	(%rsp), %rsi
 // 	cmovlq	%rsi, %rax
 // 	cmovll	%ecx, %edx
 // 	addq	$24, %rsp

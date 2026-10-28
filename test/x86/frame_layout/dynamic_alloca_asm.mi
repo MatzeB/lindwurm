@@ -207,7 +207,7 @@ func @later_use {
 // 	subq	%rsi, %rax
 // 	movq	%rax, %rsp
 // 	movq	%rsp, %rdi
-// 	movq	%rdx, -8(%rbp)
+// 	movl	%edx, -8(%rbp)
 // 	callq	use@PLT
 // 	testb	$1, -8(%rbp)
 // 	je	.LBB3_2

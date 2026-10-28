@@ -30,14 +30,14 @@ func @tied_edge_hint scheduled {
 // ```output
 // func @tied_edge_hint scheduled registers_assigned {
 //   attributes "target-features"="+bmi2"
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
-//     %13:x.gr64[x.rax] = x.MOV64rr %2:x.gr64
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsi<sub_32bit>, %3:x.rdx<sub_32bit>, %4:x.rcx, %5:x.r8<sub_32bit>, %6:x.rsp, %7:x.rbx, %8:x.rbp, %9:x.r12, %10:x.r13, %11:x.r14, %12:x.r15):
+//     %13:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %2:x.gr64<sub_32bit>
 //     x.JMP_1
 //     > ^loop %0, %1, %13, %5, %3, %4
 //   ^exit.0(%14:state):
 //     x.RET64
 //     > ^exit %14, %27, %6, %7, %8, %9, %10, %11, %12
-//   ^loop(%15:state, %16:x.gr64[x.rdi], %17:x.gr64[x.rax], %18:x.gr64[x.r8], %19:x.gr64[x.rdx], %20:x.gr64[x.rcx]):
+//   ^loop(%15:state, %16:x.gr64<sub_32bit>[x.rdi], %17:x.gr64<sub_32bit>[x.rax], %18:x.gr64<sub_32bit>[x.r8], %19:x.gr64<sub_32bit>[x.rdx], %20:x.gr64[x.rcx]):
 //     %21:state = x.MOV32mr [(#2)] %15:state, %16:x.gr64<sub_32bit>, %20:x.gr64
 //     %22:x.gr64<sub_32bit>[x.rdi] = x.RORX32ri [25] %17:x.gr64<sub_32bit>
 //     %23:x.gr64<sub_32bit>[x.rdi], %24:x.eflags = x.XOR32rr %22:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>

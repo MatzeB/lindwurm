@@ -33,12 +33,12 @@ func @swap_loop scheduled {
 // ```output
 // func @swap_loop scheduled registers_assigned {
 //   attributes "target-cpu"="x86-64"
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx<sub_32bit>, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:state = x.MOV64mr [stack] %11:state, %2:x.gr64
 //     %13:state, %14:x.vr128[x.xmm0] = x.MOVUPSrm [(#1)] %0:state, %1:x.gr64
 //     %15:state = x.MOV64mr [stack.0] %11:state, %10:x.gr64
-//     %16:x.gr64[x.r15] = x.MOV64rr %3:x.gr64
+//     %16:x.gr64<sub_32bit>[x.r15] = x.MOV32rr %3:x.gr64<sub_32bit>
 //     x.JMP_1
 //     > ^loop %13, %16, %14
 //   ^exit.0(%17:state):
@@ -48,7 +48,7 @@ func @swap_loop scheduled {
 //     %23:state, %24:x.gr64[x.r15] = x.MOV64rm [stack.0] %11:state
 //     x.RET64
 //     > ^exit %22, %4, %5, %6, %7, %8, %9, %24
-//   ^loop(%25:state, %26:x.gr64[x.r15], %27:x.vr128[x.xmm0]):
+//   ^loop(%25:state, %26:x.gr64<sub_32bit>[x.r15], %27:x.vr128[x.xmm0]):
 //     %28:x.vr128[x.xmm1] = x.MOVAPSrr %27:x.vr128
 //     %29:x.vr128[x.xmm1] = x.SHUFPDrri [1] %28:x.vr128, %27:x.vr128
 //     %30:state = x.MOVUPSmr [stack.1] %11:state, %29:x.vr128

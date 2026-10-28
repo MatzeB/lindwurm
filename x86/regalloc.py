@@ -5,15 +5,17 @@ from dataclasses import dataclass
 from typing import Literal
 
 from analysis.register_pressure import PressureBank
-from ir.ir import Operation, OperationName, OpOperand, Value
+from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel.extension import ExtensionKind, KnownExtensions
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import (
+    FixedRegisterResult,
     MIOperation,
     MIOperationName,
     RegisterClassOperand,
     RegisterClassResult,
     operand_constraints,
+    stand_in_type,
 )
 from mir.mistack import StackObject
 from mir.register import RegisterClass
@@ -21,11 +23,20 @@ from regalloc.check import OperandSource, ValueFlowHooks
 from regalloc.class_constraints import constrain_operand_classes
 from regalloc.liveness import compute_liveness
 from regalloc.regalloc import RegAllocContext, allocate_registers
-from regalloc.two_phase import allocate_two_phase
+from regalloc.two_phase import allocate_two_phase, check_two_phase_support
 
 from .extension import x86_extension_rule
 from .gen import registers
-from .gen.registers import CLS_GR64, CLS_VR128, R_EFLAGS, R_EIP, R_RBP, R_RIP, R_RSP
+from .gen.registers import (
+    CLS_GR64,
+    CLS_VR128,
+    R_EFLAGS,
+    R_EIP,
+    R_RBP,
+    R_RIP,
+    R_RSP,
+    X86SubReg,
+)
 from .mutate import (
     can_commute,
     classify_transfer,
@@ -37,6 +48,7 @@ from .mutate import (
     make_copy,
     make_jump,
     make_spill_slot,
+    narrow_reads,
     operand_bits,
     recreated_constants,
     reload,
@@ -142,15 +154,56 @@ def _use_class(
 
 
 @dataclass(slots=True)
-class _SpillSlots:
-    """make_spill_slot(), with the narrow values whose slot keeps 8 bytes."""
+class _NarrowMoves:
+    """make_copy(), swap(), make_spill_slot() and stand-in types of a
+    function: the values read only narrow move as narrow values, and what
+    the allocator adds to hold one is a narrow value (narrow_reads()); the
+    narrow values in `whole` keep slots of 8 bytes (folded_whole_reads())."""
 
+    narrow: set[Value]
     whole: set[Value]
 
-    def __call__(self, value: Value) -> StackObject:
-        if value in self.whole:
-            return make_spill_slot(value, whole=True)
-        return make_spill_slot(value)
+    def make_copy(self, before: MIOperation, value: Value) -> Value:
+        return make_copy(before, value, value in self.narrow)
+
+    def swap(
+        self, before: Operation, first: Value, second: Value
+    ) -> tuple[Value, Value] | None:
+        return swap(
+            before,
+            first,
+            second,
+            self._is_narrow(first) and self._is_narrow(second),
+        )
+
+    def make_spill_slot(self, value: Value) -> StackObject:
+        return make_spill_slot(value, value in self.whole, value in self.narrow)
+
+    def stand_in_type(
+        self, value: Value, register_class: RegisterClass
+    ) -> RegisterClassResult:
+        result = stand_in_type(value, register_class)
+        if value in self.narrow:
+            result.subregister_index = X86SubReg.sub_32bit
+        return result
+
+    def _is_narrow(self, value: Value) -> bool:
+        return value in self.narrow or is_narrow(value)
+
+
+def _narrow_arguments(function: MIFunction) -> set[Value]:
+    """Make the block arguments that are read only narrow (narrow_reads())
+    narrow values, which their readers, copies and slots then treat as such,
+    and return the results of operations that are, whose types say what
+    their instructions write."""
+    narrow = narrow_reads(function)
+    for value in list(narrow):
+        if isinstance(value.owner, Block):
+            typ = value.type
+            assert isinstance(typ, (RegisterClassResult, FixedRegisterResult))
+            typ.subregister_index = X86SubReg.sub_32bit
+            narrow.remove(value)
+    return narrow
 
 
 def _widen_sign_extended_arguments(function: MIFunction) -> None:
@@ -191,15 +244,18 @@ def x86_allocate_registers(
 
     if policy is None:
         policy = function_policy(function)
+    if allocator == "two-phase":
+        check_two_phase_support(function)
     _narrow_to_use_classes(function)
     _widen_sign_extended_arguments(function)
+    moves = _NarrowMoves(_narrow_arguments(function), folded_whole_reads(function))
     unallocatable_modeled = {R_RSP}
     if policy.reserve_frame_pointer:
         unallocatable_units |= R_RBP.register_units
         unallocatable_modeled.add(R_RBP)
     # High-byte reads and NOREX addresses (doc/x86_isel.md).
     constrain_operand_classes(
-        function, make_copy, copy_register_class, unallocatable_units, 4
+        function, moves.make_copy, copy_register_class, unallocatable_units, 4
     )
     liveness = compute_liveness(unallocatable_modeled, function)
     # What the allocator hands out, to measure a loop's room in.
@@ -214,14 +270,15 @@ def x86_allocate_registers(
         liveness=liveness,
         unallocatable_units=unallocatable_units,
         unallocatable_modeled=unallocatable_modeled,
-        make_copy=make_copy,
+        make_copy=moves.make_copy,
         rematerialize=rematerialize,
         can_commute=can_commute,
         fold_reload=_fold_reload,
-        make_spill_slot=_SpillSlots(folded_whole_reads(function)),
+        make_spill_slot=moves.make_spill_slot,
         spill=spill,
         reload=reload,
-        swap=swap,
+        swap=moves.swap,
+        stand_in_type=moves.stand_in_type,
         copy_register_class=copy_register_class,
         pressure_banks=pressure_banks,
         carry_loop_invariants=carry_loop_invariants,

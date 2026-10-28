@@ -79,27 +79,27 @@ func @lib_bump {
 // 	.cfi_offset %rbx, -16
 // 	subq	$16, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	movq	%rdi, (%rsp)
+// 	movl	%edi, (%rsp)
 // 	data16
 // 	leaq	lib_gd@TLSGD(%rip), %rdi
 // 	data16
 // 	data16
 // 	rex64
 // 	callq	__tls_get_addr@PLT
-// 	movq	(%rsp), %rbx
+// 	movl	(%rsp), %ebx
 // 	addl	(%rax), %ebx
 // 	movl	%ebx, (%rax)
 // 	leaq	lib_ld_zero@TLSLD(%rip), %rdi
 // 	callq	__tls_get_addr@PLT
 // 	movslq	%ebx, %rbx
-// 	movq	(%rsp), %rcx
+// 	movl	(%rsp), %ecx
 // 	movslq	%ecx, %rdx
 // 	movq	%rdx, %rsi
 // 	addq	lib_ld@DTPOFF(%rax), %rsi
 // 	addq	%rsi, %rbx
 // 	movq	%rsi, lib_ld@DTPOFF(%rax)
 // 	andq	$3, %rdx
-// 	movq	%rcx, %rsi
+// 	movl	%ecx, %esi
 // 	addl	lib_ld_zero@DTPOFF(%rax,%rdx,4), %esi
 // 	movl	%esi, lib_ld_zero@DTPOFF(%rax,%rdx,4)
 // 	movslq	%esi, %rsi

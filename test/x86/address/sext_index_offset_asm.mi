@@ -71,9 +71,9 @@ func @liberties {
 // 	movq	$-1, %rcx
 // .LBB0_3:
 // 	movzbl	-1(%rax,%rdi), %eax
-// 	movq	%rcx, %rsi
+// 	movl	%ecx, %esi
 // 	movl	%eax, %ecx
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	.p2align	4
 // .LBB0_4:
 // 	addl	%ecx, %eax

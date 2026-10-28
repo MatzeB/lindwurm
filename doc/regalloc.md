@@ -654,10 +654,13 @@ loop-entry policy. Admission checks still reject registers lost before use.
 This is a deterministic heuristic, not a frequency-optimal join decision.
 
 Live-through values receive synthetic entry arguments with the selected
-register, of the original's width (`stand_in_type()`): an argument standing
-in for a value of a subregister is one too, so that a target can keep
-copying and spilling it as narrowly as the value itself, as carried loop
-invariants' arguments do. Uses inside the block read these representatives. Edge reconciliation
+register, of the original's width (`RegAllocContext.stand_in_type`, by
+default `stand_in_type()`): an argument standing in for a value of a
+subregister is one too, so that a target can keep copying and spilling it
+as narrowly as the value itself, as carried loop invariants' arguments do.
+A target that moves some whole register values as narrower ones, because
+nothing reads more of them (x86: doc/x86_isel.md), gives their stand-ins
+the narrower type. Uses inside the block read these representatives. Edge reconciliation
 fills their operands from the actual predecessor definition, including when
 no instruction is needed because the registers already agree. Parallel copies,
 swaps, and reloads likewise wire their resulting definitions into the edge.

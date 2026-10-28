@@ -20,7 +20,7 @@ func @add_two {
 // .type	add_two,@function
 // add_two:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	subl	%esi, %eax
 // 	retq
 // .Lfunc_end0:

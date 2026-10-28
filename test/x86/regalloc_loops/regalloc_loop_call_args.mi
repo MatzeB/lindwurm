@@ -56,7 +56,7 @@ func @loop_call_args scheduled {
 //   constant_pool {
 //     @const.loop_call_args.f64.4010000000000000 = private unnamed_addr constant double 4.000000e+00, align 8
 //   }
-//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rdi, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
+//   ^entry(%0:state, %1:x.xmm0, %2:x.xmm1, %3:x.rdi<sub_32bit>, %4:x.rsp, %5:x.rbx, %6:x.rbp, %7:x.r12, %8:x.r13, %9:x.r14, %10:x.r15):
 //     %11:state = g.frame_setup %0:state
 //     %12:state = g.arbitrary [state]
 //     %13:state = x.MOVUPSmr [stack] %11:state, %2:x.vr128
@@ -66,7 +66,7 @@ func @loop_call_args scheduled {
 //     %17:state = x.MOV64mr [stack.2] %11:state, %9:x.gr64
 //     %18:x.gr64<sub_32bit>[x.r15] = x.MOV32ri [1]
 //     %19:x.vr128[x.xmm4] = x.V_SET0
-//     %20:x.gr64[x.r14] = x.MOV64rr %3:x.gr64
+//     %20:x.gr64<sub_32bit>[x.r14] = x.MOV32rr %3:x.gr64<sub_32bit>
 //     x.JMP_1
 //     > ^loop %0, %18, %19, %15, %20, %1, %2
 //   ^exit.0(%21:state):
@@ -74,7 +74,7 @@ func @loop_call_args scheduled {
 //     %24:state, %25:x.gr64[x.r15] = x.MOV64rm [stack.1] %11:state
 //     x.RET64
 //     > ^exit %21, %50, %4, %5, %6, %7, %8, %23, %25
-//   ^loop(%26:state, %27:x.gr64[x.r15], %28:x.vr128[x.xmm4], %29:x.vr128[x.xmm3], %30:x.gr64[x.r14], %31:x.vr128[x.xmm0], %32:x.vr128[x.xmm1]):
+//   ^loop(%26:state, %27:x.gr64<sub_32bit>[x.r15], %28:x.vr128[x.xmm4], %29:x.vr128[x.xmm3], %30:x.gr64<sub_32bit>[x.r14], %31:x.vr128[x.xmm0], %32:x.vr128[x.xmm1]):
 //     %33:x.vr128[x.xmm5] = x.MOVAPSrr %28:x.vr128
 //     %34:x.vr128[x.xmm5] = x.MULSDrr %33:x.vr128, %28:x.vr128
 //     %35:x.vr128[x.xmm4] = x.MULSDrr %28:x.vr128, %29:x.vr128

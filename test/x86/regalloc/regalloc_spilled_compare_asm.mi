@@ -80,7 +80,7 @@ func @unsigned_compare32 scheduled {
 // 	.cfi_startproc
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, (%rsp)
+// 	movl	%edi, (%rsp)
 // 	callq	compare_rhs@PLT
 // 	xorl	%ecx, %ecx
 // 	xorl	%edx, %edx

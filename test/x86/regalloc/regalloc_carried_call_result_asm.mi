@@ -68,7 +68,7 @@ func @Ack {
 // 	pushq	%r15
 // 	.cfi_def_cfa_offset 16
 // 	.cfi_offset %r15, -16
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	movq	%rdi, %r15
 // 	.p2align	4
 // .LBB0_2:

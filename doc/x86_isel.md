@@ -156,10 +156,37 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
   form reads as a whole register, such as a zero-extended `i32` subtracted
   from an `i64`, keeps an 8-byte slot (`folded_whole_reads()`), so that the
   instruction can still read it from there (`subq 8(%rsp), %rax`); from a
-  4-byte slot `fold_reload()` would read past it and declines. Values of
-  64 bits, among them the callee-saved registers' and `phi`s, and values
-  sharing a slot with one (doc/regalloc.md) keep `movq` and 8 bytes; their
-  narrow uses would need an analysis of the readers of each value.
+  4-byte slot `fold_reload()` would read past it and declines.
+- **Values read narrow move narrow.** A value of a whole register whose
+  readers all read 32 bits or fewer of it moves as a narrow value too
+  (`narrow_reads()` in `x86/mutate.py`, before allocation): an `i64` read
+  truncated, the 64-bit result of a load or an argument register of an
+  `i32` argument, and the `phi`s of `i32` and narrower values, to which
+  selection gives whole registers. A reader is an operand of a subregister
+  (`operand_bits()`), the base or index of a 32-bit `lea`, of whose sum only
+  the low half is kept and depends on the low halves of its terms alone,
+  or an edge into a block argument that is narrow or read narrow itself;
+  the analysis starts from every candidate and drops those read whole and
+  then what reaches a dropped argument, so loop arguments that only read
+  each other stay narrow. The arguments of the exit block, what the
+  function returns and the callee-saved registers it gives back, count as
+  read whole. Such block arguments become narrow values by type; the
+  results of instructions keep theirs, which says what the instruction
+  writes and which emission prints, and `_NarrowMoves`
+  (`x86/regalloc.py`) copies, swaps and slots them as narrow values, and
+  gives the arguments the allocator adds for them a narrow type
+  (`RegAllocContext.stand_in_type`). Nothing reads the upper half these
+  moves clear, so the facts of zeros that a reload or copy has instead are
+  true and none of a reader's change. Late combining removes `movl %eax,
+  %eax` where every reader of its result is an operand of 32 bits or fewer;
+  a reader through a block argument counts as whole there, so the facts of
+  the arguments behind it, which other rewrites may already have used,
+  stay true. Values of 64 bits that something reads whole, among them the
+  callee-saved registers', pointers, and the arguments of calls and the
+  returned value, which selection passes as whole registers whatever their
+  type, and
+  values sharing a slot with one (doc/regalloc.md) keep `movq` and
+  8 bytes.
 
 ## High-byte registers
 

@@ -143,7 +143,7 @@ func @init_array scheduled {
 //   constant_pool {
 //     @const.init_array.f64.7ff8000000000000 = private unnamed_addr constant double 0x7FF8000000000000, align 8
 //   }
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsi<sub_32bit>, %3:x.rdx, %4:x.rcx<sub_32bit>, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
 //     %14:state = g.arbitrary [state]
 //     %15:state = g.frame_setup %0:state
 //     %16:state = x.MOV64mr [stack] %15:state, %8:x.gr64
@@ -161,7 +161,7 @@ func @init_array scheduled {
 //     x.RET64
 //     > ^exit %27, %7, %24, %9, %10, %11, %12, %13
 //   ^bb153(%31:state):
-//     %32:x.gr64[x.rax] = x.MOV64rr %43:x.gr64
+//     %32:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %43:x.gr64<sub_32bit>
 //     %33:x.rax<sub_32bit>, %34:x.rdx<sub_32bit> = x.CDQ %32:x.rax<sub_32bit>
 //     %35:state, %36:x.rax<sub_32bit>, %37:x.rdx<sub_32bit>, %38:x.eflags = x.IDIV32r %31:state, %33:x.rax<sub_32bit>, %34:x.rdx<sub_32bit>, %21:x.gr64<sub_32bit>
 //     x.RET64
@@ -258,8 +258,8 @@ func @init_array scheduled {
 //     %94:state, %95:x.gr64[x.r9] = x.MOV64rm [stack.0] %15:state
 //     x.JMP_1
 //     > ^bb89 %92, %93, %95
-//   ^bb22(%96:state, %97:x.gr64[x.r10]):
-//     %98:x.gr64[x.rax] = x.MOV64rr %97:x.gr64
+//   ^bb22(%96:state, %97:x.gr64<sub_32bit>[x.r10]):
+//     %98:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %97:x.gr64<sub_32bit>
 //     %99:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [0]
 //     %100:state, %101:x.rax<sub_32bit>, %102:x.rdx<sub_32bit>, %103:x.eflags = x.DIV32r %96:state, %98:x.rax<sub_32bit>, %99:x.rdx<sub_32bit>, %1:x.gr64<sub_32bit>
 //     %104:state = x.MOVSDmr [(#2,#3)] %100:state, %18:x.vr128, %5:x.gr64, %86:x.gr64

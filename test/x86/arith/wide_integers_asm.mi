@@ -535,7 +535,7 @@ func @wide_stack {
 // 	andq	$63, %rax
 // 	movq	%rax, %rdx
 // 	negq	%rdx
-// 	movq	%rdx, %rcx
+// 	movl	%edx, %ecx
 // 	movq	%r9, %rdx
 // 	shrq	%cl, %rdx
 // 	movl	$64, %ecx
@@ -630,7 +630,7 @@ func @wide_loop {
 // wide_loop:
 // 	.cfi_startproc
 // 	movq	%rdi, %rax
-// 	movq	%rdx, %rcx
+// 	movl	%edx, %ecx
 // 	movq	%rsi, %rdx
 // 	.p2align	4
 // .LBB26_1:

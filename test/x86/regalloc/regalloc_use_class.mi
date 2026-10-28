@@ -123,9 +123,9 @@ func @predictor_zero scheduled {
 //     %58:x.gr64<sub_32bit>[x.rdi] = x.MOVSX32rr16 %57:x.gr64<sub_16bit>
 //     %59:x.gr64<sub_32bit>[x.rcx] = x.VPEXTRWrri [7] %56:x.vr128
 //     %60:x.gr64<sub_32bit>[x.rsi] = x.MOVSX32rr16 %59:x.gr64<sub_16bit>
-//     %61:state = x.MOV64mr [stack.4] %10:state, %54:x.gr64
+//     %61:state = x.MOV32mr [stack.4] %10:state, %54:x.gr64<sub_32bit>
 //     %62:state, %63:x.rax = x.CALL64pcrel32 [@fmult@RIPREL, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %53:state, %58:x.rdi, %60:x.rsi, %10:state
-//     %64:state, %65:x.gr64[x.rcx] = x.MOV64rm [stack.4] %10:state
+//     %64:state, %65:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack.4] %10:state
 //     %66:state = x.MOV64mr [stack.5] %10:state, %5:x.gr64
 //     %67:x.gr64<sub_32bit>[x.r12] = x.LEA64_32r [(#0,#1)] %63:x.gr64, %65:x.gr64
 //     %68:state, %69:x.vr128[x.xmm0] = x.VMOVUPSrm [stack.3] %10:state
@@ -166,7 +166,7 @@ func @predictor_zero scheduled {
 //     stack.1: size=8, align=8, does_not_escape=true, model=direct
 //     stack.2: size=8, align=8, does_not_escape=true, model=direct
 //     stack.3: size=16, align=16, does_not_escape=true, model=direct
-//     stack.4: size=8, align=8, does_not_escape=true, model=direct
+//     stack.4: size=4, align=4, does_not_escape=true, model=direct
 //     stack.5: size=8, align=8, does_not_escape=true, model=direct
 //   }
 // }

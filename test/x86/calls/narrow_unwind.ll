@@ -3,8 +3,10 @@
 ; callee-saved registers, so the frame holds 4-byte slots next to the saved
 ; registers' 8-byte ones (x86/mutate.py). The unwinder restores the caller's
 ; registers from the rows of these frames; narrow_landing also reads its
-; narrow values back in its landing pad and adds them up. narrow_unwind_check.ll
-; catches the exceptions and checks its own values and the sum.
+; narrow values back in its landing pad and adds them up, and
+; narrow_reads_landing the low halves of 64-bit values, which are narrow
+; values to the allocator too (narrow_reads()). narrow_unwind_check.ll
+; catches the exceptions and checks its own values and the sums.
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 @_ZTIi = external constant ptr
@@ -17,6 +19,8 @@ target triple = "x86_64-unknown-linux-gnu"
 @sink8 = global i8 0
 @sink64 = global i64 0
 @narrow_sum = global i64 0
+@w64r = global [12 x i64] [i64 4294967285, i64 8589934583, i64 12884901881, i64 17179869179, i64 21474836477, i64 25769803775, i64 30064771073, i64 34359738371, i64 38654705669, i64 42949672967, i64 47244640265, i64 51539607563]
+@reads_sum = global i64 0
 
 declare ptr @__cxa_allocate_exception(i64)
 declare void @__cxa_throw(ptr, ptr, ptr)
@@ -199,5 +203,83 @@ cleanup:
   %m11 = mul i64 %z11, 12
   %s11 = add i64 %s10, %m11
   store volatile i64 %s11, ptr @narrow_sum
+  resume { ptr, i32 } %pad
+}
+
+; 64-bit values whose low halves are all its landing pad reads, but for the
+; first, which it adds whole: they live across the call that throws, in
+; 4-byte slots but for that one (narrow_reads() in x86/mutate.py).
+define void @narrow_reads_landing(i64 %s) personality ptr @__gxx_personality_v0 {
+entry:
+  %vp0 = getelementptr i64, ptr @w64r, i64 0
+  %v0 = load volatile i64, ptr %vp0
+  %vp1 = getelementptr i64, ptr @w64r, i64 1
+  %v1 = load volatile i64, ptr %vp1
+  %vp2 = getelementptr i64, ptr @w64r, i64 2
+  %v2 = load volatile i64, ptr %vp2
+  %vp3 = getelementptr i64, ptr @w64r, i64 3
+  %v3 = load volatile i64, ptr %vp3
+  %vp4 = getelementptr i64, ptr @w64r, i64 4
+  %v4 = load volatile i64, ptr %vp4
+  %vp5 = getelementptr i64, ptr @w64r, i64 5
+  %v5 = load volatile i64, ptr %vp5
+  %vp6 = getelementptr i64, ptr @w64r, i64 6
+  %v6 = load volatile i64, ptr %vp6
+  %vp7 = getelementptr i64, ptr @w64r, i64 7
+  %v7 = load volatile i64, ptr %vp7
+  %vp8 = getelementptr i64, ptr @w64r, i64 8
+  %v8 = load volatile i64, ptr %vp8
+  %vp9 = getelementptr i64, ptr @w64r, i64 9
+  %v9 = load volatile i64, ptr %vp9
+  %vp10 = getelementptr i64, ptr @w64r, i64 10
+  %v10 = load volatile i64, ptr %vp10
+  %vp11 = getelementptr i64, ptr @w64r, i64 11
+  %v11 = load volatile i64, ptr %vp11
+  invoke void @narrow_thrower(i64 %s)
+          to label %done unwind label %cleanup
+done:
+  ret void
+cleanup:
+  %pad = landingpad { ptr, i32 }
+          cleanup
+  %t0 = trunc i64 %v0 to i32
+  %m0 = mul i32 %t0, 1
+  %s0 = add i32 0, %m0
+  %t1 = trunc i64 %v1 to i32
+  %m1 = mul i32 %t1, 2
+  %s1 = add i32 %s0, %m1
+  %t2 = trunc i64 %v2 to i32
+  %m2 = mul i32 %t2, 3
+  %s2 = add i32 %s1, %m2
+  %t3 = trunc i64 %v3 to i32
+  %m3 = mul i32 %t3, 4
+  %s3 = add i32 %s2, %m3
+  %t4 = trunc i64 %v4 to i32
+  %m4 = mul i32 %t4, 5
+  %s4 = add i32 %s3, %m4
+  %t5 = trunc i64 %v5 to i32
+  %m5 = mul i32 %t5, 6
+  %s5 = add i32 %s4, %m5
+  %t6 = trunc i64 %v6 to i32
+  %m6 = mul i32 %t6, 7
+  %s6 = add i32 %s5, %m6
+  %t7 = trunc i64 %v7 to i32
+  %m7 = mul i32 %t7, 8
+  %s7 = add i32 %s6, %m7
+  %t8 = trunc i64 %v8 to i32
+  %m8 = mul i32 %t8, 9
+  %s8 = add i32 %s7, %m8
+  %t9 = trunc i64 %v9 to i32
+  %m9 = mul i32 %t9, 10
+  %s9 = add i32 %s8, %m9
+  %t10 = trunc i64 %v10 to i32
+  %m10 = mul i32 %t10, 11
+  %s10 = add i32 %s9, %m10
+  %t11 = trunc i64 %v11 to i32
+  %m11 = mul i32 %t11, 12
+  %s11 = add i32 %s10, %m11
+  %e = sext i32 %s11 to i64
+  %sum = add i64 %e, %v0
+  store volatile i64 %sum, ptr @reads_sum
   resume { ptr, i32 } %pad
 }

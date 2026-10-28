@@ -105,13 +105,13 @@ func @main {
 // 	jne	.LBB0_2
 // 	movq	8(%rsi), %rdi
 // 	callq	atoi@PLT
-// 	movq	%rax, %rcx
+// 	movl	%eax, %ecx
 // 	cmpl	$4, %eax
 // 	jl	.LBB0_5
 // .LBB0_2:
 // 	movl	$4, %r15d
 // 	xorl	%r14d, %r14d
-// 	movq	%rcx, %r13
+// 	movl	%ecx, %r13d
 // 	.p2align	4
 // .LBB0_3:
 // 	movq	%r15, %rdi

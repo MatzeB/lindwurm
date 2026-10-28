@@ -1,0 +1,328 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers --check-regalloc
+// Values of whole registers read only as 32 bits or fewer (narrow_reads()
+// in x86/mutate.py) move as narrow values: 32-bit copies, spills and
+// reloads, 4-byte slots. @truncated keeps twelve i64 loads across a call.
+// Nine are read by 32-bit `xor`s, the last of them by a 32-bit `lea`, whose
+// base and index are whole registers of which it keeps 32 bits: those that
+// spill do so with `MOV32mr` to 4-byte slots, and the `lea` reloads its
+// value with `MOV32rm`. The other three are added as i64 values, and the
+// one that spills keeps `MOV64mr` and 8 bytes. @loop_phi has i32 phis,
+// which selection gives whole registers: the loop's arguments become
+// `x.gr64<sub_32bit>`, as does the count `%1` that reaches one of them,
+// which is copied with `MOV32rr`. @join reads the low halves of ten i64
+// loads after a join, one of whose paths calls: there they are reloaded
+// with `MOV32rm`, on the other they arrive whole, and the value-flow check
+// takes the meet to hold their low halves (regalloc/check.py).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+@g = global [12 x i64] zeroinitializer
+@k = global i32 0
+declare void @f() nounwind
+declare i32 @truncated() nounwind
+declare i32 @loop_phi(i32) nounwind
+declare i32 @join(i1) nounwind
+}
+g = import generic
+x = import x86
+func @truncated scheduled {
+  attributes nounwind
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state = g.arbitrary [state]
+    %9:state = g.frame_setup %0:state
+    %10:state, %11:x.gr64 = x.MOV64rm [@g@GOTPCREL] %8:state
+    %12:state, %13:x.gr64 = x.MOV64rm [(#1)] %0:state, %11:x.gr64
+    %14:state, %15:x.gr64 = x.MOV64rm [8(#1)] %12:state, %11:x.gr64
+    %16:state, %17:x.gr64 = x.MOV64rm [16(#1)] %14:state, %11:x.gr64
+    %18:state, %19:x.gr64 = x.MOV64rm [24(#1)] %16:state, %11:x.gr64
+    %20:state, %21:x.gr64 = x.MOV64rm [32(#1)] %18:state, %11:x.gr64
+    %22:state, %23:x.gr64 = x.MOV64rm [40(#1)] %20:state, %11:x.gr64
+    %24:state, %25:x.gr64 = x.MOV64rm [48(#1)] %22:state, %11:x.gr64
+    %26:state, %27:x.gr64 = x.MOV64rm [56(#1)] %24:state, %11:x.gr64
+    %28:state, %29:x.gr64 = x.MOV64rm [64(#1)] %26:state, %11:x.gr64
+    %30:state, %31:x.gr64 = x.MOV64rm [72(#1)] %28:state, %11:x.gr64
+    %32:state, %33:x.gr64 = x.MOV64rm [80(#1)] %30:state, %11:x.gr64
+    %34:state, %35:x.gr64 = x.MOV64rm [88(#1)] %32:state, %11:x.gr64
+    %36:x.gr64, %37:x.eflags = x.ADD64rr %31:x.gr64, %33:x.gr64
+    %38:x.gr64, %39:x.eflags = x.ADD64rr %36:x.gr64, %35:x.gr64
+    %40:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %34:state, %9:state
+    %41:state, %42:x.gr64 = x.MOV64rm [@k@GOTPCREL] %8:state
+    %43:state, %44:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %40:state, %42:x.gr64
+    %45:x.gr64<sub_32bit>, %46:x.eflags = x.XOR32rr %44:x.gr64<sub_32bit>, %13:x.gr64<sub_32bit>
+    %47:x.gr64<sub_32bit>, %48:x.eflags = x.XOR32rr %45:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+    %49:x.gr64<sub_32bit>, %50:x.eflags = x.XOR32rr %47:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
+    %51:x.gr64<sub_32bit>, %52:x.eflags = x.XOR32rr %49:x.gr64<sub_32bit>, %19:x.gr64<sub_32bit>
+    %53:x.gr64<sub_32bit>, %54:x.eflags = x.XOR32rr %51:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
+    %55:x.gr64<sub_32bit>, %56:x.eflags = x.XOR32rr %53:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+    %57:x.gr64<sub_32bit>, %58:x.eflags = x.XOR32rr %55:x.gr64<sub_32bit>, %25:x.gr64<sub_32bit>
+    %59:x.gr64<sub_32bit>, %60:x.eflags = x.XOR32rr %57:x.gr64<sub_32bit>, %27:x.gr64<sub_32bit>
+    %61:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %59:x.gr64, %29:x.gr64
+    %62:x.gr64<sub_32bit>, %63:x.eflags = x.XOR32rr %61:x.gr64<sub_32bit>, %38:x.gr64<sub_32bit>
+    %64:x.gr64 = x.LEA64r [1(#0)] %31:x.gr64
+    %65:state = x.MOV64mr [(#2)] %43:state, %64:x.gr64, %11:x.gr64
+    x.RET64
+    > ^exit %65, %62, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%66:state, %67:x.rax, %68:x.rsp, %69:x.rbx, %70:x.rbp, %71:x.r12, %72:x.r13, %73:x.r14, %74:x.r15):
+}
+// ```output
+// func @truncated scheduled registers_assigned {
+//   attributes nounwind
+//   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+//     %8:state = g.arbitrary [state]
+//     %9:state = g.frame_setup %0:state
+//     %10:state, %11:x.gr64[x.rax] = x.MOV64rm [@g@GOTPCREL] %8:state
+//     %12:state = x.MOV64mr [stack] %9:state, %2:x.gr64
+//     %13:state, %14:x.gr64[x.rbx] = x.MOV64rm [(#1)] %0:state, %11:x.gr64
+//     %15:state = x.MOV64mr [stack.0] %9:state, %6:x.gr64
+//     %16:state, %17:x.gr64[x.r14] = x.MOV64rm [8(#1)] %13:state, %11:x.gr64
+//     %18:state = x.MOV64mr [stack.1] %9:state, %7:x.gr64
+//     %19:state, %20:x.gr64[x.r15] = x.MOV64rm [16(#1)] %16:state, %11:x.gr64
+//     %21:state = x.MOV64mr [stack.2] %9:state, %4:x.gr64
+//     %22:state, %23:x.gr64[x.r12] = x.MOV64rm [24(#1)] %19:state, %11:x.gr64
+//     %24:state = x.MOV64mr [stack.3] %9:state, %5:x.gr64
+//     %25:state, %26:x.gr64[x.r13] = x.MOV64rm [32(#1)] %22:state, %11:x.gr64
+//     %27:state = x.MOV64mr [stack.4] %9:state, %3:x.gr64
+//     %28:state, %29:x.gr64[x.rbp] = x.MOV64rm [40(#1)] %25:state, %11:x.gr64
+//     %30:state, %31:x.gr64[x.rcx] = x.MOV64rm [48(#1)] %28:state, %11:x.gr64
+//     %32:state, %33:x.gr64[x.rdx] = x.MOV64rm [56(#1)] %30:state, %11:x.gr64
+//     %34:state, %35:x.gr64[x.rsi] = x.MOV64rm [64(#1)] %32:state, %11:x.gr64
+//     %36:state = x.MOV32mr [stack.5] %9:state, %29:x.gr64<sub_32bit>
+//     %37:state, %38:x.gr64[x.rbp] = x.MOV64rm [72(#1)] %34:state, %11:x.gr64
+//     %39:state, %40:x.gr64[x.rdi] = x.MOV64rm [80(#1)] %37:state, %11:x.gr64
+//     %41:state, %42:x.gr64[x.r8] = x.MOV64rm [88(#1)] %39:state, %11:x.gr64
+//     %43:x.gr64[x.rdi], %44:x.eflags = x.ADD64rr %40:x.gr64, %38:x.gr64
+//     %45:state = x.MOV64mr [stack.6] %9:state, %38:x.gr64
+//     %46:x.gr64[x.rbp] = x.MOV64rr %43:x.gr64
+//     %47:x.gr64[x.rbp], %48:x.eflags = x.ADD64rr %46:x.gr64, %42:x.gr64
+//     %49:state = x.MOV32mr [stack.7] %9:state, %35:x.gr64<sub_32bit>
+//     %50:state = x.MOV32mr [stack.8] %9:state, %33:x.gr64<sub_32bit>
+//     %51:state = x.MOV32mr [stack.9] %9:state, %31:x.gr64<sub_32bit>
+//     %52:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %41:state, %9:state
+//     %53:state, %54:x.gr64[x.rax] = x.MOV64rm [@k@GOTPCREL] %8:state
+//     %55:state, %56:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [(#1)] %52:state, %54:x.gr64
+//     %57:x.gr64<sub_32bit>[x.rax], %58:x.eflags = x.XOR32rr %56:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+//     %59:x.gr64<sub_32bit>[x.rax], %60:x.eflags = x.XOR32rr %57:x.gr64<sub_32bit>, %17:x.gr64<sub_32bit>
+//     %61:x.gr64<sub_32bit>[x.rax], %62:x.eflags = x.XOR32rr %59:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
+//     %63:x.gr64<sub_32bit>[x.rax], %64:x.eflags = x.XOR32rr %61:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
+//     %65:x.gr64<sub_32bit>[x.rax], %66:x.eflags = x.XOR32rr %63:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
+//     %67:state, %68:x.gr64<sub_32bit>[x.rax], %69:x.eflags = x.XOR32rm [stack.5] %9:state, %65:x.gr64<sub_32bit>
+//     %70:state, %71:x.gr64<sub_32bit>[x.rax], %72:x.eflags = x.XOR32rm [stack.9] %9:state, %68:x.gr64<sub_32bit>
+//     %73:state, %74:x.gr64<sub_32bit>[x.rax], %75:x.eflags = x.XOR32rm [stack.8] %9:state, %71:x.gr64<sub_32bit>
+//     %76:state, %77:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack.7] %9:state
+//     %78:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1)] %74:x.gr64, %77:x.gr64
+//     %79:x.gr64<sub_32bit>[x.rax], %80:x.eflags = x.XOR32rr %78:x.gr64<sub_32bit>, %47:x.gr64<sub_32bit>
+//     %81:state, %82:x.gr64[x.rcx] = x.MOV64rm [stack.6] %9:state
+//     %83:x.gr64[x.rcx] = x.LEA64r [1(#0)] %82:x.gr64
+//     %84:state, %85:x.gr64[x.rdx] = x.MOV64rm [@g@GOTPCREL] %8:state
+//     %86:state = x.MOV64mr [(#2)] %55:state, %83:x.gr64, %85:x.gr64
+//     %87:state, %88:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
+//     %89:state, %90:x.gr64[x.rbp] = x.MOV64rm [stack.4] %9:state
+//     %91:state, %92:x.gr64[x.r12] = x.MOV64rm [stack.2] %9:state
+//     %93:state, %94:x.gr64[x.r13] = x.MOV64rm [stack.3] %9:state
+//     %95:state, %96:x.gr64[x.r14] = x.MOV64rm [stack.0] %9:state
+//     %97:state, %98:x.gr64[x.r15] = x.MOV64rm [stack.1] %9:state
+//     x.RET64
+//     > ^exit %86, %79, %1, %88, %90, %92, %94, %96, %98
+//   ^exit(%99:state, %100:x.rax, %101:x.rsp, %102:x.rbx, %103:x.rbp, %104:x.r12, %105:x.r13, %106:x.r14, %107:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct
+//     stack.3: size=8, align=8, does_not_escape=true, model=direct
+//     stack.4: size=8, align=8, does_not_escape=true, model=direct
+//     stack.5: size=4, align=4, does_not_escape=true, model=direct
+//     stack.6: size=8, align=8, does_not_escape=true, model=direct
+//     stack.7: size=4, align=4, does_not_escape=true, model=direct
+//     stack.8: size=4, align=4, does_not_escape=true, model=direct
+//     stack.9: size=4, align=4, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+func @loop_phi scheduled {
+  attributes nounwind
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:state = g.arbitrary [state]
+    %11:state, %12:x.gr64 = x.MOV64rm [@k@GOTPCREL] %10:state
+    %13:x.gr64<sub_32bit> = x.MOV32ri [1]
+    x.JMP_1
+    > ^loop %0, %1, %13
+  ^exit.0(%14:state):
+    x.RET64
+    > ^exit %14, %21, %2, %3, %4, %5, %6, %7, %8
+  ^loop(%15:state, %16:x.gr64, %17:x.gr64):
+    %18:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %9:state
+    %19:state, %20:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %18:state, %12:x.gr64
+    %21:x.gr64<sub_32bit>, %22:x.eflags = x.IMUL32rr %17:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
+    %23:x.gr64<sub_32bit>, %24:x.eflags = x.ADD32ri [4294967295] %16:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %24:x.eflags
+    > ^exit.0 %19
+    > ^loop_loop
+  ^loop_loop:
+    x.JMP_1
+    > ^loop %19, %23, %21
+  ^exit(%25:state, %26:x.rax, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
+}
+// ```output
+// func @loop_phi scheduled registers_assigned {
+//   attributes nounwind
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state = g.arbitrary [state]
+//     %11:state = x.MOV64mr [stack] %9:state, %3:x.gr64
+//     %12:state, %13:x.gr64[x.rbx] = x.MOV64rm [@k@GOTPCREL] %10:state
+//     %14:state = x.MOV64mr [stack.0] %9:state, %8:x.gr64
+//     %15:state = x.MOV64mr [stack.1] %9:state, %7:x.gr64
+//     %16:x.gr64<sub_32bit>[x.r14] = x.MOV32rr %1:x.gr64<sub_32bit>
+//     %17:x.gr64<sub_32bit>[x.r15] = x.MOV32ri [1]
+//     x.JMP_1
+//     > ^loop %0, %16, %17
+//   ^exit.0(%18:state):
+//     %19:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %32:x.gr64<sub_32bit>
+//     %20:state, %21:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
+//     %22:state, %23:x.gr64[x.r14] = x.MOV64rm [stack.1] %9:state
+//     %24:state, %25:x.gr64[x.r15] = x.MOV64rm [stack.0] %9:state
+//     x.RET64
+//     > ^exit %18, %19, %2, %21, %4, %5, %6, %23, %25
+//   ^loop(%26:state, %27:x.gr64<sub_32bit>[x.r14], %28:x.gr64<sub_32bit>[x.r15]):
+//     %29:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %26:state, %9:state
+//     %30:state, %31:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [(#1)] %29:state, %13:x.gr64
+//     %32:x.gr64<sub_32bit>[x.r15], %33:x.eflags = x.IMUL32rr %28:x.gr64<sub_32bit>, %31:x.gr64<sub_32bit>
+//     %34:x.gr64<sub_32bit>[x.r14], %35:x.eflags = x.ADD32ri [4294967295] %27:x.gr64<sub_32bit>
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %35:x.eflags
+//     > ^exit.0 %30
+//     > ^loop_loop
+//   ^loop_loop:
+//     x.JMP_1
+//     > ^loop %30, %34, %32
+//   ^exit(%36:state, %37:x.rax, %38:x.rsp, %39:x.rbx, %40:x.rbp, %41:x.r12, %42:x.r13, %43:x.r14, %44:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+func @join scheduled {
+  attributes nounwind
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state = g.frame_setup %0:state
+    %10:state = g.arbitrary [state]
+    %11:state, %12:x.gr64 = x.MOV64rm [@g@GOTPCREL] %10:state
+    %13:state, %14:x.gr64 = x.MOV64rm [(#1)] %0:state, %12:x.gr64
+    %15:state, %16:x.gr64 = x.MOV64rm [8(#1)] %13:state, %12:x.gr64
+    %17:state, %18:x.gr64 = x.MOV64rm [16(#1)] %15:state, %12:x.gr64
+    %19:state, %20:x.gr64 = x.MOV64rm [24(#1)] %17:state, %12:x.gr64
+    %21:state, %22:x.gr64 = x.MOV64rm [32(#1)] %19:state, %12:x.gr64
+    %23:state, %24:x.gr64 = x.MOV64rm [40(#1)] %21:state, %12:x.gr64
+    %25:state, %26:x.gr64 = x.MOV64rm [48(#1)] %23:state, %12:x.gr64
+    %27:state, %28:x.gr64 = x.MOV64rm [56(#1)] %25:state, %12:x.gr64
+    %29:state, %30:x.gr64 = x.MOV64rm [64(#1)] %27:state, %12:x.gr64
+    %31:state, %32:x.gr64 = x.MOV64rm [72(#1)] %29:state, %12:x.gr64
+    %33:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+    x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %33:x.eflags
+    > ^call %31
+    > ^entry_join
+  ^entry_join:
+    x.JMP_1
+    > ^join %31
+  ^join(%34:state):
+    %35:state, %36:x.gr64 = x.MOV64rm [@k@GOTPCREL] %10:state
+    %37:state, %38:x.gr64<sub_32bit> = x.MOV32rm [(#1)] %34:state, %36:x.gr64
+    %39:x.gr64<sub_32bit>, %40:x.eflags = x.XOR32rr %38:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+    %41:x.gr64<sub_32bit>, %42:x.eflags = x.XOR32rr %39:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>
+    %43:x.gr64<sub_32bit>, %44:x.eflags = x.XOR32rr %41:x.gr64<sub_32bit>, %18:x.gr64<sub_32bit>
+    %45:x.gr64<sub_32bit>, %46:x.eflags = x.XOR32rr %43:x.gr64<sub_32bit>, %20:x.gr64<sub_32bit>
+    %47:x.gr64<sub_32bit>, %48:x.eflags = x.XOR32rr %45:x.gr64<sub_32bit>, %22:x.gr64<sub_32bit>
+    %49:x.gr64<sub_32bit>, %50:x.eflags = x.XOR32rr %47:x.gr64<sub_32bit>, %24:x.gr64<sub_32bit>
+    %51:x.gr64<sub_32bit>, %52:x.eflags = x.XOR32rr %49:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
+    %53:x.gr64<sub_32bit>, %54:x.eflags = x.XOR32rr %51:x.gr64<sub_32bit>, %28:x.gr64<sub_32bit>
+    %55:x.gr64<sub_32bit>, %56:x.eflags = x.XOR32rr %53:x.gr64<sub_32bit>, %30:x.gr64<sub_32bit>
+    %57:x.gr64<sub_32bit>, %58:x.eflags = x.XOR32rr %55:x.gr64<sub_32bit>, %32:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %37, %57, %2, %3, %4, %5, %6, %7, %8
+  ^call(%59:state):
+    %60:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %59:state, %9:state
+    x.JMP_1
+    > ^join %60
+  ^exit(%61:state, %62:x.rax, %63:x.rsp, %64:x.rbx, %65:x.rbp, %66:x.r12, %67:x.r13, %68:x.r14, %69:x.r15):
+}
+// ```output
+// func @join scheduled registers_assigned {
+//   attributes nounwind
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state = g.frame_setup %0:state
+//     %10:state = g.arbitrary [state]
+//     %11:state, %12:x.gr64[x.rax] = x.MOV64rm [@g@GOTPCREL] %10:state
+//     %13:state = x.MOV64mr [stack] %9:state, %3:x.gr64
+//     %14:state, %15:x.gr64[x.rbx] = x.MOV64rm [(#1)] %0:state, %12:x.gr64
+//     %16:state = x.MOV64mr [stack.0] %9:state, %7:x.gr64
+//     %17:state, %18:x.gr64[x.r14] = x.MOV64rm [8(#1)] %14:state, %12:x.gr64
+//     %19:state = x.MOV64mr [stack.1] %9:state, %8:x.gr64
+//     %20:state, %21:x.gr64[x.r15] = x.MOV64rm [16(#1)] %17:state, %12:x.gr64
+//     %22:state = x.MOV64mr [stack.2] %9:state, %5:x.gr64
+//     %23:state, %24:x.gr64[x.r12] = x.MOV64rm [24(#1)] %20:state, %12:x.gr64
+//     %25:state = x.MOV64mr [stack.3] %9:state, %6:x.gr64
+//     %26:state, %27:x.gr64[x.r13] = x.MOV64rm [32(#1)] %23:state, %12:x.gr64
+//     %28:state = x.MOV64mr [stack.4] %9:state, %4:x.gr64
+//     %29:state, %30:x.gr64[x.rbp] = x.MOV64rm [40(#1)] %26:state, %12:x.gr64
+//     %31:state, %32:x.gr64[x.rcx] = x.MOV64rm [48(#1)] %29:state, %12:x.gr64
+//     %33:state, %34:x.gr64[x.rdx] = x.MOV64rm [56(#1)] %31:state, %12:x.gr64
+//     %35:state, %36:x.gr64[x.rsi] = x.MOV64rm [64(#1)] %33:state, %12:x.gr64
+//     %37:state, %38:x.gr64[x.rax] = x.MOV64rm [72(#1)] %35:state, %12:x.gr64
+//     %39:x.eflags = x.TEST8ri [1] %1:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %39:x.eflags
+//     > ^call %37
+//     > ^entry_join
+//   ^entry_join:
+//     x.JMP_1
+//     > ^join %37, %38, %36, %34, %32
+//   ^join(%40:state, %41:x.gr64<sub_32bit>[x.rax], %42:x.gr64<sub_32bit>[x.rsi], %43:x.gr64<sub_32bit>[x.rdx], %44:x.gr64<sub_32bit>[x.rcx]):
+//     %45:state, %46:x.gr64[x.rdi] = x.MOV64rm [@k@GOTPCREL] %10:state
+//     %47:state, %48:x.gr64<sub_32bit>[x.rdi] = x.MOV32rm [(#1)] %40:state, %46:x.gr64
+//     %49:x.gr64<sub_32bit>[x.rdi], %50:x.eflags = x.XOR32rr %48:x.gr64<sub_32bit>, %15:x.gr64<sub_32bit>
+//     %51:x.gr64<sub_32bit>[x.rdi], %52:x.eflags = x.XOR32rr %49:x.gr64<sub_32bit>, %18:x.gr64<sub_32bit>
+//     %53:x.gr64<sub_32bit>[x.rdi], %54:x.eflags = x.XOR32rr %51:x.gr64<sub_32bit>, %21:x.gr64<sub_32bit>
+//     %55:x.gr64<sub_32bit>[x.rdi], %56:x.eflags = x.XOR32rr %53:x.gr64<sub_32bit>, %24:x.gr64<sub_32bit>
+//     %57:x.gr64<sub_32bit>[x.rdi], %58:x.eflags = x.XOR32rr %55:x.gr64<sub_32bit>, %27:x.gr64<sub_32bit>
+//     %59:x.gr64<sub_32bit>[x.rdi], %60:x.eflags = x.XOR32rr %57:x.gr64<sub_32bit>, %30:x.gr64<sub_32bit>
+//     %61:x.gr64<sub_32bit>[x.rdi], %62:x.eflags = x.XOR32rr %59:x.gr64<sub_32bit>, %44:x.gr64<sub_32bit>
+//     %63:x.gr64<sub_32bit>[x.rdi], %64:x.eflags = x.XOR32rr %61:x.gr64<sub_32bit>, %43:x.gr64<sub_32bit>
+//     %65:x.gr64<sub_32bit>[x.rdi], %66:x.eflags = x.XOR32rr %63:x.gr64<sub_32bit>, %42:x.gr64<sub_32bit>
+//     %67:x.gr64<sub_32bit>[x.rax], %68:x.eflags = x.XOR32rr %41:x.gr64<sub_32bit>, %65:x.gr64<sub_32bit>
+//     %69:state, %70:x.gr64[x.rbx] = x.MOV64rm [stack] %9:state
+//     %71:state, %72:x.gr64[x.rbp] = x.MOV64rm [stack.4] %9:state
+//     %73:state, %74:x.gr64[x.r12] = x.MOV64rm [stack.2] %9:state
+//     %75:state, %76:x.gr64[x.r13] = x.MOV64rm [stack.3] %9:state
+//     %77:state, %78:x.gr64[x.r14] = x.MOV64rm [stack.0] %9:state
+//     %79:state, %80:x.gr64[x.r15] = x.MOV64rm [stack.1] %9:state
+//     x.RET64
+//     > ^exit %47, %67, %2, %70, %72, %74, %76, %78, %80
+//   ^call(%81:state):
+//     %82:state = x.MOV32mr [stack.5] %9:state, %32:x.gr64<sub_32bit>
+//     %83:state = x.MOV32mr [stack.6] %9:state, %34:x.gr64<sub_32bit>
+//     %84:state = x.MOV32mr [stack.7] %9:state, %36:x.gr64<sub_32bit>
+//     %85:state = x.MOV32mr [stack.8] %9:state, %38:x.gr64<sub_32bit>
+//     %86:state = x.CALL64pcrel32 [@f@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %81:state, %9:state
+//     %87:state, %88:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [stack.8] %9:state
+//     %89:state, %90:x.gr64<sub_32bit>[x.rsi] = x.MOV32rm [stack.7] %9:state
+//     %91:state, %92:x.gr64<sub_32bit>[x.rdx] = x.MOV32rm [stack.6] %9:state
+//     %93:state, %94:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [stack.5] %9:state
+//     x.JMP_1
+//     > ^join %86, %88, %90, %92, %94
+//   ^exit(%95:state, %96:x.rax, %97:x.rsp, %98:x.rbx, %99:x.rbp, %100:x.r12, %101:x.r13, %102:x.r14, %103:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack.0: size=8, align=8, does_not_escape=true, model=direct
+//     stack.1: size=8, align=8, does_not_escape=true, model=direct
+//     stack.2: size=8, align=8, does_not_escape=true, model=direct
+//     stack.3: size=8, align=8, does_not_escape=true, model=direct
+//     stack.4: size=8, align=8, does_not_escape=true, model=direct
+//     stack.5: size=4, align=4, does_not_escape=true, model=direct
+//     stack.6: size=4, align=4, does_not_escape=true, model=direct
+//     stack.7: size=4, align=4, does_not_escape=true, model=direct
+//     stack.8: size=4, align=4, does_not_escape=true, model=direct
+//   }
+// }
+// ```

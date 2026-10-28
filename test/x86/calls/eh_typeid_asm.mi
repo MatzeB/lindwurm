@@ -102,7 +102,7 @@ func @dispatch {
 // 	cmpl	$3, %edx
 // 	je	.LBB0_7
 // 	movq	%rax, %rdi
-// 	movq	%rdx, (%rsp)
+// 	movl	%edx, (%rsp)
 // 	callq	__cxa_begin_catch@PLT
 // 	callq	__cxa_end_catch@PLT
 // 	xorl	%eax, %eax

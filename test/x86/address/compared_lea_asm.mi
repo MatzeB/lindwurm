@@ -25,7 +25,7 @@ func @compared_lea32 {
 // .type	compared_lea32,@function
 // compared_lea32:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	xorl	%ecx, %ecx
 // 	subl	$24, %eax
 // 	cmovbl	%ecx, %eax

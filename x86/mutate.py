@@ -5,7 +5,15 @@ from copy import copy
 from dataclasses import fields
 from typing import Protocol, cast
 
-from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
+from ir.ir import (
+    INVALID_BLOCK,
+    Block,
+    BlockEdgeOperand,
+    Operation,
+    OperationName,
+    OpOperand,
+    Value,
+)
 from ir.mutate import invalidate_operation
 from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
@@ -51,6 +59,7 @@ from .gen.instructions import (
     I_CMP16mi,
     I_CMP32mi,
     I_CMP64mi32,
+    I_LEA64_32r,
     I_MOV32mr,
     I_MOV32r0,
     I_MOV32r1,
@@ -346,10 +355,11 @@ def copy_register_class(value: Value) -> RegisterClass | None:
     return None
 
 
-def make_copy(before: MIOperation, value: Value) -> Value:
+def make_copy(before: MIOperation, value: Value, narrow: bool = False) -> Value:
     """A copy of `value` in front of `before`; a narrow value is copied with
-    `movl`, which leaves the copy a narrow value too."""
-    if is_narrow(value):
+    `movl`, which leaves the copy a narrow value too, and so is one with
+    `narrow`, which is read as one (narrow_reads())."""
+    if narrow or is_narrow(value):
         op = I_MOV32rr
     else:
         op = {0: I_MOV64rr, 16: I_MOVAPSrr, 32: I_VMOVAPSYrr}[_vector_bytes(value)]
@@ -365,13 +375,19 @@ def make_copy(before: MIOperation, value: Value) -> Value:
     return result
 
 
-def swap(before: Operation, first: Value, second: Value) -> tuple[Value, Value] | None:
+def swap(
+    before: Operation, first: Value, second: Value, narrow: bool = False
+) -> tuple[Value, Value] | None:
     """`xchg` of two general purpose registers in front of `before`: `first`
     comes out in the register of `second` and the other way round. None for
-    vector registers, which have no swap."""
+    vector registers, which have no swap. Two narrow values, or `narrow`
+    ones, are swapped with `xchgl`."""
     if _vector_bytes(first) or _vector_bytes(second):
         return None
-    op = I_XCHG32rr if is_narrow(first) and is_narrow(second) else I_XCHG64rr
+    if narrow or (is_narrow(first) and is_narrow(second)):
+        op = I_XCHG32rr
+    else:
+        op = I_XCHG64rr
     operation: MIOperation = Operation(
         name=op, block=INVALID_BLOCK, properties=MIOperationProperties()
     )
@@ -441,19 +457,23 @@ def rematerialize(before: Operation, value: Value) -> Value:
     return result
 
 
-def make_spill_slot(value: Value, whole: bool = False) -> StackObject:
+def make_spill_slot(
+    value: Value, whole: bool = False, narrow: bool = False
+) -> StackObject:
     """A frame slot able to hold `value`'s register.
 
     Deciding a value needs a slot and filling it are separate steps: the
     allocator hands out the address as soon as something reloads from it, and
     places the store that fills it once it knows every point that needs it.
-    A narrow value takes 4 bytes, other general purpose values 8, as does a
-    narrow value with `whole`, which an instruction reads as a whole register
-    and could read from the slot instead (folded_whole_reads()).
+    A narrow value takes 4 bytes, and so does one with `narrow`, which is
+    read as one (narrow_reads()); other general purpose values take 8, as
+    does a narrow value with `whole`, which an instruction reads as a whole
+    register and could read from the slot instead (folded_whole_reads()).
     """
     # Preserve the complete modeled register, including XMM upper lanes. A
     # YMM slot keeps the frame's 16-byte alignment: vmovups needs no more.
-    size = _vector_bytes(value) or (4 if is_narrow(value) and not whole else 8)
+    narrow = (narrow or is_narrow(value)) and not whole
+    size = _vector_bytes(value) or (4 if narrow else 8)
     return StackObject(
         size_bytes=size,
         alignment=min(size, 16),
@@ -497,6 +517,72 @@ def folded_whole_reads(function: MIFunction) -> set[Value]:
                 ):
                     values.add(operand.value)
     return values
+
+
+def narrow_reads(function: MIFunction) -> set[Value]:
+    """The general purpose values that are whole registers by their own type
+    and whose readers all read 32 bits or fewer: operands of a subregister
+    (operand_bits()), and edges into block arguments that are narrow
+    (is_narrow()) or such values themselves. The arguments of the exit block,
+    which the caller receives, are read whole.
+
+    A 32-bit copy, spill or reload of such a value moves all that is read of
+    it, as of a narrow value. The analysis starts from every candidate and
+    removes the values read whole, then the values reaching a removed
+    argument, so a loop's arguments that read only each other stay narrow.
+    """
+    candidates: set[Value] = set()
+    exit = function.exit()
+    for block in function.blocks:
+        # The exit's arguments are what the function returns and keeps.
+        for value in () if block is exit else block.arguments:
+            if _whole_register(value):
+                candidates.add(value)
+        for operation in block.operations:
+            for value in operation.results:
+                if _whole_register(value):
+                    candidates.add(value)
+    wide = [value for value in candidates if not _read_narrow(value, candidates)]
+    while wide:
+        value = wide.pop()
+        if value not in candidates:
+            continue
+        candidates.remove(value)
+        block = value.owner
+        if isinstance(block, Block):
+            for edge in block.ins:
+                incoming = edge.operands[value.number].value
+                if incoming in candidates:
+                    wide.append(incoming)
+    return candidates
+
+
+def _whole_register(value: Value) -> bool:
+    """Whether `value` is a general purpose value of a whole register."""
+    constraint = value.type
+    if (
+        not isinstance(constraint, (RegisterClassResult, FixedRegisterResult))
+        or constraint.subregister_index is not None
+        or is_arbitrary(value)
+    ):
+        return False
+    return copy_register_class(value) is not None and _vector_bytes(value) == 0
+
+
+def _read_narrow(value: Value, candidates: set[Value]) -> bool:
+    """Whether every reader of `value` reads 32 bits or fewer of it, taking
+    the arguments among `candidates` to."""
+    for use in value.uses:
+        if isinstance(use, OpOperand):
+            if operand_bits(use.owner, use.number) is None:
+                return False
+            continue
+        if not isinstance(use, BlockEdgeOperand):
+            return False
+        argument = use.owner.dest.arguments[use.number]
+        if not is_narrow(argument) and argument not in candidates:
+            return False
+    return True
 
 
 # The allocator's stores and loads, by the size of the slot.
@@ -874,7 +960,11 @@ def value_bits(value: Value) -> int | None:
 
 def operand_bits(operation: Operation, index: int) -> int | None:
     """How many low bits of its register operand `index` of `operation`
-    reads, for regalloc/check.py; None for all of them."""
+    reads, for regalloc/check.py; None for all of them. The base and index
+    of a 32-bit `lea` are whole registers, but the low 32 bits of the sum
+    are all it keeps, and they depend on the low 32 bits of each alone."""
+    if operation.name is I_LEA64_32r:
+        return 32
     constraint = operand_constraints(operation)[index]
     if (
         isinstance(constraint, (RegisterClassOperand, FixedRegisterOperand))

@@ -85,7 +85,7 @@ func @mixed scheduled {
 }
 // ```output
 // func @mixed scheduled registers_assigned {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.r8, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi<sub_32bit>, %3:x.rdx, %4:x.rcx, %5:x.r8<sub_32bit>, %6:x.r9, %7:x.rsp, %8:x.rbx, %9:x.rbp, %10:x.r12, %11:x.r13, %12:x.r14, %13:x.r15):
 //     %14:state = g.frame_setup %0:state
 //     %15:state, %16:x.gr64[x.rax] = x.MOV64rm [stack] %0:state, %14:state
 //     %17:state, %18:x.gr64[x.r10] = x.MOV64rm [stack.0] %15:state, %14:state
@@ -115,7 +115,7 @@ func @mixed scheduled {
 //     %37:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
 //     x.RET64
 //     > ^exit %36, %37, %7, %8, %9, %10, %11, %12, %13
-//   ^grown(%38:state, %39:x.gr64[x.rcx], %40:x.gr64[x.rdx], %41:x.gr64[x.r8], %42:x.gr64[x.rsi], %43:x.gr64[x.rdi], %44:x.gr64[x.r10], %45:x.gr64[x.r9], %46:x.gr64[x.rax]):
+//   ^grown(%38:state, %39:x.gr64[x.rcx], %40:x.gr64[x.rdx], %41:x.gr64<sub_32bit>[x.r8], %42:x.gr64<sub_32bit>[x.rsi], %43:x.gr64[x.rdi], %44:x.gr64[x.r10], %45:x.gr64[x.r9], %46:x.gr64[x.rax]):
 //     %47:x.gr64<sub_32bit>[x.r11] = x.MOV32ri [0]
 //     %48:x.eflags = x.TEST8ri [1] %41:x.gr64<sub_8bit>
 //     x.JCC_1 [$x.not_equal, probabilities=(0x40000000, 0x40000000)] %48:x.eflags
@@ -142,15 +142,15 @@ func @mixed scheduled {
 //     %55:state = x.MOV64mr [stack.3] %14:state, %6:x.gr64
 //     %56:state = x.MOV64mr [stack.1] %14:state, %18:x.gr64
 //     %57:state = x.MOV64mr [stack.4] %14:state, %1:x.gr64
-//     %58:state = x.MOV64mr [stack.5] %14:state, %2:x.gr64
-//     %59:state = x.MOV64mr [stack.6] %14:state, %5:x.gr64
+//     %58:state = x.MOV32mr [stack.5] %14:state, %2:x.gr64<sub_32bit>
+//     %59:state = x.MOV32mr [stack.6] %14:state, %5:x.gr64<sub_32bit>
 //     %60:state = x.MOV64mr [stack.7] %14:state, %3:x.gr64
 //     %61:state = x.MOV64mr [stack.8] %14:state, %4:x.gr64
 //     %62:state = x.CALL64pcrel32 [@grow@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %53:state, %14:state
 //     %63:state, %64:x.gr64[x.rcx] = x.MOV64rm [stack.8] %14:state
 //     %65:state, %66:x.gr64[x.rdx] = x.MOV64rm [stack.7] %14:state
-//     %67:state, %68:x.gr64[x.r8] = x.MOV64rm [stack.6] %14:state
-//     %69:state, %70:x.gr64[x.rsi] = x.MOV64rm [stack.5] %14:state
+//     %67:state, %68:x.gr64<sub_32bit>[x.r8] = x.MOV32rm [stack.6] %14:state
+//     %69:state, %70:x.gr64<sub_32bit>[x.rsi] = x.MOV32rm [stack.5] %14:state
 //     %71:state, %72:x.gr64[x.rdi] = x.MOV64rm [stack.4] %14:state
 //     %73:state, %74:x.gr64[x.r10] = x.MOV64rm [stack.1] %14:state
 //     %75:state, %76:x.gr64[x.r9] = x.MOV64rm [stack.3] %14:state
@@ -181,8 +181,8 @@ func @mixed scheduled {
 //     stack.2: size=8, align=8, does_not_escape=true, model=direct
 //     stack.3: size=8, align=8, does_not_escape=true, model=direct
 //     stack.4: size=8, align=8, does_not_escape=true, model=direct
-//     stack.5: size=8, align=8, does_not_escape=true, model=direct
-//     stack.6: size=8, align=8, does_not_escape=true, model=direct
+//     stack.5: size=4, align=4, does_not_escape=true, model=direct
+//     stack.6: size=4, align=4, does_not_escape=true, model=direct
 //     stack.7: size=8, align=8, does_not_escape=true, model=direct
 //     stack.8: size=8, align=8, does_not_escape=true, model=direct
 //   }

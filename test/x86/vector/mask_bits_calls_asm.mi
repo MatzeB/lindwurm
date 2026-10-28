@@ -30,7 +30,7 @@ func @two_arguments {
 // ```output
 // two_arguments:
 // 	cmpl	%esi, %edi
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	cmovgl	%edi, %eax
 // 	cmpl	%ecx, %edx
 // 	cmovbl	%edx, %ecx

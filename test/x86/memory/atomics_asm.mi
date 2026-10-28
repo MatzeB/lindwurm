@@ -35,7 +35,7 @@ func @cas32 {
 // .type	cas32,@function
 // cas32:
 // 	.cfi_startproc
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	xorl	%ecx, %ecx
 // 	lock	cmpxchgl	%edx, (%rdi)
 // 	sete	%cl
@@ -62,7 +62,7 @@ func @cas8 {
 // .type	cas8,@function
 // cas8:
 // 	.cfi_startproc
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	lock	cmpxchgb	%dl, (%rdi)
 // 	sete	%al
 // 	movzbl	%al, %eax
@@ -86,7 +86,7 @@ func @cas16 {
 // .type	cas16,@function
 // cas16:
 // 	.cfi_startproc
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	lock	cmpxchgw	%dx, (%rdi)
 // 	retq
 // .Lfunc_end2:
@@ -150,7 +150,7 @@ func @fetch_add {
 // .type	fetch_add,@function
 // fetch_add:
 // 	.cfi_startproc
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	lock	xaddl	%eax, (%rdi)
 // 	retq
 // .Lfunc_end5:
@@ -171,7 +171,7 @@ func @fetch_sub {
 // .type	fetch_sub,@function
 // fetch_sub:
 // 	.cfi_startproc
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	negl	%eax
 // 	lock	xaddw	%ax, (%rdi)
 // 	retq
@@ -270,7 +270,7 @@ func @stores {
 // .type	stores,@function
 // stores:
 // 	.cfi_startproc
-// 	movq	%rdx, %rax
+// 	movl	%edx, %eax
 // 	xchgl	%eax, (%rdi)
 // 	movl	%edx, (%rsi)
 // 	retq

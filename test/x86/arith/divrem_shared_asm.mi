@@ -66,7 +66,7 @@ func @unsigned_pair32 {
 // unsigned_pair32:
 // 	.cfi_startproc
 // 	xorl	%edx, %edx
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	divl	%esi
 // 	xorl	%edx, %eax
 // 	retq
@@ -86,7 +86,7 @@ func @signed_pair5 {
 // 	.cfi_startproc
 // 	shll	$27, %esi
 // 	sarl	$27, %esi
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	shll	$27, %eax
 // 	sarl	$27, %eax
 // 	cltd
@@ -107,7 +107,7 @@ func @unsigned_pair24 {
 // ```output
 // unsigned_pair24:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	andl	$16777215, %eax
 // 	andl	$16777215, %esi
 // 	xorl	%edx, %edx
@@ -255,7 +255,7 @@ func @different_blocks {
 // ```output
 // different_blocks:
 // 	.cfi_startproc
-// 	movq	%rdx, %rcx
+// 	movl	%edx, %ecx
 // 	xorl	%edx, %edx
 // 	movq	%rdi, %rax
 // 	divq	%rsi

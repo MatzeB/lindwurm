@@ -38,7 +38,7 @@ func @rotl8 {
 // ```output
 // rotl8:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	rolb	$3, %al
 // 	retq
 // 	.cfi_endproc
@@ -54,8 +54,8 @@ func @rotl8v {
 // ```output
 // rotl8v:
 // 	.cfi_startproc
-// 	movq	%rsi, %rcx
-// 	movq	%rdi, %rax
+// 	movl	%esi, %ecx
+// 	movl	%edi, %eax
 // 	rolb	%cl, %al
 // 	retq
 // 	.cfi_endproc
@@ -71,8 +71,8 @@ func @rotr8v {
 // ```output
 // rotr8v:
 // 	.cfi_startproc
-// 	movq	%rsi, %rcx
-// 	movq	%rdi, %rax
+// 	movl	%esi, %ecx
+// 	movl	%edi, %eax
 // 	rorb	%cl, %al
 // 	retq
 // 	.cfi_endproc
@@ -89,7 +89,7 @@ func @rotl16 {
 // ```output
 // rotl16:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	rolw	$8, %ax
 // 	retq
 // 	.cfi_endproc
@@ -105,8 +105,8 @@ func @rotl16v {
 // ```output
 // rotl16v:
 // 	.cfi_startproc
-// 	movq	%rsi, %rcx
-// 	movq	%rdi, %rax
+// 	movl	%esi, %ecx
+// 	movl	%edi, %eax
 // 	rolw	%cl, %ax
 // 	retq
 // 	.cfi_endproc
@@ -123,7 +123,7 @@ func @fshl16 {
 // ```output
 // fshl16:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	shldw	$5, %si, %ax
 // 	retq
 // 	.cfi_endproc
@@ -139,9 +139,9 @@ func @fshl16v {
 // ```output
 // fshl16v:
 // 	.cfi_startproc
-// 	movq	%rdx, %rcx
+// 	movl	%edx, %ecx
 // 	andl	$15, %ecx
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	shldw	%cl, %si, %ax
 // 	retq
 // 	.cfi_endproc
@@ -157,9 +157,9 @@ func @fshr16v {
 // ```output
 // fshr16v:
 // 	.cfi_startproc
-// 	movq	%rdx, %rcx
+// 	movl	%edx, %ecx
 // 	andl	$15, %ecx
-// 	movq	%rsi, %rax
+// 	movl	%esi, %eax
 // 	shrdw	%cl, %di, %ax
 // 	retq
 // 	.cfi_endproc
@@ -200,7 +200,7 @@ func @fshl8v {
 // 	shll	$8, %eax
 // 	movzbl	%sil, %esi
 // 	orl	%esi, %eax
-// 	movq	%rdx, %rcx
+// 	movl	%edx, %ecx
 // 	andl	$7, %ecx
 // 	shll	%cl, %eax
 // 	shrl	$8, %eax
@@ -222,7 +222,7 @@ func @fshr8v {
 // 	shll	$8, %eax
 // 	movzbl	%sil, %esi
 // 	orl	%esi, %eax
-// 	movq	%rdx, %rcx
+// 	movl	%edx, %ecx
 // 	andl	$7, %ecx
 // 	shrl	%cl, %eax
 // 	retq

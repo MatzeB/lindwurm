@@ -106,10 +106,10 @@ func @sieve_count scheduled {
 // 	jb	.LBB0_1
 // 	jmp	.LBB0_2
 // .LBB0_6:
-// 	movq	%rax, (%rsp)
+// 	movl	%eax, (%rsp)
 // 	movq	%rdx, 8(%rsp)
 // 	callq	observe@PLT
-// 	movq	(%rsp), %rax
+// 	movl	(%rsp), %eax
 // 	movq	8(%rsp), %rcx
 // 	movl	%eax, (%rcx)
 // 	addq	$24, %rsp

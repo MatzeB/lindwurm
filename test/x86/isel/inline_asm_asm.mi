@@ -70,7 +70,7 @@ func @add_tied {
 // .type	add_tied,@function
 // add_tied:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	#APP
 // 	addl %esi, %eax
 // 	#NO_APP
@@ -94,8 +94,8 @@ func @fixed {
 // .type	fixed,@function
 // fixed:
 // 	.cfi_startproc
-// 	movq	%rdi, %rcx
-// 	movq	%rsi, %rdx
+// 	movl	%edi, %ecx
+// 	movl	%esi, %edx
 // 	#APP
 // 	movl %ecx, %eax
 // 	addl %edx, %eax

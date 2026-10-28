@@ -322,7 +322,7 @@ func @ctpop32 {
 }
 // ```output
 // ctpop32:
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	andl	$1431655765, %eax
 // 	shrl	$1, %edi
 // 	andl	$1431655765, %edi

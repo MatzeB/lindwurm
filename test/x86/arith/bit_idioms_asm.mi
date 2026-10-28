@@ -818,7 +818,7 @@ func @clear_narrow8 {
 // ```output
 // clear_narrow8:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	decl	%eax
 // 	andl	%edi, %eax
 // 	retq
@@ -837,7 +837,7 @@ func @clear_narrow16 {
 // ```output
 // clear_narrow16:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	decl	%eax
 // 	andl	%edi, %eax
 // 	retq

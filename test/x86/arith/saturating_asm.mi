@@ -39,7 +39,7 @@ func @sadd16 {
 // 	movswl	%di, %eax
 // 	sarl	$15, %eax
 // 	xorl	$32767, %eax
-// 	movq	%rdi, %rcx
+// 	movl	%edi, %ecx
 // 	addl	%esi, %ecx
 // 	xorl	%ecx, %edi
 // 	xorl	%ecx, %esi
@@ -59,7 +59,7 @@ func @ssub16 {
 // ```output
 // ssub16:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	subl	%esi, %eax
 // 	xorl	%edi, %esi
 // 	movswl	%di, %ecx
@@ -123,7 +123,7 @@ func @usub8 {
 // ```output
 // usub8:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	subl	%esi, %eax
 // 	xorl	%ecx, %ecx
 // 	cmpb	%sil, %dil
@@ -142,7 +142,7 @@ func @ctpop4 {
 // ```output
 // ctpop4:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	andl	$15, %eax
 // 	movl	%eax, %ecx
 // 	andl	$85, %ecx

@@ -30,7 +30,7 @@ func @bump {
 // 	.cfi_startproc
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	movq	%rdi, %rcx
+// 	movl	%edi, %ecx
 // 	movq	_counter@TLVP(%rip), %rdi
 // 	callq	*(%rdi)
 // 	addl	(%rax), %ecx

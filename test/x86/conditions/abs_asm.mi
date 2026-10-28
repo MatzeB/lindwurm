@@ -24,7 +24,7 @@ func @_my_abs {
 // .type	_my_abs,@function
 // _my_abs:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	negl	%eax
 // 	testl	%edi, %edi
 // 	cmovnsl	%edi, %eax

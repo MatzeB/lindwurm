@@ -271,6 +271,13 @@ class RegAllocContext:
     copy_register_class: Callable[[Value], RegisterClass | None] = field(
         default=lambda _: None
     )
+    # The type of a value the allocator adds to hold a value in a class, such
+    # as a block argument: mir's stand_in_type(), of the same bits. A target
+    # that moves a whole register value as a narrower one gives its stand-ins
+    # that narrower type.
+    stand_in_type: Callable[[Value, RegisterClass], RegisterClassResult] = field(
+        default=stand_in_type
+    )
     loop_rematerialization: dict[Value, dict[Loop[Block], float]] = field(
         default_factory=dict, repr=False
     )
@@ -3930,7 +3937,7 @@ def _seed_state(
                 else ctx.copy_register_class(value)
             )
             constraint = (
-                stand_in_type(value, register_class)
+                ctx.stand_in_type(value, register_class)
                 if register_class is not None
                 else copy(value.type)
             )
@@ -4625,6 +4632,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
             loop_info,
             ctx.frequencies,
             ctx.copy_register_class,
+            ctx.stand_in_type,
             _is_rematerializable,
             ctx.rematerialize,
         )

@@ -63,10 +63,10 @@ func @sum scheduled {
 //   constant_pool {
 //     @const.sum.f64.40b7700000000000 = private unnamed_addr constant double 6.000000e+03, align 8
 //   }
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.rdx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.xmm0, %4:x.rdx<sub_32bit>, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
 //     %12:state = g.arbitrary [state]
 //     %13:state = g.frame_setup %0:state
-//     %14:state = x.MOV64mr [stack] %13:state, %4:x.gr64
+//     %14:state = x.MOV32mr [stack] %13:state, %4:x.gr64<sub_32bit>
 //     %15:state = x.MOVUPSmr [stack.0] %13:state, %3:x.vr128
 //     %16:state = x.MOV64mr [stack.1] %13:state, %2:x.gr64
 //     %17:state = x.MOV64mr [stack.2] %13:state, %1:x.gr64
@@ -79,7 +79,7 @@ func @sum scheduled {
 //     %25:state, %26:x.vr128[x.xmm0] = x.MOVUPSrm [stack.0] %13:state
 //     %27:state, %28:x.gr64[x.r14] = x.MOV64rm [stack.1] %13:state
 //     %29:state, %30:x.gr64[x.r15] = x.MOV64rm [stack.2] %13:state
-//     %31:state, %32:x.gr64[x.rbp] = x.MOV64rm [stack] %13:state
+//     %31:state, %32:x.gr64<sub_32bit>[x.rbp] = x.MOV32rm [stack] %13:state
 //     x.JMP_1
 //     > ^outer %18, %24, %28, %30, %32, %26
 //   ^exit.0(%33:state):
@@ -101,7 +101,7 @@ func @sum scheduled {
 //   ^inner_inner:
 //     x.JMP_1
 //     > ^inner %49, %51, %50
-//   ^outer(%53:state, %54:x.gr64[x.rbx], %55:x.gr64[x.r14], %56:x.gr64[x.r15], %57:x.gr64[x.rbp], %58:x.vr128[x.xmm0]):
+//   ^outer(%53:state, %54:x.gr64<sub_32bit>[x.rbx], %55:x.gr64[x.r14], %56:x.gr64[x.r15], %57:x.gr64<sub_32bit>[x.rbp], %58:x.vr128[x.xmm0]):
 //     %59:x.gr64[x.rax] = x.MOV64rr %56:x.gr64
 //     %60:x.vr128[x.xmm1] = x.MOVAPSrr %58:x.vr128
 //     x.JMP_1
@@ -132,7 +132,7 @@ func @sum scheduled {
 //     > ^check %72
 //   ^exit(%73:state, %74:x.xmm0, %75:x.rsp, %76:x.rbx, %77:x.rbp, %78:x.r12, %79:x.r13, %80:x.r14, %81:x.r15):
 //   frame {
-//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack: size=4, align=4, does_not_escape=true, model=direct
 //     stack.0: size=16, align=16, does_not_escape=true, model=direct
 //     stack.1: size=8, align=8, does_not_escape=true, model=direct
 //     stack.2: size=8, align=8, does_not_escape=true, model=direct

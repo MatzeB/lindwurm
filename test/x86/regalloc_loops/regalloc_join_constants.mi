@@ -61,7 +61,7 @@ func @tree_member scheduled {
 }
 // ```output
 // func @tree_member scheduled registers_assigned {
-//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi<sub_32bit>, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
 //     %11:x.eflags = x.TEST64rr %1:x.gr64, %1:x.gr64
 //     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %11:x.eflags
@@ -98,7 +98,7 @@ func @tree_member scheduled {
 //   ^bb4_.loopexit:
 //     x.RET64
 //     > ^exit %19, %10, %3, %4, %5, %6, %7, %8, %9
-//   ^bb2(%22:state, %23:x.gr64[x.rdi], %24:x.gr64[x.rsi]):
+//   ^bb2(%22:state, %23:x.gr64[x.rdi], %24:x.gr64<sub_32bit>[x.rsi]):
 //     %25:state, %26:x.gr64<sub_32bit>[x.rcx] = x.MOV32rm [(#1)] %22:state, %23:x.gr64
 //     %27:x.eflags = x.CMP32rr %24:x.gr64<sub_32bit>, %26:x.gr64<sub_32bit>
 //     x.JCC_1 [$x.less, probabilities=(0x40000000, 0x40000000)] %27:x.eflags

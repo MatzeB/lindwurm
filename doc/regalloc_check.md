@@ -49,6 +49,9 @@ allocated function or a spill slot.
   (`ValueFlowHooks.operand_bits`) or an original argument of no more bits
   accepts that in place of the value. A narrow move of a wide value into
   anything that reads it whole is an error, which `movq` would not be.
+  Where edges meet, a location holding a value on one edge and only its
+  low bits on another holds the low bits: what holds a value holds its
+  truncations too.
 - Anything else the allocator inserted is a rematerialization when an
   original operation with the same name and properties, no register operands
   and no ordering exists (its state operands are ARBITRARY); it holds those
@@ -133,6 +136,11 @@ nothing into the slot. That path is usually the missing spill.
 - Widths come from types: a narrow value counts as all of itself after a
   32-bit move, which clears the upper half. That something reads that half
   as zero only, which the target ensures (doc/x86_isel.md), is not checked.
+  A whole register value that the target moves narrow because nothing reads
+  more of it (x86's `narrow_reads()`) is truncated by those moves, and the
+  check holds each of its readers to `operand_bits`, independently of the
+  analysis that chose it; x86 counts the base and index of a 32-bit `lea`
+  as 32 bits, which is all of them that reaches its result.
 - Memory other than spill slots is not modeled. A target has to recognize
   the slots its spills and reloads address (`classify`).
 - An original operation may disappear only if it reads no register and is

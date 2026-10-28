@@ -96,16 +96,16 @@ func @sieve_count scheduled {
 //     %14:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [2]
 //     x.JMP_1
 //     > ^header %0, %14, %12, %2, %1
-//   ^exit.0(%15:state, %16:x.gr64[x.rax]):
-//     %17:state = x.MOV64mr [stack] %11:state, %16:x.gr64
+//   ^exit.0(%15:state, %16:x.gr64<sub_32bit>[x.rax]):
+//     %17:state = x.MOV32mr [stack] %11:state, %16:x.gr64<sub_32bit>
 //     %18:state = x.MOV64mr [stack.0] %11:state, %3:x.gr64
 //     %19:state = x.CALL64pcrel32 [@observe@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %15:state, %11:state
-//     %20:state, %21:x.gr64[x.rax] = x.MOV64rm [stack] %11:state
+//     %20:state, %21:x.gr64<sub_32bit>[x.rax] = x.MOV32rm [stack] %11:state
 //     %22:state, %23:x.gr64[x.rcx] = x.MOV64rm [stack.0] %11:state
 //     %24:state = x.MOV32mr [(#2)] %19:state, %21:x.gr64<sub_32bit>, %23:x.gr64
 //     x.RET64
 //     > ^exit %24, %4, %5, %6, %7, %8, %9, %10
-//   ^header(%25:state, %26:x.gr64[x.rcx], %27:x.gr64[x.rax], %28:x.gr64[x.rsi], %29:x.gr64[x.rdi]):
+//   ^header(%25:state, %26:x.gr64[x.rcx], %27:x.gr64<sub_32bit>[x.rax], %28:x.gr64[x.rsi], %29:x.gr64[x.rdi]):
 //     %30:state, %31:x.eflags = x.CMP32mi [(#1,#2,4), 0] %25:state, %29:x.gr64, %26:x.gr64
 //     x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)] %31:x.eflags
 //     > ^header_join
@@ -113,7 +113,7 @@ func @sieve_count scheduled {
 //   ^header_join:
 //     x.JMP_1
 //     > ^join %30, %27, %26
-//   ^join(%32:state, %33:x.gr64[x.rax], %34:x.gr64[x.rcx]):
+//   ^join(%32:state, %33:x.gr64<sub_32bit>[x.rax], %34:x.gr64[x.rcx]):
 //     %35:x.gr64[x.rcx] = x.LEA64r [1(#0)] %34:x.gr64
 //     %36:x.eflags = x.CMP64rr %35:x.gr64, %28:x.gr64
 //     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %36:x.eflags
@@ -155,7 +155,7 @@ func @sieve_count scheduled {
 //     > ^inner %45, %48, %47
 //   ^exit(%50:state, %51:x.rsp, %52:x.rbx, %53:x.rbp, %54:x.r12, %55:x.r13, %56:x.r14, %57:x.r15):
 //   frame {
-//     stack: size=8, align=8, does_not_escape=true, model=direct
+//     stack: size=4, align=4, does_not_escape=true, model=direct
 //     stack.0: size=8, align=8, does_not_escape=true, model=direct
 //   }
 // }
