@@ -106,7 +106,7 @@ def test_code_bytes(tmp_path: Path, _tools: dynamorio.Tools) -> None:
     source = ROOT / "test/unit/inputs/bench_code_bytes.ll"
     assembly = tmp_path / "program.s"
     compiled = bench.run(
-        ["llc", "-O2", "-relocation-model=pic", str(source), "-o", str(assembly)]
+        ["llc", "-O3", "-relocation-model=pic", str(source), "-o", str(assembly)]
     )
     assert compiled.returncode == 0, compiled.stderr
     benchmark = bench.Benchmark("bench_code_bytes", source)

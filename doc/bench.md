@@ -28,6 +28,21 @@ nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
 Use a quiet machine for perf. Instruction counts do not predict the latency
 of gathers, masked memory or dependency chains; measure cycles separately.
 
+## Configurations
+
+Every configuration compiles the same optimized IR: `llpc` with cg_test.py
+(`llpc:PATH` from another checkout), `llc` with `llc -O3
+-relocation-model=pic`. The flags are part of the assembly's cache key.
+
+- llc compiled with `-O2` before 2026-10-28; numbers in older
+  `benchmark_log.md` entries are against `llc -O2`. The entry of
+  2026-10-28 compares the code size of the two levels.
+- There is no `clang` configuration any more, and `-c clang` fails. It ran
+  `clang -O3 -S` on the IR, which optimized the optimized IR a second time:
+  not a baseline of code generation. The clang columns of earlier log
+  entries are that re-optimized IR. clang remains the compiler that makes
+  the IR from the sources.
+
 ## LLVM workload selection
 
 The default sets, including `--code-size all`, require membership in upstream
@@ -48,7 +63,7 @@ skipped entries when running an unnamed set. For example:
 
 ```sh
 python scripts/bench.py --code-size all --no-run -c llpc
-python scripts/bench.py --include-unsuitable Shootout/hello.c -c clang
+python scripts/bench.py --include-unsuitable Shootout/hello.c -c llc
 ```
 
 The opt-in is for coverage/debugging, not comparable benchmark measurements.
@@ -115,7 +130,7 @@ suite flake and consumes its output as a prepared external build directory.
 PACKAGE defaults to `benchmark`; SUITE supplies the benchmark-name prefix:
 
 ```sh
-python scripts/bench.py --external-flake zstd=/path/to/zstd_bench --no-run -c clang
+python scripts/bench.py --external-flake zstd=/path/to/zstd_bench --no-run -c llc
 python scripts/bench.py --external-flake spec=/path/to/spec#benchmark train
 ```
 
@@ -172,7 +187,7 @@ is part of IR and runtime cache identity, in addition to content hashing.
 package contains hand-written LLVM IR; its compiler-independent workload uses
 a committed text oracle. The joined output deliberately uses a relative
 workload-directory symlink and read-only input files. Run it with
-`--external-flake hello=test/bench_external --no-run -c clang`. Its integration
+`--external-flake hello=test/bench_external --no-run -c llc`. Its integration
 test skips when Nix or the required downloads are unavailable.
 
 `--external [NAME=]BUILD_DIR` remains available for already configured CMake
@@ -184,7 +199,7 @@ nix develop /path/to/suite
 cmake -G Ninja -S /path/to/suite -B /path/to/build \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-python scripts/bench.py --external example=/path/to/build --no-run -c clang
+python scripts/bench.py --external example=/path/to/build --no-run -c llc
 ```
 
 Configure after fetching any suite data. Compiler paths and include directories
@@ -231,7 +246,7 @@ commands. Read-only prepared outputs skip this step. Otherwise the build must
 already contain all required inputs. Multiple workloads for one
 target share one IR artifact. A minimal prepared example, needing no native
 build, is `test/bench_external`: its database directly names LLVM IR. Run it
-with `--external hello=test/bench_external --no-run -c clang`.
+with `--external hello=test/bench_external --no-run -c llc`.
 
 Names are `NAME/path/to/test` (relative `.test` path, suffix removed). Omitted
 NAME becomes `BUILD-basename-PATHHASH`; equally named build directories remain
@@ -398,10 +413,10 @@ With bench.py's default `-march=native` on a BMI2 machine, zstd uses BMI2
 (`--march ''`) it compiles BMI2 variants of its hot Huffman and entropy
 functions with `target` attributes instead and chooses them by `cpuid` at
 run time (`DYNAMIC_BMI2`), so both compile options run BMI2 code on such a
-machine, through different code. llc and clang use GFNI where the CPU has
-it. DynamoRIO supports that code on capable hardware. For explicit
+machine, through different code. llc uses GFNI where the CPU has it.
+DynamoRIO supports that code on capable hardware. For explicit
 `--profiler callgrind` runs, Valgrind may lack those instructions;
-`--march x86-64-v3` gives all three compilers code it can count.
+`--march x86-64-v3` gives both compilers code it can count.
 
 ### SPEC CPU2006 (redistributable sources)
 
@@ -613,7 +628,7 @@ runs is, side by side for every configuration with the ratio to the first:
 
 ```sh
 .venv/bin/python scripts/bench.py --state ~/my_bench_state -e '' --code-bytes \
-  --summary-top 10 -c llpc -c llc -c clang --html sizes.html PROGRAM...
+  --summary-top 10 -c llpc -c llc --html sizes.html PROGRAM...
 ```
 
 Four numbers per program, each without alignment padding:
@@ -935,7 +950,7 @@ and fails on unexplained differences or mismatched executable identities:
 
 ```sh
 python scripts/profile_compare.py --out /tmp/profiles -- \
-  --external-flake function=~/dev/function_bench -c clang --march x86-64-v3 \
+  --external-flake function=~/dev/function_bench -c llc --march x86-64-v3 \
   function/fib/test
 # Or compare existing runs without executing them again:
 python scripts/profile_compare.py --out /tmp/comparison \

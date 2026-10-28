@@ -77,7 +77,7 @@ Run the integration gates with:
 ```sh
 bash scripts/test.sh test/unit/test_dynamorio.py
 python scripts/profile_compare.py --out /tmp/profile-comparison -- \
-  --external-flake hello=test/bench_external -c clang --march x86-64-v3
+  --external-flake hello=test/bench_external -c llc --march x86-64-v3
 ```
 
 The tests skip when Nix or the locked build is unavailable. Performance and

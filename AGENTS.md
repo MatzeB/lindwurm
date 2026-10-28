@@ -190,7 +190,7 @@ Entry points, all usable directly on `.ll` files:
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `simplify_test.py` | Print simplified generic MIR; `--combinespec` checks the rules against combinespec's examples |
 | `scanner_test.py` | Dump the token stream |
-| `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend, `llc` and `clang`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets; DynamoRIO is the default instruction profiler (`--profiler callgrind` or `bolt` selects alternatives); `--instruction-db` records the selected profiler's per-instruction counts in DuckDB (`uv run --group bench`) (`--help`) |
+| `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend and `llc -O3`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets; DynamoRIO is the default instruction profiler (`--profiler callgrind` or `bolt` selects alternatives); `--instruction-db` records the selected profiler's per-instruction counts in DuckDB (`uv run --group bench`) (`--help`) |
 | `scripts/bench_diff.py` | Compare executed or static instruction classes per function between benchmark configurations or IR compiled with two checkouts, with gaps to llc (doc/bench.md) |
 | `scripts/lsr_compare.py` | Compare our strength reduction decisions with those of an `opt` built with assertions (`LSR_OPT=...`), loop by loop |
 

@@ -2,10 +2,10 @@
 """Build, check and time benchmarks with our backend and with LLVM's.
 
     python scripts/bench.py                       # default set, llpc vs llc
-    python scripts/bench.py fib2 sieve -c llpc -c clang --core e
+    python scripts/bench.py fib2 sieve -c llpc -c llc --core e
     python scripts/bench.py -c main=llpc -c wip=llpc:~/dev/llparse_claude
     python scripts/bench.py test/inputs/queens.ll:13 --offsets 8 --json q.json
-    python scripts/bench.py --external example=/path/to/build --no-run -c clang
+    python scripts/bench.py --external example=/path/to/build --no-run -c llc
     python scripts/bench.py --external-flake example=/path/to/suite --no-run
 
 Benchmarks are llvm-test-suite programs, named by their path under
@@ -58,8 +58,10 @@ other benchmarks continue. Clang compiles the programs' sources in parallel
   to compare branches or commits. `@ARG` suffixes pass options to cg_test.py,
   such as `exp=llpc@--regalloc-experiment=loop-read-weight`, to compare a
   default-off heuristic from the same checkout.
-- `llc`: `llc -O2`.
-- `clang`: `clang -O3`, which optimizes the IR again before generating code.
+- `llc`: `llc -O3` (`-O2` before 2026-10-28).
+
+There is no clang configuration: `clang -O3` on the optimized IR would
+optimize it a second time, which is not a baseline.
 
 Artifacts live in --state (default ~/llparse_bench_state; --build is an
 alias). Input descriptions are hashed with SHA-256; complete directories
@@ -445,6 +447,10 @@ class Benchmark:
     @property
     def is_ll(self) -> bool:
         return self.source.suffix == ".ll"
+
+
+# How the llc configuration compiles; part of its assembly cache key.
+LLC_OPTIONS = ("-O3", "-relocation-model=pic")
 
 
 @dataclass(slots=True)
@@ -1748,8 +1754,13 @@ def parse_config(spec: str) -> Config:
     if not kind:
         label, kind = head.split(":", 1)[0], head
     name, _, path = kind.partition(":")
-    if name not in ("llpc", "llc", "clang"):
-        fail(f"unknown configuration '{name}'; use llpc, llpc:PATH, llc or clang")
+    if name == "clang":
+        fail(
+            "clang is no longer a configuration: it optimized the IR a second "
+            "time; use llpc, llpc:PATH or llc"
+        )
+    if name not in ("llpc", "llc"):
+        fail(f"unknown configuration '{name}'; use llpc, llpc:PATH or llc")
     if path and name != "llpc":
         fail("only llpc takes a checkout path")
     if args and name != "llpc":
@@ -2052,18 +2063,16 @@ def assembly_environment(config: Config) -> dict[str, str]:
 def assembly_key(config: Config, ll: Path) -> dict[str, object]:
     if config.kind == "llpc":
         identity: object = compiler_identity(config)
+        flags = list(config.args)
     else:
-        identity = tool_version(config.kind)
+        identity = tool_version("llc")
+        flags = list(LLC_OPTIONS)
     return {
         "compiler": config.kind,
         "identity": identity,
         "ir": file_hash(ll),
         "environment_sha256": digest(assembly_environment(config)),
-        "flags": {
-            "llpc": list(config.args),
-            "llc": ["-O2", "-relocation-model=pic"],
-            "clang": ["-O3", "-S"],
-        }[config.kind],
+        "flags": flags,
     }
 
 
@@ -2072,11 +2081,8 @@ def compile_assembly(config: Config, ll: Path, out: Path) -> None:
         python = compiler_python(config.root)
         command = [str(python), "cg_test.py", *config.args, "-o", str(out), str(ll)]
         result = run(command, cwd=config.source or config.root, timeout=COMPILE_TIMEOUT)
-    elif config.kind == "llc":
-        command = ["llc", "-O2", "-relocation-model=pic", "-o", str(out), str(ll)]
-        result = run(command)
     else:
-        result = run(["clang", "-O3", "-S", "-o", str(out), str(ll)])
+        result = run(["llc", *LLC_OPTIONS, "-o", str(out), str(ll)])
     if result.returncode:
         lines = (result.stderr or result.stdout).strip().splitlines() or ["failed"]
         raise RuntimeError(lines[-1][:200])
@@ -4268,8 +4274,9 @@ def main() -> None:
         "-c",
         "--config",
         action="append",
-        help="llpc, llpc:PATH, llc or clang, optionally LABEL=...; llpc takes "
-        "cg_test.py options as @ARG suffixes; repeatable (default: llpc and llc)",
+        help="llpc, llpc:PATH or llc (llc -O3), optionally LABEL=...; llpc "
+        "takes cg_test.py options as @ARG suffixes; repeatable (default: llpc "
+        "and llc)",
     )
     parser.add_argument(
         "--core",

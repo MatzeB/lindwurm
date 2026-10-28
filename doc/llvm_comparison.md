@@ -19,7 +19,8 @@ compiler changes or new regression fixtures are part of these audits.
 ## What was compared
 
 The local harness feeds the **same optimized LLVM IR** to llpc and LLVM 23's
-`llc -O2`. Clang performs frontend optimization and inlining before that
+`llc -O2`, its llc configuration until 2026-10-28 (`-O3` since; see
+[the harness](bench.md#configurations)). Clang performs frontend optimization and inlining before that
 split; llpc does not get a separately inlined source program. Both
 configurations use the harness's common hardening and frame-pointer settings.
 The assembly confirms that the examples below are backend differences, rather

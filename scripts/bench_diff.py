@@ -196,7 +196,7 @@ def compile_files(
             if checkout is None:
                 command = [
                     llc,
-                    "-O2",
+                    "-O3",
                     "-relocation-model=pic",
                     str(file),
                     "-o",

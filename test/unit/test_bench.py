@@ -200,6 +200,32 @@ def test_configurations() -> None:
     )
     with pytest.raises(SystemExit):
         bench.parse_config("llc@-O3")
+    # clang -O3 optimized the optimized IR again; it is no configuration.
+    with pytest.raises(SystemExit, match="use llpc, llpc:PATH or llc"):
+        bench.parse_config("clang")
+    with pytest.raises(SystemExit, match="use llpc, llpc:PATH or llc"):
+        bench.parse_config("base=clang")
+
+
+def test_llc_compiles_at_o3(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[list[str]] = []
+    monkeypatch.setattr(bench, "tool_version", lambda _tool: {"version": "llc 23"})
+    monkeypatch.setattr(
+        bench,
+        "run",
+        lambda command, **_options: (
+            commands.append(command) or subprocess.CompletedProcess(command, 0, "", "")
+        ),
+    )
+    ll = tmp_path / "p.ll"
+    ll.write_text("")
+    config = bench.parse_config("llc")
+    # The flags are part of the key: assembly of llc -O2 is not reused.
+    assert bench.assembly_key(config, ll)["flags"] == ["-O3", "-relocation-model=pic"]
+    bench.compile_assembly(config, ll, tmp_path / "p.s")
+    assert commands == [
+        ["llc", "-O3", "-relocation-model=pic", "-o", str(tmp_path / "p.s"), str(ll)]
+    ]
 
 
 def test_code_sizes_select(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1681,7 +1707,7 @@ def test_executable_identity_follows_code_not_paths(
         ll = work / "input.ll"
         ll.write_text(f"define i32 @main() {{\n  ret i32 {returned}\n}}\n")
         asm = work / "input.s"
-        bench.checked_run(["llc", "-O2", "-o", str(asm), str(ll)])
+        bench.checked_run(["llc", "-O3", "-o", str(asm), str(ll)])
         with asm.open("a") as file:
             file.write(f'\t.ident\t"built in {directory}"\n')
         out = f"/home/user/{directory}/outputs/out"
@@ -2269,7 +2295,7 @@ def test_callgrind_live_conditional_counts(tmp_path: Path) -> None:
     assembly, exe, profile = (
         tmp_path / name for name in ("program.s", "program", "profile")
     )
-    compiled = bench.run(["llc", "-O2", str(source), "-o", str(assembly)])
+    compiled = bench.run(["llc", "-O3", str(source), "-o", str(assembly)])
     assert compiled.returncode == 0, compiled.stderr
     linked = bench.run(["clang", "-w", str(assembly), "-o", str(exe)])
     assert linked.returncode == 0, linked.stderr
@@ -2314,7 +2340,7 @@ def test_bolt_live_conditional_counts(tmp_path: Path) -> None:
     shutil.copyfile(ROOT / "test/unit/inputs/bench_jumps.ll", source)
     assembly = tmp_path / "program.s"
     compiled = bench.run(
-        ["llc", "-O2", "-relocation-model=pic", str(source), "-o", str(assembly)]
+        ["llc", "-O3", "-relocation-model=pic", str(source), "-o", str(assembly)]
     )
     assert compiled.returncode == 0, compiled.stderr
     benchmark = bench.Benchmark("jumps", source)
@@ -2354,7 +2380,7 @@ def test_loaded_identity_names_dynamic_symbol_sections(tmp_path: Path) -> None:
     for name in ("bench_jumps", "bench_dynamic_symbol"):
         asm = tmp_path / f"{name}.s"
         source = ROOT / "test/unit/inputs" / f"{name}.ll"
-        bench.checked_run(["llc", "-O2", "-o", str(asm), str(source)])
+        bench.checked_run(["llc", "-O3", "-o", str(asm), str(source)])
         asms.append(asm)
     benchmark = bench.Benchmark("dynamic", tmp_path / "bench_jumps.ll")
     exe = bench.link(benchmark, asms)
@@ -2547,7 +2573,7 @@ def test_callgrind_live_code_bytes(tmp_path: Path) -> None:
     source = ROOT / "test/unit/inputs/bench_code_bytes.ll"
     assembly = tmp_path / "program.s"
     compiled = bench.run(
-        ["llc", "-O2", "-relocation-model=pic", str(source), "-o", str(assembly)]
+        ["llc", "-O3", "-relocation-model=pic", str(source), "-o", str(assembly)]
     )
     assert compiled.returncode == 0, compiled.stderr
     benchmark = bench.Benchmark("code_bytes", source)
