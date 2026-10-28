@@ -37,6 +37,59 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: sqlite3 on Genoa — setup and correctness (codex11)
+
+Investigation branch `codex11_sqlite3`, compiler base `ccb8007a`; no compiler
+changes. Host `vultr-1` presents AMD EPYC-Genoa, family 25 model 17 stepping 0,
+32 vCPUs, 2 threads/core, under Microsoft/QEMU virtualization. The guest
+topology is 2 sockets of 8 cores; this is a VM measurement, not a dedicated
+bare-metal Genoa. Kernel `6.1.0-53-amd64`, perf `7.2.7`. Nix-provided clang,
+llc and linker driver are `23.1.0`, llc detects `znver4`; Python `3.14.7`.
+The laptop entries above/below use different LLVM versions and native CPU IR,
+so this is a fresh comparison, not a controlled CPU-only substitution.
+
+The preinstalled, clean llvm-test-suite is
+`/root/.local/share/gdev/workspaces/llparse/llvm-test-suite`, commit
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`. There was no
+`~/dev/llparse_bench_results` on this machine. `make generated` used the
+environment's LLVM 23 TableGen dump. `uv sync --group bench` installed the
+locked development dependencies and DuckDB. Tcl `8.6.16` was obtained with
+`nix shell nixpkgs#tcl` for sqlite3's generated input. State is
+`/tmp/codex11-sqlite3-state`; do not remove it before collecting raw artifacts.
+The convenience wrapper `/tmp/codex11-bench` sets the Tcl bin directory on
+PATH and supplies this suite/state to `.venv/bin/python scripts/bench.py`.
+Its Tcl path is `/nix/store/vj95j5874ahl4ba6ydkmwhgj9wpa26x6-tcl-8.6.16/bin`.
+
+```sh
+/tmp/codex11-bench --no-run --code-bytes -j 16 -c llpc -c llc \
+  --json /tmp/codex11-sqlite3-setup.json MultiSource/Applications/sqlite3
+```
+
+Both configurations passed the suite's reference check (including its floating
+point tolerance) before any timing. IR SHA-256 is
+`1643e85ee5efb9cb762e583417a59d4e057be2db7301600351024e26fbc78b99`;
+clang uses `-O3 -march=native`, llc uses `-O3 -relocation-model=pic`.
+Setup work directory: `work/run-rvk1_j94`. Static sizes exclude alignment nops:
+
+| Configuration | Instructions | Bytes |
+|---|---:|---:|
+| llpc | 147,704 | 612,824 |
+| llc | 126,689 | 501,408 |
+
+Hardware PMU access requires running outside the agent filesystem sandbox;
+the guest itself exposes working cycles/instructions/branch-miss counters.
+`perf list` also advertises `ic_tag_hit_miss.instruction_cache_miss`,
+`op_cache_hit_miss.op_cache_hit`, `op_cache_hit_miss.op_cache_miss`,
+`de_src_op_disp.decoder`, `de_src_op_disp.op_cache` and
+`de_no_dispatch_per_slot.no_ops_from_frontend`. A short probe successfully
+opened the first 6 counters together. The pinned DynamoRIO flake built to
+`/nix/store/9fg7sai1gk655rwr6vsxprpgrzp1fgbi-llparse-dynamorio-11.3.0-1`.
+
+Validation before timing: `bash scripts/lint.sh` passed;
+`bash scripts/test.sh`: 8,612 passed, 361 skipped, in 53.39 seconds.
+Setup, profiler building and tests were allowed to finish before timed work.
+
+
 ## 2026-10-28: llc -O2 against -O3, static code size
 
 The llc configuration compiles with `-O3` from `9d2798be` on (branch
