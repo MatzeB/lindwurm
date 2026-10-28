@@ -1067,8 +1067,10 @@ def _prepare_loop_costs(
                 )
                 for bank in ctx.pressure_banks
             }
-    # Once the outer loops' uses are known too (_has_room()).
-    for loop in loops:
+    # Once the outer loops' uses are known too (_has_room()), and inner
+    # loops first: a value's first loop is the innermost one around it
+    # (_assign_results()).
+    for loop in reversed(loops):
         if loop.depth == 0:
             continue
         members = ctx.loop_members[loop]
