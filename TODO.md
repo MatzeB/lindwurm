@@ -1692,6 +1692,18 @@ jumps. The parts, by owner:
   A narrow selector whose cases lie closer together unsigned is
   zero-extended before planning (doc/switch_lowering.md, "Selector
   extension").
+- **Copies the allocator does not coalesce (regalloc).** With the LLVM 23
+  IR, `patternCompare`'s hottest loop copies its loop-carried pointer
+  each round (`mov %r14,%rdx`, then `lea 0x1(%rdx),%r14` for llc's `inc
+  %rsi`) and loads the character into r8 to copy it into the argument
+  register eax twice; llc's loop is two instructions shorter. Find why the
+  load's result and the block argument got different registers.
+- **Stack accesses in place of pushes.** llc saves callee-saved registers
+  with pushes where llpc spills around calls; llpc executes fewer stack
+  accesses in all, but each rsp-relative access is three to seven bytes
+  longer than a push, and in sum the stack traffic takes more bytes
+  (log, "LLVM 23 timing baseline"). A preservation choice that counted
+  bytes in front-end bound code would weigh this.
 
 **R2. methcall: same instructions, cycles depend on placement.** The hot
 loops are instruction for instruction the same as llc's: a virtual call
@@ -2042,6 +2054,11 @@ legalization workstream.
   new accumulator could take its old one's register. It now counts those
   copies and ignores values that only pass through a block
   (doc/scheduling.md), and the loop matches llc's. Left:
+  - The folded form is longer: a 10-byte `movabs` before each folded
+    `imul` against llc's 3-byte load, which makes XXH64 one of the
+    largest sources of the extra bytes zstd executes. Instruction counts
+    do not see it; only a byte-aware cost, or keeping the constant in a
+    register where one is free, would.
   - The same change reorders blocks in front of the loops of
     `ZSTD_btGetAllMatches_noDict_3` (still ahead of llc) and gobmk's
     `get_next_move_from_list`; their loop blocks keep their order, but

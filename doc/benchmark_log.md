@@ -40,6 +40,202 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: LLVM 23 timing baseline, zstd and sqlite3 on main 81033927
+
+The first timing round with bench.py's default toolchain, `--toolchain
+llvm23`: the IR from clang 23.1.0 (`-O3 -march=native`), llc 23.1.0 at
+`-O3`, no clang configuration. It starts a new series: every earlier timing
+entry, the rounds of 10-25, 10-27 and 10-28 among them, compiled LLVM
+21.1.8 IR and ran llc at `-O2`, so llpc's numbers there are of different
+IR and llc's of a different compiler; compare ratios only within a series.
+llparse main `81033927` (narrow whole-register values, constants below
+their common dominator, block placement, odd vector lanes, x87) from a
+pinned worktree; zstd_bench `e71fb9c`. Otherwise the setup of the 10-28
+round below: perf of user-space events, `-r 3`, the median at each of four
+code positions and their mean (`--offsets 4 --all-offsets`), pinned to
+P-core CPU 2 (sibling CPU 3), `-j 1`, every sample fresh
+(`--remeasure-perf`); each batch started at load below 2 and saw
+0.98-1.12, nothing else timing, at most 1.7% of any sample with the SMT
+sibling busy. DynamoRIO first, under `nice` on CPUs 4-15. State
+`~/llparse_bench_state_claude2_round_20261025`, reports in
+`reports/t1028l23/` (scripts, outputs, JSON, `round.html`, the
+attribution below); runs `run-_vto6xxx` (DynamoRIO, `--code-bytes`),
+`run-dbcjv4en` (the same with `--include-padding`), `run-j7qthin2`
+(sqlite3 perf), `run-w2okql8g`, `run-_35ufi7n`, `run-4gg4fp7c` (front-end
+groups), `run-1pflm00w` (zstd perf), `run-bnwodil5` (everything from the
+cache, page).
+
+```sh
+C="-c llpc=llpc:$WORKTREE -c llc"
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py --state $ST $Z \
+  $C -e '' --profile-summary --summary-top 0 -j 12 --code-bytes $W
+# the same with --include-padding; then, each at load < 2:
+T="-r 3 --offsets 4 --all-offsets --cpu 2"
+.venv/bin/python scripts/bench.py --state $ST $C $T -j 1 --remeasure-perf \
+  MultiSource/Applications/sqlite3
+# front end: -e cycles,frontend_retired.l1i_miss,icache_data.stalls;
+# -e cycles,frontend_retired.dsb_miss,br_misp_retired.all_branches;
+# -e slots,topdown-fe-bound,topdown-bad-spec,topdown-be-bound,topdown-retiring
+.venv/bin/python scripts/bench.py --state $ST $Z $C $T -j 1 --remeasure-perf \
+  zstd/decompress zstd/ref zstd/test zstd/train
+.venv/bin/python scripts/bench.py --state $ST $Z $C $T -j 4 --profile \
+  --profile-summary --summary-top 10 --code-bytes --html round.html $W
+.venv/bin/python scripts/bench_diff.py dynamic $ST/work/run-_vto6xxx zstd \
+  --a llc --b llpc --top 25 --opcodes 4      # and sqlite3
+```
+
+Ratios are llc / llpc, above 1 where llpc does better; `llc 10-28` is the
+ratio of the LLVM 21 round below, for orientation only. `spread` is the
+range of the four positions' medians relative to their mean (llc's in
+brackets).
+
+| Workload | llpc cycles | llc | llc 10-28 | llpc instructions | llc | branch misses | spread |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| zstd/decompress | 16.688G | 1.0262 | 1.0277 | 53.344G | 1.0375 | 0.9965 | 0.3% (0.4%) |
+| zstd/ref | 18.005G | 1.0080 | 1.0113 | 50.354G | 1.0068 | 0.9991 | 0.8% (0.7%) |
+| zstd/test | 2.069G | 1.0087 | 1.0227 | 5.772G | 0.9997 | 0.9964 | 1.7% (0.2%) |
+| zstd/train | 6.174G | 1.0014 | 1.0089 | 17.496G | 0.9965 | 0.9976 | 1.3% (0.6%) |
+| zstd, 4 workloads | 42.936G | 1.0141 | 1.0179 | 126.966G | 1.0180 | 0.9978 | |
+| Applications/sqlite3 | 4.343G | 0.9651 | 0.9802 | 14.973G | 1.0006 | 1.0208 | 5.4% (5.3%) |
+
+llpc stays ahead on every zstd workload, by less than against llc 21 at
+`-O2`: 1.4% over the four. sqlite3 is 3.5% slower than llc while both
+execute the same instructions (llpc 0.06% fewer). Its spread is real
+layout sensitivity, not noise: the three runs at each position agree
+within 0.5%, and the positions move the two compilers in opposite
+directions:
+
+| sqlite3 cycles, median | pad 0 | pad 16 | pad 32 | pad 48 |
+|---|---:|---:|---:|---:|
+| llpc | 4.347G | 4.234G | 4.325G | 4.468G |
+| llc | 4.308G | 4.227G | 4.147G | 4.086G |
+| llc / llpc | 0.991 | 0.998 | 0.959 | 0.914 |
+
+**Code size**, `--code-bytes`, ratios llc / llpc (below 1 where llpc is
+larger). The zstd workloads share one executable.
+
+| | llpc | llc | llc, padding |
+|---|---:|---:|---:|
+| sqlite3 static instructions | 144,276 | 0.876 | 0.854 |
+| sqlite3 static bytes | 590,798 | 0.841 | 0.843 |
+| sqlite3 executed instructions | 14.285G | 1.000 | 1.001 |
+| sqlite3 executed bytes | 55.238G | 0.964 | 0.965 |
+| zstd static instructions | 171,035 | 0.862 | 0.849 |
+| zstd static bytes | 735,805 | 0.818 | 0.822 |
+| zstd/decompress executed bytes | 239.490G | 1.036 | 1.036 |
+| zstd/ref executed bytes | 212.174G | 0.981 | 0.983 |
+| zstd/test executed bytes | 23.504G | 0.956 | 0.957 |
+| zstd/train executed bytes | 72.585G | 0.953 | 0.955 |
+| zstd executed instructions, 4 workloads | 125.678G | 1.018 | 1.018 |
+
+**sqlite3 front end**, means with the range of the positions' medians;
+the topdown rows are shares of the slots:
+
+| Counter | llpc | llc | llc / llpc |
+|---|---:|---:|---:|
+| cycles | 4.34G (4.24-4.46) | 4.19G (4.09-4.30) | 0.966 |
+| `frontend_retired.l1i_miss` | 65.4M (64.6-66.3) | 49.3M (47.7-51.1) | 0.755 |
+| `icache_data.stalls` | 83.7M (81.9-87.2) | 61.0M (59.0-63.6) | 0.729 |
+| `frontend_retired.dsb_miss` | 249M (240-255) | 206M (198-212) | 0.828 |
+| `br_misp_retired.all_branches` | 16.7M | 17.1M | 1.022 |
+| front-end bound | 36.6% | 34.5% | |
+| bad speculation | 8.7% | 8.9% | |
+| back-end bound | 3.8% | 3.4% | |
+| retiring | 51.1% | 53.7% | |
+
+llpc takes 0.89G more slots than llc; the front-end bound slots account
+for 0.84G of them, back-end bound for 0.13G, bad speculation 0.03G, and
+llpc retires 0.21G fewer. The executed code, measured as before (lengths
+from the next address, padding included):
+
+| Executed code, sqlite3 | llpc | llc |
+|---|---:|---:|
+| 64-byte lines holding executed instructions | 3316 | 2942 |
+| lines covering 99% of executions | 1198 | 1080 |
+| distinct executed instructions | 32,609 | 30,939 |
+| their bytes | 133,200 | 119,571 |
+| mean length, weighted by executions | 3.87 | 3.74 |
+
+**Where sqlite3's bytes go.** With the same instruction count llpc
+executes 2.01G more bytes (+3.8%), by class of instruction:
+
+| Class | llpc count | llpc bytes | llc count | llc bytes | bytes, llpc - llc |
+|---|---:|---:|---:|---:|---:|
+| push, pop | 384M | 0.57G | 1114M | 1.73G | -1.17G |
+| `(%rsp)` access, disp8 or none | 1152M | 5.38G | 790M | 3.87G | +1.51G |
+| `(%rsp)` access, disp32 | 395M | 3.27G | 313M | 2.59G | +0.68G |
+| register move | 1212M | 3.50G | 1067M | 3.07G | +0.43G |
+| everything else | 11162M | 42.63G | 11022M | 42.08G | +0.55G |
+
+llc pushes callee-saved registers where llpc spills around calls: llpc
+executes 310M fewer stack accesses in all, but each `(%rsp)` access takes
+4.7 or 8.3 bytes against a push's 1.5, for 1.02G more bytes of stack
+traffic. In instructions:
+
+| Function | llc | llpc | llpc - llc | stack | moves |
+|---|---:|---:|---:|---:|---:|
+| `patternCompare` | 2758M | 3014M | +256M (+9.3%) | -62M | +400M |
+| `sqlite3VdbeExec` | 4098M | 4234M | +135M (+3.3%) | +26M | +27M |
+| `sqlite3ValueText` | 284M | 307M | +23M (+8.1%) | +31M | |
+| `sqlite3BtreeMoveto` | 490M | 512M | +22M (+4.5%) | +12M | +8M |
+| `sqlite3BtreeInitPage` | 214M | 231M | +17M (+7.8%) | +23M | -2M |
+| `sqlite3MemCompare` | 430M | 264M | -166M (-38.6%) | | -11M |
+| `sqlite3BtreeParseCellPtr` | 801M | 761M | -40M (-5.0%) | +86M | -65M |
+| `sqlite3VdbeMemGrow` | 87M | 49M | -38M (-43.5%) | +3M | -7M |
+
+Stack counts `(%rsp)` accesses; push and pop make up the rest of each
+function's difference, as for `sqlite3MemCompare`, where llc pushes and
+pops 147M times more. `patternCompare` was 3.8% below llc with the LLVM
+21 IR and is now 9.3% above. Its hottest loop, 115M iterations, takes 15
+instructions against llc's 13: the loop-carried pointer is copied
+(`mov %r14,%rdx`, then `lea 0x1(%rdx),%r14` where llc has `inc %rsi`),
+and the character, loaded into r8 and passed in eax, takes two `mov
+%r8d,%eax` per round. These are copies that the allocator did not
+coalesce, not spills.
+
+**zstd.** llpc executes 2.28G fewer instructions than llc over the four
+workloads (-1.8%) and 1.43G fewer stack accesses. Its losses:
+
+| Function | llc | llpc | llpc - llc | stack |
+|---|---:|---:|---:|---:|
+| `ZSTD_compressBlock_lazy2_row`, ref | 1256M | 1624M | +368M (+29.3%) | +318M |
+| `ZSTD_compressBlock_lazy2_row`, train | 659M | 852M | +193M (+29.4%) | +168M |
+| `ZSTD_btGetAllMatches_noDict_3`, ref | 5457M | 5601M | +144M (+2.6%) | +110M |
+| `ZSTD_btGetAllMatches_noDict_3`, train | 3097M | 3192M | +94M (+3.0%) | +72M |
+| `ZSTD_btGetAllMatches_noDict_3`, test | 2000M | 2066M | +66M (+3.3%) | +50M |
+| `ZSTD_compressBlock_fast_extDict_generic`, decompress and ref each | 2489M | 2533M | +44M (+1.8%) | -36M |
+
+`lazy2_row` was +22% with the LLVM 21 IR; `btGetAllMatches_noDict_3`
+was 2.5% below llc and is now above it, by its stack stores. The wins
+are the decoders: `ZSTD_decompressSequences` -1.26G in decompress (-4.0%)
+and -381M in ref, `HUF_decompress4X2_usingDTable_internal` -617M (-9.1%),
+both through fewer stack accesses. In bytes, ref, test and train execute
+2-5% more than llc although their instruction counts are within 0.7%:
+llpc's instructions besides moves, pushes and stack accesses are about 0.2
+bytes longer (in ref 4.16 bytes against 3.93). The largest single source
+is `ZSTD_XXH64_update` and `ZSTD_XXH64`, whose loop multiplies each lane by
+a 64-bit prime: llpc folds the input load into `imul`, which overwrites
+the register holding the prime, so a 10-byte `movabs` rebuilds it before
+each of the four multiplies, where llc keeps the prime in a register and
+loads the input separately; in ref llpc executes 662M `movabs` against
+llc's 151M, 5.1G bytes. That was so with the LLVM 21 IR too. Beyond it,
+llpc executes 2.35G more instructions naming r8 to r15 in ref (27.89G
+against 25.54G).
+
+**What remains largest.**
+
+- sqlite3, the one workload behind: the front end. Nearly all of its
+  extra slots are front-end bound; it has 33% more L1i misses and 21% more
+  DSB misses than llc for the same instructions, from 12.7% more executed
+  code lines and 3.8% more executed bytes, and position moves it by 5%.
+  The bytes come from stack traffic in place of llc's pushes (+1.02G, the
+  call-preservation choice of the allocator), uncoalesced copies (+0.43G,
+  `patternCompare` the largest) and longer instructions.
+- zstd: allocator spills in the matchers (`lazy2_row`, `btGetAllMatches`)
+  in instructions, and encoding in bytes: the XXH64 `movabs`
+  rematerialization and more extended registers, while the decoders' gain
+  in stack traffic keeps llpc ahead in cycles.
+
 ## 2026-10-28: base registers and REX prefixes, no change
 
 The analysis behind doc/regalloc_ideas.md, idea 8 (branch
