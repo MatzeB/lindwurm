@@ -336,6 +336,42 @@ instructions in longer branch encodings.
   → 21.2M instructions but 133.7M → 107.9M bytes; sqlite3VdbeExec 243 →
   234 executed lines.
 
+## 2026-10-28: x87 sweep baseline (codex11_x87)
+
+Branch `codex11_x87` starts at `c103c999` (the local project main, fetched
+before changes). The orchestrator's toolchain amendment was explicitly
+withdrawn: these experiments use only the default clang/llc **23.1.0** on
+PATH, `--march native` (Genoa/znver4). There are no LLVM 21 or x86-64-v3
+datasets. Python is **3.14.7**, perf **7.2.7**, the generated tables use LLVM
+**23.1.0**, and DynamoRIO is the pinned **11.3.0-1**. The VM/sampling caveats
+of the sqlite3 entries below still apply. Numeric measurements go in this
+log; the selector design and remaining work go in `doc/x86_isel.md` / TODO.
+
+`analysis/codex11_x87/sweep.ll` is a small reproducible coverage corpus.
+Both `llc -O0` and `llc -O3` accept it; their assembly, plus the individual
+baseline llpc functions and rejection diagnostics, are retained in
+`/tmp/codex11-x87-sweep/`. llpc has no equivalent optimization-level switch;
+its ordinary pipeline is compared with both llc levels. The corpus has
+46 functions, of which 24 compile at the baseline. Supported: signed
+i32/i64 conversions, fp80 arithmetic chains, all 14 nonconstant fcmp
+predicates, and fneg/select. Rejected: signed i16 conversions, every
+unsigned integer conversion, explicit fp80 loads/stores, fp80 arguments
+and returns, an external long-double libm call, and `llvm.fabs.f80`.
+The errors agree with the boundaries documented by the current selector.
+
+The source of `Misc/ldbl` named in the task is absent from this pinned
+llvm-test-suite (`4eee8855ad0dcf5683cb11822314401ea7ea1617`). Source and IR
+discovery therefore use the programs actually present: sqlite3,
+MiBench automotive-basicmath, Misc-C++-EH/spirit and consumer-lame.
+The existing sqlite3 baseline instruction profile is
+`/tmp/codex11-sqlite3-instructions.json`, work `run-nzyvh4uu`, with unchanged
+compiler code at this branch base. A fresh checked baseline build for the
+long-double candidates is retained in `work/run-j1i0tkf7` under
+`/tmp/codex11-sqlite3-state`; its report is
+`/tmp/codex11-x87-baseline.json`. Profiling is requested in a separate run
+because `--no-run` suppresses profiling even with `--profile`.
+
+
 ## 2026-10-28: sqlite3 on Genoa — assembly hypotheses (codex11 step 4)
 
 These are the top 5 candidates from the **hardware-cycle** table in step 3,
