@@ -17,6 +17,7 @@ from mir.print import print_context as mir_print_context
 from mir.register import RegisterClass
 from mir.scan import quote_string
 
+from .fp80_expression import ExpressionProgram
 from .inline_asm import InlineAsmProperties, asm_operands_text
 from .operands import CCODE, AddressProperties, ConstantAddress, RelocationType
 from .trap import TrapProperties
@@ -100,6 +101,9 @@ def _property_str(field: Field[Any], value: Any, function: MIFunction | None) ->
     match is small and closed.
     """
     match field.type:
+        case "ExpressionProgram":
+            assert isinstance(value, ExpressionProgram)
+            return quote_string(value.code)
         case "RegisterUnits":
             assert isinstance(value, int)
             return hex(value)

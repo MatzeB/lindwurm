@@ -8,21 +8,23 @@ The external long-double ABI and explicit fp80 memory accesses remain unsupporte
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 
 from ir.ir import Operation, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.isel import Forward, isel_parent
 from llvm_ir.instructions import Predicate
-from llvm_ir.types import IntegerType, typ_x86_fp80
+from llvm_ir.types import IntegerType, typ_double, typ_float, typ_x86_fp80
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationName, new_mi_operation
+from mir.mioperation import MIOperationName, ReadRegister, new_mi_operation
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from x86 import fp80 as opcodes
-from x86 import isel
+from x86 import fp80_expression, isel
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
+from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128
 from x86.isel import _isel_vectors as vectors
 from x86.isel.isel_context import X86ISel
 from x86.operands import add_address_op, add_reg_op, add_reg_res, add_state_op
@@ -61,6 +63,21 @@ def _select(
             add_reg_op(operation, spec, value)
         else:
             isel._isel_reg_op(ctx, operation, spec, value)
+    _scratch_addresses(ctx, operation, opcode)
+    result = add_reg_res(operation, opcode.RES_dst)
+    if opcode in (
+        *opcodes.TO_INT.values(),
+        *opcodes.COMPARE.values(),
+        opcodes.FROM_UINT64,
+        *opcodes.TO_UINT64.values(),
+    ):
+        add_reg_res(operation, opcode.RES_EFLAGS)
+    return result
+
+
+def _scratch_addresses(
+    ctx: X86ISel, operation: Operation, opcode: MIOperationName
+) -> None:
     if ctx.fp80_scratch is None:
         ctx.fp80_scratch = StackObject(
             48, 16, name="fp80.scratch", does_not_escape=True
@@ -79,14 +96,176 @@ def _select(
             None,
             0,
         )
-    result = add_reg_res(operation, opcode.RES_dst)
-    if opcode in (
-        *opcodes.TO_INT.values(),
-        *opcodes.COMPARE.values(),
-        opcodes.FROM_UINT64,
-        *opcodes.TO_UINT64.values(),
+
+
+@dataclass(slots=True)
+class _Expression:
+    anchor: Operation = field(repr=False)
+    inputs: list[tuple[Value, str]] = field(default_factory=list, repr=False)
+    program: list[str] = field(default_factory=list)
+    operations: int = 0
+    depth: int = 0
+    budget: int = 24
+
+
+def _expression_input(expression: _Expression, value: Value, kind: str) -> bool:
+    index = 1
+    for source, source_kind in expression.inputs:
+        if source is value and source_kind == kind:
+            break
+        index += 1
+    else:
+        if len(expression.inputs) == 8:
+            return False
+        expression.inputs.append((value, kind))
+    expression.program.append(f"{kind}:{index}")
+    expression.depth += 1
+    return expression.depth <= 8
+
+
+def _append_expression(ctx: X86ISel, expression: _Expression, value: Value) -> bool:
+    owner = value.owner
+    anchor = expression.anchor
+    cover = (
+        isinstance(owner, Operation)
+        and owner.block is anchor.block
+        and expression.budget > 0
+        and (
+            owner is anchor
+            or (
+                (len(g.data_uses(value)) == 1 or owner.name is generic_ops.I_FPExt)
+                and value not in ctx.value_map
+                and ctx.previous_effect.get(owner) is ctx.previous_effect.get(anchor)
+            )
+        )
+    )
+    if cover and isinstance(owner, Operation):
+        expression.budget -= 1
+        name = owner.name
+        if name in opcodes.BINARY:
+            lhs, rhs = g.data_inputs(owner)
+            if not _append_expression(ctx, expression, rhs) or not _append_expression(
+                ctx, expression, lhs
+            ):
+                return False
+            expression.program.append(
+                {
+                    generic_ops.I_FAdd: "add",
+                    generic_ops.I_FSub: "sub",
+                    generic_ops.I_FMul: "mul",
+                    generic_ops.I_FDiv: "div",
+                }[name]
+            )
+            expression.depth -= 1
+            expression.operations += 1
+            return True
+        if name in (generic_ops.I_FNeg, generic_ops.I_Freeze):
+            if not _append_expression(ctx, expression, owner.operands[0].value):
+                return False
+            if name is generic_ops.I_FNeg:
+                expression.program.append("neg")
+                expression.operations += 1
+            return True
+        source = owner.operands[0].value if owner.operands else None
+        if (
+            name is generic_ops.I_FPExt
+            and source is not None
+            and g.value_type(source) in (typ_float, typ_double)
+        ):
+            kind = "f32" if g.value_type(source) is typ_float else "f64"
+            expression.operations += 1
+            return _expression_input(expression, source, kind)
+        if (
+            name is generic_ops.I_SIToFP
+            and source is not None
+            and g.value_type(source) in (IntegerType(32), IntegerType(64))
+        ):
+            expression.operations += 1
+            return _expression_input(expression, source, f"s{g.integer_bits(source)}")
+    return _expression_input(expression, value, "f80")
+
+
+def _select_expression(ctx: X86ISel, operation: Operation) -> Value | None:
+    name = operation.name
+    result_type = g.value_type(operation.results[0])
+    if result_type is typ_x86_fp80:
+        if name not in (*opcodes.BINARY, generic_ops.I_FNeg):
+            return None
+    elif (
+        name not in (generic_ops.I_FPTrunc, generic_ops.I_FPToSI, generic_ops.I_FCmp)
+        or g.value_type(operation.operands[0].value) is not typ_x86_fp80
     ):
-        add_reg_res(operation, opcode.RES_EFLAGS)
+        return None
+    expression = _Expression(operation)
+    kind = "80"
+    if result_type is typ_x86_fp80 and name in (
+        *opcodes.BINARY,
+        generic_ops.I_FNeg,
+    ):
+        if not _append_expression(ctx, expression, operation.results[0]):
+            return None
+        expression.program.append("out80")
+    elif (
+        name in (generic_ops.I_FPTrunc, generic_ops.I_FPToSI)
+        and g.value_type(operation.operands[0].value) is typ_x86_fp80
+    ):
+        if not _append_expression(ctx, expression, operation.operands[0].value):
+            return None
+        expression.operations += 1
+        if name is generic_ops.I_FPTrunc and result_type in (typ_float, typ_double):
+            expression.program.append(
+                "outf32" if result_type is typ_float else "outf64"
+            )
+        elif name is generic_ops.I_FPToSI and isinstance(result_type, IntegerType):
+            kind = "32" if result_type.bits <= 32 else "64"
+            truncate = "t" if X86Feature.FeatureSSE3 in ctx.policy.features else ""
+            expression.program.append(f"outi{kind}{truncate}")
+        else:
+            return None
+    elif (
+        name is generic_ops.I_FCmp
+        and g.value_type(operation.operands[0].value) is typ_x86_fp80
+        and (predicate := g.attr(operation, "pred")) in opcodes.COMPARE
+    ):
+        lhs, rhs = g.data_inputs(operation)
+        if predicate in isel._FCMP_SWAPPED:
+            lhs, rhs = rhs, lhs
+        if not _append_expression(ctx, expression, rhs) or not _append_expression(
+            ctx, expression, lhs
+        ):
+            return None
+        expression.operations += 1
+        expression.program.append(f"cmp.{predicate.name}")
+        kind = "32"
+    else:
+        return None
+    if expression.operations < 2:
+        return None
+    program = fp80_expression.ExpressionProgram(" ".join(expression.program))
+    fp80_expression.assembly(program)  # Validate depth and balance before selection.
+    opcode = fp80_expression.OPCODES[kind]
+    selected = new_mi_operation(
+        opcode,
+        isel_parent(ctx, operation),
+        fp80_expression.ExpressionProperties(program=program),
+    )
+    add_state_op(selected, opcode.OP_state, frame_setup(ctx.function))
+    for value, source_kind in expression.inputs:
+        cls = (
+            CLS_GR32
+            if source_kind == "s32"
+            else CLS_GR64
+            if source_kind == "s64"
+            else CLS_VR128
+        )
+        spec = ReadRegister(None, len(selected.operands), cls)
+        if g.is_selected(value, ctx.function):
+            add_reg_op(selected, spec, value)
+        else:
+            isel._isel_reg_op(ctx, selected, spec, value)
+    _scratch_addresses(ctx, selected, opcode)
+    result = add_reg_res(selected, opcode.RES_dst)
+    add_reg_res(selected, opcode.RES_EFLAGS)
     return result
 
 
@@ -100,6 +279,8 @@ def compare(ctx: X86ISel, instruction: Operation) -> Value:
 
 
 def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
+    if (expression := _select_expression(ctx, value)) is not None:
+        return expression
     if (
         value.name is generic_ops.I_FCmp
         and g.value_type(value.operands[0].value) is typ_x86_fp80

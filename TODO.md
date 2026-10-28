@@ -2453,11 +2453,12 @@ lead L10; the completed FMA-addend work also covers that review's miniGMG case.
   other object/traversal routines contribute too.
 - **Basicmath `SolveCubic`: fp80 scratch traffic.** Internal extended
   precision uses the balanced x87 pseudos documented in `doc/x86_isel.md`:
-  each operation stores XMM operands to scratch, computes, then reloads its
-  result into XMM. llc keeps arithmetic on the x87 stack. High effort for
-  stack-aware region scheduling or safe pseudo fusion; preserve extended
-  precision rather than using double arithmetic. Sequence cost estimates
-  can be improved independently. High relative gap, smaller absolute budget.
+  local expression trees now fuse into one balanced pseudo, keeping their
+  intermediate values on the x87 stack. Shared values and block arguments
+  still materialize through XMM and scratch; llc can retain them across a
+  larger region. Further work needs stack-aware region scheduling and costs
+  for expanded sequences. Preserve extended precision and the empty-stack
+  invariant at calls; never substitute double arithmetic.
 
 miniAMR repeats the vector seed-broadcast and short-row setup patterns;
 miniGMG `smooth` now uses the signed FMA forms. Its `DoBufferCopy`

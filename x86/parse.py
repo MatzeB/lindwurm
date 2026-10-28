@@ -50,6 +50,8 @@ from x86.lifetime import LIFETIME_MARKERS
 
 from . import generic_ops
 from .fp80 import OPCODES as FP80_OPCODES
+from .fp80_expression import OPCODES as FP80_EXPRESSION_OPCODES
+from .fp80_expression import ExpressionProgram
 from .gen import instructions, registers
 from .gen.registers import X86SubReg
 from .inline_asm import (
@@ -95,6 +97,7 @@ def _operation_names() -> dict[str, OperationName]:
         if isinstance(value, MIOperationName):
             result[value.name] = value
     result.update((opcode.name, opcode) for opcode in FP80_OPCODES)
+    result.update((opcode.name, opcode) for opcode in FP80_EXPRESSION_OPCODES.values())
     result.update((opcode.name, opcode) for opcode in LIFETIME_MARKERS)
     result.update(generic_parse.OPERATIONS)
     result.update(
@@ -346,6 +349,10 @@ def _parse_address(
 def _parse_property(parse: Parser, field: Field[Any]) -> Any:
     """One properties field, the exact inverse of `x86/print.py:_property_str`."""
     match field.type:
+        case "ExpressionProgram":
+            if not isinstance(parse.token, QuotedName):
+                raise parse.fail(f"expected a quoted value for '{field.name}'")
+            return ExpressionProgram(parse.expect_name(f"a value for '{field.name}'"))
         case "RegisterUnits" | "int":
             return parse.expect_number(f"a value for '{field.name}'")
         case "AddressProperties":

@@ -336,6 +336,44 @@ instructions in longer branch encodings.
   → 21.2M instructions but 133.7M → 107.9M bytes; sqlite3VdbeExec 243 →
   234 executed lines.
 
+## 2026-10-28: bounded x87 expression fusion (codex11_x87)
+
+The second fix covers local expression trees with one balanced x87 program.
+Inputs and boundary results retain the existing XMM representation, while
+covered arithmetic and exact extensions keep intermediates on the x87 stack.
+Call/effect intervals, shared arithmetic and block arguments remain boundaries;
+programs are limited to 24 covered operations, 8 inputs and stack depth 8.
+The emitted chain test uses popping arithmetic and duplicates live stack
+inputs instead of reloading them. The MIR operand model includes all variadic
+register inputs and survives selection re-parsing and allocation verification.
+
+The runtime LLVM IR checker compares llpc with llc 23.1.0 `-O3`, testing
+extended precision beyond binary64, extended exponent range, negative zero,
+NaNs, a clobbering call, branches, shared values and deep expressions, repeated
+100 times to expose stack leaks. Lint passed; the full suite passed **8,624
+tests, 368 skipped**, in **120.57 s** with 8 workers. The earlier automatic
+worker invocation collected nothing; this explicit-worker run includes the
+required prysk guard and the new MIR assembly capture.
+
+The separate conversion-only measurement of **5909dcb2** completed in
+`/tmp/codex11-x87-fisttp-profile.json`, work `run-t6l1ysxp`. It uses the same
+clang/llc **23.1.0**, native target, Python **3.14.7**, perf **7.2.7** and
+DynamoRIO **11.3.0-1** as the baseline below. Both compiler variants and llc
+passed both reference outputs. These are deterministic executed instructions
+including function padding, not sampled cycles:
+
+| Function | baseline c103c999 | conversion fix | llc |
+|---|---:|---:|---:|
+| vxprintf | 7,560,788 | 7,173,263 | 5,134,132 |
+| SolveCubic | 14,797,419 | 14,797,419 | 4,950,609 |
+
+`vxprintf` loses **387,525 instructions (5.13%)**: all **155,010 fnstcw**,
+**155,010 fldcw** and **77,505 orw** executions disappear; **77,505 fisttpl**
+replace the old fistpl conversions. Its RSP loads and stores each fall by
+155,010. Basicmath has no affected integer conversion and is unchanged.
+Expression-fusion measurements follow after the compiler snapshot is committed.
+
+
 ## 2026-10-28: x87 integer conversion selection (codex11_x87)
 
 The first fix selects `fisttp` for signed conversion when SSE3 is enabled,

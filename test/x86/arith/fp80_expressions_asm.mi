@@ -1,0 +1,550 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --check-regalloc
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @chain(double, double)
+declare double @precision(double, double)
+declare double @range(double, double)
+declare double @negate(double)
+declare i1 @compare_sum(double, double)
+declare double @shared(double, double)
+declare void @clobber()
+declare double @across_call(double, double)
+declare double @branch_phi(double, double, i1)
+declare i64 @integer_chain(i64) "target-features"="+sse3"
+declare double @deep(double)
+}
+g = import generic
+func @chain {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %a:llvm<x86_fp80> = g.fpext %x
+    %b:llvm<x86_fp80> = g.fpext %y
+    %sum:llvm<x86_fp80> = g.fadd %a, %b
+    %product:llvm<x86_fp80> = g.fmul %sum, %b
+    %difference:llvm<x86_fp80> = g.fsub %product, %a
+    %result:llvm<double> = g.fptrunc %difference
+    g.return
+    > ^exit %0, %result
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// chain:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	movups	%xmm1, (%rsp)
+// 	fldl	(%rsp)
+// 	fld	%st(0)
+// 	fld	%st(2)
+// 	faddp	%st, %st(1)
+// 	fmulp	%st, %st(1)
+// 	fsubp	%st, %st(1)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @precision {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %a:llvm<x86_fp80> = g.fpext %x
+    %b:llvm<x86_fp80> = g.fpext %y
+    %sum:llvm<x86_fp80> = g.fadd %a, %b
+    %difference:llvm<x86_fp80> = g.fsub %sum, %a
+    %result:llvm<double> = g.fptrunc %difference
+    g.return
+    > ^exit %0, %result
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// precision:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	movups	%xmm1, (%rsp)
+// 	fldl	(%rsp)
+// 	fld	%st(1)
+// 	faddp	%st, %st(1)
+// 	fsubp	%st, %st(1)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @range {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %a:llvm<x86_fp80> = g.fpext %x
+    %b:llvm<x86_fp80> = g.fpext %y
+    %product:llvm<x86_fp80> = g.fmul %a, %b
+    %quotient:llvm<x86_fp80> = g.fdiv %product, %a
+    %result:llvm<double> = g.fptrunc %quotient
+    g.return
+    > ^exit %0, %result
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// range:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	movups	%xmm1, (%rsp)
+// 	fldl	(%rsp)
+// 	fld	%st(1)
+// 	fmulp	%st, %st(1)
+// 	fdivp	%st, %st(1)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @negate {
+  ^entry(%0:state, %x:llvm<double>):
+    %a:llvm<x86_fp80> = g.fpext %x
+    %negative:llvm<x86_fp80> = g.fneg %a
+    %result:llvm<double> = g.fptrunc %negative
+    g.return
+    > ^exit %0, %result
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// negate:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	fchs
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @compare_sum {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %1:llvm<x86_fp80> = g.fconst [0x0p+0]
+    %a:llvm<x86_fp80> = g.fpext %x
+    %b:llvm<x86_fp80> = g.fpext %y
+    %sum:llvm<x86_fp80> = g.fadd %a, %b
+    %result:llvm<i1> = g.fcmp [pred=$g.oeq] %sum, %1
+    g.return
+    > ^exit %0, %result
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// compare_sum:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	xorps	%xmm2, %xmm2
+// 	movups	%xmm2, (%rsp)
+// 	fldt	(%rsp)
+// 	movups	%xmm1, (%rsp)
+// 	fldl	(%rsp)
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fucomip	%st(1), %st
+// 	fstp	%st(0)
+// 	sete	(%rsp)
+// 	movzbl	(%rsp), %eax
+// 	movl	$0, 16(%rsp)
+// 	setnp	16(%rsp)
+// 	andl	16(%rsp), %eax
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shared {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %a:llvm<x86_fp80> = g.fpext %x
+    %b:llvm<x86_fp80> = g.fpext %y
+    %sum:llvm<x86_fp80> = g.fadd %a, %b
+    %one:llvm<x86_fp80> = g.fsub %sum, %a
+    %two:llvm<x86_fp80> = g.fsub %sum, %b
+    %product:llvm<x86_fp80> = g.fmul %one, %two
+    %result:llvm<double> = g.fptrunc %product
+    g.return
+    > ^exit %0, %result
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// shared:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm1, (%rsp)
+// 	fldl	(%rsp)
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm2
+// 	movups	%xmm1, (%rsp)
+// 	fldl	(%rsp)
+// 	movups	%xmm2, (%rsp)
+// 	fldt	(%rsp)
+// 	fsubp	%st, %st(1)
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	movups	%xmm2, (%rsp)
+// 	fldt	(%rsp)
+// 	fsubp	%st, %st(1)
+// 	fmulp	%st, %st(1)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @across_call {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %clobber:llvm<ptr> = g.global [@clobber]
+    %a:llvm<x86_fp80> = g.fpext %x
+    %b:llvm<x86_fp80> = g.fpext %y
+    %sum:llvm<x86_fp80> = g.fadd %a, %b
+    %1:state = g.call [function_type=llvm<"void ()">] %clobber, %0
+    %difference:llvm<x86_fp80> = g.fsub %sum, %a
+    %result:llvm<double> = g.fptrunc %difference
+    g.return
+    > ^exit %1, %result
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// across_call:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
+// 	fldl	(%rsp)
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	movups	%xmm1, (%rsp)
+// 	fldt	(%rsp)
+// 	fsubp	%st, %st(1)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm0, 48(%rsp)
+// 	callq	clobber@PLT
+// 	movups	48(%rsp), %xmm0
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @branch_phi {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>, %condition:llvm<i1>):
+    %a:llvm<x86_fp80> = g.fpext %x
+    %b:llvm<x86_fp80> = g.fpext %y
+    g.br [probabilities=(0x40000000, 0x40000000)] %condition
+    > ^yes %0
+    > ^no %0
+  ^yes(%1:state):
+    %sum:llvm<x86_fp80> = g.fadd %a, %b
+    g.br
+    > ^join %1, %sum
+  ^no(%2:state):
+    %difference:llvm<x86_fp80> = g.fsub %a, %b
+    g.br
+    > ^join %2, %difference
+  ^join(%3:state, %value:llvm<x86_fp80>):
+    %result:llvm<double> = g.fptrunc %value
+    g.return
+    > ^exit %3, %result
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// branch_phi:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
+// 	fldl	(%rsp)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	testb	$1, %dil
+// 	jne	.LBB7_2
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fsub	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB7_2:
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @integer_chain {
+  attributes "target-features"="+sse3"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %a:llvm<x86_fp80> = g.sitofp %x
+    %sum:llvm<x86_fp80> = g.fadd %a, %1
+    %result:llvm<i64> = g.fptosi %sum
+    g.return
+    > ^exit %0, %result
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// integer_chain:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	.Lconst.integer_chain.v128.0000000000003fff8000000000000000(%rip), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	movq	%rdi, (%rsp)
+// 	fildll	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fisttpll	16(%rsp)
+// 	movq	16(%rsp), %rax
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.integer_chain.v128.0000000000003fff8000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	16383
+// ```
+func @deep {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %2:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %3:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %4:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %5:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %6:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %7:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %8:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %9:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %10:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %11:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %12:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %13:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %14:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %15:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %16:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %17:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %18:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %19:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %20:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %a:llvm<x86_fp80> = g.fpext %x
+    %s0:llvm<x86_fp80> = g.fadd %a, %20
+    %s1:llvm<x86_fp80> = g.fadd %s0, %19
+    %s2:llvm<x86_fp80> = g.fadd %s1, %18
+    %s3:llvm<x86_fp80> = g.fadd %s2, %17
+    %s4:llvm<x86_fp80> = g.fadd %s3, %16
+    %s5:llvm<x86_fp80> = g.fadd %s4, %15
+    %s6:llvm<x86_fp80> = g.fadd %s5, %14
+    %s7:llvm<x86_fp80> = g.fadd %s6, %13
+    %s8:llvm<x86_fp80> = g.fadd %s7, %12
+    %s9:llvm<x86_fp80> = g.fadd %s8, %11
+    %s10:llvm<x86_fp80> = g.fadd %s9, %10
+    %s11:llvm<x86_fp80> = g.fadd %s10, %9
+    %s12:llvm<x86_fp80> = g.fadd %s11, %8
+    %s13:llvm<x86_fp80> = g.fadd %s12, %7
+    %s14:llvm<x86_fp80> = g.fadd %s13, %6
+    %s15:llvm<x86_fp80> = g.fadd %s14, %5
+    %s16:llvm<x86_fp80> = g.fadd %s15, %4
+    %s17:llvm<x86_fp80> = g.fadd %s16, %3
+    %s18:llvm<x86_fp80> = g.fadd %s17, %2
+    %s19:llvm<x86_fp80> = g.fadd %s18, %1
+    %r:llvm<double> = g.fptrunc %s19
+    g.return
+    > ^exit %0, %r
+  ^exit(%21:state, %22:llvm<double>):
+}
+// ```output
+// deep:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	.Lconst.deep.v128.0000000000003fff8000000000000000(%rip), %xmm1
+// 	movups	%xmm1, (%rsp)
+// 	fldt	(%rsp)
+// 	fld	%st(0)
+// 	fld	%st(0)
+// 	fld	%st(0)
+// 	fld	%st(0)
+// 	fld	%st(0)
+// 	fld	%st(0)
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	faddp	%st, %st(1)
+// 	faddp	%st, %st(1)
+// 	faddp	%st, %st(1)
+// 	faddp	%st, %st(1)
+// 	faddp	%st, %st(1)
+// 	faddp	%st, %st(1)
+// 	faddp	%st, %st(1)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fldt	(%rsp)
+// 	fadd	%st(1), %st
+// 	fstp	%st(1)
+// 	fstpt	(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.deep.v128.0000000000003fff8000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	16383
+// ```

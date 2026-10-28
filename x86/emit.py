@@ -58,6 +58,7 @@ from mir.register import (
 )
 from mir.traits import NO_CODE
 
+from . import fp80_expression
 from .gen.instructions import (
     I_AVX2_SETALLONES,
     I_AVX_SET0,
@@ -812,10 +813,14 @@ def _emit_operation(
     invoke_begin = _begin_call_site(ctx, operation)
     out.write("\t")
     template = (
-        operation_name.asmstring
-        or (ctx.avx and _AVX_PSEUDO_ASMSTRINGS.get(operation_name))
-        or (ctx.rtlib_use_got and _GOT_PSEUDO_ASMSTRINGS.get(operation_name))
-        or _PSEUDO_ASMSTRINGS.get(operation_name)
+        fp80_expression.assembly(operation.properties.program)
+        if isinstance(operation.properties, fp80_expression.ExpressionProperties)
+        else (
+            operation_name.asmstring
+            or (ctx.avx and _AVX_PSEUDO_ASMSTRINGS.get(operation_name))
+            or (ctx.rtlib_use_got and _GOT_PSEUDO_ASMSTRINGS.get(operation_name))
+            or _PSEUDO_ASMSTRINGS.get(operation_name)
+        )
     )
     assert template, f"Unlowered operation: {operation_name.name}"
     asmstring = _att_asmstring(template)
@@ -826,6 +831,8 @@ def _emit_operation(
     for operand_spec in operation_name.operands_results:
         operand_name = operand_spec.name
         if operand_name is None:
+            continue
+        if isinstance(operand_spec, fp80_expression.ExpressionProgramSpec):
             continue
         if isinstance(operand_spec, AddressOperand):
             operand_string = _address_op(ctx, operation, operand_spec)
@@ -843,6 +850,17 @@ def _emit_operation(
             )
             operand_string = operand_to_str(operation, operand_spec)
         asmstring = asmstring.replace(f"${operand_name}", operand_string)
+    if isinstance(operation.properties, fp80_expression.ExpressionProperties):
+        # Input registers are variadic; addresses append only state operands.
+        # Descending indices avoid replacing input1 inside input10.
+        for index in range(len(operation.operands) - 1, 0, -1):
+            if isinstance(
+                operand_constraints(operation)[index],
+                (RegisterClassOperand, FixedRegisterOperand),
+            ):
+                asmstring = asmstring.replace(
+                    f"$input{index}", _operand_register(operation, index)
+                )
     if operation_name is I_TLS_desc64:
         address = operation.properties.sym.address
         assert isinstance(address, ConstantAddress)

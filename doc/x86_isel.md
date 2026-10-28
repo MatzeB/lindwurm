@@ -1266,10 +1266,23 @@ for one variable, which it does, where llc calls again.
 binary64. Opcode and scratch-property definitions live in `x86/fp80.py`, so the
 MIR parser can load them without importing instruction selection. Their 80 meaningful bits occupy the low bits of ordinary x.vr128 SSA
 values, so existing copies, phis and spills preserve the full representation.
-Arithmetic and conversions use custom MIR pseudos with balanced x87 sequences:
-store XMM inputs into a private frame scratch area, compute with x87, store the
-80-bit result and reload it into XMM. Every pseudo leaves the x87 stack empty,
-including across branches and calls. No stack-register allocator is needed.
+Arithmetic and conversions use custom MIR pseudos with balanced x87 sequences.
+`x86/fp80_expression.py` describes a postfix expression program, independently
+of selection, so the MIR parser and emitter share its operand model. Selection
+covers local single-use arithmetic and exact float/double extensions within
+one effect interval. Inputs load through private scratch, while intermediate
+results remain on the x87 stack. Repeated inputs already on that stack use
+`fld st(i)`; popping arithmetic consumes both operands. Truncation, signed
+integer conversion and comparison can terminate the expression directly.
+
+Expressions have bounded operation count, input-register demand and stack
+depth. Shared arithmetic, calls, effects and block arguments form boundaries:
+the boundary result returns to the XMM representation, and existing single-op
+pseudos handle expressions that cannot be covered. Every pseudo leaves the x87
+stack empty, including across branches and calls. No stack-register allocator
+is needed. The program records its variadic operand indices and register
+classes so verification, register allocation and operand remapping see every
+input. The emitter validates stack depth and balance before expansion.
 
 Supported operations are add/subtract/multiply/divide, fneg, comparisons,
 selects, constants, phis, float/double extension and truncation, signed and
@@ -1292,8 +1305,9 @@ expose source/destination registers, frame addresses and EFLAGS clobbers to the
 normal backend. Comparisons materialize a boolean inside the pseudo; subsequent
 branches test that value, avoiding an unrematerializable flags dependency across
 blocks. The assembler expands each pseudo's instruction sequence after register
-allocation. Scratch traffic makes this a correctness implementation rather than
-an efficient x87 scheduler; instruction cost estimates do not yet price each
+allocation. Fusion removes scratch traffic within expression trees; shared and cross-block
+values still materialize. This is a bounded tree selector rather than a
+function-wide x87 scheduler. Instruction cost estimates do not yet price each
 sequence in detail.
 
 The external fp80 calling convention, explicit fp80 loads/stores and the other
