@@ -67,9 +67,10 @@ difference is ten bytes against three per lane. Branch
   Ptrdist/bc +6.2M (the dispatch loop of `execute` rebuilt a GOT address
   with a `lea` per iteration), MallocBench/cfrac +1.2M, gs +74k.
 
-DynamoRIO counts only, `--toolchain llvm23`, `--code-bytes
---include-padding --profile`, each configuration from a pinned worktree
-(`~/bench_state_claude3_leads/wt/mx_*`).
+Rebased onto main `4053957b` as `d2a8d020` to `19b1f367`. DynamoRIO
+counts only, `--toolchain llvm23`, `--code-bytes --include-padding
+--profile`, each configuration from a pinned worktree
+(`~/bench_state_claude3_leads/wt/mx_*`), measured before the rebase.
 
 ```sh
 B=".venv/bin/python scripts/bench.py --state ~/bench_state_claude3_leads --toolchain llvm23 \
