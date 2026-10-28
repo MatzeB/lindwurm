@@ -1632,6 +1632,7 @@ def _pin_fixed_and_tied(
                         and not last_use
                         and current_register is not None
                         and other_register is None
+                        and not is_arbitrary(other_value)
                         and _is_rematerializable(_origin(state.ctx, other_value))
                     ):
                         commutation_info.commute(operation)
