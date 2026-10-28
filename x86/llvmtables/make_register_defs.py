@@ -27,9 +27,11 @@ def eval_add(args: ArgsT) -> EvalResult:
 
 
 def eval_and(args: ArgsT) -> EvalResult:
+    # TableGen keeps the order of the first operand; the allocator takes
+    # free registers in member order.
     arg0 = eval_expression(args[0][0])
-    arg1 = eval_expression(args[1][0])
-    return tuple(set(arg0) & set(arg1))
+    arg1 = set(eval_expression(args[1][0]))
+    return tuple(member for member in arg0 if member in arg1)
 
 
 def eval_sequence(args: ArgsT) -> EvalResult:
@@ -47,8 +49,8 @@ def eval_sequence(args: ArgsT) -> EvalResult:
 
 def eval_sub(args: ArgsT) -> EvalResult:
     arg0 = eval_expression(args[0][0])
-    arg1 = eval_expression(args[1][0])
-    return tuple(set(arg0) - set(arg1))
+    arg1 = set(eval_expression(args[1][0]))
+    return tuple(member for member in arg0 if member not in arg1)
 
 
 cached_results: dict[str, EvalResult] = {}
