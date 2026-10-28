@@ -40,6 +40,110 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: 64-bit immediates kept for tied loop reads where the loop has room
+
+The XXH64 task: zstd/ref executed 660.6M `movabs` against llc's 151.0M.
+`ZSTD_XXH64_update` and `ZSTD_XXH64` rebuilt PRIME64_2 in front of each
+folded `imulq (mem),%reg`, since a tied read never made a constant worth
+keeping in a register (`_reads_in_place()`) and `MOV64ri` is no cheaper
+to rebuild than to copy by instruction count. llc keeps both primes in
+registers. The instruction counts are the same either way; the
+difference is ten bytes against three per lane. Branch
+`claude_3_movabs_xxh` on main `4a4c4fd2`:
+
+- `8f9cda6f` commutes a tied operand that lives on with a rebuilt constant
+  (the constant becomes the overwritten operand);
+- `fec42b99` counts a tied read of a value whose copy is cheaper
+  (`copy_cheaper`, x86: `MOV64ri`) as a read in place ("fix" below);
+- `b226b76d` no commuting with an ARBITRARY operand for its rebuild:
+  fix failed 403.gcc with an assertion in `rematerialize()`, where a
+  landing pad's unwinder value came to be the overwritten operand;
+- `9a889407` only where the loop's peak demand leaves the bank a register;
+- `ec171560` does not count values that live through the outermost loop
+  unread (callee-saved registers, later code's constants) in that peak;
+- `b5046172` caches a value's loop rebuild costs innermost loop first
+  again ("room3", the change). ec171560 had filled them outermost first,
+  and `_assign_results()` takes the first as the innermost loop:
+  Ptrdist/bc +6.2M (the dispatch loop of `execute` rebuilt a GOT address
+  with a `lea` per iteration), MallocBench/cfrac +1.2M, gs +74k.
+
+DynamoRIO counts only, `--toolchain llvm23`, `--code-bytes
+--include-padding --profile`, each configuration from a pinned worktree
+(`~/bench_state_claude3_leads/wt/mx_*`).
+
+```sh
+B=".venv/bin/python scripts/bench.py --state ~/bench_state_claude3_leads --toolchain llvm23 \
+  -e '' --profile --code-bytes --include-padding --summary-top 0 -j 12"
+# zstd and sqlite3: work/run-oalbr9y5 (base, fix, llc), work/run-_vk7m6rs (room3)
+$B -c base=llpc:$BASE -c fix=llpc:$FIX -c llc --external-flake zstd=$HOME/dev/zstd_bench \
+  zstd/test zstd/train zstd/ref zstd/decompress MultiSource/Applications/sqlite3
+# SPEC train: work/run-pjrqs6tc (fix), work/run-ps7ie_20 (room3)
+$B -c base=llpc:$BASE -c room3=llpc:$ROOM3 --external-flake spec=bench_suites/spec2006redist train
+# LLVM set: work/run-qo_rex3i (fix), work/run-fgv3zxvr (room3)
+$B -c base=llpc:$BASE -c room3=llpc:$ROOM3 --code-size all
+.venv/bin/python scripts/bench_diff.py dynamic $ST/work/run-_vk7m6rs zstd_ref \
+  --a base --b room3 --top 12 --opcodes 10
+```
+
+| Workload | executed instructions base | fix | room3 | llc |
+|---|---:|---:|---:|---:|
+| sqlite3 | 14,303,540,891 | 0.99954 | 0.99954 | 1.00081 |
+| zstd/test | 5,765,913,869 | 0.99980 | 0.99988 | 0.99956 |
+| zstd/train | 17,462,938,293 | 0.99877 | 0.99945 | 0.99668 |
+| zstd/ref | 50,142,823,889 | 0.99838 | 0.99900 | 1.00687 |
+| zstd/decompress | 52,482,198,069 | 0.99980 | 1.00000 | 1.03811 |
+| SPEC train (403.gcc integrate, 445.gobmk, 456.hmmer, 462.libquantum) | 551,877,237,202 | 0.99994 | 0.99994 | |
+| LLVM set (287 workloads) | 2,278,304,377,561 | 0.99998 | 0.99997 | |
+
+| Workload | executed bytes base | fix | room3 | llc |
+|---|---:|---:|---:|---:|
+| sqlite3 | 55,346,292,724 | 1.00025 | 1.00025 | 0.96546 |
+| zstd/test | 23,542,528,860 | 0.99824 | 0.99842 | 0.95687 |
+| zstd/train | 72,699,753,444 | 0.99092 | 0.99168 | 0.95470 |
+| zstd/ref | 212,482,862,457 | 0.98655 | 0.98638 | 0.98266 |
+| zstd/decompress | 239,678,659,994 | 0.97901 | 0.97828 | 1.03633 |
+
+**`movabs` executed in zstd/ref**, by function:
+
+| Function | base | fix | room3 | llc |
+|---|---:|---:|---:|---:|
+| ZSTD_XXH64_update | 193.1M | 0 | 0 | 0 |
+| ZSTD_XXH64 | 122.2M | 0 | 0 | 0 |
+| ZSTD_compressBlock_doubleFast_extDict_generic | 157.6M | 169.0M | 169.0M | 37.7M |
+| ZSTD_RowFindBestMatch_noDict_5_4 | 58.4M | 28.0M | 28.0M | 49.4M |
+| ZSTD_compressBlock_fast_extDict_generic | 56.8M | 63.2M | 56.8M | 44.1M |
+| ZSTD_compressBlock_fast | 37.7M | 37.7M | 37.7M | below 5M |
+| ZSTD_compressBlock_doubleFast | 34.1M | 37.9M | 37.9M | 18.8M |
+| total | 660.6M | 336.5M | 330.1M | 151.0M |
+
+- zstd/ref, room3 against base: 14 functions differ, none by more than
+  +19k instructions. doubleFast_extDict_generic −35.1M (−48.6M moves),
+  doubleFast −15.0M; the XXH64 functions trade their `movabs` for `mov`s
+  (+13.9k instructions), −2.9G executed bytes over the workload.
+- sqlite3 −6.6M, the same with fix and room3.
+- SPEC, room3: every gobmk workload falls (arend −16.8M, nicklas4 −6.7M,
+  buzco −4.0M, arion −2.6M), 403.gcc −58k, hmmer −15k, libquantum
+  unchanged. fix had libquantum +1.3M.
+- LLVM set, room3: 40 workloads change, −57.7M. Misc/perlin −42.7M
+  (`main`'s `vmovaps` copies), nbench −9.7M (DoLUIteration
+  −8.8M), sqlite3 −6.6M, Stanford/FloatMM −1.2M, Olden/power −1.0M.
+  Increases: ludcmp +3.49M and lu +1.51M, alignment padding (their real
+  instructions fall by 6k and 4k); pcompress2 +99.9k (`do_ari`, padding
+  and 35k `xchg`); bullet +48k (`btConeTwistConstraint::calcAngleInfo2`
+  +136k false-dependency `vxorps` on the new registers,
+  `processCollision` −88k `vmovaps`); lencod +31k; mpeg2decode +6.6k
+  (`Reference_IDCT`, `vxorps`); mybison +763 (reloads in `traverse`).
+  The same three workloads fail for base and the change (methcall setup,
+  clamscan's `i256`, consumer-typeset's fpcmp).
+- fix without the room check: SIBsim4 +1.59M. `link_msps` kept
+  0xffffffff00000003 in r14 and spilled the outer loop's running maximum
+  (r9 against 4(%rsp) per iteration). The room check restores base's
+  code there (room3 −19).
+- The gap left to llc is mostly `doubleFast_extDict_generic`: its back
+  edge rebuilds three hash multipliers into r13, r12 and r15, with about
+  ten stack reloads, 32.28M times; the loop has no room by the
+  pre-allocation count, as base had it. llc keeps them across the loop.
+
 ## 2026-10-28: GCC 15.3.0 next to llpc and llc, instruction counts
 
 The first run of bench.py's `-c gcc` (doc/bench.md, "GCC"): GCC 15.3.0 of

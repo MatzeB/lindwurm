@@ -2089,11 +2089,17 @@ legalization workstream.
   new accumulator could take its old one's register. It now counts those
   copies and ignores values that only pass through a block
   (doc/scheduling.md), and the loop matches llc's. Left:
-  - The folded form is longer: a 10-byte `movabs` before each folded
-    `imul` against llc's 3-byte load, which makes XXH64 one of the
-    largest sources of the extra bytes zstd executes. Instruction counts
-    do not see it; only a byte-aware cost, or keeping the constant in a
-    register where one is free, would.
+  - The folded form was longer: a 10-byte `movabs` before each folded
+    `imul` against llc's 3-byte load. The allocator now keeps a 64-bit
+    immediate that a loop reads tied in a register where the loop's peak
+    demand leaves one (doc/regalloc.md, "Tied operands and
+    commutation"), and both XXH64 loops match llc. Left: zstd still
+    executes about twice llc's `movabs`. `doubleFast_extDict_generic`'s
+    back edge rebuilds its three hash multipliers, with about ten stack
+    reloads, every iteration, and the loop has no room by the
+    pre-allocation count, which over-counts; `fast_extDict_generic`,
+    `compressBlock_fast` and the row matchers rebuild theirs too. A room estimate from the allocation
+    itself, or a byte-aware spill cost, would reach them.
   - The same change reorders blocks in front of the loops of
     `ZSTD_btGetAllMatches_noDict_3` (still ahead of llc) and gobmk's
     `get_next_move_from_list`; their loop blocks keep their order, but
