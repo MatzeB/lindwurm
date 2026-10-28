@@ -1344,6 +1344,21 @@ are copied with `movl` and spilled to 4-byte slots. Left:
   beyond 8-bit reach. A fix needs frequencies that rank stack accesses
   correctly, or a layout that keeps the 8-bit range for the small slots.
 
+## Base registers and REX prefixes
+
+Investigated without a change (doc/regalloc_ideas.md, idea 8): r13 and rbp
+bases with a zero displacement, r12 bases with a SIB byte and avoidable REX
+prefixes are rarely the result of a tie the allocator could have broken
+differently, and rbx in front of r8 in the class order costs stack traffic.
+Left:
+
+- floyd-warshall's inner loop addresses through r13 because the outer
+  loops' values, which the inner loop does not read, hold every other
+  register at its entry. A loop entry that moves such values aside when the
+  loop's addresses want their registers would remove the disp8 bytes of
+  the suite's hottest instance; it is a spill decision and needs the
+  regression ledger.
+
 ## Pushing callee-saved registers: what is left
 
 Spill slots that only hold the caller's value of a callee-saved register

@@ -40,6 +40,59 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: base registers and REX prefixes, no change
+
+The analysis behind doc/regalloc_ideas.md, idea 8 (branch
+`claude_2_base_regs`): does a tie among free registers put address bases in
+r13, rbp or r12, and values in r8 to r15, where a register without the
+extra byte was free? No allocator change came of it; the branch only makes
+the register table generator keep TableGen's member order for `and` and
+`sub` classes, which changes no emitted code.
+
+**Executed penalty bytes**, counted from the DynamoRIO annotated
+disassembly of the `narrow` configuration of the previous entry (runs
+`alfdtwfo`, `d23lrfic`, `yrtovmw0`, 2,995G executed instructions, about
+13T bytes): an `0x0(%r13...)` or `0x0(%rbp...)` operand counts its disp8
+byte, an `(%r12)` operand without index its SIB byte, and an instruction
+counts its REX prefix when only r8 to r15 need it (no 64-bit operand size,
+no uniform byte register; push, pop and VEX left out).
+
+| Penalty | Executed bytes | Largest |
+|---|---:|---|
+| disp8 of r13 | 22.59G | floyd-warshall `main` 17.56G, salsa20 0.67G, nussinov 0.65G |
+| disp8 of rbp | 3.72G | Ptrdist ks `FindMaxGpAndSwap` 0.53G |
+| SIB of r12 | 2.57G | Shootout hash `main` 0.40G |
+| REX for r8-r15 only | 561G | floyd-warshall `main` 220G, hmmer `P7Viterbi` 53G |
+
+**Ties.** `cg_test.py` over the 1965 benchmark modules with the allocator's
+choice points instrumented (`_take_register()`, `_free_beside_arguments()`,
+`_argument_register()`, `_loop_entry_register()`), recording for each value
+the registers ranked equal to its choice, against the penalized addresses
+and their static block weights. A penalty-free register was in the tie for
+about 4% of the weighted r13 bases, 2.5% of rbp and 0.2% of r12; for 14% of
+the weighted uses of values in r8 to r15 a low register tied, nearly always
+rbx or rbp. Each function's executed penalty bytes times its tied share
+gives what a perfect tie-break could reach: 0.24G of the r13 bytes (1.05%),
+0.08G of rbp (2.1%), 0.014G of r12 (0.55%) and at most 22.9G REX bytes
+(4.1%), an upper bound since another extended operand often needs the
+prefix anyway. floyd-warshall's r13 is the inner loop header's argument,
+decided at the loop entry with r13 the only free register; 8 of the 13
+values holding the others are not read in the inner loop.
+
+**rbx in front of r8.** GR64's members reordered to rax, rcx, rdx, rsi, rdi,
+rbx, r8 and on, against main `6cfb2523`, both from pinned worktrees, static
+only (`--no-run --code-bytes`, bench.py totals without alignment padding);
+libquantum and methcall fail to build in both.
+
+| Suite | Bytes main | Bytes rbx first | `(%rsp)` accesses |
+|---|---:|---:|---:|
+| zstd (run `09wf3t3i`) | 735,681 | 735,479 | +35 |
+| SPEC gcc, gobmk, hmmer (run `u_nd6ryr`) | 4,241,777 | 4,240,944 | +63 |
+| LLVM, 290 workloads (run `vey8dur2`) | 17,837,691 | 17,832,959 | +33 |
+
+Code size moves by 0.03% or less, and stack accesses rise in all three; the
+LLVM suite has 18 programs with more, 10 with fewer. Not pursued further.
+
 ## 2026-10-28: 462.libquantum from the LLVM 23 IR
 
 Branch `claude_3_libquantum_i2`, `c1a9657d` on main `6cfb2523`: vector

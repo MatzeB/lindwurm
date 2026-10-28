@@ -466,6 +466,47 @@ Tried and rejected, each measured on the full ledger:
   well (`ret-spread`): `trymove` again saves the caller's values on its
   common path, and the zstd decoder and gobmk lose more.
 
+### 8. Free registers in encoding order
+
+Investigated and not pursued: neither a tie-break nor a different class order
+pays.
+
+**Evidence.** Three encodings cost a byte that another register would not: a
+base of r13 or rbp without displacement takes a zero disp8, a base of r12
+without an index a SIB byte, and r8 to r15 a REX prefix where no other
+operand needs one. floyd-warshall's innermost loop addresses through r13, and
+the executed disp8 bytes of that one loop dominate the suite's. A tie among
+free registers is decided by `RegisterClass.members` order
+(`_available_from_class()`, `_take_register()`, the `max()` of
+`_loop_entry_register()`), and the GR64 order is LLVM's: the caller-saved
+registers, then rbx, r14, r15, r12, r13 and rbp. LLVM gives no x86 GPR a cost
+per use, so it has no encoding-aware choice either.
+
+Traced through the allocator over the corpus, counting only exact ties:
+
+- floyd-warshall's r13 is a block argument of the inner loop's header, where
+  r13 was the only free register: the outer loops' values, unused in the
+  inner loop, hold all the others. Moving them out of the way is a question
+  of the holders' earlier choices or of a shuffle at the loop entry, not of a
+  tie-break.
+- Across the corpus, almost every penalized base had no penalty-free
+  register in its tie; the few that had one carry a negligible share of the
+  executed penalty bytes.
+- Values in r8 to r15 rarely tied with a low register, and then only with
+  the callee-saved rbx or rbp. The REX prefix is often needed anyway, for an
+  extended index or 64-bit operand size.
+
+**Mechanism tried.** rbx moved in front of r8 in the GR64 order, so that a tie
+between them takes rbx. Code size barely moves on any suite, and the
+functions' stack accesses rise: rbx taken early is not free for a value that
+lives across a call, which then is spilled or takes a later callee-saved
+register.
+
+**What would help.** For floyd-warshall, an inner loop entry that moves the
+values it does not read out of the registers the loop's addresses want, or
+evicting by the encoding cost of the loop's uses. Both are spill decisions,
+with the ledger below, not tie-breaks.
+
 ## Call preservation: sqlite3 and zstd investigation
 
 The sqlite3-on-Genoa investigation in `doc/benchmark_log.md` distinguishes
