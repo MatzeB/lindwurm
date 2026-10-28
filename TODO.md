@@ -18,6 +18,7 @@ rank whole-function compiler totals. Keep allocator experiments default-off.
 | 7 | Branch/SETCC flag reuse, sqlite3 `sqlite3MemCompare` | Medium / medium | Pre-zeroing destroys flags and causes a duplicate CMP; SETCC+MOVZX can retain them and unlock source-load folding. Price the dependent transformations together; GCC's lower call count is inlining, not this gain. |
 | 8 | Branch-only conjunction expansion, sqlite3 `likeFunc` | Smaller / medium | GCC's optimized GIMPLE retains boolean AND, then backend expansion branches directly on each pointer comparison. Preserve effects and poison semantics; compare extra branches against SETCC/AND cost. |
 | 9 | Cleanup at acyclic clean/dirty joins, `likeFunc` | Smaller / medium | Keep VZEROUPPER on the cold YMM paths instead of their shared warm return. Price duplicated sites and check YMM liveness; current loop-entry cleanup alone does not cover this case. |
+| 10 | Integer constants retained in spare XMM registers, zstd `ZSTD_compressBlock_doubleFast` | Bytes only, smaller / large | GCC retains hash primes outside the probe loop and uses VMOVQ instead of our MOVABS. A default-off experiment must price setup, cross-bank latency, vector pressure and clobbers; do not credit the entire function gap. |
 
 Plain base-only 64-bit LEA to MOV is implemented in `x86/late_combine.py`;
 `test/x86/frame_layout/identity_lea.mi` covers its flags and address boundaries.

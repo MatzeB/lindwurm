@@ -145,6 +145,254 @@ $B -c base=llpc:$BASE -c room3=llpc:$ROOM3 --code-size all
   ten stack reloads, 32.28M times; the loop has no room by the
   pre-allocation count, as base had it. llc keeps them across the loop.
 
+## 2026-10-28: task-4 GCC backend patterns, local budgets
+
+Branch `codex11_gcc`, starting at main **4053957b**, studies default native
+znver4 output from **GCC 15.3.0**, **clang/llc 23.1.0**, Python **3.14.7**
+and **DynamoRIO 11.3.0-1**. GCC comes from the root flake's `bench-gcc`;
+LLVM comes from default `--toolchain llvm23`, llc at `-O3`. llvm-test-suite
+is **4eee8855ad0dcf5683cb11822314401ea7ea1617**. No perf timing (`-e ''`),
+no x86-64-v3 variant, no allocator experiment enabled. These are instructions
+and code bytes, not cycle improvements. Design/classification and ranked
+leads are in `doc/gcc_comparison.md` and TODO.md.
+
+The optional `bench_diff.py --normalize-functions` change **66922188**
+groups trailing `.constprop.N/.isra.N/.part.N/.cold[.N]` chains and sums
+all parent/clone/cold statistics. Raw matching stays the default. Static
+normalization precedes duplicate-local qualification by unit. Offline tests
+cover suffix boundaries, histogram/count/byte conservation, unit identity,
+CLI/JSON output and cached dynamic adapters. It does not change compilation.
+
+**Reports**, all below `/tmp`, with artifacts under
+`/tmp/codex11-sqlite3-state/work/`:
+
+- `codex11-gcc-initial.json`, **run-wu_otsdb**: sqlite3, huffbench, queens,
+  Dhrystone and spectral-norm; **15/15** checks pass. Compiler is 4053957b.
+- `codex11-gcc-spec.json`, **run-3b4mo6qn**: redistributable SPEC hmmer
+  `test.bombesin` and libquantum `test.33_5`; **6/6** checks pass.
+- `codex11-gcc-small-extra.json`, **run-718ppyju**: Shootout hash/heapsort
+  and Misc fbench; **9/9** checks pass.
+
+The latter two snapshots have the same compiler code as 4053957b; only the
+reporting tool changed. Each uses `-c llpc -c llc -c gcc -e '' --code-bytes
+--profile-summary --summary-top 0`; SPEC adds `--external-flake
+spec=bench_suites/spec2006redist`. Exact counts, versions and commands are in
+the JSON. The comparison tool reuses cached instruction rows without running
+programs again. Normalized tables are `codex11-gcc-{functions,spec-functions,
+extra-functions}.json` with matching `.log` files. For example:
+
+```bash
+.venv/bin/python scripts/bench_diff.py dynamic \
+  /tmp/codex11-sqlite3-state/work/run-wu_otsdb \
+  --a llpc --b gcc --llc llc --normalize-functions \
+  --json /tmp/codex11-gcc-functions.json
+```
+
+**Whole-program context**, billions of instructions in the program's own
+object functions, excluding alignment padding (`code_size.executed`, rounded
+here; exact values in the reports). These totals are screening data, not
+backend gain estimates:
+
+| Program | llpc | llc | GCC |
+|---|---:|---:|---:|
+| sqlite3 | 14.470 | 14.250 | 14.120 |
+| huffbench | 75.159 | 70.761 | 69.401 |
+| queens | 4.312 | 4.182 | 4.479 |
+| Dhrystone | 1.040 | 1.040 | 2.600 |
+| spectral-norm | 1.221 | 1.414 | 0.471 |
+| hash | 2.468 | 2.345 | 2.263 |
+| fbench | 0.967 | 0.916 | 1.355 |
+| heapsort | 3.404 | 3.581 | 3.777 |
+| hmmer bombesin | 13.515 | 13.279 | 24.264 |
+| libquantum 33_5 | 0.189 | 0.057 | 0.177 |
+
+**Function evidence**, padding-free normalized `code_size` rows. Each cell
+is executed instructions / static bytes:
+
+| Function | llpc | llc | GCC |
+|---|---:|---:|---:|
+| huffbench `compdecomp` | 74,980,570,770 / 3,238 | 70,593,053,610 / 3,054 | 69,131,240,610 / 5,502 |
+| sqlite3 `patternCompare` | 3,013,930,798 / 2,909 | 2,758,196,803 / 2,547 | 2,915,484,478 / 3,330 |
+| sqlite3 `likeFunc` | 170,917,000 / 698 | 163,264,000 / 575 | 155,611,000 / 661 |
+| hmmer `sre_random` | 913,265,465 / 636 | 834,535,759 / 599 | 818,789,848 / 489 |
+
+Do not confuse these with `instruction_summary` counts, which include
+executed padding and runtime/PLT code in the executable. In particular,
+GCC `patternCompare` has **19,255,548** executed padding instructions;
+its summary count is **2,934,740,026**, while its object count above excludes
+them. Normalized huffbench combines `compdecomp` with `.constprop.0`;
+GCC's larger static parent includes an unused original function.
+
+**Local projected edits to the llpc stream**, using instruction-row counts
+and encoded lengths. Static figures describe the edit at its observed sites;
+weighted figures use those sites' actual executions. These are upper bounds
+before allocation, branch relaxation and cost tradeoffs, not measured changes.
+
+| Pattern | Static edit | Projected instructions removed | Projected executed bytes removed | Cross-check |
+|---|---|---:|---:|---|
+| Huffbench decoder's second CMP | Remove 1 CMP, 3 bytes | 1,500,000,000 | 4,500,000,000 | llc reuses flags; GCC repeats equality too |
+| Huffbench decoder's shared doubling | 3 arithmetic ops become 2 scaled LEAs; save 1 instruction / 1 byte at these registers | 1,500,000,000 | 1,500,000,000 | GCC and llc both use scaled LEAs |
+| `patternCompare` character copies | Remove 2 three-byte MOVs | 230,450,530 | 691,351,590 | GCC and llc load directly to eax |
+| hash shared signed byte loads | At 2 sites, replace MOVZX + register MOVSX with memory MOVSX; save 1 instruction / 3 bytes each | 43,270,421 | 129,811,263 | GCC only; llc keeps the separate extension |
+| `sre_random` multiply constant in RAX | Remove 2 three-byte input copies; constant still materialized | 31,491,832 | 94,475,496 | GCC only; llc copies the variable to RAX |
+| `sre_random` cold r15 demand | Remove hot push/pop, 2 instructions / 4 bytes | 31,491,832 | 62,983,664 | GCC and llc need neither on the steady path |
+| `sqlite3MemCompare` flags + folded source | Remove duplicate CMP and one load; SETCC/MOVZX replaces XOR/CMP/SETCC | 18,967,373 | 49,229,401 | GCC and llc share flags/fold memory; dependent edits |
+| `likeFunc` branch-only conjunction | 6 guard instructions / 18 bytes become 4 / 10 on the observed all-true path | 5,102,000 | 20,408,000 | GCC only; llc also materializes booleans |
+| `likeFunc` warm VZEROUPPER | Move 1 three-byte cleanup to 2 cold sites: static +1 instruction / +3 bytes | 2,551,000 | 7,653,000 | GCC only; llc also cleans the shared return |
+
+Huffbench's repeated CMP is at **0x20f0**; its predecessor search compare
+at **0x20eb** sets the flags consumed by the `jb` at **0x20ee**. The same
+CMP immediately follows the untaken branch, then `jne`. The doubling at
+**0x20bd** and LEAs at **0x20c7/0x20cb** execute **1.5 billion** times each.
+Their load/TEST positions must stay unchanged. These two local findings do
+not depend on adopting GCC's precheck or loop rotation.
+
+Hash's two separate register sign extensions execute **19,881,525** and
+**23,388,896** times. `sre_random` has **15,745,916** calls in every build;
+initialization executes once. Its LLVM initialization is unrolled and GCC's
+is not: that difference is excluded, as are the two steady-path entry
+copies from the projection above. `patternCompare` has **10,724,400** calls
+and the same **361,399,469** non-stack loads and **8,173,400** direct calls
+in all three builds; each targeted character copy executes **115,225,265**
+times. GCC's separate continuation boolean also executes SETNE **115,225,265**
+times; this is a counterexample to treating all GCC choices as improvements.
+
+`sqlite3MemCompare` has **11,294,676** llpc/llc entries versus **6,026,506**
+GCC entries: the whole-function GCC saving is predominantly different call
+boundaries and is excluded. Its load-folding budget uses **11,294,655**
+llpc integer-path executions; flag reuse uses **7,672,718** fallthroughs.
+The two projections depend on retaining the first flags rather than adding
+a new memory read. The warm `likeFunc` guard/return executes **2,551,000**
+times. GCC's retained optimized-tree dump
+`data/ee69088ba53e2de831056625b216c6cd7156d77d03f4cf62d8f21b5e15d35a22.gcc_s_files/output.c.270t.optimized`
+under the state contains `_5 = _22 != 0B; _6 = _16 != 0B; _7 = _5 & _6;`
+then one conditional branch: backend expansion creates its native pair of
+TEST/branch guards. Constant-propagated argument removal is not credited.
+
+A switch counterexample: `getToken`'s biased-index/range-check/relative-table
+arithmetic takes **7 instructions / 30 bytes** in llpc versus **8 / 30** in
+both GCC and llc at their chosen registers. All sites execute **1,410,048**
+times. GCC adds a byte-index MOVZX and llc an index copy; llpc uses LEA for
+the bias. This comparison excludes surrounding register preservation,
+including llpc's five-byte RBX spill between the guard and table access.
+There is no new switch-lowering gain to credit to GCC here.
+
+**Implemented LEA copy rule.** The pure-base rewrite **78d2b1de** initially
+left the sampled programs unchanged: their stack addresses carry explicit
+frame-ordering inputs. **003914a7** preserves those dependencies on MOV64rr,
+including identity copies that still need ordering, and handles an appended
+base operand. State-producing anchors and other address forms remain intact.
+Compiler code in the final **bb28f67f** snapshot is 003914a7. Report
+`/tmp/codex11-gcc-final-profile.json`, **run-gj5cf7hi**, compares it with
+clean main 4053957b in `/tmp/codex11-gcc-base`, llc and GCC; **8/8** checks
+pass. Immutable snapshots isolate the builds from later documentation edits.
+The same `--code-bytes` padding-free object scope gives:
+
+| Program / metric | Main 4053957b | LEA rule | Change |
+|---|---:|---:|---:|
+| hash static bytes | 1,098 | 1,092 | -6 |
+| hash executed instructions | 2,468,380,566 | 2,468,380,566 | 0 |
+| hash executed bytes | 8,647,452,710 | 8,438,938,569 | -208,514,141 (-2.41%) |
+| sqlite3 static bytes | 606,394 | 606,304 | -90 |
+| sqlite3 executed instructions | 14,470,401,942 | 14,470,401,942 | 0 |
+| sqlite3 executed bytes | 55,758,069,417 | 55,754,090,577 | -3,978,840 (-0.0071%) |
+
+Hash rematerializes the same zero-offset stack address in the strcmp search
+loops: the LEA-to-MOV encoding removes its SIB byte while retaining every
+operation, memory access, register assignment and flag dependency. It does
+not adopt GCC's loop shape or keep the buffer in a different register. The
+smaller sqlite3 change is likewise an encoding reduction, not fewer
+instructions or demonstrated faster execution.
+
+The final code passes lint (ruff, identity rules and ty) and the full suite:
+**8,716 passed, 393 skipped**, **126.93 s** with eight workers. The new MIR
+file checks live flags, identity copies, frame-ordering dependencies and
+excluded forms. All changed assembly captures were regenerated, with only
+the intended LEA-to-MOV lines changing; dynamic-stack CFI remains intact.
+
+**zstd fallback and checks.** The referenced `~/dev/zstd_bench` checkout
+and its old profiles are absent here. The fallback uses unchanged upstream
+**zstd 1.5.7** `tests/roundTripCrash.c`, with all **27** common/compress/
+decompress/driver units compiled by each configuration. This is a file
+compression/decompression workload, not the earlier Silesia streaming suite.
+The driver checks decoded length and every byte against the original input;
+its compression level is the first 128 bytes' XXH32 modulo 19. The input files
+and compilation database are in `/tmp/codex11-zstd-suite`:
+
+- `text.input`: the existing llvm-test-suite sqlite3.c, **2,862,216 bytes**,
+  SHA256 `b2c6403ff922d660be7193a616832b64568b04ac678d2c707437a6c559441ad8`.
+- `binary.input`: `bytes(range(256)) * 4096`, **1,048,576 bytes**,
+  SHA256 `fbbab289f7f94b25736c58be46a994c441fd02552cc6022352e3d86d2fab7c83`.
+
+Source is the root flake nixpkgs' zstd.src,
+`/nix/store/w0fyq7vdpja3yawg943an3zr644cqx1v-source`. Common flags are
+`-DZSTD_DISABLE_ASM -DZSTD_LEGACY_SUPPORT=0 -DDEBUGLEVEL=0`, includes for
+`lib`, `lib/common`, `lib/compress`, `lib/decompress`, `lib/dictBuilder`,
+`programs` and `tests`, and the normal suite `-O3 -march=native` flags.
+The compilation database lists `lib/{common,compress,decompress}/*.c` and
+`tests/roundTripCrash.c` in one executable target; no native zstd archive or
+new C driver is substituted. Each `.test` runs `roundtrip %S/NAME.input`
+and uses `VERIFY-EXIT-STATUS` because the driver performs its own byte check.
+
+Report `/tmp/codex11-gcc-zstd.json`, **run-vya_piwr**, has **8/8** checks
+passing, base 4053957b, final compiler 003914a7, llc and GCC. It uses
+`--external zstd=/tmp/codex11-zstd-suite -e '' --code-bytes --profile-summary
+--summary-top 0 -j 8 -c base=llpc:/tmp/codex11-gcc-base -c llpc -c llc -c gcc`.
+`--allow-dirty` admitted documentation edits only: the final compiler source
+hash is the same as in run-gj5cf7hi. Compiler snapshots stay immutable.
+Normalized analysis is `/tmp/codex11-gcc-zstd-functions.{json,log}`.
+
+Earlier streaming-driver attempts failed at unsupported i256 driver arithmetic
+and unsupported no-builtin attributes. Their partial reports are retained as
+`codex11-gcc-zstd-{unsupported-driver,attributes}.{json,log}`; no failed build
+is counted as a measurement, and the successful file driver uses neither
+those attributes nor a transformed LLVM IR workaround.
+
+| Padding-free own code | Main 4053957b | Final LEA rule | llc | GCC |
+|---|---:|---:|---:|---:|
+| Static bytes, either executable | 841,425 | 839,922 | 637,344 | 969,553 |
+| Text executed instructions | 133,624,248 | 133,602,246 | 134,528,813 | 134,202,805 |
+| Text executed bytes | 564,214,448 | 564,054,635 | 568,576,730 | 572,323,351 |
+| Binary executed instructions | 15,249,471 | 15,249,471 | 14,597,589 | 14,105,949 |
+| Binary executed bytes | 51,849,168 | 51,848,817 | 49,094,086 | 52,694,975 |
+
+The LEA rule removes **168 static instructions / 1,503 bytes** here, including
+pure same-register address copies. The text path executes **22,002** fewer
+instructions and **159,813** fewer bytes; the binary path has the same
+instruction count and **351** fewer bytes. These are actual changes, separate
+from the projected patterns above.
+
+**GCC-specific zstd lead: retain integer constants in XMM.** In the text
+input, `ZSTD_compressBlock_doubleFast` has **25** entries in all builds and
+no calls. Its own-code executed instructions / bytes / static bytes are
+**49,810,666 / 214,235,673 / 22,311** in main,
+**47,824,511 / 197,618,222 / 16,616** in llc, and
+**48,981,931 / 210,255,507 / 32,645** in GCC. Its whole-function differences
+are not assigned to any single pattern. The current rule's figures are
+**49,788,664 / 214,076,133 / 22,183**.
+
+GCC moves prime `0xcf1bbcdcb7a56463` into xmm5 once per entry and recovers it
+with five-byte VMOVQ reads in the probe loop; it similarly holds the second
+prime in xmm6. Main's ten-byte MOVABS sites at **0x3204a / 0x32148** execute
+**240,584 / 338,483** times. At just those two sites, substituting a five-byte
+bank read has a gross **2,895,335 executed-byte** budget and no instruction
+saving. Conservatively charging a new MOVABS+VMOVQ setup per entry costs
+**50 instructions / 375 executed bytes**, leaving **2,894,960** projected bytes
+before pressure, latency and other liveness costs; static size would grow by
+**2 instructions / 5 bytes** for that particular two-site plan. GCC's corresponding reads
+at **0x346f0 / 0x347d7** execute **240,609 / 338,483** times; the difference
+in counts is not silently substituted for main's frequencies. llc also
+rematerializes the observed prime rather than using the vector bank.
+This remains a default-off allocator experiment lead, not implemented code.
+
+`ZSTD_buildSequencesStatistics` and `ZSTD_splitBlock` have different calls
+and memory operations after inlining, despite matching entry counts; their
+large GCC reductions are excluded. `ZSTD_decompressSequences_default` needs
+manual source matching to LLVM's unsuffixed name, which the normalizer does
+not guess. `ZSTD_XXH64`/`_update` retain their familiar destructive-memory-IMUL
+constant-rebuild pattern, but execute **zero** instructions in these inputs;
+there is no new weighted XXH64 budget from this fallback.
+
 ## 2026-10-28: GCC 15.3.0 next to llpc and llc, instruction counts
 
 The first run of bench.py's `-c gcc` (doc/bench.md, "GCC"): GCC 15.3.0 of

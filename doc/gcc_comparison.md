@@ -31,7 +31,7 @@ summaries. A smaller function total alone is not a backend gain estimate.
 
 Inlining, IPA, vectorization, unrolling and changes to loop induction or
 rotation are excluded. The study covers sqlite3, small LLVM suite programs,
-SPEC hmmer/libquantum and upstream zstd's streaming round-trip checker. The
+SPEC hmmer/libquantum and upstream zstd's file round-trip checker. The
 zstd workload is described separately in the log; it is not the Silesia suite
 used by earlier entries.
 
@@ -241,8 +241,39 @@ flags. Existing dynamic-stack and carry-chain captures check emitted MOVs,
 including the unchanged unwind row after restoring RSP from RBP. The dated
 log records actual before/after profiles; the other findings remain leads.
 
+### Spare vector registers can retain integer constants
+
+In zstd `ZSTD_compressBlock_doubleFast`, GCC puts two integer hash primes
+into XMM registers outside the hot probe loop, then uses VMOVQ to recover
+them into GPRs. Our code repeatedly uses MOVABS; llc also rematerializes the
+observed prime. Both compilers see the same hash arithmetic and the hot
+function has no calls. This is a GCC-specific register-bank choice, independent
+of specialization or changing a hash algorithm.
+
+The bounded opportunity is smaller encoded constant reads, rather than fewer
+instructions. An experimental allocator policy would need to price setup,
+cross-bank move latency, vector-register pressure and clobbers. Keep it
+default-off and compare with ordinary rematerialization and stack spilling.
+The log charges a possible setup separately and does not assign the whole
+function difference to this choice.
+
+GCC's apparent wins in `ZSTD_buildSequencesStatistics` and `ZSTD_splitBlock`
+have different memory/call counts after inlining and are excluded. The
+decompressor's `_default` name requires manual source matching; normalization
+deliberately does not equate it with the unsuffixed LLVM symbol. XXH64's
+destructive memory-multiply/constant-rematerialization pattern is visible
+statically, but the file round-trip inputs do not execute those functions, so
+they supply no new weighted budget for that older lead.
+
 ## Counterexamples and excluded totals
 
+- `getToken` uses the same relative-offset jump-table dispatch in all three
+  builds. Our LEA forms the biased index directly and the wide range check
+  keeps it ready for indexing. GCC narrows the range check to a byte, then
+  zero-extends the index; llc copies the index before subtracting the bias.
+  Our index/table arithmetic needs fewer instructions, with the same encoded
+  bytes at the observed registers; the surrounding register saves/setup are
+  excluded. The sample does not justify replacing our switch policy.
 - GCC's `patternCompare` carries a separate boolean through part of the hot
   character loop (`test; setne`, then `test` of that boolean), where our code
   and llc branch directly on the character. Its better character coalescing
@@ -272,8 +303,8 @@ TODO.md ranks the actionable leads by the measured local opportunity and the
 scope of the proof/implementation. Start with decoder comparison reuse and
 shared LEA folding, then shared extending loads and implicit-accumulator
 constant placement for bounded selection experiments. Character coalescing
-needs broader allocation work. Branch conjunctions, cold cleanup and save placement need
-CFG/liveness/cost work. None is enabled by this comparison. Reuse LLVM IR or
+needs broader allocation work. Branch conjunctions, cold cleanup and save
+placement need CFG/liveness/cost work. None is enabled by this comparison. Reuse LLVM IR or
 standalone MIR for new regression fixtures, retain mixed compiler runtime
 checks, and measure both instruction count and code bytes before accepting a
 broader rule.
