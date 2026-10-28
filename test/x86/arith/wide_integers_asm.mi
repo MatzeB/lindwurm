@@ -572,7 +572,7 @@ func @wide_stack_gap {
 // 	addq	%rcx, %rax
 // 	cmpq	%rcx, %rax
 // 	movq	32(%rsp), %rcx
-// 	leaq	(%rcx), %rdx
+// 	movq	%rcx, %rdx
 // 	adcq	$0, %rdx
 // 	retq
 // 	.cfi_endproc

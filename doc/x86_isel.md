@@ -1989,6 +1989,13 @@ library instead (TODO.md, "Library calls LLVM's backend expands").
 
 ## Late combining
 
+A plain 64-bit LEA with just a base and zero displacement becomes a MOV.
+Both preserve flags, so this also works across a live comparison. An RSP
+base saves the SIB byte that LEA requires; equal source and destination
+registers then use ordinary identity-copy removal. Stateful frame anchors,
+relocations, indexed/scaled addresses and narrowing LEAs retain their forms.
+`test/x86/frame_layout/identity_lea.mi` covers these boundaries.
+
 A whole-register `MOV64rr` whose allocated source and destination agree is
 removed, redirecting its result's SSA uses to the input. This includes
 preservation copies that stayed in their input register under pressure. A

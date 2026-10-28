@@ -81,7 +81,7 @@ def test_incdec_and_roundtrip(bits: int, amount: int, opcode: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "case", ["different_register", "symbol", "scale", "two_inputs", "zero_offset"]
+    "case", ["different_register", "symbol", "scale", "two_inputs"]
 )
 def test_ineligible_lea(case: str) -> None:
     function = _simple(64, 1)
@@ -97,10 +97,9 @@ def test_ineligible_lea(case: str) -> None:
         )
     elif case == "scale":
         address.base, address.index, address.scale = -1, 0, 1
-    elif case == "two_inputs":
-        address.index = 0
     else:
-        address.address = ConstantAddress(0)
+        assert case == "two_inputs"
+        address.index = 0
     _verify(function)
     before = _print(function)
     x86_late_combine(function)

@@ -46,7 +46,7 @@ func @vla {
 // 	.cfi_def_cfa_register %rbp
 // 	movq	%rsp, %rdi
 // 	callq	use@PLT
-// 	leaq	(%rbp), %rsp
+// 	movq	%rbp, %rsp
 // 	.cfi_def_cfa_register %rsp
 // 	movq	(%rbp), %rbp
 // 	popq	%rax
@@ -107,7 +107,7 @@ func @branches {
 // 	movq	%rsp, %rdi
 // .LBB1_3:
 // 	callq	use@PLT
-// 	leaq	(%rbp), %rsp
+// 	movq	%rbp, %rsp
 // 	.cfi_def_cfa_register %rsp
 // 	movq	(%rbp), %rbp
 // 	popq	%rax
@@ -152,7 +152,7 @@ func @two {
 // 	movq	%rsp, %rsi
 // 	movq	%rax, %rdi
 // 	callq	use2@PLT
-// 	leaq	(%rbp), %rsp
+// 	movq	%rbp, %rsp
 // 	.cfi_def_cfa_register %rsp
 // 	movq	(%rbp), %rbp
 // 	popq	%rax

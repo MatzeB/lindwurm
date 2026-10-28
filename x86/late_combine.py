@@ -2,7 +2,8 @@
 
 Run after register allocation and prologue/epilogue lowering. Coalesced 32/64-bit
 LEAs become ADD/SUB, or INC/DEC when policy permits, a scaled index alone
-becomes SHL, and `movl $0` becomes
+becomes SHL, and a plain 64-bit base with no displacement becomes MOV without
+changing flags (saving the SIB byte of an RSP base). `movl $0` becomes
 MOV32r0, which emission writes as `xorl %r, %r`: shorter, and a zeroing idiom
 the CPU resolves without executing it. Both introduce flags and so require
 dead EFLAGS. ADD/SUB +/-1 can become INC/DEC if no consumer needs carry.
@@ -591,6 +592,39 @@ def _identity_copy(operation: Operation, extensions: KnownExtensions) -> bool:
     ) or extensions.is_extended(source, 32, ExtensionKind.ZERO, 64)
 
 
+def _copy_lea(operation: Operation) -> Operation:
+    """A plain 64-bit base with zero displacement is a flag-preserving copy.
+
+    In particular MOV avoids LEA's SIB byte for an RSP base. Keep stateful
+    frame anchors, relocations, scaled/indexed and narrowing forms intact.
+    """
+    if (
+        operation.name is not I_LEA64r
+        or len(operation.operands) != 1
+        or len(operation.results) != 1
+    ):
+        return operation
+    address = operation.properties.src
+    if address.base != 0 or address.index != -1 or address.segment is not None:
+        return operation
+    constant = address.address
+    if constant is not None and (
+        constant.offset != 0
+        or constant.symbol_or_stackaddress is not None
+        or constant.relocation is not RelocationType.ABSOLUTE
+    ):
+        return operation
+    replacement = Operation(I_MOV64rr, INVALID_BLOCK, I_MOV64rr.properties_type())
+    add_reg_op(replacement, I_MOV64rr.OP_src, operation.operands[0].value)
+    result = add_reg_res(replacement, I_MOV64rr.RES_dst)
+    assert isinstance(result.type, RegisterClassResult)
+    result.type._register = assigned_register(operation.results[0])
+    insert_before(operation, replacement)
+    replace_uses_with(operation.results[0], result)
+    invalidate_operation(operation)
+    return replacement
+
+
 def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> None:
     """Simplify allocated arithmetic, preserving dependencies and assignments.
 
@@ -617,6 +651,7 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
         for operation in reversed(block.operations.copy()):
             if operation.block is not block:
                 continue  # A negation _fold_negation() removed.
+            operation = _copy_lea(operation)
             if operation.name in (I_V_SET0, I_AVX_SET0):
                 previous = _previous_vector_zero(operation, function.entry())
                 if previous is not None:
