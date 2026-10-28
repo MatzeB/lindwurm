@@ -110,19 +110,20 @@ block that uses them.
 `_split_constant()` divides the uses by the child of the common dominator
 whose dominator subtree holds them. Each group gets a copy, in the cheapest
 block from the child down to the common dominator of the group's uses (a
-loop invariant still leaves the loop). The split is taken if
+loop invariant still leaves the loop). The split is taken if no path from
+one copy reaches a copy again, itself included, before it comes back to the
+dominator or ends (`_exclusive()`). Each copy then runs at most once each
+time the dominator runs, whatever the branch probabilities: never more often
+than the single definition, and less often where a path needs none. As with
+CSE's speculation check, a path leaving the dominator's region can only
+return through the dominator, and a budget bounds the searches.
 
-- no path from one copy reaches a copy again, itself included, before it
-  comes back to the dominator or ends (`_exclusive()`). Each copy then runs
-  at most once each time the dominator runs, whatever the branch
-  probabilities: never more often than the single definition, and less
-  often where a path needs none. As with CSE's speculation check, a path
-  leaving the dominator's region can only return through the dominator, and
-  a budget bounds the searches; or
-- the copies' estimated frequencies add up to strictly less than the
-  dominator's. Then a cold path may run two copies: a cold call with a zero
-  argument that loops back to a fast test whose result is another zero
-  (`sqlite3BtreeDataSize`).
+Estimated frequencies alone do not decide. A cold call with a zero argument
+that loops back to a fast test whose result is another zero
+(`sqlite3BtreeDataSize`) would run both copies on that path; the estimate
+puts them below the entry, but splitting by the estimate also took apart a
+zero of zstd's `ZSTD_decompressSequences` in four, and the allocation of
+its hot loop got worse (doc/benchmark_log.md).
 
 A copy that is at the common dominator of its own uses is divided again the
 same way, so the uses that need a constant on one side only get it there.
@@ -228,8 +229,8 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
   a common subexpression of two branches, a loop invariant, and a guarded
   division that must stay put.
 - `test/x86/loops/placement_constants.mi`: zeros on both sides of an early
-  exit, copies on a cold path that loops back, and a constant every path
-  needs after a first use.
+  exit, one zero for a cold path that loops back, a constant every path
+  needs after a first use, and a copy split again below two exits.
 - `test/unit/test_verify_dominance.py`: the dominance check of the verifier,
   and placement plus scheduling keeping dominance.
 - `test/unit/test_demand_placement.py`: exhaustive small DAG coverage and

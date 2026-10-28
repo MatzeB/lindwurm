@@ -10,10 +10,9 @@ the global code motion of Click's "Global Code Motion / Global Value
 Numbering": hoist everything as far as it goes, then sink it to the best block
 that is still above all uses. A constant, an operation without operands, gets
 a copy for each group of uses below the common dominator of its uses instead,
-where no path runs two copies before reaching that dominator again or the
-copies are estimated to run less often. When enabled, bounded demand placement
-may make copies on exclusive paths of other operations too, when this reduces
-estimated execution count.
+where no path runs two copies before reaching that dominator again. When
+enabled, bounded demand placement may make copies on exclusive paths of other
+operations too, when this reduces estimated execution count.
 
 `schedule_function()` orders the operations within their blocks afterwards.
 The reasons, what is pinned and what is left to do are in doc/placement.md.
@@ -592,7 +591,7 @@ def _sink(
 
 
 # Blocks the exclusivity searches of constant splitting may visit together.
-# Beyond this, a split needs an estimated saving.
+# Beyond this, constants keep a single definition.
 SPLIT_SEARCH_BUDGET = 1_000_000
 
 type _Uses = list[tuple[Operand, Block]]
@@ -628,11 +627,11 @@ def _split_constant(
     Each subtree of the dominator tree below a block that has uses gets a copy,
     in the cheapest block between the subtree's root and the common dominator
     of those uses, if no path runs two of the copies before it reaches the
-    block again (`_exclusive()`), or if the copies run less often by the
-    estimated frequencies. A copy at the common dominator of its uses is split
-    again the same way. Copies need no block arguments, since each dominates
-    its uses, and stay rematerializable for register allocation, which a join
-    of copies would not.
+    block again (`_exclusive()`): then they never run more often than one
+    copy in the block, whatever the branch probabilities. A copy at the
+    common dominator of its uses is split again the same way. Copies need no
+    block arguments, since each dominates its uses, and stay rematerializable
+    for register allocation, which a join of copies would not.
     """
     uses: _Uses = []
     for result in operation.results:
@@ -702,9 +701,6 @@ def _split_sites(
         child_late = _common_dominator([block for _, block in child_uses], tree)
         site = _sink_below(child, child_late, False, tree, frequencies)
         sites.append((site, child_late, child_uses))
-    cost = sum(frequencies.frequency(site) for site, _, _ in sites)
-    if cost < frequencies.frequency(top) * (1.0 - 1e-9):
-        return sites
     if _exclusive(top, [site for site, _, _ in sites], tree, budget):
         return sites
     return None
