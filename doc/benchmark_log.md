@@ -37,6 +37,132 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: sqlite3 on Genoa — function attribution (codex11 step 3)
+
+The checked, timed binaries of step 2 were profiled without changing the
+compiler. `scripts/sqlite3_cycles.py` runs the suite's exact
+`-init sqlite3rc :memory: < commands` input in its private runtime snapshot,
+pins the program to CPU 4, isolates the controller from sibling 5, and
+alternates llpc/llc order between repetitions. All 8 offsets, 3 recordings
+per configuration/offset, at 9,999 Hz for `cycles:u`. This collected
+303,222 llpc and 298,717 llc samples. Raw perf data, symbolized samples,
+stderr and uptime before every recording are in
+`/tmp/codex11-sqlite3-cycles/`; `summary.json` retains individual results.
+No lost-sample/throttling/error messages were reported. Initial uptime load
+13.21/4.78/2.36 was residual from the just-finished full test run; host
+process inspection confirmed no remaining test/build compute jobs, and
+there were none concurrent with recording. The load decayed during the run.
+
+For each recording, each function's **self** sample-period sum is divided
+by the sum for *all* samples (libraries/unknown symbols included), then
+multiplied by that exact executable's native perf-stat median from batch A.
+The table averages these estimates over repetitions and offsets. This
+keeps the native whole-program cycle totals, removes profiler overhead
+from their scale, and does not redistribute library costs into callers.
+It is statistical attribution, with hardware skid/interrupt delivery and
+phase effects; it is not an exact cycle counter around each function.
+
+DynamoRIO profiling and code bytes are in
+`/tmp/codex11-sqlite3-instructions.json`, work `run-nzyvh4uu`. Baseline
+executables are byte-for-byte identical to batch A: llpc SHA-256
+`5121934c1353bac633c539de19443e6cc70a4aaf21fb970d6973da34a9c944f8`, llc
+`57e08af7a31369c7465f525651f7b7aa084ec9c099fba8f01447603a1d912f92`.
+Function instructions below include executed alignment nops. Main-image
+totals are 14,554,968,006 llpc and 14,300,528,954 llc; excluding padding,
+14,519,635,716 and 14,250,323,333, respectively. Encoded executed bytes
+excluding padding are 56,399,761,378 and 52,947,275,998. Shared-library
+instructions are outside these function totals. DynamoRIO's REP convention
+differs from the hardware instruction event; do not subtract its all-image
+Ir from perf as if they had the same counting convention. DuckDB was not
+needed: its wheel could not load `libstdc++.so.6` in this shell, so the
+existing JSON/instruction-CSV path supplied the exact function counts.
+
+```sh
+/tmp/codex11-bench -e '' --code-bytes --profile-summary --summary-top 30 \
+  -j 1 -c llpc -c llc --json /tmp/codex11-sqlite3-instructions.json \
+  MultiSource/Applications/sqlite3
+# Use the same PATH (the Tcl bin directory prepended) as /tmp/codex11-bench.
+.venv/bin/python scripts/sqlite3_cycles.py \
+  /tmp/codex11-sqlite3-state/work/run-w4m1d99n \
+  --out /tmp/codex11-sqlite3-cycles --cpu 4 --frequency 9999 \
+  --offsets 0 16 32 48 64 80 96 112 --repeat 3
+.venv/bin/python scripts/sqlite3_cycle_report.py \
+  /tmp/codex11-sqlite3-cycles /tmp/codex11-sqlite3-instructions.json \
+  --crosscheck /tmp/codex11-sqlite3-clock --top 15 --wins 8
+```
+
+Two independent sweeps check the attribution, again 8 offsets and 3
+repetitions each: `--event cpu-clock --frequency 9999` to
+`/tmp/codex11-sqlite3-clock` (278,983/273,273 samples), and
+`--period 499979` for cycles to `/tmp/codex11-sqlite3-period`
+(214,892/211,882 samples). Loads before those batches were
+0.58/2.58/1.97 and 0.71/2.17/1.87 respectively, without concurrent compute.
+CPU-clock shares scaled by native cycles assume a common average cycle
+rate within a run; they are a cross-check, not another hardware-cycle event.
+The fixed-period sampler largely confirms the frequency sampler, but
+CPU-clock changes several short-function rankings. In particular llc's
+sampled `sqlite3ValueText` is only 3.57M cycles for 284.01M instructions,
+which is not a plausible direct measurement of its work. This demonstrates
+attribution bias; neither sample count nor repeating the same hardware
+sampler removes it. The function-level differences below are candidates,
+not a precise accounting of the cycle gap.
+
+Selected functions sorted by **llpc minus llc** hardware-sampled cycles;
+the final rows are the largest wins. `Mcycles` and `Minsts` are millions.
+The cross-check column is the CPU-clock-derived cycle delta. Entry positions
+are ELF symbol addresses modulo 64 in the zero-padding binary; all listed
+entries are aligned to 16 bytes, but their cache-line positions differ.
+
+| Function | llpc Mcycles | llc Mcycles | delta Mcycles | clock delta Mcycles | llpc Minsts | llc Minsts | start mod64 llpc/llc |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| sqlite3VdbeRecordCompare | 155.13 | 126.97 | +28.16 | +8.10 | 567.04 | 597.35 | 48/16 |
+| sqlite3BtreeParseCellPtr | 200.23 | 173.29 | +26.94 | -18.04 | 760.76 | 801.07 | 0/48 |
+| sqlite3ValueText | 24.80 | 3.57 | +21.23 | -2.49 | 314.68 | 284.01 | 16/16 |
+| vxprintf | 21.61 | 4.34 | +17.27 | +17.79 | 7.56 | 5.13 | 48/0 |
+| sqlite3BtreeDataSize | 85.35 | 70.16 | +15.19 | +15.35 | 194.30 | 219.49 | 16/48 |
+| sqlite3VdbeExec | 1179.25 | 1165.75 | +13.50 | +129.65 | 4392.62 | 4089.38 | 16/32 |
+| sqlite3VdbeChangeEncoding | 13.37 | 4.89 | +8.48 | +8.67 | 63.92 | 74.15 | 16/48 |
+| applyNumericAffinity | 9.73 | 2.23 | +7.51 | +6.75 | 51.48 | 51.48 | 0/16 |
+| sqlite3BtreeInitPage | 70.52 | 63.03 | +7.49 | -0.74 | 230.80 | 213.38 | 0/48 |
+| sqlite3VdbeDelete | 14.40 | 7.93 | +6.48 | +6.90 | 24.27 | 24.34 | 48/16 |
+| sqlite3BtreeInsert | 16.19 | 9.98 | +6.21 | +1.41 | 48.29 | 43.77 | 16/32 |
+| likeFunc | 31.79 | 25.66 | +6.13 | +4.61 | 178.57 | 163.26 | 16/48 |
+| insertCell | 44.75 | 39.72 | +5.03 | +2.29 | 69.98 | 65.07 | 32/16 |
+| sqlite3WhereBegin | 29.75 | 25.06 | +4.70 | +5.72 | 66.40 | 62.42 | 32/48 |
+| moveToChild | 28.18 | 23.62 | +4.55 | +3.12 | 103.61 | 107.06 | 0/16 |
+| sqlite3BtreeMoveto | 210.65 | 216.44 | -5.79 | +9.35 | 513.47 | 488.98 | 32/32 |
+| freeP4 | 6.16 | 15.34 | -9.18 | -7.92 | 15.84 | 34.03 | 16/48 |
+| balance_nonroot | 96.42 | 112.56 | -16.14 | -10.23 | 291.86 | 299.86 | 16/48 |
+| sqlite3VdbeSerialGet | 106.16 | 123.24 | -17.07 | -11.65 | 316.82 | 316.82 | 16/48 |
+| sqlite3VdbeMemCopy | 219.25 | 236.68 | -17.43 | +5.19 | 137.09 | 142.53 | 16/0 |
+| sqlite3MemCompare | 39.80 | 63.80 | -24.00 | -36.44 | 275.12 | 429.63 | 0/0 |
+| sqlite3VdbeMemDynamicify | 24.10 | 58.22 | -34.12 | -45.92 | 112.67 | 112.75 | 0/0 |
+| patternCompare | 580.07 | 622.35 | -42.28 | -73.93 | 3013.93 | 2758.20 | 48/16 |
+
+`sqlite3VdbeRecordCompare` and `sqlite3BtreeDataSize` lose despite fewer
+instructions in all sampling views. `sqlite3VdbeChangeEncoding` is another
+such case. `sqlite3BtreeParseCellPtr` only loses in the hardware views;
+CPU-clock reverses it, so it is not a confirmed regression. Conversely,
+`patternCompare` wins despite more instructions in every view. The clear
+fewer-instruction wins include `sqlite3MemCompare`, `freeP4`, and
+`balance_nonroot`. `sqlite3VdbeMemDynamicify` and `sqlite3VdbeSerialGet`
+win with almost unchanged instruction counts. `sqlite3VdbeMemCopy` and
+`sqlite3BtreeMoveto` change sign with the sampler; avoid using their hardware
+rankings alone. Hardware sampling assigns 4.147889G/4.119913G cycles to
+the matched main-image functions, leaving 286.70M/262.43M in libraries or
+unmatched symbols. The code-generated full sorted table is
+`/tmp/codex11-sqlite3-functions.md`; regenerate it with `--top 0`.
+
+The fixed-period deltas for the hardware top 5, in the table's order, are
+**+24.20M, +18.47M, +21.99M, +17.52M, +18.41M** cycles. All 8 offset-mean
+deltas are positive for these 5 in the frequency sweep, yet the software
+cross-check still changes 2 signs: offset averaging alone is not sufficient
+to validate short-function attribution in this guest.
+
+Both helpers passed `ruff` and `ty`; the full lint/test scripts were also
+run after adding them. No compiler pass or emission behavior was changed.
+
+
 ## 2026-10-28: sqlite3 on Genoa — whole-program timing (codex11 step 2)
 
 Same compiler/IR/setup as the next entry. Two fresh perf batches, pinned to
