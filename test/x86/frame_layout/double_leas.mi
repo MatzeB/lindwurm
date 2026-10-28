@@ -1,0 +1,106 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+
+func @double_candidates scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdi, %mask:x.rdx):
+    %double:x.gr64[x.r10] = x.LEA64r [(#0,#1)] %v:x.gr64, %v:x.gr64
+    %flags:x.eflags = x.TEST64rr %mask:x.gr64, %mask:x.gr64
+    %a:x.gr64[x.rax] = x.LEA64r [2(#0)] %double:x.gr64
+    %b:x.gr64[x.r10] = x.LEA64r [1(#0)] %double:x.gr64
+    %chosen:x.gr64[x.rax] = x.CMOV64rr [$x.equal] %flags:x.eflags, %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s, %chosen
+  ^exit(%se:state, %result:x.rax):
+}
+// ```output
+// func @double_candidates scheduled registers_assigned {
+//   ^entry(%s:state, %v:x.rdi, %mask:x.rdx):
+//     %flags:x.eflags = x.TEST64rr %mask:x.gr64, %mask:x.gr64
+//     %a:x.gr64[x.rax] = x.LEA64r [2(#0,#1)] %v:x.gr64, %v:x.gr64
+//     %b:x.gr64[x.r10] = x.LEA64r [1(#0,#1)] %v:x.gr64, %v:x.gr64
+//     %chosen:x.gr64[x.rax] = x.CMOV64rr [$x.equal] %flags:x.eflags, %a:x.gr64, %b:x.gr64
+//     x.RET64
+//     > ^exit %s, %chosen
+//   ^exit(%se:state, %result:x.rax):
+// }
+// ```
+
+func @overwritten_source scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdi, %mask:x.rdx):
+    %double:x.gr64[x.r10] = x.LEA64r [(#0,#1)] %v:x.gr64, %v:x.gr64
+    %overwrite:x.gr64[x.rdi] = x.MOV64ri [42]
+    %flags:x.eflags = x.TEST64rr %mask:x.gr64, %mask:x.gr64
+    %a:x.gr64[x.rax] = x.LEA64r [2(#0)] %double:x.gr64
+    %b:x.gr64[x.r10] = x.LEA64r [1(#0)] %double:x.gr64
+    %chosen:x.gr64[x.rax] = x.CMOV64rr [$x.equal] %flags:x.eflags, %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s, %chosen
+  ^exit(%se:state, %result:x.rax):
+}
+// ```output
+// func @overwritten_source scheduled registers_assigned {
+//   ^entry(%s:state, %v:x.rdi, %mask:x.rdx):
+//     %double:x.gr64[x.r10] = x.LEA64r [(#0,#1)] %v:x.gr64, %v:x.gr64
+//     %overwrite:x.gr64[x.rdi] = x.MOV64ri [42]
+//     %flags:x.eflags = x.TEST64rr %mask:x.gr64, %mask:x.gr64
+//     %a:x.gr64[x.rax] = x.LEA64r [2(#0)] %double:x.gr64
+//     %b:x.gr64[x.r10] = x.LEA64r [1(#0)] %double:x.gr64
+//     %chosen:x.gr64[x.rax] = x.CMOV64rr [$x.equal] %flags:x.eflags, %a:x.gr64, %b:x.gr64
+//     x.RET64
+//     > ^exit %s, %chosen
+//   ^exit(%se:state, %result:x.rax):
+// }
+// ```
+
+func @ordinary_sum scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdi, %mask:x.rdx):
+    %double:x.gr64[x.r10] = x.LEA64r [(#0,#1)] %v:x.gr64, %mask:x.gr64
+    %flags:x.eflags = x.TEST64rr %mask:x.gr64, %mask:x.gr64
+    %a:x.gr64[x.rax] = x.LEA64r [2(#0)] %double:x.gr64
+    %b:x.gr64[x.r10] = x.LEA64r [1(#0)] %double:x.gr64
+    %chosen:x.gr64[x.rax] = x.CMOV64rr [$x.equal] %flags:x.eflags, %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s, %chosen
+  ^exit(%se:state, %result:x.rax):
+}
+// ```output
+// func @ordinary_sum scheduled registers_assigned {
+//   ^entry(%s:state, %v:x.rdi, %mask:x.rdx):
+//     %double:x.gr64[x.r10] = x.LEA64r [(#0,#1)] %v:x.gr64, %mask:x.gr64
+//     %flags:x.eflags = x.TEST64rr %mask:x.gr64, %mask:x.gr64
+//     %a:x.gr64[x.rax] = x.LEA64r [2(#0)] %double:x.gr64
+//     %b:x.gr64[x.r10] = x.LEA64r [1(#0)] %double:x.gr64
+//     %chosen:x.gr64[x.rax] = x.CMOV64rr [$x.equal] %flags:x.eflags, %a:x.gr64, %b:x.gr64
+//     x.RET64
+//     > ^exit %s, %chosen
+//   ^exit(%se:state, %result:x.rax):
+// }
+// ```
+
+func @extra_use scheduled registers_assigned {
+  ^entry(%s:state, %v:x.rdi, %mask:x.rdx):
+    %double:x.gr64[x.r10] = x.LEA64r [(#0,#1)] %v:x.gr64, %v:x.gr64
+    %flags:x.eflags = x.TEST64rr %mask:x.gr64, %mask:x.gr64
+    %a:x.gr64[x.rax] = x.LEA64r [2(#0)] %double:x.gr64
+    %b:x.gr64[x.rcx] = x.LEA64r [1(#0)] %double:x.gr64
+    %chosen:x.gr64[x.rax] = x.CMOV64rr [$x.equal] %flags:x.eflags, %a:x.gr64, %b:x.gr64
+    x.RET64
+    > ^exit %s, %chosen, %double
+  ^exit(%se:state, %result:x.rax, %out_double:x.r10):
+}
+// ```output
+// func @extra_use scheduled registers_assigned {
+//   ^entry(%s:state, %v:x.rdi, %mask:x.rdx):
+//     %double:x.gr64[x.r10] = x.LEA64r [(#0,#1)] %v:x.gr64, %v:x.gr64
+//     %flags:x.eflags = x.TEST64rr %mask:x.gr64, %mask:x.gr64
+//     %a:x.gr64[x.rax] = x.LEA64r [2(#0)] %double:x.gr64
+//     %b:x.gr64[x.rcx] = x.LEA64r [1(#0)] %double:x.gr64
+//     %chosen:x.gr64[x.rax] = x.CMOV64rr [$x.equal] %flags:x.eflags, %a:x.gr64, %b:x.gr64
+//     x.RET64
+//     > ^exit %s, %chosen, %double
+//   ^exit(%se:state, %result:x.rax, %out_double:x.r10):
+// }
+// ```
+

@@ -2148,6 +2148,16 @@ stop the fold. The check bounds both the number of users and the instruction
 window. Displacements, segment overrides and memory state ordering stay on
 each original reader; other uses and address forms keep the LEA.
 
+A shared doubling `x+x` may instead feed exactly two displacement-only
+64-bit LEAs. The same source-register stability proof lets each read `x+x`
+directly, including when the last reader overwrites x's register. An earlier
+overwrite, a narrowing LEA, a frame dependency or another use rejects the
+fold. Restricting this case to two readers also keeps their added SIB bytes
+below the removed doubling instruction's size. The producer is still a pure
+LEA when examined; a flag-producing ADD with live flags is never removed.
+Loads, TESTs and CMOVs stay in their original positions, and wraparound is
+unchanged. `double_leas.mi` and its assembly/runtime companions cover this.
+
 ## Stack
 
 Static allocas in the entry block become stack objects, one each

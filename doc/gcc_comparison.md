@@ -89,6 +89,12 @@ targets memory operands; extend it deliberately to bounded LEA users rather
 than indiscriminately duplicating address arithmetic. This is a shared backend
 win, independent of GCC's different loop counter and precheck.
 
+Implemented as a restricted extension of `_fold_shared_lea()`: exactly two
+displacement-only 64-bit LEAs may absorb a pure shared doubling. The bounded
+scan proves the original register survives until the final reader; all other
+uses, narrowing and frame dependencies keep the producer. A flag-producing
+ADD is outside the match. The task-5 log records measured acceptance results.
+
 ### Keep character results in the register their users need
 
 sqlite3 `patternCompare` has the same calls, byte loads and hot character

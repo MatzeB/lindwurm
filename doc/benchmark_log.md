@@ -41,6 +41,60 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+
+## 2026-10-28: GCC backend lead 2, shared doubling in two LEAs
+
+Implementation `d47808e6` on `codex11_gcc_leads`, based on main
+`3cbdf9cf`; incremental comparison against lead 1.
+DynamoRIO executed instructions and encoded executed bytes below sum the
+program-owned object functions in `code_size`, excluding padding and runtime
+libraries. These are counts, not cycle or speed measurements.
+
+| Workload | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| CoyoteBench/huffbench | -1,500,004,800 | -1,500,004,800 |
+| MultiSource/Applications/sqlite3 | +0 | +0 |
+| Shootout/hash | +0 | +0 |
+| spec/456.hmmer/train.leng100 | +0 | +0 |
+| spec/462.libquantum/train.143_25 | +0 | +0 |
+| zstd/binary | +0 | +0 |
+| zstd/text | +0 | +0 |
+| Total of these seven checks | -1,500,004,800 | -1,500,004,800 |
+
+All seven output checks pass. Targeted per-function ledger:
+`/tmp/codex11-leads-leas-ledger.json`; raw report
+`/tmp/codex11-leads-leas.json`.
+
+Full LLVM `--code-size all`: 287 matched successful workloads out of 290.
+The remaining three are the same on main and this configuration: methcall's
+clang pointer-type error, ClamAV's unsupported i256, and consumer-typeset's
+font error. None is counted as a zero-sized success. Main, the LEA trial and
+the provisional final build produce byte-identical typeset error output;
+`/tmp/codex11-leads-typeset-output-check.json` retains that check.
+
+| Scope | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| LLVM successful workloads | -1,500,004,800 | -1,500,004,800 |
+| Supplemental zstd/SPEC inputs | +0 | +0 |
+| Unique workload total | -1,500,004,800 | -1,500,004,800 |
+
+The unique total includes huffbench, hash and sqlite3 only once; their
+targeted profiles also occur in the LLVM set. Both dynamic gates pass.
+Full per-function ledger: `/tmp/codex11-leads-llvm-leas-ledger.json`;
+raw report `/tmp/codex11-leads-llvm-leas.json`.
+The LEA sweep is `run-elivr6w5`. Only huffbench `compdecomp` changes
+at runtime; no function regresses. Its static delta is −9 instructions and
+−16 bytes, including rare candidate-LEA sites beyond the hot decoder.
+The match remains restricted to two local, full-width displacement readers;
+flag-producing ADDs, other uses and overwritten sources stay unchanged.
+
+
+Largest affected functions in the targeted profiles:
+
+| Workload/function | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| CoyoteBench/huffbench / `compdecomp` | -1,500,004,800 | -1,500,004,800 |
+
 ## 2026-10-28: GCC backend lead 1, surviving decoder exit flags
 
 Implementation `66ca77fd` on `codex11_gcc_leads`, based on main

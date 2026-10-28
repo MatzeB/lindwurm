@@ -1,0 +1,32 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @double_candidates(i64, i64)
+}
+g = import generic
+func @double_candidates {
+  ^entry(%0:state, %v:llvm<i64>, %mask:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i64> = g.iconst [2]
+    %4:llvm<i64> = g.iconst [1]
+    %double:llvm<i64> = g.shl %v, %4
+    %a:llvm<i64> = g.add %double, %3
+    %b:llvm<i64> = g.add %double, %2
+    %zero:llvm<i1> = g.icmp [pred=$g.eq] %mask, %1
+    %chosen:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %zero, %b, %a
+    g.return
+    > ^exit %0, %chosen
+  ^exit(%5:state, %6:llvm<i64>):
+}
+// ```output
+// double_candidates:
+// 	.cfi_startproc
+// 	testq	%rsi, %rsi
+// 	leaq	2(%rdi,%rdi), %rax
+// 	leaq	1(%rdi,%rdi), %rdi
+// 	cmoveq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

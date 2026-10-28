@@ -508,7 +508,7 @@ def _previous_vector_zero(operation: Operation, entry: Block) -> Value | None:
 
 
 def _fold_shared_lea(operation: Operation) -> bool:
-    """Fold a local shared base/index sum into its nearby memory readers.
+    """Fold a shared sum into memory readers, or doubling into two LEAs.
 
     Source registers must retain their bits through the last reader. This
     proves that extending the assigned source lifetimes cannot cross a write.
@@ -538,7 +538,24 @@ def _fold_shared_lea(operation: Operation) -> bool:
         user = use.owner
         if user in users:
             return False
-        if user.name in (I_LEA32r, I_LEA64_32r, I_LEA64r):
+        # Two displacement LEAs can each read x+x directly. Their SIB
+        # bytes cost less than keeping the shared doubling instruction.
+        # Do not generalize this to arbitrary fanout, narrowing or frame
+        # anchors, where bytes or dependencies could increase.
+        if user.name in (I_LEA32r, I_LEA64_32r, I_LEA64r) and (
+            user.name is not I_LEA64r
+            or len(user.results) != 1
+            or len(user.operands) != 1
+            or len(operation.results) != 1
+            or len(operation.operands) != len({address.base, address.index})
+            or len(operation.results[0].uses) != 2
+            or base is not index
+            or address.scale != 0
+            or any(
+                not isinstance(other, OpOperand) or other.owner.name is not I_LEA64r
+                for other in operation.results[0].uses
+            )
+        ):
             return False
         for field in fields(user.properties):
             memory = getattr(user.properties, field.name)
