@@ -11,7 +11,7 @@ import pytest
 import x86.regalloc
 from cg_test import CGContext, cg_function
 from ir.ir import Block, Operation, Value
-from ir.mutate import invalidate_operation
+from ir.mutate import invalidate_operation, replace_uses_with
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from passes.run import PassRunContext, pass_name
@@ -25,14 +25,23 @@ from regalloc.check import (
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 
 SPILL = Path(__file__).parent.parent / "x86/regalloc/spill.ll"
+INDIRECTBR = Path(__file__).parent.parent / "x86/conditions/indirectbr.ll"
 
 
-def _allocated() -> tuple[MIFunction, ValueFlowSnapshot]:
-    """The main of test/x86/regalloc/spill.ll after allocation, and the value
-    flow before it."""
-    with SPILL.open() as source:
+def _allocated(
+    path: Path = SPILL, name: str | None = None
+) -> tuple[MIFunction, ValueFlowSnapshot]:
+    """A function of `path`, by default the main of
+    test/x86/regalloc/spill.ll, after allocation, and the value flow before
+    it."""
+    with path.open(encoding="utf-8") as source:
         module = parse(source)
     assert module is not None
+    function_index = next(
+        index
+        for index, function in enumerate(module.functions)
+        if name is None or function.name == name
+    )
     allocated: list[MIFunction] = []
     run_ctx = PassRunContext(stop_after=pass_name(x86_allocate_registers))
 
@@ -43,7 +52,7 @@ def _allocated() -> tuple[MIFunction, ValueFlowSnapshot]:
 
     run_ctx.hooks_after.append(capture)
     ctx = CGContext(StringIO(), {}, pass_context=run_ctx, check_regalloc=True)
-    cg_function(ctx, module.functions[0], 0)
+    cg_function(ctx, module.functions[function_index], function_index)
     (function,) = allocated
     # Stopping after allocation keeps the snapshot for later passes.
     assert ctx.value_flow is not None
@@ -185,3 +194,30 @@ def test_truncation_is_accepted_by_narrow_reads(
     hooks.value_bits = lambda _: 64
     errors = check_value_flow(function, snapshot, hooks)
     assert "(low 32 bits)" in "\n".join(errors)
+
+
+def test_equal_invariant_operations_stand_in_for_each_other() -> None:
+    """Edge moves merge equal constants into one of them, which then feeds
+    the readers of the others: interpret of test/x86/conditions/indirectbr.ll
+    sets its accumulator to zero on each switch edge."""
+    function, snapshot = _allocated(INDIRECTBR, "interpret")
+    zeros = [
+        owner
+        for name, recipes in snapshot.invariant.items()
+        if name.name == "MOV32ri"
+        for recipe in recipes
+        if recipe.results[0].uses
+        and isinstance(owner := recipe.results[0].owner, Operation)
+    ]
+    keep, *merged = (
+        operation for operation in zeros if operation.properties == zeros[0].properties
+    )
+    assert merged
+    entry = function.entry()
+    keep.block.operations.remove(keep)
+    entry.operations.insert(len(entry.operations) - 1, keep)
+    keep.block = entry
+    for operation in merged:
+        replace_uses_with(operation.results[0], keep.results[0])
+        invalidate_operation(operation)
+    assert check_value_flow(function, snapshot, VALUE_FLOW_HOOKS) == []

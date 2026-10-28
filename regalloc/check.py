@@ -536,6 +536,13 @@ class _Checker:
             if expected is not None:
                 if check:
                     self.check_operation(operation, expected, state)
+                if any(
+                    result in snapshot.invariant_values for result in operation.results
+                ):
+                    # Equal invariant operations compute equal values, and
+                    # one may stand in for others that edge moves merged.
+                    self.rematerialized(operation, state)
+                    continue
                 for result in operation.results:
                     if _is_register_value(result):
                         self.kill(state, result)

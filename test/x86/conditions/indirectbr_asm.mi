@@ -79,8 +79,8 @@ func @interpret {
 // 	.cfi_startproc
 // 	leaq	4(%rdi), %rax
 // 	movl	(%rdi), %edi
-// 	xorl	%ecx, %ecx
-// 	leaq	dispatch(%rip), %rdx
+// 	leaq	dispatch(%rip), %rcx
+// 	xorl	%edx, %edx
 // 	cmpl	$1, %edi
 // 	je	.LBB0_10
 // 	cmpl	$2, %edi
@@ -93,27 +93,27 @@ func @interpret {
 // .LBB0_4:
 // .LBA9_interpret_double:
 // .LBB0_5:
-// 	addq	%rcx, %rcx
+// 	addq	%rdx, %rdx
 // .LBB0_6:
 // 	movslq	(%rax), %rsi
-// 	movq	(%rdx,%rsi,8), %rsi
+// 	movq	(%rcx,%rsi,8), %rsi
 // 	addq	$4, %rax
 // 	jmpq	*%rsi
 // 	.p2align	4
 // .LBB0_7:
 // .LBA9_interpret_negate:
 // .LBB0_8:
-// 	negq	%rcx
+// 	negq	%rdx
 // 	jmp	.LBB0_6
 // 	.p2align	4
 // .LBB0_9:
 // .LBA9_interpret_add:
 // .LBB0_10:
-// 	addq	$3, %rcx
+// 	addq	$3, %rdx
 // 	jmp	.LBB0_6
 // .LBB0_11:
 // .LBA9_interpret_halt:
-// 	movq	%rcx, %rax
+// 	movq	%rdx, %rax
 // 	retq
 // .Lfunc_end0:
 // .size	interpret, .Lfunc_end0-interpret

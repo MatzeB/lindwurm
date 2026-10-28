@@ -253,12 +253,10 @@ func @position_in_branches {
 // 	xorl	%eax, %eax
 // 	retq
 // .LBB5_5:
-// 	movzbl	-20(%rdi,%rsi), %edx
-// 	movl	%edx, %eax
+// 	movzbl	-20(%rdi,%rsi), %eax
 // 	retq
 // .LBB5_6:
-// 	movzbl	20(%rdi,%rsi), %edx
-// 	movl	%edx, %eax
+// 	movzbl	20(%rdi,%rsi), %eax
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -103,7 +103,6 @@ func @sqlite3VdbeCursorMoveto {
 // .type	sqlite3VdbeCursorMoveto,@function
 // sqlite3VdbeCursorMoveto:
 // 	.cfi_startproc
-// 	xorl	%ecx, %ecx
 // 	cmpb	$0, 39(%rdi)
 // 	je	.LBB0_3
 // 	subq	$24, %rsp
@@ -111,6 +110,7 @@ func @sqlite3VdbeCursorMoveto {
 // 	movq	(%rdi), %rax
 // 	movq	48(%rdi), %rdx
 // 	leaq	(%rsp), %r8
+// 	xorl	%ecx, %ecx
 // 	movq	%rdi, 8(%rsp)
 // 	movq	%rax, %rdi
 // 	xorl	%esi, %esi

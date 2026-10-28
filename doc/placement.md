@@ -55,7 +55,9 @@ saves execution; it never introduces repeated execution on one path.
    the edge. Every block on the tree path from where the operation is now down
    to that one is legal; it goes to the one with the lowest block frequency
    (`analysis/block_frequency.py`), the lowest one on a tie. An operation
-   nothing uses is removed.
+   nothing uses is removed. A constant that would go to the common
+   dominator itself may get copies below it instead (see
+   [Constants](#constants)).
 
 4. **Optional demand placement**, within the users-first sink traversal. For
    eligible computations, use the convex hull of demand blocks on the CFG with
@@ -92,6 +94,50 @@ These execution guarantees describe the placement pass's output. Later passes
 have their own cost models: in particular, `hoist_edge_moves` may hoist a cheap
 computation from an edge block to remove a jump, executing it on an additional
 path. Preserving demand placement through that tradeoff is separate work.
+
+### Constants
+
+A constant, an operation without operands, that sinks to the common
+dominator of its uses runs on every path through that block, also on the
+paths that need it nowhere. A shared zero is the common case: the earlier
+constant CSE, or placement's own, gives a `return 0` on an early exit and a
+cold call's zero argument one definition, and its common dominator is the
+entry, where the fast path computes the zero for nothing. The register
+allocator rematerializes the return's zero in the return register anyway,
+since the call wanted it in another; LLVM materializes constants in each
+block that uses them.
+
+`_split_constant()` divides the uses by the child of the common dominator
+whose dominator subtree holds them. Each group gets a copy, in the cheapest
+block from the child down to the common dominator of the group's uses (a
+loop invariant still leaves the loop). The split is taken if
+
+- no path from one copy reaches a copy again, itself included, before it
+  comes back to the dominator or ends (`_exclusive()`). Each copy then runs
+  at most once each time the dominator runs, whatever the branch
+  probabilities: never more often than the single definition, and less
+  often where a path needs none. As with CSE's speculation check, a path
+  leaving the dominator's region can only return through the dominator, and
+  a budget bounds the searches; or
+- the copies' estimated frequencies add up to strictly less than the
+  dominator's. Then a cold path may run two copies: a cold call with a zero
+  argument that loops back to a fast test whose result is another zero
+  (`sqlite3BtreeDataSize`).
+
+A copy that is at the common dominator of its own uses is divided again the
+same way, so the uses that need a constant on one side only get it there.
+A use in the dominator itself keeps the copy there. Only a constant whose
+single definition would sit at the common dominator is considered: one
+hoisted above it, out of a loop, already runs less often than any copy
+below.
+
+Each copy dominates its uses, so no block argument joins them, and each
+stays an operand-free definition the allocator can rematerialize. That is
+the difference from demand placement, which joins copies in block arguments
+and therefore stays off by default. Placement's CSE still merges equal
+constants where that costs no more, and the split takes them apart again
+where they are needed separately.
+`place_operations(..., split_constants=False)` keeps one definition.
 
 Critical edges are split before placement, so an edge from a block with
 several successors to one with several predecessors starts in a block of its
@@ -181,6 +227,9 @@ sit where they are needed. Measurements are in `doc/benchmark_log.md`.
 - `test/x86/loops/placement.mi`: sinking into one branch,
   a common subexpression of two branches, a loop invariant, and a guarded
   division that must stay put.
+- `test/x86/loops/placement_constants.mi`: zeros on both sides of an early
+  exit, copies on a cold path that loops back, and a constant every path
+  needs after a first use.
 - `test/unit/test_verify_dominance.py`: the dominance check of the verifier,
   and placement plus scheduling keeping dominance.
 - `test/unit/test_demand_placement.py`: exhaustive small DAG coverage and

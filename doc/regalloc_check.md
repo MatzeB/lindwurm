@@ -39,7 +39,10 @@ After allocation, a forward dataflow maps each location to the set of
 original values it is known to hold. A location is an SSA value of the
 allocated function or a spill slot.
 
-- An original operation defines its results as themselves.
+- An original operation defines its results as themselves, an invariant
+  one (see below) as the results of every original operation it could
+  rematerialize: `hoist_edge_moves` merges equal constants of several edges
+  into one of them, which then feeds the others' readers.
 - A copy or swap passes on what its operands hold; a spill store passes a
   value's set into its slot, a reload out of it. A transfer of only the low
   bits of a register (x86's `movl`, `xchgl` and 4-byte slots, the `bits` of
