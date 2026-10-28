@@ -37,6 +37,128 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: sqlite3 on Genoa — assembly hypotheses (codex11 step 4)
+
+These are the top 5 candidates from the **hardware-cycle** table in step 3,
+in that order; the two sampler disagreements remain explicit. No compiler
+change or microbenchmark substitution was made. Disassembly came from
+`objdump -d --no-show-raw-insn --disassemble=FUNCTION` on the actual batch A
+executables. Saved copies are in `/tmp/codex11-sqlite3-assembly/`, with
+`llpc-FUNCTION.asm` / `llc-FUNCTION.asm` names; dynamic counts below come
+from the linked instruction CSVs of `run-nzyvh4uu`. Addresses are ELF
+addresses in the zero-padding executable, not ASLR runtime addresses.
+
+1. **`sqlite3VdbeRecordCompare`: register allocation and longer encodings are
+   the strongest candidates.** It executes 30.31M fewer instructions but
+   466.88M more encoded bytes (2.704G versus 2.237G), with a 2,332-byte body
+   versus 1,691. The llpc frame reserves `0xf8` bytes versus llc's `0xa8`;
+   llpc pushes 2 registers at entry and explicitly spills additional saved
+   values deeper in the function, while llc pushes 6. The loop around
+   `0x2ad60` reloads multiple counters/pointers from stack slots, then
+   `0x2ad9e..0x2adb2` reloads 6 incoming values before processing the next
+   serial type. llc keeps more loop state in registers, although it too
+   spills. llpc executes 90.82M explicit RSP loads and 138.22M stores,
+   versus 69.87M/92.02M; including push/pop, stack-memory instructions
+   increase by about 26.6M despite the lower overall instruction count.
+   These are stack accesses, not all proven allocator spills. Entry positions
+   are line offset 48 versus 16; the recorded loss changes with offsets
+   (15.00M–41.76M for the 8 frequency-sampled offset means), but remains
+   positive in hardware, fixed-period and clock views. The global I-cache
+   and decoder excess is consistent with this larger body/operand encoding;
+   the data dependencies and stack traffic provide an additional backend
+   explanation. No per-function I-cache counter was measured, so the
+   front-end contribution is not isolated.
+
+2. **`sqlite3BtreeParseCellPtr`: stack-dependent value flow and layout are
+   plausible, but the regression is unconfirmed.** It executes 40.31M fewer
+   instructions while executing 433.81M more bytes, 2.856G versus 2.422G;
+   body sizes 839 versus 642 bytes. llpc trades llc's larger push/pop prologue
+   for 42.78M explicit RSP loads and 42.78M stores. This does *not* increase
+   total stack-memory instructions once push/pop are included: it moves them
+   into the payload/header paths. For example `0x1a8ab` stores the parsed
+   value and `0x1a8b8` immediately reloads it into another register; each
+   executes 7,364,959 times. llc keeps the value in EBP across that path and
+   the `sqlite3GetVarint` call. llpc's common short decode path falls into
+   the common header code; llc's joins lie farther into its unrolled decode
+   chain. Entry offsets are 0 versus 48 and frequency-sampled losses range
+   5.96M–56.81M across offset means. That supports sensitivity to layout,
+   encoding and dependent stack accesses as hypotheses. However CPU-clock
+   estimates a **18.04M-cycle win**, against hardware's **26.94M loss**
+   (fixed period +18.47M): do not optimize this function based on the
+   hardware rank alone.
+
+3. **`sqlite3ValueText`: extra call-preservation work is real, but the
+   sampled cycle loss is not validated.** llpc's 346-byte body versus llc's
+   283 executes +30.66M instructions and +176.33M encoded bytes. llpc keeps
+   the arguments in 2 stack slots across calls; llc uses RBX/EBP. There are
+   15.34M explicit RSP loads and 15.34M stores versus none in llc; llc instead
+   has extra push/pop saves. The pointer store at `0x7c49` executes
+   7,663,420 times. Both entries have line offset 16, so function-entry
+   alignment alone cannot explain a difference, although the internal branch
+   targets differ. llpc uses extra explicit zeroing and repeated argument
+   loads/encoding masks. Those differences justify investigating the value
+   placement, but the hardware-derived 3.57M cycles for llc is implausible
+   for its 284.01M instructions. CPU-clock changes the apparent +21.23M
+   hardware loss to a 2.49M win. This is principally an attribution warning,
+   not evidence for a confirmed large performance bug here.
+
+4. **`vxprintf`: x87 legalization/selection is a concrete latency hypothesis,
+   with consistent sampling evidence.** Hardware/fixed-period/clock losses
+   are +17.27M/+17.52M/+17.79M cycles. The llpc body is 10,514 versus 7,202
+   bytes, executes 7.56M versus 5.13M instructions, and executes 1.447M
+   explicit RSP loads plus 1.566M stores versus 0.292M/0.431M. Extended
+   precision values repeatedly travel through XMM, stack temporaries and
+   x87 (`movups; fldt; ...; fstpt; movups`) instead of remaining on the x87
+   register stack. llpc executes 599,327 `fldt` and 282,882 `fstpt`.
+   In decimal digit conversion, e.g. `0x585b..0x5875`, it saves the x87
+   control word twice, sets truncation, loads it, runs `fistpl`, then restores
+   it. Across the function this means 155,010 `fnstcw`, 155,010 `fldcw`,
+   77,505 `fistpl`. llc uses 77,505 `fisttpl` and 77,505 `fisubl`, keeping
+   the arithmetic on the x87 stack and avoiding the control-word changes.
+   This is a stronger concrete explanation than entry alignment (48 versus
+   0) or the global front-end counters alone. The integer-format loop also
+   emits 2 64-bit divides per digit in llpc (11,452 executed divisions),
+   while llc executes 1 32-bit divide (5,726); that is a smaller additional
+   latency source. The claim is about emitted sequences and consistent
+   attribution, not a measured division/x87 latency breakdown.
+
+5. **`sqlite3BtreeDataSize`: preserving pointers in memory places reloads
+   on the return path.** It executes 25.19M fewer instructions, but 25.04M
+   more bytes (695.36M versus 670.32M) and has a 257-byte versus 234-byte
+   body. On the common parse-cell path `0x294d7..0x294f4`, llpc stores 2
+   pointers, calls `sqlite3BtreeParseCellPtr`, then reloads both to get the
+   result and write the destination. Each of those 4 memory operations runs
+   6,246,912 times. llc carries those pointers in RBX/R14. llpc therefore
+   executes 12.49M explicit RSP loads and 12.49M stores; llc has none, with
+   more push/pop instead. Total stack-memory instruction count including
+   push/pop is lower in llpc, so this hypothesis is about where the loads
+   sit on the dependency path, not simply more memory operations. Its
+   entry is line offset 16 versus 48. All sampling methods give a loss
+   (+15.19M/+18.41M/+15.35M), and all frequency-sampled offset means have
+   the same sign, though they range 0.67M–45.58M. Pointer reload latency
+   and local layout are credible contributors; current data cannot split
+   their costs.
+
+The large dispatcher remains relevant beyond the hardware top 5:
+`sqlite3VdbeExec` is 25,892 versus 20,379 bytes and executes +303.24M
+instructions, +1.814G encoded bytes. The hardware sampler assigns it only
++13.50M cycles while CPU-clock assigns +129.65M. That disagreement is
+another reason not to infer that only the small top-ranked functions cause
+the whole-program gap. Conversely `patternCompare` executes +255.73M
+instructions yet wins in all sampling methods; instruction count alone is
+not a reliable latency model on this workload.
+
+The guest exposes only `cpu`, `software`, `msr`, breakpoint and probe/
+tracepoint PMUs: no `ibs_op`/`ibs_fetch`. `perf stat -e cycles:upp -- true`
+fails with “No supported events found” / precise request unsupported.
+Thus a precise AMD IBS cross-check is unavailable here. Upstream
+[perf IBS documentation](https://linux.googlesource.com/linux/kernel/git/torvalds/linux/+/e34a79b96ab9d49ed8b605fee11099cf3efbb428/tools/perf/Documentation/perf-amd-ibs.txt)
+describes its precise-IP sampling; [Intel's PEBS discussion](https://www.intel.com/content/www/us/en/developer/articles/technical/timed-process-event-based-sampling-tpebs.html)
+describes reduced skid. Those are useful capabilities to verify on a future
+host, rather than assuming the CPU brand or virtualized PMU guarantees them.
+This investigation continues on the present AMD guest.
+
+
 ## 2026-10-28: sqlite3 on Genoa — function attribution (codex11 step 3)
 
 The checked, timed binaries of step 2 were profiled without changing the
