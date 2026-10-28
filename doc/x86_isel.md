@@ -1296,7 +1296,8 @@ classes so verification, register allocation and operand remapping see every
 input. The emitter validates stack depth and balance before expansion.
 
 Supported operations are add/subtract/multiply/divide, fneg, comparisons,
-selects, constants, phis, float/double extension and truncation, signed and
+selects, constants, phis, exact-width loads/stores, `fabs`, `copysign`, `sqrt`,
+float/double extension and truncation, signed and
 unsigned integer conversions through i64, and `llvm.fmuladd.f80` (separate
 multiply/add, even on FMA targets). Integer conversion uses `fisttp` when SSE3
 is enabled: it truncates independently of the ambient rounding mode without
@@ -1324,17 +1325,20 @@ accesses and register-stack duplicates. Labels cost nothing. Conditional
 conversion sequences conservatively include both paths in their static cost;
 these weights do not estimate execution latency or ambient rounding effects.
 
-The external fp80 calling convention, explicit fp80 loads/stores and the other
-extended-precision intrinsics remain unsupported. This includes `llvm.fabs.f80`
-and libm calls returning extended precision. LLVM's external representation
-loads/stores the ten significant bytes with `fldt`/`fstpt`, passes arguments
-in ABI stack slots and returns in ST0; the internal XMM convention here does
-not implement any of those boundaries. Unsupported cases are rejected rather
-than silently narrowing to double or over-reading memory. The sweep input is
-`analysis/codex11_x87/sweep.ll`; its supported cases cover integer and
-float-width conversions, arithmetic, all nonconstant comparison predicates,
-negation and select. SQLite's formatting and numeric parsing use this internal
-subset.
+Explicit fp80 memory operations use balanced load/store pseudos. Their user
+memory operand is exactly ten bytes (`fldt`/`fstpt`), even when unaligned or
+volatile; sixteen-byte transfers access only private frame scratch. The
+normal state chain orders the access and frame dependencies protect scratch.
+Bare load/store sequences preserve the extended encoding, including NaN
+payloads and signed zero. Atomic fp80 accesses are rejected.
+
+`fabs.f80` and `copysign.f80` clear/copy bit 79 in the internal representation,
+so they preserve the payload and do not use the x87 stack. `sqrt.f80` uses a
+balanced `fsqrt` sequence and retains the extended exponent range. Constrained
+intrinsics remain unsupported. The external fp80 calling convention and libm
+boundaries still require explicit ABI bridges; the internal XMM convention
+must not silently stand in for stack arguments or ST0 results. The sweep
+input is `analysis/codex11_x87/sweep.ll`.
 
 ## Scalar floating-point selects
 

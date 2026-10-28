@@ -1290,6 +1290,8 @@ class _MemoryAccess:
     ) -> Value:
         operation = self.begin(op)
         self.address(operation, op.OP_src, base, offset)
+        if op is _isel_fp80.opcodes.LOAD80:
+            _isel_fp80._scratch_addresses(self.ctx, operation, op)
         self.state = add_state_res(operation, op.RES_state)
         return add_reg_res(operation, op.RES_dst)
 
@@ -1306,6 +1308,8 @@ class _MemoryAccess:
         else:
             _isel_reg_op(self.ctx, operation, op.OP_src, value)
         self.address(operation, op.OP_dst, base, offset)
+        if op is _isel_fp80.opcodes.STORE80:
+            _isel_fp80._scratch_addresses(self.ctx, operation, op)
         self.state = add_state_res(operation, op.RES_state)
 
     def finish(self) -> Value:
@@ -1611,6 +1615,10 @@ def _isel_builtin(
             isel_map_value(ctx, llvm_call, loaded)
         return state, loaded
     if target_name is not None:
+        extended = _isel_fp80.intrinsic(ctx, llvm_call, target_name)
+        if extended is not None:
+            isel_map_value(ctx, llvm_call, extended)
+            return _isel_builtin_state(ctx, llvm_call), extended
         vector_result = _isel_vectors.select_intrinsic(ctx, llvm_call, target_name)
         if vector_result is not None:
             isel_map_value(ctx, llvm_call, vector_result)
@@ -5430,6 +5438,20 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
         llvm_ptr, ctx.data_layout, protected=ctx.protected_addresses
     )
 
+    if source_type is typ_x86_fp80:
+        if g.attr(llvm_load, "ordering") is not None:
+            raise ValueError("Atomic fp80 loads are not implemented")
+        op = _isel_fp80.opcodes.LOAD80
+        operation = new_mi_operation(op, isel_parent(ctx, llvm_load))
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
+        _isel_address_op(ctx, operation, op.OP_src, address)
+        _isel_fp80._scratch_addresses(ctx, operation, op)
+        state = add_state_res(operation, op.RES_state)
+        value = add_reg_res(operation, op.RES_dst)
+        isel_map_state(ctx, llvm_load, state)
+        isel_map_value(ctx, llvm_load, value)
+        return state, value
+
     if isinstance(source_type, LLVMVectorType):
         if g.attr(llvm_load, "ordering") is not None or g.attr(
             llvm_load, "elementwise"
@@ -5761,6 +5783,17 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
     address = match_address(
         llvm_ptr, ctx.data_layout, protected=ctx.protected_addresses
     )
+
+    if source_type is typ_x86_fp80:
+        if g.attr(llvm_store, "ordering") is not None:
+            raise ValueError("Atomic fp80 stores are not implemented")
+        op = _isel_fp80.opcodes.STORE80
+        operation = new_mi_operation(op, isel_parent(ctx, llvm_store))
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_store))
+        _isel_reg_op(ctx, operation, op.OP_src, llvm_store_value)
+        _isel_address_op(ctx, operation, op.OP_dst, address)
+        _isel_fp80._scratch_addresses(ctx, operation, op)
+        return add_state_res(operation, op.RES_state)
 
     floating = source_type in (typ_float, typ_double)
     vector = isinstance(source_type, LLVMVectorType)

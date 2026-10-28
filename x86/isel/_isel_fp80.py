@@ -2,7 +2,8 @@
 
 SSA values keep their 80 significant bits in XMM registers. Pseudo-instruction
 and scratch definitions live in x86/fp80.py, independently of selection.
-The external long-double ABI and explicit fp80 memory accesses remain unsupported.
+Explicit memory accesses preserve the ten significant bytes. External ABI
+lowering is separate from the internal XMM representation.
 """
 
 from __future__ import annotations
@@ -409,3 +410,34 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
             )
         raise ValueError("Unsupported fp80 conversion")
     return None
+
+
+def intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
+    """Pure extended-precision operations that do not need the external ABI."""
+    if name not in ("llvm.fabs.f80", "llvm.copysign.f80", "llvm.sqrt.f80"):
+        return None
+    arguments = g.call_arguments(call)
+    count = 2 if name == "llvm.copysign.f80" else 1
+    if (
+        g.attr(call, "function_type").return_type is not typ_x86_fp80
+        or len(arguments) != count
+        or any(g.value_type(arg) is not typ_x86_fp80 for arg in arguments)
+        or g.attr(call, "function_type").variable_arguments
+    ):
+        raise ValueError(f"Invalid extended-precision intrinsic {name}")
+    if name == "llvm.sqrt.f80":
+        return _select(ctx, call, opcodes.SQRT80, arguments)
+    block = isel_parent(ctx, call)
+    magnitude = vectors._binary(
+        ctx,
+        block,
+        ins.I_ANDPSrr,
+        arguments[0],
+        vectors._bits(ctx, ((1 << 128) - 1) ^ (1 << 79)),
+    )
+    if name == "llvm.fabs.f80":
+        return magnitude
+    sign = vectors._binary(
+        ctx, block, ins.I_ANDPSrr, arguments[1], vectors._bits(ctx, 1 << 79)
+    )
+    return vectors._binary(ctx, block, ins.I_ORPSrr, magnitude, sign)

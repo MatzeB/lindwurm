@@ -158,9 +158,10 @@ Regressions: `test/x86/frame_layout/dynamic_stack_arguments.mi`,
 objects is a separate optimization, not missing alignment support.
 
 **6. Floating-point and vector arithmetic boundaries.**
-`x86/isel/_isel_fp80.py` lacks the external fp80 ABI, explicit fp80 memory
-and further extended-precision intrinsics; its scratch
-sequences also need accurate costs before tuning. Scalar `llvm.fma` has no
+`x86/isel/_isel_fp80.py` lacks the external fp80 ABI and further
+extended-precision intrinsics beyond fabs/copysign/sqrt. Explicit fp80 memory
+accesses and expanded scratch costs are implemented; shared values and block
+arguments still need stack-aware region planning. Scalar `llvm.fma` has no
 single-rounding lowering (`_isel_intrinsics.py`); vector saturation still
 unrolls in `vector_legalize.py`, and packed bit counts in `_isel_vectors.py`
 do not select AVX-512 VPOPCNT/VPLZCNT forms. The select policy in

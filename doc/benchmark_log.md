@@ -112,13 +112,36 @@ The programs' own code, without padding, ratio to llpc:
   totals compare directly.
 
 
+## 2026-10-28: exact-width fp80 memory and pure intrinsics (task 3)
+
+Explicit fp80 memory is supported with stateful balanced pseudos: user
+accesses touch **10 bytes**, private scratch transfers **16 bytes**.
+The LLVM runtime checker passes against llpc and llc 23.1.0 for normal and
+volatile copies, unaligned accesses, signed zero, subnormal/large values,
+quiet and signaling NaN payloads, and an access ending immediately before a
+protected page. It also verifies that adjacent padding is not overwritten
+and that adding one beyond binary64's precision is retained.
+
+Added fabs/copysign through representation masks and sqrt through fsqrt.
+Checks include NaN sign/payload preservation, sqrt of **2^12000** yielding
+**2^6000**, and sqrt of negative zero. The MIR assembly capture and the
+runtime wrapper pass with re-parsing and allocation verification. Atomic
+fp80 operations and the external ABI remain separate work.
+
+The completed main-c40f6c7a baseline report has matched-image instruction
+totals **14,470,427,777** for sqlite3 and **40,463,380** for basicmath,
+versus llc **14,250,323,333 / 35,679,872**. This baseline includes the
+orchestrator's intervening main changes; old task-2 totals are not reused as
+its before data. Tool versions and run path are in the following entry.
+
+
 ## 2026-10-28: task-3 x87 baseline and expanded costs
 
 Branch `codex11_x87_2` starts at project main **c40f6c7a**, fetched before
 branch creation. It includes the rebased task-2 fixes and the corrected
 narrow-definition allocation expectation. Task-3 uses default clang/llc
 **23.1.0**, native znver4, Python **3.14.7**, DynamoRIO **11.3.0-1** and perf
-**7.2.7**. The baseline report is being collected in
+**7.2.7**. The baseline report is retained in
 `/tmp/codex11-x87-2-baseline.json`, work `run-9h7q0hjz`, with sqlite3 and
 basicmath using `-e '' --code-bytes --profile-summary`, base llpc versus llc.
 Compiler source snapshots are immutable before the following edits.

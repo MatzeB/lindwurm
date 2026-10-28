@@ -20,11 +20,13 @@ from mir.mioperation import (
     ReadRegister,
     ReadState,
     WriteRegister,
+    WriteState,
     mioperation_name,
 )
 from mir.register import RegisterClass
 from x86.gen.registers import CLS_GR32, CLS_GR64, CLS_VR128, R_EFLAGS
 from x86.operands import AddressOperand, AddressProperties
+from x86.traits import MAY_LOAD, MAY_STORE
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -192,7 +194,57 @@ TO_UINT64 = {
     )
     for truncate in (False, True)
 }
+
+
+@dataclass(slots=True, unsafe_hash=True)
+class MemoryProperties(ScratchProperties):
+    mem: AddressProperties = field(default_factory=AddressProperties)
+
+
+LOAD80 = mioperation_name(
+    "X87_LOAD80",
+    "fldt\t$mem\n\tfstpt\t$a\n\tmovups\t$a, $dst",
+    MemoryProperties,
+    (MAY_LOAD,),
+    namespace="x86",
+    text_name="X87_LOAD80",
+    OP_state=ReadState(None, 0),
+    OP_src=AddressOperand("mem", 80),
+    OP_a=AddressOperand("a", 128),
+    OP_b=AddressOperand("b", 128),
+    OP_cw=AddressOperand("cw", 16),
+    OP_trunc_cw=AddressOperand("trunc_cw", 16),
+    RES_state=WriteState(None, 0),
+    RES_dst=WriteRegister("dst", 1, CLS_VR128),
+)
+STORE80 = mioperation_name(
+    "X87_STORE80",
+    "movups\t$src1, $a\n\tfldt\t$a\n\tfstpt\t$mem",
+    MemoryProperties,
+    (MAY_STORE,),
+    namespace="x86",
+    text_name="X87_STORE80",
+    OP_state=ReadState(None, 0),
+    OP_src=ReadRegister("src1", 1, CLS_VR128),
+    OP_dst=AddressOperand("mem", 80),
+    OP_a=AddressOperand("a", 128),
+    OP_b=AddressOperand("b", 128),
+    OP_cw=AddressOperand("cw", 16),
+    OP_trunc_cw=AddressOperand("trunc_cw", 16),
+    RES_state=WriteState(None, 0),
+)
+
+
+SQRT80 = _opcode(
+    "X87_SQRT80",
+    "movups\t$src1, $a\n\tfldt\t$a\n\tfsqrt\n\tfstpt\t$b\n\tmovups\t$b, $dst",
+)
+
+
 OPCODES = (
+    SQRT80,
+    LOAD80,
+    STORE80,
     *BINARY.values(),
     *COMPARE.values(),
     *EXTEND.values(),
