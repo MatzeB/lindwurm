@@ -27,6 +27,7 @@ from regalloc.two_phase import allocate_two_phase, check_two_phase_support
 
 from .extension import x86_extension_rule
 from .gen import registers
+from .gen.instructions import I_MOV64ri
 from .gen.registers import (
     CLS_GR64,
     CLS_VR128,
@@ -75,6 +76,12 @@ RESERVED = (
 # copied or spilled, so the scheduler keeps intervening clobbers outside each
 # live range.
 UNSPILLABLE_REGISTERS = frozenset({R_EFLAGS})
+
+
+def _copy_cheaper(value: Value) -> bool:
+    """A 64-bit immediate: `movabs` takes ten bytes, a copy three."""
+    owner = value.owner
+    return isinstance(owner, Operation) and owner.name is I_MOV64ri
 
 
 def _fold_reload(
@@ -280,6 +287,7 @@ def x86_allocate_registers(
         swap=moves.swap,
         stand_in_type=moves.stand_in_type,
         copy_register_class=copy_register_class,
+        copy_cheaper=_copy_cheaper,
         pressure_banks=pressure_banks,
         carry_loop_invariants=carry_loop_invariants,
         experiments=experiments,

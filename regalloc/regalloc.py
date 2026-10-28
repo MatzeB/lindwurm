@@ -271,6 +271,12 @@ class RegAllocContext:
     copy_register_class: Callable[[Value], RegisterClass | None] = field(
         default=lambda _: None
     )
+    # Whether copying a rematerializable value from a register is cheaper
+    # than recreating it, although both are one instruction: x86's 64-bit
+    # immediates, a ten-byte `movabs` against a three-byte `mov`. A loop
+    # then keeps such a value in a register for the reads that overwrite it
+    # as well (_reads_in_place()).
+    copy_cheaper: Callable[[Value], bool] = field(default=lambda _: False)
     # The type of a value the allocator adds to hold a value in a class, such
     # as a block argument: mir's stand_in_type(), of the same bits. A target
     # that moves a whole register value as a narrower one gives its stand-ins
@@ -1055,7 +1061,7 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
         for value in ctx.liveness[header].live_in:
             if not _is_rematerializable(value) or value_block(value) in members:
                 continue
-            if _reads_in_place(value, members):
+            if _reads_in_place(ctx, value, members):
                 ctx.loop_rematerialization.setdefault(value, {})[loop] = _weight(
                     ctx, header
                 )
@@ -1080,19 +1086,23 @@ def _measure_loop_pressure(ctx: RegAllocContext, pressure: RegisterPressure) -> 
         }
 
 
-def _reads_in_place(value: Value, members: set[Block]) -> bool:
+def _reads_in_place(ctx: RegAllocContext, value: Value, members: set[Block]) -> bool:
     """Whether the loop reads `value` where it could use its register as it is.
 
     A read in a fixed register, a tied one that the instruction overwrites,
     and an edge operand feeding a block argument need a copy anyway, which
     recreating the constant in their place costs no more than. Those do not
-    make keeping it in a register through the loop worthwhile.
+    make keeping it in a register through the loop worthwhile, but for a
+    tied read of a value whose copy is cheaper (`copy_cheaper`).
     """
+    cheaper = ctx.copy_cheaper(value)
     for use in value.uses:
         if not isinstance(use, OpOperand) or use.owner.block not in members:
             continue
         constraint = operand_constraints(use.owner)[use.number]
-        if isinstance(constraint, RegisterClassOperand) and constraint.tied_to is None:
+        if isinstance(constraint, RegisterClassOperand) and (
+            constraint.tied_to is None or cheaper
+        ):
             return True
     return False
 
@@ -2911,7 +2921,7 @@ def _entry_state(
                 loop_entry
                 and carried is not None
                 and _clobbered(avoid_units, register)
-                and not _reads_in_place(argument, ctx.loop_members[carried.loop])
+                and not _reads_in_place(ctx, argument, ctx.loop_members[carried.loop])
             )
             or (
                 len(block.ins) > 1
