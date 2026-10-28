@@ -37,6 +37,96 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: sqlite3 on Genoa — whole-program timing (codex11 step 2)
+
+Same compiler/IR/setup as the next entry. Two fresh perf batches, pinned to
+CPU 4, sibling 5, controller excluded from both; 8 offsets (0 through 112
+bytes, step 16), median of 5 independent runs per offset, then the mean of
+those medians. Every correctness check passed again. No sibling activity
+was detected in either batch. Host process inspection showed setup/tests
+finished. `uptime` before batch A: load 1.89/3.85/1.93 (decaying from tests,
+no active compute job); before B: 0.43/2.47/1.71. No compilation/profiling or
+test jobs ran concurrently with fresh measurements. A runs llpc then llc,
+B reverses the order. State and retained work:
+
+- A: `/tmp/codex11-sqlite3-perf.json`, `work/run-w4m1d99n`.
+- B: `/tmp/codex11-sqlite3-dispatch.json`, `work/run-_zd0gyoa`.
+- Each executable's `.perf.json` link retains all 5 raw samples and the
+  sibling-activity estimate. The JSON reports retain per-event min/max of
+  the offset medians; these are ranges, not confidence intervals.
+
+```sh
+uptime
+/tmp/codex11-bench --cpu 4 --offsets 8 --all-offsets -r 5 -j 1 \
+  --remeasure-perf -c llpc -c llc \
+  -e cycles,instructions,branch-misses,ic_tag_hit_miss.instruction_cache_miss,op_cache_hit_miss.op_cache_hit,op_cache_hit_miss.op_cache_miss \
+  --json /tmp/codex11-sqlite3-perf.json MultiSource/Applications/sqlite3
+uptime
+/tmp/codex11-bench --cpu 4 --offsets 8 --all-offsets -r 5 -j 1 \
+  --remeasure-perf -c llc -c llpc \
+  -e cycles,instructions,de_src_op_disp.decoder,de_src_op_disp.op_cache,de_no_dispatch_per_slot.no_ops_from_frontend,ic_tag_hit_miss.instruction_cache_hit \
+  --json /tmp/codex11-sqlite3-dispatch.json MultiSource/Applications/sqlite3
+```
+
+All events are user-space (`:u` added by bench.py). Counts below are means
+of offset medians. The last column consistently means **llpc / llc**:
+
+| Batch/event | llpc | llc | llpc/llc |
+|---|---:|---:|---:|
+| A cycles | 4.434587G | 4.382339G | 1.01192 |
+| A instructions | 15.187689G | 14.929349G | 1.01730 |
+| A branch misses | 17.763789M | 19.352504M | 0.91791 |
+| A instruction-cache misses | 163.974191M | 141.691303M | 1.15726 |
+| A op-cache hits | 2.979727G | 2.991316G | 0.99613 |
+| A op-cache misses | 0 | 0 | unavailable |
+| B cycles | 4.438145G | 4.391256G | 1.01068 |
+| B instructions | 15.187689G | 14.929349G | 1.01730 |
+| B decoder-dispatched ops | 1.408386G | 1.312532G | 1.07303 |
+| B op-cache-dispatched ops | 13.959452G | 13.856522G | 1.00743 |
+| B empty dispatch slots due to front end | 8.438706G | 8.016624G | 1.05265 |
+| B instruction-cache hits | 0 | 0 | unavailable |
+
+The requested **llc / llpc cycle ratio** is **0.98822** in A and
+**0.98944** in B: llpc takes about **1.1–1.2% more cycles**. Across offsets,
+llpc ranges 4.347815–4.511264G cycles in A and 4.344382–4.537710G in B;
+llc ranges 4.302273–4.520310G and 4.306366–4.479779G respectively.
+Paired llc/llpc ratios have sample standard deviation 0.03001 (A),
+0.02647 (B); a single offset can reverse the conclusion:
+
+| Padding bytes | A llc/llpc cycles | B llc/llpc cycles |
+|---:|---:|---:|
+| 0 | 0.98255 | 0.99095 |
+| 16 | 1.03967 | 1.03117 |
+| 32 | 0.97944 | 0.98188 |
+| 48 | 0.95367 | 0.94902 |
+| 64 | 0.97737 | 0.98879 |
+| 80 | 1.02877 | 1.02156 |
+| 96 | 0.98247 | 0.98550 |
+| 112 | 0.96452 | 0.96886 |
+
+`perf list --details` maps op-cache hits/misses to event `0x28f`, masks
+`3`/`4`, decoder/op-cache dispatch to `0xaa`, masks `1`/`2`, and front-end
+empty slots to `0x1a0`, mask `1`. Advertised op-cache misses and I-cache
+hits read zero throughout both programs: do not interpret this as a perfect
+op-cache hit rate or compute either cache's miss rate. It is a guest/event
+coverage limitation of this experiment. There is no advertised
+`ic_fetch_stall` event here. Decoder dispatch and empty front-end slots
+provide the independent nonzero measurements. Dividing the latter by
+`6 * cycles` (the event's dispatch-slot convention) gives **31.69% llpc,
+30.43% llc**; this is a slot fraction, not a count of front-end-stalled cycles.
+
+The direction agrees with the laptop's front-end suspicion: larger llpc
+code, more I-cache misses, and more decoder work. Its I-cache excess is
+15.7% here against the laptop's 29%; front-end empty-slot excess is 1.26
+percentage points against the laptop's FE-bound difference of 2.8 points
+(different PMUs/metrics). The cycle penalty is smaller than its roughly
+2%. **The instruction paradox does not reproduce:** this native LLVM 23 IR
+executes 1.73% *more* instructions in llpc, rather than the laptop's 2.7%
+fewer. Different IR/LLVM/target CPU and VM counters prevent attributing the
+change solely to Zen 4. These counters support front-end pressure as a
+contributor; they do not prove it explains the entire cycle difference.
+
+
 ## 2026-10-28: sqlite3 on Genoa — setup and correctness (codex11)
 
 Investigation branch `codex11_sqlite3`, compiler base `ccb8007a`; no compiler
