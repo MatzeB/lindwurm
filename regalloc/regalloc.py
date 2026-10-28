@@ -1006,8 +1006,11 @@ def _weight(ctx: RegAllocContext, block: Block) -> float:
     return 1.0 if ctx.frequencies is None else ctx.frequencies.bounded_weight(block)
 
 
-def _prepare_loop_costs(ctx: RegAllocContext) -> None:
-    """Cache loop regions and the cost of rebuilding an invariant at entry.
+def _prepare_loop_costs(
+    ctx: RegAllocContext, pressure: RegisterPressure | None
+) -> None:
+    """Cache loop regions, their peak register demand per bank, as libfirm's
+    beloopana measures it, and the cost of rebuilding an invariant at entry.
 
     A spilled invariant expected in a register at the loop header must be
     recreated on backedges even if its next instruction use is conditional.
@@ -1056,46 +1059,38 @@ def _prepare_loop_costs(ctx: RegAllocContext) -> None:
         ctx.loop_clobbers[loop] = clobbers
         if loop.depth == 0:
             continue
+        if pressure is not None:
+            # The highest of its blocks', those of nested loops included.
+            ctx.loop_pressure[loop] = {
+                bank.name: max(
+                    pressure.blocks[block][bank.name].count for block in members
+                )
+                for bank in ctx.pressure_banks
+            }
         header = loop.members[0]
         assert isinstance(header, Block)
         for value in ctx.liveness[header].live_in:
             if not _is_rematerializable(value) or value_block(value) in members:
                 continue
-            if _reads_in_place(ctx, value, members):
+            if _reads_in_place(ctx, value, loop):
                 ctx.loop_rematerialization.setdefault(value, {})[loop] = _weight(
                     ctx, header
                 )
 
 
-def _measure_loop_pressure(ctx: RegAllocContext, pressure: RegisterPressure) -> None:
-    """Record each loop's peak register demand per bank: the highest of its
-    blocks', those of nested loops included, as libfirm's beloopana does."""
-    assert ctx.flow is not None
-    pending = [ctx.flow.loops.root]
-    while pending:
-        loop = pending.pop()
-        pending.extend(member for member in loop.members if isinstance(member, Loop))
-        if loop.depth == 0:
-            continue
-        ctx.loop_pressure[loop] = {
-            bank.name: max(
-                pressure.blocks[block][bank.name].count
-                for block in ctx.loop_members[loop]
-            )
-            for bank in ctx.pressure_banks
-        }
-
-
-def _reads_in_place(ctx: RegAllocContext, value: Value, members: set[Block]) -> bool:
-    """Whether the loop reads `value` where it could use its register as it is.
+def _reads_in_place(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bool:
+    """Whether `loop` reads `value` where it could use its register as it is.
 
     A read in a fixed register, a tied one that the instruction overwrites,
     and an edge operand feeding a block argument need a copy anyway, which
-    recreating the constant in their place costs no more than. Those do not
-    make keeping it in a register through the loop worthwhile, but for a
-    tied read of a value whose copy is cheaper (`copy_cheaper`).
+    recreating the constant in their place costs no more instructions than.
+    Those do not make keeping it in a register through the loop worthwhile,
+    but for a tied read of a value whose copy is cheaper (`copy_cheaper`)
+    where the loop's peak demand leaves its bank a register for it: the
+    saving is in bytes, too little to spill another value for.
     """
-    cheaper = ctx.copy_cheaper(value)
+    cheaper = ctx.copy_cheaper(value) and _has_room(ctx, value, loop)
+    members = ctx.loop_members[loop]
     for use in value.uses:
         if not isinstance(use, OpOperand) or use.owner.block not in members:
             continue
@@ -1105,6 +1100,31 @@ def _reads_in_place(ctx: RegAllocContext, value: Value, members: set[Block]) -> 
         ):
             return True
     return False
+
+
+def _has_room(ctx: RegAllocContext, value: Value, loop: Loop[Block]) -> bool:
+    """Whether the registers of `value`'s bank hold the peak demand of `loop`,
+    which counts `value` if it lives through the loop, but for the function
+    arguments that live through it unread: the callee-saved registers above
+    all, which leave theirs for a push and a pop per call."""
+    peak = ctx.loop_pressure.get(loop)
+    if peak is None:
+        return False
+    header = loop.members[0]
+    assert isinstance(header, Block)
+    passing = [
+        live
+        for live in ctx.liveness[header].live_in
+        if isinstance(live.owner, Block)
+        and not live.owner.ins
+        and live not in ctx.loop_uses[loop]
+    ]
+    return all(
+        peak[bank.name] - sum(1 for live in passing if bank.domain(live.type))
+        <= len(bank.registers)
+        for bank in ctx.pressure_banks
+        if bank.domain(value.type)
+    )
 
 
 def _rematerialization_cost(state: RegAllocState, value: Value) -> float:
@@ -2922,7 +2942,7 @@ def _entry_state(
                 loop_entry
                 and carried is not None
                 and _clobbered(avoid_units, register)
-                and not _reads_in_place(ctx, argument, ctx.loop_members[carried.loop])
+                and not _reads_in_place(ctx, argument, carried.loop)
             )
             or (
                 len(block.ins) > 1
@@ -4678,9 +4698,7 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
         function, ctx.liveness, loop_info, ctx.frequencies, ctx.copy_register_class
     )
     ctx.value_order = _value_order(function)
-    _prepare_loop_costs(ctx)
-    if pressure is not None:
-        _measure_loop_pressure(ctx, pressure)
+    _prepare_loop_costs(ctx, pressure)
     _coalesce_spill_slots(ctx, function)
 
     entry = function.entry()

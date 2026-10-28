@@ -458,12 +458,18 @@ A read in a fixed register, a tied read the instruction overwrites, and an
 edge operand feeding a block argument need a copy anyway; recreating the
 constant there costs no more instructions. In bytes it can: x86's 64-bit
 immediates take a ten-byte `movabs` where a copy takes three, so a tied
-read of one counts as a read in place (the target's `copy_cheaper`), and
-the loop keeps it in a register where the pressure leaves room. XXH64's
-loop multiplies four words by PRIME64_2, each `imul` overwriting it; the
-loop now copies it from a register four times a round instead of rebuilding
-it (test/x86/regalloc/xxh64_rounds_asm.mi). Loop-entry pressure budgets limit how many
-constants can remain in registers alongside the other live-through values.
+read of one counts as a read in place (the target's `copy_cheaper`) where
+the loop has a register for it: where its peak demand, less the function
+arguments that pass through it unread, fits the bank (`_has_room()`). Those
+arguments are mostly the callee-saved registers, which leave the loop their
+registers for a push and a pop per call. A byte saving is not worth a spill:
+it trades no instruction for an instruction, often in an outer loop, as in
+SIBsim4's `link_msps`. XXH64's loop multiplies four words by PRIME64_2, each
+`imul` overwriting it; the loop copies it from a register four times a round
+instead of rebuilding it, while `best_row`'s inner loop, which needs every
+register, rebuilds it (test/x86/regalloc/xxh64_rounds_asm.mi). Loop-entry
+pressure budgets limit how many constants can remain in registers alongside
+the other live-through values.
 Their estimated recreation cost
 includes the header frequency. When it exceeds four times their definition
 frequency (the initial store/reload cost scale), they prefer registers that
@@ -847,10 +853,11 @@ try to store from the removed argument definition.
 
 A rematerializable invariant whose loop uses all require a fixed-register,
 tied, or phi copy does not reserve a register. Recreating it at those uses costs
-no more than the copy, but for tied reads of a value `copy_cheaper` names. Invariants with an in-place use remain eligible, as do
+no more than the copy, but for tied reads of a value `copy_cheaper` names
+in a loop with room for it. Invariants with an in-place use remain eligible, as do
 unused values carried through an inner loop to a later use, within the budget.
 
-Before allocation, `_measure_loop_pressure()` records each loop's peak demand
+Before allocation, `_prepare_loop_costs()` records each loop's peak demand
 per bank, including nested loops, from the pressure of the loops' blocks that
 carrying invariants measured, measured again only if it changed the function. Values whose next-use distance is below the
 loop-exit penalty compete for compatible free registers without a pressure cap.

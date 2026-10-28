@@ -4,11 +4,13 @@
 // The copy of the prime from a register is three bytes where rebuilding it
 // is a ten-byte `movabs`, so the loop keeps it in a register of its own
 // for those reads too, with RBX saved for the copies (doc/regalloc.md,
-// "Choosing locations").
+// "Choosing locations"). best_row's inner loop has no register to spare
+// for the prime, and rebuilds it for each `imul` instead of spilling %n.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
 declare ptr @xxh64_rounds(ptr, ptr, ptr) #0
+declare i64 @best_row(ptr, i64, i64, ptr) #0
 declare i64 @llvm.fshl.i64(i64, i64, i64)
 attributes #0 = { nounwind "target-cpu"="raptorlake" }
 }
@@ -126,5 +128,134 @@ func @xxh64_rounds {
 // 	cmpq	%rdx, %rax
 // 	jbe	.LBB0_1
 // 	popq	%rbx
+// 	retq
+// ```
+func @best_row {
+  attributes nounwind "target-cpu"="raptorlake"
+  ^entry(%0:state, %rows:llvm<ptr>, %n:llvm<i64>, %len:llvm<i64>, %params:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [0]
+    %5:llvm<i64> = g.iconst [1]
+    %6:llvm<i64> = g.iconst [1]
+    %7:llvm<i64> = g.iconst [-4417276706812531889]
+    %8:llvm<i64> = g.iconst [3]
+    %9:llvm<i64> = g.iconst [8]
+    %10:llvm<i64> = g.iconst [48]
+    %11:llvm<i64> = g.iconst [40]
+    %12:llvm<i64> = g.iconst [32]
+    %13:llvm<i64> = g.iconst [24]
+    %14:llvm<i64> = g.iconst [16]
+    %15:llvm<i64> = g.iconst [8]
+    %p1:llvm<ptr> = g.ptr_add %params, %15
+    %p2:llvm<ptr> = g.ptr_add %params, %14
+    %p3:llvm<ptr> = g.ptr_add %params, %13
+    %p4:llvm<ptr> = g.ptr_add %params, %12
+    %p5:llvm<ptr> = g.ptr_add %params, %11
+    %c0:llvm<i64>, %16:state = g.load [align=8] %params, %0
+    %c1:llvm<i64>, %17:state = g.load [align=8] %p1, %0
+    %c2:llvm<i64>, %18:state = g.load [align=8] %p2, %0
+    %c3:llvm<i64>, %19:state = g.load [align=8] %p3, %0
+    %c4:llvm<i64>, %20:state = g.load [align=8] %p4, %0
+    %c5:llvm<i64>, %21:state = g.load [align=8] %p5, %0
+    %p6:llvm<ptr> = g.ptr_add %params, %10
+    %c6:llvm<i64>, %22:state = g.load [align=8] %p6, %0
+    %23:state = g.state_join %16:state, %17:state, %18:state, %19:state, %20:state, %21:state, %22:state
+    g.br
+    > ^outer %23, %4, %3
+  ^outer(%24:state, %i:llvm<i64>, %best:llvm<i64>):
+    %gep.prep.6:llvm<i64> = g.mul [flags=("nsw")] %i, %9
+    %slot:llvm<ptr> = g.ptr_add %rows, %gep.prep.6
+    %row:llvm<ptr>, %25:state = g.load [align=8] %slot, %24
+    g.br
+    > ^inner %25, %2, %1
+  ^inner(%26:state, %j:llvm<i64>, %acc:llvm<i64>):
+    %lsr.shl:llvm<i64> = g.shl %j, %8
+    %scevgep:llvm<ptr> = g.ptr_add %row, %lsr.shl
+    %w:llvm<i64>, %27:state = g.load [align=8] %scevgep, %26
+    %m:llvm<i64> = g.mul %w, %7
+    %t0:llvm<i64> = g.add %m, %c0
+    %t1:llvm<i64> = g.xor %t0, %c1
+    %t2:llvm<i64> = g.add %t1, %c2
+    %t3:llvm<i64> = g.xor %t2, %c3
+    %t4:llvm<i64> = g.add %t3, %c4
+    %t5:llvm<i64> = g.xor %t4, %c5
+    %t6:llvm<i64> = g.add %t5, %c6
+    %acc.next:llvm<i64> = g.add %acc, %t6
+    %j.next:llvm<i64> = g.add %j, %6
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %j.next, %len
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^inner %27, %j.next, %acc.next
+    > ^row.done %27
+  ^row.done(%28:state):
+    %higher:llvm<i1> = g.icmp [pred=$g.ugt] %acc.next, %best
+    %best.next:llvm<i64> = g.select %higher, %acc.next, %best
+    %i.next:llvm<i64> = g.add [flags=("nuw")] %i, %5
+    %rows.more:llvm<i1> = g.icmp [pred=$g.ult] %i.next, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %rows.more
+    > ^outer %28, %i.next, %best.next
+    > ^exit %28
+  ^exit(%29:state):
+    g.return
+    > ^abi_exit %29, %best.next
+  ^abi_exit(%30:state, %31:llvm<i64>):
+}
+// ```output
+// best_row:
+// 	pushq	%rbp
+// 	pushq	%r15
+// 	pushq	%r14
+// 	pushq	%r13
+// 	pushq	%r12
+// 	pushq	%rbx
+// 	pushq	%rax
+// 	movq	%rdi, (%rsp)
+// 	movq	48(%rcx), %rax
+// 	movq	40(%rcx), %r8
+// 	movq	32(%rcx), %r9
+// 	movq	24(%rcx), %r10
+// 	movq	16(%rcx), %r11
+// 	movq	8(%rcx), %rbx
+// 	movq	(%rcx), %rcx
+// 	xorl	%r14d, %r14d
+// 	xorl	%ebp, %ebp
+// 	jmp	.LBB1_2
+// 	.p2align	4
+// .LBB1_1:
+// 	movq	(%rsp), %rdi
+// .LBB1_2:
+// 	movq	(%rdi,%r14,8), %r15
+// 	movq	%r15, %r13
+// 	xorl	%r15d, %r15d
+// 	xorl	%r12d, %r12d
+// 	.p2align	4
+// .LBB1_3:
+// 	movabsq	$14029467366897019727, %rdi
+// 	imulq	(%r13,%r15,8), %rdi
+// 	addq	%rcx, %rdi
+// 	xorq	%rbx, %rdi
+// 	addq	%r11, %rdi
+// 	xorq	%r10, %rdi
+// 	addq	%r9, %rdi
+// 	xorq	%r8, %rdi
+// 	addq	%rax, %rdi
+// 	addq	%rdi, %r12
+// 	incq	%r15
+// 	cmpq	%rdx, %r15
+// 	jb	.LBB1_3
+// 	cmpq	%rbp, %r12
+// 	cmovaq	%r12, %rbp
+// 	incq	%r14
+// 	cmpq	%rsi, %r14
+// 	jb	.LBB1_1
+// 	movq	%rbp, %rax
+// 	popq	%rcx
+// 	popq	%rbx
+// 	popq	%r12
+// 	popq	%r13
+// 	popq	%r14
+// 	popq	%r15
+// 	popq	%rbp
 // 	retq
 // ```
