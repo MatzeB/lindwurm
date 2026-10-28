@@ -43,12 +43,13 @@ of the pinned core was busy. Unless an entry says otherwise:
 ## 2026-10-28: whole-register values read narrow move narrow
 
 `x86 regalloc: move whole-register values read only narrow as narrow
-values` (branch `claude_2_narrow_defs`, `716035d6`, measured as `ef8c617d`,
-which generates the same code) against main `ccb8007a`, each from a
-pinned worktree. DynamoRIO executed instructions and bytes of the
-benchmark's own image (`-e '' --profile-summary --code-bytes`),
-`-march=native`, no timing; the totals below are bench.py's, without
-alignment padding. Every workload passes its check. State
+values` (branch `claude_2_narrow_defs`, `458d11c4`, measured before the
+rebase onto main `a95dc153` as `ef8c617d`, which generates the same code as
+the commit did then) against main `ccb8007a`, each from a pinned worktree.
+DynamoRIO executed instructions and bytes of the benchmark's own image
+(`-e '' --profile-summary --code-bytes`), `-march=native`, no timing;
+the totals below are bench.py's, without alignment padding. Every
+workload passes its check. State
 `~/llparse_bench_state_claude2_round_20261025`; runs zstd
 `work/run-alfdtwfo`, SPEC `work/run-d23lrfic`, LLVM `work/run-yrtovmw0`.
 SPEC: the 11 train workloads of gcc, gobmk, hmmer and libquantum. LLVM:
@@ -88,7 +89,8 @@ libquantum 44,623 → 44,457; the LLVM workloads together 18,625,549 →
 18,582,915.
 
 Per function, counted without nops: in zstd 6 functions lose more than
-1,000 instructions and none gains, the most `ZSTD_compressBlock_fast_extDict_generic`
+1,000 instructions and none gains, the most
+`ZSTD_compressBlock_fast_extDict_generic`
 (−6.4M in `ref` and in `decompress`), where a reload that is now 32 bits
 leaves an identity `movl` that late combining removes. In SPEC 67 lose,
 none gains; gobmk's `do_find_defense` loses the most (−1.9M in `arend`).
@@ -104,15 +106,16 @@ and the 8-byte one moved from `(%rsp)` to `0x8(%rsp)` or `0x10(%rsp)` (lua
 
 A follow-up put the most accessed object at offset 0 where the
 displacement bytes estimated from block frequencies said that saves bytes
-(`d07aa681`, runs zstd `work/run-8cin30g3`, SPEC `work/run-8n0uyebt`,
-LLVM `work/run-r_jm3396`, against `ef8c617d`). It changes no executed
+(`a0a0e768`, measured as `d07aa681` on `ccb8007a`, runs zstd
+`work/run-8cin30g3`, SPEC `work/run-8n0uyebt`, LLVM `work/run-r_jm3396`,
+against `ef8c617d`). It changes no executed
 instruction count beyond siod's conservative stack scan, and executed
 bytes by zstd +140,625,437, SPEC −177,416,772, LLVM −17,431,982,726, of
 which huffbench `compdecomp` −17,262,192,990 and `luaD_precall`
 −892,903,328. gobmk's `find_connection_moves` (+400M in `arend`) and
 `hashtable_partially_clear` (+140M) lose more than `do_trymove` gains:
 the frequencies rank a large local above the spill slots, which move
-beyond 8-bit reach. It was reverted (`0b1ba0a5`; TODO.md).
+beyond 8-bit reach. It was reverted (`cfbda572`; TODO.md).
 
 
 ## 2026-10-28: block placement against llc, the hottest pending chain next
