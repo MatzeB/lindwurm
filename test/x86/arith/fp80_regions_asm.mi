@@ -1,0 +1,311 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @region_shared(double) uwtable
+declare double @region_loop(double, i32) uwtable
+declare i1 @region_empty()
+declare double @region_call(double) uwtable
+declare double @region_join(double, i1) uwtable
+declare i1 @region_edge(double, i32, ptr) uwtable
+}
+g = import generic
+func @region_shared {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %a:llvm<x86_fp80> = g.fpext %x
+    %shared:llvm<x86_fp80> = g.fadd %a, %1
+    %b:llvm<x86_fp80> = g.fsub %shared, %a
+    %c:llvm<x86_fp80> = g.fmul %shared, %b
+    %d:llvm<x86_fp80> = g.fdiv %c, %shared
+    %result:llvm<double> = g.fptrunc %d
+    g.return
+    > ^exit %0, %result
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// region_shared:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	.Lconst.region_shared.v128.0000000000003fff8000000000000000(%rip), %xmm1
+// 	movups	%xmm1, (%rsp)
+// 	fldt	(%rsp)
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	fld	%st(1)
+// 	fsubp	%st, %st(1)
+// 	fld	%st(1)
+// 	fmulp	%st, %st(1)
+// 	fdivp	%st, %st(1)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.region_shared.v128.0000000000003fff8000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	16383
+// ```
+func @region_loop {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<double>, %count:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %a:llvm<x86_fp80> = g.fpext %x
+    g.br
+    > ^loop %0, %count, %a
+  ^loop(%4:state, %lsr.iv:llvm<i32>, %value:llvm<x86_fp80>):
+    %next:llvm<x86_fp80> = g.fadd %value, %3
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %4
+    > ^loop %4, %lsr.iv.next, %next
+  ^exit(%5:state):
+    %difference:llvm<x86_fp80> = g.fsub %next, %a
+    %result:llvm<double> = g.fptrunc %difference
+    g.return
+    > ^abi_exit %5, %result
+  ^abi_exit(%6:state, %7:llvm<double>):
+}
+// ```output
+// region_loop:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	.Lconst.region_loop.v128.0000000000003fff8000000000000000(%rip), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	.p2align	4
+// .LBB1_1:
+// 	movups	%xmm1, (%rsp)
+// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm2
+// 	decl	%edi
+// 	jne	.LBB1_1
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fsubrp	%st, %st(1)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.region_loop.v128.0000000000003fff8000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	16383
+// ```
+func @region_call {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+0]
+    %region_empty:llvm<ptr> = g.global [@region_empty]
+    %2:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %a:llvm<x86_fp80> = g.fpext %x
+    %b:llvm<x86_fp80> = g.fadd %a, %2
+    %c:llvm<x86_fp80> = g.fsub %b, %a
+    %empty:llvm<i1>, %3:state = g.call [function_type=llvm<"i1 ()">] %region_empty, %0
+    %d:llvm<x86_fp80> = g.fdiv %b, %b
+    %sum:llvm<x86_fp80> = g.fadd %c, %d
+    %result:llvm<double> = g.fptrunc %sum
+    %checked:llvm<double> = g.select %empty, %result, %1
+    g.return
+    > ^exit %3, %checked
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// region_call:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	movups	%xmm0, (%rsp)
+// 	callq	region_empty@PLT
+// 	testb	$1, %al
+// 	jne	.LBB2_2
+// 	movsd	.Lconst.region_call.f64.bff0000000000000(%rip), %xmm0
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB2_2:
+// 	.cfi_def_cfa_offset 80
+// 	movups	.Lconst.region_call.v128.0000000000003fff8000000000000000(%rip), %xmm0
+// 	movups	(%rsp), %xmm1
+// 	movups	%xmm0, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldl	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
+// 	fld	%st(0)
+// 	fdivp	%st, %st(1)
+// 	movups	%xmm1, 16(%rsp)
+// 	fldl	16(%rsp)
+// 	movups	%xmm0, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fsubp	%st, %st(1)
+// 	faddp	%st, %st(1)
+// 	fstpl	32(%rsp)
+// 	movups	32(%rsp), %xmm0
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.region_call.f64.bff0000000000000:
+// 	.quad	13830554455654793216
+// .section	.rodata
+// .Lconst.region_call.v128.0000000000003fff8000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	16383
+// ```
+func @region_join {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<double>, %choose:llvm<i1>):
+    %1:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %2:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %a:llvm<x86_fp80> = g.fpext %x
+    g.br [probabilities=(0x40000000, 0x40000000)] %choose
+    > ^yes %0
+    > ^no %0
+  ^yes(%3:state):
+    %plus:llvm<x86_fp80> = g.fadd %a, %2
+    g.br
+    > ^join %3, %plus
+  ^no(%4:state):
+    %minus:llvm<x86_fp80> = g.fsub %a, %1
+    g.br
+    > ^join %4, %minus
+  ^join(%5:state, %value:llvm<x86_fp80>):
+    %d:llvm<x86_fp80> = g.fsub %value, %a
+    %r:llvm<double> = g.fptrunc %d
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<double>):
+}
+// ```output
+// region_join:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	.Lconst.region_join.v128.0000000000003fff8000000000000000(%rip), %xmm1
+// 	testb	$1, %dil
+// 	je	.LBB3_2
+// 	movups	%xmm1, (%rsp)
+// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	jmp	.LBB3_3
+// .LBB3_2:
+// 	movups	%xmm1, (%rsp)
+// 	fldt	(%rsp)
+// 	fsubrp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// .LBB3_3:
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	fsubrp	%st, %st(1)
+// 	fstpl	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.region_join.v128.0000000000003fff8000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	16383
+// ```
+func @region_edge {
+  attributes uwtable
+  ^entry(%0:state, %x:llvm<double>, %count:llvm<i32>, %out:llvm<ptr>):
+    %region_empty:llvm<ptr> = g.global [@region_empty]
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %3:llvm<x86_fp80> = g.fconst [0x1p+0]
+    %a:llvm<x86_fp80> = g.fpext %x
+    g.br
+    > ^loop %0, %count, %a
+  ^loop(%4:state, %lsr.iv:llvm<i32>, %value:llvm<x86_fp80>):
+    %next:llvm<x86_fp80> = g.fadd %value, %3
+    %5:state = g.store [align=1, volatile=true] %next, %out, %4
+    %lsr.iv.next:llvm<i32> = g.add %lsr.iv, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.iv.next, %1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %5
+    > ^loop %5, %lsr.iv.next, %next
+  ^exit(%6:state):
+    %empty:llvm<i1>, %7:state = g.call [function_type=llvm<"i1 ()">] %region_empty, %6
+    g.return
+    > ^abi_exit %7, %empty
+  ^abi_exit(%8:state, %9:llvm<i1>):
+}
+// ```output
+// region_edge:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	movups	%xmm0, (%rsp)
+// 	fldl	(%rsp)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	.Lconst.region_edge.v128.0000000000003fff8000000000000000(%rip), %xmm1
+// 	.p2align	4
+// .LBB4_1:
+// 	movups	%xmm1, (%rsp)
+// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	fld	%st(0)
+// 	fstpt	(%rsi)
+// 	decl	%edi
+// 	.cfi_remember_state
+// 	jne	.LBB4_1
+// 	jmp	.Lx87_edge4_0
+// .LBB4_2:
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	jmp	region_empty@PLT
+// .Lx87_edge4_0:
+// 	.cfi_restore_state
+// 	fstp	%st(0)
+// 	jmp	.LBB4_2
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.region_edge.v128.0000000000003fff8000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	16383
+// ```

@@ -112,12 +112,29 @@ The programs' own code, without padding, ratio to llpc:
   totals compare directly.
 
 
+## 2026-10-28: bounded x87 regions and indivisible call-result drains (task 3)
+
+The next task-3 code change retains **one** mirrored extended value across
+shared expressions and compatible block arguments. Every predecessor must
+provide the chosen value; edges leaving the region pop it. Nearest-use
+retention, reverse binary operations, direct last-use consumption and expanded
+frequency-weighted costs choose the plan. XMM copies remain, and all allocator
+experiments remain default-off. Calls and their native ST0/ST1 drains now form
+one pseudo, preventing independent arithmetic or calls from interleaving with
+an undrained result. Other return computations finish before ST0/ST1 fills.
+
+New LLVM IR runtime checks cover shared DAGs, phi loops, joins, partial edge
+exits, empty stacks at calls and repeated execution beyond **2^63**. Assembly
+captures include edge trampolines and their source CFI rows. Existing memory,
+conversion, expression and mixed LLVM/llpc ABI checks remain the oracle.
+Measurements will be recorded below against the immutable code commit.
+
 ## 2026-10-28: external fp80 ABI and libm boundaries (task 3)
 
 Scalar fp80 arguments now use **16-byte aligned, 16-byte stack slots** with
 **10-byte** accesses. Return bridges populate/drain ST0/ST1, including third
 and fourth float/double aggregate members, pairs of extended members,
-unused results and invoke normal continuations. Large aggregate results use
+unused results and normal invoke returns. Large aggregate results use
 the existing hidden memory result. fp80 `va_arg` consumes the aligned
 overflow area without advancing GP/XMM cursors. The internal x87 stack is
 empty at actual calls; fixed ST values exist only at the result boundary.

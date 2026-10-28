@@ -32,6 +32,8 @@ Nothing here emits unwind information yet; see TODO.md.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ir.ir import INVALID_BLOCK, Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
@@ -58,7 +60,7 @@ from mir.mistate import type_state
 
 from .. import isel
 from ..gen import instructions as insn
-from ..gen.registers import CLS_GR64, R_RAX, R_RDX, R_ST0, R_ST1
+from ..gen.registers import CLS_GR64, R_RAX, R_RDX
 from . import _isel_atomics
 from .isel_context import X86ISel
 from .legalize import X86_SCALAR_LEGALIZATION
@@ -266,92 +268,32 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
         else (result,)
     )
 
-    x87 = any(
-        isinstance(part.type, FixedRegisterResult)
-        and part.type.register in (R_ST0, R_ST1)
-        for part in results
-    )
-    if x87:
-        # Drain ST0/ST1 on the normal continuation, never after the invoke
-        # terminator or on the exception edge, where no result exists.
-        continuation = Block(parent=ctx.function)
-        set_value_name(continuation, f"{get_value_name(normal)}.fp80.result")
-        ctx.function.blocks.insert(-1, continuation)
-        incoming_state = continuation.add_argument(type_state)
-        arguments = []
-        for part in results:
-            assert isinstance(part.type, FixedRegisterResult)
-            arguments.append(
-                continuation.add_argument(FixedRegisterResult(part.type.register))
-            )
-        edge = block.add_successor(continuation)
-        edge.add_operand(state)
-        for part in results:
-            edge.add_operand(part)
-        return_type = g.attr(llvm_invoke, "function_type").return_type
-        types = scalar_parts(return_type) or (return_type,)
-        bridged_state, converted = isel._isel_fp80.bridge_abi(
-            ctx,
-            llvm_invoke,
-            arguments,
-            types,
-            [
-                part.type.register
-                for part in results
-                if isinstance(part.type, FixedRegisterResult)
-            ],
-            incoming_state,
-            returning=False,
-            block=continuation,
-        )
-        if struct:
-            ctx.aggregate_parts[g.result_value(llvm_invoke)] = converted
-        else:
-            isel_map_value(ctx, llvm_invoke, converted[0])
-        values = tuple(
-            converted[0] if value is g.result_value(llvm_invoke) else value
-            for value in edge_values(ctx, source_block, normal)
-        )
-        isel._isel_jumptarget(
-            ctx,
-            source_block,
-            normal,
-            source=continuation,
-            state=bridged_state,
-            values=values,
-        )
-        new_mi_operation(insn.I_JMP_1, continuation)
-    else:
-        # Substitute scalar results on the normal edge. Void invokes have only
-        # state, and edge_values has already expanded aggregate results.
-        values: list[Value] = []
-        for value in edge_values(ctx, source_block, normal):
-            if result is not None and value is g.result_value(llvm_invoke):
-                value = result
-            values.append(value)
-        if results:
-            predecessors = [edge.source for edge in normal.ins]
-            if len(set(predecessors)) == 1:
-                isel._add_block_arguments(ctx, normal)
-                arguments: list[Value] = []
-                for part in results:
-                    part_type = part.type
-                    assert isinstance(part_type, FixedRegisterResult)
-                    arguments.append(
-                        isel_block(ctx, normal).add_argument(
-                            FixedRegisterResult(part_type.register)
-                        )
-                    )
-                values.extend(results)
-                if struct:
-                    ctx.aggregate_parts[g.result_value(llvm_invoke)] = tuple(arguments)
-                else:
-                    isel_map_value(ctx, llvm_invoke, arguments[0])
-            elif result is not None:
-                isel_map_value(ctx, llvm_invoke, result)
-        isel._isel_jumptarget(
-            ctx, source_block, normal, state=state, values=tuple(values)
-        )
+    # Substitute scalar results on the normal edge. Void invokes have only
+    # state, and edge_values has already expanded aggregate results.
+    values: list[Value] = []
+    for value in edge_values(ctx, source_block, normal):
+        if result is not None and value is g.result_value(llvm_invoke):
+            value = result
+        values.append(value)
+    if results:
+        predecessors = [edge.source for edge in normal.ins]
+        if len(set(predecessors)) == 1:
+            isel._add_block_arguments(ctx, normal)
+            arguments: list[Value] = []
+            for part in results:
+                part_type = part.type
+                assert isinstance(part_type, (FixedRegisterResult, RegisterClassResult))
+                arguments.append(
+                    isel_block(ctx, normal).add_argument(replace(part_type))
+                )
+            values.extend(results)
+            if struct:
+                ctx.aggregate_parts[g.result_value(llvm_invoke)] = tuple(arguments)
+            else:
+                isel_map_value(ctx, llvm_invoke, arguments[0])
+        elif result is not None:
+            isel_map_value(ctx, llvm_invoke, result)
+    isel._isel_jumptarget(ctx, source_block, normal, state=state, values=tuple(values))
     # The landing pad: the unwinder sets RAX and RDX, then on to the IR's block.
     pad = Block(parent=ctx.function)
     set_value_name(pad, f"{get_value_name(unwind)}.pad")

@@ -1,0 +1,66 @@
+// RUN: --start-before=x86.combine.x86_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare x86_fp80 @sinl(x86_fp80) memory(none) nounwind
+declare x86_fp80 @independent_calls80(x86_fp80)
+}
+g = import generic
+x = import x86
+func @independent_calls80 {
+  ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
+    %8:state = g.frame_setup %0:state
+    %9:state, %10:x.vr128 = x.X87_LOAD80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34, stack] %0:state, %8:state, %8:state, %8:state, %8:state, %8:state
+    %11:state, %12:x.st0 = x.X87_TO_ABI80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %18:state, %13:x.vr128, %8:state, %8:state, %8:state, %8:state
+    %13:x.vr128 = x.X87_FADD80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %8:state, %16:x.vr128, %19:x.vr128, %8:state, %8:state, %8:state, %8:state
+    %14:state = x.X87_STORE80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34, stack.0] %9:state, %10:x.vr128, %8:state, %8:state, %8:state, %8:state, %8:state
+    %15:state, %16:x.vr128 = x.X87_CALL__CALL64pcrel32__0F80 [@sinl@PLT, 0x1e7ffff0c0000000200000000fc8010ff007f867ffffffffffffe001f80002f9000080003c0000c3, fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %14:state, %8:state, %8:state, %8:state, %8:state, %8:state
+    %17:state = x.X87_STORE80 [fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34, stack.1] %15:state, %20:x.vr128, %8:state, %8:state, %8:state, %8:state, %8:state
+    %18:state, %19:x.vr128 = x.X87_CALL__CALL64pcrel32__0F80 [@sinl@PLT, 0x1e7ffff0c0000000200000000fc8010ff007f867ffffffffffffe001f80002f9000080003c0000c3, fp80.scratch, fp80.scratch +16, fp80.scratch +32, fp80.scratch +34] %17:state, %8:state, %8:state, %8:state, %8:state, %8:state
+    %20:x.vr128 = x.V_SET0
+    x.RET64
+    > ^exit %11, %12, %1, %2, %3, %4, %5, %6, %7
+  ^exit(%21:state, %22:x.st0, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+  frame {
+    fp80.scratch: size=48, align=16, does_not_escape=true
+    stack: size=16, align=16, incoming=8
+    stack.0: size=16, align=16, outgoing=0
+    stack.1: size=16, align=16, outgoing=0
+  }
+}
+// ```output
+// independent_calls80:
+// 	.cfi_startproc
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	fldt	96(%rsp)
+// 	fld	%st(0)
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
+// 	fstpt	(%rsp)
+// 	callq	sinl@PLT
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fstpt	(%rsp)
+// 	movups	%xmm0, 64(%rsp)
+// 	callq	sinl@PLT
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	movups	64(%rsp), %xmm0
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	movups	%xmm0, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
+// 	movups	%xmm0, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	addq	$88, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

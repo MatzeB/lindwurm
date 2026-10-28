@@ -8,15 +8,15 @@ from math import isfinite
 from analysis.block_frequency import (
     compute_block_frequencies,
 )
-from analysis.function_cost import FunctionCost, estimate_function_cost
+from analysis.function_cost import BlockCost, FunctionCost, estimate_function_cost
 from graph.loops import compute_loopinfo
-from ir.ir import Operation, OperationName, predecessor_blocks, successor_blocks
+from ir.ir import Block, Operation, OperationName, predecessor_blocks, successor_blocks
 from mir.branch_probability import mir_branch_probabilities
 from mir.mifunction import BLOCKS_LAYOUTED, MIFunction, operation_function
 from mir.mioperation import MI_OPERATION, ControlFlowShape, MIOperationName
 from mir.traits import NO_CODE, UNSCHEDULED
 
-from . import fp80, fp80_expression
+from . import fp80, fp80_call, fp80_expression, fp80_regions
 from .gen.instructions import I_JMP_1
 from .operands import AddressOperand
 from .traits import MAY_LOAD, MAY_STORE
@@ -91,7 +91,10 @@ class X86CostModel:
             if isinstance(spec, AddressOperand) and spec.name is not None
         )
         instructions, loads, stores = fp80.expansion_counts(template, memory)
-        return self.instruction * instructions + self.load * loads + self.store * stores
+        cost = self.instruction * instructions + self.load * loads + self.store * stores
+        if fp80_call.is_call(name):
+            cost += self.load + self.store  # native call's implicit memory effects
+        return cost
 
     def opcode_cost(self, name: OperationName) -> float:
         """Also price emitted instructions that have no corresponding MIR op."""
@@ -101,7 +104,9 @@ class X86CostModel:
             or name.has_trait(NO_CODE)
         ):
             return 0.0
-        if name in fp80.OPCODES:
+        if name in fp80.OPCODES or (
+            isinstance(name, MIOperationName) and fp80_call.is_call(name)
+        ):
             assert isinstance(name, MIOperationName)
             return self._expansion_cost(name, name.asmstring)
         return (
@@ -112,7 +117,10 @@ class X86CostModel:
 
 
 def estimate_layout_cost(
-    function: MIFunction, model: X86CostModel | None = None
+    function: MIFunction,
+    model: X86CostModel | None = None,
+    *,
+    fp80_stack_regions: bool = True,
 ) -> FunctionCost:
     """Cost laid-out MIR using frequencies recomputed after layout's CFG edits.
 
@@ -125,4 +133,34 @@ def estimate_layout_cost(
     loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
     frequencies = compute_block_frequencies(loops, mir_branch_probabilities(loops))
     cost = estimate_function_cost(function, frequencies, model)
-    return FunctionCost({block: cost.blocks[block] for block in function.blocks[:-1]})
+    blocks = {block: cost.blocks[block] for block in function.blocks[:-1]}
+    if fp80_stack_regions:
+        region = fp80_regions.plan(function)
+        for block, old in tuple(blocks.items()):
+            delta = 0.0
+            for operation in block.operations:
+                name = operation.name
+                template = region.templates.get(operation)
+                if template is not None:
+                    assert isinstance(name, MIOperationName)
+                    delta += model._expansion_cost(name, template) - model(operation)
+                prefix = region.before.get(operation)
+                if prefix:
+                    delta += model.instruction
+            # Redirecting a fallthrough to an edge trampoline can add a jump.
+            index = function.blocks.index(block) + 1
+            next_block = (
+                function.blocks[index] if index < len(function.blocks) - 1 else None
+            )
+            for edge_index, edge in enumerate(block.outs):
+                if edge not in region.drops:
+                    continue
+                if edge.dest is next_block:
+                    delta += model.instruction
+                frequency = frequencies.edge_frequency(block, edge_index)
+                weight = (
+                    old.weight * frequencies.branches.probabilities[block][edge_index]
+                )
+                blocks[Block()] = BlockCost(2 * model.instruction, frequency, weight)
+            blocks[block] = BlockCost(old.static + delta, old.frequency, old.weight)
+    return FunctionCost(blocks)

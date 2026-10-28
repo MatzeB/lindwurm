@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import Field, fields, replace
+from collections.abc import Iterator, Mapping
+from dataclasses import Field, dataclass, fields, replace
 from typing import Any, TextIO
 
 from ir.ir import Operation, OperationName, Type
@@ -48,7 +49,7 @@ from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
 from x86.lifetime import LIFETIME_MARKERS
 
-from . import generic_ops
+from . import fp80_call, generic_ops
 from .division import I_DIV64r_FAST32
 from .fp80 import OPCODES as FP80_OPCODES
 from .fp80_expression import OPCODES as FP80_EXPRESSION_OPCODES
@@ -75,6 +76,23 @@ from .operands import (
 )
 from .setcc import I_SETCC32r
 from .trap import I_TRAP_KEEP, TrapProperties
+
+
+@dataclass(slots=True)
+class _X86Operations(Mapping[str, OperationName]):
+    data: dict[str, OperationName]
+
+    def __getitem__(self, key: str) -> OperationName:
+        operation = self.data.get(key) or fp80_call.lookup(key)
+        if operation is None:
+            raise KeyError(key)
+        return operation
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.data)
+
+    def __len__(self) -> int:
+        return len(self.data)
 
 
 def _operation_names() -> dict[str, OperationName]:
@@ -132,7 +150,7 @@ def _register_classes_by_name() -> dict[str, RegisterClass]:
 
 
 _OPERATIONS = _operation_names()
-_DIALECT_OPERATIONS = {
+_DIALECT_OPERATIONS: dict[str, Mapping[str, OperationName]] = {
     dialect: {
         operation.text_name or operation.name: operation
         for operation in _OPERATIONS.values()
@@ -140,6 +158,7 @@ _DIALECT_OPERATIONS = {
     }
     for dialect in ("generic", "x86")
 }
+_DIALECT_OPERATIONS["x86"] = _X86Operations(dict(_DIALECT_OPERATIONS["x86"]))
 _REGISTERS = _registers_by_name()
 _REGISTER_CLASSES = _register_classes_by_name()
 

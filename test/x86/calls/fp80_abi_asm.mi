@@ -29,6 +29,9 @@ declare i32 @invoke_check80(i1) uwtable
 declare { x86_fp80, x86_fp80 } @invoke_pair80(x86_fp80, x86_fp80)
 declare x86_fp80 @invoke_phi80(i1, x86_fp80)
 declare i1 @discard80(x86_fp80)
+declare { x86_fp80, i64 } @mixed_return80(x86_fp80)
+declare x86_fp80 @sinl(x86_fp80) memory(none) nounwind
+declare x86_fp80 @independent_calls80(x86_fp80)
 }
 g = import generic
 func @identity80 {
@@ -65,19 +68,19 @@ func @sum80 {
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
 // 	fldt	64(%rsp)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	fldt	80(%rsp)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm1
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
-// 	fldt	(%rsp)
-// 	fadd	%st(1), %st
 // 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	movups	%xmm0, (%rsp)
 // 	fldt	(%rsp)
 // 	addq	$56, %rsp
@@ -105,10 +108,14 @@ func @calls80 {
 // 	subq	$88, %rsp
 // 	.cfi_def_cfa_offset 96
 // 	fldt	96(%rsp)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
 // 	movups	%xmm0, 64(%rsp)
 // 	callq	stack_empty@PLT
+// 	movups	64(%rsp), %xmm0
+// 	movups	%xmm0, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fstpt	(%rsp)
 // 	xorl	%ecx, %ecx
 // 	testb	$1, %al
 // 	setne	%cl
@@ -121,23 +128,18 @@ func @calls80 {
 // 	andps	.Lconst.calls80.v128.0000000000003fff8000000000000000(%rip), %xmm0
 // 	movaps	%xmm0, %xmm1
 // 	orps	%xmm2, %xmm1
-// 	movups	64(%rsp), %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
-// 	fstpt	(%rsp)
 // 	movups	%xmm1, 64(%rsp)
 // 	callq	identity80@PLT
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
 // 	movups	64(%rsp), %xmm1
-// 	movups	%xmm0, 16(%rsp)
-// 	movups	%xmm1, 32(%rsp)
-// 	fldt	32(%rsp)
+// 	movups	%xmm1, 16(%rsp)
 // 	fldt	16(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm0, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	addq	$88, %rsp
@@ -223,30 +225,24 @@ func @memory80 {
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
 // 	fldt	64(%rsp)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	fld	%st(0)
 // 	fstpt	(%rdi)
 // 	movups	.Lconst.memory80.v128.0000000000003fff8000000000000000(%rip), %xmm1
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	fld	%st(0)
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm1
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
 // 	fstpt	16(%rdi)
 // 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
@@ -278,10 +274,9 @@ func @sine80 {
 // 	.cfi_def_cfa_offset 80
 // 	movups	%xmm0, 16(%rsp)
 // 	fldl	16(%rsp)
+// 	fld	%st(0)
 // 	fstpt	32(%rsp)
 // 	movups	32(%rsp), %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
 // 	fstpt	(%rsp)
 // 	callq	sinl@PLT
 // 	fstpt	16(%rsp)
@@ -309,16 +304,15 @@ func @fused80 {
 // 	subq	$104, %rsp
 // 	.cfi_def_cfa_offset 112
 // 	fldt	112(%rsp)
-// 	fstpt	48(%rsp)
-// 	movups	48(%rsp), %xmm0
+// 	fld	%st(0)
+// 	fstpt	64(%rsp)
+// 	movups	64(%rsp), %xmm0
 // 	fldt	128(%rsp)
-// 	fstpt	48(%rsp)
-// 	movups	48(%rsp), %xmm1
+// 	fstpt	64(%rsp)
+// 	movups	64(%rsp), %xmm1
 // 	fldt	144(%rsp)
-// 	fstpt	48(%rsp)
-// 	movups	48(%rsp), %xmm2
-// 	movups	%xmm0, 48(%rsp)
-// 	fldt	48(%rsp)
+// 	fstpt	64(%rsp)
+// 	movups	64(%rsp), %xmm2
 // 	fstpt	(%rsp)
 // 	movups	%xmm1, 48(%rsp)
 // 	fldt	48(%rsp)
@@ -349,16 +343,14 @@ func @remainder80 {
 // 	subq	$88, %rsp
 // 	.cfi_def_cfa_offset 96
 // 	fldt	96(%rsp)
-// 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm0
-// 	movups	%xmm0, 32(%rsp)
-// 	fldt	32(%rsp)
+// 	fld	%st(0)
+// 	fstpt	48(%rsp)
+// 	movups	48(%rsp), %xmm0
 // 	fstpt	(%rsp)
 // 	fldt	112(%rsp)
-// 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm0
-// 	movups	%xmm0, 32(%rsp)
-// 	fldt	32(%rsp)
+// 	fld	%st(0)
+// 	fstpt	48(%rsp)
+// 	movups	48(%rsp), %xmm0
 // 	fstpt	16(%rsp)
 // 	callq	fmodl@PLT
 // 	fstpt	32(%rsp)
@@ -461,24 +453,24 @@ func @variadic80 {
 // 	addq	$15, %rax
 // 	andq	$-16, %rax
 // 	fldt	(%rax)
-// 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm0
+// 	fld	%st(0)
+// 	fstpt	48(%rsp)
+// 	movups	48(%rsp), %xmm0
 // 	addq	$16, %rax
 // 	movq	%rax, 8(%rsp)
 // 	movq	8(%rsp), %rax
 // 	addq	$15, %rax
 // 	andq	$-16, %rax
 // 	fldt	(%rax)
-// 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm1
-// 	movups	%xmm0, 32(%rsp)
-// 	movups	%xmm1, 48(%rsp)
-// 	fldt	48(%rsp)
-// 	fldt	32(%rsp)
-// 	fadd	%st(1), %st
 // 	fstp	%st(1)
-// 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm0
+// 	fld	%st(0)
+// 	fstpt	48(%rsp)
+// 	movups	48(%rsp), %xmm1
+// 	movups	%xmm0, 32(%rsp)
+// 	fldt	32(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	48(%rsp)
+// 	movups	48(%rsp), %xmm0
 // 	addq	$16, %rax
 // 	movq	%rax, 8(%rsp)
 // 	movups	%xmm0, 32(%rsp)
@@ -594,12 +586,12 @@ func @invoke_check80 {
 // 	fstpt	(%rsp)
 // .Leh12_1:
 // 	callq	maybe80@PLT
-// .Leh12_2:
 // 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	movups	.Lconst.invoke_check80.v128.000000000000403e8000000000000001(%rip), %xmm1
-// 	movups	%xmm0, 16(%rsp)
-// 	movups	%xmm1, 32(%rsp)
+// 	movups	16(%rsp), %xmm1
+// .Leh12_2:
+// 	movups	.Lconst.invoke_check80.v128.000000000000403e8000000000000001(%rip), %xmm0
+// 	movups	%xmm1, 16(%rsp)
+// 	movups	%xmm0, 32(%rsp)
 // 	fldt	32(%rsp)
 // 	fldt	16(%rsp)
 // 	fucomip	%st(1), %st
@@ -621,7 +613,7 @@ func @invoke_check80 {
 // 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB12_3:
+// .LBB12_2:
 // 	.cfi_def_cfa_offset 80
 // 	movq	%rax, %rdi
 // 	callq	__cxa_begin_catch@PLT
@@ -653,7 +645,7 @@ func @invoke_check80 {
 // .Lcst_begin12:
 // 	.uleb128 .Leh12_1-.Lfunc_begin12
 // 	.uleb128 .Leh12_2-.Leh12_1
-// 	.uleb128 .LBB12_3-.Lfunc_begin12
+// 	.uleb128 .LBB12_2-.Lfunc_begin12
 // 	.uleb128 1
 // 	.uleb128 .Leh12_2-.Lfunc_begin12
 // 	.uleb128 .Lfunc_end12-.Leh12_2
@@ -696,24 +688,23 @@ func @invoke_pair80 {
 // 	subq	$88, %rsp
 // 	.cfi_def_cfa_offset 96
 // 	fldt	96(%rsp)
-// 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm0
+// 	fld	%st(0)
+// 	fstpt	48(%rsp)
+// 	movups	48(%rsp), %xmm0
 // 	fldt	112(%rsp)
-// 	fstpt	32(%rsp)
-// 	movups	32(%rsp), %xmm1
-// 	movups	%xmm0, 32(%rsp)
-// 	fldt	32(%rsp)
+// 	fstpt	48(%rsp)
+// 	movups	48(%rsp), %xmm1
 // 	fstpt	(%rsp)
 // 	movups	%xmm1, 32(%rsp)
 // 	fldt	32(%rsp)
 // 	fstpt	16(%rsp)
 // .Leh13_1:
 // 	callq	pair80@PLT
-// .Leh13_2:
 // 	fstpt	32(%rsp)
 // 	fstpt	48(%rsp)
 // 	movups	32(%rsp), %xmm0
 // 	movups	48(%rsp), %xmm1
+// .Leh13_2:
 // 	movups	%xmm1, 48(%rsp)
 // 	fldt	48(%rsp)
 // 	movups	%xmm0, 32(%rsp)
@@ -721,7 +712,7 @@ func @invoke_pair80 {
 // 	addq	$88, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
-// .LBB13_3:
+// .LBB13_2:
 // 	.cfi_def_cfa_offset 96
 // 	xorps	%xmm0, %xmm0
 // 	movups	%xmm0, 48(%rsp)
@@ -743,7 +734,7 @@ func @invoke_pair80 {
 // .Lcst_begin13:
 // 	.uleb128 .Leh13_1-.Lfunc_begin13
 // 	.uleb128 .Leh13_2-.Leh13_1
-// 	.uleb128 .LBB13_3-.Lfunc_begin13
+// 	.uleb128 .LBB13_2-.Lfunc_begin13
 // 	.uleb128 0
 // .Lcst_end13:
 // ```
@@ -793,9 +784,9 @@ func @invoke_phi80 {
 // 	fstpt	(%rsp)
 // .Leh14_1:
 // 	callq	identity80@PLT
-// .Leh14_2:
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
+// .Leh14_2:
 // 	movups	%xmm0, 16(%rsp)
 // 	fldt	16(%rsp)
 // 	addq	$72, %rsp
@@ -841,10 +832,9 @@ func @discard80 {
 // 	subq	$72, %rsp
 // 	.cfi_def_cfa_offset 80
 // 	fldt	80(%rsp)
-// 	fstpt	16(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	movups	%xmm0, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	fld	%st(0)
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
 // 	fstpt	(%rsp)
 // 	callq	identity80@PLT
 // 	fstpt	16(%rsp)
@@ -852,5 +842,85 @@ func @discard80 {
 // 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	jmp	stack_empty@PLT
+// 	.cfi_endproc
+// ```
+func @mixed_return80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %1:llvm<{ x86_fp80, i64 }> = g.poison
+    %integer:llvm<i64> = g.fptosi %x
+    %a:llvm<{ x86_fp80, i64 }> = g.insert_value [indices=(0)] %1, %x
+    %b:llvm<{ x86_fp80, i64 }> = g.insert_value [indices=(1)] %a, %integer
+    g.return
+    > ^exit %0, %b
+  ^exit(%2:state, %3:llvm<{ x86_fp80, i64 }>):
+}
+// ```output
+// mixed_return80:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	fldt	64(%rsp)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	fnstcw	32(%rsp)
+// 	fnstcw	34(%rsp)
+// 	orw	$3072, 34(%rsp)
+// 	fldcw	34(%rsp)
+// 	fistpll	16(%rsp)
+// 	fldcw	32(%rsp)
+// 	movq	16(%rsp), %rax
+// 	movups	%xmm0, (%rsp)
+// 	fldt	(%rsp)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @independent_calls80 {
+  ^entry(%0:state, %x:llvm<x86_fp80>):
+    %1:llvm<x86_fp80> = g.fconst [0x0p+0]
+    %sinl:llvm<ptr> = g.global [@sinl]
+    %a:llvm<x86_fp80>, %2:state = g.call [function_type=llvm<"x86_fp80 (x86_fp80)">] %sinl, %x, %0
+    %b:llvm<x86_fp80>, %3:state = g.call [function_type=llvm<"x86_fp80 (x86_fp80)">] %sinl, %1, %2
+    %sum:llvm<x86_fp80> = g.fadd %a, %b
+    g.return
+    > ^exit %3, %sum
+  ^exit(%4:state, %5:llvm<x86_fp80>):
+}
+// ```output
+// independent_calls80:
+// 	.cfi_startproc
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	fldt	96(%rsp)
+// 	fld	%st(0)
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
+// 	fstpt	(%rsp)
+// 	callq	sinl@PLT
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	fstpt	(%rsp)
+// 	movups	%xmm0, 64(%rsp)
+// 	callq	sinl@PLT
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm1
+// 	movups	64(%rsp), %xmm0
+// 	movups	%xmm1, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	movups	%xmm0, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fstpt	32(%rsp)
+// 	movups	32(%rsp), %xmm0
+// 	movups	%xmm0, 16(%rsp)
+// 	fldt	16(%rsp)
+// 	addq	$88, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
 // 	.cfi_endproc
 // ```

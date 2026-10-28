@@ -140,3 +140,19 @@ define i1 @discard80(x86_fp80 %x) {
   %empty = call i1 @stack_empty()
   ret i1 %empty
 }
+
+; Finish the integer conversion before filling the native return stack.
+define {x86_fp80, i64} @mixed_return80(x86_fp80 %x) {
+  %integer = fptosi x86_fp80 %x to i64
+  %a = insertvalue {x86_fp80, i64} poison, x86_fp80 %x, 0
+  %b = insertvalue {x86_fp80, i64} %a, i64 %integer, 1
+  ret {x86_fp80, i64} %b
+}
+; Read-only calls may be reordered, but each must drain its native result.
+declare x86_fp80 @sinl(x86_fp80) memory(none) nounwind
+define x86_fp80 @independent_calls80(x86_fp80 %x) {
+  %a = call x86_fp80 @sinl(x86_fp80 %x)
+  %b = call x86_fp80 @sinl(x86_fp80 0xK00000000000000000000)
+  %sum = fadd x86_fp80 %a, %b
+  ret x86_fp80 %sum
+}

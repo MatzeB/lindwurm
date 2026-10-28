@@ -130,7 +130,7 @@ backends and the i128 helper calls too.
 `x86/calling_convention.py:aggregate_members()` does not recursively flatten
 aggregates or accept wide-integer members. Scalar fp80 arguments, ST0/ST1
 results and third/fourth float/double result members now have explicit
-bridges, including invoke continuations and fp80 va_arg. `x86/isel/__init__.py:_isel_call()` rejects
+bridges, including atomic invoke result drains and fp80 va_arg. `x86/isel/__init__.py:_isel_call()` rejects
 memory results on tail calls/invokes, and `_match_tail_call()` declines
 aggregate/wide arguments and byval forwarding: its eligibility check does not
 account for multipart argument placement. Other calling conventions and
@@ -162,8 +162,10 @@ objects is a separate optimization, not missing alignment support.
 `x86/isel/_isel_fp80.py` now supports the external fp80 ABI, explicit
 memory, pure fabs/copysign/sqrt and scalar libm boundaries including fmodl and
 single-rounding fmal. Further constrained and extended intrinsics remain.
-Expanded scratch costs are implemented; shared values and block arguments
-still need stack-aware region planning. Scalar `llvm.fma` for float/double
+Expanded scratch costs and bounded stack-aware regions are implemented.
+Regions retain one mirrored value across shared expressions and compatible
+block arguments; multiple resident values, removing XMM mirrors, wider stack
+scheduling and edge reloads remain. Scalar `llvm.fma` for float/double
 has no single-rounding lowering (`_isel_intrinsics.py`); vector saturation still
 unrolls in `vector_legalize.py`, and packed bit counts in `_isel_vectors.py`
 do not select AVX-512 VPOPCNT/VPLZCNT forms. The select policy in
@@ -2537,10 +2539,11 @@ lead L10; the completed FMA-addend work also covers that review's miniGMG case.
 - **Basicmath `SolveCubic`: fp80 scratch traffic.** Internal extended
   precision uses the balanced x87 pseudos documented in `doc/x86_isel.md`:
   local expression trees now fuse into one balanced pseudo, keeping their
-  intermediate values on the x87 stack. Shared values and block arguments
-  still materialize through XMM and scratch; llc can retain them across a
-  larger region. Further work needs stack-aware region scheduling and costs
-  for expanded sequences. Preserve extended precision and the empty-stack
+  intermediate values on the x87 stack. Costed regions now retain one mirror
+  across shared expressions and compatible block arguments. XMM boundary
+  copies remain; llc can retain several values across a larger region.
+  Broader scheduling, multiple resident values and eliminating those copies
+  remain follow-ups; expanded sequences and region exits have explicit costs. Preserve extended precision and the empty-stack
   invariant at calls; never substitute double arithmetic.
 
 miniAMR repeats the vector seed-broadcast and short-row setup patterns;

@@ -191,23 +191,23 @@ func @shared {
 // 	movups	%xmm0, (%rsp)
 // 	fldl	(%rsp)
 // 	faddp	%st, %st(1)
+// 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm2
 // 	movups	%xmm1, (%rsp)
 // 	fldl	(%rsp)
-// 	movups	%xmm2, (%rsp)
-// 	fldt	(%rsp)
+// 	fld	%st(1)
 // 	fsubp	%st, %st(1)
 // 	movups	%xmm0, (%rsp)
 // 	fldl	(%rsp)
-// 	movups	%xmm2, (%rsp)
-// 	fldt	(%rsp)
+// 	fld	%st(2)
 // 	fsubp	%st, %st(1)
 // 	fmulp	%st, %st(1)
 // 	fstpl	16(%rsp)
 // 	movups	16(%rsp), %xmm0
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
+// 	fstp	%st(0)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -231,20 +231,20 @@ func @across_call {
 // 	.cfi_def_cfa_offset 80
 // 	movups	%xmm0, (%rsp)
 // 	fldl	(%rsp)
+// 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
+// 	fld	%st(0)
 // 	movups	%xmm1, (%rsp)
 // 	fldl	(%rsp)
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
 // 	faddp	%st, %st(1)
+// 	fstp	%st(1)
+// 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm1
 // 	movups	%xmm0, (%rsp)
 // 	fldt	(%rsp)
-// 	movups	%xmm1, (%rsp)
-// 	fldt	(%rsp)
-// 	fsubp	%st, %st(1)
+// 	fsubrp	%st, %st(1)
 // 	fstpl	16(%rsp)
 // 	movups	16(%rsp), %xmm0
 // 	movups	%xmm0, 48(%rsp)
@@ -287,20 +287,17 @@ func @branch_phi {
 // 	movups	16(%rsp), %xmm0
 // 	movups	%xmm1, (%rsp)
 // 	fldl	(%rsp)
+// 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm1
 // 	testb	$1, %dil
 // 	jne	.LBB7_2
 // 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
 // 	fldt	(%rsp)
-// 	fsub	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	fsubp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	fstpl	16(%rsp)
 // 	movups	16(%rsp), %xmm0
 // 	addq	$56, %rsp
@@ -309,15 +306,11 @@ func @branch_phi {
 // .LBB7_2:
 // 	.cfi_def_cfa_offset 64
 // 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	fstpl	16(%rsp)
 // 	movups	16(%rsp), %xmm0
 // 	addq	$56, %rsp
@@ -429,114 +422,87 @@ func @deep {
 // 	faddp	%st, %st(1)
 // 	faddp	%st, %st(1)
 // 	faddp	%st, %st(1)
+// 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	fstpl	16(%rsp)
 // 	movups	16(%rsp), %xmm0
 // 	addq	$56, %rsp

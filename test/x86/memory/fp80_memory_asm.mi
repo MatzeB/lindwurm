@@ -27,10 +27,9 @@ func @copy80 {
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
 // 	fldt	(%rdi)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	fstpt	(%rsi)
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
@@ -51,10 +50,9 @@ func @volatile80 {
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
 // 	fldt	(%rdi)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	fstpt	(%rsi)
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
@@ -77,19 +75,16 @@ func @add80 {
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
 // 	fldt	(%rdi)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	movups	.Lconst.add80.v128.0000000000003fff8000000000000000(%rip), %xmm1
-// 	movups	%xmm0, (%rsp)
-// 	movups	%xmm1, 16(%rsp)
-// 	fldt	16(%rsp)
+// 	movups	%xmm1, (%rsp)
 // 	fldt	(%rsp)
-// 	fadd	%st(1), %st
-// 	fstp	%st(1)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	faddp	%st, %st(1)
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	fstpt	(%rsi)
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8
@@ -189,15 +184,13 @@ func @sqrt80 {
 // 	subq	$56, %rsp
 // 	.cfi_def_cfa_offset 64
 // 	fldt	(%rdi)
-// 	fstpt	(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
-// 	fsqrt
+// 	fld	%st(0)
 // 	fstpt	16(%rsp)
 // 	movups	16(%rsp), %xmm0
-// 	movups	%xmm0, (%rsp)
-// 	fldt	(%rsp)
+// 	fsqrt
+// 	fld	%st(0)
+// 	fstpt	16(%rsp)
+// 	movups	16(%rsp), %xmm0
 // 	fstpt	(%rsi)
 // 	addq	$56, %rsp
 // 	.cfi_def_cfa_offset 8

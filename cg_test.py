@@ -175,6 +175,7 @@ class CGContext:
     select_diamonds: bool = True
     x86_isel_am_protect: bool = True
     cmov_conversion: bool = True
+    fp80_stack_regions: bool = True
     tls_descriptors: bool = False
     early_tail_duplication: int | None = None
     tail_duplication: int | None = None
@@ -399,7 +400,7 @@ def after_block_layout(
     assert isinstance(value, MIFunction)
     out = ctx.emit_cost_out
     assert out is not None
-    cost = estimate_layout_cost(value)
+    cost = estimate_layout_cost(value, fp80_stack_regions=ctx.fp80_stack_regions)
     out.write(f"Function cost after block layout for {value.name} (heuristic units):\n")
     out.write(f"  static: {cost.static:.3f}\n")
     out.write(f"  weighted per entry: {cost.weighted:.3f}\n")
@@ -1049,6 +1050,7 @@ def _emit_function(state: StageContext) -> None:
         module_exceptions=ctx.module_exceptions,
         comdat=function_comdat_group(declaration),
         footer=state.footer,
+        fp80_stack_regions=ctx.fp80_stack_regions,
     )
     if constant_pool:
         x86_emit_globals(
@@ -1617,6 +1619,12 @@ def main(argv: list[str] | None = None) -> None:
         help="keep selects branchless for comparison",
     )
     parser.add_argument(
+        "--fp80-stack-regions",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="retain profitable shared extended values on the x87 stack",
+    )
+    parser.add_argument(
         "--no-cmov-conversion",
         dest="cmov_conversion",
         action="store_false",
@@ -1807,6 +1815,7 @@ def main(argv: list[str] | None = None) -> None:
             regalloc=args.regalloc,
             carry_loop_invariants=args.carry_loop_invariants,
             regalloc_experiments=frozenset(args.regalloc_experiment),
+            fp80_stack_regions=args.fp80_stack_regions,
             scheduler=args.scheduler,
             count_clobbers=args.sethi_ullman_clobbers,
             parallel_loads=args.parallel_loads,

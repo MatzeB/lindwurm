@@ -123,6 +123,7 @@ from mir.register import Register, RegisterClass
 from mir.registers import assigned_register
 from mir.state_join import STATE_JOIN
 from mir.symbol import SymbolName
+from x86 import fp80_call
 from x86.division import I_DIV64r_FAST32
 from x86.isel.abi_phases import ABIPlan, call_argument_attributes
 from x86.isel.legalize import prune_constant_pool
@@ -2064,6 +2065,29 @@ def _isel_call(
         properties.successor_probabilities = successor_probabilities(
             g.value_block(llvm_call)
         )
+    returned_types = _isel_eh.scalar_parts(llvm_function_type.return_type) or (
+        llvm_function_type.return_type,
+    )
+    x87_results = tuple(
+        (
+            i,
+            80
+            if returned_types[i] is typ_x86_fp80
+            else 32
+            if returned_types[i] is typ_float
+            else 64,
+        )
+        for i, register in enumerate(calling_convention.return_values)
+        if register in (_isel_fp80.R_ST0, _isel_fp80.R_ST1)
+    )
+    if x87_results:
+        required = (
+            X86Feature.FeatureX87 | X86Feature.FeatureSSE1 | X86Feature.FeatureSSE2
+        )
+        if required not in ctx.policy.features:
+            raise ValueError("The x87 result ABI requires x87 and SSE2")
+        op = fp80_call.opcode(op, x87_results)
+        properties = fp80_call.properties(op, properties)
     operation = new_mi_operation(op, block, properties)
     if stack_access.state is not None:
         add_state_op(operation, op.OP_state, stack_access.state)
@@ -2105,6 +2129,8 @@ def _isel_call(
     # Calls need the aligned body stack even without explicit stack arguments.
     add_mi_operand(operation, type_state, frame_setup(ctx.function))
 
+    if x87_results:
+        _isel_fp80._scratch_addresses(ctx, operation, op)
     result_state = add_state_res(operation, op.RES_state)
     if memory_target is not None:
         isel_map_state(ctx, llvm_load, result_state)
@@ -2127,7 +2153,10 @@ def _isel_call(
     isel_map_state(ctx, llvm_call, result_state)
 
     result_constraints = [
-        FixedRegisterResult(register) for register in calling_convention.return_values
+        RegisterClassResult(CLS_VR128)
+        if register in (_isel_fp80.R_ST0, _isel_fp80.R_ST1)
+        else FixedRegisterResult(register)
+        for register in calling_convention.return_values
     ]
     if len(result_constraints) == 1 and llvm_function_type.return_type is not (
         llvm_typ_void
@@ -2141,19 +2170,6 @@ def _isel_call(
     results = tuple(
         add_reg_res_direct(operation, constraint) for constraint in result_constraints
     )
-    if not invoke and not tail:
-        returned_type = llvm_function_type.return_type
-        returned_types = _isel_eh.scalar_parts(returned_type) or (returned_type,)
-        result_state, results = _isel_fp80.bridge_abi(
-            ctx,
-            llvm_call,
-            results,
-            returned_types,
-            calling_convention.return_values,
-            result_state,
-            returning=False,
-        )
-        isel_map_state(ctx, llvm_call, result_state)
     if (
         _isel_eh.scalar_parts(g.attr(llvm_call, "function_type").return_type)
         is not None

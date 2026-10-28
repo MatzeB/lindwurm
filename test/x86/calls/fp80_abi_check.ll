@@ -3,6 +3,8 @@ target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
 @failures = internal global i32 0
 @name = private constant [9 x i8] c"fp80.abi\00"
 declare i32 @puts(ptr)
+declare {x86_fp80, i64} @mixed_return80(x86_fp80)
+declare x86_fp80 @independent_calls80(x86_fp80)
 declare i32 @invoke_check80(i1)
 declare i1 @discard80(x86_fp80)
 declare {x86_fp80, x86_fp80} @invoke_pair80(x86_fp80, x86_fp80)
@@ -39,6 +41,16 @@ done:
   ret void
 }
 define i32 @main() {
+  %mixedret = call {x86_fp80, i64} @mixed_return80(x86_fp80 0xK40008000000000000000)
+  %retfp = extractvalue {x86_fp80, i64} %mixedret, 0
+  %retint = extractvalue {x86_fp80, i64} %mixedret, 1
+  %retfpok = fcmp oeq x86_fp80 %retfp, 0xK40008000000000000000
+  %retintok = icmp eq i64 %retint, 2
+  %retok = and i1 %retfpok, %retintok
+  call void @check(i1 %retok)
+  %independent = call x86_fp80 @independent_calls80(x86_fp80 0xK00000000000000000000)
+  %indok = fcmp oeq x86_fp80 %independent, 0xK00000000000000000000
+  call void @check(i1 %indok)
   %id = call x86_fp80 @identity80(x86_fp80 0xK403E8000000000000001)
   %idok = fcmp oeq x86_fp80 %id, 0xK403E8000000000000001
   call void @check(i1 %idok)

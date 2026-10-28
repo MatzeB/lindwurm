@@ -13,6 +13,7 @@ from typing import TextIO, TypeVar, cast
 
 from ir.ir import (
     Block,
+    BlockEdge,
     Operation,
     Value,
 )
@@ -58,7 +59,7 @@ from mir.register import (
 )
 from mir.traits import NO_CODE
 
-from . import fp80_expression
+from . import fp80_expression, fp80_regions
 from .division import I_DIV64r_FAST32
 from .gen.instructions import (
     I_AVX2_SETALLONES,
@@ -319,6 +320,8 @@ class _EmitContext:
     labels: int = 0
     # The inline assembly so far, for `${:uid}`.
     inline_asm_count: int = 0
+    fp80_plan: fp80_regions.RegionPlan = field(default_factory=fp80_regions.RegionPlan)
+    fp80_bridges: dict[BlockEdge, Block] = field(default_factory=dict)
 
 
 def _symbol_name(ctx: _EmitContext, name: str) -> str:
@@ -790,7 +793,14 @@ def _emit_operation(
     assert isinstance(operation_name, MIOperationName)
     shape = operation_name.control_flow
 
-    targets = _block_targets(operation)
+    prefix = ctx.fp80_plan.before.get(operation)
+    if prefix:
+        out.write("\t" + prefix + "\n")
+    if operation is operation.block.terminator():
+        for edge in operation.block.outs:
+            if edge in ctx.fp80_bridges and ctx.cfi is not None:
+                out.write("\t.cfi_remember_state\n")
+    targets = [ctx.fp80_bridges.get(edge, edge.dest) for edge in operation.block.outs]
     # An unconditional jump to the block we are about to emit is a no-op.
     if shape is ControlFlowShape.JUMP and targets[0] is next_block:
         return
@@ -821,7 +831,7 @@ def _emit_operation(
     _check_high_byte_encoding(operation)
     invoke_begin = _begin_call_site(ctx, operation)
     out.write("\t")
-    template = (
+    template = ctx.fp80_plan.templates.get(operation) or (
         fp80_expression.assembly(operation.properties.program)
         if isinstance(operation.properties, fp80_expression.ExpressionProperties)
         else (
@@ -859,7 +869,10 @@ def _emit_operation(
             )
             operand_string = operand_to_str(operation, operand_spec)
         asmstring = asmstring.replace(f"${operand_name}", operand_string)
-    if isinstance(operation.properties, fp80_expression.ExpressionProperties):
+    if (
+        isinstance(operation.properties, fp80_expression.ExpressionProperties)
+        or operation in ctx.fp80_plan.templates
+    ):
         # Input registers are variadic; addresses append only state operands.
         # Descending indices avoid replacing input1 inside input10.
         for index in range(len(operation.operands) - 1, 0, -1):
@@ -1156,6 +1169,7 @@ def x86_emit_function(
     module_exceptions: ModuleExceptions | None = None,
     comdat: str | None = None,
     footer: bool = True,
+    fp80_stack_regions: bool = True,
 ) -> None:
     """Emit assembly using the function's laid-out block order and rewritten CFG.
     A function in the section group `comdat` (`function_comdat_group()`)
@@ -1218,12 +1232,31 @@ def x86_emit_function(
         )
 
     layout = emitted_blocks(function.blocks[:-1])
+    region_plan = (
+        fp80_regions.plan(function) if fp80_stack_regions else fp80_regions.RegionPlan()
+    )
+    bridges: dict[BlockEdge, Block] = {}
+    for block in layout:
+        dropping = [edge for edge in block.outs if edge in region_plan.drops]
+        if dropping and len(dropping) == len(block.outs):
+            terminator = block.terminator()
+            region_plan.before[terminator] = "fstp\t%st(0)"
+        else:
+            for edge in dropping:
+                bridges[edge] = Block()
     referenced_blocks = _referenced_blocks(layout)
+    referenced_blocks.update(edge.dest for edge in bridges)
     block_labels = {
         block: format.private_label(f"BB{function_number}_{index}")
         for index, block in enumerate(layout)
         if block in referenced_blocks
     }
+    block_labels.update(
+        {
+            bridge: format.private_label(f"x87_edge{function_number}_{index}")
+            for index, bridge in enumerate(bridges.values())
+        }
+    )
     tables = list(jump_tables(function))
     ctx = _EmitContext(
         out,
@@ -1238,10 +1271,20 @@ def x86_emit_function(
         cfi_rows(function) if unwind_table else None,
         lsda,
         gap_start=function_begin,
+        fp80_plan=region_plan,
+        fp80_bridges=bridges,
     )
     for index, block in enumerate(layout):
         next_block = layout[index + 1] if index + 1 < len(layout) else None
         _emit_block(ctx, block, next_block)
+
+    # Undo saved CFI rows in the reverse of their emission order. Edge pops
+    # change neither RSP nor saved registers; the row is that of their source.
+    for edge, bridge in reversed(bridges.items()):
+        out.write(f"{block_labels[bridge]}:\n")
+        if ctx.cfi is not None:
+            out.write("\t.cfi_restore_state\n")
+        out.write(f"\tfstp\t%st(0)\n\tjmp\t{block_labels[edge.dest]}\n")
 
     # Labels whose block went away, which nothing can jump to any more,
     # still need a definition for what refers to them, as llc gives them.

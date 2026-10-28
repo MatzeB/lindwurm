@@ -19,7 +19,13 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_double, typ_float, typ_x86_fp80
 from llvm_ir.types import Type as LLVMType
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationName, ReadRegister, new_mi_operation
+from mir.mioperation import (
+    FixedRegisterOperand,
+    MIOperationName,
+    ReadRegister,
+    add_mi_operand,
+    new_mi_operation,
+)
 from mir.mistack import StackObject, frame_setup
 from mir.mistate import type_state
 from mir.register import Register
@@ -495,6 +501,17 @@ def bridge_abi(
             add_reg_op(operation, spec, source)
         else:
             isel._isel_reg_op(ctx, operation, spec, source)
+    if returning:
+        # Finish every other return computation before filling ST0/ST1.
+        # These read-only dependencies also establish its ABI registers.
+        for source, register in zip(values, registers, strict=True):
+            if register in (R_ST0, R_ST1):
+                continue
+            constraint = FixedRegisterOperand(register)
+            if g.is_selected(source, ctx.function):
+                add_mi_operand(operation, constraint, source)
+            else:
+                isel._isel_reg_op_direct(ctx, operation, constraint, source)
     _scratch_addresses(ctx, operation, opcode)
     state = add_state_res(operation, opcode.RES_state)
     converted = list(values)

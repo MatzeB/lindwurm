@@ -1287,10 +1287,10 @@ results remain on the x87 stack. Repeated inputs already on that stack use
 integer conversion and comparison can terminate the expression directly.
 
 Expressions have bounded operation count, input-register demand and stack
-depth. Shared arithmetic, calls, effects and block arguments form boundaries:
-the boundary result returns to the XMM representation, and existing single-op
-pseudos handle expressions that cannot be covered. Every pseudo leaves the x87
-stack empty, including across branches and calls. No stack-register allocator
+depth. Shared arithmetic, calls, effects and block arguments remain XMM
+boundaries in MIR; single-op pseudos handle expressions that cannot be covered.
+The ordinary expansion balances each pseudo. The costed region planner below
+can retain a stack mirror across these boundaries. No stack-register allocator
 is needed. The program records its variadic operand indices and register
 classes so verification, register allocation and operand remapping see every
 input. The emitter validates stack depth and balance before expansion.
@@ -1317,13 +1317,38 @@ expose source/destination registers, frame addresses and EFLAGS clobbers to the
 normal backend. Comparisons materialize a boolean inside the pseudo; subsequent
 branches test that value, avoiding an unrematerializable flags dependency across
 blocks. The assembler expands each pseudo's instruction sequence after register
-allocation. Fusion removes scratch traffic within expression trees; shared and cross-block
-values still materialize. This is a bounded tree selector rather than a
-function-wide x87 scheduler. The cost model expands each pseudo's template,
+allocation. Fusion removes scratch traffic within expression trees. The cost
+model expands each pseudo's template,
 counting instructions and each scratch read/write, including control-word
 accesses and register-stack duplicates. Labels cost nothing. Conditional
 conversion sequences conservatively include both paths in their static cost;
 these weights do not estimate execution latency or ambient rounding effects.
+
+`x86/fp80_regions.py` plans bounded stack residency over the final allocated
+and laid-out MIR, without changing MIR or allocator decisions. It retains a
+single extended value as a stack mirror, while keeping the XMM boundary copy
+for ordinary allocation, spilling and reconciliation. Subsequent expressions
+read the mirror through stack-register duplicates. A last use at the start of
+a program consumes it directly; simple binary expressions can reverse their
+input order with a reverse subtraction/division where needed. Nearest future
+use chooses which result to retain. A block argument or dominating value may
+remain resident only when every predecessor can provide the corresponding
+value without an edge reload. Conflicting demands and unavailable incoming
+values fall back to balanced boundaries.
+
+Calls, inline assembly, opaque x87 operations, and expressions needing the
+whole physical stack terminate residency. An edge leaving a region pops its
+mirror. A shared pop goes before the terminator; a path-specific pop uses a
+small emission trampoline. The trampoline preserves the source's unwind row
+with paired CFI state directives. No new scratch access occurs outside an
+existing frame-dependent pseudo, and epilogues need no private memory access.
+The planner counts expanded instructions and memory accesses, including
+retention duplicates, pops and edge jumps, weighted by block frequencies.
+It admits only a cheaper plan. Post-layout cost reports use the selected
+expansions and edge costs. `--no-fp80-stack-regions` in `cg_test.py` and `llpc`
+selects the balanced expansion for comparisons. Retaining multiple values,
+eliminating the mirrored XMM copies, broader stack scheduling, and edge
+reloads remain future work; there is no general x87 spill allocator.
 
 Explicit fp80 memory operations use balanced load/store pseudos. Their user
 memory operand is exactly ten bytes (`fldt`/`fstpt`), even when unaligned or
@@ -1342,11 +1367,15 @@ representation and stores outgoing values through the same memory pseudos.
 ABI slot size; it consumes no GP or XMM save-area slot.
 
 Extended return members use ST0/ST1. A stateful bridge populates those fixed
-registers before the return epilogue, or drains them immediately after a call.
+registers before the return epilogue. Every other returned value is a dependency
+of that bridge, so its computation finishes before the native stack fills.
+`x86/fp80_call.py` combines each native call and its ST0/ST1 drain into one
+indivisible scheduling unit, producing ordinary XMM results. Independent
+arithmetic and calls cannot execute while an undrained native result exists.
 Third/fourth float or double aggregate members use the same bridges, with
 rounding to their semantic type when consumed. Unused call results are still
-drained. Invokes drain on a dedicated normal continuation; the exception edge
-has no result. Thus the internal representation crosses CFG edges normally,
+drained. An invoke's drain executes immediately after the native call on its
+normal path; an exception leaves from the call before any result access. Thus the internal representation crosses CFG edges normally,
 and every actual call begins with an empty x87 stack. These boundary values
 need no ordinary x87 spill allocator or allocator policy change. Tail-call
 optimization is conservatively declined where a bridge or fp80 stack argument
