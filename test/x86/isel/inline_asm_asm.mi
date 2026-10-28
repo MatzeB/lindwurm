@@ -39,7 +39,7 @@ func @control_word {
 // 	.cfi_startproc
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	leaq	(%rsp), %rax
+// 	movq	%rsp, %rax
 // 	#APP
 // 	fnstcw (%rax)
 // 	#NO_APP

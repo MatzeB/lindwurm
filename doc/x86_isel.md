@@ -1992,7 +1992,8 @@ library instead (TODO.md, "Library calls LLVM's backend expands").
 A plain 64-bit LEA with just a base and zero displacement becomes a MOV.
 Both preserve flags, so this also works across a live comparison. An RSP
 base saves the SIB byte that LEA requires; equal source and destination
-registers then use ordinary identity-copy removal. Stateful frame anchors,
+registers then use ordinary identity-copy removal when there is no ordering
+input. Frame-ordering inputs remain on the MOV. State-producing frame anchors,
 relocations, indexed/scaled addresses and narrowing LEAs retain their forms.
 `test/x86/frame_layout/identity_lea.mi` covers these boundaries.
 

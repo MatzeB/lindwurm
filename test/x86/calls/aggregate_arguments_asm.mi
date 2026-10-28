@@ -325,7 +325,7 @@ func @call_four {
 // 	subq	$40, %rsp
 // 	.cfi_def_cfa_offset 48
 // 	movq	%rdi, %rax
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	movq	%rax, %rsi
 // 	callq	check_four@PLT
 // 	movq	(%rsp), %rax
@@ -362,7 +362,7 @@ func @call_doubles {
 // 	.cfi_startproc
 // 	subq	$40, %rsp
 // 	.cfi_def_cfa_offset 48
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	callq	check_doubles@PLT
 // 	movsd	(%rsp), %xmm0
 // 	movsd	8(%rsp), %xmm1
@@ -409,7 +409,7 @@ func @call_array {
 // 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 32
 // 	movq	%rdi, %rax
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	movq	%rax, %rsi
 // 	callq	check_array@PLT
 // 	movl	(%rsp), %eax

@@ -109,7 +109,7 @@ func @sqlite3VdbeCursorMoveto {
 // 	.cfi_def_cfa_offset 32
 // 	movq	(%rdi), %rax
 // 	movq	48(%rdi), %rdx
-// 	leaq	(%rsp), %r8
+// 	movq	%rsp, %r8
 // 	xorl	%ecx, %ecx
 // 	movq	%rdi, 8(%rsp)
 // 	movq	%rax, %rdi
@@ -144,7 +144,7 @@ func @sqlite3VdbeCursorMoveto {
 // .LBB0_6:
 // 	.cfi_def_cfa_offset 32
 // 	movq	(%rax), %rdi
-// 	leaq	(%rsp), %rsi
+// 	movq	%rsp, %rsi
 // 	callq	sqlite3BtreeNext@PLT
 // 	testl	%eax, %eax
 // 	je	.LBB0_8

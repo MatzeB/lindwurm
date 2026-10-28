@@ -46,7 +46,9 @@ from mir.mioperation import (
     RegisterClassResult,
     add_mi_operand,
     clobbered_register_units,
+    operand_constraints,
 )
+from mir.mistate import StateType
 from mir.registers import assigned_register, step_backward
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
@@ -581,6 +583,8 @@ def _identity_copy(operation: Operation, extensions: KnownExtensions) -> bool:
     behind it stay what they were."""
     if operation.name not in (I_MOV64rr, I_MOV32rr):
         return False
+    if len(operation.operands) != 1:
+        return False  # Keep explicit frame/state dependencies on a copy.
     source = operation.operands[0].value
     if assigned_register(operation.results[0]) is not assigned_register(source):
         return False
@@ -595,17 +599,20 @@ def _identity_copy(operation: Operation, extensions: KnownExtensions) -> bool:
 def _copy_lea(operation: Operation) -> Operation:
     """A plain 64-bit base with zero displacement is a flag-preserving copy.
 
-    In particular MOV avoids LEA's SIB byte for an RSP base. Keep stateful
-    frame anchors, relocations, scaled/indexed and narrowing forms intact.
+    In particular MOV avoids LEA's SIB byte for an RSP base. Preserve frame
+    dependencies; keep state-producing anchors and other address forms intact.
     """
-    if (
-        operation.name is not I_LEA64r
-        or len(operation.operands) != 1
-        or len(operation.results) != 1
-    ):
+    if operation.name is not I_LEA64r or len(operation.results) != 1:
         return operation
     address = operation.properties.src
-    if address.base != 0 or address.index != -1 or address.segment is not None:
+    if address.base < 0 or address.index != -1 or address.segment is not None:
+        return operation
+    constraints = operand_constraints(operation)
+    if any(
+        not isinstance(constraint, StateType)
+        for index, constraint in enumerate(constraints)
+        if index != address.base
+    ):
         return operation
     constant = address.address
     if constant is not None and (
@@ -615,7 +622,12 @@ def _copy_lea(operation: Operation) -> Operation:
     ):
         return operation
     replacement = Operation(I_MOV64rr, INVALID_BLOCK, I_MOV64rr.properties_type())
-    add_reg_op(replacement, I_MOV64rr.OP_src, operation.operands[0].value)
+    add_reg_op(replacement, I_MOV64rr.OP_src, operation.operands[address.base].value)
+    for index, operand in enumerate(operation.operands):
+        if index != address.base:
+            constraint = constraints[index]
+            assert isinstance(constraint, StateType)
+            add_mi_operand(replacement, constraint, operand.value)
     result = add_reg_res(replacement, I_MOV64rr.RES_dst)
     assert isinstance(result.type, RegisterClassResult)
     result.type._register = assigned_register(operation.results[0])

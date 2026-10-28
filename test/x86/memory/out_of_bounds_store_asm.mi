@@ -61,7 +61,7 @@ func @lost_callee_saved {
 // 	movq	%rdi, %r15
 // 	.p2align	4
 // .LBB0_2:
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	movq	%r15, %rsi
 // 	callq	use@PLT
 // 	decq	%r14
@@ -112,7 +112,7 @@ func @bounds {
 // 	movups	.Lconst.bounds.v128.00000000000000010000000000000001(%rip), %xmm0
 // 	movups	%xmm0, (%rsp)
 // 	movl	$2, 16(%rsp)
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	xorl	%esi, %esi
 // 	callq	use@PLT
 // 	addq	$24, %rsp

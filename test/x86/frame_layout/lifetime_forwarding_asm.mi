@@ -83,7 +83,7 @@ func @forward {
 // 	retq
 // .LBB0_4:
 // 	.cfi_def_cfa_offset 48
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	callq	use@PLT
 // 	testb	$1, %al
 // 	jne	.LBB0_3

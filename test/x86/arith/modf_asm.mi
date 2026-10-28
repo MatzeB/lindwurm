@@ -31,7 +31,7 @@ func @fraction_plus_twice_integral {
 // 	.cfi_startproc
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	callq	modf@PLT
 // 	movsd	(%rsp), %xmm1
 // 	movaps	%xmm1, %xmm2
@@ -56,7 +56,7 @@ func @integral_f32 {
 // 	.cfi_startproc
 // 	pushq	%rax
 // 	.cfi_def_cfa_offset 16
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	callq	modff@PLT
 // 	movss	(%rsp), %xmm0
 // 	popq	%rax

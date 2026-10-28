@@ -341,7 +341,7 @@ func @call_huge {
 // 	subq	$328, %rsp
 // 	.cfi_def_cfa_offset 336
 // 	movq	%rdi, %rax
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	movl	$40, %ecx
 // 	movq	%rax, %rsi
 // 	rep;movsq (%rsi), %es:(%rdi)
@@ -374,7 +374,7 @@ func @call_make {
 // 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 32
 // 	movq	%rdi, %rax
-// 	leaq	(%rsp), %rdi
+// 	movq	%rsp, %rdi
 // 	movq	%rax, %rsi
 // 	callq	check_make@PLT
 // 	movq	16(%rsp), %rax

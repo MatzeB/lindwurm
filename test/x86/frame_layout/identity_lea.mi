@@ -109,3 +109,39 @@ func @stateful_anchor scheduled registers_assigned {
 //   ^exit(%out_s:state, %out:x.rax):
 // }
 // ```
+
+// Frame address resolution appends the base after an ordering dependency.
+func @frame_dependency scheduled registers_assigned {
+  ^entry(%s:state, %stack:x.rsp):
+    %copy:x.gr64[x.rax] = x.LEA64r [0(#1)] %s:state, %stack:x.gr64
+    x.RET64
+    > ^exit %s, %copy
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @frame_dependency scheduled registers_assigned {
+//   ^entry(%s:state, %stack:x.rsp):
+//     %0:x.gr64[x.rax] = x.MOV64rr %stack:x.gr64, %s:state
+//     x.RET64
+//     > ^exit %s, %0
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```
+
+// Keep the ordering input even when the register copy is an identity.
+func @identity_with_dependency scheduled registers_assigned {
+  ^entry(%s:state, %p:x.rax):
+    %copy:x.gr64[x.rax] = x.LEA64r [0(#1)] %s:state, %p:x.gr64
+    x.RET64
+    > ^exit %s, %copy
+  ^exit(%out_s:state, %out:x.rax):
+}
+// ```output
+// func @identity_with_dependency scheduled registers_assigned {
+//   ^entry(%s:state, %p:x.rax):
+//     %0:x.gr64[x.rax] = x.MOV64rr %p:x.gr64, %s:state
+//     x.RET64
+//     > ^exit %s, %0
+//   ^exit(%out_s:state, %out:x.rax):
+// }
+// ```

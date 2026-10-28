@@ -45,7 +45,7 @@ func @density {
 // 	.cfi_def_cfa_offset 352
 // 	movq	%rdi, 8(%rsp)
 // 	leaq	16(%rsp), %rdi
-// 	leaq	(%rsp), %rsi
+// 	movq	%rsp, %rsi
 // 	callq	init@PLT
 // 	xorl	%eax, %eax
 // 	movq	8(%rsp), %rcx
