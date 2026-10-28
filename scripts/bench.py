@@ -60,6 +60,14 @@ other benchmarks continue. Clang compiles the programs' sources in parallel
   default-off heuristic from the same checkout.
 - `llc`: `llc -O3` (`-O2` before 2026-10-28).
 
+--toolchain selects clang, clang++, llc and objdump: `llvm23` (default) or
+`llvm21`, the root flake's bench-llvm23 (LLVM 23.1.0) or bench-llvm21
+(21.1.8), built with Nix once per --state and kept under STATE/toolchains;
+`path`, the ones on PATH in the shell's environment; `path:DIR`, those in
+DIR. A pinned toolchain goes first on PATH, without the shell's Nix compiler
+wrapper flags. The JSON results and the cache keys record its store path and
+the compilers' versions (doc/bench.md, "Toolchain").
+
 There is no clang configuration: `clang -O3` on the optimized IR would
 optimize it a second time, which is not a baseline.
 
@@ -135,9 +143,10 @@ These runs need no quiet machine and go in parallel (`-j`). Select one
 argument variant by its full name, such as `bigfib@th_75000`; a source path
 selects all its variants.
 
-Nix builds the pinned tools/dynamorio client on first use; setup failures
-report SETUP. Unsupported process behavior or a failed profile reports
-DYNAMORIO with a --profiler callgrind hint, without caching partial counts.
+Nix builds the root flake's pinned DynamoRIO (tools/dynamorio) once per
+--state; setup failures report SETUP. Unsupported process behavior or a
+failed profile reports DYNAMORIO with a --profiler callgrind hint, without
+caching partial counts.
 The validated process protocol is fork followed by execve. Successful
 execveat/fexecve, concurrent exec and vfork/posix_spawn are rejected.
 PROGRAM.dynamorio is a manifest of disjoint process/image segments;
@@ -227,7 +236,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts import asm_summary, bolt_profile, dynamorio
+from scripts import asm_summary, bolt_profile, dynamorio, toolchain
 
 normalize_mnemonic = asm_summary.normalize_mnemonic
 split_instruction = asm_summary.split_instruction
@@ -340,6 +349,57 @@ def benchmark_environment(environment: dict[str, str]) -> dict[str, str]:
 
 
 BENCHMARK_ENV = benchmark_environment(dict(os.environ))
+# The --toolchain of this run, with the store path of a pinned one.
+TOOLCHAIN: dict[str, str | None] = {"spec": "path", "store": None}
+
+
+def toolchain_environment(
+    environment: dict[str, str], directory: Path
+) -> dict[str, str]:
+    """`environment` with `directory` first on PATH and without the flags a
+    Nix shell gives its own compiler wrappers: the wrapper in `directory`
+    adds its own, and the shell must not change what a pinned clang does."""
+    result = {
+        name: value
+        for name, value in environment.items()
+        if not name.startswith(TOOL_PREFIXES)
+    }
+    result["PATH"] = os.pathsep.join(
+        filter(None, (str(directory), environment.get("PATH")))
+    )
+    return result
+
+
+def configure_toolchain(spec: str, state: Path) -> None:
+    """Make clang, clang++, llc and objdump come from the --toolchain `spec`
+    (scripts/toolchain.py) in every compiler process and cache key."""
+    global CLANG_ENV
+    store = None
+    try:
+        selected = toolchain.parse_toolchain(spec)
+        directory = selected.directory
+        if selected.package:
+            store = toolchain.flake_package(selected.package, state=state)
+            directory = store / "bin"
+    except toolchain.ToolchainError as error:
+        fail(f"--toolchain {spec}: {error}")
+    if directory is not None:
+        if not (directory / "clang").is_file() or not (directory / "llc").is_file():
+            fail(f"--toolchain {spec}: {directory} has no clang and llc")
+        CLANG_ENV = without_self_rpath(
+            {
+                **toolchain_environment(dict(os.environ), directory),
+                "NIX_ENFORCE_NO_NATIVE": "0",
+                "NIX_HARDENING_ENABLE": "",
+            }
+        )
+    tool_version.cache_clear()
+    TOOLCHAIN["spec"] = spec
+    TOOLCHAIN["store"] = str(store) if store else None
+    clang = tool_version("clang")["version"].splitlines()[0]
+    print(f"toolchain {spec}: {clang}", file=sys.stderr)
+
+
 # Attributes llc acts on that our backend ignores: IR with them is not a fair
 # comparison.
 IGNORED_ATTRIBUTES = re.compile(
@@ -599,7 +659,9 @@ def git_version(root: Path) -> str:
 @functools.cache
 def tool_version(tool: str) -> dict[str, str]:
     return {
-        "path": str(Path(shutil.which(tool) or tool).resolve()),
+        "path": str(
+            Path(shutil.which(tool, path=CLANG_ENV.get("PATH")) or tool).resolve()
+        ),
         "version": checked_run([tool, "--version"]),
     }
 
@@ -3161,7 +3223,7 @@ def cached_dynamorio(
     benchmark: Benchmark, exe: Path, build: Path, expected_returncode: int = 0
 ) -> float:
     """Collect a validated run with process manifests and the shared rows cache."""
-    tools = dynamorio.setup()
+    tools = dynamorio.setup(build)
     key = {
         "expected_exit": expected_returncode,
         "runtime": runtime_key(benchmark, exe, build),
@@ -4322,6 +4384,14 @@ def main() -> None:
         "repeatable (default package: benchmark)",
     )
     parser.add_argument(
+        "--toolchain",
+        default=toolchain.DEFAULT_TOOLCHAIN,
+        help="where clang, clang++, llc and objdump come from: llvm21 or llvm23, "
+        "the flake's pinned bench-llvm21 or bench-llvm23 (built with Nix once "
+        "per --state), path, the ones on PATH, or path:DIR "
+        "(default: %(default)s)",
+    )
+    parser.add_argument(
         "--march",
         default="native",
         help="-march for building the IR, '' for none (default: %(default)s)",
@@ -4461,6 +4531,7 @@ def main() -> None:
         args.instruction_db = args.instruction_db.expanduser().resolve()
         args.callgrind = True
 
+    configure_toolchain(args.toolchain, args.build)
     args.work_name = create_work_directory(args.build, args.work_name)
     print(f"artifacts: {args.build / args.work_name}", file=sys.stderr)
     run_benchmarks(args)
@@ -4793,7 +4864,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
         setup_error = ""
         if profiler == "dynamorio":
             try:
-                dynamorio.setup()
+                dynamorio.setup(args.build)
             except (RuntimeError, OSError, subprocess.SubprocessError) as error:
                 setup_error = f"DynamoRIO SETUP; try --profiler callgrind: {error}"
 
@@ -4934,6 +5005,11 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     "launch_affinity": sorted(os.sched_getaffinity(0)),
                     "timing_controller_affinity": sorted(timing_affinity(cpu)),
                     "march": args.march,
+                    "toolchain": {
+                        **TOOLCHAIN,
+                        "clang": tool_version("clang"),
+                        "llc": tool_version("llc"),
+                    },
                     "work_directory": str(args.build / args.work_name),
                     "ir_sha256": ir_hashes,
                     "configs": [

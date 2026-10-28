@@ -1,12 +1,15 @@
 {
-  description = "Reproducible LLVM TableGen JSON for llparse's x86 backend";
+  description = "llparse: LLVM TableGen tables, pinned benchmark toolchains and DynamoRIO";
 
   # LLVM 23 is only on the unstable branch so far; flake.lock pins the
-  # revision.
+  # revision. DynamoRIO and its client stay on the nixpkgs 26.05 revision
+  # they were first built with, so their store paths and the client's bytes,
+  # which benchmark cache keys hash, do not move with the tables.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.nixpkgs-dynamorio.url = "github:NixOS/nixpkgs/nixos-26.05";
 
   outputs =
-    { nixpkgs, ... }:
+    { self, nixpkgs, nixpkgs-dynamorio, ... }:
     let
       systems = [
         "x86_64-linux"
@@ -14,6 +17,22 @@
         "x86_64-darwin"
         "aarch64-darwin"
       ];
+      # The compilers of `scripts/bench.py --toolchain llvmNN`: clang and
+      # clang++ with Nix's wrapper (and through it binutils' objdump and
+      # ld), llc and opt. Nothing else builds them.
+      benchToolchain =
+        pkgs: llvm:
+        pkgs.symlinkJoin {
+          name = "llparse-bench-llvm-${llvm.llvm.version}";
+          paths = [
+            llvm.clang
+            llvm.llvm
+          ];
+          passthru.llvmVersion = llvm.llvm.version;
+        };
+      dynamorio = import ./tools/dynamorio {
+        pkgs = nixpkgs-dynamorio.legacyPackages.x86_64-linux;
+      };
     in
     {
       packages = nixpkgs.lib.genAttrs systems (
@@ -43,12 +62,44 @@
               '';
         in
         {
+          # What `make generated` builds (x86/llvmtables/README).
           default = tables;
+          tablegen = tables;
+          # The earlier name of the same package.
           x86-tables = tables;
+          # LLVM 21.1.8 made the IR and the llc baseline of every
+          # doc/benchmark_log.md entry before 2026-10-29; 23.1.0, the
+          # release of the tables, is bench.py's default.
+          bench-llvm21 = benchToolchain pkgs pkgs.llvmPackages_21;
+          bench-llvm23 = benchToolchain pkgs llvm;
         }
         # The binary instrumentation of `scripts/bench.py --profiler bolt`
         # (doc/bench.md), which works on Linux ELF files only.
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux { bolt = llvm.bolt; }
+        // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # bench.py's default instruction profiler (tools/dynamorio).
+          dynamorio = dynamorio.joined;
+        }
+      );
+
+      apps.x86_64-linux.dynamorio = dynamorio.app;
+
+      devShells = nixpkgs.lib.genAttrs systems (
+        system:
+        let
+          pkgs = import nixpkgs { inherit system; };
+        in
+        {
+          # The pinned compilers of bench.py's default on PATH, for running
+          # llc, clang or scripts/bench_diff.py by hand; cc is the same clang.
+          bench = (pkgs.mkShell.override { stdenv = pkgs.llvmPackages_23.stdenv; }) {
+            packages = [ self.packages.${system}.bench-llvm23 ];
+          };
+        }
+        // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # DynamoRIO's SDK and tools, for developing the client.
+          dynamorio = dynamorio.shell;
+        }
       );
     };
 }

@@ -17,6 +17,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from scripts import toolchain
+
 OPTIONS = ("-max_elide_jmp", "0", "-max_elide_call", "0")
 FORMAT = 3
 
@@ -46,20 +48,17 @@ class Tools:
         }
 
 
-@lru_cache(maxsize=1)
-def setup() -> Tools:
-    """Build the locked source derivation; Nix reuses unchanged store outputs."""
-    flake = Path(__file__).resolve().parent.parent / "tools/dynamorio"
-    result = subprocess.run(
-        ["nix", "build", "--no-link", "--print-out-paths", f"path:{flake}"],  # noqa: S607 - Nix from the development environment
-        capture_output=True,
-        text=True,
-        timeout=1800,
-        check=False,
-    )
-    if result.returncode:
-        raise RuntimeError(f"DynamoRIO setup: {result.stderr[-1200:]}")
-    root = Path(result.stdout.strip())
+# The files the flake's dynamorio package is built from.
+INPUTS = (*toolchain.FLAKE_FILES, toolchain.ROOT / "tools/dynamorio")
+
+
+@lru_cache(maxsize=4)
+def setup(state: Path | None = None) -> Tools:
+    """Build the flake's dynamorio package, once per state directory."""
+    try:
+        root = toolchain.flake_package("dynamorio", INPUTS, state)
+    except toolchain.ToolchainError as error:
+        raise RuntimeError(f"DynamoRIO setup: {error}") from error
     version = subprocess.run(
         [str(root / "bin64/drrun"), "-version"],
         capture_output=True,

@@ -1,10 +1,10 @@
-{
-  description = "Pinned DynamoRIO profiler for llparse";
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
-  outputs = { self, nixpkgs }:
+# The pinned DynamoRIO profiler of `scripts/bench.py` and its client, built
+# with nixpkgs 26.05 (`nixpkgs-dynamorio` in the root flake.lock); the root
+# flake.nix exposes them as packages.dynamorio, apps.dynamorio and
+# devShells.dynamorio (README.md).
+{ pkgs }:
+    # Indented as in the flake.nix this file was before.
     let
-      system = "x86_64-linux";
-      pkgs = nixpkgs.legacyPackages.${system};
       dynamorioUnfixed = pkgs.llvmPackages_21.stdenv.mkDerivation {
         pname = "dynamorio";
         version = "11.3.0-1";
@@ -62,23 +62,23 @@
         if [ "''${1-}" = drrun ]; then shift; fi
         exec ${dynamorio}/bin/drrun "$@"
       '';
-    in {
-      packages.${system} = { inherit dynamorio client; default = pkgs.symlinkJoin {
-          name = "llparse-dynamorio-11.3.0-1"; paths = [ dynamorio client ];
-        }; };
-      apps.${system} = {
-        dynamorio = {
-          type = "app";
-          program = "${launcher}/bin/dynamorio";
-          meta.description = "Run the pinned DynamoRIO launcher";
-        };
-        default = self.apps.${system}.dynamorio;
+    in
+    {
+      inherit dynamorio client;
+      # What bench.py runs: the runtime and the client joined.
+      joined = pkgs.symlinkJoin {
+        name = "llparse-dynamorio-11.3.0-1";
+        paths = [ dynamorio client ];
       };
-      devShells.${system}.default = pkgs.mkShell {
+      app = {
+        type = "app";
+        program = "${launcher}/bin/dynamorio";
+        meta.description = "Run the pinned DynamoRIO launcher";
+      };
+      shell = pkgs.mkShell {
         packages = [ dynamorio pkgs.cmake pkgs.ninja pkgs.python3 pkgs.valgrind
           pkgs.llvmPackages_21.clang pkgs.llvmPackages_21.llvm ];
         DynamoRIO_DIR = "${dynamorio}/cmake";
         DYNAMORIO_CLIENT = "${client}/lib/libinstruction_counts.so";
       };
-    };
-}
+    }

@@ -35,6 +35,13 @@ def _bench() -> ModuleType:
 bench = _bench()
 
 
+@pytest.fixture(autouse=True)
+def _toolchain_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """bench.main() would build the pinned toolchain with Nix; these tests use
+    the compilers on PATH (test/unit/test_toolchain.py tests the selection)."""
+    monkeypatch.setattr(bench, "configure_toolchain", lambda *_: None)
+
+
 def test_padding_goes_in_front_of_all_code(tmp_path: Path) -> None:
     asm = tmp_path / "x.s"
     asm.write_text("\t.text\n\t.globl\tf\nf:\n\tretq\n")
@@ -2128,7 +2135,7 @@ def test_untimed_inputs_are_instruction_profiled(
     monkeypatch.setattr(bench, "cached_callgrind", lambda *_args: 10)
     monkeypatch.setattr(bench, "cached_dynamorio", lambda *_args: 10)
     monkeypatch.setattr(bench, "cached_bolt", lambda *_args: (10, {}))
-    monkeypatch.setattr(bench.dynamorio, "setup", lambda: None)
+    monkeypatch.setattr(bench.dynamorio, "setup", lambda _state: None)
     if profiler == "rejected":
         monkeypatch.setattr(bench, "cached_dynamorio", _rejected_dynamorio)
     if profiler == "setup":

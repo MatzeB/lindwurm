@@ -13,8 +13,9 @@ to reclaim space without removing reusable `data/` entries.
 takes it out again. Outside a Nix shell its library may not find
 `libstdc++`; test_bench.py then skips the database test.
 
-Instruction profiling defaults to DynamoRIO, built from the locked
-`tools/dynamorio` flake with Nix. `--profiler callgrind` selects Valgrind;
+Instruction profiling defaults to DynamoRIO, the root flake's `dynamorio`
+package, built with Nix. The compilers come from the same flake by default
+(see "Toolchain"). `--profiler callgrind` selects Valgrind;
 `--profiler bolt` selects BOLT. See "DynamoRIO profiling" below for setup
 and process limits.
 
@@ -42,6 +43,58 @@ Every configuration compiles the same optimized IR: `llpc` with cg_test.py
   not a baseline of code generation. The clang columns of earlier log
   entries are that re-optimized IR. clang remains the compiler that makes
   the IR from the sources.
+
+## Toolchain
+
+`--toolchain` says where clang, clang++, llc and objdump come from, for the
+IR, linking, the `llc` configuration and the disassembly; it does not change
+llpc, DynamoRIO or perf.
+
+- `llvm23` (the default) and `llvm21`: the root flake's packages
+  `bench-llvm23` (LLVM 23.1.0, the release of the TableGen tables) and
+  `bench-llvm21` (21.1.8), each clang and clang++ with Nix's wrapper, which
+  brings binutils' objdump and ld, llc and opt, from the nixpkgs revision
+  `flake.lock` pins for the tables.
+- `path`: the compilers on PATH, with the shell's environment as it is,
+  which is how every run went before 2026-10-29.
+- `path:DIR`: the compilers in DIR, handled like a pinned toolchain.
+
+| Flake output | Built by | What |
+|---|---|---|
+| `packages.tablegen` (also `default`, `x86-tables`) | `make generated` | TableGen dump of X86.td (x86/llvmtables/README) |
+| `packages.bench-llvm21`, `bench-llvm23` | bench.py `--toolchain` | clang, clang++, llc, opt, objdump |
+| `packages.dynamorio` | bench.py's DynamoRIO profiler | runtime and client (tools/dynamorio) |
+| `packages.bolt` | `nix build .#bolt`, by hand | `llvm-bolt` for `--profiler bolt` |
+| `apps.dynamorio` | `nix run .#dynamorio -- ...` | the pinned `drrun` |
+| `devShells.bench` | `nix develop .#bench` | bench-llvm23 on PATH, for llc, `bench_diff.py compile` or `simpllc.sh` by hand |
+| `devShells.dynamorio` | `nix develop .#dynamorio` | DynamoRIO's SDK, CMake, Valgrind, for the client |
+
+`make generated` builds only the tables, bench.py only the compilers and
+DynamoRIO. All of them come from one `flake.lock`: `nixpkgs` (unstable) for
+the tables and compilers, `nixpkgs-dynamorio` (26.05) for DynamoRIO, which
+keeps the revision of its first build, so its store path and client, which
+profile keys hash, stay what they were.
+
+bench.py builds a package once per `--state`: the link
+`STATE/toolchains/PACKAGE-HASH` names the store path and keeps it from Nix's
+garbage collector, and the hash covers `flake.nix`, `flake.lock` and, for
+DynamoRIO, `tools/dynamorio`. While the link resolves, a run starts no Nix
+and needs no network; without Nix or the network a first build fails with a
+message, and `--toolchain path` still works. The pinned toolchain goes first
+on PATH, and the variables a Nix shell sets for its own compiler wrappers
+(`NIX_CFLAGS_COMPILE`, `NIX_LDFLAGS`, the role markers) are dropped, so the
+shell does not change what the pinned clang compiles; hardening stays off
+(`NIX_HARDENING_ENABLE` empty, `NIX_ENFORCE_NO_NATIVE=0`). The JSON results
+name the toolchain, its store path and the path and version of clang and
+llc; the IR and assembly keys hash the compilers' identity and PATH, so
+the toolchains never share them.
+
+All `benchmark_log.md` entries before 2026-10-29 are against LLVM 21.1.8
+from the dev shell's PATH, with llc at `-O2` before 2026-10-28; from then
+on bench.py defaults to LLVM 23.1.0. `--toolchain llvm21` makes the IR of
+those entries again: for sqlite3 and `fib2` its SHA-256 equals that of the
+dev shell's clang 21.1.8. An update of `nixpkgs` in `flake.lock` may move
+the releases of both toolchains.
 
 ## LLVM workload selection
 
@@ -882,12 +935,13 @@ DynamoRIO is the default instruction profiler. `--profile`, empty perf events
 and `--callgrind-summary` aliases do not force Callgrind. Perf-only invocations
 still run no instruction profiler.
 
-First use builds the locked local `tools/dynamorio` flake with Nix on x86-64
-Linux. Enable Nix flakes and `nix-command`; the suite's dev shell supplies the
-compiler and LLVM tools, and need not package DynamoRIO itself. The profiler
-has its own pinned runtime and client, independent of suite flakes and the
-root TableGen flake. `nix develop path:./tools/dynamorio` supplies the tools
-for client development, including Valgrind for explicit Callgrind runs.
+First use builds the root flake's `dynamorio` package with Nix on x86-64
+Linux, once per state directory ("Toolchain"). Enable Nix flakes and
+`nix-command`; a suite's dev shell need not package DynamoRIO. The profiler
+has its own pinned runtime and client, on its own nixpkgs revision,
+independent of suite flakes, the tables and the compilers. `nix develop
+.#dynamorio` supplies the tools for client development, including Valgrind
+for explicit Callgrind runs.
 Unavailable Nix/builds produce SETUP failures naming `--profiler callgrind`;
 that alternative requires Valgrind in PATH. Policy rejections fail as
 DYNAMORIO with the same explicit alternative, rather than silently changing

@@ -3,15 +3,19 @@
 This directory supplies the default profiler for `scripts/bench.py --profile`
 (and `-e ''`, `--profile-summary`, `--instruction-db`). The old `--callgrind`
 and `--callgrind-summary` options remain aliases; use `--profiler callgrind`
-to select Valgrind explicitly. `nix build path:./tools/dynamorio` builds the
-pinned upstream DynamoRIO source and our C client. The default package joins both; `#dynamorio`
-and `#client` expose them separately. The lock pins nixpkgs 26.05. Nothing
-executes benchmark programs during a derivation. No DynamoRIO sources are
+to select Valgrind explicitly. `default.nix` describes the pinned upstream
+DynamoRIO source and our C client; the root flake.nix calls it with its
+input `nixpkgs-dynamorio`, which the root flake.lock pins to a nixpkgs 26.05
+revision, and its package `dynamorio` joins both: `nix build .#dynamorio`
+from the repository root. bench.py builds it once per state directory
+(doc/bench.md, "Toolchain"). Until 2026-10-29 this directory was a flake of
+its own with the same revision; the store paths and the client's bytes are
+the same. Nothing executes benchmark programs during a derivation. No DynamoRIO sources are
 vendored. The client and packaging are BSD-3-Clause (see LICENSE); fetched
 DynamoRIO carries its own BSD license and third-party notices.
 
-`nix run path:./tools/dynamorio -- drrun ...` runs the pinned launcher.
-`nix develop path:./tools/dynamorio` provides its SDK, CMake, Ninja, clang,
+`nix run .#dynamorio -- drrun ...` runs the pinned launcher.
+`nix develop .#dynamorio` provides its SDK, CMake, Ninja, clang,
 LLVM and Valgrind. To develop the client without rebuilding the runtime:
 
 ```sh
@@ -101,4 +105,4 @@ and an ignored child failure cannot hide a rejection. In particular, `popen`
 may use the rejected CLONE_VFORK path even when ordinary fork works. Callgrind
 may reject that workload too if libc bypasses its `pthread_atfork` probe.
 Nix with flakes enabled is required for the default; a suite dev shell need
-not include DynamoRIO because this locked flake supplies it independently.
+not include DynamoRIO because the root flake supplies it independently.

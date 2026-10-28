@@ -1,9 +1,12 @@
 .DEFAULT_GOAL := generated
 
 PYTHON ?= python3
-# The LLVM TableGen dump the tables come from: built by the Nix flake into
-# build/gen, or any dump named by LLPARSE_X86_JSON. Files in the Nix store all
-# carry the 1970 timestamp, so a stamp records when the flake was built.
+# The LLVM TableGen dump the tables come from: the Nix flake's tablegen
+# package, built into build/gen, or any dump named by LLPARSE_X86_JSON. Files
+# in the Nix store all carry the 1970 timestamp, so a stamp records when the
+# flake was built. The flake's other packages, bench.py's compilers and
+# DynamoRIO (doc/bench.md), are never built here; a change of flake.nix or
+# flake.lock for them renews the stamp, but the dump keeps its store path.
 # Beside it, the instruction descriptions of `llvm-tblgen -gen-instr-info`,
 # by default X86GenInstrInfo.inc next to a given dump.
 ifneq ($(strip $(LLPARSE_X86_JSON)),)
@@ -38,7 +41,7 @@ build/x86-tables.stamp: flake.nix flake.lock
 	  echo "or set LLPARSE_X86_JSON to an existing dump" >&2; \
 	  exit 1; }
 	mkdir -p build
-	nix build .#x86-tables --out-link build/gen
+	nix build .#tablegen --out-link build/gen
 	touch $@
 endif
 

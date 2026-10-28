@@ -190,7 +190,7 @@ Entry points, all usable directly on `.ll` files:
 | `parser_test.py` | Parse and re-print — the roundtrip test |
 | `simplify_test.py` | Print simplified generic MIR; `--combinespec` checks the rules against combinespec's examples |
 | `scanner_test.py` | Dump the token stream |
-| `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend and `llc -O3`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets; DynamoRIO is the default instruction profiler (`--profiler callgrind` or `bolt` selects alternatives); `--instruction-db` records the selected profiler's per-instruction counts in DuckDB (`uv run --group bench`) (`--help`) |
+| `scripts/bench.py` | Build, check and time llvm-test-suite programs or `.ll` files with our backend and `llc -O3`, or two checkouts against each other; pinned `perf stat`, averaged over code offsets; clang, clang++ and llc from the root flake's pinned LLVM 23.1.0 (`--toolchain llvm21`, `path` or `path:DIR` for others), DynamoRIO, from the same flake, the default instruction profiler (`--profiler callgrind` or `bolt` selects alternatives); `--instruction-db` records the selected profiler's per-instruction counts in DuckDB (`uv run --group bench`) (`--help`) |
 | `scripts/bench_diff.py` | Compare executed or static instruction classes per function between benchmark configurations or IR compiled with two checkouts, with gaps to llc (doc/bench.md) |
 | `scripts/lsr_compare.py` | Compare our strength reduction decisions with those of an `opt` built with assertions (`LSR_OPT=...`), loop by loop |
 
@@ -466,8 +466,10 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   subtarget features and each CPU's features and tuning) and `asm2mir/gen/`
   is produced by `make generated` from LLVM tablegen JSON dumps and is
   gitignored; intermediate files go to `build/`. Don't edit them. `make` builds the dump itself with the Nix
-  flake (`flake.nix`, pinned by `flake.lock`, currently LLVM 23); see
-  `x86/llvmtables/README`. An instruction gets at least the memory and
+  flake's `tablegen` package (`flake.nix`, pinned by `flake.lock`, currently
+  LLVM 23); see `x86/llvmtables/README`. The same flake pins bench.py's
+  compilers and DynamoRIO (doc/bench.md, "Toolchain"), which `make` never
+  builds. An instruction gets at least the memory and
   side effects LLVM infers for it (from `-gen-instr-info`), and with them
   state; one that should not take state goes into `NO_STATE` in
   `x86/llvmtables/make_instruction_defs.py` with the reason.

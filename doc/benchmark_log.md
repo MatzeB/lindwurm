@@ -14,7 +14,10 @@ of the pinned core was busy. Unless an entry says otherwise:
   completely, as `scripts/benchmarks.toml` lists them, compiled to `.ll` with
   `clang -O3 -DNDEBUG -w -fomit-frame-pointer` and the flags the suite adds
   for some, then by `cg_test.py` and by `llc -O2 -relocation-model=pic`
-  (`-O3` since 2026-10-28, the entry of that day). All
+  (`-O3` since 2026-10-28, the entry of that day). clang and llc were
+  LLVM 21.1.8 from the dev shell's PATH until 2026-10-28; from 2026-10-29
+  they come from bench.py's `--toolchain`, by default the flake's LLVM
+  23.1.0, and an entry names it (doc/bench.md, "Toolchain"). All
   produce the suite's reference output. Until 2026-09-26 these were 14
   (`BenchmarkGame/nsieve-bits`, `recursive`; `Shootout/ackermann`, `fib2`,
   `hello`, `nestedloop`, `sieve`, `strcat`; `Shootout-C++/ackermann`,

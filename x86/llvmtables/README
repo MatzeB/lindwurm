@@ -10,9 +10,10 @@ imports it as a namespace package inside x86. Make rebuilds a table only
 when its input or its generator changed.
 
 The input is LLVM TableGen's JSON dump of X86.td. `make` builds it with the
-Nix flake in the repository root:
+Nix flake in the repository root, its package tablegen (also the default
+package, and x86-tables, its earlier name):
 
-    nix build .#x86-tables --out-link build/gen
+    nix build .#tablegen --out-link build/gen
 
 build/gen links to the immutable build output:
 
@@ -43,7 +44,10 @@ the reason the backend orders it otherwise; generation fails for a NO_STATE
 entry LLVM gives no effects and for an instruction it does not describe. A
 change to flake.nix or flake.lock rebuilds everything; build/x86-tables.stamp
 records when the flake was last built, since files in the Nix store all carry
-the same 1970 timestamp.
+the same 1970 timestamp. The flake also holds the pinned compilers and
+DynamoRIO of scripts/bench.py (doc/bench.md, "Toolchain"), which make never
+builds; changing those leaves the dump's store path, and so the tables, as
+they are.
 
 Without Nix, set LLPARSE_X86_JSON to a dump made some other way, for example
 one shared with another worktree; X86GenInstrInfo.inc is expected beside it,
@@ -53,12 +57,12 @@ or where LLPARSE_X86_INSTR_INFO says:
 
 A flake output built before the flake wrote the descriptions has none,
 which make reports; point LLPARSE_X86_JSON at a fresh `nix build
-.#x86-tables` output.
+.#tablegen` output.
 
 To check that the dump is reproducible, force an independent rebuild and let
 Nix compare the result with the existing output:
 
-    nix build .#x86-tables --rebuild --out-link build/gen
+    nix build .#tablegen --rebuild --out-link build/gen
 
 To move to a newer LLVM, update the pinned nixpkgs (and the llvmPackages_N
 selection in flake.nix for a new major release), regenerate, and review the
@@ -66,3 +70,7 @@ generated tables and the test results before committing flake.lock:
 
     nix flake update nixpkgs
     make generated
+
+The same nixpkgs revision supplies bench.py's bench-llvm21 and bench-llvm23,
+so an update can move their releases too, and with them the IR and the llc
+baseline of every benchmark: say so in doc/benchmark_log.md.
