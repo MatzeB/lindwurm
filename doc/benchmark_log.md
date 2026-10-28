@@ -112,6 +112,27 @@ The programs' own code, without padding, ratio to llpc:
   totals compare directly.
 
 
+## 2026-10-28: task-3 x87 baseline and expanded costs
+
+Branch `codex11_x87_2` starts at project main **c40f6c7a**, fetched before
+branch creation. It includes the rebased task-2 fixes and the corrected
+narrow-definition allocation expectation. Task-3 uses default clang/llc
+**23.1.0**, native znver4, Python **3.14.7**, DynamoRIO **11.3.0-1** and perf
+**7.2.7**. The baseline report is being collected in
+`/tmp/codex11-x87-2-baseline.json`, work `run-9h7q0hjz`, with sqlite3 and
+basicmath using `-e '' --code-bytes --profile-summary`, base llpc versus llc.
+Compiler source snapshots are immutable before the following edits.
+
+The first task-3 change prices expanded x87 templates instead of charging
+one instruction per pseudo. It counts private scratch reads/writes,
+control-word accesses and stack-register duplicates. Labels are free;
+conditional templates conservatively include both paths. The existing
+expression-chain fixture has emitted cost **20**, SSE3 signed conversion
+**11**, and its SSE2 control-word fallback **22** under default unit weights.
+The literal CLI test captures these reports. These are static heuristic
+units, not benchmark cycles. No allocator policy/default changed.
+
+
 ## 2026-10-28: LLVM 23 timing baseline, zstd and sqlite3 on main 81033927
 
 The first timing round with bench.py's default toolchain, `--toolchain

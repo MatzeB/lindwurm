@@ -16,7 +16,9 @@ from mir.mifunction import BLOCKS_LAYOUTED, MIFunction, operation_function
 from mir.mioperation import MI_OPERATION, ControlFlowShape, MIOperationName
 from mir.traits import NO_CODE, UNSCHEDULED
 
+from . import fp80, fp80_expression
 from .gen.instructions import I_JMP_1
+from .operands import AddressOperand
 from .traits import MAY_LOAD, MAY_STORE
 
 
@@ -48,8 +50,13 @@ class X86CostModel:
             raise ValueError("cost model weights must be finite and nonnegative")
 
     def __call__(self, operation: Operation) -> float:
-        cost = self.opcode_cost(operation.name)
         name = operation.name
+        if isinstance(operation.properties, fp80_expression.ExpressionProperties):
+            assert isinstance(name, MIOperationName)
+            return self._expansion_cost(
+                name, fp80_expression.assembly(operation.properties.program)
+            )
+        cost = self.opcode_cost(name)
         if not isinstance(name, MIOperationName) or name.control_flow not in (
             ControlFlowShape.JUMP,
             ControlFlowShape.ALWAYS,
@@ -77,6 +84,15 @@ class X86CostModel:
             return 0.0 if targets[0] is next_block else jump_cost
         return cost + (0.0 if next_block in targets else jump_cost)
 
+    def _expansion_cost(self, name: MIOperationName, template: str) -> float:
+        memory = tuple(
+            spec.name
+            for spec in name.operands_results
+            if isinstance(spec, AddressOperand) and spec.name is not None
+        )
+        instructions, loads, stores = fp80.expansion_counts(template, memory)
+        return self.instruction * instructions + self.load * loads + self.store * stores
+
     def opcode_cost(self, name: OperationName) -> float:
         """Also price emitted instructions that have no corresponding MIR op."""
         if (
@@ -85,6 +101,9 @@ class X86CostModel:
             or name.has_trait(NO_CODE)
         ):
             return 0.0
+        if name in fp80.OPCODES:
+            assert isinstance(name, MIOperationName)
+            return self._expansion_cost(name, name.asmstring)
         return (
             self.instruction
             + self.load * name.has_trait(MAY_LOAD)

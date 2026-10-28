@@ -1318,8 +1318,11 @@ branches test that value, avoiding an unrematerializable flags dependency across
 blocks. The assembler expands each pseudo's instruction sequence after register
 allocation. Fusion removes scratch traffic within expression trees; shared and cross-block
 values still materialize. This is a bounded tree selector rather than a
-function-wide x87 scheduler. Instruction cost estimates do not yet price each
-sequence in detail.
+function-wide x87 scheduler. The cost model expands each pseudo's template,
+counting instructions and each scratch read/write, including control-word
+accesses and register-stack duplicates. Labels cost nothing. Conditional
+conversion sequences conservatively include both paths in their static cost;
+these weights do not estimate execution latency or ambient rounding effects.
 
 The external fp80 calling convention, explicit fp80 loads/stores and the other
 extended-precision intrinsics remain unsupported. This includes `llvm.fabs.f80`

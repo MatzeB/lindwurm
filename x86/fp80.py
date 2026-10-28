@@ -203,3 +203,42 @@ OPCODES = (
     FROM_UINT64,
     *TO_UINT64.values(),
 )
+
+
+def expansion_counts(
+    template: str, memory_names: tuple[str, ...]
+) -> tuple[int, int, int]:
+    """Static instructions, memory reads and writes in one expanded pseudo.
+
+    Labels are free. Private scratch accesses count just like explicit
+    memory operands. For conditional templates this conservatively includes
+    both paths; it is a static expansion cost, not a latency estimate.
+    """
+    instructions = loads = stores = 0
+    for line in template.splitlines():
+        line = line.strip()
+        if not line or line.endswith(":"):
+            continue
+        instructions += 1
+        parts = line.split(None, 1)
+        mnemonic = parts[0]
+        operands = parts[1] if len(parts) == 2 else ""
+        memory = any(f"${name}" in operands for name in memory_names)
+        if not memory:
+            continue
+        if mnemonic.startswith(("fst", "fist", "fnst", "set")):
+            stores += 1
+        elif mnemonic.startswith(("fld", "fild", "fadd", "fsub", "fmul", "fdiv")):
+            loads += 1
+        elif mnemonic.startswith("mov"):
+            destination = operands.rsplit(",", 1)[-1].strip()
+            if any(destination == f"${name}" for name in memory_names):
+                stores += 1
+            else:
+                loads += 1
+        else:
+            # Integer operations on control-word or comparison scratch.
+            loads += 1
+            destination = operands.rsplit(",", 1)[-1].strip()
+            stores += any(destination == f"${name}" for name in memory_names)
+    return instructions, loads, stores
