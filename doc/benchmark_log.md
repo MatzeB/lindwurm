@@ -151,7 +151,6 @@ No program grows; 7 of the 45 are unchanged, JM `lencod` loses the most
 (−6,496 bytes).
 
 
-||||||| parent of a8ac117e (doc: benchmark log of the narrow `test` and byte boolean commits)
 
 ## 2026-10-27: narrow `test`, 16-bit compares in 32 bits, byte booleans
 
