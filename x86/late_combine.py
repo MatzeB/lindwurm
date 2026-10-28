@@ -63,6 +63,7 @@ from .gen.instructions import (
     I_ADD64rr,
     I_DEC32r,
     I_DEC64r,
+    I_IMUL64r,
     I_INC32r,
     I_INC64r,
     I_LEA32r,
@@ -71,7 +72,9 @@ from .gen.instructions import (
     I_MOV32r0,
     I_MOV32ri,
     I_MOV32rr,
+    I_MOV64ri,
     I_MOV64rr,
+    I_MUL64r,
     I_NEG32r,
     I_NEG64r,
     I_POP64r,
@@ -462,6 +465,64 @@ def _pop_slot(add: Operation, liveness: RegisterLivenessQuery) -> None:
     _replace_adjustment(add, pop, stack_pointer, state)
 
 
+def _place_multiply_constant(operation: Operation) -> None:
+    """Put an already local, dying MOVABS in RAX instead of copying x there.
+
+    Full signed and unsigned products are symmetric, including their high
+    halves and defined flags. Exclusive uses avoid extra rematerialization;
+    the original variable's physical register must survive until the multiply.
+    """
+    if operation.name not in (I_IMUL64r, I_MUL64r) or len(operation.operands) != 2:
+        return
+    copied, constant = (operand.value for operand in operation.operands)
+    move, immediate = copied.owner, constant.owner
+    if (
+        not isinstance(move, Operation)
+        or move.name is not I_MOV64rr
+        or len(move.operands) != 1
+        or len(move.results) != 1
+        or len(copied.uses) != 1
+        or not isinstance(immediate, Operation)
+        or immediate.name is not I_MOV64ri
+        or immediate.operands
+        or len(immediate.results) != 1
+        or len(constant.uses) != 1
+        or move.block is not operation.block
+        or immediate.block is not operation.block
+    ):
+        return
+    variable = move.operands[0].value
+    register = assigned_register(variable)
+    assert register is not None
+    if register.register_units & R_RAX.register_units:
+        return  # Materializing the constant would overwrite the variable.
+    operations = operation.block.operations
+    end = operations.index(operation)
+    start = max(0, end - 8)
+    window = operations[start:end]
+    if move not in window or immediate not in window:
+        return
+    if window.index(immediate) < window.index(move):
+        return  # An earlier MOVABS could overwrite a still-live old RAX.
+    # Removing the copy and retargeting MOVABS may expose x's old register.
+    # Ignore those two writes, but reject every other overlapping definition.
+    for between in window[window.index(move) + 1 :]:
+        if between is immediate:
+            continue
+        written = clobbered_register_units(between)
+        for result in between.results:
+            assigned = assigned_register(result)
+            if assigned is not None:
+                written |= assigned.register_units
+        if written & register.register_units:
+            return
+    assert isinstance(constant.type, RegisterClassResult)
+    constant.type._register = R_RAX
+    operation.operands[0].set(constant)
+    operation.operands[1].set(variable)
+    invalidate_operation(move)
+
+
 def _previous_vector_zero(operation: Operation, entry: Block) -> Value | None:
     """A dominating zero whose assigned register is still zero here.
 
@@ -668,6 +729,9 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
         raise ValueError("Late combining requires scheduled, allocated MIR")
     fixup_setcc(function)
     reuse_surviving_comparisons(function)
+    for block in function.blocks:
+        for operation in block.operations.copy():
+            _place_multiply_constant(operation)
     # Rewrites preserve EFLAGS liveness at boundaries and the query cursor:
     # new definitions only appear where flags are dead, and existing flag
     # consumers keep their inputs. The cursor sees replacements as it advances.

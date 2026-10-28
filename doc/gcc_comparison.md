@@ -177,6 +177,14 @@ consider fixed-register pressure and other uses before choosing the order.
 It is not a proposal to change constant-division arithmetic or introduce a
 generic divrem operation.
 
+Implemented by `_place_multiply_constant()` after allocation. It only retargets
+an already local, single-use MOVABS that follows a single-use RAX copy; the
+original variable register must survive the bounded interval. Shared/hoisted
+constants, earlier MOVABS operations, variable overwrites and an original RAX
+input are rejected. This guarantees no extra rematerialization or pressure
+decision, keeps allocator experiments unchanged and preserves both product
+halves and defined flags. The task-5 log holds measured acceptance results.
+
 ### Keep cold register demand out of a hot leaf's prologue
 
 `sre_random` saves/restores r15 on every call because its initialization loop

@@ -1,0 +1,52 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @quotient53668(i64)
+declare i64 @quotient52774(i64)
+}
+g = import generic
+func @quotient53668 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [53668]
+    %2:state = g.arbitrary [state]
+    %q:llvm<i64> = g.sdiv %x, %1, %2
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// quotient53668:
+// 	.cfi_startproc
+// 	movabsq	$11263004207485179015, %rax
+// 	imulq	%rdi
+// 	movq	%rdx, %rax
+// 	addq	%rdi, %rax
+// 	movq	%rax, %rcx
+// 	shrq	$63, %rcx
+// 	sarq	$15, %rax
+// 	addq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @quotient52774 {
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [52774]
+    %2:state = g.arbitrary [state]
+    %q:llvm<i64> = g.sdiv %x, %1, %2
+    g.return
+    > ^exit %0, %q
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// quotient52774:
+// 	.cfi_startproc
+// 	movabsq	$5726900650010560005, %rax
+// 	imulq	%rdi
+// 	movq	%rdx, %rax
+// 	shrq	$63, %rax
+// 	sarq	$14, %rdx
+// 	addq	%rdx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

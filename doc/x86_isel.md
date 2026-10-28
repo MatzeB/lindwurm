@@ -2083,6 +2083,25 @@ at the cursor: new flag definitions appear only where flags are dead, and
 existing flag consumers retain their inputs. No separate liveness walk or
 dead-flags marker is needed in the pass driver.
 
+### Implicit multiply constants
+
+For a full signed or unsigned 64-bit multiply, late combining can replace
+`MOV x,RAX; MOVABS c,r; IMUL/MUL r` with `MOVABS c,RAX; IMUL/MUL x`.
+The full product is commutative, including the signed high half and defined
+overflow/carry flags. Both inputs must have exclusive multiply uses, and the
+constant must already be materialized locally after the copy. A bounded scan
+proves x's original physical register retains its bits until the multiply,
+ignoring the constant's old destination because that write is retargeted.
+The original variable cannot be in RAX. No instruction moves and no extra
+constant materialization is introduced. Shared or hoisted constants and
+earlier overwrites retain their original allocation. This is a late local
+rewrite; allocator policies and division arithmetic are unchanged.
+
+`multiply_constant.mi` covers signed/unsigned products, overflow users,
+source/destination aliases, shared constants and intervening overwrites.
+Its LLVM runtime checker checks the motivating signed constant quotients
+against independent bit-serial division over boundary and generated inputs.
+
 ### One-slot stack adjustments
 
 A frame of one slot beyond its pushes is common: a function that calls

@@ -43,6 +43,92 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+
+## 2026-10-28: GCC backend lead 4, dying multiply constants in RAX
+
+Implementation `8375cb86` on `codex11_gcc_leads`, based on main
+`3cbdf9cf`; incremental comparison against lead 2, with the rejected lead-3 promotion removed.
+DynamoRIO executed instructions and encoded executed bytes below sum the
+program-owned object functions in `code_size`, excluding padding and runtime
+libraries. These are counts, not cycle or speed measurements.
+
+| Workload | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| CoyoteBench/huffbench | +0 | +0 |
+| MultiSource/Applications/sqlite3 | +0 | +0 |
+| Shootout/hash | +0 | +0 |
+| spec/456.hmmer/train.leng100 | -80,740,286 | -242,220,858 |
+| spec/462.libquantum/train.143_25 | +0 | +0 |
+| zstd/binary | +0 | +0 |
+| zstd/text | +0 | +0 |
+| Total of these seven checks | -80,740,286 | -242,220,858 |
+
+All seven output checks pass. Targeted per-function ledger:
+`/tmp/codex11-leads-final-mul-ledger.json`; raw report
+`/tmp/codex11-leads-final.json`.
+
+Full retained-branch comparison against lead 2: 287 successful LLVM
+workloads, with the same three baseline exclusions as the earlier sweeps.
+No function raises executed instructions or bytes for this lead.
+
+| Scope | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| LLVM successful workloads | −3,333,698 | −10,001,094 |
+| Supplemental zstd/SPEC inputs | −80,740,286 | −242,220,858 |
+| Unique workload total | −84,073,984 | −252,221,952 |
+
+The full static delta is −21 instructions / −63 bytes. The affected LLVM
+functions are Olden health `my_rand` (−1,959,928 instructions), Ptrdist bc
+`bc_multiply` (−1,370,520), ocean's neighbor lookup (−2,200), oggenc
+`ogg_stream_packetin` (−550) and Adobe's constant-divide case (−500).
+The remaining dynamic gain is hmmer `sre_random`, shown below. Hoisted and
+shared constants retain their prior allocation; initialization and division
+arithmetic are unchanged. Both dynamic gates pass.
+
+Full per-function ledger: `/tmp/codex11-leads-llvm-final-ledger.json`;
+raw report `/tmp/codex11-leads-llvm-final.json`, work `run-evyzg30q`.
+This is the fresh run with the rejected byte-load promotion absent, using
+`-j12`; its compiler hash is the `final` hash in the shared setup below.
+The earlier `/tmp/codex11-leads-llvm-mul.json` (`run-bnkaixqx`) included
+that promotion and is retained only as provisional evidence, not acceptance.
+
+### Final branch against main
+
+Leads 1, 2 and 4 are enabled; lead 3 is rejected. Across the 287 successful
+LLVM workloads:
+
+| Metric | Main 3cbdf9cf | Retained branch | Delta |
+|---|---:|---:|---:|
+| Executed instructions | 2,265,098,386,011 | 2,261,159,122,337 | −3,939,263,674 |
+| Executed bytes | 10,374,952,739,278 | 10,365,812,536,622 | −9,140,202,656 |
+
+Adding the four supplemental zstd/SPEC inputs, without double-counting
+huffbench/hash/sqlite3, gives **−4,020,005,149 instructions and
+−9,382,427,331 executed bytes** across 291 successful workload/input rows.
+The three nonpassing LLVM rows remain excluded, with identical status and
+diagnostic on main and the retained branch. The typeset error also matches
+byte-for-byte in the explicit baseline comparison noted in lead 1.
+The full final/main ledger is `/tmp/codex11-leads-llvm-overall-ledger.json`;
+the seven targeted rows are `/tmp/codex11-leads-final-ledger.json`;
+`/tmp/codex11-leads-gates.json` records each retained lead's unique-workload
+gates. Local byte increases from lead 1 remain visible in its ledger; the
+acceptance criterion is the overall instruction and executed-byte count.
+No cycle or throughput improvement is inferred from these measurements.
+
+Final code checks after removing the promotion: `scripts/lint.sh` passes;
+`scripts/test.sh -n8 --require-prysk` reports 8,740 passed, 402 skipped in
+140.19 seconds. Logs are `/tmp/codex11-leads-noload-{lint,tests}.log`.
+The semantic cases cover live flags, wrapped doubling, byte signedness,
+volatile ordering/frozen poison and signed high products against independent
+bit-serial division. No allocator policy or generic divrem work is included.
+
+
+Largest affected functions in the targeted profiles:
+
+| Workload/function | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| spec/456.hmmer/train.leng100 / `sre_random` | -80,740,286 | -242,220,858 |
+
 ## 2026-10-28: GCC backend lead 3, shared signed byte loads
 
 Rejected trial `03db0fd4` on `codex11_gcc_leads`, based on main
