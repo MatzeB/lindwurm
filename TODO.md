@@ -120,6 +120,12 @@ sharing and a shared divisor load remain. Regressions:
 in that directory.
 See doc/wide_integers.md and doc/x86_isel.md, "Division".
 
+Consider merging a quotient and remainder of the same operands at the generic
+isel level instead: a generic `divrem` operation (producing both results,
+legalized to the target's divide, to a libcall pair or to a quotient plus
+multiply-subtract) would let the sharing logic, now x86-specific, serve future
+backends and the i128 helper calls too.
+
 **4. Calling-convention boundaries.**
 `x86/calling_convention.py:aggregate_members()` does not recursively flatten
 aggregates or accept wide-integer members; `_return_registers()` rejects

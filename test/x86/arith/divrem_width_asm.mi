@@ -24,7 +24,6 @@ func @narrow_pair {
 // narrow_pair:
 // 	.cfi_startproc
 // 	movl	%edi, %eax
-// 	movl	%esi, %esi
 // 	movq	%rdx, %rcx
 // 	xorl	%edx, %edx
 // 	divl	%esi
