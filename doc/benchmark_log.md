@@ -112,6 +112,87 @@ The programs' own code, without padding, ratio to llpc:
   totals compare directly.
 
 
+## 2026-10-28: task-3 x87 regions after rebasing on main
+
+Measured **0da2352a** (`codex11_x87_2`), rebased onto project main
+**4a4c4fd2**, against the same commit with `--no-fp80-stack-regions`
+(`balanced`) and llc. Default **clang 23.1.0 / llc 23.1.0**, `-march=native`
+(znver4), Python **3.14.7**, DynamoRIO **11.3.0-1**, perf **7.2.7**;
+llvm-test-suite **4eee8855ad0dcf5683cb11822314401ea7ea1617**. The harness
+uses llc `-O3 -relocation-model=pic`. No LLVM 21 or x86-64-v3 variant was used.
+Perf timing was disabled with `-e ''`; these are instruction counts and
+code bytes, with no claim about cycle improvements.
+
+Final report: `/tmp/codex11-x87-2-rebased-profile.json`, artifacts
+`/tmp/codex11-sqlite3-state/work/run-wjvqvykd`. Command, after the wrapper's
+suite/state arguments:
+
+```bash
+/tmp/codex11-bench -e '' --code-bytes --profile-summary --summary-top 12 \
+  -j 2 -c regions=llpc -c balanced=llpc@--no-fp80-stack-regions -c llc \
+  --json /tmp/codex11-x87-2-rebased-profile.json \
+  MultiSource/Applications/sqlite3 \
+  MultiSource/Benchmarks/MiBench/automotive-basicmath \
+  /tmp/codex11-ld-input/longdouble.ll /tmp/codex11-ld-regions/regions.ll
+```
+
+All **12** build/output checks passed. Both compiler configurations used an
+immutable clean source snapshot, including main's regenerated register tables.
+Every `code_size` row exactly reproduces the earlier pre-rebase **fda50d58**
+report `/tmp/codex11-x87-2-regions-profile.json` (`run-r_4brrhi`).
+
+The following tables use **only `code_size`**: the program's own object
+functions, excluding alignment padding and linked runtime/PLT code. Executed
+counts are matched to that code. They are not the broader, padding-inclusive
+`instruction_summary` totals.
+
+| Program/function, executed instructions | Balanced | Regions | llc |
+|---|---:|---:|---:|
+| sqlite3, whole program | 14,470,427,777 | 14,470,401,942 | 14,250,323,333 |
+| sqlite3 `vxprintf` | 6,383,407 | 6,357,572 | 5,096,257 |
+| basicmath, whole program | 40,463,380 | 40,408,292 | 35,679,872 |
+| basicmath `SolveCubic` | 8,537,207 | 8,482,119 | 4,950,609 |
+| suite long-double regression | 17 | 17 | 14 |
+| repeated long-double checker | 255,007 | 204,607 | 97,012 |
+| checker `region_loop` | 101,600 | 81,500 | 30,900 |
+| checker `region_edge` | 130,800 | 101,200 | 50,900 |
+
+| Program/function, static code bytes | Balanced | Regions | llc |
+|---|---:|---:|---:|
+| sqlite3, whole program | 606,484 | 606,394 | 501,408 |
+| sqlite3 `vxprintf` | 9,438 | 9,385 | 7,202 |
+| basicmath, whole program | 3,972 | 3,957 | 3,543 |
+| basicmath `SolveCubic` | 1,152 | 1,137 | 799 |
+| suite long-double regression | 68 | 68 | 41 |
+| repeated long-double checker | 901 | 853 | 585 |
+
+Region expansion removes **0.40%** of `vxprintf`'s executed instructions,
+**0.65%** of `SolveCubic`'s, and **19.76%** of the repeated checker's versus
+balanced expansion. The whole-program sqlite3 reduction is only **25,835**
+instructions; basicmath saves **55,088**. Balanced suite counts and bytes
+match the original **c40f6c7a** baseline exactly, isolating these changes.
+
+As separate evidence of scratch traffic, the broader `instruction_summary`
+scope records RSP loads/stores of **981,706 / 1,100,771** balanced versus
+**946,840 / 1,065,905** regions in `vxprintf`; **2,351,903 / 2,343,086**
+versus **2,186,639 / 2,177,822** in `SolveCubic`; and **74,600 / 74,300**
+versus **43,800 / 43,500** across the repeated checker. These memory counts
+are not added to the instruction totals above. Keeping XMM mirrors and only
+one resident value still leaves substantial scratch traffic and a large gap
+to llc, especially in `SolveCubic` and the loop checker.
+
+The small suite input is the existing
+`SingleSource/Regression/C/2008-01-07-LongDouble.c`, compiled to local LLVM IR
+with clang 23.1.0, `-O3 -march=native -S -emit-llvm`, stack protection and
+asynchronous unwind tables disabled. All three executables print
+`1.000000 1.000000` and exit zero, matching the suite reference. It checks
+the variadic ABI, with arithmetic already constant-folded. The second input
+links the new LLVM IR region module and its runtime checker with `llvm-link`;
+it checks repeated extended increments beyond **2^63**, shared expressions,
+joins, partial edge exits and empty x87 stacks, with **100** repetitions.
+An earlier ABI-only report's local input failed during runtime-data setup;
+that failed row is not a measurement and is superseded by these checks.
+
 ## 2026-10-28: bounded x87 regions and indivisible call-result drains (task 3)
 
 The next task-3 code change retains **one** mirrored extended value across
@@ -127,7 +208,10 @@ New LLVM IR runtime checks cover shared DAGs, phi loops, joins, partial edge
 exits, empty stacks at calls and repeated execution beyond **2^63**. Assembly
 captures include edge trampolines and their source CFI rows. Existing memory,
 conversion, expression and mixed LLVM/llpc ABI checks remain the oracle.
-Measurements will be recorded below against the immutable code commit.
+The rebased implementation **0da2352a**, on main **4a4c4fd2**, passes lint
+and the full suite: **8,694 passed, 393 skipped**, **126.37 s** with eight
+workers. No literal output changed after regenerating main's register tables.
+The final instruction-count measurements are recorded in the preceding entry.
 
 ## 2026-10-28: external fp80 ABI and libm boundaries (task 3)
 
