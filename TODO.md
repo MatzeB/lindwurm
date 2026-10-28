@@ -391,6 +391,22 @@ Left to do:
 - Instruction selection still makes constants and addresses in the entry
   block. It no longer has to for the sake of CSE and could make them where
   they are used.
+- Constants are copied below the common dominator of their uses only where
+  no path runs two copies (doc/placement.md, "Constants"). Left out:
+  - Copies a cold path may run twice. sqlite3BtreeDataSize's zero for a
+    cold call stays in the entry, on its fast path, because the restore
+    path loops back to the fast test, which returns another zero. Splitting
+    by the estimated frequencies fixed that, but took apart a zero of
+    zstd's ZSTD_decompressSequences and the allocation of its hot loop got
+    worse (doc/benchmark_log.md, 2026-10-28); try again once that
+    allocation is less sensitive, or with a cold-path criterion stronger
+    than the estimate.
+  - Constants with operands of the ARBITRARY state, such as constant-pool
+    loads, stay single.
+  - The allocator's assignment around a hot loop shifts with any split
+    elsewhere: ZSTD_decompressSequences gained a three-register cycle in
+    its back edge's parallel copy, seidel-2d an index register that needs
+    a three-byte VEX prefix (the same entry).
 - A flag consumer (`SETCC`, `CMOV`) is pinned. It could move together with the
   compare that feeds it.
 - Loop constants that a call separates from their loop (Misc/pi, FLOPS-3).

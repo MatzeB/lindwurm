@@ -40,6 +40,92 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: constants copied below the common dominator of their uses
+
+The zeroing-xor task (claude_2's sqlite3 dig, the entry "narrow `test`,
+16-bit compares in 32 bits, byte booleans" below): branch
+`claude_3_xor_zeroing`, measured as `22b59324` and `e22e7597` on main
+`a95dc153`, rebased as `a1c73180` and `e669bf59`.
+Placement gives a constant one copy per dominator subtree below the common
+dominator of its uses where no path runs two copies (doc/placement.md,
+"Constants"); `22b59324` also split where the estimated frequencies of the
+copies were lower ("split" below), `e22e7597` only on exclusive paths
+("excl", the change). DynamoRIO counts only, `--code-bytes
+--include-padding`, `--toolchain llvm23` (clang and llc 23.1.0), every
+configuration from a pinned worktree.
+
+```sh
+B=".venv/bin/python scripts/bench.py --state ~/bench_state_claude3_leads --toolchain llvm23"
+C="-c base=llpc:$BASE -c split=llpc:$SPLIT -c excl=llpc:$EXCL -e '' --code-bytes --include-padding --summary-top 0 -j 12"
+# sqlite3 and zstd: work/run-3irvdme2
+$B $C --external-flake zstd=$HOME/dev/zstd_bench zstd/test zstd/train \
+  zstd/ref zstd/decompress MultiSource/Applications/sqlite3
+# SPEC train: work/run-rapwbnqa
+$B $C --external-flake spec=bench_suites/spec2006redist train
+# LLVM SingleSource set, base and excl only: work/run-1hk3dp4n
+$B -c base=llpc:$BASE -c excl=llpc:$EXCL -e '' --code-bytes --include-padding --summary-top 0 -j 12
+```
+
+| Program | executed instructions base | split | excl |
+|---|---:|---:|---:|
+| sqlite3 | 14,344,616,821 | 0.995 | 0.997 |
+| zstd/test | 5,804,176,807 | 0.994 | 0.994 |
+| zstd/train | 17,512,175,523 | 1.000 | 0.997 |
+| zstd/ref | 50,211,307,713 | 1.003 | 0.999 |
+| zstd/decompress | 52,290,713,616 | 1.016 | 1.004 |
+| SPEC train (403.gcc integrate, 445.gobmk, 456.hmmer) | 546,065,417,198 | 0.99947 | 0.99938 |
+| LLVM SingleSource (125 workloads) | 1,067,842,432,763 | | 0.99987 |
+
+- excl against base: sqlite3 −40.6M, zstd +62.6M, SPEC −336.8M,
+  SingleSource −142.3M (7 workloads better and 3 worse by more than 1000:
+  Misc-C++-EH/spirit −94.2M, richards_benchmark −38.9M, Shootout/lists
+  −6.0M, ReedSolomon −3.9M; oourafft +1.8M). 462.libquantum does not
+  build from the 23.1.0 IR in any configuration (an `i2` vector element).
+- sqlite3, excl: executed `xor` −24.9M (330.9M to 306.0M), `mov` −22.1M.
+  sqlite3MemCompare −11.3M (its −1 leaves the hot path),
+  sqlite3VdbeCursorMoveto −9.5M (−20%, the zero of the fast `return 0`
+  no longer shares the entry with a cold call's argument), sqlite3ValueText
+  −7.7M and sqlite3_malloc −3.1M (an early exit's zero),
+  likeFunc −7.7M; sqlite3VdbeExec +6.0M, allocation. Static `xorl` 6,305
+  to 6,399: a copy per path.
+- zstd/decompress, excl: ZSTD_decompressSequences +216.1M, one `mov` per
+  iteration of its hot loop (216,120,950): the back edge's parallel copy
+  becomes a cycle of three registers, as `rbp` and `r12` swap roles. The
+  two constants split in that function are outside the loop and not used
+  in it, so this is the allocator's assignment, not placement.
+  ZSTD_compressBlock_fast −20.1M.
+- Executed bytes, excl: SingleSource +12.8G (1.003), all of it
+  seidel-2d (+16.0G, 1.058): the inner loop's index went from `rdi` to
+  `r9`, and every one of its twelve memory accesses takes a three-byte
+  VEX prefix, with the same instructions. The others fall (stepanov
+  abstraction −0.90G, Shootout/lists −0.51G, adi −0.50G).
+
+### Rejected: splitting by estimated frequencies (split)
+
+Splitting also where the copies' estimated frequencies add up to less than
+the common dominator's (a cold path may then run two copies) gains a little
+more on sqlite3 (sqlite3BtreeDataSize's zero leaves its entry, where a cold
+restore path loops back to the fast test), but in
+ZSTD_decompressSequences it splits a zero in four, and the hot loop's
+allocation takes more reloads and moves: +869.8M (+2.9%) in that function,
++219M `(%rsp)` loads, `sub` becoming `neg; add`. zstd/decompress 1.016,
+zstd/ref 1.003; the sum over sqlite3 and zstd 1.006.
+
+### The other leads, evaluated
+
+- **sqlite3Parser's zero block arguments** (341 switch-case edges, three
+  `xorl` and a `jmp` each into the reduce's join): llc's cases set their
+  zeros too, but BranchFolding merges the identical tails, so 25 cases jump
+  to one `xor; xor; jmp` block. That saves static bytes and costs a jump where
+  a case falls into a shared tail it would not otherwise reach; llpc
+  executes fewer xors in sqlite3Parser than llc (the entry below). Not
+  implemented, as asked.
+- **setcc and cmov zeros**: sqlite3MemCompare's `xor; cmp; setg` repeats
+  the comparison of the branch in front of it, since EFLAGS does not cross
+  a block boundary; llc keeps the flags and writes `setg; movzbl`. That
+  needs flags live across blocks, not a zeroing change. pageDestructor's
+  `xor; cmp; lea; cmov` is four instructions against llc's five.
+
 ## 2026-10-28: whole-register values read narrow move narrow
 
 `x86 regalloc: move whole-register values read only narrow as narrow
@@ -116,7 +202,6 @@ which huffbench `compdecomp` −17,262,192,990 and `luaD_precall`
 `hashtable_partially_clear` (+140M) lose more than `do_trymove` gains:
 the frequencies rank a large local above the spill slots, which move
 beyond 8-bit reach. It was reverted (`cfbda572`; TODO.md).
-
 
 ## 2026-10-28: block placement against llc, the hottest pending chain next
 
