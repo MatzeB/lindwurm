@@ -17,6 +17,10 @@ rows.
 Functions match by symbol name; absent symbols are listed separately (inlining
 can change boundaries). Duplicate static symbols are qualified by unit name;
 objdump cannot recover translation-unit names, so dynamic duplicates aggregate.
+--normalize-functions groups GCC's trailing .constprop.N/.isra.N/.part.N
+clones and .cold[.N] fragments under their parent. This does not establish
+equivalent function boundaries; inspect the original assembly before attributing
+a difference to the backend.
 See doc/bench.md for the workflow and classification limits.
 """
 
@@ -25,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,19 +45,42 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts import asm_summary, bench
 from scripts.asm_summary import FunctionStats
 
+_FUNCTION_SUFFIXES = re.compile(
+    r"(?:\.(?:constprop|isra|part)\.[0-9]+|\.cold(?:\.[0-9]+)?)+$"
+)
+
+
+def normalize_function_name(name: str) -> str:
+    """Strip trailing GCC clone and cold-fragment suffixes, including chains."""
+    return _FUNCTION_SUFFIXES.sub("", name)
+
+
+def normalize_functions(
+    functions: dict[str, FunctionStats],
+) -> dict[str, FunctionStats]:
+    """Sum all statistics of a parent, its clones and its cold fragments."""
+    merged: dict[str, FunctionStats] = {}
+    for name, stats in functions.items():
+        merged.setdefault(normalize_function_name(name), FunctionStats()).add(stats)
+    return merged
+
 
 def function_stats(text: str) -> dict[str, FunctionStats]:
     """Shared AT&T classifier, with one count per emitted instruction."""
     return asm_summary.summarize(asm_summary.assembly_rows(text))
 
 
-def program_stats(asms: Iterable[Path]) -> dict[str, FunctionStats]:
+def program_stats(
+    asms: Iterable[Path], *, normalize: bool = False
+) -> dict[str, FunctionStats]:
     """The functions of all assembly files of one program."""
     merged: dict[str, FunctionStats] = {}
     per_file = [
         (asm, function_stats(asm.read_text(encoding="utf-8", errors="replace")))
         for asm in sorted(asms)
     ]
+    if normalize:
+        per_file = [(asm, normalize_functions(stats)) for asm, stats in per_file]
     seen: Counter[str] = Counter(name for _, stats in per_file for name in stats)
     duplicates = {name for name, count in seen.items() if count > 1}
     for asm, stats in per_file:
@@ -66,7 +94,9 @@ def program_stats(asms: Iterable[Path]) -> dict[str, FunctionStats]:
 type ConfigStats = dict[str, dict[str, FunctionStats]]
 
 
-def run_directory(run: Path, config: str, programs: Sequence[str]) -> ConfigStats:
+def run_directory(
+    run: Path, config: str, programs: Sequence[str], *, normalize: bool = False
+) -> ConfigStats:
     """A bench.py run's assembly of `config`, by program directory name."""
     root = run / config
     if not root.is_dir():
@@ -77,12 +107,17 @@ def run_directory(run: Path, config: str, programs: Sequence[str]) -> ConfigStat
             continue
         asms = [p for p in directory.glob("*.s") if ".pad" not in p.name]
         if asms:
-            result[directory.name] = program_stats(asms)
+            result[directory.name] = program_stats(asms, normalize=normalize)
     return result
 
 
 def dynamic_directory(
-    run: Path, config: str, programs: Sequence[str], state: Path
+    run: Path,
+    config: str,
+    programs: Sequence[str],
+    state: Path,
+    *,
+    normalize: bool = False,
 ) -> ConfigStats:
     """Reuse bench.py's cached profiler/objdump pairing, or the instruction
     rows of a `--profiler bolt` run, without executing code."""
@@ -123,6 +158,8 @@ def dynamic_directory(
                 raise SystemExit(f"{profile}: {error}") from error
     if not result:
         raise SystemExit(f"{root}: no instruction profiles; run bench.py --profile")
+    if normalize:
+        result = {name: normalize_functions(stats) for name, stats in result.items()}
     return result
 
 
@@ -183,6 +220,8 @@ def compile_files(
     out: Path,
     jobs: int,
     timeout: int,
+    *,
+    normalize: bool = False,
 ) -> tuple[dict[str, ConfigStats], list[str]]:
     """Compile each IR file with each configuration (a checkout, or None for
     llc) into `out/CONFIG/NAME.s`; the statistics by configuration, each IR
@@ -219,7 +258,7 @@ def compile_files(
         if error is not None:
             failures.append(f"{label}: {name}: {error}")
             continue
-        result[label][name] = program_stats([output])
+        result[label][name] = program_stats([output], normalize=normalize)
     return result, failures
 
 
@@ -491,6 +530,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     for p in (run, dynamic, compile_):
         p.epilog = percentage_help
         p.add_argument(
+            "--normalize-functions",
+            action="store_true",
+            help="merge trailing GCC .constprop.N/.isra.N/.part.N/.cold[.N] "
+            "suffixes; function boundaries may still differ",
+        )
+        p.add_argument(
             "--exact",
             action="store_true",
             help="comma-separated exact counts in wide class tables "
@@ -500,6 +545,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         p.add_argument("--top", type=int, default=20, help="functions to list")
         p.add_argument("--opcodes", type=int, default=15, help="opcodes to list")
     args = parser.parse_args(argv)
+
+    if args.normalize_functions:
+        print("GCC clone/cold suffixes grouped; function boundaries may still differ.")
 
     if args.top < 0 or args.opcodes < 0:
         parser.error("--top and --opcodes must be nonnegative")
@@ -525,9 +573,12 @@ def main(argv: Sequence[str] | None = None) -> None:
                 label,
                 args.programs,
                 args.state or args.run_dir.resolve().parent.parent,
+                normalize=args.normalize_functions,
             )
             if args.mode == "dynamic"
-            else run_directory(args.run_dir, label, args.programs)
+            else run_directory(
+                args.run_dir, label, args.programs, normalize=args.normalize_functions
+            )
             for label in selected
         }
         print(
@@ -574,7 +625,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         temporary = tempfile.TemporaryDirectory(prefix="bench_diff.")
         out = Path(temporary.name)
     try:
-        stats, failures = compile_files(checkouts, files, out, args.jobs, args.timeout)
+        stats, failures = compile_files(
+            checkouts,
+            files,
+            out,
+            args.jobs,
+            args.timeout,
+            normalize=args.normalize_functions,
+        )
         if args.json:
             write_json(args.json, stats)
         for failure in failures:

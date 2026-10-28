@@ -65,6 +65,77 @@ def test_program_stats_tells_static_functions_apart(tmp_path: Path) -> None:
     assert stats["b.s:f"].insts == 5
 
 
+@pytest.mark.parametrize(
+    ("name", "parent"),
+    [
+        ("f.constprop.2", "f"),
+        ("f.isra.10.part.3.cold", "f"),
+        ("f.cold.1", "f"),
+        ("a.s:f.part.0.constprop.1", "a.s:f"),
+        ("name.with.dots.isra.1", "name.with.dots"),
+        ("f.constprop", "f.constprop"),
+        ("f.constprop.x", "f.constprop.x"),
+        ("f.cold.helper", "f.cold.helper"),
+        ("f.llvm.123", "f.llvm.123"),
+        ("f", "f"),
+    ],
+)
+def test_normalize_function_name(name: str, parent: str) -> None:
+    assert bench_diff.normalize_function_name(name) == parent
+
+
+def test_normalization_sums_clones_cold_fragments_and_bytes() -> None:
+    rows = [
+        bench_diff.asm_summary.Instruction("f", 0, 2, "", "ret", "", size=1),
+        bench_diff.asm_summary.Instruction(
+            "f.isra.0", 1, 7, "", "movq", "(%rsp),%rax", size=4
+        ),
+        bench_diff.asm_summary.Instruction(
+            "f.isra.0.cold", 5, 3, "", "ret", "", size=1
+        ),
+    ]
+    original = bench_diff.asm_summary.summarize(rows)
+    merged = bench_diff.normalize_functions(original)
+    assert set(merged) == {"f"}
+    assert merged["f"].counts == bench_diff.asm_summary.total(original.values()).counts
+    assert merged["f"].opcodes == Counter(ret=5, movq=7)
+    assert len(original) == 3
+
+
+def test_static_normalization_precedes_duplicate_unit_qualification(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.s").write_text(ASM)
+    (tmp_path / "b.s").write_text(
+        ASM.replace("f,", "f.isra.0,").replace("f:", "f.isra.0:")
+    )
+    stats = bench_diff.program_stats(
+        [tmp_path / "a.s", tmp_path / "b.s"], normalize=True
+    )
+    assert stats["a.s:f"].insts == stats["b.s:f"].insts == 4
+    assert "f" not in stats
+
+
+def test_static_normalization_is_optional_and_reaches_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = tmp_path / "run"
+    for config, text in (
+        ("a", ASM),
+        ("b", ASM.replace("f,", "f.constprop.0,").replace("f:", "f.constprop.0:")),
+    ):
+        directory = run / config / "program"
+        directory.mkdir(parents=True)
+        (directory / "unit.s").write_text(text)
+    raw = bench_diff.run_directory(run, "b", [])
+    assert "f.constprop.0" in raw["program"]
+    output = tmp_path / "normalized.json"
+    bench_diff.main(["run", str(run), "--normalize-functions", "--json", str(output)])
+    rows = json.loads(output.read_text())
+    assert {r["function"] for r in rows if r["scope"] == "function"} == {"f", "g"}
+    assert "function boundaries may still differ" in capsys.readouterr().out
+
+
 def test_report_ranks_changed_functions() -> None:
     a = {"p": bench_diff.function_stats(ASM)}
     b = {
@@ -97,12 +168,14 @@ def test_report_separates_missing_symbols_and_equal_total_changes() -> None:
 
 @pytest.mark.parametrize("exact", [False, True])
 @pytest.mark.parametrize("suffix", ["callgrind", "dynamorio", "profile"])
+@pytest.mark.parametrize("normalize", [False, True])
 def test_dynamic_comparison_reuses_instruction_adapter(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     exact: bool,
     suffix: str,
+    normalize: bool,
 ) -> None:
     run = tmp_path / "work" / "run-test"
     for config, count in (("a", 10_000), ("b", 15_000), ("c", 20_000)):
@@ -112,8 +185,28 @@ def test_dynamic_comparison_reuses_instruction_adapter(
         with (directory / "rows.csv").open("w", newline="") as output:
             csv.writer(output).writerows(
                 [
-                    ("f", 1, count, "", "movq", "(%rsp),%rax", "movq", "", ""),
-                    ("f", 2, count, "", "jne", "1 <f>", "jcc", count - 1, 1),
+                    (
+                        "f.isra.0" if normalize else "f",
+                        1,
+                        count,
+                        "",
+                        "movq",
+                        "(%rsp),%rax",
+                        "movq",
+                        "",
+                        "",
+                    ),
+                    (
+                        "f.isra.0.cold" if normalize else "f",
+                        2,
+                        count,
+                        "",
+                        "jne",
+                        "1 <f>",
+                        "jcc",
+                        count - 1,
+                        1,
+                    ),
                 ]
             )
     monkeypatch.setattr(bench_diff.bench, "cached_instruction_rows", _cached_rows)
@@ -127,6 +220,7 @@ def test_dynamic_comparison_reuses_instruction_adapter(
             "--json",
             str(output),
             *(["--exact"] if exact else []),
+            *(["--normalize-functions"] if normalize else []),
         ]
     )
     text = capsys.readouterr().out
@@ -137,6 +231,7 @@ def test_dynamic_comparison_reuses_instruction_adapter(
     rows = json.loads(output.read_text())
     assert len(rows) == 6
     assert {r["config"] for r in rows} == {"a", "b", "c"}
+    assert {r["function"] for r in rows if r["scope"] == "function"} == {"f"}
     assert next(r for r in rows if r["config"] == "b")["rsp_load"] == 15_000
 
 

@@ -966,6 +966,22 @@ a symbol match is not a claim of equivalent function boundaries. Duplicate
 local symbols aggregate dynamically because objdump does not retain their
 translation-unit identity. Missing program profiles are reported separately.
 
+For GCC comparisons, `--normalize-functions` (also in `run` and `compile`)
+strips trailing `.constprop.N`, `.isra.N`, `.part.N` and `.cold[.N]` suffixes,
+including chains, and sums the parent, its clones and its cold fragments.
+Static comparisons group within each unit before qualifying duplicate local
+symbols. Dynamic comparisons retain objdump's aggregation of duplicate locals.
+Counts, opcode histograms and executed bytes are summed in the report and
+JSON; the cached profiles and assembly remain unchanged. Grouping names does
+not prove the functions do the same work: specialization, inlining and other
+middle-end choices can change boundaries. Inspect the original symbols and
+assembly, and omit those gaps from backend gain estimates. For example:
+
+```sh
+.venv/bin/python scripts/bench_diff.py dynamic STATE/work/run-XXXX \
+  --a llpc --b gcc --llc llc --normalize-functions --json gcc-functions.json
+```
+
 Static comparison is the secondary form, useful before running a workload:
 
 ```sh
