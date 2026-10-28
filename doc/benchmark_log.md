@@ -36,6 +36,136 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-27: zstd and sqlite3 timing and code size on main 40606478
+
+The round of "zstd and sqlite3 timing on main a6c98b2c" (below) repeated on
+main `40606478`, which adds 32-bit copies, spills and reloads of narrow
+values (`8ec20ee8`), the narrow `test`, 32-bit compares of 16-bit values and
+byte booleans (`c04b5498` to `d30be776`) and `--code-bytes` with
+`--include-padding`. llparse from a pinned worktree of `40606478`;
+zstd_bench `e71fb9c`; llc and clang 21.1.8 from the same IR (`clang -O3
+-march=native`, i5-1340P). perf of user-space events, `-r 3`, the median
+at each of four code positions and their mean (`--offsets 4
+--all-offsets`), pinned to P-core CPU 2 (sibling CPU 3), `-j 1`, every
+sample fresh (`--remeasure-perf`). Load 0.91-1.07 over the sqlite3 and
+front-end batches and 1.01-1.07 over the zstd batch, nothing else timing;
+at most 1.7% of any sample saw the SMT sibling busy. DynamoRIO runs came
+first, under `nice` on CPUs 4-15. State
+`~/llparse_bench_state_claude2_round_20261025`, reports in
+`reports/t1028/` (commands as in the earlier entry, outputs, JSON,
+`round.html`); runs `run-9zry21jq` (DynamoRIO, `--code-bytes`),
+`run-xobpz1rw` (the same with `--include-padding`),
+`run-bums1i7x` (sqlite3 perf), `run-1jt1l6g3`, `run-fk7_69t4`,
+`run-zmndzory` (front-end groups), `run-sewa98sl` (zstd perf),
+`run-oju4v9dy` (everything from the cache with `--code-bytes`, page).
+
+```sh
+C="-c llpc=llpc:$WORKTREE -c llc -c clang"
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py --state $ST $Z \
+  $C -e '' --profile-summary --summary-top 0 -j 12 --code-bytes $W
+# the same with --include-padding
+.venv/bin/python scripts/bench.py --state $ST $C -r 3 --offsets 4 \
+  --all-offsets --cpu 2 -j 1 --remeasure-perf MultiSource/Applications/sqlite3
+# front end: three groups with -e EVENTS, then zstd as sqlite3
+.venv/bin/python scripts/bench.py --state $ST $Z $C -r 3 --offsets 4 \
+  --all-offsets --cpu 2 -j 4 --profile --profile-summary --summary-top 10 \
+  --code-bytes --json $ST/reports/t1028/round.json \
+  --html $ST/reports/t1028/round.html $W
+```
+
+Ratios are llc / llpc and clang / llpc, above 1 where llpc does better;
+the 10-27 columns are the llc ratios of the earlier entry. `spread` is the
+range of llpc's cycles over the four positions relative to their mean.
+
+| Workload | llpc cycles | llc | clang | llc 10-27 | llpc instructions | llc | clang | spread |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| zstd/decompress | 16.811G | 1.0277 | 1.0280 | 1.0309 | 53.443G | 1.0297 | 1.0320 | 0.3% |
+| zstd/ref | 18.060G | 1.0113 | 1.0112 | 1.0110 | 50.542G | 1.0156 | 1.0155 | 0.5% |
+| zstd/test | 2.060G | 1.0227 | 1.0285 | 1.0207 | 5.794G | 1.0248 | 1.0276 | 0.0% |
+| zstd/train | 6.176G | 1.0089 | 1.0078 | 1.0078 | 17.597G | 1.0100 | 1.0071 | 0.6% |
+| zstd, 4 workloads | 43.106G | 1.0179 | 1.0181 | 1.0188 | 127.375G | 1.0212 | 1.0218 | |
+| Applications/sqlite3 | 4.338G | 0.9802 | 0.9593 | 0.9731 | 14.772G | 1.0274 | 1.0073 | 1.0% |
+
+llc's and clang's cycles are within 0.1% of the earlier round's on every
+workload. llpc's sqlite3 cycles fell by 0.66% (4.367G to 4.338G), its
+instructions by 0.42%: it is now 2.0% slower than llc and 4.2% slower
+than clang. zstd as a whole is unchanged (+0.08%); decompress is 0.34%
+slower, where `ZSTD_decompressSequences` executes 41.0M more `nopl` and
+otherwise the same instructions (alignment padding that moved), ref,
+test and train are 0.03-0.20% faster. Branch misses: zstd within 0.7% of
+llc's, sqlite3 1.0223.
+
+**Code size**, `--code-bytes`, ratios llc / llpc and clang / llpc (below
+1 where llpc is larger). Static: the instructions and bytes of the
+benchmark's own objects; executed: as DynamoRIO counted them, the bytes
+as often as their instruction ran. The zstd workloads share one
+executable.
+
+| | llpc | llc | clang | llc, padding | clang, padding |
+|---|---:|---:|---:|---:|---:|
+| sqlite3 static instructions | 144,291 | 0.864 | 0.885 | 0.842 | 0.862 |
+| sqlite3 static bytes | 594,127 | 0.823 | 0.846 | 0.826 | 0.849 |
+| sqlite3 executed instructions | 14.086G | 1.027 | 1.006 | 1.029 | 1.008 |
+| sqlite3 executed bytes | 54.897G | 0.974 | 0.964 | 0.976 | 0.966 |
+| zstd static instructions | 169,522 | 0.857 | 0.878 | 0.845 | 0.865 |
+| zstd static bytes | 735,604 | 0.807 | 0.835 | 0.813 | 0.840 |
+| zstd/decompress executed bytes | 241.272G | 1.033 | 1.037 | 1.035 | 1.038 |
+| zstd/ref executed bytes | 214.385G | 0.987 | 0.994 | 0.989 | 0.996 |
+| zstd/test executed bytes | 23.751G | 0.972 | 1.006 | 0.974 | 1.007 |
+| zstd/train executed bytes | 73.445G | 0.963 | 0.971 | 0.966 | 0.974 |
+| zstd executed instructions, 4 workloads | 126.125G | 1.020 | 1.021 | 1.021 | 1.022 |
+| zstd executed bytes, 4 workloads | 552.853G | 1.003 | 1.010 | 1.005 | 1.012 |
+
+With padding llpc has 150,831 static instructions and 608,901 bytes in
+sqlite3 (6,540 instructions and 14,774 bytes of padding, llc 2,372 and
+14,211), and 176,539 and 759,510 in zstd. llpc executes fewer
+instructions than llc on all five workloads and more bytes on all but
+decompress: its executed instructions are longer (3.91 bytes on average
+in sqlite3, weighted by executions, against llc's 3.70). Padding changes
+none of the ratios by more than 0.003 in executed bytes; it adds more
+static instructions to llpc's code, whose loops are aligned more often,
+than to llc's.
+
+**sqlite3 front end**, the three groups of the earlier entry, means with
+the range of the positions' medians:
+
+| Counter | llpc | llc | clang | llpc 10-27 | llc 10-27 |
+|---|---:|---:|---:|---:|---:|
+| cycles | 4.33G (4.29-4.35) | 4.25G (4.21-4.27) | 4.16G | 4.37G (4.29-4.43) | 4.25G (4.21-4.28) |
+| `frontend_retired.l1i_miss` | 65.5M (63.4-66.5) | 50.8M (48.3-52.2) | 48.9M | 65.9M (64.8-68.0) | 50.8M (48.4-52.3) |
+| `icache_data.stalls` | 78.4M (75.8-81.0) | 56.6M (53.3-60.0) | 53.3M | 70.6M (68.7-72.2) | 56.4M (53.1-59.7) |
+| `frontend_retired.dsb_miss` | 252M (241-260) | 212M (202-220) | 201M | 251M (240-264) | 212M (201-220) |
+| `br_misp_retired.all_branches` | 16.9M | 17.3M | 16.9M | 16.9M | 17.3M |
+| front-end bound | 37.2% | 34.4% | 33.8% | 38.0% | 34.4% |
+| bad speculation | 8.4% | 8.9% | 9.1% | 8.4% | 9.1% |
+| back-end bound | 4.0% | 2.9% | 3.6% | 4.0% | 2.9% |
+| retiring | 50.5% | 53.6% | 53.5% | 50.2% | 53.7% |
+
+The front-end gap has not closed. llpc still takes 1.29 times llc's L1i
+misses (1.30 on 10-27) and 1.19 times its DSB misses (1.18); the
+front-end bound slots fell by 0.8 points, to 2.8 points above llc's. The
+instruction cache stalls are back at 78M, the range of 2026-10-25
+(78.1-82.1M), after the 70.6M of 10-27, which the other counters had not
+echoed then either. The executed code, measured as in the earlier entry
+(lengths from the next address, padding included):
+
+| Executed code | llpc 10-27 | llpc | llc | clang |
+|---|---:|---:|---:|---:|
+| 64-byte lines holding executed instructions | 3371 | 3330 | 2930 | 2949 |
+| lines covering 99% of executions | 1224 | 1212 | 1064 | 1083 |
+| distinct executed instructions | 32,697 | 32,546 | 30,927 | 31,071 |
+| their bytes | 134,771 | 133,466 | 118,841 | 119,731 |
+| mean length, weighted by executions | 3.97 | 3.91 | 3.70 | 3.74 |
+
+1.0% fewer executed bytes and 1.2% fewer lines, against an excess of
+12.3% bytes and 13.7% lines over llc. The static code is 144,291
+instructions (144,902 on 10-27) with 23,968 `(%rsp)` accesses (23,969).
+`sqlite3VdbeExec` executes +64.5M (+1.6%) over llc, from +96M on 10-27;
+`sqlite3MemCompare` (-143M) and `patternCompare` (-110M) still execute
+fewer than llc's, `sqlite3BtreeInitPage` (+26M), `sqlite3BtreeMoveto`
+(+24M) and `sqlite3ValueText` (+23M) more, as before.
+
+
 ## 2026-10-27: code size and executed bytes, an example of --code-bytes
 
 The first run of `bench.py --code-bytes` (branch `claude_3_code_bytes`,
