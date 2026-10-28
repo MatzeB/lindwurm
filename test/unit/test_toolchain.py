@@ -197,6 +197,37 @@ def test_unusable_toolchain_fails(tmp_path: Path, _restore: None, spec: str) -> 
         CONFIGURE(spec.format(tmp=tmp_path), tmp_path / "state")
 
 
+def test_gcc_comes_from_the_flake_per_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "store"
+    (store / "bin").mkdir(parents=True)
+    for tool in ("gcc", "g++"):
+        (store / "bin" / tool).write_text("#!/bin/sh\necho 'gcc (GCC) 15.3.0'\n")
+        (store / "bin" / tool).chmod(0o755)
+    requests: list[tuple[str, Path | None]] = []
+
+    def flake_package(package: str, *_: object, state: Path | None = None) -> Path:
+        requests.append((package, state))
+        return store
+
+    monkeypatch.setattr(toolchain, "flake_package", flake_package)
+    monkeypatch.setattr(bench, "GCC", dict(bench.GCC))
+    monkeypatch.setattr(bench, "GCC_ENV", {})
+    monkeypatch.setenv("NIX_CFLAGS_COMPILE", "-O0")
+    try:
+        bench.configure_gcc(tmp_path / "state")
+        assert requests == [("bench-gcc", tmp_path / "state")]
+        assert bench.GCC["store"] == str(store)
+        assert bench.gcc_version("gcc")["version"] == "gcc (GCC) 15.3.0"
+        # The shell's wrapper flags do not reach the pinned gcc.
+        assert bench.GCC_ENV["PATH"].startswith(str(store / "bin"))
+        assert "NIX_CFLAGS_COMPILE" not in bench.GCC_ENV
+        assert bench.GCC_ENV["NIX_HARDENING_ENABLE"] == ""
+    finally:
+        bench.gcc_version.cache_clear()
+
+
 @pytest.mark.parametrize(
     ("argv", "spec"), [([], "llvm23"), (["--toolchain", "llvm21"], "llvm21")]
 )

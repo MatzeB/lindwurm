@@ -31,9 +31,10 @@ of gathers, masked memory or dependency chains; measure cycles separately.
 
 ## Configurations
 
-Every configuration compiles the same optimized IR: `llpc` with cg_test.py
+`llpc` and `llc` compile the same optimized IR: `llpc` with cg_test.py
 (`llpc:PATH` from another checkout), `llc` with `llc -O3
 -relocation-model=pic`. The flags are part of the assembly's cache key.
+`gcc` compiles the program's sources instead, with a pinned GCC (see "GCC").
 
 - llc compiled with `-O2` before 2026-10-28; numbers in older
   `benchmark_log.md` entries are against `llc -O2`. The entry of
@@ -43,6 +44,61 @@ Every configuration compiles the same optimized IR: `llpc` with cg_test.py
   not a baseline of code generation. The clang columns of earlier log
   entries are that re-optimized IR. clang remains the compiler that makes
   the IR from the sources.
+
+## GCC
+
+`-c gcc` is a third reference next to llpc and llc: GCC 15.3.0, the root
+flake's `bench-gcc`, compiles each translation unit from its C or C++
+source to assembly. Everything else is as for the other configurations:
+the output check, perf, the instruction profilers, `--code-bytes`, the
+reports and the instruction database. `gcc@ARG` appends options, as in
+`o2=gcc@-O2`.
+
+```sh
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
+  --state ~/my_bench_state -e '' --code-bytes -c llpc -c llc -c gcc \
+  --external-flake zstd=~/dev/zstd_bench MultiSource/Applications/sqlite3 zstd/test
+```
+
+- **Sources.** gcc reads the translation units the IR is made from, with
+  the flags they are made with: SUITE_FLAGS (`-O3`, no hardening), the
+  `--march`, then each unit's recorded defines, include paths and language
+  options. These come from the compilation databases that already describe
+  every program: the llvm-test-suite build under the state, an external
+  suite's `compile_commands.json`, `benchmarks.toml` for SingleSource. No
+  second suite build with `CC=gcc` is needed, the two compilers see the
+  same files and macros, and an external suite needs nothing new. Flags
+  only clang knows (`CLANG_ONLY_FLAGS`, so far
+  `-fno-define-target-os-macros`) are left out. A local `.ll` has no
+  sources, and gcc reports BUILD for it.
+- **The program.** gcc's output is assembled by gcc, that is the GNU as of
+  its wrapper, which it is written for, and linked by the toolchain's
+  clang as the other configurations are. The clang of `bench-llvm23` links
+  the libgcc and libstdc++ of GCC 15.3.0, the version of bench-gcc, so a
+  C++ program links against the runtime its headers came from. Files are
+  named as the IR of their units, so a program has the same name in every
+  configuration.
+- **Defaults that differ.** C units without a `-std` of their own get
+  clang's `-std=gnu17` (`GCC_C_STANDARD`): GCC 15 defaults to C23, where
+  `int f()` declares a function without parameters, and Dhrystone's K&R
+  definitions no longer compile. Otherwise gcc keeps its own defaults:
+  for GNU C that includes `-ffp-contract=fast`, where clang contracts
+  within an expression only; `gcc@-ffp-contract=on` asks for clang's. gcc puts
+  `main` and other code it runs once into `.text.startup`, and the cold
+  parts it splits off a function, `FUNCTION.cold`, into `.text.unlikely`.
+  The linker places both before `.text`, so `--offsets` padding moves
+  neither; profiles and `--code-bytes` list the cold parts as functions of
+  their own.
+- **Cache keys.** gcc's assembly is keyed per unit by bench-gcc's store path
+  and the version gcc prints, the whole command, `--march` and the CPU it
+  stands for, the compilers' environment, and the contents of the source and
+  of every header gcc reads for it (`gcc -M`), as external IR is: no Git
+  checkout is required, and an edit anywhere invalidates the unit. The JSON
+  results record the store path, gcc's path and version.
+- **Building it.** bench-gcc is built once per `--state` like the pinned
+  toolchains, under `STATE/toolchains/bench-gcc-HASH`, offline afterwards.
+  It is the same for every `--toolchain`; with `--toolchain path` the
+  program is still linked by the clang on PATH.
 
 ## Toolchain
 
@@ -63,15 +119,16 @@ llpc, DynamoRIO or perf.
 |---|---|---|
 | `packages.tablegen` (also `default`, `x86-tables`) | `make generated` | TableGen dump of X86.td (x86/llvmtables/README) |
 | `packages.bench-llvm21`, `bench-llvm23` | bench.py `--toolchain` | clang, clang++, llc, opt, objdump |
+| `packages.bench-gcc` | bench.py `-c gcc` | GCC 15.3.0, gcc and g++ with binutils |
 | `packages.dynamorio` | bench.py's DynamoRIO profiler | runtime and client (tools/dynamorio) |
 | `packages.bolt` | `nix build .#bolt`, by hand | `llvm-bolt` for `--profiler bolt` |
 | `apps.dynamorio` | `nix run .#dynamorio -- ...` | the pinned `drrun` |
 | `devShells.bench` | `nix develop .#bench` | bench-llvm23 on PATH, for llc, `bench_diff.py compile` or `simpllc.sh` by hand |
 | `devShells.dynamorio` | `nix develop .#dynamorio` | DynamoRIO's SDK, CMake, Valgrind, for the client |
 
-`make generated` builds only the tables, bench.py only the compilers and
-DynamoRIO. All of them come from one `flake.lock`: `nixpkgs` (unstable) for
-the tables and compilers, `nixpkgs-dynamorio` (26.05) for DynamoRIO, which
+`make generated` builds only the tables, bench.py only the compilers, GCC
+and DynamoRIO. All of them come from one `flake.lock`: `nixpkgs` (unstable) for
+the tables and compilers, GCC included, `nixpkgs-dynamorio` (26.05) for DynamoRIO, which
 keeps the revision of its first build, so its store path and client, which
 profile keys hash, stay what they were.
 

@@ -9,6 +9,8 @@ without starting Nix, offline as well.
 `parse_toolchain()` reads bench.py's `--toolchain`: `llvm21` and `llvm23`
 are the flake's bench-llvm21 and bench-llvm23, `path` the compilers on PATH
 as they are, `path:DIR` the compilers in DIR (doc/bench.md, "Toolchain").
+`GCC_PACKAGE`, the flake's bench-gcc, is the compiler of bench.py's `gcc`
+configuration, whatever the toolchain.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FLAKE_FILES = (ROOT / "flake.nix", ROOT / "flake.lock")
 TOOLCHAINS = {"llvm21": "bench-llvm21", "llvm23": "bench-llvm23"}
 DEFAULT_TOOLCHAIN = "llvm23"
+GCC_PACKAGE = "bench-gcc"
 BUILD_TIMEOUT = 3600
 
 

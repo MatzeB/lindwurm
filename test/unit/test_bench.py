@@ -189,8 +189,10 @@ def test_configurations() -> None:
     assert bench.parse_config("llc").label == "llc"
     config = bench.parse_config(f"mine=llpc:{ROOT}")
     assert (config.label, config.kind, config.root) == ("mine", "llpc", ROOT)
+    config = bench.parse_config("o2=gcc@-O2")
+    assert (config.label, config.kind, config.args) == ("o2", "gcc", ("-O2",))
     with pytest.raises(SystemExit):
-        bench.parse_config("gcc")
+        bench.parse_config("gcc:/tmp")
     with pytest.raises(SystemExit):
         bench.parse_config("llc:/tmp")
     config = bench.parse_config("llpc@--regalloc-experiment=x@--no-cmov-conversion")
@@ -208,9 +210,9 @@ def test_configurations() -> None:
     with pytest.raises(SystemExit):
         bench.parse_config("llc@-O3")
     # clang -O3 optimized the optimized IR again; it is no configuration.
-    with pytest.raises(SystemExit, match="use llpc, llpc:PATH or llc"):
+    with pytest.raises(SystemExit, match="use llpc, llpc:PATH, llc or gcc"):
         bench.parse_config("clang")
-    with pytest.raises(SystemExit, match="use llpc, llpc:PATH or llc"):
+    with pytest.raises(SystemExit, match="use llpc, llpc:PATH, llc or gcc"):
         bench.parse_config("base=clang")
 
 
@@ -232,6 +234,97 @@ def test_llc_compiles_at_o3(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     bench.compile_assembly(config, ll, tmp_path / "p.s")
     assert commands == [
         ["llc", "-O3", "-relocation-model=pic", "-o", str(tmp_path / "p.s"), str(ll)]
+    ]
+
+
+def _fake_gcc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, header: Path
+) -> list[list[str]]:
+    """bench-gcc as a fake store whose compiler `run()` stands in for: it
+    reads `header` for every source and writes assembly naming the source."""
+    store = tmp_path / "gcc"
+    (store / "bin").mkdir(parents=True)
+    monkeypatch.setitem(bench.GCC, "store", str(store))
+    monkeypatch.setattr(bench, "GCC_ENV", {"PATH": str(store / "bin")})
+    monkeypatch.setattr(
+        bench, "gcc_version", lambda tool: {"path": tool, "version": "gcc 15.3.0"}
+    )
+    commands: list[list[str]] = []
+
+    def run(command: list[str], **options: object) -> CompletedProcess[str]:
+        assert options.get("env") is bench.GCC_ENV
+        commands.append(command)
+        if "-M" in command:
+            return CompletedProcess(
+                command, 0, f"bench: {command[-1]} \\\n {header}\n", ""
+            )
+        out = Path(command[command.index("-o") + 1])
+        out.write_text(f"# {command[-1]}\n", encoding="utf-8")
+        return CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(bench, "run", run)
+    return commands
+
+
+def test_gcc_compiles_the_sources_with_their_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    header = tmp_path / "x.h"
+    header.write_text("int x;")
+    commands = _fake_gcc(tmp_path, monkeypatch, header)
+    source = tmp_path / "p.cpp"
+    source.write_text("int main() {}")
+    unit = bench.Unit(source, ("-DX=1", "-fno-define-target-os-macros", "-I/i"))
+    benchmark = bench.Benchmark("p", source, multi_units=(unit,))
+    config = bench.parse_config("gcc@-O2")
+    state = tmp_path / "state"
+    asm = bench.gcc_assembly(benchmark, config, unit, "0_p", state, "native")
+    # Named like the unit's IR, linked like the other configurations.
+    assert asm == state / "work" / "gcc" / "p" / "0_p.s"
+    assert asm.read_text() == f"# {source}\n"
+    gcc = str(tmp_path / "gcc" / "bin" / "g++")
+    # The IR's flags less clang's own, then the options, which come last.
+    command = [gcc, *bench.SUITE_FLAGS, "-march=native", "-DX=1", "-I/i", "-O2"]
+    # C gets clang's standard, which a unit's own -std overrides.
+    c_unit = bench.Unit(tmp_path / "p.c", ("-std=c99",))
+    assert bench.gcc_command(c_unit, "", config)[1:] == [
+        *bench.SUITE_FLAGS,
+        "-std=gnu17",
+        "-std=c99",
+        "-O2",
+    ]
+    assert commands[0] == [*command, "-M", "-MT", "bench", str(source)]
+    assert [*command, "-S"] == commands[1][: len(command) + 1]
+    # A cache hit compiles nothing; the key follows the headers' contents.
+    commands.clear()
+    bench.gcc_assembly(benchmark, config, unit, "0_p", state, "native")
+    assert all("-S" not in command for command in commands)
+    header.write_text("int y;")
+    bench.gcc_assembly(benchmark, config, unit, "0_p", state, "native")
+    assert any("-S" in command for command in commands)
+    with pytest.raises(RuntimeError, match="not LLVM IR"):
+        ll = bench.Unit(tmp_path / "q.ll")
+        bench.gcc_assembly(benchmark, config, ll, "q", state, "native")
+
+
+def test_gcc_output_is_assembled_by_gcc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands = _fake_gcc(tmp_path, monkeypatch, tmp_path / "unused.h")
+    asm = tmp_path / "p.s"
+    asm.write_text("")
+    benchmark = bench.Benchmark("p", tmp_path / "p.c")
+    with pytest.raises(AssertionError):
+        # The link itself uses clang, without bench-gcc's environment.
+        bench.link(benchmark, [asm], gcc=True)
+    assert commands == [
+        [
+            str(tmp_path / "gcc/bin/gcc"),
+            "-c",
+            "-o",
+            str(tmp_path / "p.objects/unit-0.o"),
+            str(asm),
+        ]
     ]
 
 
@@ -2134,7 +2227,7 @@ def test_untimed_inputs_are_instruction_profiled(
     )
     monkeypatch.setattr(bench, "cached_callgrind", lambda *_args: 10)
     monkeypatch.setattr(bench, "cached_dynamorio", lambda *_args: 10)
-    monkeypatch.setattr(bench, "cached_bolt", lambda *_args: (10, {}))
+    monkeypatch.setattr(bench, "cached_bolt", lambda *_args, **_options: (10, {}))
     monkeypatch.setattr(bench.dynamorio, "setup", lambda _state: None)
     if profiler == "rejected":
         monkeypatch.setattr(bench, "cached_dynamorio", _rejected_dynamorio)

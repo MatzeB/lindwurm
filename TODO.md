@@ -781,6 +781,36 @@ Keep compiler/source variants separate from workload sizes and test/train/ref
 selection, and let variants share fetched inputs and committed references.
 Settle the naming before extending `--external-flake` selection.
 
+## The gcc configuration: what is left
+
+`-c gcc` (doc/bench.md, "GCC") builds and checks the default sets, zstd,
+sqlite3 and the SPEC2006 suite. What keeps it from a full third column:
+
+- **Functions by name.** gcc names its clones after the original
+  (`.constprop.N`, `.isra.N`, `.part.N`) and the cold parts it splits off
+  `.cold`, so the per-function tables of bench.py and bench_diff.py show a
+  function as missing in gcc's build. Folding those suffixes into the
+  original name would compare the clones; inlining still differs, which
+  needs attribution by source line (`-g` line tables in both) rather than
+  by function.
+- **consumer-typeset.** Wrong output at gcc -O3 from lout's out-of-bounds
+  trailing array, a program bug. Per-program gcc flags in
+  `benchmarks.toml` (`-fno-aggressive-loop-optimizations` there) would
+  admit it; until then it fails.
+- **Shootout/methcall** does not compile with clang 23 (incompatible
+  pointer types are an error now), for every configuration; it needs
+  `-Wno-error=incompatible-pointer-types` in `benchmarks.toml`.
+- **Local `.ll` files** have no sources and cannot take gcc.
+- **Other toolchains.** The program is linked with the `--toolchain`'s
+  clang; bench-llvm23 links GCC 15.3.0's libstdc++, the version of
+  bench-gcc. `--toolchain path` or a `nixpkgs` update may pair gcc's
+  headers with another libstdc++; nothing checks that they match.
+- **Flags only clang knows.** `CLANG_ONLY_FLAGS` holds the one the
+  llvm-test-suite records; a suite recording others fails in gcc until
+  they are added.
+- **Timing.** No gcc timing round yet; `--offsets` padding does not move
+  gcc's `.text.startup` and `.text.unlikely` code (doc/bench.md).
+
 ## Leads 2026-10-22 vector and media programs
 
 Measured on main `16709397`. The sets are 19 media and proxy programs (lencod,

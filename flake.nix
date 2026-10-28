@@ -30,6 +30,17 @@
           ];
           passthru.llvmVersion = llvm.llvm.version;
         };
+      # The compiler of `scripts/bench.py -c gcc`: gcc and g++ with Nix's
+      # wrapper and its binutils, which assemble gcc's output. Its libgcc and
+      # libstdc++ are those the clang of bench-llvm23 links with, so all
+      # configurations link alike.
+      benchGcc =
+        pkgs: gcc:
+        pkgs.symlinkJoin {
+          name = "llparse-bench-gcc-${gcc.version}";
+          paths = [ gcc ];
+          passthru.gccVersion = gcc.version;
+        };
       dynamorio = import ./tools/dynamorio {
         pkgs = nixpkgs-dynamorio.legacyPackages.x86_64-linux;
       };
@@ -72,6 +83,8 @@
           # release of the tables, is bench.py's default.
           bench-llvm21 = benchToolchain pkgs pkgs.llvmPackages_21;
           bench-llvm23 = benchToolchain pkgs llvm;
+          # GCC 15.3.0, a third reference next to llpc and llc.
+          bench-gcc = benchGcc pkgs pkgs.gcc15;
         }
         # The binary instrumentation of `scripts/bench.py --profiler bolt`
         # (doc/bench.md), which works on Linux ELF files only.

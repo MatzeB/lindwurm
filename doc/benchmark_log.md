@@ -40,6 +40,78 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: GCC 15.3.0 next to llpc and llc, instruction counts
+
+The first run of bench.py's `-c gcc` (doc/bench.md, "GCC"): GCC 15.3.0 of
+the flake's `bench-gcc` compiles the sources with the flags the IR is made
+with (`-O3 -march=native`, no hardening), against llpc of main `4a4c4fd2`
+(the compiler of `81033927`) and llc 23.1.0 `-O3` on clang 23.1.0's IR.
+DynamoRIO counts and `--code-bytes`, no padding; zstd_bench `e71fb9c`. No
+timing: claude_3's compiles kept the load at 14. Run `run-myr8tvuz` in
+`~/llparse_bench_state_claude2_round_20261025`, reports in its
+`reports/gcc1028/`. Every configuration passes every output check. Built
+and checked with gcc alone (`--no-run --code-size all`, `run-sf2kg1nd`),
+288 of the 290 workloads of the default sets pass: `Shootout/methcall`
+fails in clang 23 for every configuration, an incompatible pointer type
+now being an error, and MiBench `consumer-typeset` prints wrong output.
+Lout keeps strings of any length in a trailing `FULL_CHAR ostring[4]`,
+and gcc -O3 bounds loops over it by that size; `-O2` or
+`gcc@-fno-aggressive-loop-optimizations` passes. The 21 default
+workloads of `bench_suites/spec2006redist` (train and test) all pass
+(`run-qdii20np`).
+
+Executed instructions (DynamoRIO, libraries included), ratio to llpc:
+
+| Program | llpc | llc | gcc |
+|---|---:|---:|---:|
+| sqlite3 | 15.0G | 1.00 | 1.00 |
+| zstd/test | 5.77G | 1.00 | 1.08 |
+| zstd/train | 17.5G | 1.00 | 1.05 |
+| zstd/ref | 50.4G | 1.01 | 1.02 |
+| zstd/decompress | 53.3G | 1.04 | 0.96 |
+| Shootout/fib2 | 9.69G | 1.37 | 0.89 |
+| Shootout/sieve | 17.8G | 1.00 | 1.24 |
+| BenchmarkGame/nsieve-bits | 2.65G | 1.00 | 1.12 |
+| total | 172G | 1.03 | 1.02 |
+
+The programs' own code, without padding, ratio to llpc:
+
+| Program | static bytes llc | gcc | executed bytes llc | gcc |
+|---|---:|---:|---:|---:|
+| sqlite3 (590,798 / 55.2G) | 0.841 | 0.871 | 0.964 | 1.000 |
+| zstd, one executable (735,805) | 0.818 | 1.158 | | |
+| zstd/test (23.5G) | | | 0.956 | 1.114 |
+| zstd/train (72.6G) | | | 0.953 | 1.033 |
+| zstd/ref (212G) | | | 0.981 | 0.998 |
+| zstd/decompress (239G) | | | 1.036 | 0.921 |
+
+- **sqlite3.** The three run the same number of instructions within 0.2%.
+  gcc's code is 13% smaller than llpc's, like llc's, yet it executes as
+  many bytes as llpc, 3.7% more than llc: its `sqlite3VdbeExec` executes
+  1.8% more bytes than llpc's and 6.6% more than llc's. Inlining differs
+  more than code generation: `sqlite3BtreeMoveto` runs 48M bytes in gcc
+  against 1.9G in llpc, since gcc inlined most of it into its callers.
+- **zstd.** gcc's executable is 16% larger than llpc's and 42% larger than
+  llc's (`ZSTD_compressBlock_doubleFast_extDict_generic` 12,292 bytes
+  against 4,978), and it executes the most instructions on the
+  compression workloads (`ZSTD_compressBlock_opt2` executes 15-16% more
+  bytes than llpc and llc, `ZSTD_encodeSequences` 22% more than llpc). It is ahead on
+  decompression, 3.7% fewer instructions than llpc and 7.2% fewer than
+  llc.
+- **Small programs.** gcc inlines `fib` into itself, 722 bytes against
+  llpc's 53, and runs 11% fewer instructions than llpc. sieve and
+  nsieve-bits run 24% and 12% more instructions in gcc than in the LLVM
+  builds, from 59% and 29% of llpc's bytes; gcc does not unroll loops at
+  `-O3`.
+- **Comparing functions.** gcc names the clones it makes after the
+  original, `.constprop.N`, `.isra.N` and `.part.N` (89 in zstd), and the
+  cold parts it splits off `.cold` (5 in zstd, 33 in sqlite3), where LLVM
+  keeps the original name or inlines. A function present in the LLVM
+  builds can therefore show as missing in gcc's (`ZSTD_decompressSequences`
+  runs as `ZSTD_decompressSequences_default.constprop.0`). Only the
+  totals compare directly.
+
+
 ## 2026-10-28: LLVM 23 timing baseline, zstd and sqlite3 on main 81033927
 
 The first timing round with bench.py's default toolchain, `--toolchain

@@ -59,6 +59,10 @@ other benchmarks continue. Clang compiles the programs' sources in parallel
   such as `exp=llpc@--regalloc-experiment=loop-read-weight`, to compare a
   default-off heuristic from the same checkout.
 - `llc`: `llc -O3` (`-O2` before 2026-10-28).
+- `gcc`: GCC 15.3.0, the root flake's bench-gcc, built once per --state,
+  compiles the C and C++ sources of the translation units instead of their
+  IR, with the same flags; `@ARG` suffixes add gcc options. gcc assembles
+  its output, which is linked as the others are (doc/bench.md, "GCC").
 
 --toolchain selects clang, clang++, llc and objdump: `llvm23` (default) or
 `llvm21`, the root flake's bench-llvm23 (LLVM 23.1.0) or bench-llvm21
@@ -398,6 +402,49 @@ def configure_toolchain(spec: str, state: Path) -> None:
     TOOLCHAIN["store"] = str(store) if store else None
     clang = tool_version("clang")["version"].splitlines()[0]
     print(f"toolchain {spec}: {clang}", file=sys.stderr)
+
+
+# The compiler of the gcc configuration, the root flake's bench-gcc, whatever
+# the --toolchain; set by configure_gcc() when a run has one.
+GCC: dict[str, str | None] = {"store": None}
+GCC_ENV: dict[str, str] = {}
+# Flags of the suites' compile commands that only clang knows.
+CLANG_ONLY_FLAGS = frozenset({"-fno-define-target-os-macros"})
+# The C standard of clang 23 and 21; gcc_command() gives it to gcc.
+GCC_C_STANDARD = "-std=gnu17"
+
+
+def configure_gcc(state: Path) -> None:
+    """Build bench-gcc once per `state` and compile and assemble the gcc
+    configuration with it, in the environment of a pinned toolchain."""
+    global GCC_ENV
+    try:
+        store = toolchain.flake_package(toolchain.GCC_PACKAGE, state=state)
+    except toolchain.ToolchainError as error:
+        fail(f"-c gcc: {error}")
+    directory = store / "bin"
+    if not (directory / "gcc").is_file() or not (directory / "g++").is_file():
+        fail(f"-c gcc: {directory} has no gcc and g++")
+    GCC_ENV = without_self_rpath(
+        {
+            **toolchain_environment(dict(os.environ), directory),
+            "NIX_ENFORCE_NO_NATIVE": "0",
+            "NIX_HARDENING_ENABLE": "",
+        }
+    )
+    GCC["store"] = str(store)
+    gcc_version.cache_clear()
+    print(f"gcc: {gcc_version('gcc')['version'].splitlines()[0]}", file=sys.stderr)
+
+
+@functools.cache
+def gcc_version(tool: str) -> dict[str, str]:
+    """The path and version of `tool`, gcc or g++, of bench-gcc."""
+    path = Path(str(GCC["store"])) / "bin" / tool
+    return {
+        "path": str(path.resolve()),
+        "version": checked_run([str(path), "--version"]),
+    }
 
 
 # Attributes llc acts on that our backend ignores: IR with them is not a fair
@@ -1819,14 +1866,14 @@ def parse_config(spec: str) -> Config:
     if name == "clang":
         fail(
             "clang is no longer a configuration: it optimized the IR a second "
-            "time; use llpc, llpc:PATH or llc"
+            "time; use llpc, llpc:PATH, llc or gcc"
         )
-    if name not in ("llpc", "llc"):
-        fail(f"unknown configuration '{name}'; use llpc, llpc:PATH or llc")
+    if name not in ("llpc", "llc", "gcc"):
+        fail(f"unknown configuration '{name}'; use llpc, llpc:PATH, llc or gcc")
     if path and name != "llpc":
         fail("only llpc takes a checkout path")
-    if args and name != "llpc":
-        fail("only llpc takes @ARG options")
+    if args and name == "llc":
+        fail("only llpc and gcc take @ARG options")
     root = Path(path).expanduser().resolve() if path else ROOT
     if not (root / "cg_test.py").exists():
         fail(f"{root} has no cg_test.py")
@@ -1837,7 +1884,10 @@ def parse_config(spec: str) -> Config:
 
 
 def run(
-    command: list[str], cwd: Path | None = None, timeout: float | None = None
+    command: list[str],
+    cwd: Path | None = None,
+    timeout: float | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
@@ -1848,7 +1898,7 @@ def run(
             # fpcmp's do for ALAC.
             errors="replace",
             cwd=cwd,
-            env=CLANG_ENV,
+            env=CLANG_ENV if env is None else env,
             timeout=timeout,
         )
     except subprocess.TimeoutExpired as error:
@@ -2171,6 +2221,86 @@ def assembly(
     return out
 
 
+def gcc_tool(name: str) -> str:
+    return str(Path(str(GCC["store"])) / "bin" / name)
+
+
+def gcc_command(unit: Unit, march: str, config: Config) -> list[str]:
+    """How the gcc configuration compiles `unit`, without input and output:
+    with the flags its IR is made with, less those only clang knows, and
+    then the configuration's @ARG options, which can override them. C is
+    clang's default standard unless the unit names one: GCC 15 defaults to
+    C23, where `int f()` declares a function without parameters."""
+    return [
+        gcc_tool("g++" if unit.is_cxx else "gcc"),
+        *SUITE_FLAGS,
+        *([] if unit.is_cxx else [GCC_C_STANDARD]),
+        *([f"-march={march}"] if march else []),
+        *(flag for flag in unit.flags if flag not in CLANG_ONLY_FLAGS),
+        *config.args,
+    ]
+
+
+def gcc_sources(command: list[str], source: Path) -> list[tuple[str, str]]:
+    """The contents of `source` and of the headers gcc reads for it."""
+    result = run(
+        [*command, "-M", "-MT", "bench", str(source)],
+        env=GCC_ENV,
+        timeout=COMPILE_TIMEOUT,
+    )
+    if result.returncode:
+        raise RuntimeError(f"gcc dependency scan: {result.stderr.strip()[-300:]}")
+    paths = shlex.split(result.stdout.replace("\\\n", "").partition(":")[2])
+    return [(path, file_hash(Path(path))) for path in sorted(set(paths))]
+
+
+def gcc_assembly_key(unit: Unit, command: list[str], march: str) -> dict[str, object]:
+    return {
+        "compiler": "gcc",
+        "store": GCC["store"],
+        "identity": gcc_version(Path(command[0]).name),
+        "command": command[1:],
+        "sources": gcc_sources(command, unit.source),
+        "native_cpu": native_cpu(march),
+        "environment_sha256": digest(tool_environment(GCC_ENV)),
+    }
+
+
+def gcc_assembly(
+    benchmark: Benchmark,
+    config: Config,
+    unit: Unit,
+    stem: str,
+    build: Path,
+    march: str,
+    work_name: str = "work",
+) -> Path:
+    """Compile `unit` from its source with gcc, reusing assembly by gcc's
+    identity, its command and the contents of the source and its headers.
+    `stem` names the file as the IR of the unit is named, so the program
+    is named as in the other configurations."""
+    if unit.source.suffix == ".ll":
+        raise RuntimeError("gcc compiles C and C++ sources, not LLVM IR")
+    command = gcc_command(unit, march, config)
+    store = ArtifactStore(build)
+    key = gcc_assembly_key(unit, command, march)
+    with store.entry("gcc_s_files", key) as (directory, reused):
+        if not reused:
+            result = run(
+                [*command, "-S", "-o", str(directory / "output.s"), str(unit.source)],
+                env=GCC_ENV,
+                timeout=COMPILE_TIMEOUT,
+            )
+            if result.returncode:
+                raise RuntimeError(f"gcc: {result.stderr.strip()[-300:]}")
+            if gcc_assembly_key(unit, command, march) != key:
+                fail("gcc or the sources changed while building assembly")
+    name = benchmark_directory(benchmark)
+    out = build / work_name / config.label / name / f"{stem}.s"
+    symlink(store.path("gcc_s_files", key) / "output.s", out)
+    return out
+
+
 def padded(asm: Path, offset: int) -> Path:
     """`asm` with `offset` bytes nothing executes at the start of `.text`."""
     if offset == 0:
@@ -2187,11 +2317,19 @@ def padded(asm: Path, offset: int) -> Path:
     return out
 
 
-def link(benchmark: Benchmark, asms: list[Path], *, relocations: bool = False) -> Path:
+def link(
+    benchmark: Benchmark,
+    asms: list[Path],
+    *,
+    relocations: bool = False,
+    gcc: bool = False,
+) -> Path:
     """Link the assembly of all translation units; the first one's name,
     without suffix, names the program, so padded variants get their own.
     `relocations` keeps the relocations in a separate `PROGRAM.relocs`, the
-    input BOLT needs; the loaded code is the same."""
+    input BOLT needs; the loaded code is the same. `gcc` assembles gcc's
+    output with gcc, that is GNU as, which it is written for; linking is
+    the same for every configuration."""
     exe = asms[0].with_suffix("")
     if relocations:
         exe = exe.with_name(exe.name + ".relocs")
@@ -2203,7 +2341,11 @@ def link(benchmark: Benchmark, asms: list[Path], *, relocations: bool = False) -
     objects = []
     for index, asm in enumerate(asms):
         obj = directory / f"unit-{index}.o"
-        assembled = run([compiler(benchmark), "-c", "-o", str(obj), str(asm)])
+        assembler = gcc_tool("gcc") if gcc else compiler(benchmark)
+        assembled = run(
+            [assembler, "-c", "-o", str(obj), str(asm)],
+            env=GCC_ENV if gcc else None,
+        )
         if assembled.returncode:
             raise RuntimeError(f"assemble: {assembled.stderr.strip()[-200:]}")
         objects.append(obj)
@@ -3396,10 +3538,13 @@ def cached_bolt(
     asms: list[Path],
     build: Path,
     expected_returncode: int = 0,
+    *,
+    gcc: bool = False,
 ) -> tuple[float, dict[str, int]]:
     """The executable's instructions run under BOLT's instrumentation, and the
     functions BOLT left uncounted with their entry counts. Leaves
-    `PROGRAM.bolt.fdata` and `PROGRAM.instructions.csv` next to `exe`."""
+    `PROGRAM.bolt.fdata` and `PROGRAM.instructions.csv` next to `exe`.
+    `gcc` says that gcc made `asms` (link())."""
     exe.with_name(exe.name + ".bolt.fdata").unlink(missing_ok=True)
     key = {
         "expected_exit": expected_returncode,
@@ -3413,7 +3558,7 @@ def cached_bolt(
     store = ArtifactStore(build)
     with store.entry("bolt", key) as (directory, reused):
         if not reused:
-            relocs = link(benchmark, asms, relocations=True)
+            relocs = link(benchmark, asms, relocations=True, gcc=gcc)
             collect_bolt(benchmark, exe, relocs, directory, expected_returncode)
             instructions = objdump_instructions(exe)
             profile = bolt_profile.read_profile(
@@ -3620,6 +3765,9 @@ def _write_instruction_db(
                 if config.dirty:
                     compiler += f"+dirty:{config.source_sha256[:12]}"
                 compiler += "".join(f" {arg}" for arg in config.args)
+            elif config.kind == "gcc":
+                compiler = gcc_version("gcc")["version"].splitlines()[0]
+                compiler += "".join(f" {arg}" for arg in config.args)
             else:
                 # llc's first line is "LLVM (http://llvm.org/):".
                 lines = tool_version(config.kind)["version"].splitlines()
@@ -3680,7 +3828,8 @@ def measure(
     cpu: int | None,
 ) -> tuple[Result, str | None]:
     result = Result(benchmark.name, config.label, static=static_counts(asms))
-    exe = link(benchmark, asms)
+    gcc = config.kind == "gcc"
+    exe = link(benchmark, asms, gcc=gcc)
     if getattr(args, "code_bytes", False):
         result.code_padding = getattr(args, "include_padding", False)
         result.code_size = object_code_sizes(exe, padding=result.code_padding)
@@ -3700,7 +3849,9 @@ def measure(
     )
     for index in range(offsets):
         # The first translation unit's padding moves all the code after it.
-        variant = link(benchmark, [padded(asms[0], index * PAD_STEP), *asms[1:]])
+        variant = link(
+            benchmark, [padded(asms[0], index * PAD_STEP), *asms[1:]], gcc=gcc
+        )
         try:
             runs, disturbed = cached_perf(benchmark, variant, args, pmu, cpu)
         except PerfUnavailableError as error:
@@ -4718,6 +4869,8 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     for config in configs:
         if config.kind == "llpc":
             snapshot_compiler(config, ArtifactStore(args.build), args.allow_dirty)
+    if any(config.kind == "gcc" for config in configs):
+        configure_gcc(args.build)
     cpu: int | None = None
     pmu = ""
     load = float(Path("/proc/loadavg").read_text(encoding="utf-8").split()[0])
@@ -4796,10 +4949,24 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             return None, lls, 0.0
         start = time.monotonic()
         try:
-            asms = [
-                assembly(benchmark, config, ll, args.build, args.work_name)
-                for ll in lls
-            ]
+            if config.kind == "gcc":
+                asms = [
+                    gcc_assembly(
+                        benchmark,
+                        config,
+                        unit,
+                        ll.stem,
+                        args.build,
+                        args.march,
+                        args.work_name,
+                    )
+                    for unit, ll in zip(benchmark.units, lls, strict=True)
+                ]
+            else:
+                asms = [
+                    assembly(benchmark, config, ll, args.build, args.work_name)
+                    for ll in lls
+                ]
             return asms, "", time.monotonic() - start
         except RuntimeError as error:
             return None, str(error), time.monotonic() - start
@@ -4882,7 +5049,12 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     exe = asms[0].with_suffix("")
                     if profiler == "bolt":
                         result.counters["Ir"], uncovered = cached_bolt(
-                            by_name[name], exe, asms, args.build, returncode
+                            by_name[name],
+                            exe,
+                            asms,
+                            args.build,
+                            returncode,
+                            gcc=by_label[result.config].kind == "gcc",
                         )
                         result.profiles = [{"uncovered": uncovered}]
                         report_uncovered(name, result.config, uncovered)
@@ -5010,6 +5182,11 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                         "clang": tool_version("clang"),
                         "llc": tool_version("llc"),
                     },
+                    **(
+                        {"gcc": {"store": GCC["store"], **gcc_version("gcc")}}
+                        if GCC["store"]
+                        else {}
+                    ),
                     "work_directory": str(args.build / args.work_name),
                     "ir_sha256": ir_hashes,
                     "configs": [
