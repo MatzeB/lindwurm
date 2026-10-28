@@ -1306,6 +1306,15 @@ are copied with `movl` and spilled to 4-byte slots. Left:
   the fold.
 - `i8` and `i16` values could take 1- and 2-byte slots; `movl` keeps
   partial register writes out, and 4 bytes cost little.
+- Frame layout orders objects by density, so a 4-byte slot with half the
+  accesses of an 8-byte one ties with it and can take offset 0, the only
+  rsp-relative offset without a displacement byte (gobmk `do_trymove`,
+  lua `luaD_precall`). Putting the most accessed object first where the
+  displacement bytes estimated from block frequencies say so was tried
+  and reverted: the static frequencies count a large local of gobmk's
+  `find_connection_moves` above its spill slots, and the slots moved
+  beyond 8-bit reach. A fix needs frequencies that rank stack accesses
+  correctly, or a layout that keeps the 8-bit range for the small slots.
 
 ## Pushing callee-saved registers: what is left
 

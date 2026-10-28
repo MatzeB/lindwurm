@@ -66,14 +66,7 @@ fit, before the frame grows, as a narrow value's 4-byte spill slot
 (doc/x86_isel.md) does after another one. This follows LLVM's
 `X86FrameLowering::orderFrameObjects`, which sorts by uses per byte without
 weighting them by frequency, and places the densest objects where the
-displacements are smallest. Offset 0 from RSP is different: an access
-there needs no displacement at all, which saves a byte per access of the
-whole object rather than for its bytes within reach. Where the most
-accessed object is not the densest, such as an 8-byte slot next to the
-4-byte slots of narrow values, it goes first when that saves displacement
-bytes over the density order, each access counted with its frequency
-and with the displacement it would have in either order
-(`_most_accessed_first()`). Only offsets change: no
+displacements are smallest. Only offsets change: no
 allocation decision and no instruction does.
 
 Coloring is enabled by default. Both `cg_test.py` and `llpc` accept

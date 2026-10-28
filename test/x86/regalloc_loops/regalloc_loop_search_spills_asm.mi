@@ -119,8 +119,8 @@ func @boyer_moore scheduled {
 // 	.cfi_def_cfa_offset 80
 // 	leal	-1(%rcx), %ebx
 // 	movslq	%ebx, %r14
-// 	movl	%ebx, 8(%rsp)
-// 	movq	%rdx, (%rsp)
+// 	movl	%ebx, (%rsp)
+// 	movq	%rdx, 8(%rsp)
 // 	xorl	%r12d, %r12d
 // 	movl	%ecx, %r10d
 // 	movl	%esi, %ebx
@@ -146,7 +146,7 @@ func @boyer_moore scheduled {
 // .LBB0_6:
 // 	movslq	%r12d, %rax
 // 	leaq	(%r15,%rax), %rsi
-// 	movq	(%rsp), %rdi
+// 	movq	8(%rsp), %rdi
 // 	movq	%r14, %rdx
 // 	callq	bcmp@PLT
 // 	cmpl	%ebx, %r12d
@@ -154,7 +154,7 @@ func @boyer_moore scheduled {
 // 	testl	%eax, %eax
 // 	je	.LBB0_11
 // .LBB0_8:
-// 	movl	8(%rsp), %eax
+// 	movl	(%rsp), %eax
 // 	addl	%eax, %r12d
 // 	leal	(%r12,%rbp), %ecx
 // 	cmpl	%ebx, %ecx
