@@ -53,6 +53,7 @@ from mir.registers import assigned_register, step_backward
 from regalloc.post_regalloc_liveness import RegisterLivenessQuery
 
 from .extension import x86_extension_rule
+from .flags import reuse_surviving_comparisons
 from .gen.instructions import (
     I_AVX_SET0,
     I_V_SET0,
@@ -649,6 +650,7 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
     ):
         raise ValueError("Late combining requires scheduled, allocated MIR")
     fixup_setcc(function)
+    reuse_surviving_comparisons(function)
     # Rewrites preserve EFLAGS liveness at boundaries and the query cursor:
     # new definitions only appear where flags are dead, and existing flag
     # consumers keep their inputs. The cursor sees replacements as it advances.

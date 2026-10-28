@@ -1,0 +1,224 @@
+// RUN: --run-pass=x86.late_combine.x86_late_combine
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+x = import x86
+
+func @exit_flags scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.below] %f:x.eflags
+    > ^again %s
+    > ^done %s
+  ^again(%sa:state):
+    x.RET64
+    > ^exit %sa
+  ^done(%sd:state):
+    %g:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %sd
+  ^exit(%se:state):
+}
+// ```output
+// func @exit_flags scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.below] %f:x.eflags
+//     > ^again %s
+//     > ^done %s
+//   ^again(%sa:state):
+//     x.RET64
+//     > ^exit %sa
+//   ^done(%sd:state):
+//     %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %f:x.eflags
+//     x.RET64
+//     > ^exit %sd
+//   ^exit(%se:state):
+// }
+// ```
+
+func @clobbered scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.below] %f:x.eflags
+    > ^again %s
+    > ^done %s
+  ^again(%sa:state):
+    x.RET64
+    > ^exit %sa
+  ^done(%sd:state):
+    %cf:x.eflags = x.TEST64rr %b:x.gr64, %b:x.gr64
+    %g:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %sd
+  ^exit(%se:state):
+}
+// ```output
+// func @clobbered scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.below] %f:x.eflags
+//     > ^again %s
+//     > ^done %s
+//   ^again(%sa:state):
+//     x.RET64
+//     > ^exit %sa
+//   ^done(%sd:state):
+//     %cf:x.eflags = x.TEST64rr %b:x.gr64, %b:x.gr64
+//     %g:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+//     x.RET64
+//     > ^exit %sd
+//   ^exit(%se:state):
+// }
+// ```
+
+func @reversed scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.below] %f:x.eflags
+    > ^again %s
+    > ^done %s
+  ^again(%sa:state):
+    x.RET64
+    > ^exit %sa
+  ^done(%sd:state):
+    %g:x.eflags = x.CMP64rr %b:x.gr64, %a:x.gr64
+    %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %sd
+  ^exit(%se:state):
+}
+// ```output
+// func @reversed scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.below] %f:x.eflags
+//     > ^again %s
+//     > ^done %s
+//   ^again(%sa:state):
+//     x.RET64
+//     > ^exit %sa
+//   ^done(%sd:state):
+//     %g:x.eflags = x.CMP64rr %b:x.gr64, %a:x.gr64
+//     %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+//     x.RET64
+//     > ^exit %sd
+//   ^exit(%se:state):
+// }
+// ```
+
+func @different_width scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.below] %f:x.eflags
+    > ^again %s
+    > ^done %s
+  ^again(%sa:state):
+    x.RET64
+    > ^exit %sa
+  ^done(%sd:state):
+    %g:x.eflags = x.CMP32rr %a:x.gr64<sub_32bit>, %b:x.gr64<sub_32bit>
+    %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %sd
+  ^exit(%se:state):
+}
+// ```output
+// func @different_width scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.below] %f:x.eflags
+//     > ^again %s
+//     > ^done %s
+//   ^again(%sa:state):
+//     x.RET64
+//     > ^exit %sa
+//   ^done(%sd:state):
+//     %g:x.eflags = x.CMP32rr %a:x.gr64<sub_32bit>, %b:x.gr64<sub_32bit>
+//     %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+//     x.RET64
+//     > ^exit %sd
+//   ^exit(%se:state):
+// }
+// ```
+
+func @different_immediate scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP64ri32 [2] %a:x.gr64
+    x.JCC_1 [$x.below] %f:x.eflags
+    > ^again %s
+    > ^done %s
+  ^again(%sa:state):
+    x.RET64
+    > ^exit %sa
+  ^done(%sd:state):
+    %g:x.eflags = x.CMP64ri32 [3] %a:x.gr64
+    %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %sd
+  ^exit(%se:state):
+}
+// ```output
+// func @different_immediate scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64ri32 [2] %a:x.gr64
+//     x.JCC_1 [$x.below] %f:x.eflags
+//     > ^again %s
+//     > ^done %s
+//   ^again(%sa:state):
+//     x.RET64
+//     > ^exit %sa
+//   ^done(%sd:state):
+//     %g:x.eflags = x.CMP64ri32 [3] %a:x.gr64
+//     %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+//     x.RET64
+//     > ^exit %sd
+//   ^exit(%se:state):
+// }
+// ```
+
+// A join has no single dominating predecessor comparison.
+func @join scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    x.JCC_1 [$x.below] %f:x.eflags
+    > ^left
+    > ^right
+  ^left:
+    x.JMP_1
+    > ^done
+  ^right:
+    %clobber:x.eflags = x.TEST64rr %a:x.gr64, %a:x.gr64
+    x.JMP_1
+    > ^done
+  ^done:
+    %g:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+    %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+    x.RET64
+    > ^exit %s
+  ^exit(%se:state):
+}
+// ```output
+// func @join scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     x.JCC_1 [$x.below] %f:x.eflags
+//     > ^left
+//     > ^right
+//   ^left:
+//     x.JMP_1
+//     > ^done
+//   ^right:
+//     %clobber:x.eflags = x.TEST64rr %a:x.gr64, %a:x.gr64
+//     x.JMP_1
+//     > ^done
+//   ^done:
+//     %g:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
+//     %bit:x.gr8[x.al] = x.SETCCr [$x.equal] %g:x.eflags
+//     x.RET64
+//     > ^exit %s
+//   ^exit(%se:state):
+// }
+// ```

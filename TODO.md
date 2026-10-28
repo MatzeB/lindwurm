@@ -9,7 +9,7 @@ rank whole-function compiler totals. Keep allocator experiments default-off.
 
 | Priority | Lead | Local gain / effort | Required boundary |
 |---|---|---|---|
-| 1 | Decoder exit comparison reuse, huffbench `compdecomp` | Largest flag budget / medium | A search-loop CMP/JB is immediately followed by the same CMP/JNE; llc keeps flags, GCC also repeats a comparison. Trace dominating flags through the exit edge; extend the existing decoder lead, without changing the loop. |
+| 1 | Decoder exit comparison reuse, huffbench `compdecomp` | Implemented; validation in task-5 log | Late reuse follows surviving exact register flags through unique predecessors; clobbers and joins stop the walk. The loop stays unchanged. |
 | 2 | Shared doubling into LEA users, huffbench decoder | Largest arithmetic budget / medium | GCC/llc use two scaled LEAs for `2*x+1`/`2*x+2`; ours first doubles then uses two displacement LEAs. Prove source-register stability, exclusive uses and dead ADD flags before folding the shared value. |
 | 3 | Shared extending byte loads, Shootout `hash` | High / medium | GCC feeds a signed hash update and low-byte zero test from one MOVSX load; llpc/llc separately extend a MOVZX result. Preserve the single memory access, state/volatile order and both typed views across the loop argument. |
 | 4 | Implicit multiply constant placement, hmmer `sre_random` | High / medium | GCC puts an already-rematerialized magic constant in RAX and multiplies the original variable, avoiding our fixed-register copy. Price commutation/rematerialization against other uses; preserve the signed high half. No generic divrem work. |

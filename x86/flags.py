@@ -4,11 +4,20 @@ from __future__ import annotations
 
 from copy import copy
 
-from ir.ir import INVALID_BLOCK, Operation, OpOperand, Value
+from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
-from mir.mioperation import MIOperationName, ReadRegister, ReadState
+from mir.mifunction import MIFunction
+from mir.mioperation import (
+    MIOperationName,
+    ReadRegister,
+    ReadState,
+    clobbered_register_units,
+    operand_constraints,
+)
+from mir.registers import assigned_register
 
 from .gen import instructions as ins
+from .gen.registers import R_EFLAGS
 from .instruction_lists import (
     COMPARISON_OF_SUBTRACTION,
     FLAG_PRODUCERS,
@@ -26,6 +35,78 @@ from .operands import (
     add_state_op,
     add_state_res,
 )
+
+_REPEATABLE_COMPARISONS = frozenset(COMPARISON_OF_SUBTRACTION.values()) | {
+    ins.I_TEST8rr,
+    ins.I_TEST16rr,
+    ins.I_TEST32rr,
+    ins.I_TEST64rr,
+    ins.I_TEST8ri,
+    ins.I_TEST16ri,
+    ins.I_TEST32ri,
+    ins.I_TEST64ri32,
+}
+
+
+def _surviving_comparison(operation: Operation, entry: Block) -> Value | None:
+    """Find identical flags along a bounded, unique-predecessor path.
+
+    The same SSA inputs and operand views must feed both comparisons. Do not
+    infer equality from assigned registers, traverse joins or repeat memory
+    accesses. Every intervening EFLAGS write, including edge arguments and
+    inline-assembly clobbers, ends the search.
+    """
+    block = operation.block
+    end = block.operations.index(operation)
+    seen: set[Block] = set()
+    budget = 64
+    while block not in seen and budget:
+        seen.add(block)
+        for previous in reversed(block.operations[max(0, end - budget) : end]):
+            if (
+                previous.name is operation.name
+                and getattr(previous.properties, "src2", None)
+                == getattr(operation.properties, "src2", None)
+                and operand_constraints(previous) == operand_constraints(operation)
+                and len(previous.operands) == len(operation.operands)
+                and all(
+                    left.value is right.value
+                    for left, right in zip(
+                        previous.operands, operation.operands, strict=False
+                    )
+                )
+            ):
+                return previous.results[0]
+            if clobbered_register_units(previous) & R_EFLAGS.register_units or any(
+                assigned_register(result) is R_EFLAGS for result in previous.results
+            ):
+                return None
+            budget -= 1
+            if not budget:
+                return None
+        if any(assigned_register(arg) is R_EFLAGS for arg in block.arguments):
+            return None
+        if block is entry or len(block.ins) != 1:
+            return None
+        block = block.ins[0].source
+        end = len(block.operations)
+    return None
+
+
+def reuse_surviving_comparisons(function: MIFunction) -> None:
+    """Remove late register comparisons whose exact flags still dominate.
+
+    Run after allocation and SETCC fixup, before building cached liveness:
+    removing a definition extends the surviving flags' cross-block lifetime.
+    """
+    for block in function.blocks:
+        for operation in reversed(block.operations.copy()):
+            if operation.name not in _REPEATABLE_COMPARISONS:
+                continue
+            flags = _surviving_comparison(operation, function.entry())
+            if flags is not None:
+                replace_uses_with(operation.results[0], flags)
+                invalidate_operation(operation)
 
 
 def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:

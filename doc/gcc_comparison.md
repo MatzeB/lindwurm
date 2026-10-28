@@ -53,6 +53,13 @@ edge before removing a later CMP. Preserve exception/state ordering and all
 other condition-code consumers. This extends the existing huffbench decoder
 comparison lead rather than changing loop rotation or the search algorithm.
 
+Implemented by late comparison reuse in `x86/flags.py`: after allocation and
+SETCC fixup, an exact register comparison can reuse surviving flags through a
+unique-predecessor path. Joins, flag writes and clobbers stop the walk; memory
+comparisons remain untouched. Scheduling and allocation retain their existing
+flag-repair policy. The dated task-5 entry in `doc/benchmark_log.md` records
+the acceptance measurements.
+
 ### Fold a doubled index into both candidate LEAs
 
 The same decoder computes either `2*x+1` or `2*x+2`. GCC and llc each use two

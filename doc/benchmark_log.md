@@ -40,6 +40,140 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+
+## 2026-10-28: GCC backend lead 1, surviving decoder exit flags
+
+Implementation `66ca77fd` on `codex11_gcc_leads`, based on main
+`3cbdf9cf`; incremental comparison against main.
+Setup shared by the four task-5 entries: LLVM suite commit
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`, clang/llc 23.1.0 from the
+flake's `bench-llvm23`, DynamoRIO 11.3.0-1, Python 3.14.7, native znver4
+on the same 32-vCPU Genoa VM as task 4. `-e ''` disables perf timing;
+`--code-bytes --profile-summary --summary-top 0` collects instruction counts
+and byte weights. No allocator experiment is enabled.
+
+The SPEC train subset is `456.hmmer/train.leng100` and
+`462.libquantum/train.143_25`. zstd uses task 4's unchanged upstream 1.5.7
+`tests/roundTripCrash.c` driver and 27 library/driver units, with the same
+sqlite-text and repeated-byte inputs. `/root/dev/zstd_bench` remains absent;
+this is the documented file-roundtrip fallback, not the Silesia workload.
+The external suite metadata remains `/tmp/codex11-zstd-suite`.
+
+The immutable compiler snapshots, identified by source SHA-256:
+
+```text
+base  9f3f7cb0bdd634a9df586c6e0a3a584d07a78f0db66245eec3e0be619c468cf4
+flags 6e4bfde41517c10c4250fe34412d8acfe3d3e865d05eec04aea33db48f1e8c93
+leas  b51a4f613e4d8c219440cec0a96d66f663893a3fb49373154d1cf0d57c2ccccd
+loads 0196c9e3afded3853f175133984f846cbb93e16e2e4fc8414f5c76458127a45a
+mul-with-loads e94c6a96130c8139a5593339c89848d7f39d997f1cf4ba1dd3ead76e9f7d545d
+final b5a6682cdb128af1ef7bc74ca62184b9668510db86f420b7bac980c60c5048ca
+```
+
+Measurements started before the implementation commits. Tests/docs are not
+compiler-hash inputs. The measured `loads` snapshot precedes only the added
+`assert constraint is not None` type guard in the load-operand copy loop;
+that guard changes no emitted code on valid MIR. The provisional `mul-with-loads` snapshot contains that guard and runs the
+complete workload set with it active. The accepted `final` snapshot removes
+the promotion entirely; it retains only leads 1, 2 and 4.
+
+Reproduction (the wrapper selects the suite, state and Tcl PATH):
+
+```sh
+B=/tmp/codex11-bench
+$B --allow-dirty --external zstd=/tmp/codex11-zstd-suite \
+  --external-flake spec=bench_suites/spec2006redist \
+  -e '' --code-bytes --profile-summary --summary-top 0 -j8 \
+  -c base=llpc:/tmp/codex11-leads-base --json REPORT.json \
+  CoyoteBench/huffbench Shootout/hash MultiSource/Applications/sqlite3 \
+  zstd/text zstd/binary spec/456.hmmer/train spec/462.libquantum/train
+# Repeat with -c flags=llpc, leas=llpc, loads=llpc or mul=llpc at its commit.
+$B --allow-dirty -e '' --code-bytes --profile-summary --summary-top 0 \
+  --code-size all -j8 -c base=llpc:/tmp/codex11-leads-base -c flags=llpc \
+  --json LLVM_REPORT.json
+# Other LLVM sweeps use one configuration, leas/loads/mul, at its commit.
+```
+
+Raw targeted reports are `/tmp/codex11-leads-{baseline,flags,leas,loads,mul,final}.json`;
+work directories under `/tmp/codex11-sqlite3-state/work/` are respectively
+`run-k4dxi2li`, `run-2ogpuyxl`, `run-3fm70cq_`, `run-lejt1ksm`,
+`run-rq1bmhrd`, `run-26fn12bf`. The `mul` report is provisional and includes
+the rejected load promotion; the `final` report is the acceptance run. `/tmp/codex11-leads-ledger.py` compares each `code_size`
+function by exact name and verifies matching IR hashes. Each retained ledger
+includes static instructions/bytes and dynamic instructions/bytes for every
+changed function, plus workload totals and statuses. Failed rows are excluded
+explicitly, rather than counted as zero-sized programs.
+
+DynamoRIO executed instructions and encoded executed bytes below sum the
+program-owned object functions in `code_size`, excluding padding and runtime
+libraries. These are counts, not cycle or speed measurements.
+
+| Workload | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| CoyoteBench/huffbench | -1,500,000,000 | -4,500,000,000 |
+| MultiSource/Applications/sqlite3 | -14,633,626 | -36,776,973 |
+| Shootout/hash | +0 | +0 |
+| spec/456.hmmer/train.leng100 | -1 | -5 |
+| spec/462.libquantum/train.143_25 | -791 | -2,373 |
+| zstd/binary | -18 | -54 |
+| zstd/text | -379 | -1,385 |
+| Total of these seven checks | -1,514,634,815 | -4,536,780,790 |
+
+All seven output checks pass. Targeted per-function ledger:
+`/tmp/codex11-leads-flags-ledger.json`; raw report
+`/tmp/codex11-leads-flags.json`.
+
+Full LLVM `--code-size all`: 287 matched successful workloads out of 290.
+The remaining three are the same on main and this configuration: methcall's
+clang pointer-type error, ClamAV's unsupported i256, and consumer-typeset's
+font error. None is counted as a zero-sized success. Main, the LEA trial and
+the provisional final build produce byte-identical typeset error output;
+`/tmp/codex11-leads-typeset-output-check.json` retains that check.
+
+| Scope | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| LLVM successful workloads | -2,435,925,176 | -7,630,196,762 |
+| Supplemental zstd/SPEC inputs | -1,189 | -3,817 |
+| Unique workload total | -2,435,926,365 | -7,630,200,579 |
+
+The unique total includes huffbench, hash and sqlite3 only once; their
+targeted profiles also occur in the LLVM set. Both dynamic gates pass.
+Full per-function ledger: `/tmp/codex11-leads-llvm-flags-ledger.json`;
+raw report `/tmp/codex11-leads-llvm-flags.json`.
+The LLVM baseline/flags run is `run-40rsz4nd`. It removes 1,119 static
+instructions and 3,757 static bytes over the successful workload rows.
+231 functions change dynamically. 12 functions have a local instruction or
+byte increase; the ledger includes all of them. The largest byte increases:
+
+| Function | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| Obsequi `pack_vuln` | −763,909 | +53,044,685 |
+| SPASS `clause_HasSolvedConstraint` | −872,820 | +1,745,640 |
+| Bullet `dBoxBox2` | −204,948 | +614,844 |
+| oourafft `bitrv2` | −150,003 | +150,003 |
+| oourafft `cdft` | −150,001 | +150,001 |
+| lua `luaH_setstr` | +39 | +117 |
+
+In `pack_vuln`, later layout/relaxation changes 13,834,103 executed `jl`
+from 2 to 6 bytes. Removing 763,909 three-byte CMPs still leaves the shown
+53,044,685-byte increase. Other opcode counts are equal. The grouped raw
+rows are `/tmp/codex11-leads-pack-vuln-{base,flags}.json`. This local layout
+cost is retained in the acceptance ledger, not hidden by the net gain.
+No joins, memory comparisons or swapped-input comparisons are added to the
+match; those remain future work.
+
+
+Largest affected functions in the targeted profiles:
+
+| Workload/function | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| CoyoteBench/huffbench / `compdecomp` | -1,500,000,000 | -4,500,000,000 |
+| MultiSource/Applications/sqlite3 / `sqlite3BtreeMoveto` | -6,075,898 | -12,151,796 |
+| MultiSource/Applications/sqlite3 / `sqlite3VdbeExec` | -6,026,485 | -18,079,455 |
+| MultiSource/Applications/sqlite3 / `sqlite3VdbeMakeReady` | -1,483,086 | -4,449,258 |
+| MultiSource/Applications/sqlite3 / `balance_nonroot` | -623,188 | -1,246,424 |
+| MultiSource/Applications/sqlite3 / `sqlite3BtreeInsert` | -285,004 | -570,008 |
+
 ## 2026-10-28: 64-bit immediates kept for tied loop reads where the loop has room
 
 The XXH64 task: zstd/ref executed 660.6M `movabs` against llc's 151.0M.

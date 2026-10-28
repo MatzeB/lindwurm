@@ -2051,6 +2051,13 @@ joins and cycles. The old zero's SSA result replaces the redundant result;
 no instruction moves and no flags change. XMM and YMM zeroes remain distinct
 so the rewrite does not infer wider register contents from a narrower value.
 
+After SETCC fixup, late combining removes repeated register CMP/TEST operations
+whose exact flags survive a bounded unique-predecessor walk. It requires equal
+SSA inputs and operand views and stops at flags writes, clobbers, joins and
+cycles. Memory comparisons stay intact. See `doc/x86_flags.md` for the proof
+and tests. This happens before liveness queries are built, so the surviving
+flags constrain subsequent arithmetic rewrites across the exit edge too.
+
 One `RegisterLivenessQuery` tracks EFLAGS for the whole pass. LEA and zero-move
 matchers call `live_after(operation)` themselves once the other match conditions
 hold. Its backward cursor scans only as far as each query needs, killing writes

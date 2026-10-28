@@ -301,7 +301,6 @@ func @single_lane {
 // 	shlq	%cl, %rsi
 // 	cmpq	$64, %rcx
 // 	cmovaeq	%rsi, %r10
-// 	cmpq	$64, %rcx
 // 	cmovaeq	%rdx, %rsi
 // 	orq	%rsi, %rdi
 // 	xorl	%esi, %esi

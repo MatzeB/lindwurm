@@ -84,7 +84,6 @@ func @tails {
 // .LBB0_1:
 // 	cmpl	$3, %eax
 // 	jl	.LBB0_8
-// 	cmpl	$3, %eax
 // 	jne	.LBB0_10
 // 	movl	$3, %edi
 // 	callq	f@PLT

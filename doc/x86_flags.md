@@ -7,6 +7,28 @@ test. Where flags come from is in `doc/x86_isel.md` (comparisons, flag
 reuse), how comparisons share them in `doc/x86_cse.md`, and how their
 lifetimes are kept apart in `doc/scheduling.md`.
 
+## Surviving comparisons across an edge
+
+The scheduler rematerializes cross-block flags so allocation need not spill
+EFLAGS. After allocation and late SETCC fixup, `reuse_surviving_comparisons()`
+in `x86/flags.py` removes a repeated register CMP/TEST when its exact flags
+still survive. A bounded backward walk follows only unique predecessors and
+stops at joins, cycles, EFLAGS block arguments and any flags definition or
+clobber. This covers a search loop's CMP/JB followed by CMP/JNE on its exit.
+
+Both comparisons must have the same opcode, immediate, SSA inputs and operand
+views. Equal physical registers alone do not establish equal values. Memory
+comparisons and floating-point comparisons stay outside this rewrite: memory
+may have changed, and floating-point comparisons can have environment effects.
+No operation moves and no condition changes; all consumers use the surviving
+definition. The rewrite runs before late combining builds its liveness cache,
+so later arithmetic rewrites respect the extended flags lifetime on the exit
+path. Other successors need not preserve those flags.
+
+`test/x86/conditions/surviving_flags.mi` covers reuse and rejection boundaries;
+the assembly capture and LLVM runtime checker exercise signed and unsigned
+searches, equality on exit, boundary values and volatile loads.
+
 ## Widening condition results
 
 Selection initially represents a widened boolean as `SETCCr` followed by
