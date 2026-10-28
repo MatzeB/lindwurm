@@ -336,6 +336,23 @@ instructions in longer branch encodings.
   → 21.2M instructions but 133.7M → 107.9M bytes; sqlite3VdbeExec 243 →
   234 executed lines.
 
+## 2026-10-28: quotient/remainder sharing across ordinary memory
+
+The sqlite3 integer digit loop has an ordinary table load and output-byte
+store between its urem and udiv of identical SSA operands. Pairing previously
+stopped at the load. The selector now follows a proven serial state chain
+through ordinary memory, retains the first divide and forwards the eliminated
+second member's own incoming state. Calls, atomics and volatile accesses
+still block pairing. This changes no allocation heuristics.
+
+`divrem_memory_asm.mi` shows one divide for each compatible pair and separate
+divides after a changed divisor. The runtime LLVM checker verifies quotient,
+remainder and the intervening stored value under ordinary and serial-state
+selection, and against llc 23.1.0. Existing explicit-state captures also pass,
+including the reversed-state case that must remain separate. Measurements
+will include this fix in the final default-toolchain snapshot.
+
+
 ## 2026-10-28: bounded x87 expression fusion (codex11_x87)
 
 The second fix covers local expression trees with one balanced x87 program.

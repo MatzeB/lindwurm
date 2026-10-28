@@ -974,14 +974,15 @@ for one variable, which it does, where llc calls again.
   divisors keep their extension and register divide, avoiding over-reads.
   Before selection, `x86/isel/divrem.py` pairs a quotient and remainder of
   the same SSA operands, logical width and signedness in one block. They
-  must have no intervening stateful operation and either share an input
-  state or pass the first operation's state directly to the second. One
-  native divide then supplies both fixed-register results and both state
-  outputs. Selection always uses the first member's state input, even when
-  the worklist asks for the second member first. This handles both serial
-  divides and divisions whose proven nonzero divisor permits independent
-  state. Different blocks, intervening effects, additional state dependencies
-  and reversed state order remain separate. Constant divisors retain their
+  share an input state or have a state chain from the first to the second,
+  optionally through ordinary loads and stores. One native divide supplies
+  both fixed-register results. It keeps the first member's state input even
+  when the worklist requests the second first. Once the first divide has
+  completed, an identical duplicate cannot trap; eliminating it forwards its
+  own incoming state, retaining every intervening memory effect. Equal input
+  states retain the native divide's output for both members. Calls, volatile
+  and atomic accesses, different blocks, additional state dependencies and
+  reversed state order remain barriers. Constant divisors retain their
   arithmetic lowering. A shared divisor load currently stays separate,
   because the existing load-folding rule requires a single generic use.
 - **Division by a constant** (`_divide_by_constant()`) needs no `div`, which

@@ -1,16 +1,18 @@
 """Find quotient/remainder pairs that one native divide can implement.
 
-Pair only equal-width scalar operands in one block, with no intervening stateful
-operation. State edges, rather than list order, must prove either a shared input
-or a direct first-output-to-second-input chain. This keeps a trapping divide at
-its original state position. Constants retain their separate arithmetic lowering.
+Pair equal-width scalar operands in one block. State edges prove a shared input
+or a chain from the first divide through ordinary loads/stores to the second.
+The first divide keeps its original state position; a duplicate cannot trap if
+the first completed, and forwards its own incoming state after elimination.
+Calls, volatile and atomic accesses remain barriers. Constants retain their
+separate arithmetic lowering.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Operation
+from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.mir_state import input_state
@@ -33,6 +35,31 @@ _COMPLEMENT = {
 }
 
 
+def _ordinary_memory(operation: Operation) -> bool:
+    return (
+        operation.name in (ops.I_Load, ops.I_Store)
+        and not g.attr(operation, "volatile")
+        and g.attr(operation, "ordering") is None
+    )
+
+
+def _follows(first: Operation, incoming: Value | None) -> bool:
+    seen: set[Value] = set()
+    while incoming is not None and incoming not in seen:
+        seen.add(incoming)
+        owner = incoming.owner
+        if owner is first:
+            return incoming.type is type_state
+        if (
+            not isinstance(owner, Operation)
+            or owner.block is not first.block
+            or not _ordinary_memory(owner)
+        ):
+            return False
+        incoming = input_state(owner)
+    return False
+
+
 def _compatible(first: Operation, second: Operation) -> bool:
     if second.name is not _COMPLEMENT[first.name]:
         return False
@@ -47,7 +74,7 @@ def _compatible(first: Operation, second: Operation) -> bool:
     between = input_state(second)
     if before is between:
         return True
-    return between is not None and between.owner is first and between.type is type_state
+    return _follows(first, between)
 
 
 def division_pairs(function: MIFunction) -> dict[Operation, DivisionPair]:
@@ -57,7 +84,9 @@ def division_pairs(function: MIFunction) -> dict[Operation, DivisionPair]:
         previous: Operation | None = None
         for operation in block:
             if operation.name not in _COMPLEMENT:
-                if any(value.type is type_state for value in operation.results):
+                if not _ordinary_memory(operation) and any(
+                    value.type is type_state for value in operation.results
+                ):
                     previous = None
                 continue
             typ = g.value_type(operation.results[0])

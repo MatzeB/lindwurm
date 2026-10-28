@@ -5213,7 +5213,7 @@ def _isel_divrem(
         _isel_divrem(ctx, pair.first)
         state = ctx.state_map[instruction]
         value = ctx.value_map[instruction.results[0]]
-        assert isinstance(state, Value) and isinstance(value, Value)
+        assert isinstance(state, (Value, Forward)) and isinstance(value, Value)
         return state, value
     typ = g.value_type(instruction.results[0])
     if isinstance(typ, LLVMVectorType):
@@ -5395,7 +5395,10 @@ def _isel_divrem(
             if other.name in (generic_ops.I_SRem, generic_ops.I_URem)
             else quotient_value
         )
-        isel_map_state(ctx, other, state)
+        if _state_input(ctx, other) is _state_input(ctx, instruction):
+            isel_map_state(ctx, other, state)
+        else:
+            _isel_builtin_state(ctx, other)
         isel_map_value(ctx, other, other_result)
     return state, result
 
