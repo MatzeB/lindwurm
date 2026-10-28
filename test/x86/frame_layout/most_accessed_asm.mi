@@ -1,0 +1,87 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Offset 0 from RSP needs no displacement (doc/x86_stack_coloring.md,
+// "Frame layout"): %wide, accessed five times an iteration, goes there
+// although %narrow, accessed four times, is denser by its 4 bytes. By
+// density alone %narrow would take offset 0 and every access of %wide a
+// displacement byte.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @init(ptr, ptr)
+declare i64 @most_accessed(i64)
+}
+g = import generic
+func @most_accessed {
+  ^entry(%0:state, %n:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [1]
+    %3:llvm<i32> = g.iconst [1]
+    %init:llvm<ptr> = g.global [@init]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<i32> = g.iconst [1]
+    %wide:llvm<ptr> = g.alloca [align=8, allocated_type=llvm<i64>] %5
+    %narrow:llvm<ptr> = g.alloca [align=4, allocated_type=llvm<i32>] %4
+    %6:state = g.call [function_type=llvm<"void (ptr, ptr)">] %init, %wide, %narrow, %0
+    g.br
+    > ^loop %6, %1
+  ^loop(%7:state, %i:llvm<i64>):
+    %w0:llvm<i64>, %8:state = g.load [volatile=true] %wide, %7
+    %lsr.add:llvm<i64> = g.add %i, %w0
+    %9:state = g.store [volatile=true] %lsr.add, %wide, %8
+    %w2:llvm<i64>, %10:state = g.load [volatile=true] %wide, %9
+    %w3:llvm<i64> = g.xor %w2, %i
+    %11:state = g.store [volatile=true] %w3, %wide, %10
+    %w4:llvm<i64>, %12:state = g.load [volatile=true] %wide, %11
+    %x0:llvm<i32>, %13:state = g.load [volatile=true] %narrow, %12
+    %x1:llvm<i32> = g.add %x0, %3
+    %14:state = g.store [volatile=true] %x1, %narrow, %13
+    %x2:llvm<i32>, %15:state = g.load [volatile=true] %narrow, %14
+    %t:llvm<i32> = g.trunc %w4
+    %x3:llvm<i32> = g.xor %x2, %t
+    %16:state = g.store [volatile=true] %x3, %narrow, %15
+    %i.next:llvm<i64> = g.add %i, %2
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i.next
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %16
+    > ^loop %16, %i.next
+  ^exit(%17:state):
+    %r:llvm<i64>, %18:state = g.load [volatile=true] %wide, %17
+    g.return
+    > ^abi_exit %18, %r
+  ^abi_exit(%19:state, %20:llvm<i64>):
+}
+// ```output
+// most_accessed:
+// 	.cfi_startproc
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rdi, 16(%rsp)
+// 	leaq	(%rsp), %rdi
+// 	leaq	8(%rsp), %rsi
+// 	callq	init@PLT
+// 	xorl	%eax, %eax
+// 	movq	16(%rsp), %rcx
+// 	.p2align	4
+// .LBB0_1:
+// 	movq	(%rsp), %rdx
+// 	addq	%rax, %rdx
+// 	movq	%rdx, (%rsp)
+// 	movq	(%rsp), %rdx
+// 	xorq	%rax, %rdx
+// 	movq	%rdx, (%rsp)
+// 	movq	(%rsp), %rdx
+// 	movl	8(%rsp), %esi
+// 	incl	%esi
+// 	movl	%esi, 8(%rsp)
+// 	movl	8(%rsp), %esi
+// 	xorl	%edx, %esi
+// 	movl	%esi, 8(%rsp)
+// 	incq	%rax
+// 	cmpq	%rax, %rcx
+// 	jne	.LBB0_1
+// 	movq	(%rsp), %rax
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

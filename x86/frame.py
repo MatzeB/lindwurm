@@ -352,10 +352,33 @@ def _take_hole(holes: list[tuple[int, int]], size: int, alignment: int) -> int |
     return None
 
 
-def _by_density(
+def _stack_accesses(
     function: MIFunction,
     units: list[StackColor | StackObject],
     colors: dict[StackObject, StackColor],
+) -> dict[StackColor | StackObject, list[tuple[float, int]]]:
+    """The accesses of each of `units`: the frequency of their block and the
+    displacement within the unit."""
+    frequencies = _block_frequencies(function)
+    accesses: dict[StackColor | StackObject, list[tuple[float, int]]] = {
+        unit: [] for unit in units
+    }
+    for operation, _, properties in stack_addresses(function):
+        address = properties.address
+        assert address is not None
+        stack_object = address.symbol_or_stackaddress
+        assert isinstance(stack_object, StackObject)
+        unit = colors.get(stack_object, stack_object)
+        if unit in accesses:
+            accesses[unit].append(
+                (frequencies.bounded_weight(operation.block), address.offset)
+            )
+    return accesses
+
+
+def _by_density(
+    units: list[StackColor | StackObject],
+    accesses: dict[StackColor | StackObject, list[tuple[float, int]]],
     from_top: bool,
 ) -> list[StackColor | StackObject]:
     """`units` in allocation order, starting at the bottom of the frame: the
@@ -366,22 +389,82 @@ def _by_density(
     `units`, first reference first."""
     if len(units) < 2:
         return units
-    frequencies = _block_frequencies(function)
-    weights: dict[StackColor | StackObject, float] = dict.fromkeys(units, 0.0)
-    for operation, _, properties in stack_addresses(function):
-        address = properties.address
-        assert address is not None
-        stack_object = address.symbol_or_stackaddress
-        assert isinstance(stack_object, StackObject)
-        unit = colors.get(stack_object, stack_object)
-        if unit in weights:
-            weights[unit] += frequencies.bounded_weight(operation.block)
     sign = 1 if from_top else -1
     keys = {
-        unit: (sign * weights[unit] / max(unit.size_bytes, 1), index)
+        unit: (
+            sign
+            * sum(weight for weight, _ in accesses[unit])
+            / max(unit.size_bytes, 1),
+            index,
+        )
         for index, unit in enumerate(units)
     }
     return sorted(units, key=keys.__getitem__)
+
+
+def _place(
+    units: list[StackColor | StackObject], size: int
+) -> tuple[dict[StackColor | StackObject, int], int]:
+    """Offsets for `units` in order from `size` up, aligned, smaller units
+    filling the padding that alignment leaves; and the size after them."""
+    offsets: dict[StackColor | StackObject, int] = {}
+    # Alignment padding left behind, as [start, end) ranges a later, smaller
+    # unit can take.
+    holes: list[tuple[int, int]] = []
+    for unit in units:
+        offset = _take_hole(holes, unit.size_bytes, unit.alignment)
+        if offset is None:
+            offset = _align_up(size, unit.alignment)
+            if offset > size:
+                holes.append((size, offset))
+            size = offset + unit.size_bytes
+        offsets[unit] = offset
+    return offsets, size
+
+
+def _displacement_bytes(displacement: int) -> int:
+    """The bytes an rsp-relative address takes for its displacement."""
+    if displacement == 0:
+        return 0
+    return 1 if -128 <= displacement < 128 else 4
+
+
+def _displacement_cost(
+    units: list[StackColor | StackObject],
+    accesses: dict[StackColor | StackObject, list[tuple[float, int]]],
+    size: int,
+) -> float:
+    offsets, _ = _place(units, size)
+    return sum(
+        weight * _displacement_bytes(offsets[unit] + inner)
+        for unit in units
+        for weight, inner in accesses[unit]
+    )
+
+
+def _most_accessed_first(
+    units: list[StackColor | StackObject],
+    accesses: dict[StackColor | StackObject, list[tuple[float, int]]],
+    size: int,
+) -> list[StackColor | StackObject]:
+    """`units` in density order, or with the most accessed of them first
+    where that costs fewer displacement bytes: at offset 0 an rsp-relative
+    access has none, which saves a byte per access of the whole unit, as
+    density saves them for each of its bytes within 8-bit reach. With
+    narrow slots of 4 bytes, the densest unit is often not the most
+    accessed."""
+    if len(units) < 2:
+        return units
+    weights = {unit: sum(weight for weight, _ in accesses[unit]) for unit in units}
+    most = max(units, key=weights.__getitem__)
+    if most is units[0]:
+        return units
+    candidate = [most, *(unit for unit in units if unit is not most)]
+    if _displacement_cost(candidate, accesses, size) < _displacement_cost(
+        units, accesses, size
+    ):
+        return candidate
+    return units
 
 
 def x86_layout_frame(
@@ -484,18 +567,11 @@ def x86_layout_frame(
         elif color not in placed:
             placed.add(color)
             units.append(color)
-    unit_offsets: dict[StackColor | StackObject, int] = {}
-    # Alignment padding left behind, as [start, end) ranges a later, smaller
-    # unit can take.
-    holes: list[tuple[int, int]] = []
-    for unit in _by_density(function, units, colors, policy.has_frame_pointer):
-        offset = _take_hole(holes, unit.size_bytes, unit.alignment)
-        if offset is None:
-            offset = _align_up(size, unit.alignment)
-            if offset > size:
-                holes.append((size, offset))
-            size = offset + unit.size_bytes
-        unit_offsets[unit] = offset
+    accesses = _stack_accesses(function, units, colors)
+    order = _by_density(units, accesses, policy.has_frame_pointer)
+    if not policy.has_frame_pointer:
+        order = _most_accessed_first(order, accesses, size)
+    unit_offsets, size = _place(order, size)
     for stack_object in stack_objects:
         color = colors.get(stack_object)
         unit = stack_object if color is None else color
