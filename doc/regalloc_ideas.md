@@ -466,6 +466,78 @@ Tried and rejected, each measured on the full ledger:
   well (`ret-spread`): `trymove` again saves the caller's values on its
   common path, and the zstd decoder and gobmk lose more.
 
+## Call preservation: sqlite3 and zstd investigation
+
+The sqlite3-on-Genoa investigation in `doc/benchmark_log.md` distinguishes
+opening an unused callee-saved register from replacing a useful resident.
+No allocator behavior or experiment default changed in this investigation.
+`analysis/codex11_x87/call_preservation.py` observes `_try_preserve()` and
+then delegates to it unchanged. Run it with the driver's arguments:
+
+```sh
+.venv/bin/python -m analysis.codex11_x87.call_preservation \
+  --check-regalloc -d regalloc.regalloc --function sqlite3BtreeDataSize \
+  sqlite3.ll -o data-size.s
+```
+
+It prints the call, original value, free surviving candidates, heuristic
+copy/spill costs and occupants of each callee-saved register. Add
+`--capture --stop-before=x86_allocate_registers` to the ordinary driver for
+an independent input MIR snapshot. The value-flow checker proves that the
+actual allocation preserves values; it does not judge the spill policy or
+prove an alternative allocation profitable.
+
+### The decisions in the requested functions
+
+| Function and call | Decision and resulting assembly | What llc keeps |
+|---|---|---|
+| `sqlite3BtreeDataSize`: `sqlite3BtreeMoveto`, `free`, `sqlite3BtreeParseCellPtr` | Cursor and output pointers arrive in fixed caller-saved arguments. Every surviving register still holds the caller's entry value. Preservation passes its copy-versus-spill cost test but finds no free register; pointers store to the frame and reload after calls. | Cursor in RBX and output in R14, saving those registers once. |
+| `sqlite3ValueText`: `sqlite3VdbeMemGrow`, then `memset` | The Mem pointer and encoding argument spill at the first call while all callee-save entry values remain resident. The pointer is restored for several later calls. RBX becomes available and is used later on the stringify path; the allocator is capable of preservation but opens it too late for the earlier region. | Mem pointer in RBX and encoding in EBP. |
+| `sqlite3BtreeParseCellPtr`: `sqlite3GetVarint` | RBX/R14 hold decoded payload/header information, while the other surviving registers still carry their entry values. Page and CellInfo pointers spill when call arguments displace RDI and the call clobbers RDX. | Page and CellInfo pointers in R14/RBX; decoded fields use the other saved registers. |
+| `sqlite3VdbeRecordCompare`: `sqlite3VdbeSerialGet`, `sqlite3MemCompare` | All surviving registers hold useful data: record offsets, varint positions, the field limit and a materialized global table base. KeyInfo and record pointers spill. Preservation again finds no free candidate, but entry-value exchange cannot help this region. | llc also spills record and KeyInfo pointers. It uses saved registers for offsets and call results; this is a choice among live values, not evidence that every pointer should be preserved. |
+| zstd `ZSTD_compressCCtx`: `ZSTD_getCParams_internal`, `ZSTD_resetCCtx_internal` | Context, destination and size arguments spill while the caller's callee-save entry values remain resident. RBP is reserved for the frame, not an available register. | Context in R13, destination in R12 and source size in RBX. llc still spills other arguments. |
+| zstd `ZSTD_createCCtx_advanced`: `memset` | The allocated context pointer spills because surviving registers hold entry values. A later call can preserve it in RBX after that register has opened. | Newly allocated context retained in a saved register across initialization. |
+| zstd sequence decoder and fast external-dictionary matcher | The decoder successfully preserves several values across memmove before running out of surviving registers. The matcher has useful residents across `ZSTD_count_2segments`, with an existing memory copy for one of them. Both compilers still spill values. | llc makes region-specific copies into saved registers and spills other useful residents. These are pressure and residency controls for any proposed exchange policy. |
+
+### Concrete proposals, all requiring default-off experiments
+
+**Open entry-value registers at a bounded call region.** Extend the existing
+TODO proposal for `call-preserve-exchange` to recognize a surviving register
+whose original value is the caller's callee-save entry value, read only at
+returns/unwind exits. Compare the complete cost of saving that entry value
+once, restoring it on the region's exits, and copying the displaced pointer
+with the stores/reloads the pointer will otherwise require until its death.
+An already opened register should pay only its incremental cost. Plan the
+region before inserting spill stores, so every later call does not make the
+same decision independently. Preserve slot validity and unwind recovery on
+all exits. DataSize, ValueText, ParseCellPtr and the zstd wrappers are direct
+seeds; tak, gobmk and FixAndPrintObject remain regression controls.
+
+**Choose residents across consecutive calls together.** In RecordCompare,
+opening another callee-save register is impossible. Compare the record
+pointers, offsets, returned lengths and cheaply rematerializable table base
+over the whole SerialGet/SerialGet/MemCompare region, including uses before
+the next call. A register is useful only if its value reaches the first use
+without another forced eviction. Price a resident with a valid stack copy
+by its additional restores, and count folded reloads differently from extra
+loads. The zstd decoder and dictionary matcher guard against moving spills
+from one frequently used value to another or admitting a resident that the
+header immediately evicts. This refines the removed `call-region-residency`
+experiment; its earlier failures still apply.
+
+**Improve the diagnostic before changing policy.** Retain rejection reasons
+and occupant origins in any experimental trace: rematerializable, copy cost,
+reserved register, fixed call operand, entry value or useful resident. A
+missing free register and an unprofitable copy demand different fixes.
+Weighted allocator costs are hypotheses, not dynamic performance evidence.
+
+No experiment is enabled or added here. Any prototype must stay behind
+`--regalloc-experiment`, use `--check-regalloc`, and satisfy the complete
+regression ledger below: sqlite3, all zstd workloads, SPEC and the LLVM suite,
+with total counts and every losing function, code size, quiet-machine cycles
+and compile time. Local pointer-spill reductions alone cannot justify a
+default change.
+
 ## Regression safety
 
 A proposal is ready for a default when its ledger lists every function that

@@ -1576,6 +1576,18 @@ Register allocation (paused since 2026-10-22):
    merged) did this; its guards in doc/regalloc_ideas.md (tak, gobmk's
    `trymove`, FixAndPrintObject) still apply. Reduced case: three pointer
    arguments, each read after each of four or five calls in one block.
+   The sqlite3/zstd call-preservation investigation in
+   `doc/regalloc_ideas.md` now supplies concrete seeds: DataSize's cursor and
+   output, ValueText's Mem pointer, ParseCellPtr's page and CellInfo, and
+   zstd's context wrappers. Trace the rejection with
+   `python -m analysis.codex11_x87.call_preservation --check-regalloc ...`.
+   Bound the exchange to a call region and price the save/restore plus
+   copies against the pointer's uses across all calls; preserve unwind exits.
+   RecordCompare and zstd's decoder/matcher have useful saved-register
+   residents instead of only entry values: investigate region residency and
+   rematerialization separately, with their existing failed-experiment guards.
+   Keep any prototype default-off and require the sqlite3/zstd/SPEC/LLVM
+   suite-wide regression ledger before proposing a default change.
 4. **Spill a loop invariant at its definition, not at the eviction inside
    the loop** (Misc/flops-5, -6, -8). The scale `piref / (three * N)` and
    A5 enter the loop in XMM2 and XMM3, the body evicts them, the eviction

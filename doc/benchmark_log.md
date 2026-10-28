@@ -336,6 +336,231 @@ instructions in longer branch encodings.
   → 21.2M instructions but 133.7M → 107.9M bytes; sqlite3VdbeExec 243 →
   234 executed lines.
 
+## 2026-10-28: sqlite3/zstd call-preservation investigation
+
+Investigation only, using the compiler at **92baff88**. No allocator behavior,
+experiment set or default changed. The new observer
+`analysis/codex11_x87/call_preservation.py` wraps `_try_preserve()` only in
+its diagnostic process, snapshots candidates/costs/occupants and delegates to
+the original implementation. Normal and observed assembly for all 4 requested
+sqlite3 functions compare byte-for-byte equal; both use `--check-regalloc`.
+The ordinary trace is `/tmp/codex11-sqlite3-allocation.trace`, input MIR
+`/tmp/codex11-sqlite3-before-ra.mi`, probe results
+`/tmp/codex11-sqlite3-observed.txt`. Reproduce with the original default-native
+sqlite3 IR hash recorded below:
+
+```sh
+.venv/bin/python -m analysis.codex11_x87.call_preservation \
+  --check-regalloc -d regalloc.regalloc \
+  --function sqlite3VdbeRecordCompare --function sqlite3BtreeDataSize \
+  --function sqlite3BtreeParseCellPtr --function sqlite3ValueText \
+  sqlite3.ll -o sqlite3-selected.s
+```
+
+The cost column below is the allocator's static copy weight versus its
+spill/restore estimate, **not** dynamic instructions or cycles. Every listed
+failed preservation had **zero free surviving candidates**; its cost test
+would permit a copy if a register existed.
+
+| Function / call | At-risk values and cost evidence | Occupants / actual outcome |
+|---|---|---|
+| ValueText / MemGrow, bb3 | `%1` Mem pointer: 0.15625 vs 0.625; `%2` encoding: 0.15625 vs 0.9375 | All 6 callee-save registers hold caller entry values. Both arguments spill. Later memset restores/re-spills the pointer; llc uses RBX/EBP. |
+| DataSize / BtreeMoveto, bb3 | `%1` cursor: 0.09375 vs 0.375; `%2` output: 0.09375 vs 1.4453125 | All 6 hold entry values. llpc frame offsets 0/8 carry the pointers; llc uses RBX/R14. |
+| DataSize / ParseCellPtr, bb10 | cursor: 0.1605835 vs 1.1776123; output: 0.1605835 vs 1.5789795 | Same occupied entry registers; both pointers reload after the call. |
+| ParseCellPtr / GetVarint, bb13 | `%1` page and `%3` CellInfo: each 0.625 vs 3.25 | RBX/R14 hold payload/header fields, the other saved registers entry values. Page and CellInfo spill; llc chooses R14/RBX for the pointers and saves additional registers for fields. |
+| RecordCompare / SerialGet, bb52 | `%5` record pointer: 5.34637 vs 10.86246; first returned length `%211`: 5.34637 vs 21.05133 | RBX/RBP are record offsets, R12 field limit, R13/R14 varint positions, R15 materialized size-table address. These are useful residents, not unused entry values. KeyInfo and record pointers spill in **both** compilers; llc assigns saved registers to offsets and return lengths. |
+
+The last row limits the original pointer hypothesis: replacing entry values
+can address the first three functions, but RecordCompare requires a different
+choice among real live values. It is not evidence for preserving every pointer.
+`_try_preserve()` considers only free candidates; `_avoid_units()` expresses
+a preference and cannot relocate fixed incoming arguments or evict an entry
+value on its own. Copy profitability is not the failing test in these cases.
+
+The old `~/dev/zstd_bench` corpus is absent here, so the static investigation
+uses upstream **zstd v1.5.7**, commit
+**f8745da6ff1ad1e7bab384bd1f9d742439278e99**. It is **not a substitute for a
+multi-workload performance ledger**. Reproduction:
+
+```sh
+git clone --depth 1 --branch v1.5.7 https://github.com/facebook/zstd.git /tmp/codex11-zstd
+# Run in /tmp/codex11-zstd/build/single_file_libs:
+bash create_single_file_library.sh
+# Then from the llparse checkout:
+env NIX_ENFORCE_NO_NATIVE=0 NIX_HARDENING_ENABLE='' clang -O3 -march=native \
+  -DNDEBUG -DZSTD_DISABLE_ASM -fno-stack-protector \
+  -fno-asynchronous-unwind-tables -S -emit-llvm \
+  /tmp/codex11-zstd/build/single_file_libs/zstd.c -o /tmp/codex11-zstd.ll
+.venv/bin/python -m analysis.codex11_x87.call_preservation \
+  --check-regalloc --function ZSTD_compressCCtx \
+  --function ZSTD_createCCtx_advanced --function ZSTD_decompressSequences \
+  --function ZSTD_compressBlock_fast_extDict_generic \
+  /tmp/codex11-zstd.ll -o /tmp/zstd-selected.s
+llc -O3 -relocation-model=pic /tmp/codex11-zstd.ll -o /tmp/zstd-llc.s
+```
+
+The final native IR SHA-256 is
+`37ddec285638056594b0a4953116c7fc44ffcfee6b2a40936df18844209fc552`.
+clang/llc are **23.1.0**, Python **3.14.7**. The initial standalone clang
+invocation warned that Nix ignored `-march=native`; it was rerun with
+`NIX_ENFORCE_NO_NATIVE=0` before collecting these final observations.
+The definition disables upstream handwritten assembly, permitting the backend
+comparison; no new C test or runtime checker was added.
+
+- **ZSTD_compressCCtx:** at GetCParams, all 6 incoming data arguments fail
+  preservation with no free survivor (RBP is a reserved frame register;
+  the other 5 hold caller entry values). Context `%1` has copy/spill costs
+  1/4; destination `%2`, 1/3. llpc saves context at −8(RBP), destination at
+  −80(RBP), and source size at −16(RBP), reloading for later reset/end calls.
+  llc holds context R13, destination R12 and source size RBX; it still spills
+  destination capacity and source pointer. This is a direct entry-register
+  opening seed, independent of the decoder's pressure problem.
+- **ZSTD_createCCtx_advanced:** newly allocated context `%25` fails across
+  memset (0.3125 vs 1.25), with all allocatable survivors holding entry
+  values; llpc stores it at −16(RBP), llc retains it in R14. Later the default
+  allocator **successfully** preserves it in RBX across ClearAllDicts once
+  RBX is free. This is a timing/opportunity issue, not absent preservation.
+- **ZSTD_decompressSequences:** at a memmove the allocator successfully
+  preserves `%205`, `%48`, `%208` into R14/R15/R13, then `%206` fails with
+  copy/spill costs 0.55509/7.03997 because every allocatable survivor is now
+  occupied. llc likewise copies useful values into RBX/R13 and spills other
+  residents. RBP being unoccupied in the SSA register map does not make it
+  available: the frame reserves it.
+- **ZSTD_compressBlock_fast_extDict_generic:** at Count2Segments in bb45,
+  useful RBX/R12–R15 residents leave no free register; multiple values spill,
+  including those with existing valid slots. At bb90, R12's `%20` already
+  has a stack copy. llc keeps the input pointer in R13 but reloads the
+  context and bounds too. These cases are controls against exchanging one
+  expensive resident for another based only on pointer identity.
+
+Concrete region-bounded entry-value exchange, consecutive-call residency and
+diagnostic proposals are in `doc/regalloc_ideas.md` and TODO item 3. Existing
+removed-experiment failures remain mandatory controls. Any prototype must be
+default-off, checked with `--check-regalloc`, and evaluated on sqlite3, all
+zstd inputs, SPEC and the full LLVM suite before proposing a default change.
+There are no allocator speedup claims or local experimental wins here.
+
+
+## 2026-10-28: final x87 and digit-loop profile (codex11_x87)
+
+Compiler snapshot **92baff88** contains the four separate fixes: conversion
+selection (**5909dcb2**), bounded expression fusion (**459af0e3**), pairing
+across ordinary memory (**bf53ea25**) and unsigned divide width (**92baff88**).
+Baseline is **c103c999**. The final default-toolchain run is
+`/tmp/codex11-x87-final-profile.json`, work `run-x_04lllk`; all sqlite3 and
+basicmath reference checks passed for base, final and llc. The IR hashes are
+unchanged from the baseline entry. Command (using the Tcl-PATH wrapper below):
+
+```sh
+/tmp/codex11-bench -e '' --code-bytes --profile-summary --summary-top 12 -j 2 \
+  -c base=llpc:/tmp/codex11-x87-base -c final=llpc -c llc \
+  --json /tmp/codex11-x87-final-profile.json \
+  MultiSource/Applications/sqlite3 \
+  MultiSource/Benchmarks/MiBench/automotive-basicmath
+```
+
+Tool versions: clang **23.1.0**, llc **23.1.0** (harness `-O3
+-relocation-model=pic`), generated LLVM tables **23.1.0**, Python **3.14.7**,
+perf **7.2.7**, DynamoRIO **11.3.0-1**. Target is the default native
+Genoa/znver4. No LLVM 21 or x86-64-v3 variant was measured. DynamoRIO executes
+with inherited launch affinity; these are instruction counts, not perf
+samples or cycle-speedup estimates. The earlier VM attribution limits remain.
+
+Whole-function instructions include padding; program totals below exclude it:
+
+| Function | base | final | change | llc |
+|---|---:|---:|---:|---:|
+| vxprintf | 7,560,788 | 6,441,055 | −14.81% | 5,134,132 |
+| SolveCubic | 14,797,419 | 8,537,207 | −42.31% | 4,950,609 |
+
+| Matched program instructions | base | final | llc |
+|---|---:|---:|---:|
+| sqlite3 | 14,519,635,716 | 14,518,516,059 | 14,250,323,333 |
+| automotive-basicmath | 46,723,592 | 40,463,380 | 35,679,872 |
+
+The sqlite3 total barely moves because formatting is a small part of this
+workload. Basicmath improves **13.40%** in matched program instructions.
+Static bytes: sqlite3 **612,824 → 611,248**, basicmath **4,498 → 3,971**.
+
+`vxprintf` now executes **5,726 DIV32**, **0 DIV64**, versus the baseline's
+**11,452 DIV64** and llc's **5,726 DIV32 / 0 DIV64**. The wide fallback is
+present and covered by the LLVM runtime checker, but this input never takes
+it. Pairing preserves one quotient/remainder result through the intervening
+memory operations. The width guard adds branches and moves: compared with
+the expression-only snapshot, the final function has **42,842 more
+instructions**, **5,726 more conditional branches**, **5,726 more direct
+jumps**, and **5,222 more RSP stores**. Whole sqlite3 rises **42,918**
+instructions. This is an explicit instruction-count trade for fewer, narrower
+divides, not an instruction-count win from the division changes themselves.
+No cycle improvement is claimed without a dedicated quiet-machine comparison.
+
+All **155,010 fnstcw**, **155,010 fldcw** and **77,505 orw** conversion
+executions disappear. There remain **77,505 fisttpl**, matching llc.
+`vxprintf` fldt executions fall **599,327 → 444,317**, fstpt
+**282,882 → 127,872**; its RSP loads/stores fall
+**1,446,736/1,565,801 → 981,706/1,105,993**. llc still has much less x87
+scratch traffic: the bounded selector does not retain shared/loop-carried
+extended values across block boundaries. That is remaining design work,
+not a claim that the backend now has a full x87 register-stack allocator.
+
+
+## 2026-10-28: completed x87 coverage sweep
+
+`analysis/codex11_x87/sweep.ll` now has **48 functions**: the original 46
+plus float-width bridging and division. llc 23.1.0 compiles all at both
+**-O0 and -O3**, with PIC. llpc has no optimization-level switch; the same
+pipeline is compared against both. The original baseline supports **24/46**;
+final **92baff88 supports 40/46**, plus both new functions (**42/48**).
+The original-function outcomes are retained in
+`/tmp/codex11-x87-sweep/{baseline,final}.json`, individual assembly in that
+directory, and llc's two whole-corpus outputs in `llc-O0.s` / `llc-O3.s`.
+
+| Case | Baseline llpc | Final llpc | llc -O0 / -O3 |
+|---|---|---|---|
+| signed i16/i32/i64 and unsigned i16/i32/i64, both directions | only signed i32/i64 | all, SSE3 fisttp and SSE2 fallback | all; fisttp with SSE3, control-word fallback otherwise |
+| float/double bridges, add/sub/mul/div | balanced per-op scratch sequences | bounded stack expressions, XMM boundaries | stack arithmetic at both levels; optimized forms fold more memory operands |
+| 14 nonconstant fcmp predicates | fucomip plus local boolean materialization | same semantics, can consume fused expressions | fucomi/fucomip plus ordered/unordered condition handling |
+| fneg/select | XMM sign-bit xor and mask select | same fallback, fneg can fuse | x87 sign operation / conditional moves where selected |
+| explicit fp80 load/store | rejected | rejected | fldt/fstpt of 10 significant bytes |
+| fp80 arguments/return | rejected | rejected | stack arguments / ST0 return |
+| sinl call, llvm.fabs.f80 | rejected | rejected | supported |
+
+The chain has **39 static instructions** in baseline llpc, **14** after
+fusion, and **11** in llc at either level (directives and labels excluded).
+llpc's remaining stack adjustment and input/boundary moves explain the
+small-corpus gap. NaN/negative-zero/precision/range behavior and stack balance
+are checked by the runtime modules; integer conversions also repeat all
+ambient rounding modes and preserve them. Undefined float-to-integer cases
+are not assigned expected integer results.
+
+For actual optimized suite IR, llc -O0 and -O3 were also compiled and
+inspected: vxprintf is **3,779 / 1,813 static instructions** respectively,
+with **18 fisttpl** sites and **no fnstcw** at either level; SolveCubic is
+**184 / 172** instructions and has **5 fstpt** sites at both levels. O0
+spills extended values to memory but does not shuttle every intermediate
+through XMM; O3 retains more of the x87 stack and folds memory operands.
+These are backend O levels on the same clang -O3 IR, not a frontend -O0
+comparison. `Misc/ldbl` is absent from this suite checkout. Only sqlite3 and
+basicmath have optimized fp80 IR among the source-selected sqlite3,
+basicmath, spirit and lame programs; spirit/lame are controls as noted below.
+
+The separate llc 23.1.0 **-O0** harness check/profile also passed both real
+programs on the **same IR hashes**, report `/tmp/codex11-x87-O0-check.json`,
+work `run-88gwcuo6`. A temporary Python launcher changed only the imported
+harness's `LLC_OPTIONS` tuple to `('-O0', '-relocation-model=pic')`; the
+repository default stays -O3 and cache keys include that tuple. Tcl was put
+on PATH as in `/tmp/codex11-bench`. Total process DynamoRIO instructions
+including libraries were **34,415,313,405** for sqlite3 and **1,651,855,815**
+for basicmath; these are not the matched-image totals used in the final table.
+The first sandbox attempt could not access Nix's fetcher cache and omitted
+Tcl from PATH; it produced no valid measurement and was rerun successfully.
+
+Final verification after the diagnostic and documentation: lint passes;
+`bash scripts/test.sh -n8 --require-prysk` passes **8,635 tests, 372 skipped**
+in **121.91 s**. The required LLVM runtime checkers and MIR captures run in
+that suite. The work includes no allocator default change.
+
+
 ## 2026-10-28: bounded unsigned division width (codex11_x87)
 
 The digit-loop dividend is a full i64 loop value; it is **not statically

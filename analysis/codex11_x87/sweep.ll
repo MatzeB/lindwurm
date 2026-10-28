@@ -293,3 +293,19 @@ define double @neg_select(double %x, double %y, i1 %c) {
  %r = fptrunc x86_fp80 %v to double
  ret double %r
 }
+
+; Float-width bridges and division complete the internal operation sweep.
+define float @bridge32(float %x, float %y) {
+ %a = fpext float %x to x86_fp80
+ %b = fpext float %y to x86_fp80
+ %c = fadd x86_fp80 %a, %b
+ %r = fptrunc x86_fp80 %c to float
+ ret float %r
+}
+define double @divide80(double %x, double %y) {
+ %a = fpext double %x to x86_fp80
+ %b = fpext double %y to x86_fp80
+ %c = fdiv x86_fp80 %a, %b
+ %r = fptrunc x86_fp80 %c to double
+ ret double %r
+}

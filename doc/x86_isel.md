@@ -1322,8 +1322,16 @@ function-wide x87 scheduler. Instruction cost estimates do not yet price each
 sequence in detail.
 
 The external fp80 calling convention, explicit fp80 loads/stores and the other
-extended-precision intrinsics remain unsupported.
-SQLite's formatting and numeric parsing use the supported internal subset.
+extended-precision intrinsics remain unsupported. This includes `llvm.fabs.f80`
+and libm calls returning extended precision. LLVM's external representation
+loads/stores the ten significant bytes with `fldt`/`fstpt`, passes arguments
+in ABI stack slots and returns in ST0; the internal XMM convention here does
+not implement any of those boundaries. Unsupported cases are rejected rather
+than silently narrowing to double or over-reading memory. The sweep input is
+`analysis/codex11_x87/sweep.ll`; its supported cases cover integer and
+float-width conversions, arithmetic, all nonconstant comparison predicates,
+negation and select. SQLite's formatting and numeric parsing use this internal
+subset.
 
 ## Scalar floating-point selects
 
