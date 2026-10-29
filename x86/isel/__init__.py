@@ -3027,7 +3027,13 @@ def _zero_or_one(value: Value, depth: int = 0) -> bool:
     if owner.name is generic_ops.I_Freeze or owner.name in _BOOLEAN_LOGIC:
         inputs = g.data_inputs(owner)
     elif owner.name is generic_ops.I_Select:
-        inputs = g.data_inputs(owner)[1:]
+        if (parts := logical_parts(value)) is not None:
+            # Logical selects become AND/OR, so bits above bit 0 also come
+            # from the condition. A trunc condition can leave them set even
+            # when both select arms are canonical zero/one booleans.
+            inputs = parts[1:]
+        else:
+            inputs = g.data_inputs(owner)[1:]
     else:
         return False
     return all(_zero_or_one(v, depth + 1) for v in inputs)

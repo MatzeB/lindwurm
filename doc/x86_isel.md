@@ -1758,6 +1758,13 @@ bit 0 alone (`testb $1`), where LLVM zero-extends its promoted boolean
 in-register; the extensions that scalar legalization inserts for other
 readers mask with `and $1` the same way.
 
+For a logical select lowered to AND/OR, that proof must inspect both logical
+operands, including the select condition. Canonical select arms alone do not
+prove a canonical machine result: `select (trunc byte to i1), true, other`
+becomes an OR whose upper byte bits can come from `byte`. Its branch must
+test bit 0 rather than reuse the OR's zero flag. Ordinary conditional moves
+still inherit canonicality from their selected arms.
+
 ### Carry arithmetic
 
 Adding the outcome of an unsigned comparison to a value, or taking it away,

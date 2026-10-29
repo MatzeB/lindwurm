@@ -1,0 +1,140 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @low_bit_or(ptr, i32)
+declare i32 @low_bit_and(ptr, i32)
+declare i32 @nested_low_bit_or(ptr, i32)
+}
+g = import generic
+func @low_bit_or {
+  ^entry(%0:state, %p:llvm<ptr>, %other:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [0]
+    %v:llvm<i8>, %5:state = g.load %p, %0
+    %bit:llvm<i1> = g.trunc %v
+    %nz:llvm<i1> = g.icmp [pred=$g.ne] %other, %4
+    %c:llvm<i1> = g.select %bit, %3, %nz
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %5
+    > ^no %5
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %2
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %1
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	low_bit_or
+// .p2align	4, 0x90
+// .type	low_bit_or,@function
+// low_bit_or:
+// 	.cfi_startproc
+// 	testl	%esi, %esi
+// 	movzbl	(%rdi), %edi
+// 	setne	%al
+// 	orb	%al, %dil
+// 	testb	$1, %dil
+// 	jne	.LBB0_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB0_2:
+// 	movl	$1, %eax
+// 	retq
+// .Lfunc_end0:
+// .size	low_bit_or, .Lfunc_end0-low_bit_or
+// 	.cfi_endproc
+// ```
+func @low_bit_and {
+  ^entry(%0:state, %p:llvm<ptr>, %other:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i1> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [0]
+    %v:llvm<i8>, %5:state = g.load %p, %0
+    %bit:llvm<i1> = g.trunc %v
+    %nz:llvm<i1> = g.icmp [pred=$g.ne] %other, %4
+    %c:llvm<i1> = g.select %bit, %nz, %3
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^yes %5
+    > ^no %5
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %2
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %1
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	low_bit_and
+// .p2align	4, 0x90
+// .type	low_bit_and,@function
+// low_bit_and:
+// 	.cfi_startproc
+// 	testl	%esi, %esi
+// 	movzbl	(%rdi), %edi
+// 	setne	%al
+// 	andb	%al, %dil
+// 	testb	$1, %dil
+// 	jne	.LBB1_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB1_2:
+// 	movl	$1, %eax
+// 	retq
+// .Lfunc_end1:
+// .size	low_bit_and, .Lfunc_end1-low_bit_and
+// 	.cfi_endproc
+// ```
+func @nested_low_bit_or {
+  ^entry(%0:state, %p:llvm<ptr>, %other:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [1]
+    %3:llvm<i1> = g.iconst [1]
+    %4:llvm<i32> = g.iconst [0]
+    %v:llvm<i8>, %5:state = g.load %p, %0
+    %bit:llvm<i1> = g.trunc %v
+    %nz:llvm<i1> = g.icmp [pred=$g.ne] %other, %4
+    %c:llvm<i1> = g.select %bit, %3, %nz
+    %f:llvm<i1> = g.freeze %c
+    g.br [probabilities=(0x40000000, 0x40000000)] %f
+    > ^yes %5
+    > ^no %5
+  ^yes(%6:state):
+    g.return
+    > ^exit %6, %2
+  ^no(%7:state):
+    g.return
+    > ^exit %7, %1
+  ^exit(%8:state, %9:llvm<i32>):
+}
+// ```output
+// .text
+// .globl	nested_low_bit_or
+// .p2align	4, 0x90
+// .type	nested_low_bit_or,@function
+// nested_low_bit_or:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	testl	%esi, %esi
+// 	movzbl	(%rdi), %edi
+// 	setne	%al
+// 	orl	%eax, %edi
+// 	testb	$1, %dil
+// 	jne	.LBB2_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB2_2:
+// 	movl	$1, %eax
+// 	retq
+// .Lfunc_end2:
+// .size	nested_low_bit_or, .Lfunc_end2-nested_low_bit_or
+// 	.cfi_endproc
+// ```
