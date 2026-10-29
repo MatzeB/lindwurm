@@ -41,6 +41,42 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: saturating vector arithmetic of dword lanes, zlib's `fill_window`
+
+Branch `claude_3_satvec`, `21caf489` ("new", measured as `0c394ec3` on main
+`f6d27459`, "base"),
+LLVM 23.1.0, `-march=native` (raptorlake, AVX2), DynamoRIO under `nice` on
+CPUs 0-3, no timing. Instruction counts exclude alignment padding.
+
+**zlib** (`~/dev/zlib_bench`, its four workloads; all pass):
+
+| | base | new | llc |
+|---|---:|---:|---:|
+| executed instructions | 196,816,385,262 | 190,018,261,587 | 188,327,292,268 |
+| executed bytes | 838,092,848,629 | 805,161,776,440 | 782,023,570,268 |
+| static instructions (each) | 19,504 | 19,140 | 15,913 |
+| static bytes (each) | 81,962 | 80,292 | 65,382 |
+
+Against llc that is +4.51% executed instructions before, +0.90% after. Two
+functions change, `fill_window` and `slide_hash`, which is inlined into it
+and executes nothing by itself; neither gets worse:
+
+| function | executed base | new | llc | static base | new | llc |
+|---|---:|---:|---:|---:|---:|---:|
+| `fill_window`, fast | 1,882,868,940 | 137,212,965 | 137,210,268 | 525 | 337 | 326 |
+| `fill_window`, inflate | 627,622,980 | 45,737,655 | 45,742,297 | | | |
+| `fill_window`, slow | 1,929,030,129 | 140,797,179 | 140,775,165 | | | |
+| `fill_window`, strategies | 2,893,622,589 | 211,273,164 | 211,233,825 | | | |
+| `slide_hash` | 0 | 0 | 0 | 351 | 175 | 168 |
+
+**Other users of saturating vector intrinsics:** ClamAV's bundled zlib,
+whose `fill_window` (517 → 327 static, llc 322) and `slide_hash` (350 →
+172, llc 167) the workload does not execute: static 166,721 → 166,353,
+executed instructions equal. zstd's `ZSTD_ldm_generateSequences` (977 →
+959 static, llc 795) runs in none of its four workloads, which execute the
+same instructions. MiBench's and mediabench's gsm, whose saturating
+operations are on words and had their instructions, do not change.
+
 ## 2026-10-29: bzip2 corpus suite, llpc versus llc
 
 New independent repository `~/dev/bzip2_bench`, branch
@@ -492,6 +528,7 @@ identical to main `f6d27459`; this branch changes only these two documents.
 The full output is retained in `reports/tests.log`.
 
 
+||||||| parent of 495b0982 (doc: saturating vector arithmetic measured on zlib and the other users)
 ## 2026-10-29: carry chains of wide integers as `adc` and `sbb`
 
 Branch `claude_3_carry`, `0f0f03d8` (carry operations, "carry" below) and
