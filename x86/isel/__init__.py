@@ -70,6 +70,7 @@ from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
 from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.instructions import FLAG_DISJOINT, FLAG_EXACT, FLAG_NNEG
@@ -3706,9 +3707,23 @@ def _select_fcmp_flags(ctx: X86ISel, instruction: Operation) -> Value:
     width = _float_bits(g.value_type(instruction.operands[0].value))
     block = isel_parent(ctx, instruction)
     lhs, rhs = g.data_inputs(instruction)
+    if g.attr(instruction, "pred") in (LLVMPredicate.ORD, LLVMPredicate.UNO):
+        # Parity only tests whether either input is NaN. A known non-NaN
+        # constant contributes nothing: compare the other input with itself
+        # rather than materializing the constant (including either infinity).
+        for constant, other in ((lhs, rhs), (rhs, lhs)):
+            bits = g.float_constant_bits(constant)
+            if (
+                bits is not None
+                and decode(FORMATS[g.value_type(constant)], bits).float_class
+                is not FloatClass.NAN
+            ):
+                lhs = rhs = other
+                break
     if g.attr(instruction, "pred") in _FCMP_SWAPPED:
         lhs, rhs = rhs, lhs
-    memory = _match_load_address_operand(ctx, rhs)
+    # A self-compare needs one register value, never a second memory access.
+    memory = None if lhs is rhs else _match_load_address_operand(ctx, rhs)
     if memory is not None:
         # Only the second operand can be in memory, and the predicate fixes
         # which one that is.

@@ -1582,6 +1582,15 @@ Further rules:
   branch, `select` or byte tests the flags with the floating-point condition
   codes of `doc/x86_flags.md`, which also says how the two tests of `oeq`
   and `une` are emitted.
+  For `ord`/`uno` with a native floating constant known not to be NaN,
+  selection compares the other input with itself. Only parity is observed,
+  so the constant is unnecessary. This removes the zero materialization in
+  scalar NaN tests. Constants already lowered to pool loads keep their
+  ordinary selection; two variable inputs and NaN constants do too.
+  The self-compare reads a register twice, never a register and another
+  memory access. An ordered or volatile source load keeps its state chain.
+  `nan_self_compare.mi` and its assembly/runtime companions cover both
+  scalar widths and the unchanged predicates.
 
 ### Narrow tests
 

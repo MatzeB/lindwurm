@@ -1,0 +1,388 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @uno_zero_f32(float)
+declare i1 @ord_negzero_f32(float)
+declare i1 @uno_finite_f32(float)
+declare i1 @ord_inf_f32(float)
+declare i1 @uno_neginf_f32(float)
+declare i1 @ord_qnan_f32(float)
+declare i1 @uno_snan_f32(float)
+declare i1 @two_inputs_f32(float, float)
+declare i1 @volatile_nan_f32(ptr)
+declare i1 @uno_zero_f64(double)
+declare i1 @ord_negzero_f64(double)
+declare i1 @uno_finite_f64(double)
+declare i1 @ord_inf_f64(double)
+declare i1 @uno_neginf_f64(double)
+declare i1 @ord_qnan_f64(double)
+declare i1 @uno_snan_f64(double)
+declare i1 @two_inputs_f64(double, double)
+declare i1 @volatile_nan_f64(ptr)
+}
+g = import generic
+func @uno_zero_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// uno_zero_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomiss	%xmm0, %xmm0
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ord_negzero_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [-0x0p+0]
+    %r:llvm<i1> = g.fcmp [pred=$g.ord] %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// ord_negzero_f32:
+// 	.cfi_startproc
+// 	movss	.Lconst.ord_negzero_f32.f32.80000000(%rip), %xmm1
+// 	xorl	%eax, %eax
+// 	ucomiss	%xmm0, %xmm1
+// 	setnp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ord_negzero_f32.f32.80000000:
+// 	.long	2147483648
+// ```
+func @uno_finite_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [0x1.8p+0]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// uno_finite_f32:
+// 	.cfi_startproc
+// 	movss	.Lconst.uno_finite_f32.f32.3fc00000(%rip), %xmm1
+// 	xorl	%eax, %eax
+// 	ucomiss	%xmm0, %xmm1
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.uno_finite_f32.f32.3fc00000:
+// 	.long	1069547520
+// ```
+func @ord_inf_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [inf]
+    %r:llvm<i1> = g.fcmp [pred=$g.ord] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// ord_inf_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomiss	.Lconst.ord_inf_f32.f32.7f800000(%rip), %xmm0
+// 	setnp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ord_inf_f32.f32.7f800000:
+// 	.long	2139095040
+// ```
+func @uno_neginf_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [-inf]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// uno_neginf_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomiss	.Lconst.uno_neginf_f32.f32.ff800000(%rip), %xmm0
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.uno_neginf_f32.f32.ff800000:
+// 	.long	4286578688
+// ```
+func @ord_qnan_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [qnan]
+    %r:llvm<i1> = g.fcmp [pred=$g.ord] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// ord_qnan_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomiss	.Lconst.ord_qnan_f32.f32.7fc00000(%rip), %xmm0
+// 	setnp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ord_qnan_f32.f32.7fc00000:
+// 	.long	2143289344
+// ```
+func @uno_snan_f32 {
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [snan(0x1)]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// uno_snan_f32:
+// 	.cfi_startproc
+// 	movss	.Lconst.uno_snan_f32.f32.7f800001(%rip), %xmm1
+// 	xorl	%eax, %eax
+// 	ucomiss	%xmm0, %xmm1
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.uno_snan_f32.f32.7f800001:
+// 	.long	2139095041
+// ```
+func @two_inputs_f32 {
+  ^entry(%0:state, %x:llvm<float>, %y:llvm<float>):
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// two_inputs_f32:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomiss	%xmm1, %xmm0
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_nan_f32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<float> = g.fconst [0x0p+0]
+    %2:llvm<float> = g.fconst [0x1p+0]
+    %x:llvm<float>, %3:state = g.load [volatile=true] %p, %0
+    %4:state = g.store [volatile=true] %2, %p, %3
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// volatile_nan_f32:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm0
+// 	xorl	%eax, %eax
+// 	ucomiss	%xmm0, %xmm0
+// 	movss	.Lconst.volatile_nan_f32.f32.3f800000(%rip), %xmm0
+// 	movss	%xmm0, (%rdi)
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.volatile_nan_f32.f32.3f800000:
+// 	.long	1065353216
+// ```
+func @uno_zero_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// uno_zero_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomisd	%xmm0, %xmm0
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ord_negzero_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x0p+0]
+    %r:llvm<i1> = g.fcmp [pred=$g.ord] %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// ord_negzero_f64:
+// 	.cfi_startproc
+// 	movsd	.Lconst.ord_negzero_f64.f64.8000000000000000(%rip), %xmm1
+// 	xorl	%eax, %eax
+// 	ucomisd	%xmm0, %xmm1
+// 	setnp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ord_negzero_f64.f64.8000000000000000:
+// 	.quad	9223372036854775808
+// ```
+func @uno_finite_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [0x1.8p+0]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// uno_finite_f64:
+// 	.cfi_startproc
+// 	movsd	.Lconst.uno_finite_f64.f64.3ff8000000000000(%rip), %xmm1
+// 	xorl	%eax, %eax
+// 	ucomisd	%xmm0, %xmm1
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.uno_finite_f64.f64.3ff8000000000000:
+// 	.quad	4609434218613702656
+// ```
+func @ord_inf_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [inf]
+    %r:llvm<i1> = g.fcmp [pred=$g.ord] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// ord_inf_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomisd	.Lconst.ord_inf_f64.f64.7ff0000000000000(%rip), %xmm0
+// 	setnp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ord_inf_f64.f64.7ff0000000000000:
+// 	.quad	9218868437227405312
+// ```
+func @uno_neginf_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-inf]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// uno_neginf_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomisd	.Lconst.uno_neginf_f64.f64.fff0000000000000(%rip), %xmm0
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.uno_neginf_f64.f64.fff0000000000000:
+// 	.quad	18442240474082181120
+// ```
+func @ord_qnan_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [nan(0x42)]
+    %r:llvm<i1> = g.fcmp [pred=$g.ord] %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// ord_qnan_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomisd	.Lconst.ord_qnan_f64.f64.7ff8000000000042(%rip), %xmm0
+// 	setnp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ord_qnan_f64.f64.7ff8000000000042:
+// 	.quad	9221120237041090626
+// ```
+func @uno_snan_f64 {
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [snan(0x1)]
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %1, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// uno_snan_f64:
+// 	.cfi_startproc
+// 	movsd	.Lconst.uno_snan_f64.f64.7ff0000000000001(%rip), %xmm1
+// 	xorl	%eax, %eax
+// 	ucomisd	%xmm0, %xmm1
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.uno_snan_f64.f64.7ff0000000000001:
+// 	.quad	9218868437227405313
+// ```
+func @two_inputs_f64 {
+  ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %y
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// two_inputs_f64:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	ucomisd	%xmm1, %xmm0
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_nan_f64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.fconst [0x0p+0]
+    %2:llvm<double> = g.fconst [0x1p+0]
+    %x:llvm<double>, %3:state = g.load [volatile=true] %p, %0
+    %4:state = g.store [volatile=true] %2, %p, %3
+    %r:llvm<i1> = g.fcmp [pred=$g.uno] %x, %1
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i1>):
+}
+// ```output
+// volatile_nan_f64:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	xorl	%eax, %eax
+// 	ucomisd	%xmm0, %xmm0
+// 	movsd	.Lconst.volatile_nan_f64.f64.3ff0000000000000(%rip), %xmm0
+// 	movsd	%xmm0, (%rdi)
+// 	setp	%al
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.volatile_nan_f64.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// ```
