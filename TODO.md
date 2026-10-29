@@ -826,7 +826,10 @@ sqlite3 and the SPEC2006 suite. What keeps it from a full third column:
 - **consumer-typeset.** Wrong output at gcc -O3 from lout's out-of-bounds
   trailing array, a program bug. Per-program gcc flags in
   `benchmarks.toml` (`-fno-aggressive-loop-optimizations` there) would
-  admit it; until then it fails.
+  admit it; until then it fails. Prefer the source repair proposed in
+  [upstream PR #405](https://github.com/llvm/llvm-test-suite/pull/405).
+  The separate llpc failure was a logical-select canonicality bug, fixed
+  independently; see the consumer-typeset investigation in the benchmark log.
 - **Shootout/methcall** does not compile with clang 23 (incompatible
   pointer types are an error now), for every configuration; it needs
   `-Wno-error=incompatible-pointer-types` in `benchmarks.toml`.

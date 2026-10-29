@@ -41,6 +41,110 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: consumer-typeset is a logical-select miscompile
+
+The llpc failure in the full LLVM 23 round is a backend bug, independently
+of Lout's known fixed-tail array UB. Reproduced on main `e7bcdb4d` with
+clang/llc 23.1.0, native optimized IR, llvm-test-suite
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`. No timings or instruction
+measurements were taken. State is `~/llparse_bench_state_codex2_typeset`;
+`reports/repro.{log,json}` retains the failing bench invocation and
+`reports/fixed.{log,json}` the corrected build. Run directories are
+`work/run-1q31gwep` (before) and `work/run-qmevh4gu` (after).
+
+```sh
+python scripts/bench.py --state "$STATE" -c llpc -c llc --no-run \
+  --core any -j 1 --include-unsuitable consumer-typeset --json "$REPORT"
+# The corrected run additionally uses --allow-dirty for the compiler snapshot.
+```
+
+**Isolation.** `reports/bisect_units.py`, `unit-bisect.log` and
+`bisect_functions.py`, `function-bisect.log` retain the mixed-build trials.
+All llc objects pass; all llpc objects fail. Only llpc unit 28 (`z29.c`)
+among llc objects fails; using llc for that unit among all llpc objects
+passes. Within it, replacing only llc's `SearchSym` body with llpc's body
+reproduces the failure, while replacing every other function passes. These
+function swaps keep the llc data definitions and rename llpc block labels
+to avoid collisions. Each trial links a fresh executable and runs in a new
+private runtime copy. The success comparison is exact combined output and
+exit status against the all-llc executable, in addition to bench.py's suite
+reference check on the full builds.
+
+The failing output starts with `units letter missing from 12nopaint`, then
+`12nopaint @Font ignored (result is not positive)` and the fatal no-current-
+font error. `z29.c:596` checks the packed `visible(q)` field, defined by
+`externs.h`'s `ovisible : 1`. In the shared IR, its load at object offset 43
+feeds `trunc i8 to i1`, then `select i1 %bit, i1 true, i1 %suppress_visible`
+and a branch. Other bits in that byte are legitimate independent fields.
+The llpc sequence was:
+
+```asm
+movzbl 43(%object), %tmp32
+orb    %suppress8, %tmp8
+jne    accept
+```
+
+The OR's zero flag observes all eight bits. The selector's `_zero_or_one`
+proof considered only the true/false arms of a select, while `_isel_select`
+lowered this logical select to an OR that also preserves high bits from its
+condition. Adding low-bit masks at both affected `SearchSym` sites restores
+the entire mixed program's exact llc output (`reports/probe_mask.py`). The
+proper fix checks the operands of the actual logical lowering when proving
+canonicality. Noncanonical conditions then get `testb $1` before branching;
+ordinary conditional moves still use the canonicality of their result arms.
+This also covers logical AND and recursive proofs through freeze/logic.
+A conservative extra test can remain when an AND operand itself clears all
+high bits; avoiding it is a separate optimization, not a correctness need.
+
+**Reduction and limits.** `test/x86/conditions/logical_select_bits.ll` is a
+manual reduction of that IR data flow. It needs one valid byte and an integer,
+with no strings, variable allocation, array overflow or poison. Byte `0x80`
+and integer zero must take the false branch; the old compiler takes true.
+The assembly `.mi` captures the low-bit test. The independent LLVM runtime
+checker tries every byte with zero, negative and high-byte-only integer
+conditions, both logical selects and a frozen result. No C fixture or
+benchmark-source workaround is committed.
+The saved baseline compiler snapshot reports 254 named runtime failures;
+the fixed compiler reports none (`reports/checker.json`). The complete
+corrected llpc and llc builds both pass the suite reference check.
+
+Lint regenerated ignored register/instruction tables after the first
+reproduction. A final comparison rebuilds the complete baseline and fixed
+programs against those identical regenerated tables (`reports/final.{log,json}`,
+`work/run-walw0ttr`): only baseline llpc is WRONG; fixed llpc and llc pass.
+The baseline uses a detached `e7bcdb4d` worktree and the corrected compiler
+is `1329efed`. The JSON records compiler content hashes including the tables.
+
+**Validation.** Lint passes and all 44 condition tests pass. The full test
+run records 8,788 passed, 431 skipped and two failures (`reports/tests.log`).
+One is the Nix linker-environment test: the wrapper does not consume the
+generic `NIX_LDFLAGS` variable that the test assumes it consumes; removing
+that unused variable makes the isolated test pass. The other is the existing
+vector-abs runtime fixture: baseline and fixed compiler assembly is identical
+for both checker and subject; both crash in SSE modes and pass in AVX modes.
+Its arrays are only eight-byte aligned despite the vector-load ABI alignment
+contract. This separate fixture issue is retained rather than hidden by a
+backend change. Logs and assembly are under `reports/abs/`, with the
+linker retest in `reports/linker-env-recheck.log`. Giving only the three
+vector arrays explicit alignment in a private copy also makes baseline SSE2
+pass; `reports/abs/alignment-proof.json` retains that control experiment.
+
+**Upstream search.** [llvm-test-suite PR #405](https://github.com/llvm/llvm-test-suite/pull/405),
+open when checked on 2026-10-29, directly reports GCC 14/15 `-O3` misbehavior
+from the `ostring[4]` trailing storage. It proposes a flexible array plus
+removal of the old four-byte allocation adjustment in `NewWord`; this agrees
+with the earlier local GCC diagnosis. That source issue remains real and
+unfixed in the suite checkout used here. It does not excuse a wrong result
+on the defined LLVM reduction, and no sanitizer result is claimed for it.
+Searches of LLVM issues, PRs, mailing-list archives and Lout sources found
+no separate report identifying this llpc selector failure. Historical
+[LLVM test reports](https://lists.llvm.org/pipermail/llvm-testresults/2013-August/050265.html)
+list typeset failures but do not establish the same cause. The broader
+[ASan suite issue #158628](https://github.com/llvm/llvm-project/issues/158628)
+does not list typeset. These searches are not proof that no other report
+exists. Passing this workload after the fix is not a claim that Lout is
+free of UB; the benchmark still needs its upstream source repair separately.
+
 ## 2026-10-29: full round, llpc against llc -O3 with LLVM 23 on main 246d1461
 
 The LLVM 23 series' first full round (the baseline entry of 10-28 below
