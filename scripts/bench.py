@@ -504,6 +504,9 @@ class Benchmark:
     profile_processes: bool = False
     # Why the default set leaves it out; LLVM opt-ins need --include-unsuitable.
     skipped: str | None = None
+    # An inventory-only exclusion outside the configured LLVM suite layout.
+    # Explicit opt-ins report this reason before setup or compilation.
+    unavailable: str | None = None
     # Whether its cycles move with the position of its code, so that --offsets
     # applies; None where that was never measured, which counts as moving.
     layout_sensitive: bool | None = None
@@ -1681,6 +1684,40 @@ def benchmark_entries(listing: Path | None) -> list[dict[str, object]]:
     return entries
 
 
+def catalog_benchmark(suite: Path, path: str, entry: dict[str, object]) -> Benchmark:
+    """Resolve a catalog entry, retaining exclusions in unconfigured groups.
+
+    Bitcode and MicroBenchmarks records document coverage without pretending
+    their directories are SingleSource inputs. Their skipped reason is also
+    the setup diagnostic for an explicit opt-in; no compiler consumes them.
+    """
+    if path.startswith(("Bitcode/", "MicroBenchmarks/")):
+        unknown = set(entry) - {"path", "target", "skipped", "timed", "code_size"}
+        if unknown:
+            fail(f"{path}: unsupported exclusion keys {', '.join(sorted(unknown))}")
+        reason = entry.get("skipped")
+        if not isinstance(reason, str) or not reason:
+            fail(f"{path}: unconfigured suite group requires a skipped reason")
+        target = entry.get("target", Path(path).name)
+        if not isinstance(target, str):
+            fail(f"{path}: target is a string")
+        size = entry.get("code_size", "medium")
+        timed = entry.get("timed", False)
+        if size not in CODE_SIZES or not isinstance(timed, bool):
+            fail(f"{path}: invalid code_size or timed setting")
+        return Benchmark(
+            name=path if target == Path(path).name else f"{path}/{target}",
+            source=suite / path,
+            skipped=reason,
+            unavailable=reason,
+            timed=timed,
+            code_size=str(size),
+        )
+    if path.startswith("MultiSource/"):
+        return multisource_benchmark(suite, path, entry)
+    return suite_benchmark(suite, path, entry)
+
+
 def default_set(
     suite: Path,
     listing: Path | None = None,
@@ -1693,14 +1730,11 @@ def default_set(
         path = entry.get("path")
         if not isinstance(path, str):
             fail(f"a [[benchmark]] in {listing or DEFAULT_SET} has no path")
-        multisource = path.startswith("MultiSource/")
+        multisource = path.startswith(("MultiSource/", "Bitcode/", "MicroBenchmarks/"))
         size = entry.get("code_size", "medium" if multisource else "small")
         if size not in code_sizes:
             continue
-        if multisource:
-            result.append(multisource_benchmark(suite, path, entry))
-        else:
-            result.append(suite_benchmark(suite, path, entry))
+        result.append(catalog_benchmark(suite, path, entry))
     return result
 
 
@@ -1745,11 +1779,7 @@ def select(
         if configured:
             for entry in configured:
                 relative = str(entry["path"])
-                benchmark = (
-                    multisource_benchmark(suite, relative, entry)
-                    if relative.startswith("MultiSource/")
-                    else suite_benchmark(suite, relative, entry)
-                )
+                benchmark = catalog_benchmark(suite, relative, entry)
                 if benchmark not in result:
                     result.append(benchmark)
             continue
@@ -1815,7 +1845,7 @@ def suitable_benchmarks(
     excluded = []
     for benchmark in benchmarks:
         source = benchmark.source.resolve()
-        if (
+        if benchmark.unavailable is None and (
             benchmark.external_build is not None
             or benchmark.is_ll
             or not source.is_relative_to(suite)
@@ -4754,6 +4784,8 @@ def _prepare_benchmark(benchmark: Benchmark) -> str | None:
     Failed generated-input commands must not leave a missing reference to
     abort the whole run. The caller reports SETUP and continues with others.
     """
+    if benchmark.unavailable:
+        raise RuntimeError(benchmark.unavailable)
     if benchmark.setup:
         result = subprocess.run(  # noqa: S602
             benchmark.setup,

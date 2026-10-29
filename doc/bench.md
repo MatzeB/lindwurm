@@ -201,6 +201,31 @@ Upstream also gates SingleSource UnitTests/Regression and MultiSource UnitTests;
 these were already outside our catalog. Its External smoke/sollve/HeCBench and
 MicroBenchmarks exclusions are outside the directories this harness configures.
 
+Membership filtering does not imply that the catalog covers every root-suite
+test. The root configuration also includes Halide bitcode programs and Google
+Benchmark drivers in MicroBenchmarks. The latter normally calibrate iteration
+counts to elapsed time and need a separate fixed-iteration correctness
+collection before they can join this harness's fixed-work defaults. A
+`--benchmark_dry_run=true` check exercises a different command and can have
+only an exit-status oracle; it is not interchangeable with the calibrated
+workload or a committed output check.
+
+The catalog can also retain inventory-only exclusions under `Bitcode/` and
+`MicroBenchmarks/`, using ordinary `[[benchmark]]` entries with `skipped`
+reasons. Those directories are not configured by the normal harness. An
+explicit opt-in reports the reason as a SETUP failure before compilation;
+it does not enable unsupported inputs. The current Bitcode records state
+`bitcode input is not supported`; the affected Google Benchmark targets
+record that the inline asm `=*r|m` constraint is future work.
+
+For a coverage audit, configure the suite root without `TEST_SUITE_SUBDIRS`,
+enable `TEST_SUITE_BENCHMARKING_ONLY`, build `build-litsupport`, then use
+`lit --show-tests` on the build directory. Distinguish benchmark targets from
+the tools' own self-tests, and record optional datasets, language/toolchain
+support and conditional exclusions. Compare program targets separately from
+our argument variants. The dated coverage audit in `benchmark_log.md` gives
+the complete missing-target list, diagnostic checks and their limitations.
+
 The additional TOML exclusions are:
 
 | Workload | Reason |

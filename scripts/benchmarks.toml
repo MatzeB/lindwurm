@@ -1,6 +1,7 @@
-# The default benchmark set of scripts/bench.py: llvm-test-suite programs the
-# backend compiles completely, by path under SingleSource/Benchmarks, or for a
-# MultiSource program the path of its directory under the suite.
+# The benchmark catalog of scripts/bench.py: runnable llvm-test-suite entries
+# and documented exclusions. Paths are under SingleSource/Benchmarks, or for
+# MultiSource programs name the directory under the suite. Inventory-only
+# exclusions in unconfigured groups are recorded at the end.
 #
 # Upstream TEST_SUITE_BENCHMARKING_ONLY membership also filters LLVM workloads.
 # --include-unsuitable opts into both upstream exclusions and skipped entries.
@@ -1847,3 +1848,97 @@ path = "MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC"
 skipped = "time(NULL)-seeded tracking and solver work; configurations do not execute fixed work"
 code_size = "medium"
 timed = false
+
+# Inventory-only exclusions outside the configured LLVM suite groups.
+# --include-unsuitable reports the reason; these are not compilable entries.
+
+[[benchmark]]
+path = "Bitcode/Benchmarks/Halide/bilateral_grid"
+target = "halide_bilateral_grid"
+code_size = "medium"
+timed = false
+skipped = "bitcode input is not supported"
+
+[[benchmark]]
+path = "Bitcode/Benchmarks/Halide/blur"
+target = "halide_blur"
+code_size = "medium"
+timed = false
+skipped = "bitcode input is not supported"
+
+[[benchmark]]
+path = "Bitcode/Benchmarks/Halide/local_laplacian"
+target = "halide_local_laplacian"
+code_size = "medium"
+timed = false
+skipped = "bitcode input is not supported"
+
+[[benchmark]]
+path = "MicroBenchmarks/Builtins/Int128"
+target = "Builtins"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"
+
+[[benchmark]]
+path = "MicroBenchmarks/LCALS/SubsetBLambdaLoops"
+target = "lcalsBLambda"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"
+
+[[benchmark]]
+path = "MicroBenchmarks/LCALS/SubsetBRawLoops"
+target = "lcalsBRaw"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"
+
+[[benchmark]]
+path = "MicroBenchmarks/LCALS/SubsetCLambdaLoops"
+target = "lcalsCLambda"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"
+
+[[benchmark]]
+path = "MicroBenchmarks/LCALS/SubsetCRawLoops"
+target = "lcalsCRaw"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"
+
+[[benchmark]]
+path = "MicroBenchmarks/LoopInterchange"
+target = "LoopInterchange"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"
+
+[[benchmark]]
+path = "MicroBenchmarks/LoopVectorization"
+target = "LoopEpilogueVectorizationBenchmarks"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"
+
+[[benchmark]]
+path = "MicroBenchmarks/LoopVectorization"
+target = "LoopInterleavingBenchmarks"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"
+
+[[benchmark]]
+path = "MicroBenchmarks/LoopVectorization"
+target = "LoopVectorizationBenchmarks"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"
+
+[[benchmark]]
+path = "MicroBenchmarks/SLPVectorization"
+target = "SLPVectorizationBenchmarks"
+code_size = "medium"
+timed = false
+skipped = "inline asm '=*r|m' constraint is future work"

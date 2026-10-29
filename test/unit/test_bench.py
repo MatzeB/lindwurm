@@ -437,6 +437,62 @@ def test_default_selection_can_include_skipped(
     assert bench.select([], tmp_path, include_skipped=True) == [skipped]
 
 
+@pytest.mark.parametrize(
+    ("path", "target", "reason"),
+    [
+        (
+            "Bitcode/Benchmarks/Halide/blur",
+            "halide_blur",
+            "bitcode input is not supported",
+        ),
+        (
+            "MicroBenchmarks/LoopVectorization",
+            "LoopInterleavingBenchmarks",
+            "inline asm '=*r|m' constraint is future work",
+        ),
+    ],
+)
+def test_unconfigured_inventory_exclusions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    target: str,
+    reason: str,
+) -> None:
+    listing = tmp_path / "benchmarks.toml"
+    listing.write_text(
+        f'[[benchmark]]\npath = "{path}"\ntarget = "{target}"\n'
+        f'code_size = "medium"\nskipped = "{reason}"\n'
+    )
+    monkeypatch.setattr(bench, "suite_build", lambda *_: pytest.fail("CMake"))
+    assert bench.select([], tmp_path, listing, ("medium",)) == []
+    items = bench.select([], tmp_path, listing, ("medium",), include_skipped=True)
+    assert len(items) == 1
+    item = items[0]
+    assert item.name == f"{path}/{target}"
+    assert item.skipped == item.unavailable == reason
+    assert bench.select([path], tmp_path, listing) == items
+    with pytest.raises(SystemExit, match="--include-unsuitable"):
+        bench.suitable_benchmarks(
+            items, tmp_path, include_unsuitable=False, explicit=True
+        )
+    assert (
+        bench.suitable_benchmarks(
+            items, tmp_path, include_unsuitable=True, explicit=True
+        )
+        == items
+    )
+    # An opt-in must not accidentally hand a directory or bitcode to clang.
+    with pytest.raises(RuntimeError, match=r"supported|future work"):
+        bench.prepare_benchmark(item, tmp_path / "runtime", tmp_path)
+    assert not (tmp_path / "runtime").exists()
+
+
+def test_unconfigured_inventory_requires_exclusion(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="requires a skipped reason"):
+        bench.catalog_benchmark(tmp_path, "Bitcode/program", {})
+
+
 def test_multisource_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     suite = tmp_path / "suite"
     build = tmp_path / "build"
