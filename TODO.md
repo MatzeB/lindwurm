@@ -1220,13 +1220,13 @@ calls, low-half destinations and the recent-dead/live fallbacks;
 `test/x86/arith/fp_conversion_memory_asm.mi` covers memory conversions.
 See doc/false_dependencies.md and the vultr half-run notes in the benchmark
 log. A general hoisted-zero reservation before allocation remains absent.
-The other side (full round of 2026-10-29 in the benchmark log): Misc/mandel
-takes 1.118G cycles against llc's 0.717G, because `mandel`'s conversions
-read `%xmm4`, never written in the function but written by the `hypot`
-call of the previous point, a dependency on the callee's latency each
-point; a zero there gives 0.671G. llc's choice, `%xmm15`, is one a callee
-leaves alone. Among candidates of equal clearance, prefer the
-highest-numbered register, the one callees are least likely to write.
+Done for the other side: Misc/mandel's conversions read `%xmm4`, which the
+`hypot` call of the previous point writes; the undefined source is now the
+highest cold register, `%xmm15` as in llc (benchmark log, 2026-10-29). Left
+open: a callee that does write the high registers still makes the source
+recent without the pass knowing, and the SSE forms, which wait for their
+destination, still ignore what a callee wrote into it; neither has been
+seen in a profile.
 
 **18a. VersaBench/ecbdes vector construction.** The program takes 6.8%
 more cycles than llc (full round of 2026-10-29) while its `des_encrypt`

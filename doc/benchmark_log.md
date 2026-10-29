@@ -41,6 +41,63 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: undefined conversion sources from the top of the class
+
+Branch `claude_3_false_deps_calls`, commit `db866ee1` on main `e7bcdb4d`:
+a VEX conversion's unused source is the highest register with the full
+clearance, `%xmm15` where nothing writes it, as llc picks, instead of the
+lowest after the destination. A variant that also counted every register a
+call clobbers as written at the call (the pass's first version, which
+`c8fcbeab` took out for Misc/pi) was measured on top of it and not kept.
+
+DynamoRIO from pinned worktrees, `--profile --code-bytes --include-padding`,
+`-j 4` under `nice` on CPUs 0-3, LLVM 23.1.0: zstd's four workloads and
+sqlite3, SPEC's train workloads, the LLVM set (Shootout/methcall fails to
+build with clang 23 in every configuration, as before). Instruction counts
+below leave out the executed alignment nops, which bench.py's totals
+include with `--include-padding`: in `mandel` the clobber variant's 25M
+zeros moved a 25M-executed `nopl` out of the loop, and its total moved by
+5,000.
+
+| Suite | main instructions | highest cold source | clobbers count too |
+|---|---:|---:|---:|
+| zstd + sqlite3 | 139.53G | identical | +369,046 (2 functions) |
+| SPEC train | 551.69G | identical | +6,135,399 (146 functions) |
+| LLVM | 1065.85G | identical | +414,573,775 (754 functions in 41 programs) |
+
+The new choice changes only the source register: instructions and executed
+and static bytes are identical in every function of all three suites (the
+VEX `vvvv` field takes `%xmm15` without a longer prefix). The clobber
+variant only adds zeros, executed bytes +2.0G, and no function executes
+fewer instructions. Its regressions by function: Misc/flops-7 `main`
++156.2M, Misc/pi `main` +80.0M (the four zeros per iteration that
+`c8fcbeab` removed, back), Misc/flops-4 `main` +52.1M, BenchmarkGame/Large/fasta
+`main` +40.0M, Misc/mandel `mandel` +25.0M, McGill/misr `simulate` +10.0M,
+both heapsorts' `main` +8.0M each, floyd-warshall `main` +7.8M, linpack-pc
+`main` +7.0M, nussinov `main` +6.3M, Shootout-C++/moments `main` +5.0M,
+lpbench `main` +4.0M, partialsums `main` +3.8M, fftbench `main` +1.0M, the
+rest below 0.3M; SPEC's gobmk `value_territory` +4.7M over the train
+workloads, `do_compute_influence` +0.46M, `compute_surroundings` +0.38M,
+hmmer `Gaussrandom` +0.09M; sqlite3 `sumStep` +204,040 and
+`sqlite3WhereBegin` +165,006.
+
+Cycles, perf `--offsets 4 -r 3` pinned to P-core CPU 0 (SMT sibling 1
+idle, controller on 2-3), load 1.4 at the start, claude_2 aggregating on
+CPUs 4-15:
+
+| Workload | main | highest cold source | clobbers count too | llc |
+|---|---:|---:|---:|---:|
+| Misc/mandel | 1.12G | 664M (0.59) | 660M (0.59) | 719M (0.64) |
+| Misc/pi | 1.36G | 1.36G (1.00) | 1.37G (1.01) | 1.36G (1.00) |
+| Misc/flops-7 | 1.27G | 1.27G (1.00) | 1.27G (1.00) | 1.27G (1.00) |
+| Shootout/heapsort | 5.62G | 5.62G (1.00) | 5.63G (1.00) | 5.92G (1.05) |
+
+`mandel` now takes 0.92 of llc's cycles, where it took 1.56; the hand-made
+zero of the full round gave 0.671G. Zeroing after each call buys nothing
+beyond `%xmm15` there and costs pi 1% and flops-7 7% more instructions at
+equal cycles. (BenchmarkGame/Large/fasta was in the timed list but is not
+a timed workload and gave no counters.)
+
 ## 2026-10-29: consumer-typeset is a logical-select miscompile
 
 The llpc failure in the full LLVM 23 round is a backend bug, independently

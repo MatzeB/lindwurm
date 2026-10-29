@@ -47,7 +47,11 @@ mask of a call is none of them. A callee's last write of a register lies
 at least its return before the instruction; counting every clobbered
 register as written at the call instead put a zero in front of each
 conversion of a loop that follows a call, since no register reached the
-clearance of 128 there, although the loop never touched `%xmm15`.
+clearance of 128 there, although the loop never touched `%xmm15`. Taking
+the highest cold register as an undefined source (below) keeps this safe
+across calls in practice. Counting clobbers again on top of that was tried
+once more: it put a zero after every call within reach of a conversion and
+made nothing faster, since the source a callee leaves alone needs none.
 
 `UNSCHEDULED` operations and dependency-only `NO_CODE` operations such as
 `StateJoin` do not count toward instruction distance. A join still has an
