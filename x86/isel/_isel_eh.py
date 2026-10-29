@@ -32,6 +32,7 @@ Nothing here emits unwind information yet; see TODO.md.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 from ir.ir import INVALID_BLOCK, Block, Operation, Value
@@ -59,6 +60,7 @@ from mir.mioperation import FixedRegisterResult, RegisterClassResult, new_mi_ope
 from mir.mistate import type_state
 
 from .. import isel
+from ..calling_convention import aggregate_members
 from ..gen import instructions as insn
 from ..gen.registers import CLS_GR64, R_RAX, R_RDX
 from . import _isel_atomics
@@ -82,6 +84,29 @@ def scalar_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
     if not isinstance(source_type, StructType):
         return None
     return source_type.contained_types
+
+
+def abi_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
+    """The parts a value passes as at a call or return: those of
+    scalar_parts(), but for an integer wider than 128 bits the i64 parts of
+    its store size, as the calling convention assigns them
+    (`aggregate_members()`), not the limbs of its promoted width."""
+    if isinstance(source_type, IntegerType) and source_type.bits > 128:
+        return aggregate_members(source_type)
+    return scalar_parts(source_type)
+
+
+def from_abi_parts(
+    ctx: X86ISel, source_type: LLVMType, parts: Sequence[Value]
+) -> tuple[Value, ...]:
+    """The limbs of a value that arrived as its abi_parts(): the limbs its
+    promoted width adds beyond its store size are undefined, as the bits
+    above any width are."""
+    members = scalar_parts(source_type)
+    assert members is not None and len(parts) <= len(members)
+    return tuple(parts) + tuple(
+        _undef_value(ctx, member) for member in members[len(parts) :]
+    )
 
 
 def _undef_value(ctx: X86ISel, source_type: LLVMType) -> Value:

@@ -131,6 +131,24 @@ computations now. LLVM's x86 backend turns such a comparison into `vpxor`
 and `vptest` (`combineVectorSizedSetCCEquality()`), which takes fewer
 instructions than the limbs.
 
+## Calls and returns
+
+The pass leaves calls and returns to the target, which passes the limbs as
+its calling convention says. On x86-64 that is what llc does with an
+integer type that no register holds, since clang lowers `_BitInt` to memory
+itself and only such IR reaches the backend: an argument passes as the i64
+parts of its store size, not of the promoted width (`i160` three, `i257`
+five), each assigned like an i64 argument, so that one may straddle R9 and
+the stack, in consecutive eight-byte slots; a result of up to three parts
+returns in RAX, RDX and RCX, a wider one through a pointer the caller passes
+first and the callee returns in RAX, to a slot of the type's alloc size. The
+callee stores whole limbs there, which the alloc size always holds, and the
+caller loads them; the bits above the width are masked as at any boundary.
+`aggregate_members()` in `x86/calling_convention.py` splits the type, and
+selection maps the parts to the limbs (`abi_parts()` in
+`x86/isel/_isel_eh.py`), the limbs beyond the store size undefined.
+i65..i128 keep LLVM's own rules for two parts.
+
 ## Limits
 
 The pass rejects, with a message naming the operation and the width:
@@ -139,8 +157,8 @@ The pass rejects, with a message naming the operation and the width:
   operations, memory, extensions and comparisons grow linearly with the
   limbs and variable shifts with n log n, but beyond that a single operation
   would expand into thousands; LLVM allows widths up to 2^23 bits;
-- calls, returns and intrinsics with integers of more than two limbs
-  (selection rejects wide returns, whose values reach the return on its edge);
+- intrinsics with integers of more than two limbs; an invoke whose result
+  goes to memory, as for a struct that does;
 - multiplication of more than two limbs, division and remainder, which
   `lower_x86_mir` turns into runtime calls for i128 only, and every other
   operation without an expansion above.
@@ -154,18 +172,16 @@ see [x86 runtime lowering](x86_isel.md#wide-integers).
 
 Ranked by how likely code needs them; TODO.md item 3 tracks them:
 
-1. Arguments and results of more than two limbs, by memory per the ABI,
-   which clang's `_BitInt` lowering also produces for the callee side.
-2. Multiplication of more than two limbs: schoolbook below a limit, a
+1. Multiplication of more than two limbs: schoolbook below a limit, a
    runtime routine above it, as LLVM's `ExpandIntRes_MUL` and libcalls.
-3. Wide switches, which `lower_x86_switches` rejects before this pass runs.
-4. Division and remainder beyond i128, which LLVM expands into a loop
+2. Wide switches, which `lower_x86_switches` rejects before this pass runs.
+3. Division and remainder beyond i128, which LLVM expands into a loop
    (`ExpandLargeDivRem`); runtime helpers for i65..i127.
-5. Bit counts, byte swaps and bit reversal, funnel shifts and rotates,
+4. Bit counts, byte swaps and bit reversal, funnel shifts and rotates,
    overflow and saturating intrinsics on wide integers.
-6. The packed-vector form of wide equality, explicit carry operations for the
+5. The packed-vector form of wide equality, explicit carry operations for the
    carry chains, and a shared full-product node for multiplication.
-7. Conversions involving floating-point formats other than float/double;
+6. Conversions involving floating-point formats other than float/double;
    aggregate members containing wide integers need recursive boundary
    flattening. Target ABI details are in
    [the x86 selection document](x86_isel.md#wide-integers).

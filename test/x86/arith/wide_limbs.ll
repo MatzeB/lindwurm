@@ -334,6 +334,18 @@ define void @copy_128(ptr %r, ptr %a, ptr %b) {
   ret void
 }
 
+declare i128 @pass_128(i64, i128, i32, i128, i64)
+declare i128 @spill_128(i64, i64, i64, i64, i64, i128, i128, i64)
+
+define void @call_128(ptr %r, ptr %a, ptr %b) {
+  %x = load i128, ptr %a, align 1
+  %y = load i128, ptr %b, align 1
+  %p = call i128 @pass_128(i64 7, i128 %x, i32 9, i128 %y, i64 -11)
+  %q = call i128 @spill_128(i64 1, i64 2, i64 3, i64 4, i64 5, i128 %p, i128 %x, i64 13)
+  store i128 %q, ptr %r, align 1
+  ret void
+}
+
 define void @loop_128(ptr %r, ptr %a, ptr %b) {
 entry:
   %x = load i128, ptr %a, align 1
@@ -672,6 +684,18 @@ define void @copy_129(ptr %r, ptr %a, ptr %b) {
   %y = load i129, ptr %b, align 1
   %z = or i129 %x, 0
   store i129 %z, ptr %r, align 1
+  ret void
+}
+
+declare i129 @pass_129(i64, i129, i32, i129, i64)
+declare i129 @spill_129(i64, i64, i64, i64, i64, i129, i129, i64)
+
+define void @call_129(ptr %r, ptr %a, ptr %b) {
+  %x = load i129, ptr %a, align 1
+  %y = load i129, ptr %b, align 1
+  %p = call i129 @pass_129(i64 7, i129 %x, i32 9, i129 %y, i64 -11)
+  %q = call i129 @spill_129(i64 1, i64 2, i64 3, i64 4, i64 5, i129 %p, i129 %x, i64 13)
+  store i129 %q, ptr %r, align 1
   ret void
 }
 
@@ -1026,6 +1050,18 @@ define void @copy_192(ptr %r, ptr %a, ptr %b) {
   ret void
 }
 
+declare i192 @pass_192(i64, i192, i32, i192, i64)
+declare i192 @spill_192(i64, i64, i64, i64, i64, i192, i192, i64)
+
+define void @call_192(ptr %r, ptr %a, ptr %b) {
+  %x = load i192, ptr %a, align 1
+  %y = load i192, ptr %b, align 1
+  %p = call i192 @pass_192(i64 7, i192 %x, i32 9, i192 %y, i64 -11)
+  %q = call i192 @spill_192(i64 1, i64 2, i64 3, i64 4, i64 5, i192 %p, i192 %x, i64 13)
+  store i192 %q, ptr %r, align 1
+  ret void
+}
+
 define void @loop_192(ptr %r, ptr %a, ptr %b) {
 entry:
   %x = load i192, ptr %a, align 1
@@ -1377,6 +1413,18 @@ define void @copy_256(ptr %r, ptr %a, ptr %b) {
   ret void
 }
 
+declare i256 @pass_256(i64, i256, i32, i256, i64)
+declare i256 @spill_256(i64, i64, i64, i64, i64, i256, i256, i64)
+
+define void @call_256(ptr %r, ptr %a, ptr %b) {
+  %x = load i256, ptr %a, align 1
+  %y = load i256, ptr %b, align 1
+  %p = call i256 @pass_256(i64 7, i256 %x, i32 9, i256 %y, i64 -11)
+  %q = call i256 @spill_256(i64 1, i64 2, i64 3, i64 4, i64 5, i256 %p, i256 %x, i64 13)
+  store i256 %q, ptr %r, align 1
+  ret void
+}
+
 define void @loop_256(ptr %r, ptr %a, ptr %b) {
 entry:
   %x = load i256, ptr %a, align 1
@@ -1715,6 +1763,18 @@ define void @copy_257(ptr %r, ptr %a, ptr %b) {
   %y = load i257, ptr %b, align 1
   %z = or i257 %x, 0
   store i257 %z, ptr %r, align 1
+  ret void
+}
+
+declare i257 @pass_257(i64, i257, i32, i257, i64)
+declare i257 @spill_257(i64, i64, i64, i64, i64, i257, i257, i64)
+
+define void @call_257(ptr %r, ptr %a, ptr %b) {
+  %x = load i257, ptr %a, align 1
+  %y = load i257, ptr %b, align 1
+  %p = call i257 @pass_257(i64 7, i257 %x, i32 9, i257 %y, i64 -11)
+  %q = call i257 @spill_257(i64 1, i64 2, i64 3, i64 4, i64 5, i257 %p, i257 %x, i64 13)
+  store i257 %q, ptr %r, align 1
   ret void
 }
 
@@ -2069,6 +2129,18 @@ define void @copy_512(ptr %r, ptr %a, ptr %b) {
   ret void
 }
 
+declare i512 @pass_512(i64, i512, i32, i512, i64)
+declare i512 @spill_512(i64, i64, i64, i64, i64, i512, i512, i64)
+
+define void @call_512(ptr %r, ptr %a, ptr %b) {
+  %x = load i512, ptr %a, align 1
+  %y = load i512, ptr %b, align 1
+  %p = call i512 @pass_512(i64 7, i512 %x, i32 9, i512 %y, i64 -11)
+  %q = call i512 @spill_512(i64 1, i64 2, i64 3, i64 4, i64 5, i512 %p, i512 %x, i64 13)
+  store i512 %q, ptr %r, align 1
+  ret void
+}
+
 define void @loop_512(ptr %r, ptr %a, ptr %b) {
 entry:
   %x = load i512, ptr %a, align 1
@@ -2407,6 +2479,18 @@ define void @copy_1000(ptr %r, ptr %a, ptr %b) {
   %y = load i1000, ptr %b, align 1
   %z = or i1000 %x, 0
   store i1000 %z, ptr %r, align 1
+  ret void
+}
+
+declare i1000 @pass_1000(i64, i1000, i32, i1000, i64)
+declare i1000 @spill_1000(i64, i64, i64, i64, i64, i1000, i1000, i64)
+
+define void @call_1000(ptr %r, ptr %a, ptr %b) {
+  %x = load i1000, ptr %a, align 1
+  %y = load i1000, ptr %b, align 1
+  %p = call i1000 @pass_1000(i64 7, i1000 %x, i32 9, i1000 %y, i64 -11)
+  %q = call i1000 @spill_1000(i64 1, i64 2, i64 3, i64 4, i64 5, i1000 %p, i1000 %x, i64 13)
+  store i1000 %q, ptr %r, align 1
   ret void
 }
 

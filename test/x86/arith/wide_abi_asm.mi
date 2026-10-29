@@ -1,0 +1,137 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Integers wider than 128 bits at calls and returns, as llc passes them: an
+// argument as the i64 parts of its store size (i160 three, i257 five), each
+// in the next register or stack slot, so one can straddle R9 and the stack;
+// a result of up to three parts in RAX, RDX and RCX, a wider one stored
+// through a pointer the caller passes first and the callee returns in RAX.
+// The callee stores whole limbs, within the slot of the type's alloc size.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i192 @return192(ptr)
+declare i257 @return257(ptr)
+declare void @straddle256(i64, i64, i64, i256, ptr)
+declare void @argument160(i160, ptr)
+declare i257 @callee257(i257)
+declare void @call257(ptr)
+}
+g = import generic
+func @return192 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i192>, %1:state = g.load %p, %0
+    g.return
+    > ^exit %1, %x
+  ^exit(%2:state, %3:llvm<i192>):
+}
+// ```output
+// return192:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movq	8(%rdi), %rdx
+// 	movq	16(%rdi), %rcx
+// 	retq
+// 	.cfi_endproc
+// ```
+func @return257 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i257>, %1:state = g.load %p, %0
+    g.return
+    > ^exit %1, %x
+  ^exit(%2:state, %3:llvm<i257>):
+}
+// ```output
+// return257:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	movq	8(%rsi), %rcx
+// 	movq	16(%rsi), %rdx
+// 	movq	24(%rsi), %r8
+// 	movzbl	32(%rsi), %esi
+// 	movq	%rax, (%rdi)
+// 	movq	%rcx, 8(%rdi)
+// 	movq	%rdx, 16(%rdi)
+// 	movq	%r8, 24(%rdi)
+// 	andq	$1, %rsi
+// 	movq	%rsi, 32(%rdi)
+// 	movq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @straddle256 {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %c:llvm<i64>, %x:llvm<i256>, %p:llvm<ptr>):
+    %1:state = g.store %x, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// straddle256:
+// 	.cfi_startproc
+// 	movq	8(%rsp), %rax
+// 	movq	16(%rsp), %rdx
+// 	movq	%rcx, (%rdx)
+// 	movq	%r8, 8(%rdx)
+// 	movq	%r9, 16(%rdx)
+// 	movq	%rax, 24(%rdx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @argument160 {
+  ^entry(%0:state, %x:llvm<i160>, %p:llvm<ptr>):
+    %1:state = g.store %x, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// argument160:
+// 	.cfi_startproc
+// 	movq	%rdi, (%rcx)
+// 	movq	%rsi, 8(%rcx)
+// 	movl	$4294967295, %eax
+// 	andq	%rax, %rdx
+// 	movl	%edx, 16(%rcx)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call257 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %callee257:llvm<ptr> = g.global [@callee257]
+    %x:llvm<i257>, %1:state = g.load %p, %0
+    %y:llvm<i257>, %2:state = g.call [function_type=llvm<"i257 (i257)">] %callee257, %x, %1
+    %3:state = g.store %y, %p, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// call257:
+// 	.cfi_startproc
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	movq	(%rdi), %rsi
+// 	movq	8(%rdi), %rdx
+// 	movq	16(%rdi), %rcx
+// 	movq	24(%rdi), %r8
+// 	movzbl	32(%rdi), %r9d
+// 	andq	$1, %r9
+// 	movq	%rdi, (%rsp)
+// 	leaq	16(%rsp), %rdi
+// 	callq	callee257@PLT
+// 	movq	16(%rsp), %rax
+// 	movq	24(%rsp), %rcx
+// 	movq	32(%rsp), %rdx
+// 	movq	40(%rsp), %rsi
+// 	movq	48(%rsp), %rdi
+// 	movq	(%rsp), %r8
+// 	movq	%rax, (%r8)
+// 	movq	%rcx, 8(%r8)
+// 	movq	%rdx, 16(%r8)
+// 	movq	%rsi, 24(%r8)
+// 	andq	$1, %rdi
+// 	movb	%dil, 32(%r8)
+// 	addq	$72, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

@@ -1,6 +1,7 @@
-"""Generate wide_limbs.ll (functions under test) and wide_limbs_check.ll,
-which cg.wide_limbs.t runs: integers of 128 to 1000 bits, as
-isel/wide_integers.py lowers them into limbs.
+"""Generate wide_limbs.ll (functions under test), wide_limbs_abi.ll (the
+functions they call with wide arguments and results) and
+wide_limbs_check.ll, which cg.wide_limbs.t runs: integers of 128 to 1000
+bits, as isel/wide_integers.py lowers them into limbs.
 
 Every function is `void @op_W(ptr %r, ptr %a, ptr %b)`: operands are loaded
 from memory, the result stored to %r. The checker calls each through a
@@ -66,6 +67,7 @@ class Width:
         self.rng = rng
         self.pool: dict[int, int] = {}
         self.functions: list[str] = []
+        self.callees: list[str] = []
         # (function, a value, b value, result bytes, result width, label)
         self.cases: list[tuple[str, int, int, bytes, int, str]] = []
 
@@ -264,6 +266,52 @@ define void @{name}(ptr %r, ptr %a, ptr %b) {{
         )
         for index, a in enumerate((r[3], ones, smin, r[5])):
             width.case(name, a, zero, a, w, f"{name}#{index}")
+        # Arguments and results by value, in a separate module: two wide
+        # arguments in registers, and behind five i64 ones, where the first
+        # straddles R9 and the stack and the second is on the stack.
+        width.callees.append(
+            f"""
+define i{w} @pass_{w}(i64 %a, i{w} %x, i32 %b, i{w} %y, i64 %c) {{
+  %d = xor i{w} %x, %y
+  %a1 = zext i64 %a to i{w}
+  %b1 = zext i32 %b to i{w}
+  %c1 = zext i64 %c to i{w}
+  %e = add i{w} %d, %a1
+  %f = sub i{w} %e, %b1
+  %g = add i{w} %f, %c1
+  ret i{w} %g
+}}
+
+define i{w} @spill_{w}(i64 %a, i64 %b, i64 %c, i64 %d, i64 %e,
+                       i{w} %x, i{w} %y, i64 %f) {{
+  %s = sub i{w} %x, %y
+  %f1 = zext i64 %f to i{w}
+  %t = xor i{w} %s, %f1
+  %e1 = zext i64 %e to i{w}
+  %u = add i{w} %t, %e1
+  ret i{w} %u
+}}
+"""
+        )
+        width.functions.append(
+            f"""
+declare i{w} @pass_{w}(i64, i{w}, i32, i{w}, i64)
+declare i{w} @spill_{w}(i64, i64, i64, i64, i64, i{w}, i{w}, i64)
+
+define void @call_{w}(ptr %r, ptr %a, ptr %b) {{
+  %x = load i{w}, ptr %a, align 1
+  %y = load i{w}, ptr %b, align 1
+  %p = call i{w} @pass_{w}(i64 7, i{w} %x, i32 9, i{w} %y, i64 -11)
+  %q = call i{w} @spill_{w}(i64 1, i64 2, i64 3, i64 4, i64 5, i{w} %p, i{w} %x, i64 13)
+  store i{w} %q, ptr %r, align 1
+  ret void
+}}
+"""
+        )
+        for index, (a, b) in enumerate(pairs):
+            p = (a ^ b) + 7 - 9 + mask(64) - 10
+            q = ((p - a) & m ^ 13) + 5
+            width.case(f"call_{w}", a, b, q, w, f"call_{w}#{index}")
         name = f"loop_{w}"
         width.functions.append(
             f"""
@@ -297,6 +345,10 @@ exit:
     for width in widths:
         tested.extend(width.functions)
     (out / "wide_limbs.ll").write_text("".join(tested))
+    callees = [NOTE, HEADER]
+    for width in widths:
+        callees.extend(width.callees)
+    (out / "wide_limbs_abi.ll").write_text("".join(callees))
 
     check = [NOTE, HEADER]
     check.append("declare i32 @printf(ptr, ...)\n")

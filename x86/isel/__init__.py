@@ -1180,9 +1180,10 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
         assert isinstance(location, Register)
         ctx.return_pointer = register_values[location]
     for llvm_arg in arguments:
-        members = _isel_eh.scalar_parts(g.value_type(llvm_arg))
+        members = _isel_eh.abi_parts(g.value_type(llvm_arg))
         if members is not None:
-            # An i128, struct or array: a value per member, as it arrives.
+            # A wide integer, struct or array: a value per member, as it
+            # arrives.
             parts: list[Value] = []
             for member in members:
                 location = next(locations)
@@ -1201,7 +1202,9 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
                 else:
                     assert isinstance(location, Register)
                     parts.append(register_values[location])
-            ctx.aggregate_parts[llvm_arg] = tuple(parts)
+            ctx.aggregate_parts[llvm_arg] = _isel_eh.from_abi_parts(
+                ctx, g.value_type(llvm_arg), parts
+            )
             continue
         location = next(locations)
         if isinstance(location, StackBlock) and g.value_type(llvm_arg) is typ_x86_fp80:
@@ -1967,13 +1970,12 @@ def _isel_call(
         arguments.append((_stack_pointer(ctx, result_slot), None, LLVMPointerType(0)))
     constraints = operand_constraints(llvm_call)
     for index, argument in enumerate(g.call_arguments(llvm_call), start=1):
-        members = _isel_eh.scalar_parts(g.value_type(argument))
+        members = _isel_eh.abi_parts(g.value_type(argument))
         if members is not None:
+            parts = _isel_eh.aggregate_parts(ctx, argument)[: len(members)]
             arguments.extend(
                 (part, None, member)
-                for part, member in zip(
-                    _isel_eh.aggregate_parts(ctx, argument), members, strict=True
-                )
+                for part, member in zip(parts, members, strict=True)
             )
         else:
             arguments.append(
@@ -2071,7 +2073,7 @@ def _isel_call(
         properties.successor_probabilities = successor_probabilities(
             g.value_block(llvm_call)
         )
-    returned_types = _isel_eh.scalar_parts(llvm_function_type.return_type) or (
+    returned_types = _isel_eh.abi_parts(llvm_function_type.return_type) or (
         llvm_function_type.return_type,
     )
     x87_results = tuple(
@@ -2182,8 +2184,10 @@ def _isel_call(
     ):
         # One value per member; an invoke passes them on along its normal
         # edge (`x86/isel/_isel_eh.py`).
-        ctx.aggregate_parts[g.result_value(llvm_call)] = (
-            results if result_slot is None else parts
+        ctx.aggregate_parts[g.result_value(llvm_call)] = _isel_eh.from_abi_parts(
+            ctx,
+            g.attr(llvm_call, "function_type").return_type,
+            results if result_slot is None else parts,
         )
         return result_state, None
     result_value = None
@@ -3217,8 +3221,11 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
         # The callee produces the results after the jump. Forwarding an
         # operation's own result on its successor edge is an output use,
         # not a register that must be available before the instruction.
-        if _isel_eh.scalar_parts(g.attr(call, "function_type").return_type) is not None:
-            returned: tuple[Value, ...] = ctx.aggregate_parts[g.result_value(call)]
+        members = _isel_eh.abi_parts(g.attr(call, "function_type").return_type)
+        if members is not None:
+            returned: tuple[Value, ...] = ctx.aggregate_parts[g.result_value(call)][
+                : len(members)
+            ]
         else:
             returned = () if value is None else (value,)
         for result in returned:
@@ -3237,10 +3244,11 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
     for source_value in [
         operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]
     ]:
-        if _isel_eh.scalar_parts(g.value_type(source_value)) is None:
+        members = _isel_eh.abi_parts(g.value_type(source_value))
+        if members is None:
             returned.append(source_value)
         else:
-            returned.extend(_isel_eh.aggregate_parts(ctx, source_value))
+            returned.extend(_isel_eh.aggregate_parts(ctx, source_value)[: len(members)])
     if ctx.sret_argument is not None:
         returned.append(ctx.sret_argument)
     if ctx.return_pointer is not None:

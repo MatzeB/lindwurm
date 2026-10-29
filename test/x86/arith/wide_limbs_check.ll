@@ -110,6 +110,8 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_trunc32_128 = private constant [12 x i8] c"\74\72\75\6E\63\33\32\5F\31\32\38\00"
 @c_copy_128 = private constant [8 x i16] [i16 9, i16 0, i16 2, i16 0, i16 3, i16 0, i16 11, i16 0]
 @n_copy_128 = private constant [9 x i8] c"\63\6F\70\79\5F\31\32\38\00"
+@c_call_128 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@n_call_128 = private constant [9 x i8] c"\63\61\6C\6C\5F\31\32\38\00"
 @c_loop_128 = private constant [8 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8]
 @n_loop_128 = private constant [9 x i8] c"\6C\6F\6F\70\5F\31\32\38\00"
 @v129_0 = private constant [17 x i8] zeroinitializer, align 1
@@ -216,6 +218,8 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_trunc32_129 = private constant [12 x i8] c"\74\72\75\6E\63\33\32\5F\31\32\39\00"
 @c_copy_129 = private constant [8 x i16] [i16 9, i16 0, i16 2, i16 0, i16 3, i16 0, i16 11, i16 0]
 @n_copy_129 = private constant [9 x i8] c"\63\6F\70\79\5F\31\32\39\00"
+@c_call_129 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@n_call_129 = private constant [9 x i8] c"\63\61\6C\6C\5F\31\32\39\00"
 @c_loop_129 = private constant [8 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8]
 @n_loop_129 = private constant [9 x i8] c"\6C\6F\6F\70\5F\31\32\39\00"
 @v192_0 = private constant [24 x i8] zeroinitializer, align 1
@@ -325,6 +329,8 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_trunc32_192 = private constant [12 x i8] c"\74\72\75\6E\63\33\32\5F\31\39\32\00"
 @c_copy_192 = private constant [8 x i16] [i16 9, i16 0, i16 2, i16 0, i16 3, i16 0, i16 11, i16 0]
 @n_copy_192 = private constant [9 x i8] c"\63\6F\70\79\5F\31\39\32\00"
+@c_call_192 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@n_call_192 = private constant [9 x i8] c"\63\61\6C\6C\5F\31\39\32\00"
 @c_loop_192 = private constant [8 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8]
 @n_loop_192 = private constant [9 x i8] c"\6C\6F\6F\70\5F\31\39\32\00"
 @v256_0 = private constant [32 x i8] zeroinitializer, align 1
@@ -434,6 +440,8 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_trunc32_256 = private constant [12 x i8] c"\74\72\75\6E\63\33\32\5F\32\35\36\00"
 @c_copy_256 = private constant [8 x i16] [i16 9, i16 0, i16 2, i16 0, i16 3, i16 0, i16 11, i16 0]
 @n_copy_256 = private constant [9 x i8] c"\63\6F\70\79\5F\32\35\36\00"
+@c_call_256 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@n_call_256 = private constant [9 x i8] c"\63\61\6C\6C\5F\32\35\36\00"
 @c_loop_256 = private constant [8 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8]
 @n_loop_256 = private constant [9 x i8] c"\6C\6F\6F\70\5F\32\35\36\00"
 @v257_0 = private constant [33 x i8] zeroinitializer, align 1
@@ -541,6 +549,8 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_trunc32_257 = private constant [12 x i8] c"\74\72\75\6E\63\33\32\5F\32\35\37\00"
 @c_copy_257 = private constant [8 x i16] [i16 9, i16 0, i16 2, i16 0, i16 3, i16 0, i16 11, i16 0]
 @n_copy_257 = private constant [9 x i8] c"\63\6F\70\79\5F\32\35\37\00"
+@c_call_257 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@n_call_257 = private constant [9 x i8] c"\63\61\6C\6C\5F\32\35\37\00"
 @c_loop_257 = private constant [8 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8]
 @n_loop_257 = private constant [9 x i8] c"\6C\6F\6F\70\5F\32\35\37\00"
 @v512_0 = private constant [64 x i8] zeroinitializer, align 1
@@ -650,6 +660,8 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_trunc32_512 = private constant [12 x i8] c"\74\72\75\6E\63\33\32\5F\35\31\32\00"
 @c_copy_512 = private constant [8 x i16] [i16 9, i16 0, i16 2, i16 0, i16 3, i16 0, i16 11, i16 0]
 @n_copy_512 = private constant [9 x i8] c"\63\6F\70\79\5F\35\31\32\00"
+@c_call_512 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@n_call_512 = private constant [9 x i8] c"\63\61\6C\6C\5F\35\31\32\00"
 @c_loop_512 = private constant [8 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8]
 @n_loop_512 = private constant [9 x i8] c"\6C\6F\6F\70\5F\35\31\32\00"
 @v1000_0 = private constant [125 x i8] zeroinitializer, align 1
@@ -757,6 +769,8 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_trunc32_1000 = private constant [13 x i8] c"\74\72\75\6E\63\33\32\5F\31\30\30\30\00"
 @c_copy_1000 = private constant [8 x i16] [i16 9, i16 0, i16 2, i16 0, i16 3, i16 0, i16 11, i16 0]
 @n_copy_1000 = private constant [10 x i8] c"\63\6F\70\79\5F\31\30\30\30\00"
+@c_call_1000 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@n_call_1000 = private constant [10 x i8] c"\63\61\6C\6C\5F\31\30\30\30\00"
 @c_loop_1000 = private constant [8 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8]
 @n_loop_1000 = private constant [10 x i8] c"\6C\6F\6F\70\5F\31\30\30\30\00"
 declare void @add_1000(ptr, ptr, ptr)
@@ -812,6 +826,13 @@ declare void @bitcast_128(ptr, ptr, ptr)
 declare void @bitcast_192(ptr, ptr, ptr)
 declare void @bitcast_256(ptr, ptr, ptr)
 declare void @bitcast_512(ptr, ptr, ptr)
+declare void @call_1000(ptr, ptr, ptr)
+declare void @call_128(ptr, ptr, ptr)
+declare void @call_129(ptr, ptr, ptr)
+declare void @call_192(ptr, ptr, ptr)
+declare void @call_256(ptr, ptr, ptr)
+declare void @call_257(ptr, ptr, ptr)
+declare void @call_512(ptr, ptr, ptr)
 declare void @copy_1000(ptr, ptr, ptr)
 declare void @copy_128(ptr, ptr, ptr)
 declare void @copy_129(ptr, ptr, ptr)
@@ -1043,7 +1064,7 @@ declare void @zext_up_192(ptr, ptr, ptr)
 declare void @zext_up_256(ptr, ptr, ptr)
 declare void @zext_up_257(ptr, ptr, ptr)
 declare void @zext_up_512(ptr, ptr, ptr)
-@functions = private constant [284 x %function] [
+@functions = private constant [291 x %function] [
   %function { ptr @and_128, i64 16, i64 255, i64 5, ptr @c_and_128, ptr @pool128, i64 315082372823923403, ptr @n_and_128 },
   %function { ptr @or_128, i64 16, i64 255, i64 5, ptr @c_or_128, ptr @pool128, i64 -113046438609254414, ptr @n_or_128 },
   %function { ptr @xor_128, i64 16, i64 255, i64 5, ptr @c_xor_128, ptr @pool128, i64 -3461312375454901852, ptr @n_xor_128 },
@@ -1084,6 +1105,7 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @trunc91_128, i64 12, i64 7, i64 3, ptr @c_trunc91_128, ptr @pool128, i64 -6387485763343296931, ptr @n_trunc91_128 },
   %function { ptr @trunc32_128, i64 4, i64 255, i64 3, ptr @c_trunc32_128, ptr @pool128, i64 3440303496203486747, ptr @n_trunc32_128 },
   %function { ptr @copy_128, i64 16, i64 255, i64 4, ptr @c_copy_128, ptr @pool128, i64 6113097031044469609, ptr @n_copy_128 },
+  %function { ptr @call_128, i64 16, i64 255, i64 5, ptr @c_call_128, ptr @pool128, i64 7450942555535572197, ptr @n_call_128 },
   %function { ptr @loop_128, i64 16, i64 255, i64 4, ptr @c_loop_128, ptr @pool128, i64 -5666480178806042929, ptr @n_loop_128 },
   %function { ptr @and_129, i64 17, i64 1, i64 5, ptr @c_and_129, ptr @pool129, i64 -271453920955595853, ptr @n_and_129 },
   %function { ptr @or_129, i64 17, i64 1, i64 5, ptr @c_or_129, ptr @pool129, i64 -7398604476266706332, ptr @n_or_129 },
@@ -1124,6 +1146,7 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @trunc92_129, i64 12, i64 15, i64 3, ptr @c_trunc92_129, ptr @pool129, i64 -6619812472216130264, ptr @n_trunc92_129 },
   %function { ptr @trunc32_129, i64 4, i64 255, i64 3, ptr @c_trunc32_129, ptr @pool129, i64 -4078587089581880238, ptr @n_trunc32_129 },
   %function { ptr @copy_129, i64 17, i64 1, i64 4, ptr @c_copy_129, ptr @pool129, i64 5274295875303400444, ptr @n_copy_129 },
+  %function { ptr @call_129, i64 17, i64 1, i64 5, ptr @c_call_129, ptr @pool129, i64 7406077260678091126, ptr @n_call_129 },
   %function { ptr @loop_129, i64 17, i64 1, i64 4, ptr @c_loop_129, ptr @pool129, i64 -5759765185429734960, ptr @n_loop_129 },
   %function { ptr @and_192, i64 24, i64 255, i64 5, ptr @c_and_192, ptr @pool192, i64 4147885493387788191, ptr @n_and_192 },
   %function { ptr @or_192, i64 24, i64 255, i64 5, ptr @c_or_192, ptr @pool192, i64 -3865503295002838201, ptr @n_or_192 },
@@ -1165,6 +1188,7 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @trunc155_192, i64 20, i64 7, i64 3, ptr @c_trunc155_192, ptr @pool192, i64 -6437961020822980456, ptr @n_trunc155_192 },
   %function { ptr @trunc32_192, i64 4, i64 255, i64 3, ptr @c_trunc32_192, ptr @pool192, i64 -2793996563771951667, ptr @n_trunc32_192 },
   %function { ptr @copy_192, i64 24, i64 255, i64 4, ptr @c_copy_192, ptr @pool192, i64 -7068899246217521812, ptr @n_copy_192 },
+  %function { ptr @call_192, i64 24, i64 255, i64 5, ptr @c_call_192, ptr @pool192, i64 -2681403440857540431, ptr @n_call_192 },
   %function { ptr @loop_192, i64 24, i64 255, i64 4, ptr @c_loop_192, ptr @pool192, i64 -1115134769523876782, ptr @n_loop_192 },
   %function { ptr @and_256, i64 32, i64 255, i64 5, ptr @c_and_256, ptr @pool256, i64 -5688004922329506287, ptr @n_and_256 },
   %function { ptr @or_256, i64 32, i64 255, i64 5, ptr @c_or_256, ptr @pool256, i64 -3236461981108522389, ptr @n_or_256 },
@@ -1206,6 +1230,7 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @trunc219_256, i64 28, i64 7, i64 3, ptr @c_trunc219_256, ptr @pool256, i64 -8727228456589856449, ptr @n_trunc219_256 },
   %function { ptr @trunc32_256, i64 4, i64 255, i64 3, ptr @c_trunc32_256, ptr @pool256, i64 793995686078461463, ptr @n_trunc32_256 },
   %function { ptr @copy_256, i64 32, i64 255, i64 4, ptr @c_copy_256, ptr @pool256, i64 -7021024337039227718, ptr @n_copy_256 },
+  %function { ptr @call_256, i64 32, i64 255, i64 5, ptr @c_call_256, ptr @pool256, i64 55512873017565655, ptr @n_call_256 },
   %function { ptr @loop_256, i64 32, i64 255, i64 4, ptr @c_loop_256, ptr @pool256, i64 8619072471169359083, ptr @n_loop_256 },
   %function { ptr @and_257, i64 33, i64 1, i64 5, ptr @c_and_257, ptr @pool257, i64 2731255053437102312, ptr @n_and_257 },
   %function { ptr @or_257, i64 33, i64 1, i64 5, ptr @c_or_257, ptr @pool257, i64 35505528226094839, ptr @n_or_257 },
@@ -1246,6 +1271,7 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @trunc220_257, i64 28, i64 15, i64 3, ptr @c_trunc220_257, ptr @pool257, i64 756852553679074212, ptr @n_trunc220_257 },
   %function { ptr @trunc32_257, i64 4, i64 255, i64 3, ptr @c_trunc32_257, ptr @pool257, i64 -1413012448690531813, ptr @n_trunc32_257 },
   %function { ptr @copy_257, i64 33, i64 1, i64 4, ptr @c_copy_257, ptr @pool257, i64 6905080706770873161, ptr @n_copy_257 },
+  %function { ptr @call_257, i64 33, i64 1, i64 5, ptr @c_call_257, ptr @pool257, i64 3591386893267569724, ptr @n_call_257 },
   %function { ptr @loop_257, i64 33, i64 1, i64 4, ptr @c_loop_257, ptr @pool257, i64 1494646589214355969, ptr @n_loop_257 },
   %function { ptr @and_512, i64 64, i64 255, i64 5, ptr @c_and_512, ptr @pool512, i64 -2236725643109858410, ptr @n_and_512 },
   %function { ptr @or_512, i64 64, i64 255, i64 5, ptr @c_or_512, ptr @pool512, i64 -5816680512395567745, ptr @n_or_512 },
@@ -1287,6 +1313,7 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @trunc475_512, i64 60, i64 7, i64 3, ptr @c_trunc475_512, ptr @pool512, i64 -6931653449602940861, ptr @n_trunc475_512 },
   %function { ptr @trunc32_512, i64 4, i64 255, i64 3, ptr @c_trunc32_512, ptr @pool512, i64 -6085405469096656722, ptr @n_trunc32_512 },
   %function { ptr @copy_512, i64 64, i64 255, i64 4, ptr @c_copy_512, ptr @pool512, i64 88408878236991255, ptr @n_copy_512 },
+  %function { ptr @call_512, i64 64, i64 255, i64 5, ptr @c_call_512, ptr @pool512, i64 -4119134370970947611, ptr @n_call_512 },
   %function { ptr @loop_512, i64 64, i64 255, i64 4, ptr @c_loop_512, ptr @pool512, i64 -3603770452538180195, ptr @n_loop_512 },
   %function { ptr @and_1000, i64 125, i64 255, i64 5, ptr @c_and_1000, ptr @pool1000, i64 3679737006890233338, ptr @n_and_1000 },
   %function { ptr @or_1000, i64 125, i64 255, i64 5, ptr @c_or_1000, ptr @pool1000, i64 -5331077886484277697, ptr @n_or_1000 },
@@ -1327,6 +1354,7 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @trunc963_1000, i64 121, i64 7, i64 3, ptr @c_trunc963_1000, ptr @pool1000, i64 -669393698857510157, ptr @n_trunc963_1000 },
   %function { ptr @trunc32_1000, i64 4, i64 255, i64 3, ptr @c_trunc32_1000, ptr @pool1000, i64 -5939651931464468612, ptr @n_trunc32_1000 },
   %function { ptr @copy_1000, i64 125, i64 255, i64 4, ptr @c_copy_1000, ptr @pool1000, i64 -2512557546474688323, ptr @n_copy_1000 },
+  %function { ptr @call_1000, i64 125, i64 255, i64 5, ptr @c_call_1000, ptr @pool1000, i64 -6117614631889944458, ptr @n_call_1000 },
   %function { ptr @loop_1000, i64 125, i64 255, i64 4, ptr @c_loop_1000, ptr @pool1000, i64 3793172588145033383, ptr @n_loop_1000 }
 ]
 
@@ -1425,7 +1453,7 @@ entry:
 loop:
   %i = phi i64 [ 0, %entry ], [ %i1, %next ]
   %failures = phi i32 [ 0, %entry ], [ %failures1, %next ]
-  %d = getelementptr [284 x %function], ptr @functions, i64 0, i64 %i
+  %d = getelementptr [291 x %function], ptr @functions, i64 0, i64 %i
   %ok = call i1 @check_function(ptr %d, ptr %buffer)
   br i1 %ok, label %next, label %fail
 fail:
@@ -1437,7 +1465,7 @@ fail:
 next:
   %failures1 = phi i32 [ %failures, %loop ], [ %failures0, %fail ]
   %i1 = add i64 %i, 1
-  %end = icmp eq i64 %i1, 284
+  %end = icmp eq i64 %i1, 291
   br i1 %end, label %exit, label %loop
 exit:
   ret i32 %failures1

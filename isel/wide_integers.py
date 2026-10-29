@@ -5,8 +5,8 @@ least 128) and expanded into that many i64 limbs, low first; the bits above
 the width are zero in every limb. Up to MAX_WIDE_BITS, wider is rejected.
 
 Join/extract operations retain logical values at CFG and ABI boundaries; a target
-must select those boundaries as limbs, low first, and supports calls and
-returns of two limbs only. Memory is little-endian, accesses exactly the
+must select those boundaries as limbs, low first; intrinsics of more than two
+limbs are rejected. Memory is little-endian, accesses exactly the
 store size, with serial state edges and the original access attributes.
 Atomic accesses are not split. Poison-producing arithmetic flags may be
 dropped, but all generated shifts have counts below the word width,
@@ -625,19 +625,18 @@ def _rewrite(operation: Operation, layout: DataLayout) -> None:
     if name in (ops.I_JoinIntegers, ops.I_ExtractInteger):
         return
     if name in (ops.I_Call, ops.I_Invoke, ops.I_Return):
-        if _boundary_limbs(operation) > 2:
-            function = callee(operation)
-            what = (
-                "return"
-                if name is ops.I_Return
-                else f"call of @{function.name}"
-                if function is not None
-                else "indirect call"
-            )
+        # The target passes the limbs as its ABI says; an intrinsic of more
+        # than two limbs has no expansion yet.
+        function = callee(operation)
+        if (
+            function is not None
+            and function.name.startswith("llvm.")
+            and _boundary_limbs(operation) > 2
+        ):
             raise ValueError(
-                f"Unsupported integer wider than 128 bits in a {what}: wide "
-                "integer arguments, results and intrinsics stop at i128 "
-                "(TODO.md, wide integers)"
+                f"Unsupported intrinsic @{function.name}: intrinsics on "
+                "integers wider than 128 bits are not expanded (TODO.md, wide "
+                "integers)"
             )
         return
     if name in (ops.I_Constant, ops.I_IConst):

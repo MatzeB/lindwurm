@@ -84,3 +84,39 @@ def test_sret_definitions_return_the_pointer() -> None:
 def test_nested_aggregates_are_refused() -> None:
     with pytest.raises(ValueError, match="aggregate"):
         aggregate_members(StructType((StructType((i64,)), i64)))
+
+
+def test_integers_wider_than_128_bits_pass_as_llc_passes_them() -> None:
+    # (i64, i64, i64, i256, i160) -> i192: the parts of a store size, each
+    # like an i64, the i256 straddling R9 and the stack; three parts return
+    # in registers.
+    convention = decide_calling_conv(
+        FunctionType(
+            IntegerType(192), (i64, i64, i64, IntegerType(256), IntegerType(160)), False
+        ),
+        for_call=True,
+    )
+    assert convention.argument_locations == [
+        R_RDI,
+        R_RSI,
+        R_RDX,
+        R_RCX,
+        R_R8,
+        R_R9,
+        0,
+        8,
+        16,
+        24,
+    ]
+    assert convention.return_values == [R_RAX, R_RDX, R_RCX]
+    assert not convention.return_pointer
+    assert aggregate_members(IntegerType(257)) == (i64,) * 5
+
+
+def test_results_of_more_than_three_parts_go_to_memory() -> None:
+    convention = decide_calling_conv(
+        FunctionType(IntegerType(256), (i64,), False), for_call=False
+    )
+    assert convention.return_pointer
+    assert convention.argument_locations == [R_RDI, R_RSI]
+    assert convention.return_values == [R_RAX]

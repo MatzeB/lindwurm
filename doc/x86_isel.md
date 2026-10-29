@@ -2606,7 +2606,11 @@ integers wider than 64 bits into i64 limbs before scalar legalization.
 Selection carries each `g.join_integers` as one value per limb and resolves
 `g.extract_integer` without code. The same multiple-value mapping as struct
 results handles block arguments of any wide width (`scalar_parts()` in
-`x86/isel/_isel_eh.py`), and i65..i128 calls and returns.
+`x86/isel/_isel_eh.py`), calls and returns. An integer wider than 128 bits
+passes as llc passes it, as the i64 parts of its store size, each like an i64
+argument; a result of more than three parts goes through memory, as an
+aggregate that does not fit the return registers
+([wide integers](wide_integers.md#calls-and-returns)).
 Before vector legalization, i128/vector bitcasts bridge through two i64
 lanes. Packed vectors keep the register representation across changes of
 lane shape; the ordinary insert/extract rules move the two words between

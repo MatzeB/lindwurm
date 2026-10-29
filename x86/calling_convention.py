@@ -81,7 +81,11 @@ def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
     """The scalars a struct or array argument or result passes as, one after
     the other, as LLVM splits a first-class aggregate into its members
     before CC_X86_64_C assigns each of them; anything else is itself. Only
-    one level: a member that is an aggregate itself is not supported."""
+    one level: a member that is an aggregate itself is not supported. An
+    integer wider than 128 bits passes as the i64 parts of its store size,
+    as LLVM splits it before assigning each part like an i64."""
+    if isinstance(typ, LLVMIntegerType) and typ.bits > 128:
+        return (LLVMIntegerType(64),) * -(-typ.bits // 64)
     if isinstance(typ, LLVMStructType):
         members: tuple[LLVMType, ...] = typ.contained_types
     elif isinstance(typ, LLVMArrayType):
@@ -194,8 +198,6 @@ def _return_registers(return_types: Sequence[LLVMType]) -> list[Register] | None
                 )
                 gr_return_index += 2
                 continue
-            if return_type.bits > 64:
-                raise ValueError("Integer returns wider than 128 bits are unsupported")
         elif not isinstance(return_type, LLVMPointerType):
             raise Exception(f"TODO: return type {return_type}")
         if gr_return_index >= len(GR_RETURN_REGS):
@@ -244,7 +246,9 @@ def decide_calling_conv(
     stack_offset = 0
 
     llvm_return_type = llvm_function_type.return_type
-    if isinstance(llvm_return_type, (LLVMStructType, LLVMArrayType)):
+    if isinstance(llvm_return_type, (LLVMStructType, LLVMArrayType)) or (
+        isinstance(llvm_return_type, LLVMIntegerType) and llvm_return_type.bits > 128
+    ):
         # A struct or array of scalars returns member by member, as LLVM's
         # RetCC_X86_64_C does: integers and pointers in RAX, RDX and RCX,
         # float and double in XMM0 and XMM1. C's `_Complex double` is one.
@@ -340,10 +344,6 @@ def decide_calling_conv(
                             argument_locations.append(stack_offset)
                             stack_offset += 8
                     continue
-                if llvm_parameter_type.bits > 64:
-                    raise ValueError(
-                        "Integer arguments wider than 128 bits are unsupported"
-                    )
             elif isinstance(llvm_parameter_type, LLVMPointerType):
                 pass
             else:
