@@ -41,6 +41,245 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: upstream benchmarking-only coverage audit on 64c10fd3
+
+This is a coverage and correctness audit, not a performance round. Compiler
+snapshot `64c10fd3` includes the typeset fix `1329efed`. Tools are pinned
+clang/llc 23.1.0 from the root flake, suite checkout
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`, native x86 target. Work is under
+`nice -n 19`, affinity CPUs 4–15, at most four compilation workers. There
+are no perf/DynamoRIO measurements or timing comparisons. Some upstream
+programs themselves read clocks; their printed performance reports are not
+used as measurements here.
+
+State: `~/llparse_bench_state_codex2_suite_coverage`. Its `reports/` retains
+`configure.log`, `lit-show-tests.txt`, `inventory.{py,json,log}`,
+`argument-differences.json`, `native.{json,log}`, `extended.py`,
+`extended-rechecked.{json,log}`, `recheck_extended.py`, and `tools{_check.py,.json,.log}`.
+The native bench run is `work/run-582x5im4`; every compiled extra unit,
+compiler diagnostic, private runtime, RUN/VERIFY command and captured output
+is under `reports/extended/` and `reports/extended-error-*.json`. The helper
+self-test builds/runs are under `reports/tool-{build,runtime}/`.
+
+### Inventory and denominator
+
+Configure the **root suite**, leaving `TEST_SUITE_SUBDIRS` unset, rather
+than copying the harness's restricted subdirectory list:
+
+```sh
+cmake -G Ninja -S "$SUITE" -B "$STATE/upstream" \
+  -C "$SUITE/cmake/caches/O3.cmake" \
+  -DCMAKE_C_COMPILER="$LLVM23/bin/clang" \
+  -DCMAKE_CXX_COMPILER="$LLVM23/bin/clang++" \
+  -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DTEST_SUITE_BENCHMARKING_ONLY=ON -DTEST_SUITE_COLLECT_CODE_SIZE=OFF \
+  -DTCL_TCLSH="$TCL/bin/tclsh"
+ninja -C "$STATE/upstream" -j 1 build-litsupport
+uvx --from lit lit --show-tests "$STATE/upstream"
+```
+
+`lit --show-tests` is the authoritative enumeration: **325 tests**, exactly
+matching the relative names of all generated `.test` files, with no symmetric
+difference. These are executable test targets, not individual Google
+Benchmark subcases or individual RUN lines. Six are suite-infrastructure
+self-tests, so the benchmark-program denominator is **319**. Halide's RGB
+and RGBA RUN lines belong to one lit test apiece and both were checked.
+
+| Configured group | Upstream tests | Covered by `--code-size all` | Missing program tests |
+|---|---:|---:|---:|
+| SingleSource/Benchmarks | 129 | 123 | 6 |
+| MultiSource | 167 | 164 | 3 |
+| Bitcode/Benchmarks/Halide | 3 | 0 | 3 |
+| MicroBenchmarks | 20 | 0 | 20 |
+| Benchmark programs | **319** | **287** | **32** |
+| tools infrastructure | 6 | Not benchmark entries | Not in the program denominator |
+| All lit tests | **325** | | |
+
+Before the audit, the catalog contained **347 workload entries**. Of those, 301 map to an
+upstream benchmarking-only target; 46 are upstream exclusions. The additional
+11 policy-skipped entries leave the familiar **290 selected workloads**.
+Nine skips remove entire upstream targets; the other two are the large
+`strcat` variants whose ordinary variants remain selected. Three extra
+selected argument variants (`bigfib@th_75000`, `ackermann@12`,
+`lists1@3000000`) explain 290 workloads versus 287 program targets. The
+small-only default contains 126 workloads covering 123 targets. Counts of
+"covered" mean selected, not a claim to have rebuilt the entire catalog
+in this audit: the known failing controls below are still catalog members.
+
+There is no uncatalogued SingleSource/MultiSource benchmarking target and
+no target naming mismatch. Every covered target has a selected entry with
+its upstream RUN arguments, after normalizing `%S`; the comparison result
+is the empty `argument-differences.json`. Additional generated-input or
+larger-argument variants are not substitutes for missing upstream programs.
+
+This is the host's default root configuration, not every optional program
+the repository could build. External has no configured datasets, Fortran
+is off by upstream default, XRay is disabled because its headers are absent,
+and OpenMP is unavailable in this pinned environment. CTMark is excluded
+by upstream's default root subdirectory discovery. Those conditional suites
+are not silently counted as successful coverage or as enumerated failures.
+Upstream's benchmarking-only exclusions are likewise outside this inventory;
+`--include-unsuitable` does not turn an absent upstream target into a gap.
+
+### Every missing benchmark target, checked now
+
+The nine policy skips were explicitly selected with `--include-unsuitable`,
+`--no-run -c llpc -c llc -j 4 --core any`; `--no-run` still executes and
+checks output, while suppressing profiling/perf. The same invocation checks
+methcall, ClamAV and consumer-typeset as controls. No first-configuration
+oracle is used where an upstream reference exists.
+
+The extra directories used `reports/extended.py`, an audit adapter around
+bench.py's pinned-toolchain, unit flags, IR generation, compiler snapshot,
+assembly and link helpers. The Google Benchmark support archive is built
+once with clang and shared by both configurations; **it is not compiled
+with llpc**. Bitcode was transcoded to textual IR by clang for these
+diagnostic attempts; this is not bitcode input support in the harness. Every workload translation unit is attempted with both
+compilers. CMake's object-order prerequisites and POST_BUILD data links are
+prepared, then each configuration gets a private data copy and every RUN
+and VERIFY is executed in order. Initial missing-reference/data failures
+from omitting POST_BUILD are retained in `extended-before-data-setup.json`;
+only the corrected `extended-rechecked.json` contributes to the table.
+
+Google drivers use `--benchmark_dry_run=true`: one iteration per subcase,
+without calibration or warmup. "Pass, dry" is a diagnostic run, not a claim
+that the full default calibrated workload was exercised. All committed
+file checks are preserved; "exit only" explicitly identifies weaker oracles.
+The Halide drivers have fixed repetitions and embedded clock output, which
+is ignored. Halide blur also prints mismatch diagnostics without failing
+its exit code; its llc exit-only result is correspondingly weak.
+
+| Missing test, relative to upstream | Why absent | llpc result | llc result / oracle |
+|---|---|---|---|
+| `Bitcode/Benchmarks/Halide/bilateral_grid/halide_bilateral_grid.test` | Outside configured directories | BUILD: T | Pass; file VERIFY |
+| `Bitcode/Benchmarks/Halide/blur/halide_blur.test` | Outside configured directories | BUILD: T + H | Pass; exit only |
+| `Bitcode/Benchmarks/Halide/local_laplacian/halide_local_laplacian.test` | Outside configured directories | BUILD: T | Pass; file VERIFY |
+| `MicroBenchmarks/Builtins/Int128/Builtins.test` | Outside configured directories | BUILD: A | Pass, dry; exit only |
+| `MicroBenchmarks/ImageProcessing/AnisotropicDiffusion/AnisotropicDiffusion.test` | Outside configured directories | Pass, dry | Pass, dry; file VERIFY |
+| `MicroBenchmarks/ImageProcessing/BilateralFiltering/BilateralFilter.test` | Outside configured directories | Pass, dry | Pass, dry; file VERIFY |
+| `MicroBenchmarks/ImageProcessing/Blur/blur.test` | Outside configured directories | Pass, dry | Pass, dry; file VERIFY |
+| `MicroBenchmarks/ImageProcessing/Dilate/Dilate.test` | Outside configured directories | Pass, dry | Pass, dry; file VERIFY |
+| `MicroBenchmarks/ImageProcessing/Dither/Dither.test` | Outside configured directories | Pass, dry | Pass, dry; file VERIFY |
+| `MicroBenchmarks/ImageProcessing/Interpolation/Interpolation.test` | Outside configured directories | Pass, dry | Pass, dry; file VERIFY |
+| `MicroBenchmarks/LCALS/SubsetALambdaLoops/lcalsALambda.test` | Outside configured directories | Pass, dry | Pass, dry; exit only |
+| `MicroBenchmarks/LCALS/SubsetARawLoops/lcalsARaw.test` | Outside configured directories | Pass, dry | Pass, dry; exit only |
+| `MicroBenchmarks/LCALS/SubsetBLambdaLoops/lcalsBLambda.test` | Outside configured directories | BUILD: A | Pass, dry; exit only |
+| `MicroBenchmarks/LCALS/SubsetBRawLoops/lcalsBRaw.test` | Outside configured directories | BUILD: A | Pass, dry; exit only |
+| `MicroBenchmarks/LCALS/SubsetCLambdaLoops/lcalsCLambda.test` | Outside configured directories | BUILD: A | Pass, dry; exit only |
+| `MicroBenchmarks/LCALS/SubsetCRawLoops/lcalsCRaw.test` | Outside configured directories | BUILD: A | Pass, dry; exit only |
+| `MicroBenchmarks/LoopInterchange/LoopInterchange.test` | Outside configured directories | BUILD: A | Pass, dry; file VERIFY |
+| `MicroBenchmarks/LoopVectorization/LoopEpilogueVectorizationBenchmarks.test` | Outside configured directories | BUILD: A | Pass, dry; exit only |
+| `MicroBenchmarks/LoopVectorization/LoopInterleavingBenchmarks.test` | Outside configured directories | BUILD: A | Pass, dry; exit only |
+| `MicroBenchmarks/LoopVectorization/LoopVectorizationBenchmarks.test` | Outside configured directories | BUILD: A | Pass, dry; exit only |
+| `MicroBenchmarks/MemFunctions/MemFunctions.test` | Outside configured directories | BUILD: N | Pass, dry; exit only |
+| `MicroBenchmarks/SLPVectorization/SLPVectorizationBenchmarks.test` | Outside configured directories | BUILD: A | Pass, dry; exit only |
+| `MicroBenchmarks/harris/harris.test` | Outside configured directories | Pass, dry | Pass, dry; file VERIFY |
+| `MultiSource/Benchmarks/7zip/7zip-benchmark.test` | Policy skip | BUILD: V | Pass; exit only |
+| `MultiSource/Benchmarks/DOE-ProxyApps-C/RSBench/rsbench.test` | Policy skip | Pass | Pass; suite reference |
+| `MultiSource/Benchmarks/DOE-ProxyApps-C/SimpleMOC/SimpleMOC.test` | Policy skip | Pass | Pass; suite reference |
+| `SingleSource/Benchmarks/Misc/flops.test` | Policy skip | Pass | Pass; suite reference |
+| `SingleSource/Benchmarks/Misc/lowercase.test` | Policy skip | Pass | Pass; suite reference |
+| `SingleSource/Benchmarks/Shootout/Shootout-nestedloop.test` | Policy skip | Pass | Pass; suite reference |
+| `SingleSource/Benchmarks/Shootout/Shootout-objinst.test` | Policy skip | Pass | Pass; suite reference |
+| `SingleSource/Benchmarks/Shootout-C++/Shootout-C++-nestedloop.test` | Policy skip | Pass | Pass; suite reference |
+| `SingleSource/Benchmarks/Shootout-C++/Shootout-C++-objinst.test` | Policy skip | Pass | Pass; suite reference |
+
+Of the **32 missing program tests**, **17 pass the checks described above**
+and **15 fail llpc compilation**. None has a shared clang frontend failure,
+remaining wrong output, or timeout after correct setup; llc passes all 32.
+Of the 17 passes, seven are Google image drivers with committed file
+oracles and two are Google LCALS-A dry runs with exit-only checks; eight
+are the already-catalogued policy skips. These checks establish neither
+performance suitability nor complete semantic validation of exit-only tests.
+
+Observed first blockers (clearing one may expose another):
+
+- **V:** `llvm_ir.data_layout.LayoutError: Vector-result GEPs are not supported`.
+  7zip's `182_Alloc.ll`, starting in `VirtualAlloc`, has constant GEPs from
+  `@g_HugePageAddr` with `<4 x i64>` indices, feeding pointer-vector phis.
+  The type helper in `llvm_ir/gep.py` rejects them before machine selection.
+- **T:** `unsupported function attribute "disable-tail-calls"` on Halide's
+  `default_malloc` in the shared `x86_halide_runtime.bc`. Honor the tail-call
+  policy; simply dropping a recognized semantic request is not the fix.
+- **H:** missing `llvm.x86.sse2.pmulh.w` and `llvm.x86.sse2.pmulhu.w` selection.
+  Halide blur exposes signed and unsigned high-half packed word multiply,
+  in its driver and bitcode unit, in addition to T in its runtime unit.
+- **A:** `x86.inline_asm.InlineAsmError: inline asm constraint =*r|m`.
+  Google Benchmark's optimization barriers use alternative indirect
+  register/memory operands that our inline-asm decoder rejects. This is
+  a common blocker across ten targets, not ten independent allocator bugs.
+- **N:** `unsupported function attribute "no-builtin-memcmp"` on
+  `RealMemCmp`. Respect this function's request to retain a real call,
+  including our own memcmp expansion policy, rather than ignoring it.
+
+### Covered controls and infrastructure
+
+| Control already in the catalog | llpc | llc | Cause / disposition |
+|---|---|---|---|
+| Shootout/methcall | Clang frontend failure | Same failure | Clang 23 rejects `NthToggle *` receivers passed as `Toggle *`; source portability, not llpc selection. |
+| MultiSource/Applications/ClamAV/clamscan | BUILD | Pass, suite reference | `40_libclamav_pe.ll` / `cli_scanpe`: unsupported `i256`. The observed shape is two wide loads, XORs against constants, OR, and a comparison with zero. Existing wide equality handling does not accept that bitwise network; arbitrary wide arithmetic is not required to reduce this case. |
+| MiBench/consumer-typeset | Pass, suite reference | Pass, suite reference | Rechecks the logical-select fix on unchanged Lout sources and reference. The independent upstream tail-array UB remains. |
+
+The six infrastructure tests are `tools/fpcmp-target.test` and
+`tools/test/{abrt,alloc_mem,check_env,ret0,ret1}.test`. `tools_check.py`
+compiles their helpers (`fpcmp-target`, `not`, `timeit-target` and the test
+executables) with each compiler, then runs the unchanged self-test commands
+against private tool directories. **All six pass with llpc and llc.** Python
+self-test scripts stay interpreted; these are infrastructure tests, not
+new compiler performance workloads.
+
+### Exclusion metadata and selection decision
+
+Catalog handling is implemented in `fb776e49`.
+
+Per the user decision, the catalog now records three Halide directory/target
+exclusions with `skipped = "bitcode input is not supported"`, covering every
+configured `Bitcode/*` test. The ten Google targets marked A in the table
+have `skipped = "inline asm '=*r|m' constraint is future work"`. These use the
+same `[[benchmark]]`, `path`, `target`, `skipped`, `timed` and `code_size`
+metadata as the existing exclusions. All are untimed, medium-size records.
+The catalog therefore grows from 347 to **360 records**; the selected defaults
+remain **290 workloads** (126 small-only), covering **287 of 319** upstream
+benchmark targets. `reports/inventory-after.{json,log}` records the check.
+
+These are inventory-only exclusions in directories the normal harness does
+not configure. Catalog resolution retains their reason without trying to
+parse a directory as a SingleSource file or configure unsupported groups.
+The ordinary suitability filter rejects them; an explicit
+`--include-unsuitable` request produces a controlled SETUP diagnostic with
+the same reason before any compiler consumes the input. The metadata is not
+an implicit bitcode reader or an implementation of the future asm constraint.
+Unit tests cover default exclusion, explicit selection, opt-in diagnostics
+and rejection before runtime-data preparation. The real CLI opt-in also
+reports the requested SETUP reasons for both compilers without a traceback
+(`reports/excluded-cli.{log,json}`).
+
+No new runnable default entry belongs in `benchmarks.toml` from this audit.
+All eligible programs in the existing SingleSource/MultiSource scope are
+already represented. Keep the policy skips: successful output is not
+evidence of fixed work for flops, clock-seeded RSBench/SimpleMOC, or 7zip's
+host-dependent calibrated benchmark; the other skipped loops have their
+intended work optimized away. The newly passing programs are Google
+Benchmark drivers whose normal commands calibrate work to time. A separate
+opt-in correctness collection could use explicit fixed iteration commands
+and all file oracles; it should not silently expand the defaults.
+
+The 7zip, `disable-tail-calls` and `no-builtin-*` issues are handed to another
+agent; this branch does not fix them. Ranked compiler follow-ups, including
+the future alternative asm constraint and its relation to the existing
+inline-asm-output item, are in TODO.md. Bitcode remains excluded even if the
+Halide compiler blockers are separately removed. This audit changes catalog
+handling only, with no backend changes.
+
+Validation: lint passes. `scripts/test.sh test/unit/test_bench.py` records
+126 passed, four skipped and one failure in the unchanged Nix linker-wrapper
+negative control. An isolated run on a detached `64c10fd3` baseline fails
+identically (`reports/baseline-linker-test.log`); this is not introduced by
+the exclusion metadata. The full compiler suite was not repeated for this
+catalog-only change. Inventory assertions verify unchanged selected names,
+all new exclusion records, and agreement between lit and generated tests.
+
+
 ## 2026-10-29: undefined conversion sources from the top of the class
 
 Branch `claude_3_false_deps_calls`, measured as `db866ee1` on main

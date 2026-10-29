@@ -2876,3 +2876,59 @@ LoopSimplify's predecessor order (2026-10-21), merged passes verified once
 6. **The rest, constant.** Emission about 3%, selection 2%, `llvm2mir` 2%,
    parsing and output 3%, frame layout and stack contents about 1% each.
    Dataclass construction is about 7% of self time across passes.
+
+## LLVM benchmarking-only coverage follow-up (2026-10-29)
+
+The root-suite inventory, every missing target and the compiler diagnostics
+are in the dated coverage audit of `doc/benchmark_log.md`. These are observed
+first blockers, not promises that each program will compile after one fix.
+Keep allocation changes outside this work. The user assigned 7zip and the
+`disable-tail-calls`/`no-builtin-*` attribute issues to another agent; retain
+them here for tracking, not implementation in this audit. Bitcode input
+remains excluded by policy even after individual Halide blockers are fixed.
+Prioritize reductions by effort:
+
+1. **Packed high-word multiply intrinsic selection — small.** Halide blur's
+   driver and bitcode use `llvm.x86.sse2.pmulh.w` and `pmulhu.w`. Select the
+   signed/unsigned high-half packed word forms with the appropriate feature
+   and exact memory-width rules. Reduce both signednesses and check extreme
+   lane values against an independent LLVM checker. This does not address
+   its separate shared-runtime attribute blocker.
+2. **Honor `disable-tail-calls` — small/medium.** All Halide bitcode targets
+   reject it on their shared runtime's `default_malloc`. Carry the function
+   policy into every path that creates a tail call; test both suppression
+   and normal tail-call selection. Do not simply ignore the attribute.
+3. **Honor `no-builtin-memcmp` — small/medium.** MicroBenchmarks/MemFunctions
+   rejects it on `RealMemCmp`. Preserve the actual library call, including
+   through our own partial inlining and memcmp expansion. Add a function
+   policy test and a runtime call-observer test; do not silently erase the
+   benchmark's request to measure the library implementation.
+4. **Wide XOR/OR equality networks — medium.** ClamAV's `cli_scanpe` in
+   `libclamav_pe.c` has `i256` loads XORed with constants, ORed together and
+   compared with zero. Existing wide equality legalization rejects the
+   bitwise network. Reduce that shape before proposing arbitrary wide
+   arithmetic support; preserve each load's access width and state ordering.
+5. **Vector-result constant GEP typing — medium.** 7zip's `Alloc.c`, beginning
+   in `VirtualAlloc`, uses vector constant indices into `g_HugePageAddr` and
+   pointer-vector phis. `llvm_ir/gep.py` rejects the result type before machine
+   selection. Model the vector result and then legalize its lane addresses;
+   cover vector indices, vector bases, poison flags and constant expressions.
+   Keep 7zip's calibrated benchmark mode excluded from fixed-work defaults.
+6. **Alternative inline-assembly operands — medium/large.** Google Benchmark
+   barriers produce `=*r|m`, rejected by our decoder. Affects Builtins/Int128,
+   LCALS subset B/C raw and lambda loops, LoopInterchange, all LoopVectorization
+   drivers and SLPVectorization. Choose a legal alternative while preserving
+   indirect output storage, tied inputs, element types, clobbers and memory
+   effects; do not remove the barrier just because its template is empty.
+   Reduce a barrier from the saved IR before changing constraint selection.
+   See also "8. Inline assembly — frozen" above for the related output
+   constraints; this remains future work, not an instruction to unfreeze it.
+
+The passing image drivers and LCALS subset A checks are useful correctness
+coverage, but their normal Google Benchmark commands calibrate the amount of
+work. A future opt-in collection should state fixed iteration commands and
+preserve every file VERIFY; distinguish exit-only smoke checks from output
+oracles. They should not enter the default measurement set via an implicit
+argument rewrite. No eligible SingleSource/MultiSource program is missing
+from the current catalog; successful policy-skipped runs do not justify
+removing their documented suitability exclusions.
