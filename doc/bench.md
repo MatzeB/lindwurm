@@ -260,8 +260,8 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 
 ## External suites
 
-The compression corpus suites `zstd_bench`, `zlib_bench`, `bzip2_bench` and
-`xz_bench` are
+The external corpus suites `zstd_bench`, `zlib_bench`, `bzip2_bench`,
+`xz_bench` and `openssl_bench` are
 **not part of default or full benchmark rounds**. Run them only when the user
 explicitly asks for that suite. The examples below describe opt-in commands, not an
 automatic extension of the default selection.
@@ -625,6 +625,35 @@ defaults. Regenerate references only with `nix develop -c scripts/regen-referenc
 with clang/GCC agreement, independent hashes and system-xz stream checks.
 For instruction counts without timing, use
 `-c llpc -c llc -e '' --code-bytes --profile-summary`.
+
+### OpenSSL portable libcrypto on the shared corpora
+
+`~/dev/openssl_bench` is a separate split-flake suite with the same restored,
+checksum-verified Silesia/Canterbury corpus derivation. Its README records the
+current release tag, peeled Git commit, fetch hash, configuration and licenses.
+The target builds libcrypto and the driver together with `no-asm`, `no-threads`
+and `no-shared`; it excludes stock OpenSSL's assembly acceleration and disables
+unneeded protocols and algorithms. The README and generated unit manifest state
+the source count and the skipped assembly files.
+
+`--external-flake openssl=~/dev/openssl_bench` covers AES CBC/CTR/GCM with both
+key sizes, ChaCha20-Poly1305, SHA and BLAKE2 hashes/HMAC, fixed-key RSA signing,
+RFC6979 ECDSA, X25519, ECDH and constant-time bignum exponentiation. Cipher
+round trips compare every byte; authenticated modes reject modified tags.
+Committed vectors and corpus outputs contain deterministic checksums, digests,
+signatures and secrets. Fixed test keys/nonces and fixed-seed TEST-RAND blinding
+avoid crypto OS entropy in measured paths; this is a test configuration.
+
+There is no `bench.toml`; workloads use substantial fixed repetition counts
+and timed external defaults. References are regenerated deliberately with
+`nix develop -c scripts/regen-references`, requiring clang/GCC agreement,
+system OpenSSL checks and Python crypto/hash/integer oracles before publication.
+OpenSSL's CLI lacks AEAD encryption support; Python cryptography supplies those
+independent ciphertext/tag checks. For instruction counts without timing, use
+`-c llpc -c llc -e '' --code-bytes --profile-summary`.
+
+Like the other external corpus suites, OpenSSL is **explicit opt-in only**;
+it is outside default and full benchmark rounds and runs only on user request.
 
 ### SPEC CPU2006 (redistributable sources)
 
