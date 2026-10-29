@@ -33,21 +33,18 @@ func @add256 {
 // ```output
 // add256:
 // 	.cfi_startproc
-// 	movq	(%rdx), %rax
-// 	movq	(%rsi), %rcx
-// 	addq	%rax, %rcx
-// 	movq	8(%rdx), %rax
-// 	movq	8(%rsi), %r8
-// 	adcq	%rax, %r8
-// 	movq	16(%rdx), %rax
-// 	movq	16(%rsi), %r9
-// 	adcq	%rax, %r9
-// 	movq	24(%rsi), %rsi
-// 	adcq	24(%rdx), %rsi
-// 	movq	%rcx, (%rdi)
-// 	movq	%r8, 8(%rdi)
-// 	movq	%r9, 16(%rdi)
-// 	movq	%rsi, 24(%rdi)
+// 	movq	(%rsi), %rax
+// 	addq	(%rdx), %rax
+// 	movq	8(%rsi), %rcx
+// 	adcq	8(%rdx), %rcx
+// 	movq	24(%rsi), %r8
+// 	movq	16(%rsi), %rsi
+// 	adcq	16(%rdx), %rsi
+// 	adcq	24(%rdx), %r8
+// 	movq	%rax, (%rdi)
+// 	movq	%rcx, 8(%rdi)
+// 	movq	%rsi, 16(%rdi)
+// 	movq	%r8, 24(%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -65,50 +62,34 @@ func @sub512 {
 // ```output
 // sub512:
 // 	.cfi_startproc
-// 	pushq	%r14
-// 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %r14, -16
 // 	pushq	%rbx
-// 	.cfi_def_cfa_offset 24
-// 	.cfi_offset %rbx, -24
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 32
-// 	movq	(%rdx), %rax
-// 	movq	(%rsi), %rcx
-// 	subq	%rax, %rcx
-// 	movq	8(%rdx), %rax
-// 	movq	8(%rsi), %r8
-// 	sbbq	%rax, %r8
-// 	movq	16(%rdx), %rax
-// 	movq	16(%rsi), %r9
-// 	sbbq	%rax, %r9
-// 	movq	24(%rdx), %rax
-// 	movq	24(%rsi), %r10
-// 	sbbq	%rax, %r10
-// 	movq	32(%rdx), %rax
-// 	movq	32(%rsi), %r11
-// 	sbbq	%rax, %r11
-// 	movq	40(%rdx), %rax
-// 	movq	40(%rsi), %rbx
-// 	sbbq	%rax, %rbx
-// 	movq	48(%rdx), %rax
-// 	movq	48(%rsi), %r14
-// 	sbbq	%rax, %r14
-// 	movq	56(%rsi), %rsi
-// 	sbbq	56(%rdx), %rsi
-// 	movq	%rcx, (%rdi)
-// 	movq	%r8, 8(%rdi)
-// 	movq	%r9, 16(%rdi)
-// 	movq	%r10, 24(%rdi)
-// 	movq	%r11, 32(%rdi)
-// 	movq	%rbx, 40(%rdi)
-// 	movq	%r14, 48(%rdi)
-// 	movq	%rsi, 56(%rdi)
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 24
-// 	popq	%rbx
 // 	.cfi_def_cfa_offset 16
-// 	popq	%r14
+// 	.cfi_offset %rbx, -16
+// 	movq	(%rsi), %rax
+// 	subq	(%rdx), %rax
+// 	movq	8(%rsi), %rcx
+// 	sbbq	8(%rdx), %rcx
+// 	movq	16(%rsi), %r8
+// 	sbbq	16(%rdx), %r8
+// 	movq	24(%rsi), %r9
+// 	sbbq	24(%rdx), %r9
+// 	movq	32(%rsi), %r10
+// 	sbbq	32(%rdx), %r10
+// 	movq	40(%rsi), %r11
+// 	sbbq	40(%rdx), %r11
+// 	movq	56(%rsi), %rbx
+// 	movq	48(%rsi), %rsi
+// 	sbbq	48(%rdx), %rsi
+// 	sbbq	56(%rdx), %rbx
+// 	movq	%rax, (%rdi)
+// 	movq	%rcx, 8(%rdi)
+// 	movq	%r8, 16(%rdi)
+// 	movq	%r9, 24(%rdi)
+// 	movq	%r10, 32(%rdi)
+// 	movq	%r11, 40(%rdi)
+// 	movq	%rsi, 48(%rdi)
+// 	movq	%rbx, 56(%rdi)
+// 	popq	%rbx
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
@@ -126,18 +107,18 @@ func @add_constant {
 // ```output
 // add_constant:
 // 	.cfi_startproc
-// 	movq	(%rsi), %rax
-// 	addq	$5, %rax
-// 	movq	8(%rsi), %rcx
-// 	movq	16(%rsi), %rdx
-// 	movq	24(%rsi), %rsi
-// 	movq	%rax, (%rdi)
-// 	adcq	$1, %rcx
-// 	movq	%rcx, 8(%rdi)
-// 	adcq	$0, %rdx
-// 	movq	%rdx, 16(%rdi)
-// 	adcq	$0, %rsi
-// 	movq	%rsi, 24(%rdi)
+// 	movq	24(%rsi), %rax
+// 	movq	16(%rsi), %rcx
+// 	movq	8(%rsi), %rdx
+// 	movq	(%rsi), %rsi
+// 	addq	$5, %rsi
+// 	movq	%rsi, (%rdi)
+// 	adcq	$1, %rdx
+// 	movq	%rdx, 8(%rdi)
+// 	adcq	$0, %rcx
+// 	movq	%rcx, 16(%rdi)
+// 	adcq	$0, %rax
+// 	movq	%rax, 24(%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -154,18 +135,17 @@ func @add_extended {
 // ```output
 // add_extended:
 // 	.cfi_startproc
-// 	movq	(%rsi), %rax
-// 	addq	%rax, %rdx
-// 	movq	8(%rsi), %rax
+// 	addq	(%rsi), %rdx
+// 	movq	24(%rsi), %rax
 // 	movq	16(%rsi), %rcx
-// 	movq	24(%rsi), %rsi
+// 	movq	8(%rsi), %rsi
 // 	movq	%rdx, (%rdi)
-// 	adcq	$0, %rax
-// 	movq	%rax, 8(%rdi)
+// 	adcq	$0, %rsi
+// 	movq	%rsi, 8(%rdi)
 // 	adcq	$0, %rcx
 // 	movq	%rcx, 16(%rdi)
-// 	adcq	$0, %rsi
-// 	movq	%rsi, 24(%rdi)
+// 	adcq	$0, %rax
+// 	movq	%rax, 24(%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```

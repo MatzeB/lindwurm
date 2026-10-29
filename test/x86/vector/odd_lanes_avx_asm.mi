@@ -437,21 +437,18 @@ func @add_i128 {
 // ```output
 // add_i128:
 // 	.cfi_startproc
-// 	movq	16(%rdx), %rax
-// 	movq	16(%rsi), %rcx
-// 	addq	%rax, %rcx
-// 	movq	24(%rsi), %rax
-// 	adcq	24(%rdx), %rax
-// 	movq	(%rsi), %r8
-// 	movq	8(%rsi), %rsi
-// 	movq	(%rdx), %r9
-// 	addq	%r9, %r8
-// 	movq	8(%rdx), %rdx
-// 	adcq	%rdx, %rsi
-// 	movq	%r8, (%rdi)
-// 	movq	%rsi, 8(%rdi)
-// 	movq	%rcx, 16(%rdi)
-// 	movq	%rax, 24(%rdi)
+// 	movq	16(%rsi), %rax
+// 	addq	16(%rdx), %rax
+// 	movq	24(%rsi), %rcx
+// 	adcq	24(%rdx), %rcx
+// 	movq	8(%rsi), %r8
+// 	movq	(%rsi), %rsi
+// 	addq	(%rdx), %rsi
+// 	adcq	8(%rdx), %r8
+// 	movq	%rsi, (%rdi)
+// 	movq	%r8, 8(%rdi)
+// 	movq	%rax, 16(%rdi)
+// 	movq	%rcx, 24(%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```

@@ -583,6 +583,7 @@ def _stage_lower_wide_integers(state: StageContext) -> None:
         state.mir(),
         state.layout,
         X86_WIDE_INTEGERS,
+        parallel_loads=state.codegen.parallel_loads,
     )
 
 

@@ -74,7 +74,9 @@ def lower_to_x86(
         extend_loads=True,
         fold_pointer_offsets=True,
     )
-    lower_wide_integers(function, layout, X86_WIDE_INTEGERS)
+    lower_wide_integers(
+        function, layout, X86_WIDE_INTEGERS, parallel_loads=parallel_loads
+    )
     lower_x86_selects(function, policy)
     split_x86_conditions(function)
     plan_x86_abi(function)

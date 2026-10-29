@@ -98,12 +98,12 @@ func @load81 {
 // ```output
 // load81:
 // 	.cfi_startproc
-// 	movq	(%rdi), %rax
-// 	movzwl	8(%rdi), %edx
-// 	movzbl	10(%rdi), %edi
-// 	shlq	$16, %rdi
-// 	orq	%rdi, %rdx
+// 	movzbl	10(%rdi), %edx
+// 	shlq	$16, %rdx
+// 	movzwl	8(%rdi), %eax
+// 	orq	%rax, %rdx
 // 	andq	$131071, %rdx
+// 	movq	(%rdi), %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -204,13 +204,13 @@ func @load97 {
 // ```output
 // load97:
 // 	.cfi_startproc
+// 	movzbl	12(%rdi), %edx
+// 	shlq	$32, %rdx
+// 	movl	8(%rdi), %eax
+// 	orq	%rax, %rdx
+// 	movabsq	$8589934591, %rax
+// 	andq	%rax, %rdx
 // 	movq	(%rdi), %rax
-// 	movl	8(%rdi), %edx
-// 	movzbl	12(%rdi), %edi
-// 	shlq	$32, %rdi
-// 	orq	%rdi, %rdx
-// 	movabsq	$8589934591, %rcx
-// 	andq	%rcx, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -243,13 +243,13 @@ func @load105 {
 // ```output
 // load105:
 // 	.cfi_startproc
+// 	movzwl	12(%rdi), %edx
+// 	shlq	$32, %rdx
+// 	movl	8(%rdi), %eax
+// 	orq	%rax, %rdx
+// 	movabsq	$2199023255551, %rax
+// 	andq	%rax, %rdx
 // 	movq	(%rdi), %rax
-// 	movl	8(%rdi), %edx
-// 	movzwl	12(%rdi), %edi
-// 	shlq	$32, %rdi
-// 	orq	%rdi, %rdx
-// 	movabsq	$2199023255551, %rcx
-// 	andq	%rcx, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -282,16 +282,16 @@ func @load113 {
 // ```output
 // load113:
 // 	.cfi_startproc
+// 	movzwl	12(%rdi), %edx
+// 	shlq	$32, %rdx
+// 	movl	8(%rdi), %eax
+// 	orq	%rax, %rdx
+// 	movzbl	14(%rdi), %eax
+// 	shlq	$48, %rax
+// 	orq	%rax, %rdx
+// 	movabsq	$562949953421311, %rax
+// 	andq	%rax, %rdx
 // 	movq	(%rdi), %rax
-// 	movl	8(%rdi), %edx
-// 	movzwl	12(%rdi), %ecx
-// 	shlq	$32, %rcx
-// 	orq	%rcx, %rdx
-// 	movzbl	14(%rdi), %edi
-// 	shlq	$48, %rdi
-// 	orq	%rdi, %rdx
-// 	movabsq	$562949953421311, %rcx
-// 	andq	%rcx, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -327,9 +327,9 @@ func @load121 {
 // ```output
 // load121:
 // 	.cfi_startproc
-// 	movq	(%rdi), %rax
 // 	movabsq	$144115188075855871, %rdx
 // 	andq	8(%rdi), %rdx
+// 	movq	(%rdi), %rax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -360,10 +360,10 @@ func @default_alignment {
 // ```output
 // default_alignment:
 // 	.cfi_startproc
-// 	movq	(%rdi), %rax
 // 	movl	8(%rdi), %edx
-// 	movl	$4294967295, %ecx
-// 	andq	%rcx, %rdx
+// 	movl	$4294967295, %eax
+// 	andq	%rax, %rdx
+// 	movq	(%rdi), %rax
 // 	retq
 // 	.cfi_endproc
 // ```

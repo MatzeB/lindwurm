@@ -7,7 +7,9 @@ the width are zero in every limb. Up to MAX_WIDE_BITS, wider is rejected.
 Join/extract operations retain logical values at CFG and ABI boundaries; a target
 must select those boundaries as limbs, low first; intrinsics of more than two
 limbs are rejected. Memory is little-endian, accesses exactly the
-store size, with serial state edges and the original access attributes.
+store size, with the original access attributes; the pieces of a volatile
+load or of any store pass state serially, those of other loads, with
+`parallel_loads`, read in parallel.
 Atomic accesses are not split. Poison-producing arithmetic flags may be
 dropped, but all generated shifts have counts below the word width,
 including the zero-count case. Multiplication stops at 128 bits.
@@ -43,6 +45,7 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, Type, VectorType, typ_void
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
+from mir.state_join import join_states
 
 I1 = IntegerType(1)
 I64 = IntegerType(64)
@@ -557,8 +560,8 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
     return result
 
 
-def _memory(operation: Operation, layout: DataLayout) -> None:
-    words, state = _split_memory(operation, layout)
+def _memory(operation: Operation, layout: DataLayout, parallel_loads: bool) -> None:
+    words, state = _split_memory(operation, layout, parallel_loads)
     replacement = None if words is None else _join(operation, words)
     for result in operation.results:
         value = state if result.type is type_state else replacement
@@ -568,10 +571,13 @@ def _memory(operation: Operation, layout: DataLayout) -> None:
 
 
 def _split_memory(
-    operation: Operation, layout: DataLayout
+    operation: Operation, layout: DataLayout, parallel_loads: bool
 ) -> tuple[list[Value] | None, Value]:
     """Emit the word accesses of a wide load or store in front of it: the
-    loaded words, low first, or None for a store, and the last state."""
+    loaded words, low first, or None for a store, and the state after them.
+    With `parallel_loads`, the pieces of a load that is not volatile read in
+    parallel, from the load's own state, so that each may fold into its
+    reader."""
     inputs = g.data_inputs(operation)
     load = operation.name is ops.I_Load
     typ = g.value_type(operation.results[0] if load else inputs[0])
@@ -584,7 +590,9 @@ def _split_memory(
         raise ValueError("Wide integer memory legalization requires little endian")
     pointer = inputs[0] if load else inputs[1]
     words = None if load else _parts(operation, inputs[0])
-    state = input_state(operation)
+    state = incoming = input_state(operation)
+    parallel = parallel_loads and load and not g.attr(operation, "volatile", False)
+    reads: list[Value] = []
     results: list[Value | None] = [None] * -(-typ.bits // 64)
     alignment = g.attr(operation, "align", 0) or layout.abi_alignment(typ)
     size = layout.store_size(typ)
@@ -628,6 +636,9 @@ def _split_memory(
         part.properties.source = None
         part.properties.kind = part.name
         state = part.add_result(type_state)
+        if parallel:
+            reads.append(state)
+            state = incoming
         if load:
             word = part.results[0]
             if piece_type != I64:
@@ -641,6 +652,8 @@ def _split_memory(
         offset += piece_size
     if not load:
         return None, state
+    if parallel:
+        state = join_states(operation.block, reads)
     words = [word for word in results if word is not None]
     assert len(words) == len(results)
     # The limbs the promotion to a power of two adds are zero.
@@ -670,7 +683,10 @@ def _boundary_limbs(operation: Operation) -> int:
 
 
 def _rewrite(
-    operation: Operation, layout: DataLayout, policy: WideIntegerPolicy
+    operation: Operation,
+    layout: DataLayout,
+    policy: WideIntegerPolicy,
+    parallel_loads: bool,
 ) -> None:
     name = operation.name
     inputs = g.data_inputs(operation)
@@ -680,7 +696,7 @@ def _rewrite(
             f"i{MAX_WIDE_BITS} (isel/wide_integers.py:MAX_WIDE_BITS)"
         )
     if name in (ops.I_Load, ops.I_Store):
-        _memory(operation, layout)
+        _memory(operation, layout, parallel_loads)
         return
     if name in (ops.I_JoinIntegers, ops.I_ExtractInteger):
         return
@@ -835,9 +851,12 @@ def lower_wide_integers(
     function: MIFunction,
     layout: DataLayout,
     policy: WideIntegerPolicy = DEFAULT_WIDE_INTEGERS,
+    *,
+    parallel_loads: bool = True,
 ) -> None:
     """Expand computations on integers wider than 64 bits into i64 limbs;
-    leave joins of limbs for target boundaries."""
+    leave joins of limbs for target boundaries. `parallel_loads` as for
+    llvm2mir: whether the pieces of a load read from the same state."""
     wide = [
         operation
         for block in function
@@ -851,7 +870,7 @@ def lower_wide_integers(
     existing = {operation for block in function for operation in block}
     for operation in wide:
         if operation.block is not INVALID_BLOCK:
-            _rewrite(operation, layout, policy)
+            _rewrite(operation, layout, policy, parallel_loads)
     # A producer need not precede its consumer in unscheduled MIR. Resolve
     # extractions after every producer has acquired its explicit pair.
     for block in function:

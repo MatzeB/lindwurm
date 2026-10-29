@@ -30,27 +30,21 @@ func @clamav_pe {
 // ```output
 // clamav_pe:
 // 	.cfi_startproc
-// 	movq	(%rdi), %rax
-// 	movabsq	$16744479442850319189, %rcx
-// 	xorq	%rcx, %rax
-// 	movq	19(%rdi), %rcx
-// 	movabsq	$14333129127160470969, %rdx
-// 	xorq	%rdx, %rcx
+// 	movabsq	$16744479442850319189, %rax
+// 	xorq	(%rdi), %rax
+// 	movabsq	$14333129127160470969, %rcx
+// 	xorq	19(%rdi), %rcx
 // 	orq	%rcx, %rax
-// 	movq	8(%rdi), %rcx
-// 	movabsq	$7849071962008584192, %rdx
-// 	xorq	%rdx, %rcx
-// 	movq	27(%rdi), %rdx
-// 	movabsq	$14322152519151665192, %rsi
-// 	xorq	%rsi, %rdx
+// 	movabsq	$7849071962008584192, %rcx
+// 	xorq	8(%rdi), %rcx
+// 	movabsq	$14322152519151665192, %rdx
+// 	xorq	27(%rdi), %rdx
 // 	orq	%rdx, %rcx
 // 	orq	%rcx, %rax
-// 	movq	16(%rdi), %rcx
-// 	movabsq	$18071975649886248, %rdx
-// 	xorq	%rdx, %rcx
-// 	movq	35(%rdi), %rdx
-// 	movabsq	$3744614698771824680, %rsi
-// 	xorq	%rsi, %rdx
+// 	movabsq	$18071975649886248, %rcx
+// 	xorq	16(%rdi), %rcx
+// 	movabsq	$3744614698771824680, %rdx
+// 	xorq	35(%rdi), %rdx
 // 	orq	%rdx, %rcx
 // 	orq	%rcx, %rax
 // 	movabsq	$15387392827403463041, %rcx
@@ -84,20 +78,19 @@ func @clamav_rtf {
 // ```output
 // clamav_rtf:
 // 	.cfi_startproc
-// 	movq	(%rdi), %rax
-// 	movabsq	$2314885530818453536, %rcx
-// 	xorq	%rcx, %rax
+// 	movabsq	$2314885530818453536, %rax
+// 	movq	%rax, %rcx
+// 	xorq	(%rdi), %rcx
 // 	movzbl	32(%rdi), %edx
-// 	orq	%rdx, %rax
-// 	movq	8(%rdi), %rdx
-// 	xorq	%rcx, %rdx
-// 	orq	%rdx, %rax
-// 	movq	16(%rdi), %rdx
-// 	xorq	%rcx, %rdx
-// 	orq	%rdx, %rax
-// 	movabsq	$35322350018592, %rcx
-// 	xorq	24(%rdi), %rcx
-// 	orq	%rcx, %rax
+// 	orq	%rdx, %rcx
+// 	movq	%rax, %rdx
+// 	xorq	8(%rdi), %rdx
+// 	orq	%rdx, %rcx
+// 	xorq	16(%rdi), %rax
+// 	orq	%rax, %rcx
+// 	movabsq	$35322350018592, %rax
+// 	xorq	24(%rdi), %rax
+// 	orq	%rax, %rcx
 // 	setne	%al
 // 	movzbl	%al, %eax
 // 	retq
@@ -117,43 +110,25 @@ func @add257 {
 // ```output
 // add257:
 // 	.cfi_startproc
-// 	pushq	%r14
-// 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %r14, -16
-// 	pushq	%rbx
-// 	.cfi_def_cfa_offset 24
-// 	.cfi_offset %rbx, -24
-// 	pushq	%rax
-// 	.cfi_def_cfa_offset 32
-// 	movq	(%rsi), %rax
-// 	movq	8(%rsi), %rcx
-// 	movq	16(%rsi), %r8
-// 	movq	24(%rsi), %r9
-// 	movzbl	32(%rsi), %esi
-// 	andq	$1, %rsi
-// 	movq	(%rdx), %r10
-// 	movq	8(%rdx), %r11
-// 	movq	16(%rdx), %rbx
-// 	movq	24(%rdx), %r14
-// 	movzbl	32(%rdx), %edx
-// 	andq	$1, %rdx
-// 	addq	%r10, %rax
-// 	adcq	%r11, %rcx
-// 	adcq	%rbx, %r8
-// 	adcq	%r14, %r9
-// 	adcq	%rdx, %rsi
-// 	movq	%rax, (%rdi)
-// 	movq	%rcx, 8(%rdi)
-// 	movq	%r8, 16(%rdi)
-// 	movq	%r9, 24(%rdi)
-// 	andq	$1, %rsi
-// 	movb	%sil, 32(%rdi)
-// 	popq	%rax
-// 	.cfi_def_cfa_offset 24
-// 	popq	%rbx
-// 	.cfi_def_cfa_offset 16
-// 	popq	%r14
-// 	.cfi_def_cfa_offset 8
+// 	movzbl	32(%rsi), %eax
+// 	andq	$1, %rax
+// 	movzbl	32(%rdx), %ecx
+// 	andq	$1, %rcx
+// 	movq	(%rsi), %r8
+// 	addq	(%rdx), %r8
+// 	movq	8(%rsi), %r9
+// 	adcq	8(%rdx), %r9
+// 	movq	24(%rsi), %r10
+// 	movq	16(%rsi), %rsi
+// 	adcq	16(%rdx), %rsi
+// 	adcq	24(%rdx), %r10
+// 	adcq	%rcx, %rax
+// 	movq	%r8, (%rdi)
+// 	movq	%r9, 8(%rdi)
+// 	movq	%rsi, 16(%rdi)
+// 	movq	%r10, 24(%rdi)
+// 	andq	$1, %rax
+// 	movb	%al, 32(%rdi)
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -298,8 +273,7 @@ func @slt192 {
 // slt192:
 // 	.cfi_startproc
 // 	movq	(%rdi), %rax
-// 	movq	(%rsi), %rcx
-// 	cmpq	%rcx, %rax
+// 	cmpq	(%rsi), %rax
 // 	movl	$0, %eax
 // 	setb	%al
 // 	movq	8(%rdi), %rcx

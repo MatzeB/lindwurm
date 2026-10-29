@@ -109,14 +109,15 @@ func @call257 {
 // 	.cfi_startproc
 // 	subq	$72, %rsp
 // 	.cfi_def_cfa_offset 80
+// 	movzbl	32(%rdi), %r9d
+// 	andq	$1, %r9
+// 	leaq	16(%rsp), %rax
 // 	movq	(%rdi), %rsi
 // 	movq	8(%rdi), %rdx
 // 	movq	16(%rdi), %rcx
 // 	movq	24(%rdi), %r8
-// 	movzbl	32(%rdi), %r9d
-// 	andq	$1, %r9
 // 	movq	%rdi, (%rsp)
-// 	leaq	16(%rsp), %rdi
+// 	movq	%rax, %rdi
 // 	callq	callee257@PLT
 // 	movq	16(%rsp), %rax
 // 	movq	24(%rsp), %rcx

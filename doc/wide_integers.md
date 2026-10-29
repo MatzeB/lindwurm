@@ -155,9 +155,14 @@ Loads zero-extend and assemble the pieces of a partial limb, mask unused bits
 in the final byte, and give the limbs the promotion adds zero. Stores shift
 and truncate the partial limb for each piece. Each access keeps the original
 volatile flag and the alignment justified at its byte offset; absent explicit
-alignment, the original integer type's ABI alignment applies. State passes
-serially through every piece before reaching the original users, including
-unused volatile loads. Atomic accesses remain explicitly rejected rather than
+alignment, the original integer type's ABI alignment applies. The pieces of
+a store, and of a volatile load, pass state serially, in order, before it
+reaches the original users, also for an unused volatile load. Those of other
+loads read in parallel from the load's input state, as llvm2mir's loads do,
+and a state join follows them (with `parallel_loads`, which cg_test's
+`--serial-state` turns off): a load can fold into its sole reader, as the
+operand of an `adc` or a `xor`, only where no load of another state lies
+between them. Atomic accesses remain explicitly rejected rather than
 becoming independently atomic pieces.
 
 Clang expands a `memcmp` or `bcmp` of 32 bytes with AVX, and of 64 with
