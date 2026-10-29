@@ -260,7 +260,8 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 
 ## External suites
 
-The compression corpus suites `zstd_bench`, `zlib_bench` and `bzip2_bench` are
+The compression corpus suites `zstd_bench`, `zlib_bench`, `bzip2_bench` and
+`xz_bench` are
 **not part of default or full benchmark rounds**. Run them only when the user
 explicitly asks for that suite. The examples below describe opt-in commands, not an
 automatic extension of the default selection.
@@ -595,6 +596,32 @@ streaming. Every decode is checked byte for byte, with deterministic sizes
 and XXH64 output. There is no `bench.toml`; all workloads use timed defaults.
 References are regenerated only by `nix develop -c scripts/regen-references`,
 with clang/GCC agreement and independent Python bz2, bzip2 CLI and hash checks.
+For instruction counts without timing, use
+`-c llpc -c llc -e '' --code-bytes --profile-summary`.
+
+### xz / LZMA on the shared compression corpora
+
+`~/dev/xz_bench` is a separate split-flake suite using the same verified
+Silesia/Canterbury corpus derivation as the other compression suites.
+It pins a maintained xz Git release tag by commit and hash, uses CMake on
+the Git tree, and never uses release tarball assets. Its README explains
+the source provenance relative to the backdoored tarballs and lists licenses.
+
+`--external-flake xz=~/dev/xz_bench` exposes `fast`, `normal`, `containers`,
+`filters-checks` and `decode`: LZMA2 presets including extreme, alone/raw
+LZMA1, x86 BCJ and delta chains, CRC32/CRC64/SHA256, and full/one-shot plus
+small-buffer decoding. Threading is disabled. Generic table CRCs and internal
+SHA256 are pinned; production CLMUL checksum acceleration is outside this
+comparison. The range coder remains part of the compiled library code.
+The main package pins upstream's portable-C range decoder. The optional
+`#benchmark-native-range` retains the default x86 inline assembly, whose
+early-clobber outputs currently fail in llpc; the suite carries a reduced
+IR reproducer. Results from these packages must remain separate.
+
+Every decode is compared byte for byte and output is deterministic sizes,
+XXH64 hashes and status. There is no `bench.toml`; all workloads use timed
+defaults. Regenerate references only with `nix develop -c scripts/regen-references`,
+with clang/GCC agreement, independent hashes and system-xz stream checks.
 For instruction counts without timing, use
 `-c llpc -c llc -e '' --code-bytes --profile-summary`.
 
