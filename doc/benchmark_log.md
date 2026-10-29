@@ -40,6 +40,425 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+
+## 2026-10-29: Mandel remaining constants, layout and scalar spill accounting
+
+Branch `codex11_mandel2`, based on main `7cfe616e`. This follows the Mandel
+scalar-idiom work below. The refreshed default build reproduces its remaining
+**99,995,001 instructions / 399,960,007 executed bytes** gap to llc. The
+compiler includes main's intervening default-off call-exchange work; no
+allocator experiment is enabled here, and no `regalloc/` source is changed.
+
+Setup: clang/llc **23.1.0**, llc `-O3 -relocation-model=pic`, native **znver4**,
+DynamoRIO **11.3.0-1**, Python **3.14.7**, llvm-test-suite
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`. `-e ''` disables perf timing.
+The primary gate keeps the earlier entry's scope: program-owned object
+functions, excluding runtime libraries and alignment padding, with both
+executed instructions and executed bytes required not to rise at each step.
+Padding-inclusive Mandel counts are given separately below.
+
+### Paired assembly: constants
+
+The original hot pixel setup has:
+
+```asm
+vmovsd  .Lminus2(%rip), %xmm0
+vmovsd  .Lplus5000(%rip), %xmm1
+# ... integer conversion ...
+vdivsd  %xmm1, %xmm4, %xmm4
+vsubsd  %xmm4, %xmm0, %xmm4
+```
+
+The loads are shared, hoisted pool constants. `hypot` clobbers all available
+XMM registers, so allocation rematerializes them on the pixel edge. The
+existing late pool fold only accepts a sole vector reader in the same block;
+selection also declines to duplicate a shared read. `fold_constant_loads()`
+now recognizes same-width scalar memory forms. It folds shared/hoisted
+readers only when all their blocks belong to loops containing a full XMM-bank
+clobber, with at most one reader in each block and every reader foldable.
+The divisor can then use `vdivsd .Lplus5000(%rip), ...` directly.
+
+The other constant is the **left** input of subtraction, which has no x86
+memory form. LLVM instead divides the column by **−5000** and adds **−2**
+from memory. Before constant lowering, the new focused rewrite makes
+`C - (x / K)` into `(x / -K) + C`, for finite scalar constants, a nonzero
+constant divisor and a sole quotient reader. This uses symmetry of
+round-to-nearest under negation, preserving the intermediate rounding and
+signed-zero results; it needs no fast-math reassociation. NaN sign/payload
+choices remain within LLVM's permitted results. Shared quotients, variable
+or zero divisors, non-finite constants, vectors and constrained operations
+keep the original operation. The resulting pixel pair matches llc:
+
+```asm
+vdivsd  .Lminus5000(%rip), %xmm2, %xmm2
+vaddsd  .Lminus2(%rip), %xmm2, %xmm2
+```
+
+There are still memory reads: the improvement is removing materialization
+instructions. Folding the row and first-pixel readers separately adds
+**10,000** constant reads over the full run because they no longer share
+register constants before the first call of a row. More generally, a rare
+clobber in a qualifying loop can add repeated memory reads where keeping a
+constant resident would have been cheaper. No-call loops and same-block
+shared constants retain the earlier policy. The complete gate below prices
+these effects in the rest of the suite.
+
+### Paired assembly: standalone invariant reloads
+
+The row coordinate is stored once with `vmovups %xmm3, 64(%rsp)`. After
+`hypot`, the next-pixel incoming edge restores it with
+`vmovups 64(%rsp), %xmm3`, and the pixel block consumes a register argument
+in `vaddsd %xmm5, %xmm3, %xmm5`. LLVM instead uses
+`vaddsd 8(%rsp), %xmm0, %xmm0`. The restore executes **24,995,000** times;
+there is no restore on the first pixel of each row, where the value is
+already in its register.
+
+This is an allocator boundary-residency decision. Its reload fold only
+considers values resident solely in memory; by the time it reaches the add,
+the edge has restored the invariant into a register. The target also lacks
+natural commutation for the untied VEX scalar add, and its reload hook only
+tries a commuted memory fold for integer comparisons. Adding a swap alone
+would not remove the edge restore. At the inner join, the coordinate values
+likewise arrive in registers; LLVM's adds preparing `hypot` read their slots.
+Those latter LLVM memory accesses replace register operands without adding
+an instruction on this input. Both boundary residency and scalar fold
+commutation are proposals in `doc/regalloc_ideas.md`, with no default change.
+
+### Paired assembly: hot unconditional jump
+
+Greedy placement originally leaves the exceptionally cold NaN-recovery
+blocks at the end of the function. Loop compaction pulls them into the
+inner loop; rotation then chooses a cold arm as its beginning to put a
+fall-through exit last. Pixel setup jumps into the hot body past that
+prefix. Its `jmp` executes **25,000,000** times.
+
+Compaction now keeps an already outlined, exceptionally cold suffix out of
+rotation, excluding loop headers. Once the hot scopes are ordered, each cold
+arm returns after the hot members of its own loop. Pixel setup falls into
+the multiply body, and `jae pixel_done` replaces the old `jb retry` after
+`hypot`. This removes the unconditional jump while the existing conditional
+branch still executes once per pixel.
+
+A discarded first layout prototype kept the cold suffix at the end of the
+**function**. The NaN `jp` and the exit conditional both grew from **2** to
+**6** bytes, while removing the **5-byte** hot jump: target instructions
+fell **25,000,000**, but bytes rose **74,980,003**. That prototype's suite
+runs were stopped; it is not an accepted result. Keeping each recovery arm
+beside its loop restores the short `jp`; the colocated candidate saves
+**25,019,997 bytes** as well as the jump instructions at this step. The
+exit conditional remains long. Changes to other functions' branch lengths
+and exit jumps are included in the per-function ledger.
+
+That broad colocated policy also fails the separate suite gate: **−2,682,847
+instructions but +300,295,190 bytes** across the 300 successful rows. Native
+LLVM contributes **−7,176,619 / +342,491,813**, the supplement
+**+85,072 / +177,037**, and SSE2 SPEC **+4,408,700 / −42,373,660**.
+`Misc/mandel-2` `main` is the dominant counterexample: **−2,392 instructions /
++627,371,363 bytes**. Moving its counter test before the arithmetic body turns
+a short continue branch into a long exit branch on its hot iteration path.
+Its only inner-loop call is NaN recovery; normal iterations are arithmetic.
+Other broad-policy effects include CoMD `eamForce` (**+14,268,068 instructions /
+−287,050,610 bytes**) and FFT recursion/layout changes. These are rejected
+results, even though combining them with the constant wins would pass the
+overall branch total. Complete old ledgers and gates are preserved as
+`/tmp/codex11-mandel2-broad-*-ledger.{json,txt}` and
+`/tmp/codex11-mandel2-broad-gates.json`.
+
+The retained policy restricts the exception to **natural innermost loops
+with a call on every completed iteration**: one call block must dominate all
+loop exits and all backedges. A rare recovery call alone does not qualify;
+recursive loops retain the prior policy. `hypot` meets this condition in
+Mandel, and the `mandel-2` arithmetic loop does not. Fresh paired profiles
+retain Mandel's result above and restore `mandel-2` to the pool baseline.
+Forwarded headers also protect their resolved target so outlining cannot
+remove every retained member of a cold loop; a dedicated empty-header and
+header-chain fixture covers that corner case.
+
+### Paired assembly: `vmovups` versus `vmovsd`
+
+The original `mandel` has **+175,000,000 `vmovups` / −100,005,000 `vmovsd`**
+relative to llc. This is not 175 million additional spills:
+
+| Matched scalar spill/reload operations using `vmovups` here and `vmovsd` in llc | Count |
+|---|---:|
+| Store row coordinate | 5,000 |
+| Store pixel coordinates | 50,000,000 |
+| Store values live across `hypot` | 50,000,000 |
+| Reload those values after `hypot` | 50,000,000 |
+| Matched carrier operations | **150,005,000** |
+| Extra incoming-edge row-coordinate reload | **24,995,000** |
+| Total `vmovups` | **175,000,000** |
+
+The selected scalar type is `x.vr128`. Slot creation and spill/reload hooks
+preserve that full carrier, so these accesses use **16-byte slots** and
+**128-bit moves**. LLVM's corresponding accesses are scalar **64-bit**
+`vmovsd`, and its frame reservation is **48 bytes** versus our **80**. The
+remaining **50,000,000** materialized-constant `vmovsd` reads originally
+cancelled part of the opcode substitution, yielding the apparent
+−100,005,000 difference. Removing them leaves **−150,005,000 `vmovsd`**,
+and hence a net **24,995,000** extra moves. Carrier narrowing needs a lane
+observation proof through moves, block arguments and ABI uses, plus matching
+slot/contents/checker changes; replacing the move opcode in isolation is
+unsound when upper lanes are live. It stays a proposal alongside residency.
+
+### Target result and padding
+
+| Configuration | Object-function executed instructions | Executed bytes, no padding | Static instructions / bytes |
+|---|---:|---:|---:|
+| Main `7cfe616e` | 950,045,022 | 5,050,220,070 | 99 / 473 |
+| Scalar pool fold | 925,045,022 | 4,900,240,070 | 96 / 455 |
+| Then cold-arm rotation/layout | 900,045,022 | 4,875,220,073 | 96 / 459 |
+| Then quotient sign rewrite | **875,045,023** | **4,700,240,077** | **93 / 439** |
+| llc | 850,050,021 | 4,650,260,063 | 81 / 373 |
+
+The object-function reduction from main is **74,999,999 instructions** and
+**349,979,993 bytes**. The residual gap is **24,995,002 instructions
+(+2.9404%) / 49,980,014 bytes (+1.0748%)**. `mandel` accounts for all changes;
+`main` retains its separate volatile load before FP-to-integer conversion.
+The final extra row-exit zeroing instruction contributes **1** instruction
+and **4 bytes** to the sign step: its zero is scheduled before the final
+row's exit test rather than only on the continuing edge.
+
+After the sign rewrite, alignment inserts a **4-byte nop** on the hot inner
+entry, executed **25,000,000** times. The base, pool and layout candidates
+execute no alignment nops in `mandel`; llc executes **25,000,000** padding
+instructions occupying **175,000,000 executed bytes**. Including padding,
+final `mandel` executes **900,045,012 instructions / 4,800,240,033 bytes**;
+base executes **950,045,011 / 5,050,220,026**, and llc
+**875,050,011 / 4,825,260,023**. Thus the padding-inclusive branch reduction
+is **49,999,999 instructions / 249,979,993 bytes** in this function. The
+sign step alone has **+1 padded instruction**, although it reduces bytes.
+No instruction or byte counter here predicts cycles.
+
+The final no-padding opcode gap in `mandel` consists only of
+**+175,000,000 `vmovups`**, **−150,005,000 `vmovsd`**, **+50,000,001 `vxorps`**
+and **−50,000,000 `vxorpd`**. The xor variants cancel apart from the final-row
+zero; moves explain the rest. There is no remaining jump-count difference.
+
+The residual no-padding **49,980,010-byte** gap inside `mandel` decomposes
+as follows (the extra **4 bytes** in `main` give the program gap):
+
+| Opcode group, final minus llc | Executed-byte delta |
+|---|---:|
+| `vmovups` plus displaced `vmovsd` | +99,970,000 |
+| Register `vaddsd` versus llc's folded stack adds | −150,000,000 |
+| `je` branch lengths | +99,980,000 |
+| Remaining row/entry jumps, now long versus llc's short | +15,003 |
+| Row counter `cmp`, `inc`, scaled `lea` encodings | +15,000 |
+| Push/pop, GPR xor and the extra vector zero | +7 |
+| **Total `mandel`** | **+49,980,010** |
+
+The hot column-exit `je` is still **6 bytes** here and **2 bytes** in llc;
+the row-exit `je` differs in the other direction but executes only **5,000**
+times. The `hypot` exit conditional is long in **both** compilers. This is a
+remaining layout/encoding tradeoff: moving the row-latch chain before the
+pixel loop could shorten the hot column exit, but the generic rotator's
+equal-branch-cost tie favors the most frequent first block. That separate
+tie policy is left unchanged; this branch fixes the taken setup jump and
+records the residual bytes rather than attributing them all to spills.
+
+### Suite gate and local regressions
+
+The primary gate has **300 matched successful program/input rows**:
+**287** native LLVM programs (including sqlite3), **4** native supplemental
+inputs (hmmer, libquantum and the two zstd inputs), and **9** SSE2 SPEC
+inputs (gcc integrate and all eight gobmk train command files). Input IR
+hashes match within every compared pair. Failures are excluded explicitly,
+never recorded as zero work.
+
+The LLVM exclusions are unchanged: `Shootout/methcall` fails clang setup
+(incompatible toggle pointer types), ClamAV fails on unsupported `i256`, and
+consumer-typeset has its existing reference-output/font failure. Native
+znver4 gcc and gobmk are also checked separately in
+`/tmp/codex11-mandel2-spec-native-check.json`: **9 BUILD failures per
+configuration**, base and sign trial, all the same unsupported vector-result
+GEP diagnostic. The primary gate therefore uses LLVM 23 `--march=x86-64`
+for those inputs, as in the earlier Mandel task. The native failures are not
+counted again alongside their successful SSE2 variants.
+
+The original `/root/dev/zstd_bench` remains unavailable. The zstd gate uses
+pinned zstd **1.5.7**, its existing `tests/roundTripCrash.c` and **27** library
+units, with assembly and legacy support disabled. Its **2,862,216-byte**
+text and **1,048,576-byte** binary inputs and reference round-trip checks are
+the same supplemental coverage described in the earlier entry. This is not
+full Silesia coverage, and no new C checker was introduced.
+
+Each increment passes independently; the broad layout's byte loss is not
+hidden behind the other wins. The complete branch total is also negative:
+
+| Step | Executed-instruction delta | Executed-byte delta | Static instructions / bytes delta |
+|---|---:|---:|---:|
+| Scalar pool fold | −147,802,601 | −472,715,924 | −1,730 / −8,629 |
+| Restricted cold-arm layout | −25,010,880 | −24,225,237 | +21 / +77 |
+| Quotient sign | −24,999,999 | −174,979,996 | −16 / −76 |
+| Complete branch | −197,813,480 | −671,921,157 | −1,725 / −8,628 |
+
+The complete branch's coverage totals are:
+
+| Scope | Successful rows | Executed-instruction delta | Executed-byte delta |
+|---|---:|---:|---:|
+| Native LLVM, including sqlite3 | 287 | −192,144,497 | −636,490,522 |
+| Native supplemental | 4 | −6,341 | −58,993 |
+| SSE2 gcc/gobmk train | 9 | −5,662,642 | −35,371,642 |
+
+Full reports: `/tmp/codex11-mandel2-llvm-{base,pool,layout3,final2}.json`,
+`/tmp/codex11-mandel2-supp-{pool,refined}.json` and
+`/tmp/codex11-mandel2-sse2-{pool,refined}.json`. The refined external reports
+contain both `layout` and `final` configurations. No new setup, build,
+output-check or profiling failure appears in any retained increment.
+
+
+Every changed function, including static-only changes and every local
+increase, is in `/tmp/codex11-mandel2-{llvm,supp,sse2}-{pool,layout,sign,overall}-ledger.json`;
+the companion `.txt` files list per-input totals. The generator is
+`/tmp/codex11-mandel2-ledgers.py`, with aggregate checks in
+`/tmp/codex11-mandel2-gates.json`. These retain both configurations' statuses,
+original counts, byte counts and deltas. No increase below is discarded from
+the acceptance totals.
+
+**Scalar-pool regressions.** The native LLVM increment changes **253**
+functions, with **2** instruction and **133** byte-regression rows. The
+supplement changes **7** functions with no increases. SSE2 SPEC changes
+**99** function/input rows, with **1** instruction and **8** byte increases.
+All native LLVM byte increases fall into the following groups:
+
+| Function/family | Instruction delta | Executed-byte delta | Assembly cause |
+|---|---:|---:|---|
+| Olden/power `optimize_node` | −44,898,612 | +98,279,148 | Folded scalar FMA constants change ties, copies and VEX register encodings |
+| Olden/bh `maketree` | −187,310 | +749,240 | A shared register scale becomes three longer memory multiplies |
+| consumer-lame `L3para_read` | −5,168 | +47,335 | Longer memory/FMA forms and changed register encodings |
+| Adobe loop-unroll double families, **128** rows | −192 | +126,656 | Hoisted materializations disappear; repeated memory users and register encodings grow |
+| Bullet `releaseManifold` | +906 | +2,567 | Function assembly is byte-identical; measured path/call counts change |
+| Bullet `freeCollisionAlgorithm` | +30 | +85 | Function assembly is byte-identical; measured path/call counts change |
+
+For `optimize_node`, paired profiles show **54,640,080** fewer `vmovsd` and
+**9,741,468** more `vmovaps`. Scalar FMAs change from register `213` to
+memory `132` forms; other hot operations gain VEX bytes after register
+assignment changes. Those effects explain why fewer instructions still cost
+more bytes. In `maketree`, removing an **8-byte** materialization saves
+**1,498,480 bytes**, while three **4-byte** register-to-memory growths cost
+**2,247,720**. The rare-call/within-loop sharing tradeoff is real.
+
+The SSE2 SPEC byte increases are `influence_delta_territory` on seven gobmk
+inputs: **+427,704** (arb), **+6,702,588** (arend), **+1,414,436** (arion),
+**+264,960** (blunder), **+2,244,820** (buzco), **+88,208** (nicklas2), and
+**+1,481,640** (nicklas4). Its `0.02` constant previously stayed in a register
+across the common board scan; only the optional diagnostic `gprintf` clobbers
+it. Folding creates longer memory `ucomisd` reads in that scan. Instructions
+fall on every one of these inputs, but bytes rise. The only SSE2 instruction
+increase is gcc `sbitmap_intersection_of_preds`, **+252 instructions / +1,134
+bytes** with unchanged static code. As with Bullet, the observed counts are
+retained without treating a changed execution path as new machine code.
+
+**Rejected broad-layout regressions.** Moving cold arms can add a jump over them at a loop
+exit, lose a fall-through into an edge-copy block, or lengthen a conditional.
+For hmmer `P7Viterbi`, the cold remainder cleanup moves behind the main loop
+and requires one extra **2-byte** exit jump per call: **+85,000 instructions /
++170,000 bytes**. Libquantum's `quantum_swaptheleads_omuln_controlled` adds
+**15 instructions / 75 bytes**. The zstd local increases and every small
+branch-length change remain in the supplemental ledger.
+
+In that rejected broad trial, the largest SSE2 instruction increase is gobmk `edge_clamp_moves` on arend,
+**+1,579,563 instructions / +3,321,108 bytes**; the entire instruction delta
+is additional jumps after cold/edge-copy blocks lose fall-throughs.
+`compute_primary_domains` on arend adds **66,014** exit jumps (**132,028
+bytes**) and **9,058,608 bytes** of conditional-branch growth, for
+**+9,190,636 bytes**. These are layout losses, not allocator changes.
+Paired diffs for these functions, `P7Viterbi`, `influence_delta_territory`,
+`optimize_node`, `maketree`, `L3para_read` and a representative Adobe double
+unroll function are preserved as `/tmp/codex11-mandel2-*.diff`.
+
+**Retained restricted-layout regressions.** Native LLVM changes **18**
+functions, with **9** instruction-increase rows and **8** byte-increase rows.
+Every instruction increase is an added jump. These are the complete native
+executed regressions, not just a largest-functions selection:
+
+| Program / function | Instructions delta | Executed bytes delta | Cause |
+|---|---:|---:|---|
+| partialsums `main` | +1 | +2 | Extra loop-exit jump |
+| JM/ldecod `EdgeLoop` | +13,617 | +19,302 | Added exits and changed jump lengths |
+| JM/lencod `EdgeLoop` | +13,617 | +19,302 | Same jump/encoding change |
+| JM/ldecod `GetStrength` | +11,580 | +468,428 | Exit jumps plus longer `jae` |
+| JM/lencod `GetStrength` | +11,580 | +468,428 | Same jump/encoding change |
+| JM/lencod `encode_one_macroblock_high` | +4,158 | +20,790 | One extra 5-byte exit jump per call |
+| hbd `ConstPool::read` | +1 | +2 | Exit jump |
+| CLAMR `KDTree_QueryCircleIntersectWeighted_Double` | +1 | −1 | Extra jump, with other jump shortening |
+| CLAMR `KDTree_QueryCircleIntersect_Double` | +1 | +2 | Exit jump |
+
+In each `GetStrength`, conditional-branch growth accounts for **410,528
+bytes** and the extra jumps for **57,900**. Together the non-Mandel native
+changes add **54,556 instructions / 996,255 bytes**; the retained Mandel
+layout gain exceeds both. Native supplemental changes affect **4** unused
+hmmer functions, with **0** executed-instruction or byte change.
+
+The restricted SSE2 layout has **12** changed function/input rows. `edivm`
+has **+2 static instructions / +11 static bytes** and is unexecuted. All
+**11** helpers with changed execution counts have identical assembly in the
+paired builds; their net is **−65,436 instructions / −201,495 bytes**.
+The positive rows are gcc `mem_attrs_htab_eq` (**+1,262 / +2,705**),
+`sbitmap_a_and_b_or_c` (**+119 / +453**) and
+`sbitmap_intersection_of_preds` (**+428 / +1,926**). These path-count changes
+are consistent with address-sensitive hash activity after binary-layout
+changes; the measurements do not establish that as a new instruction-cost
+cause. All counts stay in the gate, and Mandel's layout savings pass even
+without credit for the net GCC path-count decrease.
+
+**Quotient-sign increment.** Exactly **5** native LLVM functions change.
+`mandel` is the sole dynamic change; FreeBench/distray `main` and lame's
+`VBR_iteration_loop`, `init_outer_loop` and `iteration_loop` have static
+improvements and are unexecuted on these inputs. There are **0** per-function
+instruction or byte regressions and **0** supplemental/SSE2 changes. The
+extra last-row zero and the executed alignment nop in Mandel remain the
+padding tradeoff described above.
+
+
+
+
+### Reproduction, identities and validation
+
+Target stage reports `/tmp/codex11-mandel2-target-{base,pool,pool-layout2,sign}.json`
+and final paired report `/tmp/codex11-mandel2-target-chain.json`;
+paired dynamic comparison `/tmp/codex11-mandel2-target-diff.{json,txt}` and
+padding-inclusive comparison
+`/tmp/codex11-mandel2-target-padding-diff.{json,txt}`. The combined comparison
+view `/tmp/codex11-mandel2-target-work` links each original configuration's
+raw assembly and instruction CSV; those original run directories remain
+intact. `bench_diff.py dynamic --a base --b pool --b layout --b final --llc
+llc --exact Misc_mandel` reads this view with `--state /tmp/codex11-sqlite3-state`.
+
+Retained implementation commits before any later integration rebase:
+`5181921a` (scalar pool readers), `eed1bbd4` (restricted cold-arm rotation),
+and `d4c1bd08` (quotient sign). The immutable compiler source hashes are:
+
+| Snapshot | Compiler source SHA-256 |
+|---|---|
+| Main baseline | `fd159732d3846593fd5d575da0260cc537ef52396eb4c647bcbf9747ac81ced6` |
+| Pool increment | `919251b6bd5c07ffe3a1cf963505c011da5d4152dde5bc913b6713d1e5f1b837` |
+| Restricted layout, before quotient rewrite | `0b7201d0bd324289529d6b68b240055c4788a86cefa3c46cb972cb8ef6ecbc8b` |
+| Complete retained compiler | `c8da2f5a776fa66b4a6116242847cabdf04dc7984078e1adfa68a0e8d55b2289` |
+
+The pool increment predates the generated address-descriptor type assertion;
+restricted-layout and final sweeps include it. Each sweep compiles from an
+immutable source archive, so edits and rebases cannot change a run midway.
+Native source snapshots and source hashes are recorded in the `.s_files`
+`inputs.json` manifests as well as the benchmark archive.
+
+Final `scripts/lint.sh` passes, including type checking. The full test run is
+**8,788 passed / 425 skipped**. LLVM runtime checkers compile both the module
+and checker with `cg_test.py --check-regalloc` and link with `cc -w`.
+`scalar_pool_calls` covers nested calls, both FP widths, SSE/AVX and retained
+same-block, no-call and shared-subtraction cases; MIR guards retain ordered
+reads and reject scalar-to-packed widening. `constant_sub_div` compares
+against unrevised variable-operand references over **4,096** bit patterns,
+including exceptional encodings, signed-zero results, finite quotient
+overflow and shared-value observation. `cold_loop_arms` executes hot, retry
+and NaN recovery paths both with and without a mandatory hot call and checks
+the recovery-call count. Forwarded-header and header-chain layout guards are
+unit tests. No allocator source, default allocator experiment, arithmetic
+reassociation or volatile-access policy changes are part of this follow-up.
+
+
+
 ## 2026-10-28: call-exchange: caller's values turned out at calls, kept off
 
 The call-preservation task (TODO.md, Register allocation item 3; the

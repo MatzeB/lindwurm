@@ -2483,12 +2483,17 @@ follow-up below:
   scalar volatile read folds into `fadd` at its original state position,
   preserving its width, address and input/output state. Equal-demand call
   operands follow ABI argument order, removing the extra `hypot` argument
-  copy and reload. The remaining gap is separately materialized constants,
-  standalone invariant reloads where llc uses memory arithmetic, and hot
-  path layout. Values still spill across `hypot` because they live on.
-  Constant placement/reload folding and layout remain follow-ups; allocator
-  work is separate. The dated Mandel entry in `doc/benchmark_log.md` records
-  the retained changes, complete gate, local regressions and SPEC fallbacks.
+  copy and reload. The follow-up folds shared scalar pool constants in
+  clobbering loops and puts a subtracted quotient's sign into its constant
+  divisor, exposing the add's memory operand. Exceptionally cold recovery
+  arms in natural innermost loops with a call on every completed iteration
+  stay out of rotation and return beside the loop's hot members,
+  removing the hot pixel setup jump. The remaining invariant restores on
+  incoming edges and full-XMM scalar spill carriers are allocator proposals
+  in `doc/regalloc_ideas.md`; values still spill across `hypot` because they
+  live on. The long column-exit encoding remains a layout tradeoff. The
+  dated Mandel entries in `doc/benchmark_log.md` record the
+  complete gates, local regressions, padding tradeoffs and SPEC fallbacks.
 - **FMA ties versus scheduling: `flops-7`, function `main`.** llpc copies
   each factor before a tied FMA because the original is still needed for
   packed-lane construction. llc constructs and consumes those lanes first,

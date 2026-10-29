@@ -639,6 +639,55 @@ leaving out a function whose fast path has no call. The bytes-priced variant
 (`call-exchange-bytes`) favours the exchange more and lost instructions in
 sqlite3 in both versions it was measured in.
 
+## Mandel: invariant residency and scalar spill carriers
+
+These are proposals for default-off experiments. The Mandel follow-up changes
+constant selection and layout; it makes no allocator changes. Paired assembly
+and the complete move accounting are in the dated entry in
+`doc/benchmark_log.md`.
+
+**Fold an invariant at its consumer instead of restoring it on the edge.**
+Mandel's row coordinate is stored once, then restored by `VMOVUPSrm` in the
+pixel loop's incoming edge block. The pixel block receives an ordinary
+register argument and adds it to a product. LLVM leaves the invariant in its
+slot and uses `vaddsd slot(%rsp), product, result`. The allocator's
+`_fold_reload()` only considers values currently resident solely in memory,
+so the edge restore has already removed the opportunity. At the inner loop's
+join, coordinate arguments similarly arrive in registers; LLVM folds their
+stack reads into the adds preparing `hypot`.
+
+A candidate experiment would retain a stack-resident boundary value when its
+first consumer can read memory, pricing all incoming paths and later uses
+together. It must not add an instruction to a path already carrying the value
+in a register. Scalar add also needs to fold either input: the target's
+natural commutation table currently covers legacy SSE scalar add/multiply,
+not their untied VEX forms, and `fold_reload()` only tries a commuted fold for
+integer comparisons. A correct target extension must preserve unobserved
+upper-lane facts, update the original-to-replacement operand mapping and teach
+the allocation checker about the commuted fold. Adding a target swap alone
+does not address the edge residency decision. Measure this separately from
+admission and victim-choice work already underway.
+
+**Move scalar spill carriers at their observed width.** Selected scalar FP
+values use `x.vr128`, the same carrier as packed values. `make_spill_slot()`,
+`spill()` and `reload()` therefore preserve the whole XMM value with
+`VMOVUPS`, while LLVM uses `VMOVSD` for the corresponding scalar slots. Most
+of the opcode-count difference is this replacement of one move by another;
+it is not additional spill traffic. The row-coordinate restore above is an
+actual extra move and must be accounted for separately.
+
+A lane-demand fixed point, analogous to GPR `narrow_reads()`, could prove that
+only the low scalar lane is observed through copies, block arguments, ABI
+operands and scalar operations. Scalar arithmetic can carry its first input's
+upper lanes into its result, so opcode spelling alone is insufficient.
+Packed readers, insert/extract operations and full-width escapes must retain
+the full carrier. The slot, stores, reloads, folded accesses, stack contents
+SSA and checker transfer widths must change together. Replacing `VMOVUPS` by
+`VMOVSD` after allocation without those proofs can destroy live upper lanes
+or leave stack coverage inconsistent. Start behind an experiment, with
+upper-lane observation fixtures and suite-wide instruction, byte, frame-size
+and memory-access ledgers; a smaller slot is not automatically a speedup.
+
 ## Regression safety
 
 A proposal is ready for a default when its ledger lists every function that
