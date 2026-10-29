@@ -44,7 +44,8 @@ of the pinned core was busy. Unless an entry says otherwise:
 ## 2026-10-29: CPython fixed-work pyperformance suite and compiler boundaries
 
 **Scope and pins.** Separate repository `~/dev/cpython_bench`, branch
-`codex_2_cpython_suite`, suite `9729d7b` plus reduced-coverage notes `2bdba07`.
+`codex_2_cpython_suite`, suite `9729d7b`, reduced-coverage notes `2bdba07`
+and baseline/repeatability notes `8bf7c57` (suite payload unchanged).
 The package is
 `/nix/store/b3kpgxdgy4q50yl77yh88a9vbhvf6y79-cpython-bench-3.14.10`.
 [CPython 3.14.10](https://www.python.org/downloads/release/python-31410/),
@@ -141,12 +142,137 @@ branches**: one merged evaluator dispatch in `ceval.c` and three in `_sre`
 assembly calls, including `=*m` output and `*m` input constraints. No inline
 assembly constraint is a first rejection in this audit; the failed evaluator
 does not establish complete dispatch coverage. The alternative tail-call
-interpreter is opt-in,
-not an automatic Clang selection. `reproducers/preserve-none.ll` exposes an
+interpreter is opt-in, not an automatic Clang selection. `reproducers/preserve-none.ll` exposes an
 unselected ABI gap: llpc reads the first argument from RDI while LLVM 23
 uses R12. The portable suite emits **no `musttail` or `preserve_nonecc`**;
 ordinary C-ABI tail-call support does not imply that experimental ABI.
 
+**Harness baseline.** Run `work/run-bitwi8oe` consumes that same IR for all
+26 workloads. llc compiles **213/213**, passes **26/26 committed native
+references**, and collects **26/26 DynamoRIO profiles**, all with exit zero
+and no fallback. The frozen llpc configuration reports **BUILD for 26/26**,
+each stopping at the first frame-address rejection; the separate all-unit
+audit above exposes the remaining groups. The harness command exits nonzero
+because of those expected BUILD results, not an llc output/profile failure.
+
+```sh
+PATH="$(cat ~/llparse_bench_state_codex2_cpython/reports/tool-path.txt)" \
+  nice -n19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
+  --state ~/llparse_bench_state_codex2_cpython \
+  --external-flake cpython=~/dev/cpython_bench \
+  -c llpc -c llc -e '' --core any -j1 --code-bytes \
+  --profile-summary --summary-top 10 \
+  --json ~/llparse_bench_state_codex2_cpython/reports/cpython-baseline.json
+```
+
+No wall-time, cycles or perf samples were collected. Common concatenated IR
+SHA256: `c06ce74f671c5ca7e94112045d8241dedac4ce41985ced555f27c21fd9e0b15a`.
+`reports/llc-assembly-identities.json` confirms that all workloads reuse the
+same 213 llc assembly artifacts and the same compiler-environment hash.
+All 26 llc executable files are byte identical, SHA256
+`5be644b61c03f2a464524c6188e04b761d1554b7999b65f5e3b35b7d16020bdf`.
+
+| Scope | llc | llpc |
+|---|---:|---|
+| Executed instructions, program objects without padding, sum of workloads | 187,107,433,954 | unavailable: BUILD |
+| Executed instructions, whole process including shared libraries | 190,531,183,254 | unavailable: BUILD |
+| Static encoded bytes, program objects without padding, counted once | 2,861,871 | unavailable: BUILD |
+| Static instructions, program objects without padding, counted once | 775,189 | unavailable: BUILD |
+
+The program-object scope excludes shared libraries, CRT/PLT stubs and
+alignment nops; whole-process Ir includes them. The main-image instruction
+summary is a third scope, **187,616,185,403**, including padding/startup
+instructions. Static size is not the ELF file size and is not multiplied by
+the number of Python workloads.
+
+| Workload | Whole-process llc Ir | Program-object llc instructions | llpc |
+| --- | ---: | ---: | --- |
+| `chaos` | 7,999,660,809 | 7,868,829,292 | BUILD |
+| `coroutines` | 6,854,076,463 | 6,801,731,955 | BUILD |
+| `deltablue` | 2,070,873,402 | 2,017,008,447 | BUILD |
+| `fannkuch` | 10,575,804,182 | 10,458,257,113 | BUILD |
+| `float` | 2,381,492,899 | 2,284,223,175 | BUILD |
+| `generators` | 5,780,936,228 | 5,723,988,140 | BUILD |
+| `go` | 4,467,653,919 | 4,402,611,760 | BUILD |
+| `hexiom` | 1,338,917,467 | 1,288,785,129 | BUILD |
+| `json_dumps` | 9,231,018,955 | 8,920,173,445 | BUILD |
+| `json_loads` | 18,764,033,783 | 18,128,500,613 | BUILD |
+| `logging` | 8,086,207,182 | 7,931,207,003 | BUILD |
+| `nbody` | 2,005,107,813 | 1,927,861,987 | BUILD |
+| `nqueens` | 4,796,579,923 | 4,728,858,168 | BUILD |
+| `pickle` | 5,099,986,605 | 4,819,282,354 | BUILD |
+| `pidigits` | 4,218,509,783 | 4,085,346,469 | BUILD |
+| `raytrace` | 3,969,155,090 | 3,898,499,059 | BUILD |
+| `regex_dna` | 18,627,575,289 | 18,370,761,423 | BUILD |
+| `regex_effbot` | 6,193,199,792 | 6,118,598,783 | BUILD |
+| `richards` | 6,326,693,525 | 6,267,680,112 | BUILD |
+| `scimark-fft` | 4,075,593,254 | 4,019,736,448 | BUILD |
+| `scimark-montecarlo` | 8,277,596,393 | 8,160,364,365 | BUILD |
+| `scimark-sor` | 15,115,623,776 | 15,044,930,761 | BUILD |
+| `spectral_norm` | 3,546,816,753 | 3,497,344,194 | BUILD |
+| `unpack-list` | 12,163,447,171 | 12,112,616,218 | BUILD |
+| `unpack-tuple` | 12,123,433,217 | 12,072,626,507 | BUILD |
+| `unpickle` | 6,441,189,581 | 6,157,611,034 | BUILD |
+
+The hottest llc program-object functions, summed across the workloads, are
+baseline attribution only, not llpc regressions:
+
+| Function | Executed instructions | Program-object share |
+|---|---:|---:|
+| `_PyEval_EvalFrameDefault` | 65,969,991,068 | 35.3% |
+| `sre_ucs1_match` | 12,402,371,505 | 6.6% |
+| `sre_ucs1_charset` | 6,403,755,121 | 3.4% |
+| `_Py_Dealloc` | 4,402,982,844 | 2.4% |
+| `scanstring_unicode` | 3,349,298,449 | 1.8% |
+| `_PyObject_Free` | 2,972,855,517 | 1.6% |
+| `unicodekeys_lookup_unicode` | 2,668,642,399 | 1.4% |
+| `_PyFrame_ClearExceptCode` | 2,244,004,517 | 1.2% |
+| `sre_search` | 1,897,369,546 | 1.0% |
+| `_Py_dict_lookup` | 1,863,220,783 | 1.0% |
+
+A valid llpc image is not available at this frozen boundary: instruction and
+static-byte deltas, per-function wins and regressions are **unavailable**.
+Partial object totals or a hybrid interpreter would not answer that question.
+After coverage fixes, preserve this original audit and identify a separate
+supplemental compiler/run; later failures within the rejected units remain
+possible.
+
+**Repeatability limits.** Fresh uncached N-body profiles use the same llc
+executable and committed output. Both repeats return zero and match that
+reference, but the whole process is **not bit-exact in instruction counts**:
+
+| N-body repeat condition | Whole-process Ir | Delta from original | Main-image instructions, including padding/startup | Delta from original |
+|---|---:|---:|---:|---:|
+| Original baseline | 2,005,107,813 | — | 1,933,534,681 | — |
+| Fresh private runtime copy | 2,004,977,986 | -129,827 (-0.0065%) | 1,933,609,521 | +74,840 (+0.0039%) |
+| Original runtime paths | 2,005,113,315 | +5,502 (+0.00027%) | 1,933,541,864 | +7,183 (+0.00037%) |
+
+The same-path repeat has **identical per-PC execution counts** throughout
+`_PyEval_EvalFrameDefault` (737,230,547 instructions). Its largest changed
+function is `_Py_dict_lookup`, net +4,750 instructions. The fresh-copy repeat
+also changes type lookup, locale conversion and pymalloc paths. This suggests
+address/path-sensitive startup and lookup work; it is an inference, not a
+proof that every differing instruction is startup. Both use `PYTHONHASHSEED=0`.
+The unused stdlib default Random instance may OS-seed on import, while the
+actual kernels are explicitly seeded. Do not equate deterministic checksums
+with exact process-path reproducibility, or infer a universal noise bound
+from these two N-body repeats. Repeat small comparisons and inspect their hot
+functions. No timing-derived score or calibration is involved.
+
+Artifacts: raw `reports/cpython-baseline.json`, filtered
+`cpython-baseline-lean.json`, `cpython-baseline-summary.txt`,
+`llc-assembly-identities.json`, `nbody-repeat{,-same-runtime}.json` and
+`nbody-repeat-functions.json` in the same state. Reference outputs and the
+suite payload stay unchanged by these compiler/profile audits.
+
+**Validation.** Root `scripts/lint.sh` passes in `nix develop .#bench`;
+the complete `scripts/test.sh` run passes **8,897 tests, 463 skipped**, with
+four pytest workers under the same low-priority CPU affinity. The standalone
+suite's driver/scripts pass Ruff formatting/checks, its regeneration script
+passes Bash syntax checking, and the joined read-only package is built and
+used by the full harness run. All four LLVM-accepted reduced compiler probes
+reproduce against the frozen snapshot. No backend code changed in this suite
+work. Logs remain `reports/lint.log` and `reports/tests.log` in the state.
 
 ## 2026-10-29: OpenSSL, official pure llpc-vs-llc comparison
 
