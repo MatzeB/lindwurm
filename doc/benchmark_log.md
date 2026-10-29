@@ -43,10 +43,10 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 ## 2026-10-29: undefined conversion sources from the top of the class
 
-Branch `claude_3_false_deps_calls`, commit `db866ee1` on main `e7bcdb4d`:
-a VEX conversion's unused source is the highest register with the full
-clearance, `%xmm15` where nothing writes it, as llc picks, instead of the
-lowest after the destination. A variant that also counted every register a
+Branch `claude_3_false_deps_calls`, measured as `db866ee1` on main
+`e7bcdb4d` (rebased as `12642fb5`): a VEX conversion's unused source is the
+highest register with the full clearance, `%xmm15` where nothing writes it,
+as llc picks, instead of the lowest after the destination. A variant that also counted every register a
 call clobbers as written at the call (the pass's first version, which
 `c8fcbeab` took out for Misc/pi) was measured on top of it and not kept.
 
