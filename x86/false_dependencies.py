@@ -25,8 +25,9 @@ instructions since they write them.
 Scalar VEX conversions, from registers or memory, may instead have an
 ARBITRARY upper-lane source.
 After allocation and layout, pick a physical source with a true dependency
-or the greatest clearance (128 instructions preferred). A recent source
-gets a zero only if it is dead: live values must survive an undefined read.
+or the greatest clearance (128 instructions preferred), the highest register
+where several have it, as llc does. A recent source gets a zero only if it is
+dead: live values must survive an undefined read.
 """
 
 from __future__ import annotations
@@ -172,8 +173,10 @@ def _zero_integer(operation: Operation, register: Register) -> None:
 def _pick_undef_source(function: MIFunction, operation: Operation) -> Register | None:
     """Reuse a true dependency or maximize an undef source's clearance.
 
-    Prefer the destination on ties. Return a recent chosen register for a
-    possible break; the caller must check liveness before overwriting it.
+    Prefer the highest register among those with the full clearance, and
+    the destination among equally recent ones. Return a recent chosen
+    register for a possible break; the caller must check liveness before
+    overwriting it.
     """
     name = operation.name
     if name not in _UNDEF_SOURCE_INSTRUCTIONS:
@@ -200,21 +203,28 @@ def _pick_undef_source(function: MIFunction, operation: Operation) -> Register |
         if actual is not None and actual in constraint.register_class:
             constraints[index] = FixedRegisterOperand(actual)
             return None
-    candidates = (
-        register,
-        *(r for r in constraint.register_class if r is not register),
-    )
-    best_distance = -1
-    for candidate in candidates:
+    # Highest first, as llc: a callee writes the low registers, and its
+    # writes do not count here.
+    best, best_distance = register, -1
+    destination_distance = -1
+    for candidate in reversed(constraint.register_class.members):
         distance = distance_to_last_write(
             function, operation, candidate.register_units, UNDEF_REGISTER_CLEARANCE
         )
+        if candidate is register:
+            destination_distance = distance
         if distance > best_distance:
-            register, best_distance = candidate, distance
+            best, best_distance = candidate, distance
         if distance >= UNDEF_REGISTER_CLEARANCE:
             break
-    constraints[index] = FixedRegisterOperand(register)
-    return register if best_distance < UNDEF_REGISTER_CLEARANCE else None
+    # A recent source needs a zero, and the destination is free for it.
+    if (
+        best_distance < UNDEF_REGISTER_CLEARANCE
+        and destination_distance == best_distance
+    ):
+        best = register
+    constraints[index] = FixedRegisterOperand(best)
+    return best if best_distance < UNDEF_REGISTER_CLEARANCE else None
 
 
 def _live_units_before(operation: Operation, liveness: LivenessInfo) -> RegisterUnits:

@@ -104,7 +104,7 @@ func @cold_loop_arms {
 // 	vmovups	%xmm0, 16(%rsp)
 // 	vmovups	32(%rsp), %xmm0
 // .LBB0_3:
-// 	vcvtsi2sd	%r15d, %xmm4, %xmm2
+// 	vcvtsi2sd	%r15d, %xmm15, %xmm2
 // 	vaddsd	%xmm2, %xmm0, %xmm2
 // 	xorl	%r14d, %r14d
 // 	.p2align	4
@@ -264,7 +264,7 @@ func @cold_loop_no_hot_call {
 // 	jae	.LBB1_10
 // 	vmovups	%xmm2, (%rsp)
 // .LBB1_9:
-// 	vcvtsi2sd	%r15d, %xmm4, %xmm2
+// 	vcvtsi2sd	%r15d, %xmm15, %xmm2
 // 	vaddsd	%xmm2, %xmm0, %xmm2
 // 	xorl	%r14d, %r14d
 // 	jmp	.LBB1_5

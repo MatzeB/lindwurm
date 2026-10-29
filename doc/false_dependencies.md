@@ -67,9 +67,17 @@ layout, `x86/false_dependencies.py` fixes each such operand to a physical
 register, following LLVM's
 [pickBestRegisterForUndef](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/BreakFalseDeps.cpp).
 It first reuses a defined floating input of the same class, when present:
-waiting for that register is already a true dependency. Otherwise it prefers
-the destination on ties and searches the class for the greatest clearance,
-stopping once it reaches 128 instructions. A conversion into the low half
+waiting for that register is already a true dependency. Otherwise it searches
+the class from its highest register down for the greatest clearance, stopping
+at the first that reaches 128 instructions; if none does, the destination
+takes the zero among equally recent ones, since it is dead in front of the
+conversion. Starting from the top is what llc's choice amounts to: it picks
+`%xmm15` wherever it can. It matters across calls, which count as writes of
+their results only (above): a callee writes its own registers from the bottom
+of the class, so a low register the caller never writes may well have been
+written just before the return. Misc/mandel converts a column right after the
+`hypot` of the previous point and took `%xmm4` as the cold source, which
+`hypot` writes: every point waited for the previous one. A conversion into the low half
 of a YMM value writes the XMM register inside the YMM one it is assigned
 (`x.vr256<sub_xmm>`), and that XMM register is its destination here. A register untouched in the loop
 can supply all its conversions without a zero in each iteration. The distance
