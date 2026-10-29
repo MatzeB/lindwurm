@@ -18,7 +18,7 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
-from mir.mifunction import DYNAMIC_STACK, MIFunction
+from mir.mifunction import DYNAMIC_STACK, FRAME_ADDRESS_TAKEN, MIFunction
 from mir.mioperation import IS_CALL
 from x86.gen.features import CPUS, FEATURE_NAMES, IMPLIES, X86Feature
 
@@ -498,7 +498,8 @@ def decide_frame_pointer(function: MIFunction, policy: X86Policy) -> X86Policy:
     """The policy with the frame pointer decided for the selected `function`.
 
     A dynamic stack keeps a frame record, since the stack pointer moves in the
-    body and only RBP stays put. NON_LEAF keeps one in a function that calls
+    body and only RBP stays put, and so does a function that reads its frame
+    address, which is RBP. NON_LEAF keeps one in a function that calls
     out and reserves RBP everywhere; NON_LEAF_NO_RESERVE reserves it only
     where it keeps the record. Tail calls do not count as calls.
     """
@@ -506,7 +507,9 @@ def decide_frame_pointer(function: MIFunction, policy: X86Policy) -> X86Policy:
         "the frame pointer is decided once"
     )
     kind = policy.frame_pointer_attribute
-    if function.has_property(DYNAMIC_STACK):
+    if function.has_property(DYNAMIC_STACK) or function.has_property(
+        FRAME_ADDRESS_TAKEN
+    ):
         kind = FramePointerKind.ALL
     elif kind in (FramePointerKind.NON_LEAF, FramePointerKind.NON_LEAF_NO_RESERVE):
         if has_calls(function):

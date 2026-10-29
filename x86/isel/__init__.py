@@ -90,6 +90,7 @@ from mir.dead_arguments import remove_unused_block_arguments
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mifunction import (
     DYNAMIC_STACK,
+    FRAME_ADDRESS_TAKEN,
     MIFunction,
     successor_probabilities,
 )
@@ -250,6 +251,7 @@ from ..gen.instructions import (
     I_MOV64ri,
     I_MOV64ri32,
     I_MOV64rm,
+    I_MOV64rr,
     I_MOV64toPQIrr,
     I_MOVDI2PDIrr,
     I_MOVPDI2DIrr,
@@ -382,6 +384,7 @@ from ..gen.registers import (
     CLS_VR256,
     R_CL,
     R_RAX,
+    R_RBP,
     R_RCX,
     X86SubReg,
 )
@@ -1798,6 +1801,11 @@ def _isel_builtin(
         saved = ctx.value_map[g.result_value(llvm_call)]
         assert isinstance(saved, Value)
         return state, saved
+
+    if target_name in ("llvm.frameaddress", "llvm.frameaddress.p0"):
+        return _isel_builtin_state(ctx, llvm_call), _isel_frame_address(
+            ctx, llvm_call, source_operands
+        )
 
     if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
         pointer = source_operands[-1]
@@ -3407,6 +3415,31 @@ def _float_bits(source_type: LLVMType) -> int:
     if source_type is typ_double:
         return 64
     raise ValueError("Only scalar float and double are supported")
+
+
+def _isel_frame_address(
+    ctx: X86ISel, llvm_call: Operation, source_operands: list[Value]
+) -> Value:
+    """`llvm.frameaddress(0)`: the frame pointer, which the function then
+    keeps (`decide_frame_pointer()`), as LLVM's `setFrameAddressIsTaken()`
+    makes `hasFP()` true. RBP points at the frame record, the caller's RBP
+    saved below the return address. Instruction selection reads RBP's
+    entry value here; setting the frame up replaces that with the frame
+    pointer it defines. Frames further up would need loads through the
+    records and are not supported."""
+    level = source_operands[1] if len(source_operands) == 2 else None
+    if level is None or g.int_constant(level) != 0:
+        raise ValueError(
+            "llvm.frameaddress is supported for the current frame (level 0) only"
+        )
+    ctx.function.add_property(FRAME_ADDRESS_TAKEN)
+    entry_rbp = next(
+        callee_saved.entry
+        for callee_saved in ctx.callee_saves
+        if isinstance(callee_saved.entry.type, FixedRegisterResult)
+        and callee_saved.entry.type.register is R_RBP
+    )
+    return _register_move(ctx, isel_parent(ctx, llvm_call), I_MOV64rr, entry_rbp)
 
 
 def _register_move(

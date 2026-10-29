@@ -45,6 +45,9 @@ BLOCKS_LAYOUTED = Property("BLOCKS_LAYOUTED")
 # The body moves the stack pointer, for dynamic allocas: stack objects are
 # addressed through the frame pointer.
 DYNAMIC_STACK = Property("DYNAMIC_STACK")
+# The body reads its frame's address (`llvm.frameaddress`): the function
+# keeps a frame pointer.
+FRAME_ADDRESS_TAKEN = Property("FRAME_ADDRESS_TAKEN")
 
 # How each property spells itself in the function header. The printer walks
 # this in order and the parser matches against it, so the two cannot drift.
@@ -55,6 +58,7 @@ FUNCTION_PROPERTY_KEYWORDS: tuple[tuple[Property, str], ...] = (
     (FRAME_LOWERED, "frame_lowered"),
     (BLOCKS_LAYOUTED, "blocks_layouted"),
     (DYNAMIC_STACK, "dynamic_stack"),
+    (FRAME_ADDRESS_TAKEN, "frame_address_taken"),
 )
 
 

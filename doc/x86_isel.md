@@ -2434,6 +2434,17 @@ Emission and costing now consume those ordinary instructions. A prologue at
 the entry goes before all scheduled entry instructions, so its flags result
 cannot overwrite a live flags value.
 
+`llvm.frameaddress(0)`, which CPython's checks of the C stack read, is a
+copy of RBP's entry value and marks the function `FRAME_ADDRESS_TAKEN`
+(`frame_address_taken` in MIR). `decide_frame_pointer()` then gives it a
+frame pointer, as LLVM's `setFrameAddressIsTaken()` makes `hasFP()` true,
+whatever its `"frame-pointer"` attribute says. Setting the frame up stores
+the caller's RBP below the return address and points RBP there, the record
+`push %rbp; mov %rsp, %rbp` would make, and replaces the body's reads of
+RBP's entry value with the frame pointer: the copy yields the frame
+address. The frames of callers, levels above 0, would take one load
+through the records per level; selection refuses them.
+
 ### Pushing callee-saved registers
 
 Callee-saved registers are not saved by the prologue as such: the caller's
