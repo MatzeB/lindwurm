@@ -41,6 +41,15 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: wide integer arguments and results, as llc passes them
+
+Branch `claude_3_i256`, `5f34366b` on main `4eb721bd`. DynamoRIO under `nice`
+on CPUs 0-3, no timing: ClamAV, mafft's pairlocalalign, CLAMR, sqlite3 and
+enc-rc4 execute the same instructions and bytes as main and have the same
+code, and all pass; none of them passes an integer wider than 128 bits. The
+calls of `test/x86/arith/wide_limbs_abi.ll` at 128 to 1000 bits pass with
+llc's build of the callers or of the callees linked to llpc's.
+
 ## 2026-10-29: wide integers in limbs; ClamAV builds
 
 Branch `claude_3_i256`, `15838553` (odd narrow memory) and `f7659192` (limbs)
