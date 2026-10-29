@@ -48,8 +48,9 @@ calls that arrives in a caller-saved register is stored before the first
 call and reloaded after each, while the callee-saved registers still hold
 the caller's values that only wait for the return; llc saves one such
 register and keeps the value there. The default-off experiment
-`call-exchange` (`63b93a9d` on main `3cbdf9cf`, branch
-`claude_3_call_spills`; doc/regalloc.md, "Exchanging a caller's value at
+`call-exchange` (`8f861d62` on main `4afed84e`, branch
+`claude_3_call_spills`, measured before the rebase onto that, on main
+`3cbdf9cf`; doc/regalloc.md, "Exchanging a caller's value at
 a call") turns such an entry value out at a call where the value's later
 reloads cost at least the copy and the entry value's save and restore.
 Three versions, from pinned worktrees (`~/bench_state_claude3_leads/wt/cs_*`):
@@ -59,7 +60,7 @@ Three versions, from pinned worktrees (`~/bench_state_claude3_leads/wt/cs_*`):
 - v2 (`60ef5bf4`): joins only outside loops with a call ahead and the
   memory edges at least as frequent; the save priced at the block it
   lands in.
-- v3 (`2711a9f2`, the same code as `63b93a9d`): the first paying register
+- v3 (`2711a9f2`, the same code as `8f861d62`): the first paying register
   in class order instead of the cheapest.
 - `exb` is `call-exchange-bytes` of the same version, which prices by bytes.
 
@@ -80,7 +81,7 @@ were measured, since nothing is promoted.
 MIR verifier running after every pass as always (work/run-tpfbg3ft,
 run-vochxotc, run-0ybsqktv), passed except for cjpeg's `GetCode`: there
 hoist_edge_moves kept an inserted `movl` in place of an equal original
-one, which the checker could not prove. The code was right; `bd3cb732`
+one, which the checker could not prove. The code was right; `089b038c`
 teaches the checker (doc/regalloc_check.md), and all 54 of cjpeg's units
 then pass. The ledger runs check each workload's output: the same
 failures in both configurations, the experiment adds none.
