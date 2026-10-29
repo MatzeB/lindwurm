@@ -179,8 +179,7 @@ each diagnosed by name and width now:
    `_isel_intrinsics.py`);
 5. the packed-vector form of wide equality (`vpxor`/`vptest`, as llc does
    for ClamAV's `cli_scanpe`), ordered comparisons as an `sbb` chain, carry
-   chains without masking their operands' top limbs, a shared full-product
-   node;
+   chains without masking their operands' top limbs;
 6. FP conversions other than float/double, recursive aggregate members (4).
 
 OpenSSL's `fe51_mul` gives a concrete full-product/zero-limb priority:

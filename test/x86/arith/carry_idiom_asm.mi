@@ -2,7 +2,8 @@
 // The carry out of an addition compared from its sum, `a + b <u a` and the
 // mirrored and negated forms, as the `add`'s carry flag, not a `cmp`; a sum
 // plus such a carry as `adc`, a difference less a borrow as `sbb`; `x &
-// 0xffffffff` as `movl` (carry_idiom.ll; cg.carry_idiom.t runs it).
+// 0xffffffff` as `movl`; the product of zero-extended words as one `mul`
+// (carry_idiom.ll; cg.carry_idiom.t runs it).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -18,6 +19,7 @@ declare void @add_pair(ptr, i64, i64, i64, i64)
 declare void @sub_pair(ptr, i64, i64, i64, i64)
 declare i64 @low_half(i64)
 declare i64 @mul_add_words(ptr, ptr, i64, i64)
+declare i64 @zext_product(ptr, i64, i64)
 }
 g = import generic
 func @carry_a {
@@ -384,6 +386,30 @@ func @mul_add_words {
 // 	.cfi_restore %r12
 // 	.cfi_restore %rbx
 // 	xorl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @zext_product {
+  ^entry(%0:state, %low:llvm<ptr>, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i128> = g.iconst [64]
+    %x:llvm<i128> = g.zext %a
+    %y:llvm<i128> = g.zext %b
+    %p:llvm<i128> = g.mul %x, %y
+    %l:llvm<i64> = g.trunc %p
+    %2:state = g.store %l, %low, %0
+    %s:llvm<i128> = g.lshr %p, %1
+    %h:llvm<i64> = g.trunc %s
+    g.return
+    > ^exit %2, %h
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// zext_product:
+// 	.cfi_startproc
+// 	movq	%rsi, %rax
+// 	mulq	%rdx
+// 	movq	%rax, (%rdi)
+// 	movq	%rdx, %rax
 // 	retq
 // 	.cfi_endproc
 // ```

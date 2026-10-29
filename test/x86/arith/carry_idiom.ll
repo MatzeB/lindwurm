@@ -146,3 +146,17 @@ done:
   %result = phi i64 [ 0, %entry ], [ %next, %loop ]
   ret i64 %result
 }
+
+; The 128-bit product of two zero-extended words, as fe51_mul and bignum
+; code compute it: one `mul` for both halves, no cross products of the zero
+; high limbs; the low half stored, the high half returned.
+define i64 @zext_product(ptr %low, i64 %a, i64 %b) {
+  %x = zext i64 %a to i128
+  %y = zext i64 %b to i128
+  %p = mul i128 %x, %y
+  %l = trunc i128 %p to i64
+  store i64 %l, ptr %low
+  %s = lshr i128 %p, 64
+  %h = trunc i128 %s to i64
+  ret i64 %h
+}

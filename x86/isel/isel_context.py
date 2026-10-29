@@ -70,6 +70,9 @@ class X86ISel(ISelContext):
         default_factory=dict, repr=False
     )
     shared_fcmp_flags: dict[Operation, Value] = field(default_factory=dict, repr=False)
+    # The low half of each `g.umul_high` selected so far, in RAX of its
+    # `mul` (`_full_product_low()`).
+    full_products: dict[Operation, Value] = field(default_factory=dict, repr=False)
     # The result and EFLAGS of each carry chain link selected so far
     # (x86/isel/_isel_carry.py).
     carry_links: dict[Operation, tuple[Value, Value]] = field(

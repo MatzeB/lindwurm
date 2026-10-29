@@ -122,9 +122,18 @@ def _fold(
         if g.int_constant(right) == 0 or g.int_constant(left) == 0:
             return left
         return None
+    a, b = g.int_constant(left), g.int_constant(right)
+    if name is ops.I_Mul:
+        # The cross products with the zero limbs of an extended factor.
+        if a == 0 or b == 0:
+            return _constant(anchor, 0)
+        if b == 1:
+            return left
+        if a == 1:
+            return right
+        return None
     if name not in (ops.I_And, ops.I_Or, ops.I_Xor, ops.I_Add, ops.I_Sub):
         return None
-    a, b = g.int_constant(left), g.int_constant(right)
     if b == 0 and name is not ops.I_And:
         return left
     if a == 0 and name in (ops.I_Or, ops.I_Xor, ops.I_Add):

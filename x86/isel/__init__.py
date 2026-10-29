@@ -4608,15 +4608,41 @@ def _isel_xor(ctx: X86ISel, llvm_xor: Operation) -> Value:
 
 
 def _isel_umul_high(ctx: X86ISel, source: Operation) -> Value:
+    """`mul`, whose low half in RAX a `g.mul` of the same factors takes
+    (`_full_product_low()`)."""
     lhs, rhs = g.data_inputs(source)
     assert g.value_type(lhs) == g.value_type(rhs) == LLVMIntegerType(64)
     operation = new_mi_operation(I_MUL64r, isel_parent(ctx, source))
     _isel_reg_op(ctx, operation, I_MUL64r.OP_RAX, lhs)
     _isel_reg_op(ctx, operation, I_MUL64r.OP_src1, rhs)
-    add_reg_res(operation, I_MUL64r.RES_RAX)
+    low = add_reg_res(operation, I_MUL64r.RES_RAX)
     high = add_reg_res(operation, I_MUL64r.RES_RDX)
     add_reg_res(operation, I_MUL64r.RES_EFLAGS)
+    ctx.full_products[source] = low
     return high
+
+
+def _full_product_low(ctx: X86ISel, llvm_mul: Operation) -> Value | None:
+    """The low half of a 64-bit product whose high half a `g.umul_high` of
+    the same factors in the same block computes, as wide multiplication
+    makes them: the `mul` that computes the high half has it in RAX, as
+    LLVM's UMUL_LOHI gives both halves."""
+    lhs, rhs = g.data_inputs(llvm_mul)
+    if _gpr_bits(llvm_mul.results[0]) != 64:
+        return None
+    for use in g.data_uses(lhs):
+        if not isinstance(use, OpOperand):
+            continue
+        user = use.owner
+        if (
+            user.name is generic_ops.I_UMulHigh
+            and user.block is llvm_mul.block
+            and {*g.data_inputs(user)} == {lhs, rhs}
+        ):
+            if user not in ctx.full_products:
+                _isel_value_now(ctx, user.results[0])
+            return ctx.full_products.get(user)
+    return None
 
 
 def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
@@ -4629,6 +4655,8 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_mul)) is not None:
         assert isinstance(result, Value)
         return result
+    if (low := _full_product_low(ctx, llvm_mul)) is not None:
+        return low
     lhs, rhs = g.data_inputs(llvm_mul)
     if _match_immediate_simple(lhs) is not None:
         lhs, rhs = rhs, lhs

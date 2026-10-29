@@ -62,7 +62,10 @@ join still read would have two readers and could not fold into the other.
 - Multiplication computes, for two limbs, the low product and its unsigned
   high half (`g.umul_high`), then adds the low halves of the two cross
   products to the high result. The high-by-high product falls outside the
-  result. Wider multiplication is rejected (Remaining work).
+  result. A cross product with a zero limb, as of a zero-extended factor,
+  folds away, and x86 takes the low product from the `mul` that computes
+  the high half, so `zext(a) * zext(b)` is one `mul`. Wider multiplication
+  is rejected (Remaining work).
 - Equality xors the limbs and ors the differences together, in a chain,
   then compares that with zero once, as LLVM does for every expanded width;
   the halves give LLVM a tree of the same operations. Two limbs used to
@@ -221,9 +224,9 @@ Ranked by how likely code needs them; TODO.md item 3 tracks them:
    (`ExpandLargeDivRem`); runtime helpers for i65..i127.
 4. Bit counts, byte swaps and bit reversal, funnel shifts and rotates,
    overflow and saturating intrinsics on wide integers.
-5. The packed-vector form of wide equality, ordered comparisons as a
-   subtraction chain of `sbb` (as LLVM's x86 backend compares), and a shared
-   full-product node for multiplication; the carry chains could also skip
+5. The packed-vector form of wide equality and ordered comparisons as a
+   subtraction chain of `sbb` (as LLVM's x86 backend compares); the carry
+   chains could also skip
    masking the top limbs of their operands, which only reach the bits above
    the width that the result masks.
 6. Conversions involving floating-point formats other than float/double;

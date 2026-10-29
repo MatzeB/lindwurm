@@ -15,6 +15,7 @@ declare void @add_pair(ptr, i64, i64, i64, i64)
 declare void @sub_pair(ptr, i64, i64, i64, i64)
 declare i64 @low_half(i64)
 declare i64 @mul_add_words(ptr, ptr, i64, i64)
+declare i64 @zext_product(ptr, i64, i64)
 declare i32 @puts(ptr)
 declare i32 @memcmp(ptr, ptr, i64)
 
@@ -60,7 +61,10 @@ pass:
 @n11 = private constant [14 x i8] c"mul_add_words\00"
 @n12 = private constant [16 x i8] c"mul_add_words_r\00"
 
+@zp_name = private constant [13 x i8] c"zext_product\00"
+
 define i32 @main() {
+  %zl = alloca i64, align 8
   %out = alloca [2 x i64], align 16
   %v0 = call i64 @carry_a(i64 0, i64 0)
   %c0 = icmp eq i64 %v0, 0
@@ -1646,5 +1650,47 @@ define i32 @main() {
   %em = call i32 @report(i1 %cm, ptr @n12)
   %st = add i32 %s389, %et
   %sm = add i32 %st, %em
-  ret i32 %sm
+  %zh0 = call i64 @zext_product(ptr %zl, i64 -1, i64 -1)
+  %zlv0 = load i64, ptr %zl
+  %zch0 = icmp eq i64 %zh0, -2
+  %zcl0 = icmp eq i64 %zlv0, 1
+  %zc0 = and i1 %zch0, %zcl0
+  %ze0 = call i32 @report(i1 %zc0, ptr @zp_name)
+  %zh1 = call i64 @zext_product(ptr %zl, i64 -1, i64 2)
+  %zlv1 = load i64, ptr %zl
+  %zch1 = icmp eq i64 %zh1, 1
+  %zcl1 = icmp eq i64 %zlv1, -2
+  %zc1 = and i1 %zch1, %zcl1
+  %ze1 = call i32 @report(i1 %zc1, ptr @zp_name)
+  %zh2 = call i64 @zext_product(ptr %zl, i64 -9223372036854775808, i64 2)
+  %zlv2 = load i64, ptr %zl
+  %zch2 = icmp eq i64 %zh2, 1
+  %zcl2 = icmp eq i64 %zlv2, 0
+  %zc2 = and i1 %zch2, %zcl2
+  %ze2 = call i32 @report(i1 %zc2, ptr @zp_name)
+  %zh3 = call i64 @zext_product(ptr %zl, i64 1311768467463790320, i64 -81985529216486896)
+  %zlv3 = load i64, ptr %zl
+  %zch3 = icmp eq i64 %zh3, 1305938385386173474
+  %zcl3 = icmp eq i64 %zlv3, 2552847189736476416
+  %zc3 = and i1 %zch3, %zcl3
+  %ze3 = call i32 @report(i1 %zc3, ptr @zp_name)
+  %zh4 = call i64 @zext_product(ptr %zl, i64 0, i64 -1)
+  %zlv4 = load i64, ptr %zl
+  %zch4 = icmp eq i64 %zh4, 0
+  %zcl4 = icmp eq i64 %zlv4, 0
+  %zc4 = and i1 %zch4, %zcl4
+  %ze4 = call i32 @report(i1 %zc4, ptr @zp_name)
+  %zh5 = call i64 @zext_product(ptr %zl, i64 3, i64 5)
+  %zlv5 = load i64, ptr %zl
+  %zch5 = icmp eq i64 %zh5, 0
+  %zcl5 = icmp eq i64 %zlv5, 15
+  %zc5 = and i1 %zch5, %zcl5
+  %ze5 = call i32 @report(i1 %zc5, ptr @zp_name)
+  %zs0 = add i32 %sm, %ze0
+  %zs1 = add i32 %zs0, %ze1
+  %zs2 = add i32 %zs1, %ze2
+  %zs3 = add i32 %zs2, %ze3
+  %zs4 = add i32 %zs3, %ze4
+  %zs5 = add i32 %zs4, %ze5
+  ret i32 %zs5
 }

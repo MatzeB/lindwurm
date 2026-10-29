@@ -82,14 +82,11 @@ func @wide_mul {
 // wide_mul:
 // 	.cfi_startproc
 // 	imulq	%rdi, %rcx
+// 	imulq	%rdx, %rsi
 // 	movq	%rdi, %rax
-// 	movq	%rdx, %r8
 // 	mulq	%rdx
 // 	addq	%rcx, %rdx
-// 	imulq	%r8, %rsi
 // 	addq	%rsi, %rdx
-// 	movq	%rdi, %rax
-// 	imulq	%r8, %rax
 // 	retq
 // 	.cfi_endproc
 // ```
