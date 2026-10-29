@@ -23,6 +23,21 @@ from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.policy import X86Policy
 
+# Target intrinsics that are one instruction, by the name of its SSE form
+# (selection takes the VEX and YMM forms from it), and their vector width:
+# what hand-written SSE and AVX2 code calls, as OpenSSL's base64 encoder.
+# `pblendvb` takes its mask third.
+TARGET_INSTRUCTIONS: dict[str, tuple[str, int]] = {
+    "llvm.x86.ssse3.pshuf.b.128": ("I_PSHUFBrr", 128),
+    "llvm.x86.avx2.pshuf.b": ("I_PSHUFBrr", 256),
+    "llvm.x86.sse2.pmulhu.w": ("I_PMULHUWrr", 128),
+    "llvm.x86.avx2.pmulhu.w": ("I_PMULHUWrr", 256),
+    "llvm.x86.sse2.pmulh.w": ("I_PMULHWrr", 128),
+    "llvm.x86.avx2.pmulh.w": ("I_PMULHWrr", 256),
+    "llvm.x86.sse41.pblendvb": ("I_PBLENDVBrr0", 128),
+    "llvm.x86.avx2.pblendvb": ("I_PBLENDVBrr0", 256),
+}
+
 
 def element_bits(typ: VectorType) -> int:
     if typ.scalable:

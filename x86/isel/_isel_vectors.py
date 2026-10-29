@@ -50,7 +50,12 @@ from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
 from x86.gen.registers import CLS_VR128, CLS_VR256, X86SubReg
 from x86.isel.isel_context import X86ISel
-from x86.isel.vector import element_bits, lane_index, vector_bits
+from x86.isel.vector import (
+    TARGET_INSTRUCTIONS,
+    element_bits,
+    lane_index,
+    vector_bits,
+)
 
 from ..instruction_lists import FMA_FORMS, PACKED_MEMORY_FORMS, ROUNDING_IMMEDIATES
 from ..operands import (
@@ -2625,6 +2630,39 @@ def select_constant_divrem(
     return _binary(ctx, block, pack, halves[0], halves[-1])
 
 
+def _target_instruction(ctx: X86ISel, call: Operation, name: str) -> Value:
+    """A target intrinsic that is one instruction (`TARGET_INSTRUCTIONS`):
+    the YMM form for one of 256 bits; `pblendvb` takes the second operand
+    where the mask's byte has its sign bit set, its legacy form the mask
+    in XMM0."""
+    op_name, bits = TARGET_INSTRUCTIONS[name]
+    arguments = g.call_arguments(call)
+    typ = g.attr(call, "function_type").return_type
+    if (
+        not isinstance(typ, VectorType)
+        or vector_bits(typ) != bits
+        or any(g.value_type(argument) != typ for argument in arguments)
+        or (bits == 256 and X86Feature.FeatureAVX2 not in ctx.policy.features)
+    ):
+        raise ValueError(f"Invalid or unsupported vector intrinsic: {name}")
+    block = isel_parent(ctx, call)
+    op = getattr(ins, op_name)
+    if op is not ins.I_PBLENDVBrr0:
+        a, b = arguments
+        return _binary(ctx, block, op, a, b)
+    a, b, mask = arguments
+    if X86Feature.FeatureAVX in ctx.policy.features:
+        op = _form(ctx, ins.I_VPBLENDVBrrr)
+        operation = new_mi_operation(op, block)
+        for spec, value in ((op.OP_src1, a), (op.OP_src2, b), (op.OP_src3, mask)):
+            isel._isel_reg_op(ctx, operation, spec, value)
+        return add_reg_res(operation, op.RES_dst)
+    operation = new_mi_operation(op, block)
+    for spec, value in ((op.OP_XMM0, mask), (op.OP_src1, a), (op.OP_src2, b)):
+        isel._isel_reg_op(ctx, operation, spec, value)
+    return add_reg_res(operation, op.RES_dst)
+
+
 _MOVMSK = {
     "llvm.x86.sse2.pmovmskb.128": "I_PMOVMSKBrr",
     "llvm.x86.sse.movmsk.ps": "I_MOVMSKPSrr",
@@ -2888,6 +2926,8 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
                 ctx, isel_parent(ctx, call), ins.I_PMADDWDrr, arguments[0], arguments[1]
             )
         )
+    if name in TARGET_INSTRUCTIONS:
+        return _target_instruction(ctx, call, name)
     if name in _MOVMSK:
         # The sign bits of the lanes, in a 32-bit register.
         (source,) = g.call_arguments(call)

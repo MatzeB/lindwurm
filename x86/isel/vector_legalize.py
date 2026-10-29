@@ -60,7 +60,12 @@ from x86.isel.integer_minmax import (
 from x86.isel.integer_multiply import PMADD_INTRINSICS, combine_word_products
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
-from x86.isel.vector import element_bits, lane_only, require_vector_features
+from x86.isel.vector import (
+    TARGET_INSTRUCTIONS,
+    element_bits,
+    lane_only,
+    require_vector_features,
+)
 from x86.isel.vector_shifts import (
     scalar_splat,
     uniform_shift_opcode,
@@ -575,6 +580,9 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         return True
     if name is ops.I_Call:
         target = g.attr(operation.operands[0].value, "name", "") or ""
+        if target in TARGET_INSTRUCTIONS:
+            # An AVX2 intrinsic of 256 bits is its YMM instruction.
+            return TARGET_INSTRUCTIONS[target][1] == 256
         if target in PMADD_INTRINSICS:
             return target == "llvm.x86.avx2.pmadd.wd"
         if target.startswith("llvm.vector.reduce."):
