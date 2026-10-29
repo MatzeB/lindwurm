@@ -41,6 +41,266 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: xz / LZMA corpus suite and native-asm coverage gap
+
+New independent repository `~/dev/xz_bench`, branch `codex_2_xz_suite`,
+commits `eb23747` (suite) and `46b51de` (portable-C policy plus retained
+native-asm failure). Main measurements below use **compiler main
+`2a91667f`**, run from documentation-only commit `1beeff8d`. No backend
+changes were made. All performance data here are instruction counts or code
+sizes; no wall-time, cycle or `perf` measurements were taken.
+
+**Release provenance.** [The current maintained release is v5.8.4](https://github.com/tukaani-project/xz/releases/tag/v5.8.4),
+peeled Git commit `d3e650e63c110e830fd5391e7f8b45df0b91d3da`, tag object
+`9151b328e76bbc468aa64f85c741886b6227cec1`, recursive hash
+`sha256-X7Jon7y0c/NfRPr+Jr4yhsYB3jSHmZqUi5aJnKPh8Ow=`.
+The flake fetches that Git tree, not release assets, and configures it with
+CMake. It never runs the release-tarball Autotools/m4 path. This is a
+maintainer-verified post-cleanup stable release; upstream's incident notes
+identify the compromised 5.6.0/5.6.1 tarballs and explain that the trigger
+was absent from Git. The README links those notes and records the source
+provenance without claiming an independent security audit.
+
+liblzma code is 0BSD; the fetched tree's other GPL/LGPL tools are outside
+the target, with all license files retained. Driver/suite code is MIT.
+Corpora have the same mixed Silesia / public-domain Canterbury terms as the
+other compression suites and are fetched, never committed.
+
+**Packages and inputs.** The split flake exposes `sources`, `workload`,
+`corpus`, `benchmark`/`default`, plus `sources-native-range` and
+`benchmark-native-range`. Sources contain the driver and 64 library C units
+directly in one executable, using upstream CMake selection/definitions;
+no precompiled liblzma is linked. Workload/reference outputs have no
+compiler or compiled-program dependency. There is no `bench.toml`: every
+workload has substantial fixed work and uses timed defaults, although this
+round deliberately disabled timing.
+
+The corpus derivation, lock, hashes and CRLF restoration are reused unchanged
+from zlib suite `1565a60`, originating in zstd suite
+`e71fb9c8bd5b7f6e39baaa7d7c76ac30901b405e`. It resolves to the same
+`/nix/store/6cscnjqjfzpmz5j3cf5x414fq3bs4nrg-zstd-bench-corpus`, pinning
+zlib-ng/corpora `fd01e05b0e8d1736e7178427297f3790402d4bf4`. A synthetic
+120,000-byte branch pattern is generated in the workload independently of
+compilers: `e8 01 01 01 ff 90 e9 01 01 01 ff 90`, repeated 10,000 times.
+Its SHA-256 is
+`707818f0c71a8f323e34f4e62165204c84a47ff3d871426f1541a8b351d0e2a8`;
+native and store copies agree. It makes x86 BCJ conversions meaningful
+without depending on where executable sections begin in a corpus prefix.
+
+**Configuration.** Threading is disabled (`XZ_THREADS=no`), with only
+single-thread encoder/decoder APIs. LZMA1/LZMA2, x86 BCJ and delta are
+selected, with HC3/HC4/BT4; other architecture filters, MicroLZMA, lzip and
+CLI tools are omitted. Other unused APIs from selected units still
+contribute to static code size. Preset dictionaries are not silently reduced.
+
+CRC32/CRC64 use generic slicing tables (`XZ_CLMUL_CRC=OFF`,
+`XZ_ASM_I386=OFF`, `XZ_SMALL=OFF`), and SHA256 uses internal C
+(`XZ_EXTERNAL_SHA256=OFF`). Current upstream normally permits direct
+CLMUL or constructor/function-pointer dispatch; its liblzma sources contain
+no ELF ifunc implementation. Both measured executables have **no IFUNC
+symbols and no CLMUL instructions**, verified with readelf/objdump and
+retained in `checksum-policy-audit.json`. A fixed hardware path can also be
+deterministic, but these comparisons deliberately scope checksums to portable
+C and do not represent production CLMUL checksum performance. Compiler
+vectorization of other code remains enabled.
+
+**Original default-asm failure, retained separately.** The first suite
+used upstream's x86 range-decoder default `LZMA_RANGE_DECODER_CONFIG=0x1F0`.
+All llc workloads build, check and profile, but llpc stops at
+`lzma_decoder.c` / `lzma_decode`: `InlineAsmError: inline asm early-clobber
+output`. Its hand-written asm uses multiple `=&r` outputs, including ties.
+The same full-unit rejection reproduces on current main `2a91667f`.
+Other units compile; the seven units after the first failure were audited
+individually rather than treated as seven additional failures.
+
+The selector intentionally rejects early-clobber outputs. Supporting them
+requires the corresponding allocation/interference rules, including tied
+inputs; dropping the rejection would be unsafe. This task leaves it intact.
+`xz_bench/reproducers/early_clobber.ll` is a small isolated constraint case
+further minimized with LLVM 23 llvm-reduce, requiring this exact failure;
+llc accepts it. `early_clobber_input.ll` retains a nonconstant input:
+
+```llvm
+define i32 @early_clobber(i32 %input) {
+  %out = call i32 asm "movl $$0, $0; addl $1, $0", "=&r,r,~{cc}"(i32 %input)
+  ret i32 %out
+}
+```
+
+The main suite instead pins upstream's documented branchless **portable-C
+range decoder mask `0x003`**, so decoder instructions are generated by the
+compiler. `benchmark-native-range` retains the original default-asm path
+with the same data and oracle. This is a suite configuration choice, not a
+backend repair or a claim that llpc accepts the native asm. Native-asm
+counts/results are not mixed into the portable-C comparison below.
+The original failed run is preserved as `reports/xz.{json,log}`,
+`work/run-bajrg6en`, compiler main `ddb6edae`, source content hash
+`22b7dd935a4b0ea74d065094e5ec1a4bd3a29ab10cf97347d16c07427d12df3a`.
+Its package output was
+`/nix/store/5fxzhhwvk87qgmar3vwxzfqknjw8ig4v-xz-bench-5.8.4`.
+
+**References.** Deliberate regeneration through
+`nix develop -c scripts/regen-references` passes with pinned clang 21.1.8,
+repeated clang output, and GCC 15.3.0. References remain byte-identical when
+moving from native asm to portable C. The independent checker covers 144
+boundary/preset/format/filter/check cases per compiler: empty and short
+inputs, XXH64 block boundaries and branch-like data. System xz/liblzma 5.8.4
+compression is byte-identical with explicit presets, filters, checks,
+`--threads=1`, fixed memory policy and XZ_OPT/XZ_DEFAULTS removed. CLI
+decoding restores exact bytes; its streams also enter both driver decoder
+paths. Python lzma independently decodes xz/alone streams and xxhsum checks
+input/frame hashes. Truncation, checksum corruption and malformed options
+are rejected. No derivation compiles/runs a program to generate an oracle.
+
+**Workloads.** Every case visits all fifteen corpus files:
+
+| Workload | Fixed work |
+|---|---|
+| fast | 256 KiB/file, xz presets 0/3, CRC64 |
+| normal | 256 KiB/file, xz presets 6/9/9e, CRC64 |
+| containers | 128 KiB/file, alone/raw LZMA1, presets 3/6 |
+| filters-checks | 128 KiB/file plus branch input, preset 6, x86/delta(dist=4)/x86-then-delta, each with CRC32/CRC64/SHA256 |
+| decode | 512 KiB/file, preset 3 xz/CRC64, eight decodes |
+
+Every stream is decoded at least twice: full-buffer/one-shot and streaming
+with at most 113 compressed input / 127 output bytes per call. xz uses
+`lzma_stream_buffer_decode` and `lzma_stream_decoder`; raw uses its matching
+buffer/stream APIs; alone has no one-shot API and uses full-buffer and
+streamed `lzma_alone_decoder`. Every decode checks stream end, exact input
+consumption, decoded size, byte equality and a canary, after resetting the
+output buffer. xz/alone decoders have a fixed 256 MiB limit; raw dictionaries
+are explicitly pinned. Encoder input
+and output chunks are 64 KiB / 16 KiB, without intermediate flushes.
+
+**Portable-C measurement.** LLVM 23.1.0 shared optimized IR,
+`-march=native` (Raptor Lake), default DynamoRIO 11.3.0, `nice -n 19`,
+CPUs 4–15, one sequential build/profile worker. Compiler source content
+hash, including generated tables:
+`dd9bc17d735cc36ff15d082f2886d38201292b1626b61239200f78007b650f6c`.
+Shared IR hash:
+`7adcd7e029e14107589d56275756e0b28db60978a366785c458ea94130dc9c9c`.
+Portable package:
+`/nix/store/pdpn2gwsw6mwylhwls02q66i52ild39a-xz-bench-5.8.4`;
+explicit native-range package:
+`/nix/store/wbaz2h7gmndk1axskdz8b621c6hjg5jv-xz-bench-native-range-5.8.4`.
+
+```sh
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
+  --state ~/llparse_bench_state_codex2_xz \
+  --external-flake xz=$HOME/dev/xz_bench \
+  -c llpc -c llc -e '' --core any -j 1 --code-bytes \
+  --profile-summary --summary-top 15 \
+  --json ~/llparse_bench_state_codex2_xz/reports/xz-portable.json
+```
+
+**All 65 units compile and all five portable-C workloads pass in both
+configurations**, natively and under DynamoRIO, against committed references.
+No profiler fallback was used. Profiles confirm fast/normal optimum parsing,
+`lzma_lzma_encode`, `rc_encode`, `lzma_decode`, `lz_decode`, HC4 and BT4 finders,
+x86/delta filters, CRC32/CRC64 and SHA256. Range-decoder helpers are inlined
+into `lzma_decode`; encoder range work also appears in `rc_encode`.
+
+Whole-process instructions include shared libraries and executed padding.
+Deltas are llpc minus llc, percentages relative to llc:
+
+| Workload | llc instructions | llpc instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| containers | 7,827,860,268 | 7,564,497,531 | -263,362,737 | -3.36% |
+| decode | 9,312,845,434 | 8,695,131,965 | -617,713,469 | -6.63% |
+| fast | 4,476,544,453 | 4,308,287,556 | -168,256,897 | -3.76% |
+| filters-checks | 27,413,497,393 | 26,604,445,385 | -809,052,008 | -2.95% |
+| normal | 19,233,398,046 | 18,805,826,117 | -427,571,929 | -2.22% |
+| **Sum** | **68,264,145,594** | **65,978,188,554** | **-2,285,957,040** | **-3.35%** |
+
+All five instruction totals improve. **Static code regresses**, however;
+all workloads share one byte-identical executable per configuration, so
+count it once:
+
+| Unique program code, excluding alignment padding | llc | llpc | Delta |
+|---|---:|---:|---:|
+| Static instructions | 28,768 | 33,103 | +4,335 (+15.07%) |
+| **Static instruction bytes** | **113,272** | **137,828** | **+24,556 (+21.68%)** |
+
+Bytes are instruction encodings from compiled objects, excluding global
+data and padding, not whole ELF file sizes. Unused selected-library APIs
+contribute. The largest byte increases are `lzma_decode` (+2,092),
+`stream_decode` (+1,580), driver `main` (+1,552), `lzma_lzma_optimum_normal`
+(+1,157) and `lzma_str_list_filters` (+983). Small byte reductions include
+`lzma_filters_update` (-65), `lzma_mt_block_size` (-27) and
+`lzma_properties_size` (-24).
+
+**Exclusive per-function gaps**, aggregated over all workloads by symbol;
+helper names shared by units can be combined. Percentages use that function's
+llc instructions. Executable instruction totals (including padding) are
+67,850,409,481 / 65,564,452,604; libraries account for the remaining -163
+instructions of the whole-process delta.
+
+Largest increases:
+
+| Function | llc instructions | llpc instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| `lzma_mf_bt4_find` | 10,040,890,066 | 11,154,215,319 | +1,113,325,253 | +11.09% |
+| `x86_code` | 278,179,743 | 350,194,206 | +72,014,463 | +25.89% |
+| `lzma_lzma_optimum_fast` | 647,289,059 | 715,889,858 | +68,600,799 | +10.60% |
+| `lzma_crc64` | 613,977,097 | 647,534,696 | +33,557,599 | +5.47% |
+| `rc_encode` | 5,304,932,548 | 5,337,577,986 | +32,645,438 | +0.62% |
+| `xxh64` (driver) | 251,187,530 | 283,076,615 | +31,889,085 | +12.70% |
+
+Largest reductions:
+
+| Function | llc instructions | llpc instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| `lzma_lzma_optimum_normal` | 23,590,004,208 | 21,995,347,175 | -1,594,657,033 | -6.76% |
+| `lzma_decode` | 15,732,433,135 | 14,157,234,746 | -1,575,198,389 | -10.01% |
+| `lzma_lzma_encode` | 2,188,302,401 | 2,082,714,664 | -105,587,737 | -4.83% |
+| `hc_find_func` | 1,846,867,764 | 1,741,780,740 | -105,087,024 | -5.69% |
+| `lzma_mf_bt4_skip` | 2,418,286,834 | 2,326,900,257 | -91,386,577 | -3.78% |
+| `lzma_mf_find` | 769,442,425 | 687,866,188 | -81,576,237 | -10.60% |
+
+Caller rows exclude callees: a normal-parser reduction does not mean every
+match-finder it calls improves. Driver hashing is separate overhead.
+`lzma_mf_bt4_find` adds 534,451,355 RSP-relative loads and 238,467,640 stores.
+Conversely, `lzma_decode` saves 727,890,609 RSP-relative loads and 301,328,151
+stores, alongside 535,630,244 fewer register moves. Both optimized IR
+functions have no `alloca`; these are allocator/ABI stack traffic leads,
+but assigning a particular placement or allocation cause needs MIR analysis.
+RBP memory references alone are not proof of frame-pointer stack accesses.
+
+The executable's dynamic nonpadding encoded bytes **increase** from
+260,085,137,839 to 261,545,720,409 (+0.56%) despite fewer instructions.
+Thus neither instruction savings nor code size establishes a cycle or
+elapsed-time result. The main comparison is portable C, not upstream's
+production x86 asm/CLMUL configuration.
+
+**Artifacts.** `~/llparse_bench_state_codex2_xz/reports/` contains
+`xz-portable.{json,log}`, `dynamic-portable.{txt,json}`,
+`static-portable.{txt,json}`, `function-totals-portable.json`,
+`static-function-deltas-portable.json`, `coverage-portable.json`,
+`checksum-policy-audit.json`, hot-function instruction listings, and native
+reference/build logs. Portable run: `work/run-mh3ots87`. The original
+native-asm failure has its separate `xz.{json,log}`, full current-unit error,
+remaining-unit audit and llvm-reduce artifacts. For analysis, put the pinned
+LLVM toolchain's `bin` on PATH (for objdump), then run:
+
+```sh
+python scripts/bench_diff.py dynamic RUN --a llc --b llpc --top 20 --exact
+python scripts/bench_diff.py run RUN --a llc --b llpc --top 20 --exact
+```
+
+The suite remains an explicit user opt-in outside default/full rounds.
+
+**Repository validation.** `scripts/lint.sh` passes. The full
+`scripts/test.sh` run has 8,849 passed, 450 skipped and the same Nix
+linker-wrapper negative-control failure recorded in the earlier corpus
+entries: `test_link_is_independent_of_the_nix_shell_checkout` expects
+different unnormalized RPATH hashes but receives identical hashes.
+Harness/backend/test files match main `2a91667f`; this branch changes only
+the two benchmark documents. Full output is retained in `reports/tests.log`.
+The final standalone suite is clean and evaluates to the measured portable
+store output; its reduced asm case is accepted by llc and rejected by llpc
+on current main, independently of the whole-suite build failure.
+
+
 ## 2026-10-29: saturating vector arithmetic of dword lanes, zlib's `fill_window`
 
 Branch `claude_3_satvec`, `21caf489` ("new", measured as `0c394ec3` on main
