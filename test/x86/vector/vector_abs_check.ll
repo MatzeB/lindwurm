@@ -16,9 +16,11 @@ declare i64 @abs_difference_sum(ptr, ptr)
 @name_v4i32 = private constant [10 x i8] c"abs_v4i32\00"
 @name_sum = private constant [19 x i8] c"abs_difference_sum\00"
 
-@input = internal global [4 x i64] zeroinitializer
-@other = internal global [4 x i64] zeroinitializer
-@output = internal global [4 x i64] zeroinitializer
+; The tested functions load and store whole vectors without an alignment,
+; so at their ABI alignment: 16 bytes for <2 x i64>, 32 for <4 x i64>.
+@input = internal global [4 x i64] zeroinitializer, align 32
+@other = internal global [4 x i64] zeroinitializer, align 32
+@output = internal global [4 x i64] zeroinitializer, align 32
 
 define internal void @check(i1 %ok, ptr %name) {
 entry:

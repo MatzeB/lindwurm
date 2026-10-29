@@ -4,7 +4,6 @@ import ast
 import fcntl
 import importlib.util
 import json
-import os
 import platform
 import resource
 import shlex
@@ -1764,17 +1763,27 @@ def test_link_is_independent_of_the_nix_shell_checkout(
         if not line.lstrip().startswith(".file")
     )
     benchmark = bench.Benchmark("input", source)
-    base = bench.CLANG_ENV
-    flags = base.get("NIX_LDFLAGS", "")
+    # The shell decides whether Nix's linker wrapper takes the rpath: it
+    # reads `NIX_LDFLAGS` only for the roles its markers name, and under
+    # `NIX_ENFORCE_PURITY=1` drops an rpath outside the store. The test sets
+    # these itself, so the wrapper takes it in any shell.
+    base = {
+        name: value
+        for name, value in bench.CLANG_ENV.items()
+        if not name.startswith(
+            ("NIX_LDFLAGS", "NIX_BINTOOLS_WRAPPER_TARGET_", "NIX_ENFORCE_PURITY")
+        )
+    }
+    clang = shutil.which("clang", path=base.get("PATH"))
+    nix_wrapper = (
+        clang is not None
+        and (Path(clang).resolve().parents[1] / "nix-support").is_dir()
+    )
     hashes: dict[bool, list[str]] = {True: [], False: []}
     for normalize in (True, False):
         for checkout in ("/home/user/one", "/home/user/other-checkout"):
             out = f"{checkout}/outputs/out"
-            environment = {
-                **base,
-                "out": out,
-                "NIX_LDFLAGS": f"-rpath {out}/lib {flags}",
-            }
+            environment = {**base, "out": out, "NIX_LDFLAGS": f"-rpath {out}/lib"}
             if normalize:
                 environment = bench.without_self_rpath(environment)
             monkeypatch.setattr(bench, "CLANG_ENV", environment)
@@ -1783,7 +1792,7 @@ def test_link_is_independent_of_the_nix_shell_checkout(
             asm.write_text(text + "\n")
             hashes[normalize].append(bench.file_hash(bench.link(benchmark, [asm])))
     assert hashes[True][0] == hashes[True][1]
-    if "NIX_LDFLAGS" in os.environ:
+    if nix_wrapper:
         # Nix's linker wrapper reads the flags: without the normalization the
         # checkout shows in the executable.
         assert hashes[False][0] != hashes[False][1]
