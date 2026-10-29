@@ -254,11 +254,10 @@ func @wide_div_effects {
 // 	movq	%r14, %rcx
 // 	movq	%rax, %rbx
 // 	callq	__modti3@PLT
-// 	movq	(%rsp), %rcx
-// 	addq	%rcx, %rdx
 // 	addq	%rbx, %rax
-// 	cmpq	%rbx, %rax
-// 	adcq	$0, %rdx
+// 	movq	(%rsp), %rcx
+// 	adcq	%rdx, %rcx
+// 	movq	%rcx, %rdx
 // 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 24
 // 	popq	%rbx

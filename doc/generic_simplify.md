@@ -34,7 +34,8 @@ Places that construct generic operations can therefore ask first and skip
 building an operation that would only be replaced again. No such place calls
 it yet. `simplify_generic_mir()` applies the rules to every operation with
 one data result in place until nothing changes; it leaves what became dead
-for dead code removal. An operation may also thread state -- a division
+for dead code removal. One with two, such as a link of a carry chain
+(`g.add_carry`), it leaves alone. An operation may also thread state -- a division
 that may trap does -- in which case its state result is replaced by its
 state input: a rule only replaces such an operation where its effect may go,
 as LLVM may delete a division whose trap would be undefined.

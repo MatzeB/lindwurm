@@ -47,11 +47,10 @@ func @wide_add {
 // ```output
 // wide_add:
 // 	.cfi_startproc
-// 	addq	%rcx, %rsi
-// 	leaq	(%rdi,%rdx), %rax
-// 	cmpq	%rdi, %rax
+// 	movq	%rdi, %rax
+// 	addq	%rdx, %rax
 // 	movq	%rsi, %rdx
-// 	adcq	$0, %rdx
+// 	adcq	%rcx, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -65,11 +64,10 @@ func @wide_sub {
 // ```output
 // wide_sub:
 // 	.cfi_startproc
-// 	subq	%rcx, %rsi
 // 	movq	%rdi, %rax
 // 	subq	%rdx, %rax
 // 	movq	%rsi, %rdx
-// 	sbbq	$0, %rdx
+// 	sbbq	%rcx, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -547,7 +545,6 @@ func @wide_stack_gap {
 // 	movq	8(%rsp), %rax
 // 	movq	24(%rsp), %rcx
 // 	addq	%rcx, %rax
-// 	cmpq	%rcx, %rax
 // 	movq	32(%rsp), %rdx
 // 	adcq	$0, %rdx
 // 	retq
@@ -610,11 +607,8 @@ func @wide_loop {
 // 	movq	%rsi, %rdx
 // 	.p2align	4
 // .LBB26_1:
-// 	leaq	1(%rax), %rsi
-// 	cmpq	%rax, %rsi
-// 	leaq	1(%rdx), %rdx
-// 	adcq	$0, %rdx
-// 	movq	%rsi, %rax
+// 	addq	$1, %rax
+// 	adcq	$1, %rdx
 // 	decl	%ecx
 // 	jne	.LBB26_1
 // 	retq

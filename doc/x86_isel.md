@@ -2617,7 +2617,10 @@ lane shape; the ordinary insert/extract rules move the two words between
 general registers and XMM registers.
 `g.umul_high` on i64 selects unsigned `mul`, whose RAX input and RDX output
 are ordinary fixed-register constraints; its low result and EFLAGS are also
-modeled.
+modeled. The links of carry chains, `g.add_carry` and `g.sub_borrow`, are
+`add`/`adc` and `sub`/`sbb` with the carry in CF from one link to the next,
+or `setb` and `bt $0` where it leaves the chain
+([carry chains](wide_integers.md#carry-chains)).
 
 `lower_x86_mir` expands i128 signed and unsigned division/remainder to
 `__divti3`, `__udivti3`, `__modti3` and `__umodti3`. The call inherits the

@@ -283,10 +283,10 @@ func @single_lane {
 // ```output
 // single_lane:
 // 	.cfi_startproc
-// 	leaq	(%rsi,%rsi), %rdx
-// 	leaq	(%rdi,%rdi), %rax
-// 	cmpq	%rdi, %rax
-// 	adcq	$0, %rdx
+// 	movq	%rdi, %rax
+// 	addq	%rdi, %rax
+// 	movq	%rsi, %rdx
+// 	adcq	%rsi, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```

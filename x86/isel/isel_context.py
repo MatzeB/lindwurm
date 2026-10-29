@@ -70,6 +70,11 @@ class X86ISel(ISelContext):
         default_factory=dict, repr=False
     )
     shared_fcmp_flags: dict[Operation, Value] = field(default_factory=dict, repr=False)
+    # The result and EFLAGS of each carry chain link selected so far
+    # (x86/isel/_isel_carry.py).
+    carry_links: dict[Operation, tuple[Value, Value]] = field(
+        default_factory=dict, repr=False
+    )
     # The loops of the source function, computed when a selection first
     # asks (`_flags_pin_into_loop()`).
     source_loops: LoopInfo[Block] | None = field(default=None, repr=False)

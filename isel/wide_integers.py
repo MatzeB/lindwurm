@@ -11,10 +11,16 @@ store size, with serial state edges and the original access attributes.
 Atomic accesses are not split. Poison-producing arithmetic flags may be
 dropped, but all generated shifts have counts below the word width,
 including the zero-count case. Multiplication stops at 128 bits.
+
+A WideIntegerPolicy says what a target selects beyond the limb operations
+every target has: with `carry_operations`, addition and subtraction chain
+g.add_carry and g.sub_borrow, which it must select; without, they compute
+each carry with unsigned comparisons.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from math import gcd
 from typing import Any
 
@@ -47,6 +53,19 @@ I128 = IntegerType(128)
 # grow linearly with the limbs, shifts with limbs times their logarithm;
 # beyond this an expansion would be a block of thousands of operations.
 MAX_WIDE_BITS = 4096
+
+
+@dataclass(slots=True, frozen=True)
+class WideIntegerPolicy:
+    """Target choices for lower_wide_integers(). `carry_operations`: the
+    target selects g.add_carry and g.sub_borrow on i64 limbs, as x86 does
+    with `adc` and `sbb`."""
+
+    carry_operations: bool = False
+
+
+# Comparison carries, which every target selects.
+DEFAULT_WIDE_INTEGERS = WideIntegerPolicy()
 
 
 def _wide(value: Value) -> bool:
@@ -266,13 +285,27 @@ def _bitwise(operation: Operation, lhs: Value, rhs: Value) -> Value:
     )
 
 
-def _add_sub(operation: Operation, lhs: Value, rhs: Value) -> Value:
-    """A carry chain over the limbs: each carry or borrow comes from an
-    unsigned comparison, the incoming one is added to the next limb."""
+def _add_sub(
+    operation: Operation, lhs: Value, rhs: Value, policy: WideIntegerPolicy
+) -> Value:
+    """A carry chain over the limbs up to the one with the top bit: each
+    carry or borrow comes from an unsigned comparison, the incoming one is
+    added to the next limb; or, as the policy allows, the target's carry
+    operations."""
     name = operation.name
     add = name is ops.I_Add
+    typ = g.value_type(operation.results[0])
+    assert isinstance(typ, IntegerType)
+    # The limbs above the one with the top bit keep nothing (_join()).
+    count = (typ.bits - 1) // 64 + 1
     left, right = _parts(operation, lhs), _parts(operation, rhs)
-    sums = [_emit(operation, name, a, b) for a, b in zip(left, right, strict=True)]
+    if policy.carry_operations:
+        words = _carry_chain(operation, left[:count], right[:count], add)
+        return _join(operation, words + left[count:])
+    sums = [
+        _emit(operation, name, a, b)
+        for a, b in zip(left[:count], right[:count], strict=True)
+    ]
     words = [sums[0]]
     carry: Value | None = None
     for index in range(1, len(sums)):
@@ -289,7 +322,32 @@ def _add_sub(operation: Operation, lhs: Value, rhs: Value) -> Value:
             out = _emit(operation, ops.I_Or, out, through, typ=I1)
         carry = _emit(operation, ops.I_ZExt, out)
         words.append(_emit(operation, name, sums[index], carry))
-    return _join(operation, words)
+    return _join(operation, words + left[count:])
+
+
+def _carry_chain(
+    operation: Operation, left: list[Value], right: list[Value], add: bool
+) -> list[Value]:
+    """The limbs of `left` plus or minus `right` as a chain of g.add_carry
+    or g.sub_borrow. While no carry can come in, a zero limb leaves the
+    other operand as it is: adding it, or taking it away, carries nothing."""
+    name = ops.I_AddCarry if add else ops.I_SubBorrow
+    carry: Value | None = None
+    words = []
+    for a, b in zip(left, right, strict=True):
+        if carry is None and g.int_constant(b) == 0:
+            words.append(a)
+            continue
+        if carry is None and add and g.int_constant(a) == 0:
+            words.append(b)
+            continue
+        if carry is None:
+            carry = as_value(operation.block, ConstantInt(I1, 0))
+        link = emit_before(operation, name, I64, (a, b, carry))
+        link.properties = ops.GenericAttributes(attributes={}, kind=name)
+        carry = link.add_result(LLVMValueType(I1))
+        words.append(link.results[0])
+    return words
 
 
 def _multiply(operation: Operation, lhs: Value, rhs: Value) -> Value:
@@ -611,7 +669,9 @@ def _boundary_limbs(operation: Operation) -> int:
     )
 
 
-def _rewrite(operation: Operation, layout: DataLayout) -> None:
+def _rewrite(
+    operation: Operation, layout: DataLayout, policy: WideIntegerPolicy
+) -> None:
     name = operation.name
     inputs = g.data_inputs(operation)
     if (typ := _too_wide(operation)) is not None:
@@ -663,7 +723,8 @@ def _rewrite(operation: Operation, layout: DataLayout) -> None:
     elif name in (ops.I_And, ops.I_Or, ops.I_Xor):
         result = _bitwise(operation, *inputs)
     elif name in (ops.I_Add, ops.I_Sub):
-        result = _add_sub(operation, *inputs)
+        lhs, rhs = inputs
+        result = _add_sub(operation, lhs, rhs, policy)
     elif name is ops.I_Mul:
         result = _multiply(operation, *inputs)
     elif name in (ops.I_Shl, ops.I_LShr, ops.I_AShr):
@@ -770,7 +831,11 @@ def check_wide_integers_lowered(function: MIFunction, before: str) -> None:
                 )
 
 
-def lower_wide_integers(function: MIFunction, layout: DataLayout) -> None:
+def lower_wide_integers(
+    function: MIFunction,
+    layout: DataLayout,
+    policy: WideIntegerPolicy = DEFAULT_WIDE_INTEGERS,
+) -> None:
     """Expand computations on integers wider than 64 bits into i64 limbs;
     leave joins of limbs for target boundaries."""
     wide = [
@@ -783,15 +848,10 @@ def lower_wide_integers(function: MIFunction, layout: DataLayout) -> None:
     ]
     if not wide:
         return
-    constants = {
-        operation
-        for block in function
-        for operation in block
-        if operation.name is ops.I_IConst
-    }
+    existing = {operation for block in function for operation in block}
     for operation in wide:
         if operation.block is not INVALID_BLOCK:
-            _rewrite(operation, layout)
+            _rewrite(operation, layout, policy)
     # A producer need not precede its consumer in unscheduled MIR. Resolve
     # extractions after every producer has acquired its explicit pair.
     for block in function:
@@ -802,12 +862,33 @@ def lower_wide_integers(function: MIFunction, layout: DataLayout) -> None:
                     assert isinstance(value.owner, Operation)
                     index = g.attr(operation, "indices")[0]
                     replace_pure(operation, value.owner.operands[index].value)
-    # Limb constants that folding or the bits above a width left unused.
-    for block in function:
-        for operation in tuple(block.operations):
-            if (
-                operation.name is ops.I_IConst
-                and operation not in constants
-                and not operation.results[0].uses
-            ):
-                invalidate_operation(operation)
+    _remove_unread(function, existing)
+
+
+def _remove_unread(function: MIFunction, existing: set[Operation]) -> None:
+    """Remove the pure operations the pass made that nothing reads: limb
+    constants that folding or the bits above a width left unused, and the
+    joins and masks of limbs whose readers took the limbs. Such a read
+    would keep a load from folding into the instruction that uses it."""
+    pending = [
+        operation
+        for block in function
+        for operation in block
+        if operation not in existing
+    ]
+    while pending:
+        operation = pending.pop()
+        if (
+            operation.block is INVALID_BLOCK
+            or any(result.uses for result in operation.results)
+            or any(result.type is type_state for result in operation.results)
+            or any(operand.value.type is type_state for operand in operation.operands)
+        ):
+            continue
+        producers = [operand.value.owner for operand in operation.operands]
+        invalidate_operation(operation)
+        pending.extend(
+            producer
+            for producer in producers
+            if isinstance(producer, Operation) and producer not in existing
+        )

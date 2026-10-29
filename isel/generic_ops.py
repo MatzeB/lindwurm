@@ -94,6 +94,12 @@ I_JoinIntegers = _name("join_integers")
 I_ExtractInteger = _name("extract_integer")
 # Upper half of the unsigned product of two equal-width integer operands.
 I_UMulHigh = _name("umul_high")
+# A link of a carry chain, LLVM's UADDO_CARRY and USUBO_CARRY: `a + b +
+# carry` and `a - b - borrow` of equal-width integers, with an i1 carry or
+# borrow in as the third operand and out as the second result. Only a target
+# that selects them gets them (isel/wide_integers.py, WideIntegerPolicy).
+I_AddCarry = _name("add_carry")
+I_SubBorrow = _name("sub_borrow")
 I_Trunc = _name("trunc")
 I_SExt = _name("sext")
 I_ZExt = _name("zext")

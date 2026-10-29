@@ -42,6 +42,44 @@ define void @sub_128(ptr %r, ptr %a, ptr %b) {
   ret void
 }
 
+define void @addk_128(ptr %r, ptr %a, ptr %b) {
+  %x = load i128, ptr %a, align 1
+  %y = load i128, ptr %b, align 1
+  %z = add i128 %x, 18446744073709551621
+  store i128 %z, ptr %r, align 1
+  ret void
+}
+
+define void @subk_128(ptr %r, ptr %a, ptr %b) {
+  %x = load i128, ptr %a, align 1
+  %y = load i128, ptr %b, align 1
+  %z = sub i128 %x, 1
+  store i128 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addz_128(ptr %r, ptr %a, ptr %b) {
+  %x = load i128, ptr %a, align 1
+  %y = load i128, ptr %b, align 1
+  %l = trunc i128 %y to i64
+  %e = zext i64 %l to i128
+  %z = add i128 %x, %e
+  store i128 %z, ptr %r, align 1
+  ret void
+}
+
+define void @chain_128(ptr %r, ptr %a, ptr %b) {
+  %x = load i128, ptr %a, align 1
+  %y = load i128, ptr %b, align 1
+  %s = add i128 %x, %y
+  %d = sub i128 %x, %y
+  %t = add i128 %s, %d
+  %u = sub i128 %t, %y
+  %z = add i128 %u, 1
+  store i128 %z, ptr %r, align 1
+  ret void
+}
+
 define void @shl_128(ptr %r, ptr %a, ptr %b) {
   %x = load i128, ptr %a, align 1
   %y = load i128, ptr %b, align 1
@@ -405,6 +443,44 @@ define void @sub_129(ptr %r, ptr %a, ptr %b) {
   ret void
 }
 
+define void @addk_129(ptr %r, ptr %a, ptr %b) {
+  %x = load i129, ptr %a, align 1
+  %y = load i129, ptr %b, align 1
+  %z = add i129 %x, 18446744073709551621
+  store i129 %z, ptr %r, align 1
+  ret void
+}
+
+define void @subk_129(ptr %r, ptr %a, ptr %b) {
+  %x = load i129, ptr %a, align 1
+  %y = load i129, ptr %b, align 1
+  %z = sub i129 %x, 1
+  store i129 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addz_129(ptr %r, ptr %a, ptr %b) {
+  %x = load i129, ptr %a, align 1
+  %y = load i129, ptr %b, align 1
+  %l = trunc i129 %y to i64
+  %e = zext i64 %l to i129
+  %z = add i129 %x, %e
+  store i129 %z, ptr %r, align 1
+  ret void
+}
+
+define void @chain_129(ptr %r, ptr %a, ptr %b) {
+  %x = load i129, ptr %a, align 1
+  %y = load i129, ptr %b, align 1
+  %s = add i129 %x, %y
+  %d = sub i129 %x, %y
+  %t = add i129 %s, %d
+  %u = sub i129 %t, %y
+  %z = add i129 %u, 1
+  store i129 %z, ptr %r, align 1
+  ret void
+}
+
 define void @shl_129(ptr %r, ptr %a, ptr %b) {
   %x = load i129, ptr %a, align 1
   %y = load i129, ptr %b, align 1
@@ -754,6 +830,44 @@ define void @sub_192(ptr %r, ptr %a, ptr %b) {
   %x = load i192, ptr %a, align 1
   %y = load i192, ptr %b, align 1
   %z = sub i192 %x, %y
+  store i192 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addk_192(ptr %r, ptr %a, ptr %b) {
+  %x = load i192, ptr %a, align 1
+  %y = load i192, ptr %b, align 1
+  %z = add i192 %x, 18446744073709551621
+  store i192 %z, ptr %r, align 1
+  ret void
+}
+
+define void @subk_192(ptr %r, ptr %a, ptr %b) {
+  %x = load i192, ptr %a, align 1
+  %y = load i192, ptr %b, align 1
+  %z = sub i192 %x, 1
+  store i192 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addz_192(ptr %r, ptr %a, ptr %b) {
+  %x = load i192, ptr %a, align 1
+  %y = load i192, ptr %b, align 1
+  %l = trunc i192 %y to i64
+  %e = zext i64 %l to i192
+  %z = add i192 %x, %e
+  store i192 %z, ptr %r, align 1
+  ret void
+}
+
+define void @chain_192(ptr %r, ptr %a, ptr %b) {
+  %x = load i192, ptr %a, align 1
+  %y = load i192, ptr %b, align 1
+  %s = add i192 %x, %y
+  %d = sub i192 %x, %y
+  %t = add i192 %s, %d
+  %u = sub i192 %t, %y
+  %z = add i192 %u, 1
   store i192 %z, ptr %r, align 1
   ret void
 }
@@ -1121,6 +1235,44 @@ define void @sub_256(ptr %r, ptr %a, ptr %b) {
   ret void
 }
 
+define void @addk_256(ptr %r, ptr %a, ptr %b) {
+  %x = load i256, ptr %a, align 1
+  %y = load i256, ptr %b, align 1
+  %z = add i256 %x, 18446744073709551621
+  store i256 %z, ptr %r, align 1
+  ret void
+}
+
+define void @subk_256(ptr %r, ptr %a, ptr %b) {
+  %x = load i256, ptr %a, align 1
+  %y = load i256, ptr %b, align 1
+  %z = sub i256 %x, 1
+  store i256 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addz_256(ptr %r, ptr %a, ptr %b) {
+  %x = load i256, ptr %a, align 1
+  %y = load i256, ptr %b, align 1
+  %l = trunc i256 %y to i64
+  %e = zext i64 %l to i256
+  %z = add i256 %x, %e
+  store i256 %z, ptr %r, align 1
+  ret void
+}
+
+define void @chain_256(ptr %r, ptr %a, ptr %b) {
+  %x = load i256, ptr %a, align 1
+  %y = load i256, ptr %b, align 1
+  %s = add i256 %x, %y
+  %d = sub i256 %x, %y
+  %t = add i256 %s, %d
+  %u = sub i256 %t, %y
+  %z = add i256 %u, 1
+  store i256 %z, ptr %r, align 1
+  ret void
+}
+
 define void @shl_256(ptr %r, ptr %a, ptr %b) {
   %x = load i256, ptr %a, align 1
   %y = load i256, ptr %b, align 1
@@ -1484,6 +1636,44 @@ define void @sub_257(ptr %r, ptr %a, ptr %b) {
   ret void
 }
 
+define void @addk_257(ptr %r, ptr %a, ptr %b) {
+  %x = load i257, ptr %a, align 1
+  %y = load i257, ptr %b, align 1
+  %z = add i257 %x, 18446744073709551621
+  store i257 %z, ptr %r, align 1
+  ret void
+}
+
+define void @subk_257(ptr %r, ptr %a, ptr %b) {
+  %x = load i257, ptr %a, align 1
+  %y = load i257, ptr %b, align 1
+  %z = sub i257 %x, 1
+  store i257 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addz_257(ptr %r, ptr %a, ptr %b) {
+  %x = load i257, ptr %a, align 1
+  %y = load i257, ptr %b, align 1
+  %l = trunc i257 %y to i64
+  %e = zext i64 %l to i257
+  %z = add i257 %x, %e
+  store i257 %z, ptr %r, align 1
+  ret void
+}
+
+define void @chain_257(ptr %r, ptr %a, ptr %b) {
+  %x = load i257, ptr %a, align 1
+  %y = load i257, ptr %b, align 1
+  %s = add i257 %x, %y
+  %d = sub i257 %x, %y
+  %t = add i257 %s, %d
+  %u = sub i257 %t, %y
+  %z = add i257 %u, 1
+  store i257 %z, ptr %r, align 1
+  ret void
+}
+
 define void @shl_257(ptr %r, ptr %a, ptr %b) {
   %x = load i257, ptr %a, align 1
   %y = load i257, ptr %b, align 1
@@ -1833,6 +2023,44 @@ define void @sub_512(ptr %r, ptr %a, ptr %b) {
   %x = load i512, ptr %a, align 1
   %y = load i512, ptr %b, align 1
   %z = sub i512 %x, %y
+  store i512 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addk_512(ptr %r, ptr %a, ptr %b) {
+  %x = load i512, ptr %a, align 1
+  %y = load i512, ptr %b, align 1
+  %z = add i512 %x, 18446744073709551621
+  store i512 %z, ptr %r, align 1
+  ret void
+}
+
+define void @subk_512(ptr %r, ptr %a, ptr %b) {
+  %x = load i512, ptr %a, align 1
+  %y = load i512, ptr %b, align 1
+  %z = sub i512 %x, 1
+  store i512 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addz_512(ptr %r, ptr %a, ptr %b) {
+  %x = load i512, ptr %a, align 1
+  %y = load i512, ptr %b, align 1
+  %l = trunc i512 %y to i64
+  %e = zext i64 %l to i512
+  %z = add i512 %x, %e
+  store i512 %z, ptr %r, align 1
+  ret void
+}
+
+define void @chain_512(ptr %r, ptr %a, ptr %b) {
+  %x = load i512, ptr %a, align 1
+  %y = load i512, ptr %b, align 1
+  %s = add i512 %x, %y
+  %d = sub i512 %x, %y
+  %t = add i512 %s, %d
+  %u = sub i512 %t, %y
+  %z = add i512 %u, 1
   store i512 %z, ptr %r, align 1
   ret void
 }
@@ -2196,6 +2424,44 @@ define void @sub_1000(ptr %r, ptr %a, ptr %b) {
   %x = load i1000, ptr %a, align 1
   %y = load i1000, ptr %b, align 1
   %z = sub i1000 %x, %y
+  store i1000 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addk_1000(ptr %r, ptr %a, ptr %b) {
+  %x = load i1000, ptr %a, align 1
+  %y = load i1000, ptr %b, align 1
+  %z = add i1000 %x, 18446744073709551621
+  store i1000 %z, ptr %r, align 1
+  ret void
+}
+
+define void @subk_1000(ptr %r, ptr %a, ptr %b) {
+  %x = load i1000, ptr %a, align 1
+  %y = load i1000, ptr %b, align 1
+  %z = sub i1000 %x, 1
+  store i1000 %z, ptr %r, align 1
+  ret void
+}
+
+define void @addz_1000(ptr %r, ptr %a, ptr %b) {
+  %x = load i1000, ptr %a, align 1
+  %y = load i1000, ptr %b, align 1
+  %l = trunc i1000 %y to i64
+  %e = zext i64 %l to i1000
+  %z = add i1000 %x, %e
+  store i1000 %z, ptr %r, align 1
+  ret void
+}
+
+define void @chain_1000(ptr %r, ptr %a, ptr %b) {
+  %x = load i1000, ptr %a, align 1
+  %y = load i1000, ptr %b, align 1
+  %s = add i1000 %x, %y
+  %d = sub i1000 %x, %y
+  %t = add i1000 %s, %d
+  %u = sub i1000 %t, %y
+  %z = add i1000 %u, 1
   store i1000 %z, ptr %r, align 1
   ret void
 }

@@ -53,13 +53,11 @@ func @clamav_pe {
 // 	xorq	%rsi, %rdx
 // 	orq	%rdx, %rcx
 // 	orq	%rcx, %rax
-// 	movq	24(%rdi), %rcx
-// 	movabsq	$15387392827403463041, %rdx
-// 	xorq	%rdx, %rcx
-// 	movq	43(%rdi), %rdi
+// 	movabsq	$15387392827403463041, %rcx
+// 	xorq	24(%rdi), %rcx
 // 	movabsq	$12448514431250656192, %rdx
-// 	xorq	%rdx, %rdi
-// 	orq	%rdi, %rcx
+// 	xorq	43(%rdi), %rdx
+// 	orq	%rdx, %rcx
 // 	orq	%rcx, %rax
 // 	setne	%al
 // 	movzbl	%al, %eax
@@ -97,10 +95,9 @@ func @clamav_rtf {
 // 	movq	16(%rdi), %rdx
 // 	xorq	%rcx, %rdx
 // 	orq	%rdx, %rax
-// 	movq	24(%rdi), %rdi
 // 	movabsq	$35322350018592, %rcx
-// 	xorq	%rcx, %rdi
-// 	orq	%rdi, %rax
+// 	xorq	24(%rdi), %rcx
+// 	orq	%rcx, %rax
 // 	setne	%al
 // 	movzbl	%al, %eax
 // 	retq
@@ -140,42 +137,15 @@ func @add257 {
 // 	movq	24(%rdx), %r14
 // 	movzbl	32(%rdx), %edx
 // 	andq	$1, %rdx
-// 	addq	%rdx, %rsi
-// 	addq	%rax, %r10
-// 	cmpq	%rax, %r10
-// 	leaq	(%rcx,%r11), %r11
-// 	movq	%r11, %rax
-// 	adcq	$0, %rax
-// 	xorl	%edx, %edx
-// 	cmpq	%rcx, %r11
-// 	setb	%dl
-// 	xorl	%ecx, %ecx
-// 	cmpq	%r11, %rax
-// 	setb	%cl
-// 	orl	%ecx, %edx
-// 	addq	%r8, %rbx
-// 	xorl	%ecx, %ecx
-// 	cmpq	%r8, %rbx
-// 	leaq	(%rbx,%rdx), %rdx
-// 	setb	%cl
-// 	xorl	%r8d, %r8d
-// 	cmpq	%rbx, %rdx
-// 	setb	%r8b
-// 	orl	%r8d, %ecx
-// 	addq	%r9, %r14
-// 	xorl	%r8d, %r8d
-// 	cmpq	%r9, %r14
-// 	leaq	(%r14,%rcx), %rcx
-// 	setb	%r8b
-// 	xorl	%r9d, %r9d
-// 	cmpq	%r14, %rcx
-// 	setb	%r9b
-// 	orl	%r9d, %r8d
-// 	addq	%r8, %rsi
-// 	movq	%r10, (%rdi)
-// 	movq	%rax, 8(%rdi)
-// 	movq	%rdx, 16(%rdi)
-// 	movq	%rcx, 24(%rdi)
+// 	addq	%r10, %rax
+// 	adcq	%r11, %rcx
+// 	adcq	%rbx, %r8
+// 	adcq	%r14, %r9
+// 	adcq	%rdx, %rsi
+// 	movq	%rax, (%rdi)
+// 	movq	%rcx, 8(%rdi)
+// 	movq	%r8, 16(%rdi)
+// 	movq	%r9, 24(%rdi)
 // 	andq	$1, %rsi
 // 	movb	%sil, 32(%rdi)
 // 	popq	%rax

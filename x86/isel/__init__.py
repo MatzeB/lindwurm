@@ -427,6 +427,7 @@ from ..trap import I_TRAP_KEEP
 from . import (
     _isel_atomics,
     _isel_bswap,
+    _isel_carry,
     _isel_dynamic_stack,
     _isel_eh,
     _isel_fp80,
@@ -6448,6 +6449,9 @@ def _isel_value(ctx: X86ISel, value: Value) -> Value | Forward | None:
     if isinstance(value.owner, Block):
         return _isel_parameter(ctx, value)
     operation = g.operation(value)
+    if operation.name in _isel_carry.CARRY_OPERATIONS:
+        # Two data results; the rule picks this one.
+        return _isel_carry.select_carry_value(ctx, value)
     rule = VALUE_RULES.get(operation.name)
     if rule is None:
         raise NotImplementedError(

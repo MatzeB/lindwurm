@@ -110,7 +110,11 @@ from x86.gen.features import X86Feature
 from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
-from x86.isel.legalize import X86_SCALAR_LEGALIZATION, prune_constant_pool
+from x86.isel.legalize import (
+    X86_SCALAR_LEGALIZATION,
+    X86_WIDE_INTEGERS,
+    prune_constant_pool,
+)
 from x86.isel.lower_generic import lower_x86_mir, x86_fast_sqrt
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
@@ -573,7 +577,13 @@ def _stage_lower_x86_mir(state: StageContext) -> None:
 
 
 def _stage_lower_wide_integers(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, lower_wide_integers, state.mir(), state.layout)
+    run_pass(
+        state.codegen.pass_context,
+        lower_wide_integers,
+        state.mir(),
+        state.layout,
+        X86_WIDE_INTEGERS,
+    )
 
 
 def _stage_rewrite_generic_mir(state: StageContext) -> None:

@@ -51,7 +51,22 @@ in descending order, and it needs as few registers as possible
 
 4. **Loop-carried values** (`_add_loop_carried_order()`), described below.
 
-5. **Schedule.** A depth-first walk from the roots, the operations that
+5. **Flag chains** (`_add_flag_chain_order()`). An operation that reads the
+   flags and defines them again, as x86's `adc` and `sbb` do, links a chain:
+   `add`, `adc`, `adc` adds wide integers limb by limb. Nothing that
+   clobbers the flags may come between two links, and the repair cannot
+   help, since a link cannot be repeated without the flags it read. Step 3
+   keeps the links together when the walk reaches the chain from its end,
+   each link putting the one before last. But another result of a link,
+   such as a limb of the sum that the next chain adds to, is read by
+   operations outside the chain, and a walk reaching such a reader first
+   computes the link early and leaves the rest of the chain for later, with
+   the next chain's links, which clobber the flags, in between. So each
+   reader of a link's register results depends on the chain's last links,
+   and first, unless they depend on the reader already: the walk then
+   reaches every chain from its end.
+
+6. **Schedule.** A depth-first walk from the roots, the operations that
    nothing in the block depends on, emits each operation after its
    dependencies (postorder). Roots come in libfirm's order: the terminator
    last, and operations whose results leave the block after those without

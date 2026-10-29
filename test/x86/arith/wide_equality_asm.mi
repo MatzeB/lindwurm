@@ -40,8 +40,7 @@ func @differs_from_ok {
 // 	xorq	%rsi, %rdx
 // 	orq	%rdx, %rax
 // 	movq	24(%rdi), %rdi
-// 	movq	24(%rcx), %rcx
-// 	xorq	%rcx, %rdi
+// 	xorq	24(%rcx), %rdi
 // 	orq	%rdi, %rax
 // 	setne	%al
 // 	movzbl	%al, %eax

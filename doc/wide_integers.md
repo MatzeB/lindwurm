@@ -43,17 +43,22 @@ masks the bits above the width: incoming upper bits are unspecified.
 
 Nothing simplifies the limbs after the pass, so it folds as it emits: an
 operation with a zero or all-ones constant limb, which the bits above a width
-and extensions make common, becomes its other operand or the constant, and
-limb constants left unused are removed.
+and extensions make common, becomes its other operand or the constant. What
+it made and nothing reads goes at the end: limb constants, and the joins and
+masks of limbs whose readers took the limbs themselves. A load that such a
+join still read would have two readers and could not fold into the other.
 
 ## Computations
 
 - Bitwise operations, selects and freezes operate on each limb. Constants
   split by their bit patterns. Undef and poison may choose zero limbs.
-- Addition and subtraction run a carry chain: each limb's carry or borrow
-  comes from an unsigned comparison of its operands and, past the first, of
-  adding the incoming carry; the carry is added to the next limb. The limbs
-  above the width compute nothing the result keeps.
+- Addition and subtraction run a carry chain up to the limb with the top
+  bit; the limbs above it would compute nothing the result keeps. By
+  default each limb's carry or borrow comes from an unsigned comparison of
+  its operands and, past the first, of adding the incoming carry, and the
+  carry is added to the next limb. A target that has carry instructions
+  says so in its `WideIntegerPolicy` (`carry_operations`), and the chain is
+  one carry operation per limb instead (Carry chains, below).
 - Multiplication computes, for two limbs, the low product and its unsigned
   high half (`g.umul_high`), then adds the low halves of the two cross
   products to the high result. The high-by-high product falls outside the
@@ -85,6 +90,38 @@ limb constants left unused are removed.
 Arithmetic flags that can only introduce poison are dropped. The result is
 still correct for every defined source execution; flags on an original wide
 operation must not be copied onto its limb operations.
+
+## Carry chains
+
+`g.add_carry %a, %b, %c` computes `a + b + c` and `g.sub_borrow %a, %b, %c`
+`a - b - c`, of equal-width integers and an i1 carry or borrow `c`; the
+second result is the i1 carry or borrow out. They are LLVM's `UADDO_CARRY`
+and `USUBO_CARRY`, which LegalizeTypes expands an addition into where the
+target has them. The pass emits them on i64 limbs only, and only where the
+policy allows, since a target has to select them; others keep the
+comparisons, which every target selects. A chain starts with a carry of
+constant false. Before it starts, while no carry can come in, a zero limb
+of either operand of an addition, or of the subtrahend, leaves the other
+operand's limb as it is, which an extension or a constant makes common: `x
++ zext(y)` is one link on the low limbs, then links adding zero, and `x +
+2^64` starts the chain at the second limb.
+
+x86 selects a link as `adc` or `sbb`, or `add` or `sub` where the carry in
+is the constant false, with a register, memory or 32-bit immediate operand
+(`x86/isel/_isel_carry.py`). The carry passes in CF where the next link in
+the same block is its only reader, as LLVM's x86 backend does it: the link
+reads the EFLAGS the one before defined. Any other carry is a value: `setb`
+makes it 0 or 1, and `bt $0` of such a value puts it back into CF for a
+link it comes from elsewhere, another block or another reader. The pass
+makes no such carries; they keep the operations usable by themselves.
+
+A chain of flags that each link reads and defines again constrains the
+scheduler: nothing may clobber the flags between two links, and they cannot
+be recomputed without the flags they read. The scheduler reaches each chain
+from its end, where a link puts the one before right in front of it, and
+makes readers of the links' sums wait for the whole chain
+([flag chains](scheduling.md#the-algorithm)). Placement keeps the links in
+their block: an operation reading EFLAGS is pinned there.
 
 ## Vector bitcasts
 
@@ -179,8 +216,11 @@ Ranked by how likely code needs them; TODO.md item 3 tracks them:
    (`ExpandLargeDivRem`); runtime helpers for i65..i127.
 4. Bit counts, byte swaps and bit reversal, funnel shifts and rotates,
    overflow and saturating intrinsics on wide integers.
-5. The packed-vector form of wide equality, explicit carry operations for the
-   carry chains, and a shared full-product node for multiplication.
+5. The packed-vector form of wide equality, ordered comparisons as a
+   subtraction chain of `sbb` (as LLVM's x86 backend compares), and a shared
+   full-product node for multiplication; the carry chains could also skip
+   masking the top limbs of their operands, which only reach the bits above
+   the width that the result masks.
 6. Conversions involving floating-point formats other than float/double;
    aggregate members containing wide integers need recursive boundary
    flattening. Target ABI details are in

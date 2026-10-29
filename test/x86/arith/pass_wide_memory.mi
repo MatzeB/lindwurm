@@ -557,29 +557,17 @@ func @unused_volatile {
 // func @unused_volatile {
 //   ^entry(%0:state, %p:llvm<ptr>):
 //     %1:llvm<i64>, %2:state = g.load [align=16, volatile=true] %p, %0
-//     %3:llvm<ptr> = g.ptr_add %p, %21
+//     %3:llvm<ptr> = g.ptr_add %p, %12
 //     %4:llvm<i32>, %5:state = g.load [align=8, volatile=true] %3, %2
-//     %6:llvm<i64> = g.zext %4
-//     %7:llvm<ptr> = g.ptr_add %p, %22
-//     %8:llvm<i16>, %9:state = g.load [align=4, volatile=true] %7, %5
-//     %10:llvm<i64> = g.zext %8
-//     %11:llvm<i64> = g.shl %10, %23
-//     %12:llvm<i64> = g.or %6, %11
-//     %13:llvm<ptr> = g.ptr_add %p, %24
-//     %14:llvm<i8>, %15:state = g.load [align=2, volatile=true] %13, %9
-//     %16:llvm<i64> = g.zext %14
-//     %17:llvm<i64> = g.shl %16, %25
-//     %18:llvm<i64> = g.or %12, %17
-//     %19:llvm<i64> = g.and %18, %26
-//     %20:llvm<i113> = g.join_integers %1, %19
-//     %21:llvm<i64> = g.iconst [8]
-//     %22:llvm<i64> = g.iconst [12]
-//     %23:llvm<i64> = g.iconst [32]
-//     %24:llvm<i64> = g.iconst [14]
-//     %25:llvm<i64> = g.iconst [48]
-//     %26:llvm<i64> = g.iconst [562949953421311]
+//     %6:llvm<ptr> = g.ptr_add %p, %13
+//     %7:llvm<i16>, %8:state = g.load [align=4, volatile=true] %6, %5
+//     %9:llvm<ptr> = g.ptr_add %p, %14
+//     %10:llvm<i8>, %11:state = g.load [align=2, volatile=true] %9, %8
+//     %12:llvm<i64> = g.iconst [8]
+//     %13:llvm<i64> = g.iconst [12]
+//     %14:llvm<i64> = g.iconst [14]
 //     g.return
-//     > ^exit %15
-//   ^exit(%27:state):
+//     > ^exit %11
+//   ^exit(%15:state):
 // }
 // ```

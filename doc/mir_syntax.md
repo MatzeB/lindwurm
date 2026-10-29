@@ -112,6 +112,7 @@ below lists their canonical spellings. It includes generic helpers defined in
 | Generic operation |
 |---|---|
 | `g.add` |
+| `g.add_carry` |
 | `g.addr_space_cast` |
 | `g.alloca` |
 | `g.and` |
@@ -185,6 +186,7 @@ below lists their canonical spellings. It includes generic helpers defined in
 | `g.state_join` |
 | `g.store` |
 | `g.sub` |
+| `g.sub_borrow` |
 | `g.switch` |
 | `g.thread_local` |
 | `g.trunc` |
@@ -334,4 +336,6 @@ Integer pairs use `%pair:llvm<i128> = g.join_integers %low, %high`, with i64
 operands in low-to-high order. `g.extract_integer [indices=(0)] %pair` returns the low i64 word;
 index 1 returns the high word. `g.umul_high %a, %b` returns the upper half
 of the unsigned product at its operands' width; x86 currently selects i64.
+`%s:llvm<i64>, %c:llvm<i1> = g.add_carry %a, %b, %ci` returns `a + b + ci`
+and its carry out, `g.sub_borrow` `a - b - ci` and its borrow out.
 See [wide integer legalization](wide_integers.md).

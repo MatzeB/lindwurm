@@ -859,6 +859,81 @@ def _add_loop_carried_order(
                     seen.add(argument)
 
 
+def _flag_input(
+    operation: Operation, block: Block, registers: frozenset[Register]
+) -> Operation | None:
+    """The operation of `block` whose unspillable result `operation` reads."""
+    for operand in operation.operands:
+        owner = operand.value.owner
+        if (
+            isinstance(owner, Operation)
+            and owner.block is block
+            and _is_unspillable_result(operand.value.type, registers)
+        ):
+            return owner
+    return None
+
+
+def _add_flag_chain_order(
+    block: Block,
+    before: dict[Operation, list[Operation]],
+    registers: frozenset[Register],
+) -> None:
+    """Keep a chain of flags together where a link reads them and defines
+    them again, as x86's `adc` does: such a link cannot be repeated
+    (_is_clonable_definition()), so nothing that clobbers the flags may come
+    between the links. The walk puts a flag producer right before its reader
+    when it reaches the producer through that reader, but a reader of
+    another result of a link, such as a limb of a sum that a later chain
+    adds to, reaches it first and starts the chain early. Such a reader
+    waits for the whole chain instead, and first, so that the walk reaches
+    the chain from its end."""
+    readers: dict[Operation, list[Operation]] = {}
+    carrying: list[Operation] = []
+    for operation in block.operations:
+        producer = _flag_input(operation, block, registers)
+        if producer is None:
+            continue
+        readers.setdefault(producer, []).append(operation)
+        if any(_is_unspillable_result(r.type, registers) for r in operation.results):
+            carrying.append(operation)
+    chained: set[Operation] = set()
+    for link in carrying:
+        if link in chained:
+            continue
+        head = link
+        while (producer := _flag_input(head, block, registers)) is not None:
+            head = producer
+        members: list[Operation] = []
+        work = [head]
+        while work:
+            member = work.pop()
+            if member not in chained:
+                chained.add(member)
+                members.append(member)
+                work.extend(readers.get(member, ()))
+        ends = [member for member in members if member not in readers]
+        for member in members:
+            for result in member.results:
+                if not _holds_register(result, registers):
+                    continue
+                for use in result.uses:
+                    if not isinstance(use, OpOperand):
+                        continue
+                    reader = use.owner
+                    if (
+                        reader.block is not block
+                        or reader in members
+                        or reader.has_trait(TERMINATOR)
+                    ):
+                        continue
+                    for end in ends:
+                        if end not in before[reader] and not _depends_on(
+                            end, reader, before
+                        ):
+                            before[reader].insert(0, end)
+
+
 def _order_ends(
     roots: list[Operation],
     before: dict[Operation, list[Operation]],
@@ -952,6 +1027,8 @@ def _schedule_dependencies(
             ),
         )
     _add_loop_carried_order(block, before)
+    if registers:
+        _add_flag_chain_order(block, before, registers)
 
     used = {definition for local in before.values() for definition in local}
     roots = [operation for operation in operations if operation not in used]

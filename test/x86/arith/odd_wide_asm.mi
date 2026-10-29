@@ -25,11 +25,10 @@ func @add65 {
 // 	.cfi_startproc
 // 	andq	$1, %rsi
 // 	andq	$1, %rcx
-// 	addq	%rcx, %rsi
-// 	leaq	(%rdi,%rdx), %rax
-// 	cmpq	%rdi, %rax
+// 	movq	%rdi, %rax
+// 	addq	%rdx, %rax
 // 	movq	%rsi, %rdx
-// 	adcq	$0, %rdx
+// 	adcq	%rcx, %rdx
 // 	andq	$1, %rdx
 // 	retq
 // 	.cfi_endproc
@@ -78,7 +77,6 @@ func @stack65 {
 // 	andq	$1, %rdx
 // 	movq	16(%rsp), %rax
 // 	addq	%r9, %rax
-// 	cmpq	%r9, %rax
 // 	adcq	$0, %rdx
 // 	andq	$1, %rdx
 // 	retq
@@ -242,13 +240,11 @@ func @loop65 {
 // 	jmp	.LBB8_2
 // 	.p2align	4
 // .LBB8_1:
-// 	leaq	1(%rax), %rcx
 // 	andq	$1, %rsi
-// 	cmpq	%rax, %rcx
+// 	addq	$1, %rax
 // 	adcq	$0, %rsi
 // 	andq	$1, %rsi
 // 	decl	%edx
-// 	movq	%rcx, %rax
 // .LBB8_2:
 // 	testl	%edx, %edx
 // 	jne	.LBB8_1

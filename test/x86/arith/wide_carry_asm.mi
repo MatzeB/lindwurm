@@ -1,0 +1,264 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --check-regalloc
+// Carry chains: lower_wide_integers makes an addition or subtraction of
+// limbs a chain of g.add_carry or g.sub_borrow, which x86 selects as `add`
+// and `adc`, `sub` and `sbb`, the carry in CF from one link to the next. A
+// constant limb is an immediate; while no carry can come in, a zero limb
+// adds nothing. A carry that leaves its chain becomes `setb`, one that
+// comes from elsewhere `bt $0`: out as a value, in from an argument, from
+// another block, or to two readers.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @add256(ptr, ptr, ptr)
+declare void @sub512(ptr, ptr, ptr)
+declare void @add_constant(ptr, ptr)
+declare void @add_extended(ptr, ptr, i64)
+declare i32 @carry_out(i64, i64)
+declare i64 @borrow_in(i64, i64, i32)
+declare i64 @carry_across(i64, i64, i64, i64, i1)
+declare i64 @carry_twice(i64, i64, i64, i64)
+}
+g = import generic
+func @add256 {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<i256>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<i256>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<i256> = g.add %x, %y
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=8] %z, %r, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// add256:
+// 	.cfi_startproc
+// 	movq	(%rdx), %rax
+// 	movq	(%rsi), %rcx
+// 	addq	%rax, %rcx
+// 	movq	8(%rdx), %rax
+// 	movq	8(%rsi), %r8
+// 	adcq	%rax, %r8
+// 	movq	16(%rdx), %rax
+// 	movq	16(%rsi), %r9
+// 	adcq	%rax, %r9
+// 	movq	24(%rsi), %rsi
+// 	adcq	24(%rdx), %rsi
+// 	movq	%rcx, (%rdi)
+// 	movq	%r8, 8(%rdi)
+// 	movq	%r9, 16(%rdi)
+// 	movq	%rsi, 24(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub512 {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<i512>, %1:state = g.load [align=8] %a, %0
+    %y:llvm<i512>, %2:state = g.load [align=8] %b, %0
+    %z:llvm<i512> = g.sub %x, %y
+    %3:state = g.state_join %1:state, %2:state
+    %4:state = g.store [align=8] %z, %r, %3
+    g.return
+    > ^exit %4
+  ^exit(%5:state):
+}
+// ```output
+// sub512:
+// 	.cfi_startproc
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r14, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	movq	(%rdx), %rax
+// 	movq	(%rsi), %rcx
+// 	subq	%rax, %rcx
+// 	movq	8(%rdx), %rax
+// 	movq	8(%rsi), %r8
+// 	sbbq	%rax, %r8
+// 	movq	16(%rdx), %rax
+// 	movq	16(%rsi), %r9
+// 	sbbq	%rax, %r9
+// 	movq	24(%rdx), %rax
+// 	movq	24(%rsi), %r10
+// 	sbbq	%rax, %r10
+// 	movq	32(%rdx), %rax
+// 	movq	32(%rsi), %r11
+// 	sbbq	%rax, %r11
+// 	movq	40(%rdx), %rax
+// 	movq	40(%rsi), %rbx
+// 	sbbq	%rax, %rbx
+// 	movq	48(%rdx), %rax
+// 	movq	48(%rsi), %r14
+// 	sbbq	%rax, %r14
+// 	movq	56(%rsi), %rsi
+// 	sbbq	56(%rdx), %rsi
+// 	movq	%rcx, (%rdi)
+// 	movq	%r8, 8(%rdi)
+// 	movq	%r9, 16(%rdi)
+// 	movq	%r10, 24(%rdi)
+// 	movq	%r11, 32(%rdi)
+// 	movq	%rbx, 40(%rdi)
+// 	movq	%r14, 48(%rdi)
+// 	movq	%rsi, 56(%rdi)
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_constant {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>):
+    %k:llvm<i256> = g.iconst [18446744073709551621]
+    %x:llvm<i256>, %1:state = g.load [align=8] %a, %0
+    %z:llvm<i256> = g.add %x, %k
+    %2:state = g.store [align=8] %z, %r, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// add_constant:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	addq	$5, %rax
+// 	movq	8(%rsi), %rcx
+// 	movq	16(%rsi), %rdx
+// 	movq	24(%rsi), %rsi
+// 	movq	%rax, (%rdi)
+// 	adcq	$1, %rcx
+// 	movq	%rcx, 8(%rdi)
+// 	adcq	$0, %rdx
+// 	movq	%rdx, 16(%rdi)
+// 	adcq	$0, %rsi
+// 	movq	%rsi, 24(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_extended {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>):
+    %x:llvm<i256>, %1:state = g.load [align=8] %a, %0
+    %e:llvm<i256> = g.zext %n
+    %z:llvm<i256> = g.add %e, %x
+    %2:state = g.store [align=8] %z, %r, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// add_extended:
+// 	.cfi_startproc
+// 	movq	(%rsi), %rax
+// 	addq	%rax, %rdx
+// 	movq	8(%rsi), %rax
+// 	movq	16(%rsi), %rcx
+// 	movq	24(%rsi), %rsi
+// 	movq	%rdx, (%rdi)
+// 	adcq	$0, %rax
+// 	movq	%rax, 8(%rdi)
+// 	adcq	$0, %rcx
+// 	movq	%rcx, 16(%rdi)
+// 	adcq	$0, %rsi
+// 	movq	%rsi, 24(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @carry_out {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %f:llvm<i1> = g.iconst [0]
+    %s:llvm<i64>, %c:llvm<i1> = g.add_carry %a, %b, %f
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i32>):
+}
+// ```output
+// carry_out:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, %rdi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @borrow_in {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %n:llvm<i32>):
+    %c:llvm<i1> = g.trunc %n
+    %s:llvm<i64>, %d:llvm<i1> = g.sub_borrow %a, %b, %c
+    g.return
+    > ^exit %0, %s
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// borrow_in:
+// 	.cfi_startproc
+// 	btl	$0, %edx
+// 	movq	%rdi, %rax
+// 	sbbq	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @carry_across {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>, %p:llvm<i1>):
+    %f:llvm<i1> = g.iconst [0]
+    %s:llvm<i64>, %c:llvm<i1> = g.add_carry %a, %b, %f
+    g.br %p
+    > ^high %0
+    > ^low %0, %s
+  ^high(%1:state):
+    %t:llvm<i64>, %d:llvm<i1> = g.add_carry %x, %y, %c
+    g.br
+    > ^low %1, %t
+  ^low(%2:state, %v:llvm<i64>):
+    g.return
+    > ^exit %2, %v
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// carry_across:
+// 	.cfi_startproc
+// 	addq	%rsi, %rdi
+// 	setb	%al
+// 	testb	$1, %r8b
+// 	jne	.LBB6_2
+// 	movq	%rdi, %rax
+// 	retq
+// .LBB6_2:
+// 	movzbl	%al, %eax
+// 	btl	$0, %eax
+// 	movq	%rdx, %rax
+// 	adcq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @carry_twice {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %x:llvm<i64>, %y:llvm<i64>):
+    %f:llvm<i1> = g.iconst [0]
+    %s:llvm<i64>, %c:llvm<i1> = g.add_carry %a, %b, %f
+    %t:llvm<i64>, %d:llvm<i1> = g.add_carry %x, %y, %c
+    %e:llvm<i64> = g.zext %c
+    %u:llvm<i64> = g.xor %t, %e
+    %v:llvm<i64> = g.xor %u, %s
+    g.return
+    > ^exit %0, %v
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// carry_twice:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, %rdi
+// 	setb	%al
+// 	btl	$0, %eax
+// 	adcq	%rcx, %rdx
+// 	xorq	%rdx, %rax
+// 	xorq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```

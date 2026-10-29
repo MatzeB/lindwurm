@@ -17,34 +17,43 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @v128_9 = private constant [16 x i8] c"\B7\8D\72\4D\D5\27\79\35\77\02\4F\57\36\29\D4\6F", align 1
 @v128_10 = private constant [16 x i8] c"\2D\7E\3E\6F\09\7C\02\C2\FB\3E\24\88\CA\D6\C4\17", align 1
 @v128_11 = private constant [16 x i8] c"\CC\64\54\2C\74\19\2B\ED\7C\2C\62\F5\FB\C1\4A\B8", align 1
-@v128_12 = private constant [16 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v128_13 = private constant [16 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v128_14 = private constant [16 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v128_15 = private constant [16 x i8] c"\43\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v128_16 = private constant [16 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v128_17 = private constant [16 x i8] c"\CD\64\54\2C\74\19\2B\ED\7C\2C\62\F5\FB\C1\4A\B8", align 1
-@v128_18 = private constant [16 x i8] c"\CC\64\54\2C\74\19\2B\ED\7C\2C\62\F5\FB\C1\4A\38", align 1
-@v128_19 = private constant [16 x i8] c"\00\00\00\00\00\00\00\00\10\C2\43\6C\47\97\B6\3F", align 1
-@v128_20 = private constant [16 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\10\C2\43\6C\47\97\B6\3F", align 1
-@v128_21 = private constant [16 x i8] c"\36\5A\84\1E\AE\E3\1C\F3\EC\B4\49\00\00\00\00\00", align 1
-@v128_22 = private constant [16 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
-@v128_23 = private constant [16 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
-@pool128 = private constant [24 x ptr] [ptr @v128_0, ptr @v128_1, ptr @v128_2, ptr @v128_3, ptr @v128_4, ptr @v128_5, ptr @v128_6, ptr @v128_7, ptr @v128_8, ptr @v128_9, ptr @v128_10, ptr @v128_11, ptr @v128_12, ptr @v128_13, ptr @v128_14, ptr @v128_15, ptr @v128_16, ptr @v128_17, ptr @v128_18, ptr @v128_19, ptr @v128_20, ptr @v128_21, ptr @v128_22, ptr @v128_23]
+@v128_12 = private constant [16 x i8] c"\00\00\00\00\00\00\00\00\01\00\00\00\00\00\00\00", align 1
+@v128_13 = private constant [16 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v128_14 = private constant [16 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v128_15 = private constant [16 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v128_16 = private constant [16 x i8] c"\43\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v128_17 = private constant [16 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v128_18 = private constant [16 x i8] c"\CD\64\54\2C\74\19\2B\ED\7C\2C\62\F5\FB\C1\4A\B8", align 1
+@v128_19 = private constant [16 x i8] c"\CC\64\54\2C\74\19\2B\ED\7C\2C\62\F5\FB\C1\4A\38", align 1
+@v128_20 = private constant [16 x i8] c"\00\00\00\00\00\00\00\00\10\C2\43\6C\47\97\B6\3F", align 1
+@v128_21 = private constant [16 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\10\C2\43\6C\47\97\B6\3F", align 1
+@v128_22 = private constant [16 x i8] c"\36\5A\84\1E\AE\E3\1C\F3\EC\B4\49\00\00\00\00\00", align 1
+@v128_23 = private constant [16 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
+@v128_24 = private constant [16 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
+@pool128 = private constant [25 x ptr] [ptr @v128_0, ptr @v128_1, ptr @v128_2, ptr @v128_3, ptr @v128_4, ptr @v128_5, ptr @v128_6, ptr @v128_7, ptr @v128_8, ptr @v128_9, ptr @v128_10, ptr @v128_11, ptr @v128_12, ptr @v128_13, ptr @v128_14, ptr @v128_15, ptr @v128_16, ptr @v128_17, ptr @v128_18, ptr @v128_19, ptr @v128_20, ptr @v128_21, ptr @v128_22, ptr @v128_23, ptr @v128_24]
 @c_and_128 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_and_128 = private constant [8 x i8] c"\61\6E\64\5F\31\32\38\00"
 @c_or_128 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_or_128 = private constant [7 x i8] c"\6F\72\5F\31\32\38\00"
 @c_xor_128 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_xor_128 = private constant [8 x i8] c"\78\6F\72\5F\31\32\38\00"
-@c_add_128 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_add_128 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_add_128 = private constant [8 x i8] c"\61\64\64\5F\31\32\38\00"
-@c_sub_128 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_sub_128 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_sub_128 = private constant [8 x i8] c"\73\75\62\5F\31\32\38\00"
-@c_shl_128 = private constant [14 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16]
+@c_addk_128 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addk_128 = private constant [9 x i8] c"\61\64\64\6B\5F\31\32\38\00"
+@c_subk_128 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_subk_128 = private constant [9 x i8] c"\73\75\62\6B\5F\31\32\38\00"
+@c_addz_128 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addz_128 = private constant [9 x i8] c"\61\64\64\7A\5F\31\32\38\00"
+@c_chain_128 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_chain_128 = private constant [10 x i8] c"\63\68\61\69\6E\5F\31\32\38\00"
+@c_shl_128 = private constant [14 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17]
 @n_shl_128 = private constant [8 x i8] c"\73\68\6C\5F\31\32\38\00"
-@c_lshr_128 = private constant [14 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16]
+@c_lshr_128 = private constant [14 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17]
 @n_lshr_128 = private constant [9 x i8] c"\6C\73\68\72\5F\31\32\38\00"
-@c_ashr_128 = private constant [14 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16]
+@c_ashr_128 = private constant [14 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17]
 @n_ashr_128 = private constant [9 x i8] c"\61\73\68\72\5F\31\32\38\00"
 @c_shl1_128 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_shl1_128 = private constant [9 x i8] c"\73\68\6C\31\5F\31\32\38\00"
@@ -72,37 +81,37 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_ashr127_128 = private constant [12 x i8] c"\61\73\68\72\31\32\37\5F\31\32\38\00"
 @c_bitcast_128 = private constant [6 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1]
 @n_bitcast_128 = private constant [12 x i8] c"\62\69\74\63\61\73\74\5F\31\32\38\00"
-@c_icmp_eq_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_eq_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_eq_128 = private constant [12 x i8] c"\69\63\6D\70\5F\65\71\5F\31\32\38\00"
-@c_icmp_ne_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_ne_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_ne_128 = private constant [12 x i8] c"\69\63\6D\70\5F\6E\65\5F\31\32\38\00"
-@c_icmp_ult_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_ult_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_ult_128 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\74\5F\31\32\38\00"
-@c_icmp_ule_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_ule_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_ule_128 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\65\5F\31\32\38\00"
-@c_icmp_ugt_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_ugt_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_ugt_128 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\74\5F\31\32\38\00"
-@c_icmp_uge_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_uge_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_uge_128 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\65\5F\31\32\38\00"
-@c_icmp_slt_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_slt_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_slt_128 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\74\5F\31\32\38\00"
-@c_icmp_sle_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_sle_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_sle_128 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\65\5F\31\32\38\00"
-@c_icmp_sgt_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_sgt_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_sgt_128 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\74\5F\31\32\38\00"
-@c_icmp_sge_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17, i16 11, i16 18, i16 2, i16 0, i16 19, i16 20]
+@c_icmp_sge_128 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
 @n_icmp_sge_128 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\65\5F\31\32\38\00"
-@c_umax_128 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17]
+@c_umax_128 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18]
 @n_umax_128 = private constant [9 x i8] c"\75\6D\61\78\5F\31\32\38\00"
-@c_smin_128 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 17]
+@c_smin_128 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18]
 @n_smin_128 = private constant [9 x i8] c"\73\6D\69\6E\5F\31\32\38\00"
 @c_zext_up_128 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_zext_up_128 = private constant [12 x i8] c"\7A\65\78\74\5F\75\70\5F\31\32\38\00"
-@c_zext_from_128 = private constant [6 x i16] [i16 21, i16 0, i16 22, i16 0, i16 23, i16 0]
+@c_zext_from_128 = private constant [6 x i16] [i16 22, i16 0, i16 23, i16 0, i16 24, i16 0]
 @n_zext_from_128 = private constant [14 x i8] c"\7A\65\78\74\5F\66\72\6F\6D\5F\31\32\38\00"
 @c_sext_up_128 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_sext_up_128 = private constant [12 x i8] c"\73\65\78\74\5F\75\70\5F\31\32\38\00"
-@c_sext_from_128 = private constant [6 x i16] [i16 21, i16 0, i16 22, i16 0, i16 23, i16 0]
+@c_sext_from_128 = private constant [6 x i16] [i16 22, i16 0, i16 23, i16 0, i16 24, i16 0]
 @n_sext_from_128 = private constant [14 x i8] c"\73\65\78\74\5F\66\72\6F\6D\5F\31\32\38\00"
 @c_trunc91_128 = private constant [6 x i16] [i16 8, i16 0, i16 2, i16 0, i16 3, i16 0]
 @n_trunc91_128 = private constant [12 x i8] c"\74\72\75\6E\63\39\31\5F\31\32\38\00"
@@ -126,35 +135,44 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @v129_9 = private constant [17 x i8] c"\3A\C9\E2\FA\A4\5D\54\88\1D\A0\9A\45\89\9B\2D\1A\00", align 1
 @v129_10 = private constant [17 x i8] c"\4D\95\F3\B2\F6\FD\F2\FF\32\9D\BA\4E\D0\11\26\8F\01", align 1
 @v129_11 = private constant [17 x i8] c"\0C\23\51\94\23\90\B0\57\61\2B\C4\D5\65\94\93\80\01", align 1
-@v129_12 = private constant [17 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v129_13 = private constant [17 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v129_14 = private constant [17 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v129_15 = private constant [17 x i8] c"\43\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v129_16 = private constant [17 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v129_17 = private constant [17 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v129_18 = private constant [17 x i8] c"\0D\23\51\94\23\90\B0\57\61\2B\C4\D5\65\94\93\80\01", align 1
-@v129_19 = private constant [17 x i8] c"\0C\23\51\94\23\90\B0\57\61\2B\C4\D5\65\94\93\80\00", align 1
-@v129_20 = private constant [17 x i8] c"\00\00\00\00\00\00\00\00\E0\57\DA\F2\8A\4D\C7\3E\01", align 1
-@v129_21 = private constant [17 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\E0\57\DA\F2\8A\4D\C7\3E\01", align 1
-@v129_22 = private constant [17 x i8] c"\48\F4\62\DA\E4\60\87\88\CC\76\A7\06\00\00\00\00\00", align 1
-@v129_23 = private constant [17 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\08\00\00\00\00\00", align 1
-@v129_24 = private constant [17 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\0F\00\00\00\00\00", align 1
-@pool129 = private constant [25 x ptr] [ptr @v129_0, ptr @v129_1, ptr @v129_2, ptr @v129_3, ptr @v129_4, ptr @v129_5, ptr @v129_6, ptr @v129_7, ptr @v129_8, ptr @v129_9, ptr @v129_10, ptr @v129_11, ptr @v129_12, ptr @v129_13, ptr @v129_14, ptr @v129_15, ptr @v129_16, ptr @v129_17, ptr @v129_18, ptr @v129_19, ptr @v129_20, ptr @v129_21, ptr @v129_22, ptr @v129_23, ptr @v129_24]
+@v129_12 = private constant [17 x i8] c"\00\00\00\00\00\00\00\00\01\00\00\00\00\00\00\00\00", align 1
+@v129_13 = private constant [17 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v129_14 = private constant [17 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v129_15 = private constant [17 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v129_16 = private constant [17 x i8] c"\43\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v129_17 = private constant [17 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v129_18 = private constant [17 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v129_19 = private constant [17 x i8] c"\0D\23\51\94\23\90\B0\57\61\2B\C4\D5\65\94\93\80\01", align 1
+@v129_20 = private constant [17 x i8] c"\0C\23\51\94\23\90\B0\57\61\2B\C4\D5\65\94\93\80\00", align 1
+@v129_21 = private constant [17 x i8] c"\00\00\00\00\00\00\00\00\E0\57\DA\F2\8A\4D\C7\3E\01", align 1
+@v129_22 = private constant [17 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\E0\57\DA\F2\8A\4D\C7\3E\01", align 1
+@v129_23 = private constant [17 x i8] c"\48\F4\62\DA\E4\60\87\88\CC\76\A7\06\00\00\00\00\00", align 1
+@v129_24 = private constant [17 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\08\00\00\00\00\00", align 1
+@v129_25 = private constant [17 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\0F\00\00\00\00\00", align 1
+@pool129 = private constant [26 x ptr] [ptr @v129_0, ptr @v129_1, ptr @v129_2, ptr @v129_3, ptr @v129_4, ptr @v129_5, ptr @v129_6, ptr @v129_7, ptr @v129_8, ptr @v129_9, ptr @v129_10, ptr @v129_11, ptr @v129_12, ptr @v129_13, ptr @v129_14, ptr @v129_15, ptr @v129_16, ptr @v129_17, ptr @v129_18, ptr @v129_19, ptr @v129_20, ptr @v129_21, ptr @v129_22, ptr @v129_23, ptr @v129_24, ptr @v129_25]
 @c_and_129 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_and_129 = private constant [8 x i8] c"\61\6E\64\5F\31\32\39\00"
 @c_or_129 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_or_129 = private constant [7 x i8] c"\6F\72\5F\31\32\39\00"
 @c_xor_129 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_xor_129 = private constant [8 x i8] c"\78\6F\72\5F\31\32\39\00"
-@c_add_129 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_add_129 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_add_129 = private constant [8 x i8] c"\61\64\64\5F\31\32\39\00"
-@c_sub_129 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_sub_129 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_sub_129 = private constant [8 x i8] c"\73\75\62\5F\31\32\39\00"
-@c_shl_129 = private constant [16 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17]
+@c_addk_129 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addk_129 = private constant [9 x i8] c"\61\64\64\6B\5F\31\32\39\00"
+@c_subk_129 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_subk_129 = private constant [9 x i8] c"\73\75\62\6B\5F\31\32\39\00"
+@c_addz_129 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addz_129 = private constant [9 x i8] c"\61\64\64\7A\5F\31\32\39\00"
+@c_chain_129 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_chain_129 = private constant [10 x i8] c"\63\68\61\69\6E\5F\31\32\39\00"
+@c_shl_129 = private constant [16 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18]
 @n_shl_129 = private constant [8 x i8] c"\73\68\6C\5F\31\32\39\00"
-@c_lshr_129 = private constant [16 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17]
+@c_lshr_129 = private constant [16 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18]
 @n_lshr_129 = private constant [9 x i8] c"\6C\73\68\72\5F\31\32\39\00"
-@c_ashr_129 = private constant [16 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17]
+@c_ashr_129 = private constant [16 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18]
 @n_ashr_129 = private constant [9 x i8] c"\61\73\68\72\5F\31\32\39\00"
 @c_shl1_129 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_shl1_129 = private constant [9 x i8] c"\73\68\6C\31\5F\31\32\39\00"
@@ -180,37 +198,37 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_ashr65_129 = private constant [11 x i8] c"\61\73\68\72\36\35\5F\31\32\39\00"
 @c_ashr128_129 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_ashr128_129 = private constant [12 x i8] c"\61\73\68\72\31\32\38\5F\31\32\39\00"
-@c_icmp_eq_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_eq_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_eq_129 = private constant [12 x i8] c"\69\63\6D\70\5F\65\71\5F\31\32\39\00"
-@c_icmp_ne_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_ne_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_ne_129 = private constant [12 x i8] c"\69\63\6D\70\5F\6E\65\5F\31\32\39\00"
-@c_icmp_ult_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_ult_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_ult_129 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\74\5F\31\32\39\00"
-@c_icmp_ule_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_ule_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_ule_129 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\65\5F\31\32\39\00"
-@c_icmp_ugt_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_ugt_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_ugt_129 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\74\5F\31\32\39\00"
-@c_icmp_uge_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_uge_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_uge_129 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\65\5F\31\32\39\00"
-@c_icmp_slt_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_slt_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_slt_129 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\74\5F\31\32\39\00"
-@c_icmp_sle_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_sle_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_sle_129 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\65\5F\31\32\39\00"
-@c_icmp_sgt_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_sgt_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_sgt_129 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\74\5F\31\32\39\00"
-@c_icmp_sge_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18, i16 11, i16 19, i16 2, i16 0, i16 20, i16 21]
+@c_icmp_sge_129 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
 @n_icmp_sge_129 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\65\5F\31\32\39\00"
-@c_umax_129 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18]
+@c_umax_129 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
 @n_umax_129 = private constant [9 x i8] c"\75\6D\61\78\5F\31\32\39\00"
-@c_smin_129 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 18]
+@c_smin_129 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
 @n_smin_129 = private constant [9 x i8] c"\73\6D\69\6E\5F\31\32\39\00"
 @c_zext_up_129 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_zext_up_129 = private constant [12 x i8] c"\7A\65\78\74\5F\75\70\5F\31\32\39\00"
-@c_zext_from_129 = private constant [6 x i16] [i16 22, i16 0, i16 23, i16 0, i16 24, i16 0]
+@c_zext_from_129 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
 @n_zext_from_129 = private constant [14 x i8] c"\7A\65\78\74\5F\66\72\6F\6D\5F\31\32\39\00"
 @c_sext_up_129 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_sext_up_129 = private constant [12 x i8] c"\73\65\78\74\5F\75\70\5F\31\32\39\00"
-@c_sext_from_129 = private constant [6 x i16] [i16 22, i16 0, i16 23, i16 0, i16 24, i16 0]
+@c_sext_from_129 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
 @n_sext_from_129 = private constant [14 x i8] c"\73\65\78\74\5F\66\72\6F\6D\5F\31\32\39\00"
 @c_trunc92_129 = private constant [6 x i16] [i16 8, i16 0, i16 2, i16 0, i16 3, i16 0]
 @n_trunc92_129 = private constant [12 x i8] c"\74\72\75\6E\63\39\32\5F\31\32\39\00"
@@ -234,36 +252,45 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @v192_9 = private constant [24 x i8] c"\46\B8\05\C8\7D\E1\E6\E3\AC\8C\4E\E4\06\9E\66\A4\60\1B\47\7F\6C\0D\C0\F3", align 1
 @v192_10 = private constant [24 x i8] c"\5B\25\28\E7\2A\88\43\DC\2F\A8\4A\2E\D2\9C\99\16\01\7E\51\78\CA\46\CD\2E", align 1
 @v192_11 = private constant [24 x i8] c"\71\31\77\F9\E0\37\89\87\BC\0C\BC\57\D4\A0\F1\8B\58\29\DA\9B\AF\52\F1\D8", align 1
-@v192_12 = private constant [24 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v192_13 = private constant [24 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v192_14 = private constant [24 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v192_15 = private constant [24 x i8] c"\63\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v192_16 = private constant [24 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v192_17 = private constant [24 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v192_18 = private constant [24 x i8] c"\BF\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v192_19 = private constant [24 x i8] c"\70\31\77\F9\E0\37\89\87\BC\0C\BC\57\D4\A0\F1\8B\58\29\DA\9B\AF\52\F1\D8", align 1
-@v192_20 = private constant [24 x i8] c"\71\31\77\F9\E0\37\89\87\BC\0C\BC\57\D4\A0\F1\8B\58\29\DA\9B\AF\52\F1\58", align 1
-@v192_21 = private constant [24 x i8] c"\00\00\00\00\00\00\00\00\1A\49\66\BD\AB\17\62\55\0D\2B\72\FA\12\52\96\6F", align 1
-@v192_22 = private constant [24 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\1A\49\66\BD\AB\17\62\55\0D\2B\72\FA\12\52\96\6F", align 1
-@v192_23 = private constant [24 x i8] c"\3A\9C\BD\33\04\C3\DD\9E\9C\1F\A6\1F\10\56\27\77\62\30\02\01\00\00\00\00", align 1
-@v192_24 = private constant [24 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
-@v192_25 = private constant [24 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
-@pool192 = private constant [26 x ptr] [ptr @v192_0, ptr @v192_1, ptr @v192_2, ptr @v192_3, ptr @v192_4, ptr @v192_5, ptr @v192_6, ptr @v192_7, ptr @v192_8, ptr @v192_9, ptr @v192_10, ptr @v192_11, ptr @v192_12, ptr @v192_13, ptr @v192_14, ptr @v192_15, ptr @v192_16, ptr @v192_17, ptr @v192_18, ptr @v192_19, ptr @v192_20, ptr @v192_21, ptr @v192_22, ptr @v192_23, ptr @v192_24, ptr @v192_25]
+@v192_12 = private constant [24 x i8] c"\00\00\00\00\00\00\00\00\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v192_13 = private constant [24 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v192_14 = private constant [24 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v192_15 = private constant [24 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v192_16 = private constant [24 x i8] c"\63\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v192_17 = private constant [24 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v192_18 = private constant [24 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v192_19 = private constant [24 x i8] c"\BF\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v192_20 = private constant [24 x i8] c"\70\31\77\F9\E0\37\89\87\BC\0C\BC\57\D4\A0\F1\8B\58\29\DA\9B\AF\52\F1\D8", align 1
+@v192_21 = private constant [24 x i8] c"\71\31\77\F9\E0\37\89\87\BC\0C\BC\57\D4\A0\F1\8B\58\29\DA\9B\AF\52\F1\58", align 1
+@v192_22 = private constant [24 x i8] c"\00\00\00\00\00\00\00\00\1A\49\66\BD\AB\17\62\55\0D\2B\72\FA\12\52\96\6F", align 1
+@v192_23 = private constant [24 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\1A\49\66\BD\AB\17\62\55\0D\2B\72\FA\12\52\96\6F", align 1
+@v192_24 = private constant [24 x i8] c"\3A\9C\BD\33\04\C3\DD\9E\9C\1F\A6\1F\10\56\27\77\62\30\02\01\00\00\00\00", align 1
+@v192_25 = private constant [24 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
+@v192_26 = private constant [24 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
+@pool192 = private constant [27 x ptr] [ptr @v192_0, ptr @v192_1, ptr @v192_2, ptr @v192_3, ptr @v192_4, ptr @v192_5, ptr @v192_6, ptr @v192_7, ptr @v192_8, ptr @v192_9, ptr @v192_10, ptr @v192_11, ptr @v192_12, ptr @v192_13, ptr @v192_14, ptr @v192_15, ptr @v192_16, ptr @v192_17, ptr @v192_18, ptr @v192_19, ptr @v192_20, ptr @v192_21, ptr @v192_22, ptr @v192_23, ptr @v192_24, ptr @v192_25, ptr @v192_26]
 @c_and_192 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_and_192 = private constant [8 x i8] c"\61\6E\64\5F\31\39\32\00"
 @c_or_192 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_or_192 = private constant [7 x i8] c"\6F\72\5F\31\39\32\00"
 @c_xor_192 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_xor_192 = private constant [8 x i8] c"\78\6F\72\5F\31\39\32\00"
-@c_add_192 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_add_192 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_add_192 = private constant [8 x i8] c"\61\64\64\5F\31\39\32\00"
-@c_sub_192 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_sub_192 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_sub_192 = private constant [8 x i8] c"\73\75\62\5F\31\39\32\00"
-@c_shl_192 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_addk_192 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addk_192 = private constant [9 x i8] c"\61\64\64\6B\5F\31\39\32\00"
+@c_subk_192 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_subk_192 = private constant [9 x i8] c"\73\75\62\6B\5F\31\39\32\00"
+@c_addz_192 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addz_192 = private constant [9 x i8] c"\61\64\64\7A\5F\31\39\32\00"
+@c_chain_192 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_chain_192 = private constant [10 x i8] c"\63\68\61\69\6E\5F\31\39\32\00"
+@c_shl_192 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_shl_192 = private constant [8 x i8] c"\73\68\6C\5F\31\39\32\00"
-@c_lshr_192 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_lshr_192 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_lshr_192 = private constant [9 x i8] c"\6C\73\68\72\5F\31\39\32\00"
-@c_ashr_192 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_ashr_192 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_ashr_192 = private constant [9 x i8] c"\61\73\68\72\5F\31\39\32\00"
 @c_shl1_192 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_shl1_192 = private constant [9 x i8] c"\73\68\6C\31\5F\31\39\32\00"
@@ -291,37 +318,37 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_ashr191_192 = private constant [12 x i8] c"\61\73\68\72\31\39\31\5F\31\39\32\00"
 @c_bitcast_192 = private constant [6 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1]
 @n_bitcast_192 = private constant [12 x i8] c"\62\69\74\63\61\73\74\5F\31\39\32\00"
-@c_icmp_eq_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_eq_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_eq_192 = private constant [12 x i8] c"\69\63\6D\70\5F\65\71\5F\31\39\32\00"
-@c_icmp_ne_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ne_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ne_192 = private constant [12 x i8] c"\69\63\6D\70\5F\6E\65\5F\31\39\32\00"
-@c_icmp_ult_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ult_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ult_192 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\74\5F\31\39\32\00"
-@c_icmp_ule_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ule_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ule_192 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\65\5F\31\39\32\00"
-@c_icmp_ugt_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ugt_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ugt_192 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\74\5F\31\39\32\00"
-@c_icmp_uge_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_uge_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_uge_192 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\65\5F\31\39\32\00"
-@c_icmp_slt_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_slt_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_slt_192 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\74\5F\31\39\32\00"
-@c_icmp_sle_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sle_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sle_192 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\65\5F\31\39\32\00"
-@c_icmp_sgt_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sgt_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sgt_192 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\74\5F\31\39\32\00"
-@c_icmp_sge_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sge_192 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sge_192 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\65\5F\31\39\32\00"
-@c_umax_192 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_umax_192 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_umax_192 = private constant [9 x i8] c"\75\6D\61\78\5F\31\39\32\00"
-@c_smin_192 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_smin_192 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_smin_192 = private constant [9 x i8] c"\73\6D\69\6E\5F\31\39\32\00"
 @c_zext_up_192 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_zext_up_192 = private constant [12 x i8] c"\7A\65\78\74\5F\75\70\5F\31\39\32\00"
-@c_zext_from_192 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_zext_from_192 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_zext_from_192 = private constant [14 x i8] c"\7A\65\78\74\5F\66\72\6F\6D\5F\31\39\32\00"
 @c_sext_up_192 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_sext_up_192 = private constant [12 x i8] c"\73\65\78\74\5F\75\70\5F\31\39\32\00"
-@c_sext_from_192 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_sext_from_192 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_sext_from_192 = private constant [14 x i8] c"\73\65\78\74\5F\66\72\6F\6D\5F\31\39\32\00"
 @c_trunc155_192 = private constant [6 x i16] [i16 8, i16 0, i16 2, i16 0, i16 3, i16 0]
 @n_trunc155_192 = private constant [13 x i8] c"\74\72\75\6E\63\31\35\35\5F\31\39\32\00"
@@ -345,36 +372,45 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @v256_9 = private constant [32 x i8] c"\F7\85\D0\F1\78\07\9D\68\D1\B9\70\67\09\32\24\42\9D\05\08\E1\F4\A4\20\34\2E\13\E5\15\41\08\84\1A", align 1
 @v256_10 = private constant [32 x i8] c"\B4\8A\35\1C\FB\CB\20\9C\A4\A7\11\0F\47\66\D8\89\29\B5\D7\FB\8D\98\BF\EF\01\F0\57\33\B7\95\94\63", align 1
 @v256_11 = private constant [32 x i8] c"\7C\FD\11\CB\1F\A5\5E\5D\55\EC\4B\E0\C4\57\2C\3E\E2\DD\D8\A2\E3\E4\94\7E\66\AF\C1\02\67\50\95\EE", align 1
-@v256_12 = private constant [32 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v256_13 = private constant [32 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v256_14 = private constant [32 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v256_15 = private constant [32 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v256_16 = private constant [32 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v256_17 = private constant [32 x i8] c"\83\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v256_18 = private constant [32 x i8] c"\FF\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v256_19 = private constant [32 x i8] c"\7D\FD\11\CB\1F\A5\5E\5D\55\EC\4B\E0\C4\57\2C\3E\E2\DD\D8\A2\E3\E4\94\7E\66\AF\C1\02\67\50\95\EE", align 1
-@v256_20 = private constant [32 x i8] c"\7C\FD\11\CB\1F\A5\5E\5D\55\EC\4B\E0\C4\57\2C\3E\E2\DD\D8\A2\E3\E4\94\7E\66\AF\C1\02\67\50\95\6E", align 1
-@v256_21 = private constant [32 x i8] c"\00\00\00\00\00\00\00\00\71\97\11\06\21\45\BF\D3\84\7C\F2\48\36\EB\5D\B6\3E\32\36\43\6E\CA\DD\61", align 1
-@v256_22 = private constant [32 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\71\97\11\06\21\45\BF\D3\84\7C\F2\48\36\EB\5D\B6\3E\32\36\43\6E\CA\DD\61", align 1
-@v256_23 = private constant [32 x i8] c"\87\1D\E3\AF\D5\A6\18\72\E6\5D\D5\A9\4D\D3\FE\78\96\46\FA\02\CA\0F\A4\65\5F\97\C7\05\00\00\00\00", align 1
-@v256_24 = private constant [32 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
-@v256_25 = private constant [32 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
-@pool256 = private constant [26 x ptr] [ptr @v256_0, ptr @v256_1, ptr @v256_2, ptr @v256_3, ptr @v256_4, ptr @v256_5, ptr @v256_6, ptr @v256_7, ptr @v256_8, ptr @v256_9, ptr @v256_10, ptr @v256_11, ptr @v256_12, ptr @v256_13, ptr @v256_14, ptr @v256_15, ptr @v256_16, ptr @v256_17, ptr @v256_18, ptr @v256_19, ptr @v256_20, ptr @v256_21, ptr @v256_22, ptr @v256_23, ptr @v256_24, ptr @v256_25]
+@v256_12 = private constant [32 x i8] c"\00\00\00\00\00\00\00\00\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v256_13 = private constant [32 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v256_14 = private constant [32 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v256_15 = private constant [32 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v256_16 = private constant [32 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v256_17 = private constant [32 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v256_18 = private constant [32 x i8] c"\83\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v256_19 = private constant [32 x i8] c"\FF\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v256_20 = private constant [32 x i8] c"\7D\FD\11\CB\1F\A5\5E\5D\55\EC\4B\E0\C4\57\2C\3E\E2\DD\D8\A2\E3\E4\94\7E\66\AF\C1\02\67\50\95\EE", align 1
+@v256_21 = private constant [32 x i8] c"\7C\FD\11\CB\1F\A5\5E\5D\55\EC\4B\E0\C4\57\2C\3E\E2\DD\D8\A2\E3\E4\94\7E\66\AF\C1\02\67\50\95\6E", align 1
+@v256_22 = private constant [32 x i8] c"\00\00\00\00\00\00\00\00\71\97\11\06\21\45\BF\D3\84\7C\F2\48\36\EB\5D\B6\3E\32\36\43\6E\CA\DD\61", align 1
+@v256_23 = private constant [32 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\71\97\11\06\21\45\BF\D3\84\7C\F2\48\36\EB\5D\B6\3E\32\36\43\6E\CA\DD\61", align 1
+@v256_24 = private constant [32 x i8] c"\87\1D\E3\AF\D5\A6\18\72\E6\5D\D5\A9\4D\D3\FE\78\96\46\FA\02\CA\0F\A4\65\5F\97\C7\05\00\00\00\00", align 1
+@v256_25 = private constant [32 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
+@v256_26 = private constant [32 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
+@pool256 = private constant [27 x ptr] [ptr @v256_0, ptr @v256_1, ptr @v256_2, ptr @v256_3, ptr @v256_4, ptr @v256_5, ptr @v256_6, ptr @v256_7, ptr @v256_8, ptr @v256_9, ptr @v256_10, ptr @v256_11, ptr @v256_12, ptr @v256_13, ptr @v256_14, ptr @v256_15, ptr @v256_16, ptr @v256_17, ptr @v256_18, ptr @v256_19, ptr @v256_20, ptr @v256_21, ptr @v256_22, ptr @v256_23, ptr @v256_24, ptr @v256_25, ptr @v256_26]
 @c_and_256 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_and_256 = private constant [8 x i8] c"\61\6E\64\5F\32\35\36\00"
 @c_or_256 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_or_256 = private constant [7 x i8] c"\6F\72\5F\32\35\36\00"
 @c_xor_256 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_xor_256 = private constant [8 x i8] c"\78\6F\72\5F\32\35\36\00"
-@c_add_256 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_add_256 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_add_256 = private constant [8 x i8] c"\61\64\64\5F\32\35\36\00"
-@c_sub_256 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_sub_256 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_sub_256 = private constant [8 x i8] c"\73\75\62\5F\32\35\36\00"
-@c_shl_256 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_addk_256 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addk_256 = private constant [9 x i8] c"\61\64\64\6B\5F\32\35\36\00"
+@c_subk_256 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_subk_256 = private constant [9 x i8] c"\73\75\62\6B\5F\32\35\36\00"
+@c_addz_256 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addz_256 = private constant [9 x i8] c"\61\64\64\7A\5F\32\35\36\00"
+@c_chain_256 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_chain_256 = private constant [10 x i8] c"\63\68\61\69\6E\5F\32\35\36\00"
+@c_shl_256 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_shl_256 = private constant [8 x i8] c"\73\68\6C\5F\32\35\36\00"
-@c_lshr_256 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_lshr_256 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_lshr_256 = private constant [9 x i8] c"\6C\73\68\72\5F\32\35\36\00"
-@c_ashr_256 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_ashr_256 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_ashr_256 = private constant [9 x i8] c"\61\73\68\72\5F\32\35\36\00"
 @c_shl1_256 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_shl1_256 = private constant [9 x i8] c"\73\68\6C\31\5F\32\35\36\00"
@@ -402,37 +438,37 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_ashr255_256 = private constant [12 x i8] c"\61\73\68\72\32\35\35\5F\32\35\36\00"
 @c_bitcast_256 = private constant [6 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1]
 @n_bitcast_256 = private constant [12 x i8] c"\62\69\74\63\61\73\74\5F\32\35\36\00"
-@c_icmp_eq_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_eq_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_eq_256 = private constant [12 x i8] c"\69\63\6D\70\5F\65\71\5F\32\35\36\00"
-@c_icmp_ne_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ne_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ne_256 = private constant [12 x i8] c"\69\63\6D\70\5F\6E\65\5F\32\35\36\00"
-@c_icmp_ult_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ult_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ult_256 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\74\5F\32\35\36\00"
-@c_icmp_ule_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ule_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ule_256 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\65\5F\32\35\36\00"
-@c_icmp_ugt_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ugt_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ugt_256 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\74\5F\32\35\36\00"
-@c_icmp_uge_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_uge_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_uge_256 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\65\5F\32\35\36\00"
-@c_icmp_slt_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_slt_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_slt_256 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\74\5F\32\35\36\00"
-@c_icmp_sle_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sle_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sle_256 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\65\5F\32\35\36\00"
-@c_icmp_sgt_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sgt_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sgt_256 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\74\5F\32\35\36\00"
-@c_icmp_sge_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sge_256 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sge_256 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\65\5F\32\35\36\00"
-@c_umax_256 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_umax_256 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_umax_256 = private constant [9 x i8] c"\75\6D\61\78\5F\32\35\36\00"
-@c_smin_256 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_smin_256 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_smin_256 = private constant [9 x i8] c"\73\6D\69\6E\5F\32\35\36\00"
 @c_zext_up_256 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_zext_up_256 = private constant [12 x i8] c"\7A\65\78\74\5F\75\70\5F\32\35\36\00"
-@c_zext_from_256 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_zext_from_256 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_zext_from_256 = private constant [14 x i8] c"\7A\65\78\74\5F\66\72\6F\6D\5F\32\35\36\00"
 @c_sext_up_256 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_sext_up_256 = private constant [12 x i8] c"\73\65\78\74\5F\75\70\5F\32\35\36\00"
-@c_sext_from_256 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_sext_from_256 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_sext_from_256 = private constant [14 x i8] c"\73\65\78\74\5F\66\72\6F\6D\5F\32\35\36\00"
 @c_trunc219_256 = private constant [6 x i16] [i16 8, i16 0, i16 2, i16 0, i16 3, i16 0]
 @n_trunc219_256 = private constant [13 x i8] c"\74\72\75\6E\63\32\31\39\5F\32\35\36\00"
@@ -456,36 +492,45 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @v257_9 = private constant [33 x i8] c"\2C\82\93\6E\22\60\89\64\15\8B\7D\4A\D0\E5\91\54\1C\0E\AA\FC\A6\E2\1E\18\78\9C\8A\A8\6A\91\6E\DF\00", align 1
 @v257_10 = private constant [33 x i8] c"\E2\21\4A\E4\9B\94\B1\2C\F8\93\C1\78\30\29\55\70\92\FF\89\E5\C8\7C\74\3F\E8\B4\4D\CC\09\B5\E3\72\01", align 1
 @v257_11 = private constant [33 x i8] c"\B4\31\63\A1\2F\99\32\90\27\65\03\88\EB\AF\20\7E\FB\35\56\12\CE\33\53\CE\CA\28\7F\DC\5C\9F\D6\C7\00", align 1
-@v257_12 = private constant [33 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v257_13 = private constant [33 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v257_14 = private constant [33 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v257_15 = private constant [33 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v257_16 = private constant [33 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v257_17 = private constant [33 x i8] c"\83\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v257_18 = private constant [33 x i8] c"\00\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v257_19 = private constant [33 x i8] c"\B5\31\63\A1\2F\99\32\90\27\65\03\88\EB\AF\20\7E\FB\35\56\12\CE\33\53\CE\CA\28\7F\DC\5C\9F\D6\C7\00", align 1
-@v257_20 = private constant [33 x i8] c"\B4\31\63\A1\2F\99\32\90\27\65\03\88\EB\AF\20\7E\FB\35\56\12\CE\33\53\CE\CA\28\7F\DC\5C\9F\D6\C7\01", align 1
-@v257_21 = private constant [33 x i8] c"\00\00\00\00\00\00\00\00\80\67\FC\99\DF\74\B1\7C\4B\8B\AE\45\5B\FD\2D\A0\66\E3\BF\54\44\FB\EE\2E\01", align 1
-@v257_22 = private constant [33 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\80\67\FC\99\DF\74\B1\7C\4B\8B\AE\45\5B\FD\2D\A0\66\E3\BF\54\44\FB\EE\2E\01", align 1
-@v257_23 = private constant [33 x i8] c"\E3\69\1E\7B\06\E5\2C\68\B0\20\09\CF\A7\73\D1\6D\72\16\73\43\19\46\A6\F9\7F\A5\87\09\00\00\00\00\00", align 1
-@v257_24 = private constant [33 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\08\00\00\00\00\00", align 1
-@v257_25 = private constant [33 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\0F\00\00\00\00\00", align 1
-@pool257 = private constant [26 x ptr] [ptr @v257_0, ptr @v257_1, ptr @v257_2, ptr @v257_3, ptr @v257_4, ptr @v257_5, ptr @v257_6, ptr @v257_7, ptr @v257_8, ptr @v257_9, ptr @v257_10, ptr @v257_11, ptr @v257_12, ptr @v257_13, ptr @v257_14, ptr @v257_15, ptr @v257_16, ptr @v257_17, ptr @v257_18, ptr @v257_19, ptr @v257_20, ptr @v257_21, ptr @v257_22, ptr @v257_23, ptr @v257_24, ptr @v257_25]
+@v257_12 = private constant [33 x i8] c"\00\00\00\00\00\00\00\00\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v257_13 = private constant [33 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v257_14 = private constant [33 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v257_15 = private constant [33 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v257_16 = private constant [33 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v257_17 = private constant [33 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v257_18 = private constant [33 x i8] c"\83\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v257_19 = private constant [33 x i8] c"\00\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v257_20 = private constant [33 x i8] c"\B5\31\63\A1\2F\99\32\90\27\65\03\88\EB\AF\20\7E\FB\35\56\12\CE\33\53\CE\CA\28\7F\DC\5C\9F\D6\C7\00", align 1
+@v257_21 = private constant [33 x i8] c"\B4\31\63\A1\2F\99\32\90\27\65\03\88\EB\AF\20\7E\FB\35\56\12\CE\33\53\CE\CA\28\7F\DC\5C\9F\D6\C7\01", align 1
+@v257_22 = private constant [33 x i8] c"\00\00\00\00\00\00\00\00\80\67\FC\99\DF\74\B1\7C\4B\8B\AE\45\5B\FD\2D\A0\66\E3\BF\54\44\FB\EE\2E\01", align 1
+@v257_23 = private constant [33 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\80\67\FC\99\DF\74\B1\7C\4B\8B\AE\45\5B\FD\2D\A0\66\E3\BF\54\44\FB\EE\2E\01", align 1
+@v257_24 = private constant [33 x i8] c"\E3\69\1E\7B\06\E5\2C\68\B0\20\09\CF\A7\73\D1\6D\72\16\73\43\19\46\A6\F9\7F\A5\87\09\00\00\00\00\00", align 1
+@v257_25 = private constant [33 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\08\00\00\00\00\00", align 1
+@v257_26 = private constant [33 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\0F\00\00\00\00\00", align 1
+@pool257 = private constant [27 x ptr] [ptr @v257_0, ptr @v257_1, ptr @v257_2, ptr @v257_3, ptr @v257_4, ptr @v257_5, ptr @v257_6, ptr @v257_7, ptr @v257_8, ptr @v257_9, ptr @v257_10, ptr @v257_11, ptr @v257_12, ptr @v257_13, ptr @v257_14, ptr @v257_15, ptr @v257_16, ptr @v257_17, ptr @v257_18, ptr @v257_19, ptr @v257_20, ptr @v257_21, ptr @v257_22, ptr @v257_23, ptr @v257_24, ptr @v257_25, ptr @v257_26]
 @c_and_257 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_and_257 = private constant [8 x i8] c"\61\6E\64\5F\32\35\37\00"
 @c_or_257 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_or_257 = private constant [7 x i8] c"\6F\72\5F\32\35\37\00"
 @c_xor_257 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_xor_257 = private constant [8 x i8] c"\78\6F\72\5F\32\35\37\00"
-@c_add_257 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_add_257 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_add_257 = private constant [8 x i8] c"\61\64\64\5F\32\35\37\00"
-@c_sub_257 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_sub_257 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_sub_257 = private constant [8 x i8] c"\73\75\62\5F\32\35\37\00"
-@c_shl_257 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_addk_257 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addk_257 = private constant [9 x i8] c"\61\64\64\6B\5F\32\35\37\00"
+@c_subk_257 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_subk_257 = private constant [9 x i8] c"\73\75\62\6B\5F\32\35\37\00"
+@c_addz_257 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addz_257 = private constant [9 x i8] c"\61\64\64\7A\5F\32\35\37\00"
+@c_chain_257 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_chain_257 = private constant [10 x i8] c"\63\68\61\69\6E\5F\32\35\37\00"
+@c_shl_257 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_shl_257 = private constant [8 x i8] c"\73\68\6C\5F\32\35\37\00"
-@c_lshr_257 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_lshr_257 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_lshr_257 = private constant [9 x i8] c"\6C\73\68\72\5F\32\35\37\00"
-@c_ashr_257 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_ashr_257 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_ashr_257 = private constant [9 x i8] c"\61\73\68\72\5F\32\35\37\00"
 @c_shl1_257 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_shl1_257 = private constant [9 x i8] c"\73\68\6C\31\5F\32\35\37\00"
@@ -511,37 +556,37 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_ashr65_257 = private constant [11 x i8] c"\61\73\68\72\36\35\5F\32\35\37\00"
 @c_ashr256_257 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_ashr256_257 = private constant [12 x i8] c"\61\73\68\72\32\35\36\5F\32\35\37\00"
-@c_icmp_eq_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_eq_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_eq_257 = private constant [12 x i8] c"\69\63\6D\70\5F\65\71\5F\32\35\37\00"
-@c_icmp_ne_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ne_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ne_257 = private constant [12 x i8] c"\69\63\6D\70\5F\6E\65\5F\32\35\37\00"
-@c_icmp_ult_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ult_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ult_257 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\74\5F\32\35\37\00"
-@c_icmp_ule_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ule_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ule_257 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\65\5F\32\35\37\00"
-@c_icmp_ugt_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ugt_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ugt_257 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\74\5F\32\35\37\00"
-@c_icmp_uge_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_uge_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_uge_257 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\65\5F\32\35\37\00"
-@c_icmp_slt_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_slt_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_slt_257 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\74\5F\32\35\37\00"
-@c_icmp_sle_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sle_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sle_257 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\65\5F\32\35\37\00"
-@c_icmp_sgt_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sgt_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sgt_257 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\74\5F\32\35\37\00"
-@c_icmp_sge_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sge_257 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sge_257 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\65\5F\32\35\37\00"
-@c_umax_257 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_umax_257 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_umax_257 = private constant [9 x i8] c"\75\6D\61\78\5F\32\35\37\00"
-@c_smin_257 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_smin_257 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_smin_257 = private constant [9 x i8] c"\73\6D\69\6E\5F\32\35\37\00"
 @c_zext_up_257 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_zext_up_257 = private constant [12 x i8] c"\7A\65\78\74\5F\75\70\5F\32\35\37\00"
-@c_zext_from_257 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_zext_from_257 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_zext_from_257 = private constant [14 x i8] c"\7A\65\78\74\5F\66\72\6F\6D\5F\32\35\37\00"
 @c_sext_up_257 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_sext_up_257 = private constant [12 x i8] c"\73\65\78\74\5F\75\70\5F\32\35\37\00"
-@c_sext_from_257 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_sext_from_257 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_sext_from_257 = private constant [14 x i8] c"\73\65\78\74\5F\66\72\6F\6D\5F\32\35\37\00"
 @c_trunc220_257 = private constant [6 x i16] [i16 8, i16 0, i16 2, i16 0, i16 3, i16 0]
 @n_trunc220_257 = private constant [13 x i8] c"\74\72\75\6E\63\32\32\30\5F\32\35\37\00"
@@ -565,36 +610,45 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @v512_9 = private constant [64 x i8] c"\DB\63\80\2C\41\F0\F4\1B\BF\12\29\B6\3B\E3\C4\71\04\1C\F3\92\2B\97\39\E2\07\50\D9\7B\EE\0E\A3\99\42\2C\9C\C5\9A\95\21\C9\8E\72\D3\BB\C4\57\57\AD\CE\D5\F5\E5\AD\2A\17\B9\44\75\69\6A\6D\B6\04\E1", align 1
 @v512_10 = private constant [64 x i8] c"\F4\2F\60\36\DB\CC\A5\A4\89\89\71\64\97\F9\F0\32\D5\ED\8C\CE\6E\1C\46\FD\8C\2E\D1\8F\64\F3\3B\A0\0E\D8\28\E4\83\AA\95\91\E9\55\F0\F2\83\0D\91\67\F8\0C\0F\35\33\CE\8B\00\24\F2\1E\E7\27\63\49\35", align 1
 @v512_11 = private constant [64 x i8] c"\87\AD\5E\4D\87\42\C0\3E\29\47\C2\C4\F3\A9\93\52\A3\F6\C8\E2\06\8D\31\11\3E\73\6F\5A\DA\80\6D\46\B4\E2\F7\0F\05\32\89\59\BD\FB\C2\7D\F0\DC\64\64\4D\8E\7F\19\CD\F8\33\F4\BC\98\30\BC\DE\91\0B\14", align 1
-@v512_12 = private constant [64 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v512_13 = private constant [64 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v512_14 = private constant [64 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v512_15 = private constant [64 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v512_16 = private constant [64 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v512_17 = private constant [64 x i8] c"\03\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v512_18 = private constant [64 x i8] c"\FF\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v512_19 = private constant [64 x i8] c"\86\AD\5E\4D\87\42\C0\3E\29\47\C2\C4\F3\A9\93\52\A3\F6\C8\E2\06\8D\31\11\3E\73\6F\5A\DA\80\6D\46\B4\E2\F7\0F\05\32\89\59\BD\FB\C2\7D\F0\DC\64\64\4D\8E\7F\19\CD\F8\33\F4\BC\98\30\BC\DE\91\0B\14", align 1
-@v512_20 = private constant [64 x i8] c"\87\AD\5E\4D\87\42\C0\3E\29\47\C2\C4\F3\A9\93\52\A3\F6\C8\E2\06\8D\31\11\3E\73\6F\5A\DA\80\6D\46\B4\E2\F7\0F\05\32\89\59\BD\FB\C2\7D\F0\DC\64\64\4D\8E\7F\19\CD\F8\33\F4\BC\98\30\BC\DE\91\0B\94", align 1
-@v512_21 = private constant [64 x i8] c"\00\00\00\00\00\00\00\00\30\C5\26\DF\64\F2\72\A1\50\06\25\C9\B4\DD\8A\40\FC\1F\7B\55\24\5D\BC\38\6E\32\18\5E\BF\04\CE\04\FF\79\69\A3\67\47\0A\1B\4A\C7\54\56\AE\A0\58\E5\34\FF\8C\A3\DF\7E\B5\70", align 1
-@v512_22 = private constant [64 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\30\C5\26\DF\64\F2\72\A1\50\06\25\C9\B4\DD\8A\40\FC\1F\7B\55\24\5D\BC\38\6E\32\18\5E\BF\04\CE\04\FF\79\69\A3\67\47\0A\1B\4A\C7\54\56\AE\A0\58\E5\34\FF\8C\A3\DF\7E\B5\70", align 1
-@v512_23 = private constant [64 x i8] c"\5E\F7\3B\19\C2\CF\59\2A\F0\37\C9\3C\11\5A\AA\39\ED\E5\EA\F9\AC\A8\A4\13\DC\70\B5\77\6E\45\59\14\62\06\75\47\97\0B\AC\15\36\D4\38\2D\66\E5\8A\A1\60\60\70\EC\80\6B\A0\8B\83\77\D4\07\00\00\00\00", align 1
-@v512_24 = private constant [64 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
-@v512_25 = private constant [64 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
-@pool512 = private constant [26 x ptr] [ptr @v512_0, ptr @v512_1, ptr @v512_2, ptr @v512_3, ptr @v512_4, ptr @v512_5, ptr @v512_6, ptr @v512_7, ptr @v512_8, ptr @v512_9, ptr @v512_10, ptr @v512_11, ptr @v512_12, ptr @v512_13, ptr @v512_14, ptr @v512_15, ptr @v512_16, ptr @v512_17, ptr @v512_18, ptr @v512_19, ptr @v512_20, ptr @v512_21, ptr @v512_22, ptr @v512_23, ptr @v512_24, ptr @v512_25]
+@v512_12 = private constant [64 x i8] c"\00\00\00\00\00\00\00\00\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v512_13 = private constant [64 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v512_14 = private constant [64 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v512_15 = private constant [64 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v512_16 = private constant [64 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v512_17 = private constant [64 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v512_18 = private constant [64 x i8] c"\03\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v512_19 = private constant [64 x i8] c"\FF\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v512_20 = private constant [64 x i8] c"\86\AD\5E\4D\87\42\C0\3E\29\47\C2\C4\F3\A9\93\52\A3\F6\C8\E2\06\8D\31\11\3E\73\6F\5A\DA\80\6D\46\B4\E2\F7\0F\05\32\89\59\BD\FB\C2\7D\F0\DC\64\64\4D\8E\7F\19\CD\F8\33\F4\BC\98\30\BC\DE\91\0B\14", align 1
+@v512_21 = private constant [64 x i8] c"\87\AD\5E\4D\87\42\C0\3E\29\47\C2\C4\F3\A9\93\52\A3\F6\C8\E2\06\8D\31\11\3E\73\6F\5A\DA\80\6D\46\B4\E2\F7\0F\05\32\89\59\BD\FB\C2\7D\F0\DC\64\64\4D\8E\7F\19\CD\F8\33\F4\BC\98\30\BC\DE\91\0B\94", align 1
+@v512_22 = private constant [64 x i8] c"\00\00\00\00\00\00\00\00\30\C5\26\DF\64\F2\72\A1\50\06\25\C9\B4\DD\8A\40\FC\1F\7B\55\24\5D\BC\38\6E\32\18\5E\BF\04\CE\04\FF\79\69\A3\67\47\0A\1B\4A\C7\54\56\AE\A0\58\E5\34\FF\8C\A3\DF\7E\B5\70", align 1
+@v512_23 = private constant [64 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\30\C5\26\DF\64\F2\72\A1\50\06\25\C9\B4\DD\8A\40\FC\1F\7B\55\24\5D\BC\38\6E\32\18\5E\BF\04\CE\04\FF\79\69\A3\67\47\0A\1B\4A\C7\54\56\AE\A0\58\E5\34\FF\8C\A3\DF\7E\B5\70", align 1
+@v512_24 = private constant [64 x i8] c"\5E\F7\3B\19\C2\CF\59\2A\F0\37\C9\3C\11\5A\AA\39\ED\E5\EA\F9\AC\A8\A4\13\DC\70\B5\77\6E\45\59\14\62\06\75\47\97\0B\AC\15\36\D4\38\2D\66\E5\8A\A1\60\60\70\EC\80\6B\A0\8B\83\77\D4\07\00\00\00\00", align 1
+@v512_25 = private constant [64 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
+@v512_26 = private constant [64 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
+@pool512 = private constant [27 x ptr] [ptr @v512_0, ptr @v512_1, ptr @v512_2, ptr @v512_3, ptr @v512_4, ptr @v512_5, ptr @v512_6, ptr @v512_7, ptr @v512_8, ptr @v512_9, ptr @v512_10, ptr @v512_11, ptr @v512_12, ptr @v512_13, ptr @v512_14, ptr @v512_15, ptr @v512_16, ptr @v512_17, ptr @v512_18, ptr @v512_19, ptr @v512_20, ptr @v512_21, ptr @v512_22, ptr @v512_23, ptr @v512_24, ptr @v512_25, ptr @v512_26]
 @c_and_512 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_and_512 = private constant [8 x i8] c"\61\6E\64\5F\35\31\32\00"
 @c_or_512 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_or_512 = private constant [7 x i8] c"\6F\72\5F\35\31\32\00"
 @c_xor_512 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_xor_512 = private constant [8 x i8] c"\78\6F\72\5F\35\31\32\00"
-@c_add_512 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_add_512 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_add_512 = private constant [8 x i8] c"\61\64\64\5F\35\31\32\00"
-@c_sub_512 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_sub_512 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_sub_512 = private constant [8 x i8] c"\73\75\62\5F\35\31\32\00"
-@c_shl_512 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_addk_512 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addk_512 = private constant [9 x i8] c"\61\64\64\6B\5F\35\31\32\00"
+@c_subk_512 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_subk_512 = private constant [9 x i8] c"\73\75\62\6B\5F\35\31\32\00"
+@c_addz_512 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addz_512 = private constant [9 x i8] c"\61\64\64\7A\5F\35\31\32\00"
+@c_chain_512 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_chain_512 = private constant [10 x i8] c"\63\68\61\69\6E\5F\35\31\32\00"
+@c_shl_512 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_shl_512 = private constant [8 x i8] c"\73\68\6C\5F\35\31\32\00"
-@c_lshr_512 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_lshr_512 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_lshr_512 = private constant [9 x i8] c"\6C\73\68\72\5F\35\31\32\00"
-@c_ashr_512 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_ashr_512 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_ashr_512 = private constant [9 x i8] c"\61\73\68\72\5F\35\31\32\00"
 @c_shl1_512 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_shl1_512 = private constant [9 x i8] c"\73\68\6C\31\5F\35\31\32\00"
@@ -622,37 +676,37 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_ashr511_512 = private constant [12 x i8] c"\61\73\68\72\35\31\31\5F\35\31\32\00"
 @c_bitcast_512 = private constant [6 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1]
 @n_bitcast_512 = private constant [12 x i8] c"\62\69\74\63\61\73\74\5F\35\31\32\00"
-@c_icmp_eq_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_eq_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_eq_512 = private constant [12 x i8] c"\69\63\6D\70\5F\65\71\5F\35\31\32\00"
-@c_icmp_ne_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ne_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ne_512 = private constant [12 x i8] c"\69\63\6D\70\5F\6E\65\5F\35\31\32\00"
-@c_icmp_ult_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ult_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ult_512 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\74\5F\35\31\32\00"
-@c_icmp_ule_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ule_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ule_512 = private constant [13 x i8] c"\69\63\6D\70\5F\75\6C\65\5F\35\31\32\00"
-@c_icmp_ugt_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ugt_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ugt_512 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\74\5F\35\31\32\00"
-@c_icmp_uge_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_uge_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_uge_512 = private constant [13 x i8] c"\69\63\6D\70\5F\75\67\65\5F\35\31\32\00"
-@c_icmp_slt_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_slt_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_slt_512 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\74\5F\35\31\32\00"
-@c_icmp_sle_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sle_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sle_512 = private constant [13 x i8] c"\69\63\6D\70\5F\73\6C\65\5F\35\31\32\00"
-@c_icmp_sgt_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sgt_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sgt_512 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\74\5F\35\31\32\00"
-@c_icmp_sge_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sge_512 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sge_512 = private constant [13 x i8] c"\69\63\6D\70\5F\73\67\65\5F\35\31\32\00"
-@c_umax_512 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_umax_512 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_umax_512 = private constant [9 x i8] c"\75\6D\61\78\5F\35\31\32\00"
-@c_smin_512 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_smin_512 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_smin_512 = private constant [9 x i8] c"\73\6D\69\6E\5F\35\31\32\00"
 @c_zext_up_512 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_zext_up_512 = private constant [12 x i8] c"\7A\65\78\74\5F\75\70\5F\35\31\32\00"
-@c_zext_from_512 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_zext_from_512 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_zext_from_512 = private constant [14 x i8] c"\7A\65\78\74\5F\66\72\6F\6D\5F\35\31\32\00"
 @c_sext_up_512 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_sext_up_512 = private constant [12 x i8] c"\73\65\78\74\5F\75\70\5F\35\31\32\00"
-@c_sext_from_512 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_sext_from_512 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_sext_from_512 = private constant [14 x i8] c"\73\65\78\74\5F\66\72\6F\6D\5F\35\31\32\00"
 @c_trunc475_512 = private constant [6 x i16] [i16 8, i16 0, i16 2, i16 0, i16 3, i16 0]
 @n_trunc475_512 = private constant [13 x i8] c"\74\72\75\6E\63\34\37\35\5F\35\31\32\00"
@@ -676,36 +730,45 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @v1000_9 = private constant [125 x i8] c"\94\EA\A1\92\9E\10\AA\FA\09\C0\99\90\CA\46\24\49\2E\E1\D5\3C\39\CE\B7\6C\42\6B\A0\38\E8\07\4A\0D\75\93\CC\8D\F6\51\0D\AF\F3\54\76\1C\B8\9B\F4\06\C6\DA\01\36\7B\63\14\F9\99\C2\33\62\11\0E\4F\53\12\A2\8D\75\90\5D\7A\90\63\4F\C9\FC\98\44\4B\41\39\DF\A2\7B\2F\0D\31\B4\71\BB\FD\A8\9A\33\15\D6\B7\3F\D4\4F\1F\31\6E\F0\3E\37\81\EC\B2\B0\03\EA\67\71\E3\29\06\B4\4F\7B\91\DD\6B\C9\B7", align 1
 @v1000_10 = private constant [125 x i8] c"\63\8F\62\49\38\A0\E4\EA\F0\3B\57\AF\4C\2E\B5\FE\9E\42\9D\43\37\F2\7E\67\70\7D\47\B9\0C\5E\0F\A6\9C\29\4D\D8\63\4E\2C\7A\56\34\00\BF\51\AA\1C\07\38\0B\95\C4\37\21\76\B4\76\C7\AD\D8\31\49\37\B0\65\F1\8A\0C\23\B6\5B\9B\67\0E\12\70\60\41\C2\1C\B5\97\64\64\C7\EE\53\52\AF\E8\8C\A8\72\95\32\2E\27\E7\40\E4\7C\75\63\CC\85\C2\0E\69\31\57\17\84\03\53\3A\65\25\8A\70\2B\9C\20\3C\C0\3E", align 1
 @v1000_11 = private constant [125 x i8] c"\E9\D1\39\E6\44\26\36\52\FA\AC\5B\F0\F9\17\69\4E\C2\80\1C\0A\FB\B2\5F\B3\4D\2A\22\03\B7\B6\8D\67\69\B7\DB\29\25\54\7C\09\9B\3D\12\51\61\B0\02\C2\B9\E0\FD\63\F9\B0\AA\C0\0A\AA\7D\18\A9\28\F5\DE\F3\A4\0B\B6\66\FC\8C\CD\37\8E\02\D0\D4\F3\E3\A3\A9\9D\4C\11\61\0D\0A\B2\BB\28\98\0B\BD\7E\9F\4B\09\EC\D9\E6\F5\4E\5C\01\92\1F\14\CE\A6\99\3A\87\B9\91\6F\82\8C\99\2F\CC\12\B9\6C\B7\4A", align 1
-@v1000_12 = private constant [125 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v1000_13 = private constant [125 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v1000_14 = private constant [125 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v1000_15 = private constant [125 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v1000_16 = private constant [125 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v1000_17 = private constant [125 x i8] c"\F7\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v1000_18 = private constant [125 x i8] c"\E7\03\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
-@v1000_19 = private constant [125 x i8] c"\E8\D1\39\E6\44\26\36\52\FA\AC\5B\F0\F9\17\69\4E\C2\80\1C\0A\FB\B2\5F\B3\4D\2A\22\03\B7\B6\8D\67\69\B7\DB\29\25\54\7C\09\9B\3D\12\51\61\B0\02\C2\B9\E0\FD\63\F9\B0\AA\C0\0A\AA\7D\18\A9\28\F5\DE\F3\A4\0B\B6\66\FC\8C\CD\37\8E\02\D0\D4\F3\E3\A3\A9\9D\4C\11\61\0D\0A\B2\BB\28\98\0B\BD\7E\9F\4B\09\EC\D9\E6\F5\4E\5C\01\92\1F\14\CE\A6\99\3A\87\B9\91\6F\82\8C\99\2F\CC\12\B9\6C\B7\4A", align 1
-@v1000_20 = private constant [125 x i8] c"\E9\D1\39\E6\44\26\36\52\FA\AC\5B\F0\F9\17\69\4E\C2\80\1C\0A\FB\B2\5F\B3\4D\2A\22\03\B7\B6\8D\67\69\B7\DB\29\25\54\7C\09\9B\3D\12\51\61\B0\02\C2\B9\E0\FD\63\F9\B0\AA\C0\0A\AA\7D\18\A9\28\F5\DE\F3\A4\0B\B6\66\FC\8C\CD\37\8E\02\D0\D4\F3\E3\A3\A9\9D\4C\11\61\0D\0A\B2\BB\28\98\0B\BD\7E\9F\4B\09\EC\D9\E6\F5\4E\5C\01\92\1F\14\CE\A6\99\3A\87\B9\91\6F\82\8C\99\2F\CC\12\B9\6C\B7\CA", align 1
-@v1000_21 = private constant [125 x i8] c"\00\00\00\00\00\00\00\00\79\B1\C1\A9\7F\22\81\38\0C\3B\F9\D7\F7\F7\7D\51\9F\51\01\F8\EC\EB\5F\32\9D\E5\6C\C6\4E\72\F7\20\E6\9C\06\E7\13\4A\77\24\75\C6\90\9E\FA\43\E1\6C\C9\E7\9A\1B\E0\EF\00\AC\07\E5\5E\A5\FB\29\F7\0D\D7\21\7C\8F\B5\A5\9A\A8\3A\45\D9\18\8D\7F\A9\0D\DB\FB\59\99\A0\17\6C\1E\71\B8\A4\52\11\60\A9\E5\42\60\98\ED\DA\00\F8\63\7E\2C\1D\E2\AD\F5\77\3E\DD\37\E0\8E\F7", align 1
-@v1000_22 = private constant [125 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\79\B1\C1\A9\7F\22\81\38\0C\3B\F9\D7\F7\F7\7D\51\9F\51\01\F8\EC\EB\5F\32\9D\E5\6C\C6\4E\72\F7\20\E6\9C\06\E7\13\4A\77\24\75\C6\90\9E\FA\43\E1\6C\C9\E7\9A\1B\E0\EF\00\AC\07\E5\5E\A5\FB\29\F7\0D\D7\21\7C\8F\B5\A5\9A\A8\3A\45\D9\18\8D\7F\A9\0D\DB\FB\59\99\A0\17\6C\1E\71\B8\A4\52\11\60\A9\E5\42\60\98\ED\DA\00\F8\63\7E\2C\1D\E2\AD\F5\77\3E\DD\37\E0\8E\F7", align 1
-@v1000_23 = private constant [125 x i8] c"\63\EF\A8\95\3E\71\AE\9C\99\CC\A2\32\48\59\86\6E\49\B9\F0\8D\33\4A\B1\62\40\E9\DA\4E\1F\B3\B9\29\F7\61\7A\2D\96\DA\A9\58\39\A2\5C\B0\DA\4D\66\5D\23\F5\CB\3B\AE\9E\DF\E8\BC\BE\9E\D8\A0\EC\E1\9B\B8\62\9E\7A\F8\4C\AB\3A\3E\F9\9D\79\85\D7\44\29\73\7A\6C\28\44\E5\02\55\1E\5E\1E\E4\BA\34\59\E4\1D\43\D2\31\0C\2F\16\5A\C9\F6\65\53\7E\AA\E6\B9\78\E1\61\E7\C7\45\DE\CD\02\00\00\00\00", align 1
-@v1000_24 = private constant [125 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
-@v1000_25 = private constant [125 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
-@pool1000 = private constant [26 x ptr] [ptr @v1000_0, ptr @v1000_1, ptr @v1000_2, ptr @v1000_3, ptr @v1000_4, ptr @v1000_5, ptr @v1000_6, ptr @v1000_7, ptr @v1000_8, ptr @v1000_9, ptr @v1000_10, ptr @v1000_11, ptr @v1000_12, ptr @v1000_13, ptr @v1000_14, ptr @v1000_15, ptr @v1000_16, ptr @v1000_17, ptr @v1000_18, ptr @v1000_19, ptr @v1000_20, ptr @v1000_21, ptr @v1000_22, ptr @v1000_23, ptr @v1000_24, ptr @v1000_25]
+@v1000_12 = private constant [125 x i8] c"\00\00\00\00\00\00\00\00\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v1000_13 = private constant [125 x i8] c"\3F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v1000_14 = private constant [125 x i8] c"\40\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v1000_15 = private constant [125 x i8] c"\41\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v1000_16 = private constant [125 x i8] c"\7F\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v1000_17 = private constant [125 x i8] c"\80\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v1000_18 = private constant [125 x i8] c"\F7\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v1000_19 = private constant [125 x i8] c"\E7\03\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00", align 1
+@v1000_20 = private constant [125 x i8] c"\E8\D1\39\E6\44\26\36\52\FA\AC\5B\F0\F9\17\69\4E\C2\80\1C\0A\FB\B2\5F\B3\4D\2A\22\03\B7\B6\8D\67\69\B7\DB\29\25\54\7C\09\9B\3D\12\51\61\B0\02\C2\B9\E0\FD\63\F9\B0\AA\C0\0A\AA\7D\18\A9\28\F5\DE\F3\A4\0B\B6\66\FC\8C\CD\37\8E\02\D0\D4\F3\E3\A3\A9\9D\4C\11\61\0D\0A\B2\BB\28\98\0B\BD\7E\9F\4B\09\EC\D9\E6\F5\4E\5C\01\92\1F\14\CE\A6\99\3A\87\B9\91\6F\82\8C\99\2F\CC\12\B9\6C\B7\4A", align 1
+@v1000_21 = private constant [125 x i8] c"\E9\D1\39\E6\44\26\36\52\FA\AC\5B\F0\F9\17\69\4E\C2\80\1C\0A\FB\B2\5F\B3\4D\2A\22\03\B7\B6\8D\67\69\B7\DB\29\25\54\7C\09\9B\3D\12\51\61\B0\02\C2\B9\E0\FD\63\F9\B0\AA\C0\0A\AA\7D\18\A9\28\F5\DE\F3\A4\0B\B6\66\FC\8C\CD\37\8E\02\D0\D4\F3\E3\A3\A9\9D\4C\11\61\0D\0A\B2\BB\28\98\0B\BD\7E\9F\4B\09\EC\D9\E6\F5\4E\5C\01\92\1F\14\CE\A6\99\3A\87\B9\91\6F\82\8C\99\2F\CC\12\B9\6C\B7\CA", align 1
+@v1000_22 = private constant [125 x i8] c"\00\00\00\00\00\00\00\00\79\B1\C1\A9\7F\22\81\38\0C\3B\F9\D7\F7\F7\7D\51\9F\51\01\F8\EC\EB\5F\32\9D\E5\6C\C6\4E\72\F7\20\E6\9C\06\E7\13\4A\77\24\75\C6\90\9E\FA\43\E1\6C\C9\E7\9A\1B\E0\EF\00\AC\07\E5\5E\A5\FB\29\F7\0D\D7\21\7C\8F\B5\A5\9A\A8\3A\45\D9\18\8D\7F\A9\0D\DB\FB\59\99\A0\17\6C\1E\71\B8\A4\52\11\60\A9\E5\42\60\98\ED\DA\00\F8\63\7E\2C\1D\E2\AD\F5\77\3E\DD\37\E0\8E\F7", align 1
+@v1000_23 = private constant [125 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\79\B1\C1\A9\7F\22\81\38\0C\3B\F9\D7\F7\F7\7D\51\9F\51\01\F8\EC\EB\5F\32\9D\E5\6C\C6\4E\72\F7\20\E6\9C\06\E7\13\4A\77\24\75\C6\90\9E\FA\43\E1\6C\C9\E7\9A\1B\E0\EF\00\AC\07\E5\5E\A5\FB\29\F7\0D\D7\21\7C\8F\B5\A5\9A\A8\3A\45\D9\18\8D\7F\A9\0D\DB\FB\59\99\A0\17\6C\1E\71\B8\A4\52\11\60\A9\E5\42\60\98\ED\DA\00\F8\63\7E\2C\1D\E2\AD\F5\77\3E\DD\37\E0\8E\F7", align 1
+@v1000_24 = private constant [125 x i8] c"\63\EF\A8\95\3E\71\AE\9C\99\CC\A2\32\48\59\86\6E\49\B9\F0\8D\33\4A\B1\62\40\E9\DA\4E\1F\B3\B9\29\F7\61\7A\2D\96\DA\A9\58\39\A2\5C\B0\DA\4D\66\5D\23\F5\CB\3B\AE\9E\DF\E8\BC\BE\9E\D8\A0\EC\E1\9B\B8\62\9E\7A\F8\4C\AB\3A\3E\F9\9D\79\85\D7\44\29\73\7A\6C\28\44\E5\02\55\1E\5E\1E\E4\BA\34\59\E4\1D\43\D2\31\0C\2F\16\5A\C9\F6\65\53\7E\AA\E6\B9\78\E1\61\E7\C7\45\DE\CD\02\00\00\00\00", align 1
+@v1000_25 = private constant [125 x i8] c"\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\04\00\00\00\00", align 1
+@v1000_26 = private constant [125 x i8] c"\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\FF\07\00\00\00\00", align 1
+@pool1000 = private constant [27 x ptr] [ptr @v1000_0, ptr @v1000_1, ptr @v1000_2, ptr @v1000_3, ptr @v1000_4, ptr @v1000_5, ptr @v1000_6, ptr @v1000_7, ptr @v1000_8, ptr @v1000_9, ptr @v1000_10, ptr @v1000_11, ptr @v1000_12, ptr @v1000_13, ptr @v1000_14, ptr @v1000_15, ptr @v1000_16, ptr @v1000_17, ptr @v1000_18, ptr @v1000_19, ptr @v1000_20, ptr @v1000_21, ptr @v1000_22, ptr @v1000_23, ptr @v1000_24, ptr @v1000_25, ptr @v1000_26]
 @c_and_1000 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_and_1000 = private constant [9 x i8] c"\61\6E\64\5F\31\30\30\30\00"
 @c_or_1000 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_or_1000 = private constant [8 x i8] c"\6F\72\5F\31\30\30\30\00"
 @c_xor_1000 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
 @n_xor_1000 = private constant [9 x i8] c"\78\6F\72\5F\31\30\30\30\00"
-@c_add_1000 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_add_1000 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_add_1000 = private constant [9 x i8] c"\61\64\64\5F\31\30\30\30\00"
-@c_sub_1000 = private constant [10 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2]
+@c_sub_1000 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
 @n_sub_1000 = private constant [9 x i8] c"\73\75\62\5F\31\30\30\30\00"
-@c_shl_1000 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_addk_1000 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addk_1000 = private constant [10 x i8] c"\61\64\64\6B\5F\31\30\30\30\00"
+@c_subk_1000 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_subk_1000 = private constant [10 x i8] c"\73\75\62\6B\5F\31\30\30\30\00"
+@c_addz_1000 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_addz_1000 = private constant [10 x i8] c"\61\64\64\7A\5F\31\30\30\30\00"
+@c_chain_1000 = private constant [20 x i16] [i16 6, i16 7, i16 5, i16 1, i16 4, i16 1, i16 2, i16 8, i16 3, i16 2, i16 2, i16 1, i16 0, i16 1, i16 12, i16 1, i16 5, i16 5, i16 6, i16 6]
+@n_chain_1000 = private constant [11 x i8] c"\63\68\61\69\6E\5F\31\30\30\30\00"
+@c_shl_1000 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_shl_1000 = private constant [9 x i8] c"\73\68\6C\5F\31\30\30\30\00"
-@c_lshr_1000 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_lshr_1000 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_lshr_1000 = private constant [10 x i8] c"\6C\73\68\72\5F\31\30\30\30\00"
-@c_ashr_1000 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 12, i16 10, i16 13, i16 9, i16 14, i16 2, i16 15, i16 3, i16 16, i16 10, i16 17, i16 9, i16 18]
+@c_ashr_1000 = private constant [18 x i16] [i16 9, i16 0, i16 2, i16 1, i16 3, i16 13, i16 10, i16 14, i16 9, i16 15, i16 2, i16 16, i16 3, i16 17, i16 10, i16 18, i16 9, i16 19]
 @n_ashr_1000 = private constant [10 x i8] c"\61\73\68\72\5F\31\30\30\30\00"
 @c_shl1_1000 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_shl1_1000 = private constant [10 x i8] c"\73\68\6C\31\5F\31\30\30\30\00"
@@ -731,37 +794,37 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 @n_ashr65_1000 = private constant [12 x i8] c"\61\73\68\72\36\35\5F\31\30\30\30\00"
 @c_ashr999_1000 = private constant [6 x i16] [i16 9, i16 0, i16 3, i16 0, i16 2, i16 0]
 @n_ashr999_1000 = private constant [13 x i8] c"\61\73\68\72\39\39\39\5F\31\30\30\30\00"
-@c_icmp_eq_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_eq_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_eq_1000 = private constant [13 x i8] c"\69\63\6D\70\5F\65\71\5F\31\30\30\30\00"
-@c_icmp_ne_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ne_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ne_1000 = private constant [13 x i8] c"\69\63\6D\70\5F\6E\65\5F\31\30\30\30\00"
-@c_icmp_ult_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ult_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ult_1000 = private constant [14 x i8] c"\69\63\6D\70\5F\75\6C\74\5F\31\30\30\30\00"
-@c_icmp_ule_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ule_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ule_1000 = private constant [14 x i8] c"\69\63\6D\70\5F\75\6C\65\5F\31\30\30\30\00"
-@c_icmp_ugt_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_ugt_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_ugt_1000 = private constant [14 x i8] c"\69\63\6D\70\5F\75\67\74\5F\31\30\30\30\00"
-@c_icmp_uge_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_uge_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_uge_1000 = private constant [14 x i8] c"\69\63\6D\70\5F\75\67\65\5F\31\30\30\30\00"
-@c_icmp_slt_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_slt_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_slt_1000 = private constant [14 x i8] c"\69\63\6D\70\5F\73\6C\74\5F\31\30\30\30\00"
-@c_icmp_sle_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sle_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sle_1000 = private constant [14 x i8] c"\69\63\6D\70\5F\73\6C\65\5F\31\30\30\30\00"
-@c_icmp_sgt_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sgt_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sgt_1000 = private constant [14 x i8] c"\69\63\6D\70\5F\73\67\74\5F\31\30\30\30\00"
-@c_icmp_sge_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19, i16 11, i16 20, i16 2, i16 0, i16 21, i16 22]
+@c_icmp_sge_1000 = private constant [18 x i16] [i16 6, i16 6, i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20, i16 11, i16 21, i16 2, i16 0, i16 22, i16 23]
 @n_icmp_sge_1000 = private constant [14 x i8] c"\69\63\6D\70\5F\73\67\65\5F\31\30\30\30\00"
-@c_umax_1000 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_umax_1000 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_umax_1000 = private constant [10 x i8] c"\75\6D\61\78\5F\31\30\30\30\00"
-@c_smin_1000 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 19]
+@c_smin_1000 = private constant [10 x i16] [i16 6, i16 7, i16 7, i16 6, i16 3, i16 4, i16 4, i16 3, i16 11, i16 20]
 @n_smin_1000 = private constant [10 x i8] c"\73\6D\69\6E\5F\31\30\30\30\00"
 @c_zext_up_1000 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_zext_up_1000 = private constant [13 x i8] c"\7A\65\78\74\5F\75\70\5F\31\30\30\30\00"
-@c_zext_from_1000 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_zext_from_1000 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_zext_from_1000 = private constant [15 x i8] c"\7A\65\78\74\5F\66\72\6F\6D\5F\31\30\30\30\00"
 @c_sext_up_1000 = private constant [8 x i16] [i16 6, i16 0, i16 3, i16 0, i16 2, i16 0, i16 4, i16 0]
 @n_sext_up_1000 = private constant [13 x i8] c"\73\65\78\74\5F\75\70\5F\31\30\30\30\00"
-@c_sext_from_1000 = private constant [6 x i16] [i16 23, i16 0, i16 24, i16 0, i16 25, i16 0]
+@c_sext_from_1000 = private constant [6 x i16] [i16 24, i16 0, i16 25, i16 0, i16 26, i16 0]
 @n_sext_from_1000 = private constant [15 x i8] c"\73\65\78\74\5F\66\72\6F\6D\5F\31\30\30\30\00"
 @c_trunc963_1000 = private constant [6 x i16] [i16 8, i16 0, i16 2, i16 0, i16 3, i16 0]
 @n_trunc963_1000 = private constant [14 x i8] c"\74\72\75\6E\63\39\36\33\5F\31\30\30\30\00"
@@ -780,6 +843,20 @@ declare void @add_192(ptr, ptr, ptr)
 declare void @add_256(ptr, ptr, ptr)
 declare void @add_257(ptr, ptr, ptr)
 declare void @add_512(ptr, ptr, ptr)
+declare void @addk_1000(ptr, ptr, ptr)
+declare void @addk_128(ptr, ptr, ptr)
+declare void @addk_129(ptr, ptr, ptr)
+declare void @addk_192(ptr, ptr, ptr)
+declare void @addk_256(ptr, ptr, ptr)
+declare void @addk_257(ptr, ptr, ptr)
+declare void @addk_512(ptr, ptr, ptr)
+declare void @addz_1000(ptr, ptr, ptr)
+declare void @addz_128(ptr, ptr, ptr)
+declare void @addz_129(ptr, ptr, ptr)
+declare void @addz_192(ptr, ptr, ptr)
+declare void @addz_256(ptr, ptr, ptr)
+declare void @addz_257(ptr, ptr, ptr)
+declare void @addz_512(ptr, ptr, ptr)
 declare void @and_1000(ptr, ptr, ptr)
 declare void @and_128(ptr, ptr, ptr)
 declare void @and_129(ptr, ptr, ptr)
@@ -833,6 +910,13 @@ declare void @call_192(ptr, ptr, ptr)
 declare void @call_256(ptr, ptr, ptr)
 declare void @call_257(ptr, ptr, ptr)
 declare void @call_512(ptr, ptr, ptr)
+declare void @chain_1000(ptr, ptr, ptr)
+declare void @chain_128(ptr, ptr, ptr)
+declare void @chain_129(ptr, ptr, ptr)
+declare void @chain_192(ptr, ptr, ptr)
+declare void @chain_256(ptr, ptr, ptr)
+declare void @chain_257(ptr, ptr, ptr)
+declare void @chain_512(ptr, ptr, ptr)
 declare void @copy_1000(ptr, ptr, ptr)
 declare void @copy_128(ptr, ptr, ptr)
 declare void @copy_129(ptr, ptr, ptr)
@@ -1022,6 +1106,13 @@ declare void @sub_192(ptr, ptr, ptr)
 declare void @sub_256(ptr, ptr, ptr)
 declare void @sub_257(ptr, ptr, ptr)
 declare void @sub_512(ptr, ptr, ptr)
+declare void @subk_1000(ptr, ptr, ptr)
+declare void @subk_128(ptr, ptr, ptr)
+declare void @subk_129(ptr, ptr, ptr)
+declare void @subk_192(ptr, ptr, ptr)
+declare void @subk_256(ptr, ptr, ptr)
+declare void @subk_257(ptr, ptr, ptr)
+declare void @subk_512(ptr, ptr, ptr)
 declare void @trunc155_192(ptr, ptr, ptr)
 declare void @trunc219_256(ptr, ptr, ptr)
 declare void @trunc220_257(ptr, ptr, ptr)
@@ -1064,12 +1155,16 @@ declare void @zext_up_192(ptr, ptr, ptr)
 declare void @zext_up_256(ptr, ptr, ptr)
 declare void @zext_up_257(ptr, ptr, ptr)
 declare void @zext_up_512(ptr, ptr, ptr)
-@functions = private constant [291 x %function] [
+@functions = private constant [319 x %function] [
   %function { ptr @and_128, i64 16, i64 255, i64 5, ptr @c_and_128, ptr @pool128, i64 315082372823923403, ptr @n_and_128 },
   %function { ptr @or_128, i64 16, i64 255, i64 5, ptr @c_or_128, ptr @pool128, i64 -113046438609254414, ptr @n_or_128 },
   %function { ptr @xor_128, i64 16, i64 255, i64 5, ptr @c_xor_128, ptr @pool128, i64 -3461312375454901852, ptr @n_xor_128 },
-  %function { ptr @add_128, i64 16, i64 255, i64 5, ptr @c_add_128, ptr @pool128, i64 -4100049592248485571, ptr @n_add_128 },
-  %function { ptr @sub_128, i64 16, i64 255, i64 5, ptr @c_sub_128, ptr @pool128, i64 -117199902393050263, ptr @n_sub_128 },
+  %function { ptr @add_128, i64 16, i64 255, i64 10, ptr @c_add_128, ptr @pool128, i64 98279134496196010, ptr @n_add_128 },
+  %function { ptr @sub_128, i64 16, i64 255, i64 10, ptr @c_sub_128, ptr @pool128, i64 4994769645519432384, ptr @n_sub_128 },
+  %function { ptr @addk_128, i64 16, i64 255, i64 10, ptr @c_addk_128, ptr @pool128, i64 4255484728551621727, ptr @n_addk_128 },
+  %function { ptr @subk_128, i64 16, i64 255, i64 10, ptr @c_subk_128, ptr @pool128, i64 3464935860871653100, ptr @n_subk_128 },
+  %function { ptr @addz_128, i64 16, i64 255, i64 10, ptr @c_addz_128, ptr @pool128, i64 -8506005120986245065, ptr @n_addz_128 },
+  %function { ptr @chain_128, i64 16, i64 255, i64 10, ptr @c_chain_128, ptr @pool128, i64 9106370823028434534, ptr @n_chain_128 },
   %function { ptr @shl_128, i64 16, i64 255, i64 7, ptr @c_shl_128, ptr @pool128, i64 -5986426547936546203, ptr @n_shl_128 },
   %function { ptr @lshr_128, i64 16, i64 255, i64 7, ptr @c_lshr_128, ptr @pool128, i64 -2511056713989311833, ptr @n_lshr_128 },
   %function { ptr @ashr_128, i64 16, i64 255, i64 7, ptr @c_ashr_128, ptr @pool128, i64 4863008946243487811, ptr @n_ashr_128 },
@@ -1110,8 +1205,12 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @and_129, i64 17, i64 1, i64 5, ptr @c_and_129, ptr @pool129, i64 -271453920955595853, ptr @n_and_129 },
   %function { ptr @or_129, i64 17, i64 1, i64 5, ptr @c_or_129, ptr @pool129, i64 -7398604476266706332, ptr @n_or_129 },
   %function { ptr @xor_129, i64 17, i64 1, i64 5, ptr @c_xor_129, ptr @pool129, i64 -8678029168786512280, ptr @n_xor_129 },
-  %function { ptr @add_129, i64 17, i64 1, i64 5, ptr @c_add_129, ptr @pool129, i64 8472912049405821824, ptr @n_add_129 },
-  %function { ptr @sub_129, i64 17, i64 1, i64 5, ptr @c_sub_129, ptr @pool129, i64 7832405472375509411, ptr @n_sub_129 },
+  %function { ptr @add_129, i64 17, i64 1, i64 10, ptr @c_add_129, ptr @pool129, i64 -6250317775045644985, ptr @n_add_129 },
+  %function { ptr @sub_129, i64 17, i64 1, i64 10, ptr @c_sub_129, ptr @pool129, i64 8789471059941579040, ptr @n_sub_129 },
+  %function { ptr @addk_129, i64 17, i64 1, i64 10, ptr @c_addk_129, ptr @pool129, i64 -7079819667454269221, ptr @n_addk_129 },
+  %function { ptr @subk_129, i64 17, i64 1, i64 10, ptr @c_subk_129, ptr @pool129, i64 -9070772941529358309, ptr @n_subk_129 },
+  %function { ptr @addz_129, i64 17, i64 1, i64 10, ptr @c_addz_129, ptr @pool129, i64 -1701933901222342084, ptr @n_addz_129 },
+  %function { ptr @chain_129, i64 17, i64 1, i64 10, ptr @c_chain_129, ptr @pool129, i64 -8078404698994949580, ptr @n_chain_129 },
   %function { ptr @shl_129, i64 17, i64 1, i64 8, ptr @c_shl_129, ptr @pool129, i64 -472592278815044489, ptr @n_shl_129 },
   %function { ptr @lshr_129, i64 17, i64 1, i64 8, ptr @c_lshr_129, ptr @pool129, i64 -7700682042401846944, ptr @n_lshr_129 },
   %function { ptr @ashr_129, i64 17, i64 1, i64 8, ptr @c_ashr_129, ptr @pool129, i64 -3891499843922682988, ptr @n_ashr_129 },
@@ -1151,8 +1250,12 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @and_192, i64 24, i64 255, i64 5, ptr @c_and_192, ptr @pool192, i64 4147885493387788191, ptr @n_and_192 },
   %function { ptr @or_192, i64 24, i64 255, i64 5, ptr @c_or_192, ptr @pool192, i64 -3865503295002838201, ptr @n_or_192 },
   %function { ptr @xor_192, i64 24, i64 255, i64 5, ptr @c_xor_192, ptr @pool192, i64 -4076692187551801775, ptr @n_xor_192 },
-  %function { ptr @add_192, i64 24, i64 255, i64 5, ptr @c_add_192, ptr @pool192, i64 -4157047125022071497, ptr @n_add_192 },
-  %function { ptr @sub_192, i64 24, i64 255, i64 5, ptr @c_sub_192, ptr @pool192, i64 3734642575714487552, ptr @n_sub_192 },
+  %function { ptr @add_192, i64 24, i64 255, i64 10, ptr @c_add_192, ptr @pool192, i64 -5782852033233805708, ptr @n_add_192 },
+  %function { ptr @sub_192, i64 24, i64 255, i64 10, ptr @c_sub_192, ptr @pool192, i64 5068382667313439017, ptr @n_sub_192 },
+  %function { ptr @addk_192, i64 24, i64 255, i64 10, ptr @c_addk_192, ptr @pool192, i64 -1005218919859498697, ptr @n_addk_192 },
+  %function { ptr @subk_192, i64 24, i64 255, i64 10, ptr @c_subk_192, ptr @pool192, i64 -2359006839866351784, ptr @n_subk_192 },
+  %function { ptr @addz_192, i64 24, i64 255, i64 10, ptr @c_addz_192, ptr @pool192, i64 -255773420384249728, ptr @n_addz_192 },
+  %function { ptr @chain_192, i64 24, i64 255, i64 10, ptr @c_chain_192, ptr @pool192, i64 5678088357861052228, ptr @n_chain_192 },
   %function { ptr @shl_192, i64 24, i64 255, i64 9, ptr @c_shl_192, ptr @pool192, i64 5217159946813545043, ptr @n_shl_192 },
   %function { ptr @lshr_192, i64 24, i64 255, i64 9, ptr @c_lshr_192, ptr @pool192, i64 -8078872097431176419, ptr @n_lshr_192 },
   %function { ptr @ashr_192, i64 24, i64 255, i64 9, ptr @c_ashr_192, ptr @pool192, i64 3421094611860020460, ptr @n_ashr_192 },
@@ -1193,8 +1296,12 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @and_256, i64 32, i64 255, i64 5, ptr @c_and_256, ptr @pool256, i64 -5688004922329506287, ptr @n_and_256 },
   %function { ptr @or_256, i64 32, i64 255, i64 5, ptr @c_or_256, ptr @pool256, i64 -3236461981108522389, ptr @n_or_256 },
   %function { ptr @xor_256, i64 32, i64 255, i64 5, ptr @c_xor_256, ptr @pool256, i64 3080600857379720919, ptr @n_xor_256 },
-  %function { ptr @add_256, i64 32, i64 255, i64 5, ptr @c_add_256, ptr @pool256, i64 4356664204434015660, ptr @n_add_256 },
-  %function { ptr @sub_256, i64 32, i64 255, i64 5, ptr @c_sub_256, ptr @pool256, i64 -8790699887210188344, ptr @n_sub_256 },
+  %function { ptr @add_256, i64 32, i64 255, i64 10, ptr @c_add_256, ptr @pool256, i64 900224545371181441, ptr @n_add_256 },
+  %function { ptr @sub_256, i64 32, i64 255, i64 10, ptr @c_sub_256, ptr @pool256, i64 5170493040408654721, ptr @n_sub_256 },
+  %function { ptr @addk_256, i64 32, i64 255, i64 10, ptr @c_addk_256, ptr @pool256, i64 2721109343095799787, ptr @n_addk_256 },
+  %function { ptr @subk_256, i64 32, i64 255, i64 10, ptr @c_subk_256, ptr @pool256, i64 3973369895921468988, ptr @n_subk_256 },
+  %function { ptr @addz_256, i64 32, i64 255, i64 10, ptr @c_addz_256, ptr @pool256, i64 2368312747210767437, ptr @n_addz_256 },
+  %function { ptr @chain_256, i64 32, i64 255, i64 10, ptr @c_chain_256, ptr @pool256, i64 -1244533837830417954, ptr @n_chain_256 },
   %function { ptr @shl_256, i64 32, i64 255, i64 9, ptr @c_shl_256, ptr @pool256, i64 8779444779888689547, ptr @n_shl_256 },
   %function { ptr @lshr_256, i64 32, i64 255, i64 9, ptr @c_lshr_256, ptr @pool256, i64 4076630807627572033, ptr @n_lshr_256 },
   %function { ptr @ashr_256, i64 32, i64 255, i64 9, ptr @c_ashr_256, ptr @pool256, i64 -537810073393265191, ptr @n_ashr_256 },
@@ -1235,8 +1342,12 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @and_257, i64 33, i64 1, i64 5, ptr @c_and_257, ptr @pool257, i64 2731255053437102312, ptr @n_and_257 },
   %function { ptr @or_257, i64 33, i64 1, i64 5, ptr @c_or_257, ptr @pool257, i64 35505528226094839, ptr @n_or_257 },
   %function { ptr @xor_257, i64 33, i64 1, i64 5, ptr @c_xor_257, ptr @pool257, i64 1693714820105545428, ptr @n_xor_257 },
-  %function { ptr @add_257, i64 33, i64 1, i64 5, ptr @c_add_257, ptr @pool257, i64 343451537043207700, ptr @n_add_257 },
-  %function { ptr @sub_257, i64 33, i64 1, i64 5, ptr @c_sub_257, ptr @pool257, i64 -5446367780578169171, ptr @n_sub_257 },
+  %function { ptr @add_257, i64 33, i64 1, i64 10, ptr @c_add_257, ptr @pool257, i64 2009155657772350739, ptr @n_add_257 },
+  %function { ptr @sub_257, i64 33, i64 1, i64 10, ptr @c_sub_257, ptr @pool257, i64 -8737045705395558018, ptr @n_sub_257 },
+  %function { ptr @addk_257, i64 33, i64 1, i64 10, ptr @c_addk_257, ptr @pool257, i64 -7401001160578173191, ptr @n_addk_257 },
+  %function { ptr @subk_257, i64 33, i64 1, i64 10, ptr @c_subk_257, ptr @pool257, i64 1897379463866833445, ptr @n_subk_257 },
+  %function { ptr @addz_257, i64 33, i64 1, i64 10, ptr @c_addz_257, ptr @pool257, i64 5758187982194891754, ptr @n_addz_257 },
+  %function { ptr @chain_257, i64 33, i64 1, i64 10, ptr @c_chain_257, ptr @pool257, i64 218094802439665300, ptr @n_chain_257 },
   %function { ptr @shl_257, i64 33, i64 1, i64 9, ptr @c_shl_257, ptr @pool257, i64 -1267358562406759621, ptr @n_shl_257 },
   %function { ptr @lshr_257, i64 33, i64 1, i64 9, ptr @c_lshr_257, ptr @pool257, i64 1238035199260597157, ptr @n_lshr_257 },
   %function { ptr @ashr_257, i64 33, i64 1, i64 9, ptr @c_ashr_257, ptr @pool257, i64 -8201741165573812715, ptr @n_ashr_257 },
@@ -1276,8 +1387,12 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @and_512, i64 64, i64 255, i64 5, ptr @c_and_512, ptr @pool512, i64 -2236725643109858410, ptr @n_and_512 },
   %function { ptr @or_512, i64 64, i64 255, i64 5, ptr @c_or_512, ptr @pool512, i64 -5816680512395567745, ptr @n_or_512 },
   %function { ptr @xor_512, i64 64, i64 255, i64 5, ptr @c_xor_512, ptr @pool512, i64 8737356342167325220, ptr @n_xor_512 },
-  %function { ptr @add_512, i64 64, i64 255, i64 5, ptr @c_add_512, ptr @pool512, i64 626908914982990515, ptr @n_add_512 },
-  %function { ptr @sub_512, i64 64, i64 255, i64 5, ptr @c_sub_512, ptr @pool512, i64 -4757770840461037520, ptr @n_sub_512 },
+  %function { ptr @add_512, i64 64, i64 255, i64 10, ptr @c_add_512, ptr @pool512, i64 1726041073419935288, ptr @n_add_512 },
+  %function { ptr @sub_512, i64 64, i64 255, i64 10, ptr @c_sub_512, ptr @pool512, i64 -7831557132845291479, ptr @n_sub_512 },
+  %function { ptr @addk_512, i64 64, i64 255, i64 10, ptr @c_addk_512, ptr @pool512, i64 6842697678226681443, ptr @n_addk_512 },
+  %function { ptr @subk_512, i64 64, i64 255, i64 10, ptr @c_subk_512, ptr @pool512, i64 857196206700959528, ptr @n_subk_512 },
+  %function { ptr @addz_512, i64 64, i64 255, i64 10, ptr @c_addz_512, ptr @pool512, i64 -3270347767923954486, ptr @n_addz_512 },
+  %function { ptr @chain_512, i64 64, i64 255, i64 10, ptr @c_chain_512, ptr @pool512, i64 7942266599262479185, ptr @n_chain_512 },
   %function { ptr @shl_512, i64 64, i64 255, i64 9, ptr @c_shl_512, ptr @pool512, i64 5556021824236182056, ptr @n_shl_512 },
   %function { ptr @lshr_512, i64 64, i64 255, i64 9, ptr @c_lshr_512, ptr @pool512, i64 4841647384011895196, ptr @n_lshr_512 },
   %function { ptr @ashr_512, i64 64, i64 255, i64 9, ptr @c_ashr_512, ptr @pool512, i64 -8588306860195360207, ptr @n_ashr_512 },
@@ -1318,8 +1433,12 @@ declare void @zext_up_512(ptr, ptr, ptr)
   %function { ptr @and_1000, i64 125, i64 255, i64 5, ptr @c_and_1000, ptr @pool1000, i64 3679737006890233338, ptr @n_and_1000 },
   %function { ptr @or_1000, i64 125, i64 255, i64 5, ptr @c_or_1000, ptr @pool1000, i64 -5331077886484277697, ptr @n_or_1000 },
   %function { ptr @xor_1000, i64 125, i64 255, i64 5, ptr @c_xor_1000, ptr @pool1000, i64 7851243994236140598, ptr @n_xor_1000 },
-  %function { ptr @add_1000, i64 125, i64 255, i64 5, ptr @c_add_1000, ptr @pool1000, i64 -8082051816826650884, ptr @n_add_1000 },
-  %function { ptr @sub_1000, i64 125, i64 255, i64 5, ptr @c_sub_1000, ptr @pool1000, i64 -4910005563952822458, ptr @n_sub_1000 },
+  %function { ptr @add_1000, i64 125, i64 255, i64 10, ptr @c_add_1000, ptr @pool1000, i64 2655915035690456618, ptr @n_add_1000 },
+  %function { ptr @sub_1000, i64 125, i64 255, i64 10, ptr @c_sub_1000, ptr @pool1000, i64 -7134576767106463593, ptr @n_sub_1000 },
+  %function { ptr @addk_1000, i64 125, i64 255, i64 10, ptr @c_addk_1000, ptr @pool1000, i64 3626965429420537545, ptr @n_addk_1000 },
+  %function { ptr @subk_1000, i64 125, i64 255, i64 10, ptr @c_subk_1000, ptr @pool1000, i64 -4885751705112075981, ptr @n_subk_1000 },
+  %function { ptr @addz_1000, i64 125, i64 255, i64 10, ptr @c_addz_1000, ptr @pool1000, i64 -8668802907408422422, ptr @n_addz_1000 },
+  %function { ptr @chain_1000, i64 125, i64 255, i64 10, ptr @c_chain_1000, ptr @pool1000, i64 -8220354905750269408, ptr @n_chain_1000 },
   %function { ptr @shl_1000, i64 125, i64 255, i64 9, ptr @c_shl_1000, ptr @pool1000, i64 -3465750232371008207, ptr @n_shl_1000 },
   %function { ptr @lshr_1000, i64 125, i64 255, i64 9, ptr @c_lshr_1000, ptr @pool1000, i64 -4758068342428905460, ptr @n_lshr_1000 },
   %function { ptr @ashr_1000, i64 125, i64 255, i64 9, ptr @c_ashr_1000, ptr @pool1000, i64 1235133259905755776, ptr @n_ashr_1000 },
@@ -1453,7 +1572,7 @@ entry:
 loop:
   %i = phi i64 [ 0, %entry ], [ %i1, %next ]
   %failures = phi i32 [ 0, %entry ], [ %failures1, %next ]
-  %d = getelementptr [291 x %function], ptr @functions, i64 0, i64 %i
+  %d = getelementptr [319 x %function], ptr @functions, i64 0, i64 %i
   %ok = call i1 @check_function(ptr %d, ptr %buffer)
   br i1 %ok, label %next, label %fail
 fail:
@@ -1465,7 +1584,7 @@ fail:
 next:
   %failures1 = phi i32 [ %failures, %loop ], [ %failures0, %fail ]
   %i1 = add i64 %i, 1
-  %end = icmp eq i64 %i1, 291
+  %end = icmp eq i64 %i1, 319
   br i1 %end, label %exit, label %loop
 exit:
   ret i32 %failures1

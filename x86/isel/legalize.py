@@ -9,6 +9,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GenericAttributes, LegalizedScalarType, LLVMSource
 from isel.legalize import ScalarLegalizationPolicy
+from isel.wide_integers import WideIntegerPolicy
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.globals import GlobalVariable
@@ -187,6 +188,8 @@ class X86ScalarLegalization(ScalarLegalizationPolicy):
 
 
 X86_SCALAR_LEGALIZATION = X86ScalarLegalization()
+# Carry chains of wide integers are `adc` and `sbb` (x86/isel/_isel_carry.py).
+X86_WIDE_INTEGERS = WideIntegerPolicy(carry_operations=True)
 
 
 def prune_constant_pool(function: MIFunction) -> None:
