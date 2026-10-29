@@ -260,8 +260,8 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 
 ## External suites
 
-The external corpus suites `zstd_bench`, `zlib_bench`, `bzip2_bench`,
-`xz_bench` and `openssl_bench` are
+The external suites `zstd_bench`, `zlib_bench`, `bzip2_bench`,
+`xz_bench`, `openssl_bench` and `cpython_bench` are
 **not part of default or full benchmark rounds**. Run them only when the user
 explicitly asks for that suite. The examples below describe opt-in commands, not an
 automatic extension of the default selection.
@@ -678,6 +678,43 @@ results, their frozen compiler identities and measurement limits belong in
 
 Like the other external corpus suites, OpenSSL is **explicit opt-in only**;
 it is outside default and full benchmark rounds and runs only on user request.
+
+### CPython fixed-work pyperformance kernels
+
+`~/dev/cpython_bench` is a separate split-flake suite for the portable CPython
+interpreter running curated stdlib-only pyperformance kernels. Its README
+records the release/tag commits, licenses, selected C units, interpreter
+configuration and fixed work. The measured executable is the interpreter
+built from the common IR, including its static builtin modules; the harness
+does not substitute a host Python or prebuilt libpython.
+
+The GIL build uses computed gotos, with shared libraries, PGO, LTO, JIT and
+the experimental tail-call interpreter disabled. The latter is opt-in and
+requires a compatible `preserve_none` ABI; ordinary C-ABI tail calls do not
+establish that support. Optional perf-trampoline assembly is outside this
+portable non-JIT configuration. Other inline assembly and computed gotos
+remain compiler coverage. The pinned same-version native Python generates
+the frozen modules and interpreter tables at build time.
+
+The independent corpus package contains the pinned stdlib, unchanged vendored
+benchmark scripts, fixed inputs and an adapter that exposes semantic results
+instead of elapsed times. There are no pyperf workers, virtualenvs, pip,
+network access, calibration or clock-based stopping conditions. Explicit
+`BENCH: environment` settings fix `PYTHONHASHSEED` before startup and bind
+`PYTHONHOME` to the private runtime. Workloads print stable semantic checksums;
+they have no `bench.toml` and retain timed defaults. Reference regeneration is
+deliberate, through `nix develop -c scripts/regen-references`, requiring native
+clang/GCC agreement, repeat output and independent mathematical checks.
+
+```sh
+python scripts/bench.py --external-flake cpython=~/dev/cpython_bench \
+  -c llpc -c llc -e '' --code-bytes --profile-summary
+```
+
+This suite is **explicit opt-in only**, outside default and full rounds.
+Compiler-coverage failures, reduced LLVM inputs and unavailable comparisons
+are reported explicitly; failed units must not be replaced to obtain counts.
+Frozen compiler identities and results belong in `doc/benchmark_log.md`.
 
 ### SPEC CPU2006 (redistributable sources)
 

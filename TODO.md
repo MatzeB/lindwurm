@@ -1,5 +1,37 @@
 # TODO
 
+## CPython portable-interpreter compiler coverage
+
+The dated CPython suite entry in `doc/benchmark_log.md` preserves the frozen
+unit audit. Reduced LLVM inputs are in `~/dev/cpython_bench/reproducers/`;
+LLVM accepts them, and llpc reproduces the reported failures. Fix these
+boundaries before claiming an interpreter instruction-count comparison:
+
+- **Small: recurrence sign-proof cycle.** `recurrence-cycle.ll`, reduced
+  from `Python/intrinsics.c:import_star`, has a wrapping phi/add counter
+  sign-extended for an external lookup. `_compute_extended` asks
+  `_known_non_negative`, which re-enters `describe`/`_warm_up` before the
+  pending analysis is protected. Break the query cycle conservatively;
+  do not raise Python's recursion limit or assume the counter cannot wrap.
+- **Small/medium: strict scalar FMA.** `fma.ll`, from `mathmodule.c`, needs
+  `llvm.fma.f64`, including a correctly rounded library fallback when FMA
+  instructions are unavailable. `llvm.fmuladd` may be unfused and is not
+  an interchangeable intrinsic. Add exceptional-value and rounding checks.
+- **Medium: vector overflow intrinsic results.**
+  `vector-umul-overflow.ll`, from `longobject.c`, needs lane-wise
+  `llvm.umul.with.overflow` legalization of the product and overflow vector
+  aggregate together. Reuse the scalar arithmetic/aggregate machinery;
+  disabling frontend vectorization would hide the coverage boundary.
+- **Medium: current frame address.** `frameaddress.ll` requests level zero
+  for CPython's C-stack checks in `pycore_pystate.h`. Preserve a stable frame
+  base through allocation, prologue/epilogue and unwind modeling. RSP after
+  spills/dynamic adjustments is not a valid substitute for frame semantics.
+
+The experimental tail-call interpreter is a separate future boundary:
+`preserve-none.ll` shows llpc using the C-ABI argument register where LLVM
+uses the preserve-none register assignment. The suite explicitly selects
+the portable computed-goto loop and emits neither that ABI nor `musttail`.
+
 ## GCC comparison: backend leads
 
 See `doc/gcc_comparison.md` for the assembly evidence and the dated task-4

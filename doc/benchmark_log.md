@@ -41,6 +41,113 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: CPython fixed-work pyperformance suite and compiler boundaries
+
+**Scope and pins.** Separate repository `~/dev/cpython_bench`, branch
+`codex_2_cpython_suite`, suite `9729d7b` plus reduced-coverage notes `2bdba07`.
+The package is
+`/nix/store/b3kpgxdgy4q50yl77yh88a9vbhvf6y79-cpython-bench-3.14.10`.
+[CPython 3.14.10](https://www.python.org/downloads/release/python-31410/),
+released October 25, is the newest 3.14 patch selected for this round:
+tag `v3.14.10`, peeled Git commit
+`b703b2c5e704341d61e367b9b940b77ed11dded0`, NAR
+`sha256-+k5MAvtC5Y210SlpjZRzwmwCXbPAz8UfsN9VN99gfZ8=`.
+[pyperformance 1.14.0](https://github.com/python/pyperformance/releases/tag/1.14.0)
+is pinned to `2ab96f98f98274d07ebfdfd66e4f021723179706`, NAR
+`sha256-qDnKD6fO+uXlboIW7ieEiJ42wlIVKlFa0WcFzYGSraU=`. Selected scripts
+are vendored unchanged with their licenses and a checked SHA256 manifest;
+the corpus derivation also compares them with the fetched Git tree.
+CPython retains PSF/historical terms and bundled HACL's MIT license;
+pyperformance retains MIT and file-specific terms. nixpkgs is locked to
+stable 26.05.
+
+**Build and workload contract.** All **213 C translation units**, including
+`Programs/python.c`, the interpreter and static builtin/HACL modules, belong
+to the one executable target. No prebuilt libpython or host interpreter is
+substituted. The GIL build uses computed gotos and pymalloc, no shared
+library, PGO, LTO, JIT, tail-call interpreter, mimalloc or optional perf
+trampoline. The latter's copied assembly template is outside this portable
+non-JIT build; remaining inline assembly stays covered. Thread support is
+compiled as upstream requires, but the kernels start no threads/processes.
+The pinned same-version native bootstrap generates frozen modules, opcode
+and slot tables. Upstream's deepfreeze script is not part of this version's
+interpreter build recipe. Modern glibc supplies pthread/dlopen/pty symbols;
+the harness links libm. No OpenSSL, zlib, libffi, pip, virtualenv, loadable
+extension, site package or network dependency is needed.
+
+The `sources`, `corpus`, `workload` and joined `benchmark`/`default` packages
+separate generated C/header inputs from stdlib/scripts and committed oracles.
+All compile-command paths are immutable store paths. Workloads use
+`BENCH: environment` for `PYTHONHASHSEED=0` before startup and private
+`PYTHONHOME`; this is the generic harness extension in `2f5aeb09`.
+The suite is explicit opt-in, outside default/full rounds. It has no
+`bench.toml` and retains timed defaults with substantial fixed work; **this
+round took no timings, cycles or perf samples**.
+
+The **26** kernels are nbody, richards, raytrace, go, chaos, float, nqueens,
+deltablue, unpack-list, unpack-tuple, spectral_norm, fannkuch, pidigits,
+regex_dna, regex_effbot, json_dumps, json_loads, pickle, unpickle, generators,
+coroutines, logging, scimark-fft, scimark-montecarlo, scimark-sor and hexiom.
+The adapter removes pyperf clock reads and exposes discarded semantic
+results; it does not replace their algorithmic loop bodies. SOR uses the
+upstream seeded matrix initializer instead of the wrapper's all-zero input.
+Explicit work counts/seeds, constant logging clocks, exact float encodings,
+ordered structured outputs and SHA256 give committed semantic checksums.
+These are adapted fixed-work kernels, not official pyperformance scores.
+
+References were deliberately regenerated with
+`nix develop -c scripts/regen-references`: native Clang 21 and GCC 15 agree
+on **26/26**, and a fresh Clang repeat agrees. Independent Chudnovsky pi
+rather than the benchmark's spigot, backtracking N-Queens, Fibonacci and
+Richards/Fannkuch known answers also pass. The final packaged driver/runtime
+was rechecked against both native images and those mathematical oracles.
+Logs are `reports/regen.log` and `reports/final-native-checks.log` under
+`~/llparse_bench_state_codex2_cpython`. Native preparation never publishes
+references automatically.
+
+**Frozen compiler audit.** Root `2f5aeb09` is the environment extension atop
+main `f731b29a` (backend from `1fcfbca8`); source SHA256
+`894a485e7e014e342d2c1e52b5132eb187ba3ab40c7f57526282901cfab98720`.
+Snapshot:
+`data/14a0b978c4652fb5c80c26f81a9fd83321eff86bba3d5dad73114747144a399b.llpc_source`.
+The common LLVM 23.1.0 native-target IR is
+`data/6e079f7694d1e0881d0b05e42cd85e46954eb63a821c86fcb7cc2c1466eb8953.external_ir`;
+compiler environment hash
+`0d20409894f80f7c6ecefe6b6bdfdaf419833dd01b5b9a94d9a97e1f7aee3782`.
+The all-unit audit compiles **192/213**; each failure retains full stderr
+in `reports/unit-N-failure.log` and its source/IR in `unit-audit.json`.
+
+| First rejection | Units | Source boundary and reduced input |
+|---|---:|---|
+| Unsupported `llvm.frameaddress.p0` | 13 | Current-frame C-stack checks in `pycore_pystate.h`; `frameaddress.ll`. First failure `Objects/abstract.c`; also call/descr/exceptions/method/object/tuple, AST/ceval/crossinterp/pythonrun and JSON/pickle. |
+| Cannot scalarize `llvm.umul.with.overflow.v8i64` | 1 | `Objects/longobject.c`; `vector-umul-overflow.ll` loads/stores vectors through pointers and extracts an overflow flag, avoiding a vector-ABI confounder. |
+| `RecursionError` in recurrence sign analysis | 6 | dictobject/codegen/getargs/import/intrinsics/symtable; `recurrence-cycle.ll`, reduced from `Python/intrinsics.c:import_star`. |
+| Unsupported `llvm.fma.f64` | 1 | `Modules/mathmodule.c`; `fma.ll` needs strictly fused rounding, including a library fallback without FMA hardware. |
+
+All four reduced inputs in the suite's `reproducers/` reproduce their
+reported rejection with the frozen compiler and compile with LLVM 23.
+`llvm-reduce` shrank the recurrence to a wrapping phi/add counter sign-extended
+for a call. Replacing its null function pointer with a declared external
+lookup retains the failure: `_compute_extended` asks `_known_non_negative`,
+which re-enters `describe`/`_warm_up` without terminating the query cycle.
+This is not a deep source program that needs a raised recursion limit.
+The ledger records **first rejections**, not successful compilation of the
+remaining functions in failed units. No backend fix, omitted C check,
+disabled vectorization or substituted object is part of this suite delivery.
+
+The IR feature audit (`reports/ir-feature-audit.json`) finds **4 indirect
+branches**: one merged evaluator dispatch in `ceval.c` and three in `_sre`
+(the latter unit compiles). `pymath.c` compiles both x87 control-word inline
+assembly calls, including `=*m` output and `*m` input constraints. No inline
+assembly constraint is a first rejection in this audit; the failed evaluator
+does not establish complete dispatch coverage. The alternative tail-call
+interpreter is opt-in,
+not an automatic Clang selection. `reproducers/preserve-none.ll` exposes an
+unselected ABI gap: llpc reads the first argument from RDI while LLVM 23
+uses R12. The portable suite emits **no `musttail` or `preserve_nonecc`**;
+ordinary C-ABI tail-call support does not imply that experimental ABI.
+
+
 ## 2026-10-29: OpenSSL, official pure llpc-vs-llc comparison
 
 This completes the suite delivery recorded below. The earlier failed compiler
@@ -347,7 +454,6 @@ ran under `nix develop --command` from a clean login environment.
   command passed from a nix-shell.
 - The test now sets both markers itself.
 
-||||||| parent of 60bfba13 (Record the official pure-compiler OpenSSL comparison)
 
 ## 2026-10-29: OpenSSL compiles with llpc: unit 161, 240 and the YMM ABI
 
@@ -1385,7 +1491,6 @@ identical to main `f6d27459`; this branch changes only these two documents.
 The full output is retained in `reports/tests.log`.
 
 
-||||||| parent of 495b0982 (doc: saturating vector arithmetic measured on zlib and the other users)
 ## 2026-10-29: carry chains of wide integers as `adc` and `sbb`
 
 Branch `claude_3_carry`, `0f0f03d8` (carry operations, "carry" below) and
