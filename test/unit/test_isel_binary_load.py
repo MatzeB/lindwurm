@@ -145,7 +145,7 @@ def test_noncommutative_operand_order(
 
 @pytest.mark.parametrize("case", ["shared", "volatile", "barrier"])
 @pytest.mark.parametrize("shape", [SHAPES[1], SHAPES[3]])
-def test_ineligible_ordered_load_keeps_constant_fold(
+def test_restricted_ordered_load_memory_operand(
     case: str,
     shape: tuple[str, str, str],
 ) -> None:
@@ -157,9 +157,13 @@ def test_ineligible_ordered_load_keeps_constant_fold(
     ]
     address = binary.properties.src2
     assert isinstance(address, AddressProperties)
-    assert address.base == -1
-    assert address.address is not None
-    assert str(address.address.symbol_or_stackaddress).startswith("const")
+    if case == "volatile" and suffix == "SD":
+        # Scalar add retains this read at its original state position.
+        assert address.base >= 0
+    else:
+        assert address.base == -1
+        assert address.address is not None
+        assert str(address.address.symbol_or_stackaddress).startswith("const")
     _compile(source)
 
 

@@ -728,6 +728,7 @@ def _match_load_address_operand(
     *,
     hoist_consumer: Operation | None = None,
     hoist_inputs: tuple[Value, ...] | None = None,
+    preserve_volatile: bool = False,
 ) -> tuple[Operation, AddressMatch] | None:
     """Match a load, optionally moving its sole pure user to the load's state.
 
@@ -737,6 +738,8 @@ def _match_load_address_operand(
     even if the user followed them in the unscheduled operation list.
     `hoist_inputs` supplies the exact replacement inputs when selection
     absorbs an intermediate operation, such as a negated FMA operand.
+    `preserve_volatile` permits a volatile read only with this pure-consumer
+    hoist: its width, address and input/output state must all be retained.
     """
     if not isinstance(source_value.owner, Operation):
         return None
@@ -751,11 +754,13 @@ def _match_load_address_operand(
     load = source_value.owner
     if load.name is not generic_ops.I_Load:
         return None
-    if g.attr(load, "ordering") is not None or g.attr(load, "volatile"):
+    if g.attr(load, "ordering") is not None or (
+        g.attr(load, "volatile") and (not preserve_volatile or hoist_consumer is None)
+    ):
         return None
     if len(source_value.uses) != 1:
         return None
-    if _is_independent_load(ctx, load):
+    if not g.attr(load, "volatile") and _is_independent_load(ctx, load):
         # Keep shared reads available for placement to hoist and retain in a
         # register. A sole reader can fold without contracting the unused state
         # output, including across blocks, for legalized constant-pool loads.
@@ -3360,7 +3365,8 @@ def _isel_fp_binary(ctx: X86ISel, instruction: Operation) -> Value:
         generic_ops.I_FMul: (I_MULSSrr, I_MULSDrr, I_MULSSrm, I_MULSDrm),
         generic_ops.I_FDiv: (I_DIVSSrr, I_DIVSDrr, I_DIVSSrm, I_DIVSDrm),
     }
-    lhs, rhs = g.data_inputs(instruction)
+    inputs = g.data_inputs(instruction)
+    lhs, rhs = inputs
     # Only the second operand can be in memory; commute add/mul when useful.
     lhs, memory = _match_binary_load(
         ctx,
@@ -3368,6 +3374,27 @@ def _isel_fp_binary(ctx: X86ISel, instruction: Operation) -> Value:
         rhs,
         commutative=instruction.name in (generic_ops.I_FAdd, generic_ops.I_FMul),
     )
+    if instruction.name is generic_ops.I_FAdd and (
+        memory is None or _is_independent_load(ctx, memory[0])
+    ):
+        # The add is pure in LLVM's default FP environment. Move it to the
+        # volatile read's state, rather than moving or contracting that read.
+        # Prefer it to an independent constant-pool operand, as for ordinary
+        # ordered loads. Other instruction families retain their restrictions.
+        for source, other in ((inputs[1], inputs[0]), (inputs[0], inputs[1])):
+            candidate_load = source.owner
+            if (
+                not isinstance(candidate_load, Operation)
+                or candidate_load.name is not generic_ops.I_Load
+                or not g.attr(candidate_load, "volatile")
+            ):
+                continue
+            folded = _match_load_address_operand(
+                ctx, source, hoist_consumer=instruction, preserve_volatile=True
+            )
+            if folded is not None:
+                lhs, memory = other, folded
+                break
     op = choices[instruction.name][(width == 64) + (2 if memory is not None else 0)]
     operation = new_mi_operation(op, isel_parent(ctx, instruction))
     if memory is not None:

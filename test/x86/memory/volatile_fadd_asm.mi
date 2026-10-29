@@ -1,0 +1,289 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare float @volatile_add_f32(ptr, float)
+declare float @volatile_add_constant_f32(ptr)
+declare float @volatile_add_overwrite_f32(ptr, float)
+declare float @volatile_add_dependent_f32(ptr, ptr)
+declare float @volatile_add_shared_f32(ptr, float, ptr)
+declare float @volatile_add_branch_f32(ptr, float, i1)
+declare double @volatile_add_f64(ptr, double)
+declare double @volatile_add_constant_f64(ptr)
+declare double @volatile_add_overwrite_f64(ptr, double)
+declare double @volatile_add_dependent_f64(ptr, ptr)
+declare double @volatile_add_shared_f64(ptr, double, ptr)
+declare double @volatile_add_branch_f64(ptr, double, i1)
+declare double @atomic_bits_add(ptr, double)
+}
+g = import generic
+func @volatile_add_f32 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<float>):
+    %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
+    %r:llvm<float> = g.fadd %x, %v
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// volatile_add_f32:
+// 	.cfi_startproc
+// 	addss	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_add_constant_f32 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<float> = g.fconst [0x1.8p+0]
+    %v:llvm<float>, %2:state = g.load [volatile=true] %p, %0
+    %r:llvm<float> = g.fadd %1, %v
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// volatile_add_constant_f32:
+// 	.cfi_startproc
+// 	movss	.Lconst.volatile_add_constant_f32.f32.3fc00000(%rip), %xmm0
+// 	addss	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.volatile_add_constant_f32.f32.3fc00000:
+// 	.long	1069547520
+// ```
+func @volatile_add_overwrite_f32 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [0x1.8cp+6]
+    %v:llvm<float>, %2:state = g.load [volatile=true] %p, %0
+    %3:state = g.store [volatile=true] %1, %p, %2
+    %r:llvm<float> = g.fadd %v, %x
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// volatile_add_overwrite_f32:
+// 	.cfi_startproc
+// 	addss	(%rdi), %xmm0
+// 	movss	.Lconst.volatile_add_overwrite_f32.f32.42c60000(%rip), %xmm1
+// 	movss	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.volatile_add_overwrite_f32.f32.42c60000:
+// 	.long	1120272384
+// ```
+func @volatile_add_dependent_f32 {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<float> = g.fconst [0x1.8cp+6]
+    %v:llvm<float>, %2:state = g.load [volatile=true] %p, %0
+    %3:state = g.store [volatile=true] %1, %p, %2
+    %w:llvm<float>, %4:state = g.load [volatile=true] %q, %3
+    %r:llvm<float> = g.fadd %v, %w
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<float>):
+}
+// ```output
+// volatile_add_dependent_f32:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm0
+// 	movss	.Lconst.volatile_add_dependent_f32.f32.42c60000(%rip), %xmm1
+// 	movss	%xmm1, (%rdi)
+// 	addss	(%rsi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.volatile_add_dependent_f32.f32.42c60000:
+// 	.long	1120272384
+// ```
+func @volatile_add_shared_f32 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<float>, %out:llvm<ptr>):
+    %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
+    %r:llvm<float> = g.fadd %x, %v
+    %2:state = g.store [volatile=true] %v, %out, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// volatile_add_shared_f32:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm1
+// 	movss	%xmm1, (%rsi)
+// 	addss	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_add_branch_f32 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<float>, %take:llvm<i1>):
+    %v:llvm<float>, %1:state = g.load [volatile=true] %p, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %1
+    > ^no %1
+  ^yes(%2:state):
+    %r:llvm<float> = g.fadd %x, %v
+    g.return
+    > ^exit %2, %r
+  ^no(%3:state):
+    g.return
+    > ^exit %3, %x
+  ^exit(%4:state, %5:llvm<float>):
+}
+// ```output
+// volatile_add_branch_f32:
+// 	.cfi_startproc
+// 	movss	(%rdi), %xmm1
+// 	testb	$1, %sil
+// 	jne	.LBB5_2
+// 	retq
+// .LBB5_2:
+// 	addss	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_add_f64 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>):
+    %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
+    %r:llvm<double> = g.fadd %x, %v
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// volatile_add_f64:
+// 	.cfi_startproc
+// 	addsd	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_add_constant_f64 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<double> = g.fconst [0x1.8p+0]
+    %v:llvm<double>, %2:state = g.load [volatile=true] %p, %0
+    %r:llvm<double> = g.fadd %1, %v
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// volatile_add_constant_f64:
+// 	.cfi_startproc
+// 	movsd	.Lconst.volatile_add_constant_f64.f64.3ff8000000000000(%rip), %xmm0
+// 	addsd	(%rdi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.volatile_add_constant_f64.f64.3ff8000000000000:
+// 	.quad	4609434218613702656
+// ```
+func @volatile_add_overwrite_f64 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [0x1.8cp+6]
+    %v:llvm<double>, %2:state = g.load [volatile=true] %p, %0
+    %3:state = g.store [volatile=true] %1, %p, %2
+    %r:llvm<double> = g.fadd %v, %x
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// volatile_add_overwrite_f64:
+// 	.cfi_startproc
+// 	addsd	(%rdi), %xmm0
+// 	movsd	.Lconst.volatile_add_overwrite_f64.f64.4058c00000000000(%rip), %xmm1
+// 	movsd	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.volatile_add_overwrite_f64.f64.4058c00000000000:
+// 	.quad	4636666922610458624
+// ```
+func @volatile_add_dependent_f64 {
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<double> = g.fconst [0x1.8cp+6]
+    %v:llvm<double>, %2:state = g.load [volatile=true] %p, %0
+    %3:state = g.store [volatile=true] %1, %p, %2
+    %w:llvm<double>, %4:state = g.load [volatile=true] %q, %3
+    %r:llvm<double> = g.fadd %v, %w
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<double>):
+}
+// ```output
+// volatile_add_dependent_f64:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm0
+// 	movsd	.Lconst.volatile_add_dependent_f64.f64.4058c00000000000(%rip), %xmm1
+// 	movsd	%xmm1, (%rdi)
+// 	addsd	(%rsi), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.volatile_add_dependent_f64.f64.4058c00000000000:
+// 	.quad	4636666922610458624
+// ```
+func @volatile_add_shared_f64 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>, %out:llvm<ptr>):
+    %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
+    %r:llvm<double> = g.fadd %x, %v
+    %2:state = g.store [volatile=true] %v, %out, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// volatile_add_shared_f64:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm1
+// 	movsd	%xmm1, (%rsi)
+// 	addsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @volatile_add_branch_f64 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>, %take:llvm<i1>):
+    %v:llvm<double>, %1:state = g.load [volatile=true] %p, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %take
+    > ^yes %1
+    > ^no %1
+  ^yes(%2:state):
+    %r:llvm<double> = g.fadd %x, %v
+    g.return
+    > ^exit %2, %r
+  ^no(%3:state):
+    g.return
+    > ^exit %3, %x
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// volatile_add_branch_f64:
+// 	.cfi_startproc
+// 	movsd	(%rdi), %xmm1
+// 	testb	$1, %sil
+// 	jne	.LBB11_2
+// 	retq
+// .LBB11_2:
+// 	addsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @atomic_bits_add {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<double>):
+    %bits:llvm<i64>, %1:state = g.load [align=8, ordering=$g.ordering.acquire] %p, %0
+    %v:llvm<double> = g.bitcast %bits
+    %r:llvm<double> = g.fadd %x, %v
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// atomic_bits_add:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	movq	%rdi, %xmm1
+// 	addsd	%xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```

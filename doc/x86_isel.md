@@ -619,6 +619,22 @@ observable store outside the FMA.
 Atomic, volatile, shared and already-selected loads retain their restrictions.
 Other consumers keep the conservative list-order check.
 
+Scalar `fadd` additionally folds a sole volatile float/double read by moving
+the pure add to the read's original state position. The memory operand reads
+exactly the original width and address; the instruction consumes the original
+input state and replaces the original output state. Intervening volatile
+reads, writes and calls therefore stay after that access. No state edge is
+contracted. The load and add must share a block, and the other addend must not
+depend on any output of the load. A later dependent read prevents hoisting
+the first read; it can still fold into the add at its own state position.
+Shared, atomic and already-selected reads keep their separate accesses.
+Other scalar operations and packed operations keep the volatile restriction.
+This uses the default FP environment described below: constrained arithmetic
+is not matched. `volatile_fadd.mi` checks access width and state order;
+its runtime companion checks arithmetic, aliasing overwrites and shared uses.
+The access count, kind and order follow LLVM's
+[volatile rules](https://llvm.org/docs/LangRef.html#volatile-memory-accesses).
+
 Floating scalar loads with splat users can instead select a memory
 broadcast at the load itself (`_isel_vectors.select_splat_load()`,
 doc/x86_vectors.md). The load's state edges and access width are retained,
