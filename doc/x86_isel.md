@@ -1809,8 +1809,23 @@ one `adc $0` in place of `setb`, `movzx` and `add`.
   away `sbb $0`. With it set when the condition fails, `sbb $-1` adds one
   less the carry and `adc $-1` takes one away and gives the carry back.
 - Sums narrower than 32 bits use the 32-bit forms, whose low bits are right.
+- The other operand, a sum `x + y` (a difference `x - y`) that nothing else
+  reads, goes into the `adc` (`sbb`): `adc y, x` adds the carry to it,
+  as LLVM folds an addition into the ADDCARRY of a carry. Not where `x` or
+  `y` is a carry term itself, which `adc $0` folds better
+  (`_fused_carry_operands()`).
+- The carry out of an addition as C writes it, comparing the sum with an
+  operand, `a + b <u a` (or `<u b`), `a >u a + b` and the negations, is the
+  carry flag of the `add` that computes the sum, not a `cmp`
+  (`_add_carry_flags()`), as LLVM's DAG combiner makes such a comparison
+  the overflow of an UADDO. Such a sum is selected as an `add`, not a LEA
+  (`_carry_compared()`). OpenSSL's portable bignum loops,
+  `bn_mul_add_words` among them, compute every carry so.
 - The `adc`/`sbb` reads EFLAGS, so placement leaves it where the comparison
   is; the scheduler orders it after the other readers of those flags.
+
+`x & 0xffffffff` of 64 bits is `movl` of the low half, which clears the
+rest, as LLVM selects that zero extension.
 
 `0 - x` is `neg` (`_isel_negation()`), as the generic rewrite makes
 `c ? -1 : 0` of a condition that is no comparison. `x ^ -1` is `not`, and with BMI

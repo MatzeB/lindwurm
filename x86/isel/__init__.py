@@ -2582,11 +2582,20 @@ def _lea_to_add(lea: Operation, bits: int) -> Operation | None:
     return add
 
 
+_ADDS = frozenset((I_ADD32rr, I_ADD32rm, I_ADD32ri, I_ADD64rr, I_ADD64rm, I_ADD64ri32))
+
+
 def _reuse_flags(
-    ctx: X86ISel, source_value: Value, bits: int, ccode: CCODE
+    ctx: X86ISel,
+    source_value: Value,
+    bits: int,
+    ccode: CCODE,
+    *,
+    carry: bool = False,
 ) -> Value | None:
     """The flags of the instruction computing `llvm_value`, if they can stand
-    in for a `test` of it on `ccode`.
+    in for a `test` of it on `ccode`; with `carry`, those of the `add`
+    computing it, whose carry flag `_add_carry_flags()` reads.
 
     The instruction is whatever `llvm_value` selects to; an `add` or `sub`
     not selected yet is selected as the instruction, not as a LEA, and a LEA
@@ -2628,9 +2637,49 @@ def _reuse_flags(
     if kind is None or value is not flag_producer_result(producer):
         return None
     logic, width = kind
+    if carry:
+        return (
+            producer.results[-1] if producer.name in _ADDS and width == bits else None
+        )
     if width != bits or (not logic and ccode not in ZERO_SIGN_CONDITIONS):
         return None
     return producer.results[-1]
+
+
+def _same_operand(value: Value, other: Value) -> bool:
+    """The same value, or constants of the same bits."""
+    if value is other:
+        return True
+    constant = _match_immediate_simple(value)
+    return constant is not None and constant == _match_immediate_simple(other)
+
+
+def _add_carry_flags(
+    ctx: X86ISel, lhs: Value, rhs: Value, ccode: CCODE, bits: int
+) -> tuple[CCODE, Value] | None:
+    """The carry out of an addition, which C computes by comparing the sum
+    with an operand: `a + b <u a` (or `<u b`), `a >u a + b`, and their
+    negations `>=u` and `<=u`, as the carry flag of the `add` that computes
+    the sum, as LLVM's DAG combiner makes such a comparison the overflow of
+    an UADDO. The comparison then costs nothing, and an `x + zext(carry)`
+    after it becomes `adc` on that flag (`_isel_carry_arithmetic()`)."""
+    if ccode in (CCODE.BELOW, CCODE.ABOVE_EQUAL):
+        total, operand = lhs, rhs
+        carry_set = ccode is CCODE.BELOW
+    elif ccode in (CCODE.ABOVE, CCODE.BELOW_EQUAL):
+        total, operand = rhs, lhs
+        carry_set = ccode is CCODE.ABOVE
+    else:
+        return None
+    if not g.matches(total, generic_ops.I_Add):
+        return None
+    a, b = g.data_inputs(g.operation(total))
+    if not (_same_operand(operand, a) or _same_operand(operand, b)):
+        return None
+    flags = _reuse_flags(ctx, total, bits, ccode, carry=True)
+    if flags is None:
+        return None
+    return (CCODE.BELOW if carry_set else CCODE.ABOVE_EQUAL), flags
 
 
 def _is_zero(source_value: Value) -> bool:
@@ -2928,6 +2977,12 @@ def _select_icmp_flags(
         and (flags := _isel_promoted_compare(ctx, block, lhs, rhs, ccode, fold_loads))
     ):
         return ccode, flags
+    if (
+        REUSE_FLAGS
+        and bits in (32, 64)
+        and (carried := _add_carry_flags(ctx, lhs, rhs, ccode, bits)) is not None
+    ):
+        return carried
     operands = _match_flag_operands(
         ctx, lhs, rhs, bits, fold_loads=fold_loads, commutative=False
     )
@@ -3999,6 +4054,9 @@ def _isel_carry_arithmetic(
     carry set when the condition holds, adding it is `adc $0` and taking it
     away `sbb $0`; with the carry set when it does not, `sbb $-1` adds one
     less the carry and `adc $-1` takes one away and gives the carry back.
+    Where `a` is a sum `x + y` (a difference `x - y`) that nothing else
+    reads, the `adc` (`sbb`) computes it: `adc y, x`, as LLVM's DAG combiner
+    folds an addition into the ADDCARRY of its carry.
     """
     lhs, rhs = g.data_inputs(operation)
     bits = g.attr(operation, "operation_bits") or _gpr_bits(operation.results[0])
@@ -4022,11 +4080,45 @@ def _isel_carry_arithmetic(
     else:
         immediate = -1
         add_carry = not adds
+    block = isel_parent(ctx, operation)
+    if (
+        carry
+        and sign > 0
+        and (fused := _fused_carry_operands(ctx, lhs, subtract, bits))
+    ):
+        x, y = fused
+        forms = (
+            (
+                x86_instructions.I_SBB64rr,
+                I_SBB64ri32,
+                x86_instructions.I_SBB32rr,
+                x86_instructions.I_SBB32ri,
+            )
+            if subtract
+            else (
+                x86_instructions.I_ADC64rr,
+                x86_instructions.I_ADC64ri32,
+                x86_instructions.I_ADC32rr,
+                x86_instructions.I_ADC32ri,
+            )
+        )
+        register, immediate_form = forms[:2] if bits == 64 else forms[2:]
+        imm = _match_arithmetic_immediate(y)
+        op = register if imm is None else immediate_form
+        arithmetic = new_mi_operation(
+            op, block, None if imm is None else op.properties_type(src2=imm)
+        )
+        add_reg_op(arithmetic, op.OP_EFLAGS, flags)
+        _isel_reg_op(ctx, arithmetic, op.OP_src1, x)
+        if imm is None:
+            _isel_reg_op(ctx, arithmetic, op.OP_src2, y)
+        result = add_reg_res(arithmetic, op.RES_dst)
+        add_reg_res(arithmetic, op.RES_EFLAGS)
+        return result
     if bits == 64:
         op = x86_instructions.I_ADC64ri32 if add_carry else I_SBB64ri32
     else:
         op = x86_instructions.I_ADC32ri if add_carry else x86_instructions.I_SBB32ri
-    block = isel_parent(ctx, operation)
     arithmetic = new_mi_operation(op, block, op.properties_type(src2=immediate))
     add_reg_op(arithmetic, op.OP_EFLAGS, flags)
     _isel_reg_op(ctx, arithmetic, op.OP_src1, lhs)
@@ -4035,13 +4127,67 @@ def _isel_carry_arithmetic(
     return result
 
 
+def _fused_carry_operands(
+    ctx: X86ISel, value: Value, subtract: bool, bits: int
+) -> tuple[Value, Value] | None:
+    """The operands of the sum (difference) `value` for an `adc` (`sbb`) to
+    compute with the carry it adds (takes away): one nothing else reads, of
+    its block and width, not selected yet, whose operands are no carry terms
+    themselves, which `adc $0` folds better. A constant goes second."""
+    name = generic_ops.I_Sub if subtract else generic_ops.I_Add
+    if not g.matches(value, name) or len(g.data_uses(value)) != 1:
+        return None
+    inner = g.operation(value)
+    if (
+        value in ctx.value_map
+        or (g.attr(inner, "operation_bits") or _gpr_bits(value)) != bits
+    ):
+        return None
+    x, y = g.data_inputs(inner)
+    if _match_carry_term(x) is not None or _match_carry_term(y) is not None:
+        return None
+    if _match_arithmetic_immediate(x) is not None:
+        if subtract:
+            return None
+        x, y = y, x
+    return x, y
+
+
 def _isel_add(ctx: X86ISel, llvm_add: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, llvm_add)) is not None:
         assert isinstance(result, Value)
         return result
     if (result := _isel_carry_arithmetic(ctx, llvm_add, subtract=False)) is not None:
         return result
-    return _isel_add_sub(ctx, llvm_add, subtract=False)
+    # A sum whose carry a comparison reads is an `add`, not a LEA, so that
+    # the comparison can take its flags (`_add_carry_flags()`).
+    return _isel_add_sub(
+        ctx, llvm_add, subtract=False, lea=not _carry_compared(llvm_add)
+    )
+
+
+def _carry_compared(llvm_add: Operation) -> bool:
+    """Whether a comparison reads the carry out of `llvm_add`: compares the
+    sum with one of its operands, unsigned (`_add_carry_flags()`)."""
+    total = llvm_add.results[0]
+    operands = g.data_inputs(llvm_add)
+    for use in g.data_uses(total):
+        if not isinstance(use, OpOperand):
+            continue
+        user = use.owner
+        if user.name is not generic_ops.I_ICmp:
+            continue
+        lhs, rhs = g.data_inputs(user)
+        pred = g.attr(user, "pred")
+        if pred in (LLVMPredicate.ULT, LLVMPredicate.UGE):
+            other = rhs if lhs is total else None
+        elif pred in (LLVMPredicate.UGT, LLVMPredicate.ULE):
+            other = lhs if rhs is total else None
+        else:
+            continue
+        if other is not None and any(_same_operand(other, o) for o in operands):
+            return True
+    return False
 
 
 def _isel_sub(ctx: X86ISel, llvm_sub: Operation) -> Value:
@@ -4381,6 +4527,13 @@ def _isel_and(ctx: X86ISel, llvm_and: Operation) -> Value:
         return result
     if (result := _isel_low_bit_mask(ctx, llvm_and)) is not None:
         return result
+    bits = g.attr(llvm_and, "operation_bits") or _gpr_bits(llvm_and.results[0])
+    lhs, rhs = g.data_inputs(llvm_and)
+    for mask, source in ((rhs, lhs), (lhs, rhs)):
+        if bits == 64 and _match_immediate_simple(mask) == 0xFFFFFFFF:
+            # The low half: a 32-bit move, which clears the rest, as LLVM's
+            # zero extension of the low 32 bits.
+            return _register_move(ctx, isel_parent(ctx, llvm_and), I_MOV32rr, source)
     if (result := _isel_clear_lowest_bit(ctx, llvm_and)) is not None:
         return result
     if (result := _isel_and_not(ctx, llvm_and)) is not None:

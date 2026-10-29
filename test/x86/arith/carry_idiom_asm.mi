@@ -1,0 +1,389 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// The carry out of an addition compared from its sum, `a + b <u a` and the
+// mirrored and negated forms, as the `add`'s carry flag, not a `cmp`; a sum
+// plus such a carry as `adc`, a difference less a borrow as `sbb`; `x &
+// 0xffffffff` as `movl` (carry_idiom.ll; cg.carry_idiom.t runs it).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i64 @carry_a(i64, i64)
+declare i64 @carry_b(i64, i64)
+declare i64 @carry_mirrored(i64, i64)
+declare i64 @no_carry(i64, i64)
+declare i64 @no_carry_mirrored(i64, i64)
+declare i64 @not_carry(i64, i64, i64)
+declare i32 @carry_constant(i32)
+declare i64 @carry_select(i64, i64)
+declare void @add_pair(ptr, i64, i64, i64, i64)
+declare void @sub_pair(ptr, i64, i64, i64, i64)
+declare i64 @low_half(i64)
+declare i64 @mul_add_words(ptr, ptr, i64, i64)
+}
+g = import generic
+func @carry_a {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %s:llvm<i64> = g.add %a, %b
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %a
+    %r:llvm<i64> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// carry_a:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, %rdi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @carry_b {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %s:llvm<i64> = g.add %a, %b
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %b
+    %r:llvm<i64> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// carry_b:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, %rdi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @carry_mirrored {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %s:llvm<i64> = g.add %a, %b
+    %c:llvm<i1> = g.icmp [pred=$g.ugt] %b, %s
+    %r:llvm<i64> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// carry_mirrored:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, %rdi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @no_carry {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %s:llvm<i64> = g.add %a, %b
+    %c:llvm<i1> = g.icmp [pred=$g.uge] %s, %a
+    %r:llvm<i64> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// no_carry:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, %rdi
+// 	setae	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @no_carry_mirrored {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %s:llvm<i64> = g.add %a, %b
+    %c:llvm<i1> = g.icmp [pred=$g.ule] %a, %s
+    %r:llvm<i64> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// no_carry_mirrored:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, %rdi
+// 	setae	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @not_carry {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %d:llvm<i64>):
+    %s:llvm<i64> = g.add %a, %b
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %d
+    %r:llvm<i64> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<i64>):
+}
+// ```output
+// not_carry:
+// 	.cfi_startproc
+// 	addq	%rsi, %rdi
+// 	xorl	%eax, %eax
+// 	cmpq	%rdx, %rdi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @carry_constant {
+  ^entry(%0:state, %a:llvm<i32>):
+    %1:llvm<i32> = g.iconst [5]
+    %2:llvm<i32> = g.iconst [5]
+    %s:llvm<i32> = g.add %a, %2
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %1
+    %r:llvm<i32> = g.zext %c
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// carry_constant:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addl	$5, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @carry_select {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4294967296]
+    %s:llvm<i64> = g.add %a, %b
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %s, %b
+    %h:llvm<i64> = g.select %c, %2, %1
+    %r:llvm<i64> = g.add %s, %h
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// carry_select:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	addq	%rsi, %rdi
+// 	setb	%al
+// 	shlq	$32, %rax
+// 	addq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add_pair {
+  ^entry(%0:state, %out:llvm<ptr>, %a0:llvm<i64>, %a1:llvm<i64>, %b0:llvm<i64>, %b1:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %lo:llvm<i64> = g.add %a0, %b0
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %lo, %b0
+    %k:llvm<i64> = g.zext %c
+    %t:llvm<i64> = g.add %a1, %b1
+    %hi:llvm<i64> = g.add %t, %k
+    %2:state = g.store %lo, %out, %0
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %1
+    %3:state = g.store %hi, %q, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// add_pair:
+// 	.cfi_startproc
+// 	addq	%rcx, %rsi
+// 	adcq	%r8, %rdx
+// 	movq	%rsi, (%rdi)
+// 	movq	%rdx, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_pair {
+  ^entry(%0:state, %out:llvm<ptr>, %a0:llvm<i64>, %a1:llvm<i64>, %b0:llvm<i64>, %b1:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %lo:llvm<i64> = g.sub %a0, %b0
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a0, %b0
+    %k:llvm<i64> = g.zext %c
+    %t:llvm<i64> = g.sub %a1, %b1
+    %hi:llvm<i64> = g.sub %t, %k
+    %2:state = g.store %lo, %out, %0
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i64>] %out, %1
+    %3:state = g.store %hi, %q, %2
+    g.return
+    > ^exit %3
+  ^exit(%4:state):
+}
+// ```output
+// sub_pair:
+// 	.cfi_startproc
+// 	subq	%rcx, %rsi
+// 	sbbq	%r8, %rdx
+// 	movq	%rsi, (%rdi)
+// 	movq	%rdx, 8(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @low_half {
+  ^entry(%0:state, %a:llvm<i64>):
+    %1:llvm<i64> = g.iconst [4294967295]
+    %r:llvm<i64> = g.and %a, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// low_half:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mul_add_words {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %n:llvm<i64>, %w:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<i64> = g.iconst [1]
+    %5:llvm<i64> = g.iconst [3]
+    %6:llvm<i64> = g.iconst [3]
+    %7:llvm<i64> = g.iconst [32]
+    %8:llvm<i64> = g.iconst [32]
+    %9:llvm<i64> = g.iconst [0]
+    %10:llvm<i64> = g.iconst [4294967296]
+    %11:llvm<i64> = g.iconst [32]
+    %12:llvm<i64> = g.iconst [4294967295]
+    %13:llvm<i64> = g.iconst [3]
+    %14:llvm<i64> = g.iconst [0]
+    %15:llvm<i64> = g.iconst [32]
+    %16:llvm<i64> = g.iconst [4294967295]
+    %wl:llvm<i64> = g.and %w, %16
+    %wh:llvm<i64> = g.lshr %w, %15
+    %empty:llvm<i1> = g.icmp [pred=$g.eq] %n, %14
+    g.br [probabilities=(0x30000000, 0x50000000)] %empty
+    > ^done %0, %3
+    > ^loop.preheader %0
+  ^loop.preheader(%17:state):
+    g.br
+    > ^loop %17, %2, %1
+  ^loop(%18:state, %i:llvm<i64>, %carry:llvm<i64>):
+    %lsr.shl2:llvm<i64> = g.shl %i, %13
+    %scevgep2:llvm<ptr> = g.ptr_add %a, %lsr.shl2
+    %x:llvm<i64>, %19:state = g.load %scevgep2, %18
+    %xl:llvm<i64> = g.and %x, %12
+    %xh:llvm<i64> = g.lshr %x, %11
+    %m1:llvm<i64> = g.mul [flags=("nuw")] %xl, %wh
+    %m2:llvm<i64> = g.mul [flags=("nuw")] %xh, %wl
+    %hh:llvm<i64> = g.mul [flags=("nuw")] %xh, %wh
+    %mid:llvm<i64> = g.add %m1, %m2
+    %mc:llvm<i1> = g.icmp [pred=$g.ult] %mid, %m2
+    %mcarry:llvm<i64> = g.select %mc, %10, %9
+    %midh:llvm<i64> = g.lshr %mid, %8
+    %midl:llvm<i64> = g.shl %mid, %7
+    %lo:llvm<i64> = g.mul %x, %w
+    %lc:llvm<i1> = g.icmp [pred=$g.ult] %lo, %midl
+    %lcz:llvm<i64> = g.zext %lc
+    %s1:llvm<i64> = g.add %lo, %carry
+    %c1:llvm<i1> = g.icmp [pred=$g.ult] %s1, %carry
+    %c1z:llvm<i64> = g.zext %c1
+    %lsr.shl1:llvm<i64> = g.shl %i, %6
+    %scevgep1:llvm<ptr> = g.ptr_add %r, %lsr.shl1
+    %y:llvm<i64>, %20:state = g.load %scevgep1, %18
+    %s2:llvm<i64> = g.add %s1, %y
+    %c2:llvm<i1> = g.icmp [pred=$g.ult] %s2, %y
+    %c2z:llvm<i64> = g.zext %c2
+    %h1:llvm<i64> = g.add [flags=("nuw")] %midh, %hh
+    %h2:llvm<i64> = g.add [flags=("nuw")] %h1, %c1z
+    %h3:llvm<i64> = g.add %h2, %mcarry
+    %h4:llvm<i64> = g.add %h3, %c2z
+    %next:llvm<i64> = g.add %h4, %lcz
+    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %scevgep:llvm<ptr> = g.ptr_add %r, %lsr.shl
+    %21:state = g.store %s2, %scevgep, %22
+    %i1:llvm<i64> = g.add %i, %4
+    %end:llvm<i1> = g.icmp [pred=$g.eq] %n, %i1
+    %22:state = g.state_join %19:state, %20:state
+    g.br [probabilities=(0x04000000, 0x7c000000)] %end
+    > ^loop.loopexit %21
+    > ^loop %21, %i1, %next
+  ^loop.loopexit(%23:state):
+    g.br
+    > ^done %23, %next
+  ^done(%24:state, %result:llvm<i64>):
+    g.return
+    > ^exit %24, %result
+  ^exit(%25:state, %26:llvm<i64>):
+}
+// ```output
+// mul_add_words:
+// 	.cfi_startproc
+// 	testq	%rdx, %rdx
+// 	je	.LBB11_4
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r12, -32
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %rbx, -40
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 48
+// 	movl	%ecx, %eax
+// 	movq	%rcx, %r8
+// 	shrq	$32, %r8
+// 	xorl	%r9d, %r9d
+// 	xorl	%r10d, %r10d
+// 	.p2align	4
+// .LBB11_2:
+// 	movq	(%rsi,%r10,8), %r11
+// 	movl	%r11d, %ebx
+// 	imulq	%r8, %rbx
+// 	movq	%r11, %r14
+// 	imulq	%rcx, %r14
+// 	shrq	$32, %r11
+// 	movq	%r11, %r15
+// 	imulq	%rax, %r15
+// 	imulq	%r8, %r11
+// 	xorl	%r12d, %r12d
+// 	addq	%r15, %rbx
+// 	setb	%r12b
+// 	movq	%rbx, %r15
+// 	shrq	$32, %r15
+// 	addq	%r14, %r9
+// 	adcq	%r11, %r15
+// 	shlq	$32, %r12
+// 	movq	(%rdi,%r10,8), %r11
+// 	addq	%r11, %r9
+// 	adcq	%r12, %r15
+// 	shlq	$32, %rbx
+// 	cmpq	%rbx, %r14
+// 	movq	%r9, (%rdi,%r10,8)
+// 	adcq	$0, %r15
+// 	incq	%r10
+// 	movq	%r15, %r9
+// 	cmpq	%r10, %rdx
+// 	jne	.LBB11_2
+// 	movq	%r15, %rax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 40
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB11_4:
+// 	.cfi_restore %r15
+// 	.cfi_restore %r14
+// 	.cfi_restore %r12
+// 	.cfi_restore %rbx
+// 	xorl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

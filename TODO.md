@@ -622,8 +622,10 @@ Still to do from the list of comparison patterns:
   the byte the mask lies in.
 - Carry arithmetic (`_isel_carry_arithmetic()`) covers `add`/`sub`/`ptradd`
   of a single-use `zext`/`sext` of an unsigned or zero comparison. Not yet:
-  the carry of a `bt` (`x + ((y >> n) & 1)`), of an `add`/`sub` itself
-  (`llvm.uadd.with.overflow` feeding an add), a `select c, x + 1, x`, a
+  the carry of a `bt` (`x + ((y >> n) & 1)`), of a `sub` compared with its
+  operands, `llvm.uadd.with.overflow` feeding an add, `select c, 2^32, 0`
+  of a carry (llc's `cmov` of a constant register; we `setb` and `shl`),
+  a `select c, x + 1, x`, a
   constant other operand, and `sbb %r, %r` for `sext(a <u b)` alone, which
   LLVM selects for `-(a < b)` masks.
 - Extensions nobody reads above their source's width are free

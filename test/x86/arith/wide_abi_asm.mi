@@ -88,8 +88,6 @@ func @argument160 {
 // 	.cfi_startproc
 // 	movq	%rdi, (%rcx)
 // 	movq	%rsi, 8(%rcx)
-// 	movl	$4294967295, %eax
-// 	andq	%rax, %rdx
 // 	movl	%edx, 16(%rcx)
 // 	retq
 // 	.cfi_endproc

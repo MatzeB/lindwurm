@@ -389,11 +389,8 @@ func @ctpop64 {
 // 	shrq	$16, %rdx
 // 	andq	%rax, %rdx
 // 	addq	%rdx, %rcx
-// 	movl	$4294967295, %eax
-// 	movq	%rcx, %rdx
-// 	andq	%rax, %rdx
+// 	movl	%ecx, %eax
 // 	shrq	$32, %rcx
-// 	andq	%rax, %rcx
-// 	leaq	(%rdx,%rcx), %rax
+// 	addq	%rcx, %rax
 // 	retq
 // ```

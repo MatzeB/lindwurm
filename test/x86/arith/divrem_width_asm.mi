@@ -99,8 +99,7 @@ func @masked_pair {
 // ```output
 // masked_pair:
 // 	.cfi_startproc
-// 	movl	$4294967295, %eax
-// 	andq	%rdi, %rax
+// 	movl	%edi, %eax
 // 	movzbl	%sil, %esi
 // 	movq	%rdx, %rcx
 // 	xorl	%edx, %edx

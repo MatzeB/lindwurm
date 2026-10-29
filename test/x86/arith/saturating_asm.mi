@@ -82,8 +82,8 @@ func @uadd32 {
 // ```output
 // uadd32:
 // 	.cfi_startproc
-// 	leal	(%rdi,%rsi), %eax
-// 	cmpl	%edi, %eax
+// 	movl	%edi, %eax
+// 	addl	%esi, %eax
 // 	movq	$-1, %rcx
 // 	cmovbl	%ecx, %eax
 // 	retq

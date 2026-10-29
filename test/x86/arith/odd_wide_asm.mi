@@ -140,8 +140,7 @@ func @sext96 {
 // ```output
 // sext96:
 // 	.cfi_startproc
-// 	movl	$4294967295, %edx
-// 	andq	%rsi, %rdx
+// 	movl	%esi, %edx
 // 	shlq	$32, %rdx
 // 	sarq	$32, %rdx
 // 	movq	%rdi, %rax
@@ -201,12 +200,10 @@ func @extend65to96 {
 // ```output
 // extend65to96:
 // 	.cfi_startproc
-// 	movq	%rsi, %rdx
-// 	andq	$1, %rdx
-// 	shlq	$63, %rdx
-// 	sarq	$63, %rdx
-// 	movl	$4294967295, %eax
-// 	andq	%rax, %rdx
+// 	andq	$1, %rsi
+// 	shlq	$63, %rsi
+// 	sarq	$63, %rsi
+// 	movl	%esi, %edx
 // 	movq	%rdi, %rax
 // 	retq
 // 	.cfi_endproc

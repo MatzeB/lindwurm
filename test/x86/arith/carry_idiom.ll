@@ -1,0 +1,148 @@
+; The carry out of an addition as C computes it, by comparing the sum with
+; an operand, which selection reads from the `add`'s carry flag; a sum plus
+; such a carry, or a difference less a borrow, as one `adc` or `sbb`; the
+; low half of a word as a 32-bit move. carry_idiom_check.ll calls these.
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+
+; a + b <u a, the other operand, and the mirrored and negated forms.
+define i64 @carry_a(i64 %a, i64 %b) {
+  %s = add i64 %a, %b
+  %c = icmp ult i64 %s, %a
+  %r = zext i1 %c to i64
+  ret i64 %r
+}
+
+define i64 @carry_b(i64 %a, i64 %b) {
+  %s = add i64 %a, %b
+  %c = icmp ult i64 %s, %b
+  %r = zext i1 %c to i64
+  ret i64 %r
+}
+
+define i64 @carry_mirrored(i64 %a, i64 %b) {
+  %s = add i64 %a, %b
+  %c = icmp ugt i64 %b, %s
+  %r = zext i1 %c to i64
+  ret i64 %r
+}
+
+define i64 @no_carry(i64 %a, i64 %b) {
+  %s = add i64 %a, %b
+  %c = icmp uge i64 %s, %a
+  %r = zext i1 %c to i64
+  ret i64 %r
+}
+
+define i64 @no_carry_mirrored(i64 %a, i64 %b) {
+  %s = add i64 %a, %b
+  %c = icmp ule i64 %a, %s
+  %r = zext i1 %c to i64
+  ret i64 %r
+}
+
+; Not a carry: compared with neither operand.
+define i64 @not_carry(i64 %a, i64 %b, i64 %d) {
+  %s = add i64 %a, %b
+  %c = icmp ult i64 %s, %d
+  %r = zext i1 %c to i64
+  ret i64 %r
+}
+
+; A constant operand: x + 5 <u 5.
+define i32 @carry_constant(i32 %a) {
+  %s = add i32 %a, 5
+  %c = icmp ult i32 %s, 5
+  %r = zext i1 %c to i32
+  ret i32 %r
+}
+
+; A sum and its carry both used, the carry selecting.
+define i64 @carry_select(i64 %a, i64 %b) {
+  %s = add i64 %a, %b
+  %c = icmp ult i64 %s, %b
+  %h = select i1 %c, i64 4294967296, i64 0
+  %r = add i64 %s, %h
+  ret i64 %r
+}
+
+; Double-word addition: lo = a0 + b0, hi = a1 + b1 + carry, one adc.
+define void @add_pair(ptr %out, i64 %a0, i64 %a1, i64 %b0, i64 %b1) {
+  %lo = add i64 %a0, %b0
+  %c = icmp ult i64 %lo, %b0
+  %k = zext i1 %c to i64
+  %t = add i64 %a1, %b1
+  %hi = add i64 %t, %k
+  store i64 %lo, ptr %out
+  %q = getelementptr i64, ptr %out, i64 1
+  store i64 %hi, ptr %q
+  ret void
+}
+
+; Double-word subtraction: the borrow a0 <u b0, hi = a1 - b1 - borrow.
+define void @sub_pair(ptr %out, i64 %a0, i64 %a1, i64 %b0, i64 %b1) {
+  %lo = sub i64 %a0, %b0
+  %c = icmp ult i64 %a0, %b0
+  %k = zext i1 %c to i64
+  %t = sub i64 %a1, %b1
+  %hi = sub i64 %t, %k
+  store i64 %lo, ptr %out
+  %q = getelementptr i64, ptr %out, i64 1
+  store i64 %hi, ptr %q
+  ret void
+}
+
+; The low half, a 32-bit move.
+define i64 @low_half(i64 %a) {
+  %r = and i64 %a, 4294967295
+  ret i64 %r
+}
+
+; As OpenSSL's portable bn_mul_add_words: r[i] += a[i] * w + carry over n
+; words, the 64-bit products from 32-bit halves, every carry a comparison
+; of a sum with an operand; returns the final carry word.
+define i64 @mul_add_words(ptr %r, ptr %a, i64 %n, i64 %w) {
+entry:
+  %wl = and i64 %w, 4294967295
+  %wh = lshr i64 %w, 32
+  %empty = icmp eq i64 %n, 0
+  br i1 %empty, label %done, label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %carry = phi i64 [ 0, %entry ], [ %next, %loop ]
+  %pa = getelementptr inbounds i64, ptr %a, i64 %i
+  %x = load i64, ptr %pa
+  %xl = and i64 %x, 4294967295
+  %xh = lshr i64 %x, 32
+  %m1 = mul nuw i64 %xl, %wh
+  %m2 = mul nuw i64 %xh, %wl
+  %hh = mul nuw i64 %xh, %wh
+  %mid = add i64 %m1, %m2
+  %mc = icmp ult i64 %mid, %m2
+  %mcarry = select i1 %mc, i64 4294967296, i64 0
+  %midh = lshr i64 %mid, 32
+  %midl = shl i64 %mid, 32
+  %lo = mul i64 %x, %w
+  %lc = icmp ult i64 %lo, %midl
+  %lcz = zext i1 %lc to i64
+  %s1 = add i64 %lo, %carry
+  %c1 = icmp ult i64 %s1, %carry
+  %c1z = zext i1 %c1 to i64
+  %pr = getelementptr inbounds i64, ptr %r, i64 %i
+  %y = load i64, ptr %pr
+  %s2 = add i64 %s1, %y
+  %c2 = icmp ult i64 %s2, %y
+  %c2z = zext i1 %c2 to i64
+  %h1 = add nuw i64 %midh, %hh
+  %h2 = add nuw i64 %h1, %c1z
+  %h3 = add i64 %h2, %mcarry
+  %h4 = add i64 %h3, %c2z
+  %next = add i64 %h4, %lcz
+  store i64 %s2, ptr %pr
+  %i1 = add i64 %i, 1
+  %end = icmp eq i64 %i1, %n
+  br i1 %end, label %done, label %loop
+done:
+  %result = phi i64 [ 0, %entry ], [ %next, %loop ]
+  ret i64 %result
+}

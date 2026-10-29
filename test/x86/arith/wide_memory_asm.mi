@@ -360,10 +360,8 @@ func @default_alignment {
 // ```output
 // default_alignment:
 // 	.cfi_startproc
-// 	movl	8(%rdi), %edx
-// 	movl	$4294967295, %eax
-// 	andq	%rax, %rdx
 // 	movq	(%rdi), %rax
+// 	movl	8(%rdi), %edx
 // 	retq
 // 	.cfi_endproc
 // ```
