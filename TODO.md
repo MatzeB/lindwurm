@@ -1217,6 +1217,21 @@ calls, low-half destinations and the recent-dead/live fallbacks;
 `test/x86/arith/fp_conversion_memory_asm.mi` covers memory conversions.
 See doc/false_dependencies.md and the vultr half-run notes in the benchmark
 log. A general hoisted-zero reservation before allocation remains absent.
+The other side (full round of 2026-10-29 in the benchmark log): Misc/mandel
+takes 1.118G cycles against llc's 0.717G, because `mandel`'s conversions
+read `%xmm4`, never written in the function but written by the `hypot`
+call of the previous point, a dependency on the callee's latency each
+point; a zero there gives 0.671G. llc's choice, `%xmm15`, is one a callee
+leaves alone. Among candidates of equal clearance, prefer the
+highest-numbered register, the one callees are least likely to write.
+
+**18a. VersaBench/ecbdes vector construction.** The program takes 6.8%
+more cycles than llc (full round of 2026-10-29) while its `des_encrypt`
+executes 0.4% fewer instructions: it builds vectors from `vpinsrq`,
+`vinserti128`, `vpermq`, `vextracti128`, `vpsrldq` and `vmovddup` (1.41G
+more of them), where llc uses `vpbroadcastq`, `vpblendd` and `vpshufd`
+(0.98G). Its FP-domain `vxorps`/`vandps` were ruled out by hand. Reduce
+one round to a `.mi` reproducer and compare the shuffle chains' latency.
 
 **19. Address recomputation under pressure.**
 `x86/isel/_isel_address.py:protected_addresses()`, `isel/address_uses.py`,

@@ -41,6 +41,192 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: full round, llpc against llc -O3 with LLVM 23 on main 246d1461
+
+The LLVM 23 series' first full round (the baseline entry of 10-28 below
+timed zstd and sqlite3 only): llpc on main `246d1461` (join homes across
+inner loops, loop-carried pointers) from a pinned worktree against llc
+23.1.0 `-O3`, the IR from clang 23.1.0 `-O3 -march=native`, no clang or
+gcc configuration; zstd_bench `e71fb9c`, the SPEC 2006 redistributable
+suite of `bench_suites/spec2006redist`. The setup of that baseline:
+DynamoRIO first under `nice` on CPUs 4-15 (`--code-bytes`), then perf of
+user-space events, `-r 3`, the median at each of four code positions and
+their mean, pinned to P-core CPU 2, `-j 1`, every sample fresh. Nothing
+else ran. The 65 timed LLVM entries of `scripts/benchmarks.toml` went in
+five batches, then zstd's four workloads and SPEC's eleven train
+workloads in six; each batch started at a one-minute load below 2, which
+was 0.76-1.78 at the starts (1.78 for the first, right after DynamoRIO;
+0.95-1.28 for all others). At most 5.0% of any sample saw the SMT sibling
+busy (McCat/12-IOtest). Batch 3 ran last, since naming
+`Shootout-C++/wc@stdin20000000` needs `--include-unsuitable`. State
+`~/llparse_bench_state_claude2_round_20261025`, reports in
+`reports/full1029/` (scripts, outputs, loads, JSON, `round_*.html`,
+`summary.txt`, `diff_*.txt`); runs `run-wh8ofp2w`, `run-grdmjzcv`,
+`run-xp23w4ek` (DynamoRIO: LLVM, zstd, SPEC), `run-i70yjjy4`,
+`run-wlmc8vj5`, `run-inc1a74w`, `run-q3ovtvhi`, `run-p34kpw8i` (LLVM
+perf), `run-r1w6sb4d` (zstd), `run-2q69arag`, `run-y4_huysh`,
+`run-6sjqozxd`, `run-mcsco_3l`, `run-zbj1l90i`, `run-f3o65glb` (SPEC),
+`run-v8bgkphp`, `run-53e1y9fc`, `run-jmv8ro72`, `run-7yj0zf9p`
+(everything from the cache, pages).
+
+```sh
+C="-c llpc=llpc:$WORKTREE -c llc"
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py --state $ST \
+  $C -e '' --profile-summary --summary-top 0 -j 12 --code-bytes \
+  --code-size all            # and $Z zstd/..., --external-flake spec=...
+T="-r 3 --offsets 4 --all-offsets --cpu 2"
+.venv/bin/python scripts/bench.py --state $ST --code-size all $C $T -j 1 \
+  --remeasure-perf NAMES...  # each batch at load < 2
+.venv/bin/python scripts/bench.py --state $ST --external-flake \
+  spec=bench_suites/spec2006redist $C $T -j 1 --remeasure-perf gobmk/train.a
+nice -n 19 .venv/bin/python scripts/bench.py --state $ST $C $T -j 4 \
+  --profile --profile-summary --summary-top 10 --code-bytes \
+  --code-size all --json round_llvm.json --html round_llvm.html
+.venv/bin/python scripts/bench_diff.py dynamic $ST/work/run-wh8ofp2w \
+  --a llc --b llpc --top 40 --json diff_llvm.json   # zstd, SPEC alike
+```
+
+Totals, ratios llc / llpc (above 1 where llpc does better), the geometric
+mean of the per-workload ratios in brackets; the last two columns count
+workloads where llpc takes more than 2% more or fewer cycles:
+
+| Set | llpc cycles | llc | llpc instructions | llc | branch misses | slower | faster |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| LLVM, 65 timed | 217.32G | 1.0075 [1.0115] | 459.55G | 1.0181 [1.0206] | 0.9967 [0.9779] | 8 | 18 |
+| zstd, 4 | 43.03G | 1.0115 [1.0076] | 126.73G | 1.0199 [1.0120] | 0.9963 [0.9960] | 0 | 1 |
+| SPEC train, 11 | 256.02G | 0.9784 [1.0143] | 553.39G | 1.0153 [1.0140] | 1.0053 [0.9923] | 9 | 1 |
+| all 80 | 516.38G | 0.9934 [1.0117] | 1139.67G | 1.0170 [1.0193] | 1.0025 [0.9808] | 17 | 20 |
+
+DynamoRIO over everything that passed in both configurations, whole
+process and the executable, and `--code-bytes` (static counts once per
+program, executed counts over all workloads):
+
+| Set | whole process | llc | executable | llc | executed bytes | llc | static bytes | llc |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| LLVM, 287 | 2472.51G | 1.0076 | 2278.18G | 1.0083 | 10348.32G | 0.9951 | 17,292,117 | 0.8919 |
+| zstd, 4 | 126.71G | 1.0199 | 125.62G | 1.0201 | 538.51G | 1.0173 | 734,991 | 0.8189 |
+| SPEC train and test, 21 | 624.38G | 1.0135 | 622.15G | 1.0136 | 2484.46G | 1.0374 | 4,280,340 | 0.8192 |
+
+**Against the earlier rounds.** The 10-25 round (LLVM 21 IR, llc `-O2`)
+had llc at 1.0236 [1.0241] of llpc's cycles and 1.0167 of its instructions
+on the 65 timed LLVM workloads; on the 64 of them in both rounds now
+1.0073 [1.0109] and 1.0183. llpc gains instructions, loses most of its
+cycle lead, and Misc/mandel's new false dependency below is part of it:
+at the 1.0686 of the hand-fixed build the 65's total would be 1.0096 and
+their geometric mean 1.0195. The rest moves with the IR and llc's `-O3`,
+so the series do not compare workload by workload. Against
+the LLVM 23 baseline of 10-28 (main `81033927`): zstd's cycles 1.0115
+(was 1.0141), its instructions 1.0199 (1.0180); sqlite3's cycles 0.9619
+(0.9651), its instructions 1.0279 (1.0006), `patternCompare` now 4.2%
+below llc where it was 9.3% above. zstd now executes 1.7% fewer bytes than
+llc (ref, test and train executed 2-5% more on 10-28).
+
+**Worst by cycles**, llc / llpc; `10-25` is that round's ratio (`*` the
+10-28 baseline), `spread` the larger range of cycles over the four code
+positions relative to the mean:
+
+| Workload | llpc cycles | llc | 10-25 | llpc instructions | llc | spread | cause |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Misc/mandel | 1.118G | 0.6412 | 1.0413 | 2.324G | 0.9880 | 0.7% | false dependency, below |
+| Shootout-C++/methcall | 11.350G | 0.8490 | 0.9567 | 20.673G | 0.9999 | 15.3% | layout: same instructions |
+| VersaBench/ecbdes | 12.099G | 0.9362 | 1.0391 | 11.547G | 1.0040 | 0.0% | `des_encrypt` shuffles, below |
+| Applications/sqlite3 | 4.355G | 0.9619 | 0.9651* | 14.578G | 1.0279 | 5.2% | front end, below |
+| Misc/flops-5 | 1.509G | 0.9645 | 0.9642 | 3.802G | 0.9869 | 0.8% | `main` +52M vector, -104M stores |
+| gobmk/train.nicklas4 | 23.245G | 0.9654 | | 34.064G | 1.0064 | 1.8% | front end, below |
+| gcc/train.integrate | 1.296G | 0.9724 | | 3.039G | 0.9970 | 0.7% | 7.7% more bytes |
+| gobmk/train.arion | 16.652G | 0.9729 | | 24.756G | 1.0055 | 0.9% | front end |
+| gobmk/train.blunder | 2.224G | 0.9733 | | 3.100G | 0.9993 | 1.3% | front end |
+| gobmk/train.atari_atari | 3.161G | 0.9738 | | 4.579G | 1.0055 | 1.3% | front end |
+
+The other three gobmk workloads follow at 0.9742-0.9744 (arend, the
+largest at 106G cycles, among them). **Worst by instructions**:
+
+| Workload | llpc cycles | llc | llpc instructions | llc | function, llpc - llc |
+|---|---:|---:|---:|---:|---|
+| McCat/12-IOtest | 0.510G | 1.0283 | 1.042G | 0.9341 | `stepaddB`, `stepmaxB` +15.4% each, stack loads |
+| Fhourstones-3.1 | 2.343G | 0.9900 | 4.083G | 0.9404 | `ab` +243M (+6.6%), +218M `(%rsp)` |
+| Prolangs-C++/life | 2.035G | 0.9754 | 5.274G | 0.9421 | `living::sums` +303M (+20.6%), +404M `(%rsp)` |
+| McCat/17-bintr | 0.222G | 1.0036 | 0.156G | 0.9455 | `memberOfBinaryTreeRecurs` +10%, pushes |
+| Misc/flops-6 | 1.402G | 0.9898 | 3.648G | 0.9573 | `main` +156M vector, +52M stores |
+| Misc/flops-8 | 1.484G | 0.9845 | 3.804G | 0.9593 | the same |
+| Misc/salsa20 | 11.727G | 0.9845 | 45.791G | 0.9633 | `salsa20` +1.18G (+2.9%), moves |
+| McGill/queens | 5.139G | 1.0266 | 4.340G | 0.9701 | `find` +131M, `(%rsp)` for pushes |
+| Misc/pi | 1.363G | 1.0180 | 0.781G | 0.9734 | `main` +20M moves |
+| Trimaran/enc-rc4 | 2.353G | 1.0686 | 4.025G | 0.9803 | `main` +77M zeroing |
+
+The 10-25 round had life, bintr, flops-6/-8, pi, queens and Fhourstones on
+this list with the same functions. **Wins** by cycles:
+Shootout-C++/ackermann 1.5576 (17.6% spread), 462.libquantum 1.5195
+(1.1008 in instructions), Trimaran/enc-md5 1.2685, BenchmarkGame/recursive
+1.2649, Rodinia/pathfinder 1.0929, Trimaran/enc-rc4 1.0686, both
+heapsorts 1.053, VersaBench/bmm 1.0537, huffbench 1.0491, wc 1.0478.
+Shootout/fib2 and fibo execute 26.9% fewer instructions in `fib` (pushes
+and moves) at 0.9768 and 1.0178 cycles, within their 24-27% spread.
+FreeBench/mason fell from 1.1466 to 1.0213, not examined.
+
+**Failures**, unchanged: Shootout/methcall does not compile with clang 23
+in either configuration (incompatible pointer types), ClamAV/clamscan
+fails in llpc on an unsupported `i256`, and MiBench/consumer-typeset
+prints wrong output with llpc (fpcmp; the existing failure the entries
+below exclude). llc passes both.
+
+**mandel.** `mandel`'s middle loop converts the column with `vcvtsi2sd
+%eax, %xmm4, %xmm2`. Nothing in the function writes `%xmm4`, so
+`x86_break_false_dependencies` counts it as written long ago and picks it
+as the undefined source, but the `hypot` call of the previous point does
+write it; the inner loop averages one round (25M calls for 25M points),
+so every point waits for the previous `hypot`. llc reads `%xmm15`, which
+the callee leaves alone. A `vxorps %xmm4, %xmm4, %xmm4` in front of the
+two conversions, by hand in the assembly, takes the program from 1.117G to
+0.671G cycles (llc 0.717G); FP assists, store-forward blocks and machine
+clears are the same in both builds. The pass counts a call's results
+only, deliberately (doc/false_dependencies.md): counting every clobber
+put a zero before each conversion after a call. Preferring the
+highest-numbered register among equally distant candidates, as llc ends
+up doing, would keep that and avoid this.
+
+**ecbdes.** `des_encrypt` executes 0.4% fewer instructions than llc but
+builds its vectors differently: 384M more `vinserti128`, 256M `vpinsrq`,
+192M more each of `vextracti128`, `vpermq`, `vpsrldq`, `vmovddup`, where
+llc has 592M `vpbroadcastq`, 192M `vpblendd` and 192M `vpshufd`; port 5/11
+dispatches 4.28G uops against 4.02G. Its logic is `vxorps` and `vandps`
+where llc has `vpxor` and `vpand`; replacing them by hand changes nothing
+(12.11G cycles either way), so the domain is not the cause.
+
+**SPEC and sqlite3: bytes.** gobmk executes about the same instructions as
+llc (from 0.4% fewer to 0.2% more per workload) and 7.9-9.6% more bytes,
+4.06 against 3.73 per instruction; gcc's integrate 7.7% more. In gobmk's
+arend, by class (billions of instructions and of bytes):
+
+| Class | llpc | bytes | llc | bytes | bytes, llpc - llc |
+|---|---:|---:|---:|---:|---:|
+| push, pop | 4.62 | 6.29 | 15.06 | 23.60 | -17.31 |
+| `(%rsp)`, disp8 or none | 19.56 | 91.73 | 8.71 | 43.29 | +48.44 |
+| `(%rsp)`, disp32 | 2.98 | 24.01 | 1.76 | 14.25 | +9.76 |
+| register move | 10.81 | 31.21 | 15.03 | 41.12 | -9.91 |
+| everything else | 130.26 | 532.10 | 127.65 | 506.68 | +25.42 |
+
+Padding is left out (llpc 1.35G bytes fewer). Stack accesses in place
+of llc's pushes are 40.9G of its 56.4G extra bytes (+9.0%), the
+call-preservation choice that also made sqlite3's front end the
+bottleneck on 10-28; the largest functions are
+`incremental_order_moves` (+15.9% instructions, +22.4% `(%rsp)`),
+`compute_connection_distances` (+10.5%) and `fastlib` (+8.6%). sqlite3 now
+executes 2.8% fewer instructions than llc, 40% more `(%rsp)` accesses
+(+420M) and 2.5% more bytes; `sqlite3MemCompare` -166M, `patternCompare`
+-117M, `sqlite3VdbeExec` +123M. hmmer and libquantum go the other way:
+llc executes 21% and 30% more bytes than llpc.
+
+Over all 287 LLVM workloads llpc executes 0.8% fewer instructions in the
+executable: 14.4G fewer pushes and 11.6G fewer pops, 10.5G more `(%rsp)`
+accesses, 7.0G more `lea`, 1.4G fewer jumps. The largest function
+excesses not in the timed set: lua `luaV_execute` +3.98G (+7.9%, +1.27G
+`(%rsp)`, +2.0G moves), Polybench nussinov `main` +2.74G (+8.7%, moves and
+jumps), netbench-url `find_destination` +1.48G (+20%, moves), oourafft
+`cftmdl` +1.16G (+9.2%, stack). zstd's losses are those of 10-28:
+`ZSTD_compressBlock_lazy2_row` +29% in ref and train, mostly `(%rsp)`,
+and `ZSTD_btGetAllMatches_noDict_3` +2.7-3.3%.
+
 ## 2026-10-29: Mandel remaining constants, layout and scalar spill accounting
 
 Branch `codex11_mandel2`, based on main `7cfe616e`. This follows the Mandel
