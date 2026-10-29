@@ -475,6 +475,22 @@ RUN: cd %S ; %S/SELF_CHECKING_PROGRAM
 VERIFY-EXIT-STATUS
 ```
 
+A workload may set explicit program environment overrides, for example:
+
+```text
+BENCH: environment = { PYTHONHASHSEED = "0", PYTHONHOME = "%S/runtime" }
+```
+
+Names must be valid environment variable names and values strings without NUL.
+These overrides reach native checks, timing and all profilers; they do not
+change the compiler or verification-tool environment. In external tests `%S`
+expands to the test directory. An absolute path value within the RUN directory
+follows its private copy; other strings are literal (use relative paths for
+search-path lists). Runtime cache keys include the overrides, with private paths
+normalized to their suite origin. Workloads without overrides retain their
+existing environment and cache identity. The same table is optional in
+`benchmarks.toml`; no metadata file is required for an external suite.
+
 For a workload selected only when named, use
 `BENCH: skipped = "large input: run explicitly"`. No run-type or size policy
 is inferred from filenames. `BUILD/bench.toml` remains an optional sparse

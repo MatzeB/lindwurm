@@ -555,3 +555,52 @@ def test_external_flake_store_integration(tmp_path: Path) -> None:
     (runtime / "Output/new").write_text("private\n")
     references = list(runtime.parent.glob("references/*/hello.reference_output"))
     assert len(references) == 1 and not references[0].is_relative_to(runtime)
+
+
+def test_workload_environment_survives_private_copies_and_execution(
+    external: Path, tmp_path: Path
+) -> None:
+    test = external / "hello.test"
+    test.write_text(
+        'BENCH: environment = { PYTHONHASHSEED = "0", LLPARSE_DATA = "%S/data" }\n'
+        "RUN: cd %S ; %S/hello\n"
+        "VERIFY-EXIT-STATUS\n"
+    )
+    (external / "data").mkdir()
+    first = selected(external)
+    state = tmp_path / "state"
+    bench.prepare_benchmark(first, tmp_path / "first", state)
+    assert dict(first.environment)["LLPARSE_DATA"] == str(first.run_directory / "data")
+    first.args = (
+        "-c",
+        "import os; print(os.environ['PYTHONHASHSEED']); "
+        "print(os.environ['LLPARSE_DATA'])",
+    )
+    expected = f"0\n{first.run_directory / 'data'}\n"
+    assert bench.execute(first, Path(sys.executable)) == expected + "exit 0\n"
+    assert (
+        bench.run_with_input(first, [sys.executable, *first.args], capture=True).stdout
+        == expected
+    )
+    # Cache identities use the suite path, never a particular private copy.
+    exe = tmp_path / "exe"
+    exe.write_bytes(b"dummy executable")
+    first.args = ()
+    key = bench.runtime_key(first, exe, state)
+    second = selected(external)
+    bench.prepare_benchmark(second, tmp_path / "second", state)
+    assert bench.runtime_key(second, exe, state) == key
+    second.environment = tuple(
+        (name, "1" if name == "PYTHONHASHSEED" else value)
+        for name, value in second.environment
+    )
+    assert bench.runtime_key(second, exe, state) != key
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "PYTHONHASHSEED=0", {"PYTHONHASHSEED": 0}, {"bad=name": "x"}, {"A": "\0"}],
+)
+def test_invalid_workload_environment(value: object) -> None:
+    with pytest.raises(SystemExit, match="environment is a table"):
+        bench.entry_environment({"environment": value})

@@ -502,6 +502,7 @@ class Benchmark:
     source: Path
     flags: tuple[str, ...] = ()
     args: tuple[str, ...] = ()
+    environment: tuple[tuple[str, str], ...] = ()
     stdin: Path | None = None
     reference: Path | None = None
     # Lines of generated numbers to feed on stdin instead of a file.
@@ -848,8 +849,31 @@ ENTRY_KEYS = {
     "target",
     "suite_settings",
     "profile_processes",
+    "environment",
 }
 CODE_SIZES = ("small", "medium")
+
+
+def entry_environment(entry: dict[str, object]) -> tuple[tuple[str, str], ...]:
+    value = entry.get("environment", {})
+    if not isinstance(value, dict):
+        fail("environment is a table of valid variable names and string values")
+    result: list[tuple[str, str]] = []
+    for key, item in value.items():
+        if (
+            not isinstance(key, str)
+            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) is None
+            or not isinstance(item, str)
+            or "\0" in item
+        ):
+            fail("environment is a table of valid variable names and string values")
+        result.append((key, item))
+    return tuple(sorted(result))
+
+
+def execution_environment(benchmark: Benchmark) -> dict[str, str]:
+    """Explicit workload overrides apply to native, timed and profiled runs."""
+    return {**BENCHMARK_ENV, **dict(benchmark.environment)}
 
 
 def process_profile_hint(entry: dict[str, object]) -> bool:
@@ -928,6 +952,7 @@ def suite_benchmark(
         source=source,
         flags=tuple(str(flag) for flag in flags),
         args=tuple(str(arg) for arg in args),
+        environment=entry_environment(entry),
         numbers=numbers,
         timed=timed,
         profile_processes=process_profile_hint(entry),
@@ -1179,6 +1204,7 @@ def configured_benchmark(
         name=name,
         source=source,
         args=tuple(words[1:]),
+        environment=entry_environment(entry),
         # Where the suite runs it, with the data its build links there.
         workdir=directory,
         setup=setup,
@@ -1287,6 +1313,7 @@ def validate_external_entry(test: Path, entry: dict[str, object]) -> None:
     unknown = set(entry) - ENTRY_KEYS
     if unknown:
         fail(f"{test}: unknown keys {', '.join(sorted(unknown))}")
+    entry_environment(entry)
     if set(entry) & {"args", "flags", "stdin", "suite_settings"}:
         fail(f"{test}: external args/stdin belong in RUN and flags in CMake")
     for key in ("timed", "layout_sensitive", "profile_processes"):
@@ -1408,6 +1435,10 @@ def external_benchmark(
         source=executable.parent,
         multi_units=tuple(units),
         args=tuple(args),
+        environment=tuple(
+            (key, value.replace("%S", str(test.parent)))
+            for key, value in entry_environment(entry)
+        ),
         stdin=stdin,
         workdir=cwd,
         libraries=libraries,
@@ -1559,6 +1590,10 @@ def remap_external_runtime(benchmark: Benchmark, source: Path, directory: Path) 
     """Snapshot out-of-tree references and remap all paths to private inputs."""
     replacements = {str(source): str(directory)}
     benchmark.args = tuple(remap_external_word(w, replacements) for w in benchmark.args)
+    benchmark.environment = tuple(
+        (key, remap_external_word(value, replacements))
+        for key, value in benchmark.environment
+    )
     inputs = []
     for index, reference in enumerate(benchmark.verify_inputs):
         # Keep the oracle outside the writable runtime tree even if the suite
@@ -2643,7 +2678,7 @@ def _run_with_input(
     timeout: float,
     env: dict[str, str] | None,
 ) -> subprocess.CompletedProcess[str]:
-    env = BENCHMARK_ENV if env is None else env
+    env = execution_environment(benchmark) if env is None else env
     if benchmark.stdin and not benchmark.numbers:
         with benchmark.stdin.open("rb") as stdin:
             return subprocess.run(
@@ -2702,7 +2737,7 @@ def execute(benchmark: Benchmark, exe: Path) -> str:
                     stderr=subprocess.STDOUT,
                     timeout=limit,
                     cwd=benchmark.run_directory,
-                    env=BENCHMARK_ENV,
+                    env=execution_environment(benchmark),
                 )
             except subprocess.TimeoutExpired as error:
                 raise timeout_error(benchmark, limit) from error
@@ -2942,7 +2977,7 @@ def collect_callgrind(
     if helper is not None:
         pattern += ".%q{LLPARSE_CALLGRIND_IMAGE}"
         options += [f"--dump-before={name}" for name in EXEC_FUNCTIONS]
-        env = dict(BENCHMARK_ENV)
+        env = execution_environment(benchmark)
         env["LD_PRELOAD"] = str(helper) + (
             ":" + env["LD_PRELOAD"] if env.get("LD_PRELOAD") else ""
         )
@@ -3336,6 +3371,15 @@ def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, objec
                 and not path.resolve().is_relative_to(build.resolve())
             ):
                 files.append((str(path.relative_to(directory)), file_hash(path)))
+    environment = execution_environment(benchmark)
+    if benchmark.external_build is not None and benchmark.runtime_origin:
+        environment.update(
+            (
+                key,
+                remap_external_word(value, {str(directory): benchmark.runtime_origin}),
+            )
+            for key, value in benchmark.environment
+        )
     return {
         "executable": executable_identity(exe),
         **(
@@ -3361,7 +3405,7 @@ def runtime_key(benchmark: Benchmark, exe: Path, build: Path) -> dict[str, objec
         "files": benchmark.runtime_files
         if benchmark.runtime_files is not None
         else files,
-        "environment_sha256": digest(BENCHMARK_ENV),
+        "environment_sha256": digest(environment),
     }
 
 
