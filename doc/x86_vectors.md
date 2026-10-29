@@ -209,6 +209,16 @@ the least significant bits of one x.vr128 value. Unused upper bits of short
 vectors are unspecified. Existing XMM copies and 16-byte spills preserve all
 lanes, including across calls. Phis use ordinary MIR block arguments.
 
+A vector of pointer constants that stays whole is built lane by lane:
+`_lower_constant()` in x86/isel/lower_generic.py turns it into
+`insertelement`s of scalar pointer constants. That covers a
+`ConstantVector` of symbols and a GEP constant expression with a vector
+result, of a vector of indices or a splat base, whose lanes are the scalar
+GEPs of each lane's operands (`constant_lane()` in isel/vector_legalize.py).
+7zip's Alloc.c has `<4 x ptr>` ones as incoming values of a phi, which stay
+whole in a YMM register. Each lane costs an address computation and an
+insert; a constant-pool vector with relocations would be one load.
+
 Implemented operations:
 
 - Adjacent signed word products added into dword lanes become PMADDWD

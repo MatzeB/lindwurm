@@ -38,6 +38,7 @@ from isel.rewrite import (
     replace_call,
     replace_pure,
 )
+from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -245,6 +246,27 @@ def _lower_constant(operation: Operation, layout: DataLayout) -> bool:
     if replacement is not None:
         replace_pure(operation, replacement)
         return True
+    if (
+        isinstance(typ, VectorType)
+        and isinstance(typ.element_type, PointerType)
+        and isinstance(constant, (ConstantVector, GetElementPtrConstantExpr))
+    ):
+        # The lanes of a GEP of a vector of indices, or of a vector base, are
+        # the GEPs of each lane's operands: scalar constants like any other.
+        result = UndefValue(typ)
+        for index in range(typ.num_elements):
+            result = emit_before(
+                operation,
+                ops.I_InsertElement,
+                typ,
+                (
+                    result,
+                    constant_lane(constant, index),
+                    ConstantInt(IntegerType(32), index),
+                ),
+            )
+        replace_pure(operation, as_value(operation.block, result))
+        return True
     if isinstance(constant, (PtrAddConstantExpr, GetElementPtrConstantExpr)):
         if isinstance(constant, GetElementPtrConstantExpr):
             plan = decompose_gep(constant, layout)
@@ -281,25 +303,6 @@ def _lower_constant(operation: Operation, layout: DataLayout) -> bool:
         for index, element in enumerate(elements):
             result = emit_before(
                 operation, ops.I_InsertValue, typ, (result, element), indices=(index,)
-            )
-        replace_pure(operation, as_value(operation.block, result))
-        return True
-    if (
-        isinstance(typ, VectorType)
-        and isinstance(typ.element_type, PointerType)
-        and isinstance(constant, ConstantVector)
-    ):
-        result = UndefValue(typ)
-        for index, element in enumerate(constant.operands):
-            result = emit_before(
-                operation,
-                ops.I_InsertElement,
-                typ,
-                (
-                    result,
-                    _constant_operand(element),
-                    ConstantInt(IntegerType(32), index),
-                ),
             )
         replace_pure(operation, as_value(operation.block, result))
         return True
