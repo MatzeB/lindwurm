@@ -41,6 +41,40 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: early-clobber inline assembly outputs; xz's default range decoder
+
+Branch `claude_3_earlyclobber`, `6eb53bf2` on main `07a3661f`, LLVM 23.1.0,
+`-march=native` (raptorlake), DynamoRIO under `nice` on CPUs 0-3, no timing.
+
+**xz with its default x86 range decoder** (`~/dev/xz_bench#benchmark-native-range`,
+inline assembly with `=&r` and `+&r` outputs), which llpc could not build
+before (`InlineAsmError: inline asm early-clobber output`): it builds, and
+all five workloads pass.
+
+| workload | llpc executed | llc executed | llpc bytes | llc bytes |
+|---|---:|---:|---:|---:|
+| containers | 7,412,758,205 | 7,590,986,259 | 29,624,879,758 | 29,070,923,701 |
+| decode | 8,447,974,012 | 8,742,568,798 | 32,268,926,344 | 32,849,188,885 |
+| fast | 4,180,587,608 | 4,262,464,292 | 16,272,821,622 | 16,031,283,630 |
+| filters-checks | 26,267,687,528 | 26,841,664,750 | 106,984,050,261 | 104,130,055,279 |
+| normal | 18,598,774,543 | 18,922,963,506 | 74,919,107,790 | 72,721,658,072 |
+| total | 64,907,781,896 | 66,360,647,605 | 260,069,785,775 | 254,803,109,567 |
+
+llpc executes 2.2% fewer instructions than llc and 2.1% more bytes. Static:
+33,031 instructions and 137,685 bytes, llc 28,303 and 111,327. The function
+with the assembly, `lzma_decode`, executes 5,167,373,420 instructions in the
+decode workload (llc 5,428,458,288; static 4,452, llc 3,631); the other large
+differences are in functions without it: `lzma_lzma_optimum_normal`
+(10,633,821,486, llc 11,369,035,737 in filters-checks) and
+`lzma_mf_bt4_find` (4,877,196,672, llc 4,457,801,967).
+
+**Elsewhere, main against the branch, compiled code per function:** the
+126 programs of the default llvm-test-suite set (methcall fails in clang in
+both), zlib, zstd, xz with the portable range decoder and bzip2 compile to
+the same instructions and bytes in every function; openssl fails to build
+in both (a vector of `i128` lanes). Only the native-range xz, which main
+cannot build, changes.
+
 ## 2026-10-29: xz / LZMA corpus suite and native-asm coverage gap
 
 New independent repository `~/dev/xz_bench`, branch `codex_2_xz_suite`,
