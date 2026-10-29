@@ -1,0 +1,248 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Inline assembly with early-clobber outputs to emission: each output in a
+// register of its own, apart from every input, the address of a memory
+// operand included (early_clobber.ll; cg.early_clobber.t runs it).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @sum3(i32, i32)
+declare i32 @tied_same(i32)
+declare i32 @two_outputs(i32, i32)
+declare i32 @memory(ptr)
+declare i64 @pressure(i64, i64, i64, i64)
+declare i8 @byte(i8)
+declare i32 @loop(ptr, i64)
+}
+g = import generic
+func @sum3 {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<ptr> = g.inline_asm [constant="ptr asm \"movl $$7, $0\\0A\\09addl $1, $0\\0A\\09addl $2, $0\", \"=&r,r,r,~{cc}\""]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32)">] %1, %a, %b, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// sum3:
+// 	.cfi_startproc
+// 	#APP
+// 	movl $7, %eax
+// 	addl %edi, %eax
+// 	addl %esi, %eax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tied_same {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<ptr> = g.inline_asm [constant="ptr asm \"addl $$1, $0\\0A\\09addl $1, $0\", \"=&r,r,0,~{cc}\""]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32)">] %1, %x, %x, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// tied_same:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	#APP
+// 	addl $1, %eax
+// 	addl %edi, %eax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @two_outputs {
+  ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [3]
+    %2:llvm<ptr> = g.inline_asm [constant="ptr asm \"movl $$0, $0\\0A\\09movl $$0, $1\\0A\\09addl $2, $0\\0A\\09addl $3, $1\\0A\\09addl $3, $0\", \"=&r,=&r,r,r,~{cc}\""]
+    %r:llvm<{ i32, i32 }>, %3:state = g.call [function_type=llvm<"{ i32, i32 } (i32, i32)">] %2, %a, %b, %0
+    %s:llvm<i32> = g.extract_value [indices=(0)] %r
+    %t:llvm<i32> = g.extract_value [indices=(1)] %r
+    %u:llvm<i32> = g.mul %s, %1
+    %v:llvm<i32> = g.add %u, %t
+    g.return
+    > ^exit %3, %v
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// two_outputs:
+// 	.cfi_startproc
+// 	#APP
+// 	movl $0, %eax
+// 	movl $0, %ecx
+// 	addl %edi, %eax
+// 	addl %esi, %ecx
+// 	addl %esi, %eax
+// 	#NO_APP
+// 	leal	(%rax,%rax,2), %eax
+// 	addl	%ecx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @memory {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<ptr> = g.inline_asm [constant="ptr asm \"movl $$100, $0\\0A\\09addl $1, $0\", \"=&r,*m,~{cc}\""]
+    %r:llvm<i32>, %2:state = g.call [argument_attributes=((Attribute(name="elementtype", argument=llvm<i32>, is_string=false))), function_type=llvm<"i32 (ptr)">] %1, %p, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// memory:
+// 	.cfi_startproc
+// 	#APP
+// 	movl $100, %eax
+// 	addl (%rdi), %eax
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @pressure {
+  ^entry(%0:state, %a:llvm<i64>, %b:llvm<i64>, %t:llvm<i64>, %u:llvm<i64>):
+    %1:llvm<i64> = g.iconst [32]
+    %2:llvm<i64> = g.iconst [19]
+    %3:llvm<i64> = g.iconst [17]
+    %4:llvm<i64> = g.iconst [13]
+    %5:llvm<i64> = g.iconst [11]
+    %6:llvm<i64> = g.iconst [7]
+    %7:llvm<i64> = g.iconst [5]
+    %8:llvm<i64> = g.iconst [3]
+    %9:llvm<ptr> = g.inline_asm [constant="ptr asm \"xorl ${0:k}, ${0:k}\\0A\\09xorl ${1:k}, ${1:k}\\0A\\09xorl ${2:k}, ${2:k}\\0A\\09xorl ${3:k}, ${3:k}\\0A\\09xorl ${4:k}, ${4:k}\\0A\\09addq $7, $0\\0A\\09addq $8, $1\\0A\\09addq $7, $2\\0A\\09addq $8, $2\\0A\\09addq $5, $3\\0A\\09addq $6, $4\\0A\\09addq $8, $5\\0A\\09addq $7, $6\", \"=&r,=&r,=&r,=&r,=&r,=&r,=&r,r,r,5,6,~{cc}\""]
+    %r:llvm<{ i64, i64, i64, i64, i64, i64, i64 }>, %10:state = g.call [function_type=llvm<"{ i64, i64, i64, i64, i64, i64, i64 } (i64, i64, i64, i64)">] %9, %a, %b, %t, %u, %0
+    %r0:llvm<i64> = g.extract_value [indices=(0)] %r
+    %r1:llvm<i64> = g.extract_value [indices=(1)] %r
+    %r2:llvm<i64> = g.extract_value [indices=(2)] %r
+    %r3:llvm<i64> = g.extract_value [indices=(3)] %r
+    %r4:llvm<i64> = g.extract_value [indices=(4)] %r
+    %r5:llvm<i64> = g.extract_value [indices=(5)] %r
+    %r6:llvm<i64> = g.extract_value [indices=(6)] %r
+    %k0:llvm<i64> = g.mul %r0, %8
+    %k1:llvm<i64> = g.mul %r1, %7
+    %k2:llvm<i64> = g.mul %r2, %6
+    %k3:llvm<i64> = g.mul %r3, %5
+    %k4:llvm<i64> = g.mul %r4, %4
+    %k5:llvm<i64> = g.mul %r5, %3
+    %k6:llvm<i64> = g.mul %r6, %2
+    %s0:llvm<i64> = g.add %k0, %k1
+    %s1:llvm<i64> = g.add %s0, %k2
+    %s2:llvm<i64> = g.add %s1, %k3
+    %s3:llvm<i64> = g.add %s2, %k4
+    %s4:llvm<i64> = g.add %s3, %k5
+    %s5:llvm<i64> = g.add %s4, %k6
+    %x0:llvm<i64> = g.xor %a, %b
+    %x1:llvm<i64> = g.xor %x0, %t
+    %x2:llvm<i64> = g.xor %x1, %u
+    %x3:llvm<i64> = g.shl %x2, %1
+    %s6:llvm<i64> = g.add %s5, %x3
+    g.return
+    > ^exit %10, %s6
+  ^exit(%11:state, %12:llvm<i64>):
+}
+// ```output
+// pressure:
+// 	.cfi_startproc
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbx, -16
+// 	movq	%rdi, %rax
+// 	xorq	%rsi, %rax
+// 	xorq	%rdx, %rax
+// 	xorq	%rcx, %rax
+// 	#APP
+// 	xorl %r8d, %r8d
+// 	xorl %r9d, %r9d
+// 	xorl %r10d, %r10d
+// 	xorl %r11d, %r11d
+// 	xorl %ebx, %ebx
+// 	addq %rdi, %r8
+// 	addq %rsi, %r9
+// 	addq %rdi, %r10
+// 	addq %rsi, %r10
+// 	addq %rdx, %r11
+// 	addq %rcx, %rbx
+// 	addq %rsi, %rdx
+// 	addq %rdi, %rcx
+// 	#NO_APP
+// 	leaq	(%r8,%r8,2), %r8
+// 	leaq	(%r9,%r9,4), %r9
+// 	addq	%r9, %r8
+// 	imulq	$7, %r10, %r10
+// 	addq	%r10, %r8
+// 	imulq	$11, %r11, %r11
+// 	addq	%r11, %r8
+// 	imulq	$13, %rbx, %rbx
+// 	addq	%rbx, %r8
+// 	imulq	$17, %rdx, %rdx
+// 	addq	%rdx, %r8
+// 	imulq	$19, %rcx, %rcx
+// 	addq	%rcx, %r8
+// 	shlq	$32, %rax
+// 	addq	%r8, %rax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @byte {
+  ^entry(%0:state, %b:llvm<i8>):
+    %1:llvm<ptr> = g.inline_asm [constant="ptr asm \"movb $$3, $0\\0A\\09addb $1, $0\", \"=&r,r,~{cc}\""]
+    %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (i8)">] %1, %b, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i8>):
+}
+// ```output
+// byte:
+// 	.cfi_startproc
+// 	#APP
+// 	movb $3, %al
+// 	addb %dil, %al
+// 	#NO_APP
+// 	retq
+// 	.cfi_endproc
+// ```
+func @loop {
+  ^entry(%0:state, %p:llvm<ptr>, %n:llvm<i64>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %3:llvm<i64> = g.iconst [1]
+    %4:llvm<ptr> = g.inline_asm [constant="ptr asm \"movl $$7, $0\\0A\\09addl $1, $0\\0A\\09addl $2, $0\", \"=&r,r,r,~{cc}\""]
+    %5:llvm<i64> = g.iconst [2]
+    g.br
+    > ^body %0, %2, %1
+  ^body(%6:state, %i:llvm<i64>, %sum:llvm<i32>):
+    %lsr.shl:llvm<i64> = g.shl %i, %5
+    %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
+    %x:llvm<i32>, %7:state = g.load %scevgep, %6
+    %next:llvm<i32>, %8:state = g.call [function_type=llvm<"i32 (i32, i32)">] %4, %x, %sum, %7
+    %i1:llvm<i64> = g.add %i, %3
+    %done:llvm<i1> = g.icmp [pred=$g.eq] %n, %i1
+    g.br [probabilities=(0x04000000, 0x7c000000)] %done
+    > ^exit %8
+    > ^body %8, %i1, %next
+  ^exit(%9:state):
+    g.return
+    > ^abi_exit %9, %next
+  ^abi_exit(%10:state, %11:llvm<i32>):
+}
+// ```output
+// loop:
+// 	.cfi_startproc
+// 	xorl	%eax, %eax
+// 	xorl	%ecx, %ecx
+// 	.p2align	4
+// .LBB6_1:
+// 	movl	(%rdi,%rcx,4), %edx
+// 	#APP
+// 	movl $7, %r8d
+// 	addl %edx, %r8d
+// 	addl %eax, %r8d
+// 	#NO_APP
+// 	incq	%rcx
+// 	movl	%r8d, %eax
+// 	cmpq	%rcx, %rsi
+// 	jne	.LBB6_1
+// 	retq
+// 	.cfi_endproc
+// ```

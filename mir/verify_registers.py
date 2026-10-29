@@ -9,20 +9,26 @@ An assigned register owns all of its register units. Subregister selectors
 choose the part accessed by an instruction; they do not split that allocation
 into independently allocated values. Distinct physical registers with disjoint
 units can coexist, while aliases with intersecting units cannot.
+
+An instruction reads its operands before it writes its results, so a result
+may take the register of an operand that dies there, except an early-clobber
+result (`RegisterClassResult.early_clobber`), which is written first: its
+register shares no unit with any register operand of the instruction but the
+one tied to it, the address registers of memory operands included.
 """
 
 from __future__ import annotations
 
 from collections import deque
 
-from ir.ir import Block, OpOperand, Value, successor_blocks
+from ir.ir import Block, Operation, OpOperand, Value, successor_blocks
 from ir.verify import VerifyContext, context_block, context_operation
 from mir.register import Register
 from mir.registers import assigned_register as assigned_register
 
 from .arbitrary import is_arbitrary
 from .mifunction import MIFunction
-from .mioperation import MI_CLOBBERS
+from .mioperation import MI_CLOBBERS, RegisterClassResult
 
 
 def _live_outs(
@@ -109,6 +115,34 @@ def _check_overlap(
         seen.append(value)
 
 
+def _check_early_clobbers(
+    ctx: VerifyContext, operation: Operation, registers: dict[Value, Register]
+) -> None:
+    for result in operation.results:
+        constraint = result.type
+        if (
+            not isinstance(constraint, RegisterClassResult)
+            or not constraint.early_clobber
+            or result not in registers
+        ):
+            continue
+        register = registers[result]
+        for operand in operation.operands:
+            if (
+                operand.number == constraint.tied_to
+                or not isinstance(operand, OpOperand)
+                or operand.value not in registers
+            ):
+                continue
+            other = registers[operand.value]
+            if register.register_units & other.register_units:
+                ctx.error(
+                    f"Early-clobber result {result} (${register.name}) shares "
+                    f"a register with operand {operand.number}, {operand.value} "
+                    f"(${other.name})"
+                )
+
+
 def check_register_lifetimes(ctx: VerifyContext, function: MIFunction) -> None:
     """Check an allocated function after structural/constraint checks succeed.
 
@@ -135,6 +169,7 @@ def check_register_lifetimes(ctx: VerifyContext, function: MIFunction) -> None:
             _check_overlap(ctx, live, registers, order, "at block exit")
             for operation in reversed(block.operations):
                 with context_operation(ctx, operation):
+                    _check_early_clobbers(ctx, operation, registers)
                     defined = {
                         value for value in operation.results if value in registers
                     }

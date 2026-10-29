@@ -13,7 +13,7 @@ from sys import stderr
 from ir.ir import Block, BlockEdgeOperand, Operation
 from mir.critical_edges import split_edge
 from mir.mifunction import SCHEDULED, MIFunction
-from mir.mioperation import ControlFlowShape, MIOperationName
+from mir.mioperation import ControlFlowShape, MIOperationName, RegisterClassResult
 
 from .belady import SpillStatistics, reduce_pressure
 from .preference import allocate_preferences
@@ -34,6 +34,14 @@ def check_two_phase_support(function: MIFunction) -> None:
             ):
                 raise NotImplementedError(
                     "two-phase allocation does not yet support invoke/unwind edges"
+                )
+            if any(
+                isinstance(result.type, RegisterClassResult)
+                and result.type.early_clobber
+                for result in operation.results
+            ):
+                raise NotImplementedError(
+                    "two-phase allocation does not yet support early-clobber results"
                 )
 
 

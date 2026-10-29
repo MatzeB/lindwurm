@@ -79,6 +79,10 @@ class RegisterClassResult(Type):
     subregister_index: SubRegIndex | None = field(init=False, default=None)
     register_class: RegisterClass
     tied_to: int | None = None
+    # Written before the operation has read its operands, as an inline
+    # assembly output `=&r`: its register shares no unit with any register
+    # operand of the operation but the one tied to it (mir/verify_registers.py).
+    early_clobber: bool = False
 
     @property
     def register(self) -> Register:

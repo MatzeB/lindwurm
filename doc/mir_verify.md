@@ -138,5 +138,13 @@ instructions. The temporary records are consumed by this finalization and are
 not consulted by the verifier or preserved as hidden analysis state.
 
 The checks validate register lifetimes and constraints, not general instruction
-semantics or stack-slot contents. The MIR timing model currently reads inputs
-before writing outputs; it has no separate early-clobber operand representation.
+semantics or stack-slot contents. The MIR timing model reads inputs before
+writing outputs, so a result may take the register of an operand that dies
+at its instruction. An early-clobber result (`RegisterClassResult.early_clobber`,
+`x.gr64<early_clobber>`, inline assembly's `=&r`) is written before the
+operands are read: `check_register_lifetimes()` rejects one whose register
+shares a unit with any register operand of its instruction other than the
+one tied to it, address registers of memory operands included. The
+allocator places such results while the dying operands still hold their
+registers, before freeing those, and gives a tied operand a copy when
+another operand reads the same value.

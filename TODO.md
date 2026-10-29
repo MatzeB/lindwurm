@@ -89,8 +89,7 @@ Nobody works on these unless the user lifts the exclusion.
   attribute check) stays, but nothing builds on it.
 
 - Inline assembly: frozen for now. The first version landed (doc/x86_isel.md,
-  "Inline assembly"); the unsupported forms listed in item 8 (early-clobber
-  outputs, memory operands of a value, x87 and flag outputs, alignstack,
+  "Inline assembly"); the unsupported forms listed in item 8 (memory operands of a value, x87 and flag outputs, alignstack,
   Intel syntax, unwinding asm, asm goto) are paused. Do not extend it, and do
   not spend time on minisat, until the user resumes it.
 - `setjmp`/`longjmp`, including `__builtin_setjmp`/`__builtin_longjmp`
@@ -234,11 +233,15 @@ backend fixtures. Alias-aware load folding is tracked under performance item
 
 **8. Inline assembly — frozen.**
 `x86/isel/_isel_inline_asm.py:select_inline_asm()` and `x86/inline_asm.py`
-lack early-clobber outputs, direct value-memory operands, x87/flag outputs,
+lack early-clobber outputs in a named register (`=&{eax}`; class registers
+are supported), direct value-memory operands, x87/flag outputs,
 `alignstack`, Intel syntax, unwinding asm and `callbr`/asm goto. Indirect
 memory operands also materialize an address register instead of using a
 folded x86 memory operand. Regressions: `test/x86/isel/inline_asm.mi`,
-`inline_asm_asm.mi` and `cg.inline_asm.t` cover the supported subset; dedicated
+`inline_asm_asm.mi` and `cg.inline_asm.t` cover the supported subset, and
+`test/x86/regalloc/cg.early_clobber.t`, `early_clobber_alloc.mi` and
+`early_clobber_asm.mi` the early-clobber outputs; the two-phase allocator
+refuses them; dedicated
 rejection fixtures for the remaining constraints are absent. See doc/x86_isel.md,
 "Inline assembly", and leave this item paused as required by Excluded.
 

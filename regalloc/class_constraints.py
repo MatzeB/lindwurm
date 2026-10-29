@@ -131,7 +131,11 @@ def _can_narrow(
 def _narrow(value: Value, register_class: RegisterClass) -> None:
     old = value.type
     assert isinstance(old, RegisterClassResult)
-    new = RegisterClassResult(register_class=register_class, tied_to=old.tied_to)
+    new = RegisterClassResult(
+        register_class=register_class,
+        tied_to=old.tied_to,
+        early_clobber=old.early_clobber,
+    )
     new.subregister_index = old.subregister_index
     value.type = new
 

@@ -213,8 +213,14 @@ parameter, then an optional assigned-register bracket:
 - fixed register plus subregister: `x.rdi<sub_32bit>`
 - operand class read through the register of a larger class around it:
   `x.vr128<in x.vr256>`
+- early-clobber result, after any subregister and before an assigned
+  register: `x.gr64<sub_32bit><early_clobber>[x.rax]`
 
-The last form is for operands only (`RegisterClassOperand.outer_class`):
+An early-clobber result (`RegisterClassResult.early_clobber`) is written
+before its instruction reads its operands, so its register shares no unit
+with any of their registers but a tied one's (doc/mir_verify.md).
+
+The `<in>` form is for operands only (`RegisterClassOperand.outer_class`):
 the value is of the first class and gets a register of it, but the
 instruction reads the register of the second class that contains that
 register, its other bits undefined, as a YMM blend takes lane 0 of the

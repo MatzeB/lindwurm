@@ -403,6 +403,7 @@ the call's arguments in order:
 | `x`, `v`, `Y` (`float`, `double`) | an XMM register |
 | `{eax}`, `a`, `b`, `c`, `d`, `S`, `D` | that register, as a fixed-register operand or result |
 | `0`-`9` | the output's register, tied; an output in memory shares its memory |
+| `=&r` and the like, `+&r` | an early-clobber result, in a register of its own apart from every input but its tied one (doc/mir_verify.md); in a named register (`=&{eax}`) rejected |
 | `i`, `n`, `e` and the like, with a constant | an immediate, `$42` |
 | `*m` (`=*m`) | memory at the argument's address, which goes in a register: `(%rax)` |
 
@@ -414,6 +415,9 @@ variant, `${N:b}`, `${N:h}`, `${N:w}`, `${N:k}` and `${N:q}` name a part of
 the register, `${N:c}` an immediate without `$`, `${:uid}` a number unique
 to the instance. Clobbers name registers in any width, `cc`/`flags`
 (EFLAGS), `dirflag`, `fpsr` and `memory`, which the state already covers.
+
+xz's default x86 range decoder (`range_decoder.h`) has asm with up to ten
+early-clobber outputs, most tied to their inputs (`+&r`), and immediates.
 
 minisat's `_FPU_GETCW`/`_FPU_SETCW` change the x87 control word. Like llc,
 we do not order x87 arithmetic against them; only fp80 values use x87 here.

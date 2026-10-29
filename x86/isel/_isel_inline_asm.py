@@ -5,7 +5,10 @@ of the call, a struct of them where there are several; an indirect one, as
 `=*m`, and every input take the call's arguments in order. Inputs are
 registers, fixed or of a class, immediates where the constraint allows one
 and the value is a constant, or memory where the argument is its address.
-An input tied to an output shares the output's register.
+An input tied to an output shares the output's register. An early-clobber
+output (`=&r`) is written before the inputs are read: its result is
+`early_clobber`, and the allocator keeps it out of every input's register
+but its tied one's. One in a named register, as `=&{eax}`, is rejected.
 
 The operation takes the call's state and makes one, whether or not the
 assembly has side effects or touches memory: it stays where the program
@@ -118,10 +121,12 @@ def _fixed(register: Register, bits: int) -> tuple[Register, X86SubReg | None]:
 def _result_constraint(constraint: Constraint, typ: Type) -> ResultConstraintType:
     bits = _bits(typ)
     if constraint.register is not None:
+        if constraint.early_clobber:
+            raise InlineAsmError("inline asm early-clobber output in a named register")
         full, index = _fixed(constraint.register, bits)
         return FixedRegisterResult(full, index)
     register_class = _register_class(constraint, typ)
-    result = RegisterClassResult(register_class)
+    result = RegisterClassResult(register_class, early_clobber=constraint.early_clobber)
     if register_class is CLS_GR64:
         result.subregister_index = _SUB_REGISTERS.get(bits)
     return result
@@ -189,8 +194,6 @@ def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | Non
     ties: list[tuple[int, int]] = []
     results: list[Value] = []
     for constraint in constraints.operands:
-        if constraint.early_clobber:
-            raise InlineAsmError("inline asm early-clobber output")
         if constraint.output and not constraint.indirect:
             typ = next(output_types)
             result = operation.add_result(_result_constraint(constraint, typ))

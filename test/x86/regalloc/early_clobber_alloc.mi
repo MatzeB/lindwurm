@@ -1,0 +1,209 @@
+// RUN: --run-pass=x86.regalloc.x86_allocate_registers
+// Early-clobber results (`<early_clobber>`, inline assembly's `=&r`) take
+// no register of an operand of their instruction but a tied one: assigned
+// while the dying operands still hold theirs. A tied input whose value
+// another operand reads too goes into a copy (tied_same).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @sum3(i32, i32)
+declare i32 @tied_same(i32)
+declare i32 @two_outputs(i32, i32)
+declare i32 @memory(ptr)
+declare i64 @pressure(i64, i64, i64, i64)
+declare i8 @byte(i8)
+declare i32 @loop(ptr, i64)
+}
+x = import x86
+func @sum3 scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state, %11:x.gr64<sub_32bit><early_clobber> = x.INLINEASM ["movl $$7, $0\n\taddl $1, $0\n\taddl $2, $0", ("r1:32", "o1:32", "o2:32"), 0x800000000000] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+}
+// ```output
+// func @sum3 scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsi<sub_32bit>, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state, %11:x.gr64<sub_32bit><early_clobber>[x.rax] = x.INLINEASM ["movl $$7, $0\n\taddl $1, $0\n\taddl $2, $0", ("r1:32", "o1:32", "o2:32"), 0x800000000000] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %10, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @tied_same scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.gr64<sub_32bit><early_clobber> = x.INLINEASM ["addl $$1, $0\n\taddl $1, $0", ("r1:32", "o1:32", "o2:32"), ties=(2: 1), 0x800000000000] %0:state, %1:x.gr64<sub_32bit>, %1:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+// ```output
+// func @tied_same scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %1:x.gr64<sub_32bit>
+//     %10:state, %11:x.gr64<sub_32bit><early_clobber>[x.rax] = x.INLINEASM ["addl $$1, $0\n\taddl $1, $0", ("r1:32", "o1:32", "o2:32"), ties=(2: 1), 0x800000000000] %0:state, %1:x.gr64<sub_32bit>, %9:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %10, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%12:state, %13:x.rax, %14:x.rsp, %15:x.rbx, %16:x.rbp, %17:x.r12, %18:x.r13, %19:x.r14, %20:x.r15):
+// }
+// ```
+func @two_outputs scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:state, %11:x.gr64<sub_32bit><early_clobber>, %12:x.gr64<sub_32bit><early_clobber> = x.INLINEASM ["movl $$0, $0\n\tmovl $$0, $1\n\taddl $2, $0\n\taddl $3, $1\n\taddl $3, $0", ("r1:32", "r2:32", "o1:32", "o2:32"), 0x800000000000] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+    %13:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1,2)] %11:x.gr64, %11:x.gr64
+    %14:x.gr64<sub_32bit> = x.LEA64_32r [(#0,#1)] %13:x.gr64, %12:x.gr64
+    x.RET64
+    > ^exit %10, %14, %3, %4, %5, %6, %7, %8, %9
+  ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+}
+// ```output
+// func @two_outputs scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsi<sub_32bit>, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:state, %11:x.gr64<sub_32bit><early_clobber>[x.rax], %12:x.gr64<sub_32bit><early_clobber>[x.rcx] = x.INLINEASM ["movl $$0, $0\n\tmovl $$0, $1\n\taddl $2, $0\n\taddl $3, $1\n\taddl $3, $0", ("r1:32", "r2:32", "o1:32", "o2:32"), 0x800000000000] %0:state, %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
+//     %13:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1,2)] %11:x.gr64, %11:x.gr64
+//     %14:x.gr64<sub_32bit>[x.rax] = x.LEA64_32r [(#0,#1)] %13:x.gr64, %12:x.gr64
+//     x.RET64
+//     > ^exit %10, %14, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+// }
+// ```
+func @memory scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.gr64<sub_32bit><early_clobber> = x.INLINEASM ["movl $$100, $0\n\taddl $1, $0", ("r1:32", "m1:32"), 0x800000000000] %0:state, %1:x.gr64
+    x.RET64
+    > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+// ```output
+// func @memory scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state, %10:x.gr64<sub_32bit><early_clobber>[x.rax] = x.INLINEASM ["movl $$100, $0\n\taddl $1, $0", ("r1:32", "m1:32"), 0x800000000000] %0:state, %1:x.gr64
+//     x.RET64
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// g = import generic
+// ```
+func @pressure scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+    %12:x.gr64, %13:x.eflags = x.XOR64rr %1:x.gr64, %2:x.gr64
+    %14:x.gr64, %15:x.eflags = x.XOR64rr %12:x.gr64, %3:x.gr64
+    %16:x.gr64, %17:x.eflags = x.XOR64rr %14:x.gr64, %4:x.gr64
+    %18:state, %19:x.gr64<early_clobber>, %20:x.gr64<early_clobber>, %21:x.gr64<early_clobber>, %22:x.gr64<early_clobber>, %23:x.gr64<early_clobber>, %24:x.gr64<early_clobber>, %25:x.gr64<early_clobber> = x.INLINEASM ["xorl ${0:k}, ${0:k}\n\txorl ${1:k}, ${1:k}\n\txorl ${2:k}, ${2:k}\n\txorl ${3:k}, ${3:k}\n\txorl ${4:k}, ${4:k}\n\taddq $7, $0\n\taddq $8, $1\n\taddq $7, $2\n\taddq $8, $2\n\taddq $5, $3\n\taddq $6, $4\n\taddq $8, $5\n\taddq $7, $6", ("r1:64", "r2:64", "r3:64", "r4:64", "r5:64", "r6:64", "r7:64", "o1:64", "o2:64", "o3:64", "o4:64"), ties=(3: 6, 4: 7), 0x800000000000] %0:state, %1:x.gr64, %2:x.gr64, %3:x.gr64, %4:x.gr64
+    %26:x.gr64 = x.LEA64r [(#0,#1,2)] %19:x.gr64, %19:x.gr64
+    %27:x.gr64 = x.LEA64r [(#0,#1,4)] %20:x.gr64, %20:x.gr64
+    %28:x.gr64 = x.LEA64r [(#0,#1)] %26:x.gr64, %27:x.gr64
+    %29:x.gr64, %30:x.eflags = x.IMUL64rri32 [7] %21:x.gr64
+    %31:x.gr64 = x.LEA64r [(#0,#1)] %28:x.gr64, %29:x.gr64
+    %32:x.gr64, %33:x.eflags = x.IMUL64rri32 [11] %22:x.gr64
+    %34:x.gr64 = x.LEA64r [(#0,#1)] %31:x.gr64, %32:x.gr64
+    %35:x.gr64, %36:x.eflags = x.IMUL64rri32 [13] %23:x.gr64
+    %37:x.gr64 = x.LEA64r [(#0,#1)] %34:x.gr64, %35:x.gr64
+    %38:x.gr64, %39:x.eflags = x.IMUL64rri32 [17] %24:x.gr64
+    %40:x.gr64 = x.LEA64r [(#0,#1)] %37:x.gr64, %38:x.gr64
+    %41:x.gr64, %42:x.eflags = x.IMUL64rri32 [19] %25:x.gr64
+    %43:x.gr64 = x.LEA64r [(#0,#1)] %40:x.gr64, %41:x.gr64
+    %44:x.gr64, %45:x.eflags = x.SHL64ri [32] %16:x.gr64
+    %46:x.gr64 = x.LEA64r [(#0,#1)] %43:x.gr64, %44:x.gr64
+    x.RET64
+    > ^exit %18, %46, %5, %6, %7, %8, %9, %10, %11
+  ^exit(%47:state, %48:x.rax, %49:x.rsp, %50:x.rbx, %51:x.rbp, %52:x.r12, %53:x.r13, %54:x.r14, %55:x.r15):
+}
+// ```output
+// func @pressure scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rdx, %4:x.rcx, %5:x.rsp, %6:x.rbx, %7:x.rbp, %8:x.r12, %9:x.r13, %10:x.r14, %11:x.r15):
+//     %12:state = g.frame_setup %0:state
+//     %13:x.gr64[x.rax] = x.MOV64rr %1:x.gr64
+//     %14:x.gr64[x.rax], %15:x.eflags = x.XOR64rr %13:x.gr64, %2:x.gr64
+//     %16:x.gr64[x.rax], %17:x.eflags = x.XOR64rr %14:x.gr64, %3:x.gr64
+//     %18:x.gr64[x.rax], %19:x.eflags = x.XOR64rr %16:x.gr64, %4:x.gr64
+//     %20:state = x.MOV64mr [stack] %12:state, %6:x.gr64
+//     %21:state, %22:x.gr64<early_clobber>[x.r8], %23:x.gr64<early_clobber>[x.r9], %24:x.gr64<early_clobber>[x.r10], %25:x.gr64<early_clobber>[x.r11], %26:x.gr64<early_clobber>[x.rbx], %27:x.gr64<early_clobber>[x.rdx], %28:x.gr64<early_clobber>[x.rcx] = x.INLINEASM ["xorl ${0:k}, ${0:k}\n\txorl ${1:k}, ${1:k}\n\txorl ${2:k}, ${2:k}\n\txorl ${3:k}, ${3:k}\n\txorl ${4:k}, ${4:k}\n\taddq $7, $0\n\taddq $8, $1\n\taddq $7, $2\n\taddq $8, $2\n\taddq $5, $3\n\taddq $6, $4\n\taddq $8, $5\n\taddq $7, $6", ("r1:64", "r2:64", "r3:64", "r4:64", "r5:64", "r6:64", "r7:64", "o1:64", "o2:64", "o3:64", "o4:64"), ties=(3: 6, 4: 7), 0x800000000000] %0:state, %1:x.gr64, %2:x.gr64, %3:x.gr64, %4:x.gr64
+//     %29:x.gr64[x.r8] = x.LEA64r [(#0,#1,2)] %22:x.gr64, %22:x.gr64
+//     %30:x.gr64[x.r9] = x.LEA64r [(#0,#1,4)] %23:x.gr64, %23:x.gr64
+//     %31:x.gr64[x.r8] = x.LEA64r [(#0,#1)] %29:x.gr64, %30:x.gr64
+//     %32:x.gr64[x.r10], %33:x.eflags = x.IMUL64rri32 [7] %24:x.gr64
+//     %34:x.gr64[x.r8] = x.LEA64r [(#0,#1)] %31:x.gr64, %32:x.gr64
+//     %35:x.gr64[x.r11], %36:x.eflags = x.IMUL64rri32 [11] %25:x.gr64
+//     %37:x.gr64[x.r8] = x.LEA64r [(#0,#1)] %34:x.gr64, %35:x.gr64
+//     %38:x.gr64[x.rbx], %39:x.eflags = x.IMUL64rri32 [13] %26:x.gr64
+//     %40:x.gr64[x.r8] = x.LEA64r [(#0,#1)] %37:x.gr64, %38:x.gr64
+//     %41:x.gr64[x.rdx], %42:x.eflags = x.IMUL64rri32 [17] %27:x.gr64
+//     %43:x.gr64[x.r8] = x.LEA64r [(#0,#1)] %40:x.gr64, %41:x.gr64
+//     %44:x.gr64[x.rcx], %45:x.eflags = x.IMUL64rri32 [19] %28:x.gr64
+//     %46:x.gr64[x.r8] = x.LEA64r [(#0,#1)] %43:x.gr64, %44:x.gr64
+//     %47:x.gr64[x.rax], %48:x.eflags = x.SHL64ri [32] %18:x.gr64
+//     %49:x.gr64[x.rax] = x.LEA64r [(#0,#1)] %46:x.gr64, %47:x.gr64
+//     %50:state, %51:x.gr64[x.rbx] = x.MOV64rm [stack] %12:state
+//     x.RET64
+//     > ^exit %21, %49, %5, %51, %7, %8, %9, %10, %11
+//   ^exit(%52:state, %53:x.rax, %54:x.rsp, %55:x.rbx, %56:x.rbp, %57:x.r12, %58:x.r13, %59:x.r14, %60:x.r15):
+//   frame {
+//     stack: size=8, align=8, does_not_escape=true, model=direct
+//   }
+// }
+// ```
+func @byte scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+    %9:state, %10:x.gr64<sub_8bit><early_clobber> = x.INLINEASM ["movb $$3, $0\n\taddb $1, $0", ("r1:8", "o1:8"), 0x800000000000] %0:state, %1:x.gr64<sub_8bit>
+    x.RET64
+    > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+  ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+}
+// ```output
+// func @byte scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi<sub_32bit>, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
+//     %9:state, %10:x.gr64<sub_8bit><early_clobber>[x.rax] = x.INLINEASM ["movb $$3, $0\n\taddb $1, $0", ("r1:8", "o1:8"), 0x800000000000] %0:state, %1:x.gr64<sub_8bit>
+//     x.RET64
+//     > ^exit %9, %10, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%11:state, %12:x.rax, %13:x.rsp, %14:x.rbx, %15:x.rbp, %16:x.r12, %17:x.r13, %18:x.r14, %19:x.r15):
+// }
+// ```
+func @loop scheduled {
+  ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+    %10:x.gr64<sub_32bit> = x.MOV32ri [0]
+    x.JMP_1
+    > ^body %0, %10, %10
+  ^exit.0(%11:state):
+    x.RET64
+    > ^exit %11, %18, %3, %4, %5, %6, %7, %8, %9
+  ^body(%12:state, %13:x.gr64, %14:x.gr64):
+    %15:state, %16:x.gr64<sub_32bit> = x.MOV32rm [(#1,#2,4)] %12:state, %1:x.gr64, %13:x.gr64
+    %17:state, %18:x.gr64<sub_32bit><early_clobber> = x.INLINEASM ["movl $$7, $0\n\taddl $1, $0\n\taddl $2, $0", ("r1:32", "o1:32", "o2:32"), 0x800000000000] %15:state, %16:x.gr64<sub_32bit>, %14:x.gr64<sub_32bit>
+    %19:x.gr64 = x.LEA64r [1(#0)] %13:x.gr64
+    %20:x.eflags = x.CMP64rr %2:x.gr64, %19:x.gr64
+    x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %20:x.eflags
+    > ^exit.0 %17
+    > ^body_body
+  ^body_body:
+    x.JMP_1
+    > ^body %17, %19, %18
+  ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
+}
+// ```output
+// func @loop scheduled registers_assigned {
+//   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
+//     %10:x.gr64<sub_32bit>[x.rax] = x.MOV32ri [0]
+//     %11:x.gr64<sub_32bit>[x.rcx] = x.MOV32ri [0]
+//     x.JMP_1
+//     > ^body %0, %11, %10, %1, %2
+//   ^exit.0(%12:state):
+//     %13:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %22:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %12, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^body(%14:state, %15:x.gr64[x.rcx], %16:x.gr64<sub_32bit>[x.rax], %17:x.gr64[x.rdi], %18:x.gr64[x.rsi]):
+//     %19:state, %20:x.gr64<sub_32bit>[x.rdx] = x.MOV32rm [(#1,#2,4)] %14:state, %17:x.gr64, %15:x.gr64
+//     %21:state, %22:x.gr64<sub_32bit><early_clobber>[x.r8] = x.INLINEASM ["movl $$7, $0\n\taddl $1, $0\n\taddl $2, $0", ("r1:32", "o1:32", "o2:32"), 0x800000000000] %19:state, %20:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>
+//     %23:x.gr64[x.rcx] = x.LEA64r [1(#0)] %15:x.gr64
+//     %24:x.eflags = x.CMP64rr %18:x.gr64, %23:x.gr64
+//     x.JCC_1 [$x.equal, probabilities=(0x04000000, 0x7c000000)] %24:x.eflags
+//     > ^exit.0 %21
+//     > ^body_body
+//   ^body_body:
+//     %25:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %22:x.gr64<sub_32bit>
+//     x.JMP_1
+//     > ^body %21, %23, %25, %17, %18
+//   ^exit(%26:state, %27:x.rax, %28:x.rsp, %29:x.rbx, %30:x.rbp, %31:x.r12, %32:x.r13, %33:x.r14, %34:x.r15):
+// }
+// ```

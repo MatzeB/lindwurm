@@ -397,3 +397,54 @@ def test_extra_terminator_constraints_are_a_diagnostic() -> None:
     _jump(function.entry(), (function.exit(), ()))
     operand_constraints(function.entry().terminator()).append(None)
     assert "Number of constraints does not match" in _errors(function)
+
+
+def _early_result(operation: Operation, register: Register) -> Value:
+    result = _class_result(register)
+    result.early_clobber = True
+    return operation.add_result(result)
+
+
+@pytest.mark.parametrize(
+    ("output_register", "rejected"),
+    [(PAIR, True), (LOW, True), (ALIAS, True), (OTHER, False)],
+    ids=lambda value: getattr(value, "name", str(value)),
+)
+def test_early_clobber_result_must_not_share_a_dying_input(
+    output_register: Register, rejected: bool
+) -> None:
+    """Written before the inputs are read: where an ordinary result may take
+    the register of an input that dies, an early-clobber one may not, nor any
+    register with a unit in common."""
+    function = _function("entry")
+    value = _define(function.entry())
+    operation = _use(function.entry(), value)
+    output = _early_result(operation, output_register)
+    _use(function.entry(), output)
+    errors = _errors(function)
+    assert ("Early-clobber result" in errors) == rejected
+    if not rejected:
+        assert not errors
+
+
+@pytest.mark.parametrize("same_value", [False, True])
+def test_early_clobber_result_may_share_only_its_tied_input(same_value: bool) -> None:
+    """`+&r`: the input tied to the result is in its register by definition;
+    another input must still be elsewhere, even one of the same value, which
+    the tied input then reads from a copy."""
+    function = _function("entry")
+    tied = _define(function.entry(), LOW)
+    other = tied if same_value else _define(function.entry(), HIGH)
+    operation = _use(function.entry(), tied, other)
+    output = _early_result(operation, LOW)
+    constraint = output.type
+    assert isinstance(constraint, RegisterClassResult)
+    constraint.tied_to = 0
+    tied_operand = operand_constraints(operation)[0]
+    assert isinstance(tied_operand, RegisterClassOperand)
+    tied_operand.tied_to = output.number
+    _use(function.entry(), output)
+    errors = _errors(function)
+    assert ("Early-clobber result" in errors) == same_value
+    if not same_value:
+        assert not errors

@@ -614,9 +614,10 @@ small-buffer decoding. Threading is disabled. Generic table CRCs and internal
 SHA256 are pinned; production CLMUL checksum acceleration is outside this
 comparison. The range coder remains part of the compiled library code.
 The main package pins upstream's portable-C range decoder. The optional
-`#benchmark-native-range` retains the default x86 inline assembly, whose
-early-clobber outputs currently fail in llpc; the suite carries a reduced
-IR reproducer. Results from these packages must remain separate.
+`#benchmark-native-range` retains the default x86 inline assembly, with
+early-clobber outputs, which llpc builds since they are supported
+(doc/x86_isel.md, "Inline assembly"); the suite still carries the reduced
+IR reproducer of the earlier failure. Results from these packages must remain separate.
 
 Every decode is compared byte for byte and output is deterministic sizes,
 XXH64 hashes and status. There is no `bench.toml`; all workloads use timed

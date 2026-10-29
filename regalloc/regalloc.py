@@ -1858,6 +1858,23 @@ def _pin_fixed_and_tied(
                 # No need to update `value`, `current_register`, etc. as we
                 # immediately continue.
                 continue
+            # Other operands reading the same value. An early-clobber result
+            # overwrites its register before they are read, so they need the
+            # value elsewhere: the tied operand takes a copy.
+            shared = [
+                other
+                for other in operands[:num_constraints]
+                if other is not operand
+                and isinstance(
+                    constraints[other.number],
+                    (RegisterClassOperand, FixedRegisterOperand),
+                )
+                and _origin(state.ctx, other.value) is _origin(state.ctx, operand_value)
+            ]
+            if tied_constraint.early_clobber and shared and last_use:
+                last_uses.discard(operand)
+                last_uses.add(shared[-1])
+                last_use = False
             if rebuilt:
                 operand_value = operand.value
                 current_value, current_register = _remap_operand(state, operand)
@@ -1901,7 +1918,12 @@ def _pin_fixed_and_tied(
                 continue
 
             copy = _copy_value(state, current_value, insert_before=operation)
-            if last_use:
+            if last_use and shared:
+                # The value dies at the instruction, which still reads it
+                # through another operand, not at this copy.
+                last_uses.discard(operand)
+                last_uses.add(shared[-1])
+            elif last_use:
                 _free_register(state, current_value, current_register, " (last use)")
             operand.set(copy)
             _assign_register(state, copy, copy_to_register)
@@ -1948,6 +1970,8 @@ def _resolve_operands(
     num_constraints: int,
     pinned: ValueSet,
     last_uses: set[OpOperand],
+    *,
+    keep_dying: bool = False,
 ) -> list[tuple[Value, Register]]:
     """Pass 2: Resolve remaining operands, free last uses.
 
@@ -1959,7 +1983,8 @@ def _resolve_operands(
     -- which is then pinned, so that a later reload cannot turn it out either.
 
     Returns the dying operands with the registers they gave up, in operand
-    order, for the results to prefer.
+    order, for the results to prefer. With `keep_dying` the caller frees
+    them, after placing early-clobber results, which must not take them.
     """
     dying: list[tuple[Value, Register]] = []
     for index in range(num_constraints):
@@ -2032,8 +2057,9 @@ def _resolve_operands(
             pinned.add(tied_result)
             continue
 
-    for value, register in dying:
-        _free_register(state, value, register, " (last use)")
+    if not keep_dying:
+        for value, register in dying:
+            _free_register(state, value, register, " (last use)")
     return dying
 
 
@@ -2258,6 +2284,13 @@ def _allocate_operation(
         pinned,
         last_uses,
     )
+    early = [
+        result
+        for result in results
+        if isinstance(result.type, RegisterClassResult)
+        and result.type.early_clobber
+        and result.type.tied_to is None
+    ]
     vacated = _resolve_operands(
         state,
         operation,
@@ -2267,7 +2300,15 @@ def _allocate_operation(
         num_constraints,
         pinned,
         last_uses,
+        keep_dying=bool(early),
     )
+    if early:
+        # Written before the operands are read: placed while every operand
+        # still holds its register, and none reused.
+        _assign_results(state, operation, early, pinned, [])
+        for value, register in vacated:
+            _free_register(state, value, register, " (last use)")
+        results = [result for result in results if result not in early]
     _assign_results(state, operation, results, pinned, vacated)
 
     # free unused registers

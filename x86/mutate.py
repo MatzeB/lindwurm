@@ -457,6 +457,7 @@ def rematerialize(before: Operation, value: Value) -> Value:
         result_type = RegisterClassResult(
             register_class=value_type.register_class,
             tied_to=value_type.tied_to,
+            early_clobber=value_type.early_clobber,
         )
         result_type.subregister_index = value_type.subregister_index
         result = operation.add_result(result_type)

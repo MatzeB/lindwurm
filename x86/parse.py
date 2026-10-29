@@ -240,8 +240,12 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
         )
     subregister_index = None
     outer_class = None
+    early_clobber = False
     if parse.maybe(LESS):
-        if not for_result and parse.maybe_name("in"):
+        if for_result and parse.maybe_name("early_clobber"):
+            early_clobber = True
+            parse.expect(GREATER)
+        elif not for_result and parse.maybe_name("in"):
             # `x.vr128<in x.vr256>`: the register of that class around it.
             outer = parse.expect_name("a register class")
             outer_class = lookup_register_class(parse, outer)
@@ -252,6 +256,12 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
             subregister_index = _parse_subregister_name(parse)
     elif parse.token is COLON:
         raise parse.fail("subregister indices use '<sub_32bit>' after the constraint")
+    if for_result and not early_clobber and parse.maybe(LESS):
+        # `x.gr64<sub_32bit><early_clobber>`
+        if not parse.maybe_name("early_clobber"):
+            raise parse.fail("expected 'early_clobber' after the subregister index")
+        parse.expect(GREATER)
+        early_clobber = True
     register = None
     if parse.maybe(LBRACKET):
         if not for_result:
@@ -267,7 +277,7 @@ def parse_constraint(parse: Parser, for_result: bool) -> Type | None:
         parse.expect(RBRACKET)
 
     if for_result:
-        result = RegisterClassResult(register_class)
+        result = RegisterClassResult(register_class, early_clobber=early_clobber)
         result._register = register
         result.subregister_index = subregister_index
         return result
