@@ -41,6 +41,116 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: narrow loads under whole-byte right shifts; header homes from back edges (rejected)
+
+Branch `claude_2_suite_gaps`. The change, "isel: load the bytes a whole-byte
+right shift of a load brings down", made a right shift by whole bytes of a
+load read just the bytes it brings down, as LLVM's reduceLoadWidth does.
+Before it, zlib's `compress_block` loaded the 16-bit `put_short` value,
+shifted it, and spilled around that. It was measured against main
+`07a3661f` and llc from LLVM 23.1.0. The figures are DynamoRIO instruction
+counts and static code sizes only; no timings were taken. Each table has
+three columns: `base=llpc:` main, `new=llpc:` the change, and llc.
+
+**Ledger.** State `~/llparse_bench_state_claude2_suites`, reports
+`reports/narrow.{suites,spec,llvm}.{out,json}`.
+
+| Set (run) | base | new | llc |
+|---|---|---|---|
+| zlib, bzip2, xz, zstd suites (`work/run-5okupu04`), executable only | 451,252,860,953 | 449,861,473,304 (-0.31%) | 451,952,571,637 (+0.16%) |
+| zlib | 190,018,261,587 | 188,646,077,138 (-0.72%) | |
+| SPEC 2006 redist (`work/run-oe3xk_6w`) | 620,432,917,525 | 620,410,573,573 (-0.004%) | 628,278,229,965 (+1.26%) |
+| LLVM test suite, 289 programs incl. sqlite3 (`work/run-q0y2e7c2`) | 2,265,128,450,365 | 2,265,128,107,875 (-0.00002%) | 2,283,238,384,991 (+0.80%) |
+
+Where the counts moved:
+
+- **zlib** `compress_block` per workload: strategies -741M (-9.4%), fast
+  -286M, slow -244M, inflate -95M.
+  - Statically it went from 273 to 249 instructions (llc 250) and from 21
+    stack accesses to 0.
+  - trees.c went from 2317 to 2255 instructions (llc 2265).
+- **bzip2** is unchanged; **xz** -0.03%; **zstd** +0.008%.
+  - Of zstd's change, +12.7k is in the executable; the rest of the +7.9M on
+    `decompress` and the +1.6M on `ref` is executed in the shared
+    libraries. The smaller code shifts data addresses, and libc probably
+    takes other paths with them.
+- **SPEC**: 403.gcc fell by 0.2%. In `mark_set_1`, `find_reg_note`,
+  `nonzero_bits` and others, a load, shift and extension became one byte
+  load.
+
+Static code size:
+
+| Set | functions shorter | functions longer | instructions | bytes |
+|---|---|---|---|---|
+| suites | 49 | 0 | -342 | zlib 80,292 → 80,009, xz 137,828 → 137,824, zstd 734,944 → 734,849 |
+| SPEC | | | 4,732,672 → 4,728,446 | 19,504,621 → 19,494,544 |
+| LLVM | | | 3,786,942 → 3,786,798 | 18,513,155 → 18,512,780 |
+
+Functions that execute more:
+
+- zstd `HUF_decompress4X1_usingDTable_internal`: +14,820 on `decompress`,
+  from one more push/pop pair on one path.
+- gcc `simplify_if_then_else`: +37,880 (+4.2%) on cccp and +17,672 on
+  integrate. Four push/pop pairs became stack accesses: +36k loads and +17k
+  stores.
+- gcc `cse_set_around_loop`: +4,414 and +652, from about 3k reloads and
+  spills.
+- gcc `scan_loop`: +54 and +4.
+- sqlite3 `balance_nonroot`: +62,034 (+0.02%). The narrowed load
+  (`movzbl 47(%r15)` in place of `movzwl 46(%r14)` and `movb %ch`) changed
+  the assignment, which added one reload.
+
+All of these are allocation changes after a register more or less became
+free. None comes from the narrow load itself.
+
+**Header homes from back edges, a negative result.** This targets the
+allocator gaps in bzip2's `BZ2_decompress` and xz's `bt4_find`.
+`BZ2_decompress`'s decode-loop header takes 11 arguments, and every
+`GET_MTF_VAL` edge into it stores and reloads about 7 of them per symbol.
+The experiment learned where the most frequent back edge of each loop
+header leaves its values, before reconciliation. It then allocated the
+function again, with each loop entry's state started from those
+locations. Two variants:
+
+- `header-seeds` kept the second allocation only where the weighted static
+  cost (`estimate_function_cost`) fell.
+- `header-seeds-always` kept it every time.
+
+It never went to main; it stays on branch `claude_2_header_seeds`
+(`12223add`). State `~/llparse_bench_state_claude2_hs`, `work/run-s14ed7ci`,
+`reports/hs2.{out,json}`. Executed instructions of the executables, summed
+per suite, against `base` (the narrowing change):
+
+| Suite | header-seeds | header-seeds-always | llc |
+|---|---|---|---|
+| bzip2 | -0.07% | +3.03% | -3.28% |
+| xz | +1.51% | +2.04% | +3.50% |
+| zlib | -0.03% | +2.60% | -0.17% |
+| all | +0.27% | +2.58% | -0.11% |
+
+- The cost guard let xz's `lzma_lzma_optimum_normal` (+3%) and `bt4_find`
+  (+2-3%) through.
+- Applied always, it costs zlib's `inflate` 11% and `BZ2_decompress` 4.6%,
+  in more moves. The latter's static stack accesses still fell from 1965 to
+  1888.
+- The rest of the body allocates around the seeded homes again, so a
+  better starting point at the header alone does not pay.
+
+Only global live-range splitting, or a profile-quality signal for the
+headers, is likely to close these gaps.
+
+**A test failure in another environment.**
+`test_link_is_independent_of_the_nix_shell_checkout` failed when the suite
+ran under `nix develop --command` from a clean login environment.
+
+- That environment has no `NIX_BINTOOLS_WRAPPER_TARGET_HOST_*` or
+  `NIX_CC_WRAPPER_TARGET_HOST_*` role markers. Without them the ld wrapper
+  ignores `NIX_LDFLAGS`, so the rpath negative control linked the same
+  binary twice.
+- The test does not depend on test order: a serial full run with the same
+  command passed from a nix-shell.
+- The test now sets both markers itself.
+
 ## 2026-10-29: OpenSSL compiles with llpc: unit 161, 240 and the YMM ABI
 
 Branch `claude_3_openssl`, on main as `5982bef2` (carry chain state),
