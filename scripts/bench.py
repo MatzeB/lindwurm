@@ -201,12 +201,18 @@ that ran and their bytes, as often as they ran (doc/bench.md, "Code size").
 It implies --profile unless --no-run. `--include-padding` counts the padding
 too.
 
-`--html PATH` writes the same results as an HTML page: one sortable pivot
-table of the perf events and one of the static counts, each with the ratio
-to the first configuration, and those of --code-bytes. The tables are
-Pivoette's `<pivoette-table>` element, editable in place and with a
-`<pivoette-editor>` panel below each; the page loads them from
-PIVOETTE_ELEMENT, so viewing it needs network access.
+`--html PATH` writes the same results as an HTML page: the geometric means
+of the other configurations' cycles, instructions and Ir relative to the
+first one's per set of benchmarks, those ratios per benchmark with the worst
+for the first configuration first, a sortable pivot table of the counters
+and one of the static counts, each with the ratio to the first
+configuration, and those of --code-bytes. The tables are Pivoette's
+`<pivoette-table>` element, editable in place and with a `<pivoette-editor>`
+panel below each; the page loads them from PIVOETTE_ELEMENT, so viewing it
+needs network access, unless --inline-pivoette puts the library into the
+page. `--from-json RESULTS.json` (repeatable) writes that page from saved
+--json results, merged, without running anything (doc/bench.md, "HTML
+reports and saved results").
 """
 
 from __future__ import annotations
@@ -219,6 +225,7 @@ import hashlib
 import html
 import importlib
 import json
+import math
 import os
 import re
 import shlex
@@ -230,12 +237,13 @@ import sys
 import tempfile
 import time
 import tomllib
+import urllib.request
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
-from dataclasses import asdict, dataclass, field
-from itertools import starmap
+from dataclasses import asdict, dataclass, field, fields
+from itertools import pairwise, starmap
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -1478,6 +1486,15 @@ def external_flake_builds(specs: list[str]) -> list[str]:
     return builds
 
 
+def external_suite(spec: str) -> tuple[str, Path]:
+    """The suite name and build directory of an external build
+    `[NAME=]BUILD_DIR`; an unnamed build is named after its directory and a
+    hash of its path."""
+    prefix, separator, path = spec.partition("=")
+    build = Path(path if separator else prefix).expanduser().resolve()
+    return prefix if separator else f"{build.name}-{digest(str(build))[:8]}", build
+
+
 def select_external(
     builds: list[str], specs: list[str], code_size: str | None
 ) -> tuple[list[Benchmark], list[str]]:
@@ -1485,9 +1502,7 @@ def select_external(
     known: list[Benchmark] = []
     prefixes: set[str] = set()
     for spec in builds:
-        prefix, separator, path = spec.partition("=")
-        build = Path(path if separator else prefix).expanduser().resolve()
-        prefix = prefix if separator else f"{build.name}-{digest(str(build))[:8]}"
+        prefix, build = external_suite(spec)
         if (
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", prefix)
             or prefix in prefixes
@@ -4302,6 +4317,168 @@ def code_size_bundles(
     return bundles
 
 
+def benchmark_sets(benchmarks: list[str], external: Collection[str]) -> dict[str, str]:
+    """The set of each benchmark, an outer level of the HTML tables with its
+    own totals where a run mixes them: its external suite, MultiSource,
+    SingleSource or local .ll."""
+    return {
+        name: name.partition("/")[0]
+        if name.partition("/")[0] in external
+        else "MultiSource"
+        if name.startswith("MultiSource/")
+        else "local .ll"
+        if "/" not in name
+        else "SingleSource"
+        for name in benchmarks
+    }
+
+
+# The counters ratio_bundles() compares.
+RATIO_METRICS = ("cycles", "instructions", "Ir")
+
+
+def ratio_bundles(
+    results: list[Result], configs: list[Config], sets: dict[str, str]
+) -> list[dict[str, object]]:
+    """Pivoette tables of each other configuration's counters relative to
+    the first one's: the geometric mean of the ratios per set of benchmarks
+    and over all, then per counter the benchmarks measured in both, the
+    lowest ratio, the worst for the first configuration, first."""
+    by = {(r.benchmark, r.config): r for r in results}
+    benchmarks = list(dict.fromkeys(r.benchmark for r in results))
+    base = configs[0].label
+    profilers = "/".join(sorted({r.profiler for r in results if "Ir" in r.counters}))
+    display = {
+        "frameless": True,
+        "hideRules": True,
+        "zebra": True,
+        "groupSpacing": 12,
+        "indexGap": 8,
+    }
+    means: list[dict[str, object]] = []
+    tables: list[dict[str, object]] = []
+    for other in configs[1:]:
+        for metric in RATIO_METRICS:
+            rows = []
+            for name in benchmarks:
+                mine, theirs = by.get((name, base)), by.get((name, other.label))
+                low = mine.counters.get(metric) if mine else None
+                high = theirs.counters.get(metric) if theirs else None
+                if low and high:
+                    rows.append(
+                        {
+                            "set": sets[name],
+                            "benchmark": name,
+                            "base": low,
+                            "other": high,
+                            "ratio": high / low,
+                        }
+                    )
+            if not rows:
+                continue
+            what = f"{metric} ({profilers})" if metric == "Ir" else metric
+            ratio = f"{other.label}/{base} {what}"
+            groups = sorted({str(row["set"]) for row in rows})
+            for group in [*groups, "all"] if len(groups) > 1 else groups:
+                ratios = [
+                    float(row["ratio"]) for row in rows if group in ("all", row["set"])
+                ]
+                means.append(
+                    {
+                        "set": group,
+                        "ratio": ratio,
+                        "geomean": math.exp(sum(map(math.log, ratios)) / len(ratios)),
+                        "benchmarks": len(ratios),
+                        "below": sum(value < 1 for value in ratios),
+                    }
+                )
+            tables.append(
+                {
+                    "title": f"{ratio}, the worst for {base} first",
+                    "data": {"rows": rows},
+                    "meta": {
+                        field: {"scale": ["mega"], "kind": ["count"]}
+                        for field in ("base", "other")
+                    },
+                    "view": {
+                        "columns": [
+                            {"id": "set"},
+                            {"id": "benchmark"},
+                            *(
+                                {
+                                    "id": field,
+                                    "label": label,
+                                    "factor": 1e-6,
+                                    "format": {"options": {"decimals": 0}},
+                                }
+                                for field, label in (
+                                    ("base", base),
+                                    ("other", other.label),
+                                )
+                            ),
+                            {
+                                "id": "ratio",
+                                "label": f"{other.label}/{base}",
+                                "format": {"options": {"decimals": 3}},
+                            },
+                        ],
+                        "sort": [{"field": "ratio", "direction": "asc"}],
+                    },
+                    "display": {**display, "scalePlacement": "header"},
+                    "height": min(600, 90 + 28 * len(rows)),
+                }
+            )
+    if not means:
+        return []
+    summary = {
+        "title": f"geometric means of the ratios to {base} "
+        f"(below 1: benchmarks where {base} counts more)",
+        "data": {"rows": means},
+        "view": {
+            "pivotRows": [{"field": "set"}],
+            "pivotColumns": [{"field": "ratio"}],
+            "columns": [
+                {
+                    "id": "geomean",
+                    "agg": "first",
+                    "format": {"options": {"decimals": 3}},
+                },
+                {"id": "benchmarks", "agg": "first"},
+                {"id": "below", "label": "below 1", "agg": "first"},
+            ],
+        },
+        "display": display,
+        "height": min(600, 120 + 28 * len({row["set"] for row in means})),
+    }
+    return [summary, *tables]
+
+
+def pivoette_source(where: str) -> str:
+    """The Pivoette element library, from a URL or a file, to put into a
+    page."""
+    try:
+        if re.match(r"https?://", where):
+            # Only http and https, by the match above.
+            with urllib.request.urlopen(where, timeout=60) as response:  # noqa: S310
+                return response.read().decode("utf-8")
+        return Path(where).expanduser().read_text(encoding="utf-8")
+    except (OSError, ValueError) as error:
+        fail(f"cannot read the Pivoette library {where}: {error}")
+
+
+# Hands the viewer's explicit theme, `data-theme` on the root element (as
+# the claude.ai artifact viewer sets it), to the Pivoette elements, which
+# otherwise follow only the system setting.
+THEME_SCRIPT = (
+    "(()=>{const root=document.documentElement;const apply=()=>{"
+    "const theme=root.dataset.theme;"
+    "for(const e of document.querySelectorAll('pivoette-table,pivoette-editor'))"
+    "theme?e.setAttribute('theme',theme):e.removeAttribute('theme')};"
+    "apply();new MutationObserver(apply).observe(root,"
+    "{attributes:true,attributeFilter:['data-theme']})})();"
+)
+
+
 def write_html_report(
     path: Path,
     results: list[Result],
@@ -4310,24 +4487,21 @@ def write_html_report(
     untimed: set[str],
     *,
     top: int = 10,
+    external: Collection[str] = (),
+    pivoette: str | None = None,
+    sources: list[str] | None = None,
 ) -> None:
-    """The same results as report(), as an HTML page: one
-    Pivoette pivot table for the timed events, one for static counts, those
-    of --code-bytes, and the same failure/disturbed-run notes report()
-    prints as text."""
+    """The same results as report(), as an HTML page: the ratios of the
+    counters to the first configuration (ratio_bundles()), one Pivoette
+    pivot table for the timed events, one for static counts, those of
+    --code-bytes, and the same failure/disturbed-run notes report() prints
+    as text. With `pivoette`, the library's source, the page carries it
+    instead of loading it from PIVOETTE_ELEMENT; `sources` names the saved
+    results it shows."""
     by = {(r.benchmark, r.config): r for r in results}
     benchmarks = list(dict.fromkeys(r.benchmark for r in results))
     base = configs[0].label
-    # The set of each benchmark, an outer level of the tables with its own
-    # totals where a run mixes them.
-    sets = {
-        name: "MultiSource"
-        if name.startswith("MultiSource/")
-        else "local .ll"
-        if "/" not in name
-        else "SingleSource"
-        for name in benchmarks
-    }
+    sets = benchmark_sets(benchmarks, external)
     pivot_rows: list[dict[str, str]] = [{"field": "benchmark", "sort": "asc"}]
     if len(set(sets.values())) > 1:
         pivot_rows.insert(0, {"field": "set", "sort": "desc"})
@@ -4337,7 +4511,7 @@ def write_html_report(
         metrics: tuple[str, ...],
         get: Callable[[str, str, str], float | None],
     ) -> list[dict[str, object]]:
-        """One row per (metric, benchmark, config)."""
+        """One row per (metric, benchmark, config) with a value."""
         return [
             {
                 "set": sets[name],
@@ -4350,13 +4524,14 @@ def write_html_report(
             for metric in metrics
             for name in names
             for config in configs
+            if (name, config.label) in by
             for value in [get(name, config.label, metric)]
             if value is not None
         ]
 
     config_axis = _ratio_axis(configs, 2)
 
-    bundles: list[dict[str, object]] = []
+    bundles = ratio_bundles(results, configs, sets)
     if events:
         rows = rows_for(
             benchmarks,
@@ -4457,6 +4632,8 @@ def write_html_report(
     versus = " vs ".join(c.label for c in configs)
     plural = "" if len(benchmarks) == 1 else "s"
     subtitle = f"{len(benchmarks)} benchmark{plural} &middot; {versus}"
+    if sources:
+        subtitle += " &middot; from " + html.escape(", ".join(sources))
     # Colors are Pivoette's own tokens (from its CSS), so the page
     # and the tables it hosts read as one surface rather than two.
     parts = [
@@ -4470,6 +4647,8 @@ def write_html_report(
         "--accent:light-dark(#2a78d6,#3987e5);"
         "--warn-bg:light-dark(#fdf3f3,#2a1a1a);--warn-border:light-dark(#f0c0be,#6b2b28);"
         "--warn-fg:light-dark(#8a2420,#ff9d97)}"
+        ":root[data-theme=dark]{color-scheme:dark}"
+        ":root[data-theme=light]{color-scheme:light}"
         "*{box-sizing:border-box}"
         "body{margin:0;padding:48px 32px 72px;background:var(--bg);color:var(--fg);"
         "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
@@ -4482,7 +4661,7 @@ def write_html_report(
         "max-width:920px}"
         ".note{max-width:920px;margin:16px 0;padding:10px 14px;border-radius:8px;"
         "border:1px solid var(--warn-border);background:var(--warn-bg);"
-        "color:var(--warn-fg);font-size:13px}"
+        "color:var(--warn-fg);font-size:13px;overflow-wrap:anywhere}"
         ".note ul{margin:6px 0 0;padding-left:18px}"
         "</style>",
         "<h1>Benchmark Results</h1>",
@@ -4504,8 +4683,156 @@ def write_html_report(
     # upgrades every matching element already in the tree at that point. Any
     # earlier and the parser would upgrade each element right after its
     # opening tag, before its <script type="application/json"> child exists.
-    parts.append(f'<script src="{PIVOETTE_ELEMENT}"></script>')
+    if pivoette is None:
+        parts.append(f'<script src="{PIVOETTE_ELEMENT}"></script>')
+    else:
+        # Neither may end or comment out the script element; both escapes
+        # mean the same in strings, templates and regular expressions.
+        inline = re.sub(r"</(script)", r"<\\/\1", pivoette, flags=re.IGNORECASE)
+        inline = inline.replace("<!--", r"<\x21--")
+        parts.append(f"<script>{inline}</script>")
+    parts.append(f"<script>{THEME_SCRIPT}</script>")
     path.write_text("\n".join(parts), encoding="utf-8")
+
+
+# ------------------------------------------------------------ saved results
+
+
+def result_from_json(data: dict[str, Any]) -> Result:
+    """A Result from its --json form, without the profiles, which no report
+    reads. Fields that another version of bench.py wrote and this one does
+    not know are dropped; those it did not write keep their defaults."""
+    known = {f.name for f in fields(Result)} - {"profiles"}
+    values = {key: value for key, value in data.items() if key in known}
+    values["spread"] = {
+        event: (low, high) for event, (low, high) in values.get("spread", {}).items()
+    }
+    sizes = {f.name for f in fields(asm_summary.CodeSize)}
+    values["code_size"] = {
+        function: asm_summary.CodeSize(
+            **{key: value for key, value in size.items() if key in sizes}
+        )
+        for function, size in values.get("code_size", {}).items()
+    }
+    return Result(**values)
+
+
+def merge_result(into: Result, other: Result) -> None:
+    """Add another run's results of the same benchmark and configuration to
+    `into`: its counters replace those of the same name, its static counts,
+    code sizes and instruction classes `into`'s where it has them, and the
+    first failure stays."""
+    into.counters.update(other.counters)
+    into.spread.update(other.spread)
+    if "Ir" in other.counters:
+        into.profiler = other.profiler
+    if other.static:
+        into.static = other.static
+    if other.code_size:
+        into.code_size = other.code_size
+        into.code_padding = other.code_padding
+    if other.instruction_summary:
+        into.instruction_summary = other.instruction_summary
+    into.compile_seconds = into.compile_seconds or other.compile_seconds
+    into.disturbed = max(into.disturbed, other.disturbed)
+    if into.status == "ok" and other.status != "ok":
+        into.status = other.status
+        into.detail = other.detail
+
+
+def command_external_suites(command: str) -> set[str]:
+    """The names of the external suites a recorded bench.py command line
+    names, for results from before the JSON recorded them; an unnamed suite
+    is named after a build directory the command does not show."""
+    words = shlex.split(command)
+    specs = [
+        value
+        for option, value in pairwise(words)
+        if option in ("--external", "--external-flake")
+    ] + [
+        word.partition("=")[2]
+        for word in words
+        if word.startswith(("--external=", "--external-flake="))
+    ]
+    return {spec.partition("=")[0] for spec in specs if "=" in spec}
+
+
+@dataclass(slots=True)
+class SavedResults:
+    results: list[Result]
+    # In the order of their first appearance; the first is the base.
+    configs: list[Config]
+    external: set[str]
+
+
+def load_saved_results(paths: list[Path]) -> SavedResults:
+    """The results of --json files, those of the same benchmark and
+    configuration merged (merge_result(), the later file's counters taking
+    precedence)."""
+    by: dict[tuple[str, str], Result] = {}
+    configs: dict[str, Config] = {}
+    external: set[str] = set()
+    for path in paths:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            fail(f"{path}: {error}")
+        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+            fail(f"{path}: not the --json results of bench.py")
+        for config in data.get("configs", []):
+            configs.setdefault(
+                config["label"],
+                Config(config["label"], config["kind"], Path(config["root"])),
+            )
+        external.update(data.get("external_suites", ()))
+        external.update(command_external_suites(data.get("command", "")))
+        for item in data["results"]:
+            result = result_from_json(item)
+            configs.setdefault(result.config, Config(result.config, "unknown"))
+            key = (result.benchmark, result.config)
+            if key in by:
+                merge_result(by[key], result)
+            else:
+                by[key] = result
+    if not by:
+        fail("the saved results have no benchmarks")
+    return SavedResults(list(by.values()), list(configs.values()), external)
+
+
+def saved_events(results: list[Result]) -> tuple[str, ...]:
+    """The counters of saved results, perf's default events in their order
+    first and the profiler's Ir last."""
+    names = {name for r in results for name in r.counters}
+    return (
+        *(event for event in DEFAULT_EVENTS if event in names),
+        *sorted(names - {*DEFAULT_EVENTS, "Ir"}),
+        *(("Ir",) if "Ir" in names else ()),
+    )
+
+
+def write_saved_report(
+    paths: list[Path], output: Path, pivoette: str, top: int
+) -> None:
+    """--from-json: the --html page of saved results, with the Pivoette
+    library from `pivoette` in it, without compiling or running anything."""
+    saved = load_saved_results(paths)
+    write_html_report(
+        output,
+        saved.results,
+        saved.configs,
+        saved_events(saved.results),
+        set(),
+        top=top,
+        external=saved.external,
+        pivoette=pivoette_source(pivoette),
+        sources=[path.name for path in paths],
+    )
+    benchmarks = len({r.benchmark for r in saved.results})
+    print(
+        f"{output}: {benchmarks} benchmarks, "
+        + ", ".join(c.label for c in saved.configs),
+        file=sys.stderr,
+    )
 
 
 def main() -> None:
@@ -4675,7 +5002,35 @@ def main() -> None:
     parser.add_argument(
         "--html", type=Path, help="write a Pivoette pivot-table report here"
     )
+    parser.add_argument(
+        "--inline-pivoette",
+        nargs="?",
+        const=PIVOETTE_ELEMENT,
+        metavar="SRC",
+        help="put the Pivoette library into the --html page instead of "
+        "loading it from PIVOETTE_ELEMENT, from that URL or SRC (a URL or "
+        "a file), so that the page needs no network",
+    )
+    parser.add_argument(
+        "--from-json",
+        type=Path,
+        action="append",
+        metavar="RESULTS",
+        help="write the --html page of saved --json results instead of "
+        "running anything; repeatable, merging the files; implies "
+        "--inline-pivoette",
+    )
     args = parser.parse_args()
+    if args.from_json:
+        if args.benchmarks or not args.html:
+            fail("--from-json takes no benchmark names and needs --html")
+        write_saved_report(
+            args.from_json,
+            args.html,
+            args.inline_pivoette or PIVOETTE_ELEMENT,
+            args.summary_top,
+        )
+        return
     args.events = tuple(e for e in args.events.split(",") if e)
     if not args.events and not args.no_run:
         args.callgrind = True
@@ -4853,6 +5208,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
     selected_external, remaining = select_external(
         external_builds, args.benchmarks, args.code_size
     )
+    external_suites = sorted(external_suite(spec)[0] for spec in external_builds)
     external_only = bool(external_builds) and not remaining
     args.benchmarks = remaining
     if not external_only and (
@@ -5197,6 +5553,10 @@ def run_benchmarks(args: argparse.Namespace) -> None:
             events,
             untimed,
             top=getattr(args, "summary_top", 10),
+            external=external_suites,
+            pivoette=pivoette_source(args.inline_pivoette)
+            if getattr(args, "inline_pivoette", None)
+            else None,
         )
     if args.json:
         args.json.write_text(
@@ -5221,6 +5581,7 @@ def run_benchmarks(args: argparse.Namespace) -> None:
                     ),
                     "work_directory": str(args.build / args.work_name),
                     "ir_sha256": ir_hashes,
+                    "external_suites": external_suites,
                     "configs": [
                         {"label": c.label, "kind": c.kind, "root": str(c.root)}
                         for c in configs

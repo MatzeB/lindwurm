@@ -885,6 +885,60 @@ time. A run the limit cuts off is `TIMEOUT`, not `WRONG` or `RUN`, and its
 message gives the load average and, on a busy machine, says "timeout under
 load". Instruction profiling keeps its own limit of an hour.
 
+## HTML reports and saved results
+
+`--json PATH` keeps a run's results: per benchmark and configuration the
+status, counters with their spread, static counts, code sizes and instruction
+classes, with the command, CPU, toolchain, configurations and external suite
+names (`external_suites`) of the run. `--html PATH` shows the same results as
+a page of Pivoette tables (`<pivoette-table>`, editable in place, with a
+`<pivoette-editor>` panel below each):
+
+- the geometric means of each other configuration's cycles, instructions and
+  profiler instructions (Ir) relative to the first one's, per set of
+  benchmarks (MultiSource, SingleSource, each external suite, local `.ll`)
+  and over all, with the number of benchmarks and of those below 1, where
+  the first configuration counts more;
+- per counter, the benchmarks measured in both, the lowest ratio first: with
+  `-c llpc -c llc`, the benchmarks on which llpc is furthest behind llc;
+- the counters per benchmark, the static counts, the code sizes of
+  `--code-bytes` and the executed instruction classes, each with the ratio
+  to the first configuration, and the failures and disturbed runs.
+
+The page loads the library from PIVOETTE_ELEMENT on GitHub Pages, so it needs
+the network to show anything. `--inline-pivoette[=SRC]` puts the library
+into the page instead, fetched from PIVOETTE_ELEMENT or from SRC, a URL or a
+file such as Pivoette's `dist-element/pivoette-element.js`; a download uses
+Python's certificate store (`SSL_CERT_FILE` names another). Such a page loads
+nothing from elsewhere and can be published as it is, for instance as a
+claude.ai artifact: Pivoette bundles its React, and the page passes the
+viewer's explicit `data-theme` on to the tables.
+
+`--from-json RESULTS.json [--from-json MORE.json ...] --html PAGE` builds that
+page from saved results alone: it compiles, runs and profiles nothing, needs
+no toolchain and takes no benchmark names, and it always inlines the library
+(`--inline-pivoette` chooses its source). Several files merge into one page,
+the configurations in the order they first appear, the first file's first
+configuration being the base. Results of the same benchmark and
+configuration combine: a counter takes the value of the later file, static
+counts, code sizes and instruction classes come from the later file that has
+them, and the first failure stays. So a DynamoRIO run (`-e ''`) and a perf
+run of the same programs give one page with Ir, cycles and instructions side
+by side:
+
+```sh
+.venv/bin/python scripts/bench.py --from-json dr.json --from-json perf.json \
+  --from-json spec.json --html round.html
+```
+
+Files of older runs work too. Fields a different version of bench.py wrote
+are ignored or keep their defaults, and the profiles, which no report reads,
+are dropped. Before `external_suites` was recorded, the names of external
+suites come from the `--external` and `--external-flake` options of the
+recorded command. An unnamed one is named after its build directory, which
+the command does not show, so its benchmarks count as SingleSource.
+`bench_diff.py --json` output is a list of rows, not results, and is refused.
+
 ## Instruction-class comparison
 
 Start with executed instruction classes. They expose compiler-controlled

@@ -1,0 +1,37 @@
+{
+ "command": "scripts/bench.py -e '' --code-bytes -c llpc -c llc --external-flake spec=bench_suites/spec2006redist --external-flake ~/dev/unnamed",
+ "configs": [
+  {"label": "llpc", "kind": "llpc", "root": "/src/llparse"},
+  {"label": "llc", "kind": "llc", "root": "/src/llparse"}
+ ],
+ "results": [
+  {"benchmark": "Misc/mandel", "config": "llpc", "status": "ok", "detail": "",
+   "counters": {"Ir": 2000.0}, "spread": {}, "static": {"insts": 40, "jmp": 3, "rsp": 5},
+   "compile_seconds": 0.5, "disturbed": 0.0, "profiler": "dynamorio",
+   "profiles": [{"large": "dropped"}], "instruction_summary": [],
+   "code_size": {"main": {"insts": 40, "bytes": 160, "executed": 2000, "executed_bytes": 8000}},
+   "code_padding": false},
+  {"benchmark": "Misc/mandel", "config": "llc", "status": "ok", "detail": "",
+   "counters": {"Ir": 1000.0}, "spread": {}, "static": {"insts": 30, "jmp": 2, "rsp": 1},
+   "compile_seconds": 0.1, "disturbed": 0.0, "profiler": "dynamorio",
+   "profiles": [], "instruction_summary": [],
+   "code_size": {"main": {"insts": 30, "bytes": 120, "executed": 1000, "executed_bytes": 4000}},
+   "code_padding": false},
+  {"benchmark": "MultiSource/Benchmarks/Olden/bh", "config": "llpc", "status": "BUILD",
+   "detail": "ValueError: unsupported", "counters": {}, "spread": {}, "static": {},
+   "compile_seconds": 0.0, "disturbed": 0.0, "profiler": "dynamorio",
+   "profiles": [], "instruction_summary": [], "code_size": {}, "code_padding": false},
+  {"benchmark": "MultiSource/Benchmarks/Olden/bh", "config": "llc", "status": "ok", "detail": "",
+   "counters": {"Ir": 500.0}, "spread": {}, "static": {"insts": 90, "jmp": 9, "rsp": 9},
+   "compile_seconds": 0.2, "disturbed": 0.0, "profiler": "dynamorio",
+   "profiles": [], "instruction_summary": [], "code_size": {}, "code_padding": false},
+  {"benchmark": "spec/456.hmmer/train.leng100", "config": "llpc", "status": "ok", "detail": "",
+   "counters": {"Ir": 800.0}, "spread": {}, "static": {"insts": 70, "jmp": 7, "rsp": 7},
+   "compile_seconds": 1.0, "disturbed": 0.0, "profiler": "dynamorio",
+   "profiles": [], "instruction_summary": [], "code_size": {}, "code_padding": false},
+  {"benchmark": "spec/456.hmmer/train.leng100", "config": "llc", "status": "ok", "detail": "",
+   "counters": {"Ir": 1600.0}, "spread": {}, "static": {"insts": 60, "jmp": 6, "rsp": 6},
+   "compile_seconds": 0.3, "disturbed": 0.0, "profiler": "dynamorio",
+   "profiles": [], "instruction_summary": [], "code_size": {}, "code_padding": false}
+ ]
+}

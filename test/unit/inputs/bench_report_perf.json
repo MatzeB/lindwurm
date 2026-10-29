@@ -1,0 +1,31 @@
+{
+ "command": "scripts/bench.py -r 3 -c llpc -c llc --external-flake zstd=~/dev/zstd_bench",
+ "external_suites": ["zstd"],
+ "configs": [
+  {"label": "llpc", "kind": "llpc", "root": "/src/llparse"},
+  {"label": "llc", "kind": "llc", "root": "/src/llparse"}
+ ],
+ "results": [
+  {"benchmark": "Misc/mandel", "config": "llpc", "status": "ok", "detail": "",
+   "counters": {"cycles": 4000.0, "instructions": 2100.0, "branch-misses": 10.0},
+   "spread": {"cycles": [3900.0, 4100.0]}, "static": {"insts": 40, "jmp": 3, "rsp": 5},
+   "compile_seconds": 0.5, "disturbed": 0.25, "profiler": "dynamorio",
+   "profiles": [], "instruction_summary": [], "code_size": {}, "code_padding": false,
+   "written_by_a_later_version": 1},
+  {"benchmark": "Misc/mandel", "config": "llc", "status": "ok", "detail": "",
+   "counters": {"cycles": 1000.0, "instructions": 1050.0, "branch-misses": 5.0},
+   "spread": {}, "static": {"insts": 30, "jmp": 2, "rsp": 1},
+   "compile_seconds": 0.1, "disturbed": 0.0, "profiler": "dynamorio",
+   "profiles": [], "instruction_summary": [], "code_size": {}, "code_padding": false},
+  {"benchmark": "zstd/decompress", "config": "llpc", "status": "ok", "detail": "",
+   "counters": {"cycles": 1000.0, "instructions": 3000.0, "branch-misses": 1.0},
+   "spread": {}, "static": {}, "compile_seconds": 2.0, "disturbed": 0.0,
+   "profiler": "dynamorio", "profiles": [], "instruction_summary": [],
+   "code_size": {}, "code_padding": false},
+  {"benchmark": "zstd/decompress", "config": "llc", "status": "ok", "detail": "",
+   "counters": {"cycles": 1000.0, "instructions": 3000.0, "branch-misses": 1.0},
+   "spread": {}, "static": {}, "compile_seconds": 1.0, "disturbed": 0.0,
+   "profiler": "dynamorio", "profiles": [], "instruction_summary": [],
+   "code_size": {}, "code_padding": false}
+ ]
+}
