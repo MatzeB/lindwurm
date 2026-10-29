@@ -208,8 +208,7 @@ Expanded scratch costs and bounded stack-aware regions are implemented.
 Regions retain one mirrored value across shared expressions and compatible
 block arguments; multiple resident values, removing XMM mirrors, wider stack
 scheduling and edge reloads remain. Scalar `llvm.fma` for float/double
-has no single-rounding lowering (`_isel_intrinsics.py`); vector saturation still
-unrolls in `vector_legalize.py`, and packed bit counts in `_isel_vectors.py`
+has no single-rounding lowering (`_isel_intrinsics.py`), and packed bit counts in `_isel_vectors.py`
 do not select AVX-512 VPOPCNT/VPLZCNT forms. The select policy in
 `x86/isel/lower_selects.py` needs grouped selects and a profitability model
 using profiles/misprediction costs. Regressions:
@@ -1115,8 +1114,17 @@ not the qword-to-i16 clamp/pack opportunity reported for gsm's
 Coverage: `test/x86/vector/packed_minmax_legalize.mi`,
 `packed_minmax_asm.mi` and `saturating_truncate.mi`; the qword clamp needs a
 minimized fixture. Byte/word vector saturating add/subtract use SSE2/AVX2
-packed instructions (including GSM's `<8 x i16>` operations); wider lanes still
-expand lane by lane (doc/x86_vectors.md). Truncated vector squares now compute at the result lane
+packed instructions (including GSM's `<8 x i16>` operations); dword lanes, and
+qwords with SSE4.2, expand into vector operations, and a truncated `usub.sat`
+of extended words narrows to `psubusw` (zlib's `fill_window`;
+isel/vector_saturation.py). Left: qwords without SSE4.2; the dword clamp of
+that narrowing on SSE2 is a compare and a select, as LLVM's, but its
+truncation shifts and packs where LLVM saturates with `packssdw` after a
+signed clamp; a YMM narrowing joins two identical halves with
+`vinserti128` where llc packs once; odd-length vectors (`<3 x i32>`,
+`<6 x i16>`) load and store lane by lane where LLVM widens an access that
+its alignment keeps within reach (`saturation_lanes` usub_3i32 is worse
+expanded than unrolled for that reason) (doc/x86_vectors.md). Truncated vector squares now compute at the result lane
 width; general products with distinct nonconstant operands still need a
 narrowing cost policy. See doc/x86_vectors.md.
 

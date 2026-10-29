@@ -113,6 +113,16 @@ def _clamp_operand(value: Value, kind: str) -> tuple[Value, int] | None:
     return None
 
 
+def unsigned_bound(value: Value) -> int | None:
+    """The bound of `umin(x, c)`, a splat constant `c`: no lane exceeds it."""
+    clamped = _clamp_operand(value, "umin")
+    if clamped is None:
+        return None
+    typ = g.value_type(value)
+    assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
+    return clamped[1] & ((1 << typ.element_type.bits) - 1)
+
+
 def clamp_bounds(value: Value) -> tuple[Value, int, int] | None:
     """The source and bounds of a two-sided signed min/max clamp."""
     for outer, inner in (("smin", "smax"), ("smax", "smin")):

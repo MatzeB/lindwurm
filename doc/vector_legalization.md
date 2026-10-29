@@ -325,6 +325,35 @@ vector operations before types are legalized, independent of them:
   taken apart into its members first, as `ComputeValueVTs()` does (step 5
   has the details).
 
+### Saturating arithmetic
+
+`isel/vector_saturation.py`, called first in `expand_vector_operations()`,
+before masks become integer lanes. As LLVM's DAG combines, it forms
+`usub.sat` and `uadd.sat` from their other spellings where the target has an
+instruction for the lanes (`native_saturation()`): `a >u b ? a - b : 0` and
+its inversions, `umax(a, b) - b` and `a - umin(a, b)`, and `a >u a + b ? -1
+: a + b` with the sum compared below either operand; `>=` is no such
+compare, as it admits a zero `b`. It narrows a `usub.sat` of a zero-extended
+`a` that only truncations back to `a`'s type read to `usub.sat(a,
+trunc(umin(b, max)))`: the difference fits that type, and a `b` from its
+maximum up leaves nothing either way. A `b` extended from the same type
+needs no bound, a constant one is bounded at once. This is the loop the
+vectorizer makes of zlib's `fill_window`, `m >= wsize ? m - wsize : 0` on
+`unsigned short`, computed in `int`; LLVM's DAG combiner narrows it the same
+way.
+
+A saturating operation the policy expands (`OperationAction.EXPAND`)
+becomes other vector operations, as LLVM's `expandAddSubSat()` and x86's
+`LowerADDSAT_SUBSAT()` build them: `usub.sat` as `umax(a, b) - b` where the
+target has `umax` (`native_minmax()`), else `a >u b ? a - b : 0`; `uadd.sat`
+as `umin(a, ~b) + b`, else `a >u a + b ? -1 : a + b`; the signed ones as the
+wrapped result `s`, or where it overflowed, where `s < a` differs from `b <
+0` (`b > 0` for a difference), `(s >> (bits - 1)) ^ min`. The mask pass
+makes the selects against zero and all ones an `and` and an `or`. Operands
+are frozen, as compare and arithmetic must see one choice of an undefined
+lane. The min/max a narrowing or an expansion makes is legalized after it,
+so a target without it expands that too.
+
 ### Target intrinsics
 
 A target preparation step may form a packed idiom before type legalization

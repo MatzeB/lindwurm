@@ -23,6 +23,7 @@ from isel.vector_legalize import (
     rejects,
 )
 from isel.vector_masks import MaskTarget, lower_vector_masks
+from isel.vector_saturation import saturating_kind
 from isel.wide_integers import lower_wide_integer_bitcasts
 from llvm_ir.constants import (
     Constant,
@@ -57,7 +58,7 @@ from x86.isel.integer_minmax import (
     packed_minmax,
 )
 from x86.isel.integer_multiply import PMADD_INTRINSICS, combine_word_products
-from x86.isel.integer_saturation import saturation_opcode
+from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
 from x86.isel.vector import element_bits, lane_only, require_vector_features
 from x86.isel.vector_shifts import (
@@ -122,6 +123,20 @@ def _expanded_minmax(operation: Operation, features: X86Feature) -> bool:
         and width * typ.num_elements >= 32
         and expands_minmax(kind, width, features)
         and not folded_saturation_only(operation)
+    )
+
+
+def _expanded_saturation(operation: Operation, features: X86Feature) -> bool:
+    """Whether a lane-wise saturating sum or difference becomes other vector
+    operations (`expands_saturation()`), for vectors of at least 32 bits,
+    which the compares take (`compare_width()`)."""
+    kind = saturating_kind(operation)
+    if kind is None:
+        return False
+    typ = g.attr(operation, "function_type").return_type
+    width = typ.element_type.bits
+    return width * typ.num_elements >= 32 and expands_saturation(
+        f"{kind}.sat", width, features
     )
 
 
@@ -803,6 +818,19 @@ class X86VectorLegalization(VectorLegalizationPolicy):
     ) -> VectorLegalizationPolicy:
         return _component_policy(self, component, layout)
 
+    def native_saturation(self, kind: str, typ: VectorType) -> bool:
+        """SSE2's `padds`, `paddus`, `psubs` and `psubus` of bytes and words."""
+        return (
+            isinstance(typ.element_type, IntegerType)
+            and saturation_opcode(f"{kind}.sat", typ.element_type.bits) is not None
+        )
+
+    def native_minmax(self, kind: str, typ: VectorType) -> bool:
+        return (
+            isinstance(typ.element_type, IntegerType)
+            and minmax_opcode(kind, typ.element_type.bits, self.features) is not None
+        )
+
     def type_action(self, typ: VectorType, layout: DataLayout) -> TypeAction:
         """Vectors of 32, 64 or 128 bits (256 with YMM pieces) of 8- to
         64-bit lanes are legal, wider ones split, and those of another width
@@ -827,6 +855,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             _shuffle_reduction(operation, self.features)
             or _expanded_minmax(operation, self.features)
             or _expanded_abs(operation, self.features)
+            or _expanded_saturation(operation, self.features)
         ):
             return OperationAction.EXPAND
         if (

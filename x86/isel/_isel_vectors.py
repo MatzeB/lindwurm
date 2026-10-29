@@ -63,7 +63,7 @@ from ..operands import (
     add_state_res,
 )
 from ._isel_address import AddressMatch, match_address
-from .integer_minmax import abs_opcode, clamp_bounds, minmax_opcode
+from .integer_minmax import abs_opcode, clamp_bounds, minmax_opcode, unsigned_bound
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .integer_saturation import saturation_opcode
 from .legalize import vector_pool_entry
@@ -1798,15 +1798,44 @@ def _packed_truncation(value: Value) -> tuple[Value, MIOperationName] | None:
     return source, pack
 
 
+def _unsigned_pack_source(ctx: X86ISel, instruction: Operation) -> Value | None:
+    """The dwords that an unsigned pack truncates to words exactly: a
+    `umin` with a bound that fits a word, whose lanes are words as signed
+    dwords too, as LLVM packs a truncation after such a clamp
+    (`detectUSatPattern()`). PACKUSDW needs SSE4.1."""
+    if (
+        instruction.name is not generic_ops.I_Trunc
+        or X86Feature.FeatureSSE41 not in ctx.policy.features
+    ):
+        return None
+    source = instruction.operands[0].value
+    src, dst = g.value_type(source), g.value_type(instruction.results[0])
+    if not (
+        isinstance(src, VectorType)
+        and isinstance(dst, VectorType)
+        and src.element_type == IntegerType(32)
+        and dst.element_type == IntegerType(16)
+        and src.num_elements == dst.num_elements
+    ):
+        return None
+    bound = unsigned_bound(source)
+    return source if bound is not None and bound <= 0xFFFF else None
+
+
 def _saturating_truncate(ctx: X86ISel, instruction: Operation) -> Value | None:
-    """Use a signed pack for an exact or tighter i16 clamp and truncation."""
+    """Use a pack for an i16 clamp and truncation: a signed one for an exact
+    or tighter signed clamp, an unsigned one below a `umin` to a word."""
+    pack = ins.I_PACKSSDWrr
     packed_source = _signed_pack_source(instruction)
+    if packed_source is None:
+        pack = ins.I_PACKUSDWrr
+        packed_source = _unsigned_pack_source(ctx, instruction)
     if packed_source is None:
         return None
     src = g.value_type(instruction.operands[0].value)
     assert isinstance(src, VectorType)
     block = isel_parent(ctx, instruction)
-    packed = _binary(ctx, block, ins.I_PACKSSDWrr, packed_source, packed_source)
+    packed = _binary(ctx, block, pack, packed_source, packed_source)
     if vector_bits(src) != 256:
         return packed
     # PACK works separately in each 128-bit half: move the meaningful

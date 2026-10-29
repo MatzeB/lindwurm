@@ -846,52 +846,27 @@ func @sadd_sat_4i32_0 {
 // ```output
 // sadd_sat_4i32_0:
 // 	.cfi_startproc
-// 	movl	12(%rdi), %eax
-// 	movl	%eax, %ecx
-// 	sarl	$31, %ecx
-// 	xorl	$2147483647, %ecx
-// 	movl	12(%rsi), %r8d
-// 	leal	(%rax,%r8), %r9d
-// 	xorl	%r9d, %eax
-// 	xorl	%r9d, %r8d
-// 	testl	%r8d, %eax
-// 	cmovsl	%ecx, %r9d
-// 	movl	8(%rdi), %eax
-// 	movl	%eax, %ecx
-// 	sarl	$31, %ecx
-// 	xorl	$2147483647, %ecx
-// 	movl	8(%rsi), %r8d
-// 	leal	(%rax,%r8), %r10d
-// 	xorl	%r10d, %eax
-// 	xorl	%r10d, %r8d
-// 	testl	%r8d, %eax
-// 	cmovsl	%ecx, %r10d
-// 	movl	4(%rdi), %eax
-// 	movl	%eax, %ecx
-// 	sarl	$31, %ecx
-// 	xorl	$2147483647, %ecx
-// 	movl	4(%rsi), %r8d
-// 	leal	(%rax,%r8), %r11d
-// 	xorl	%r11d, %eax
-// 	xorl	%r11d, %r8d
-// 	testl	%r8d, %eax
-// 	cmovsl	%ecx, %r11d
-// 	movl	(%rdi), %edi
-// 	movl	(%rsi), %esi
-// 	movl	%edi, %eax
-// 	sarl	$31, %eax
-// 	xorl	$2147483647, %eax
-// 	leal	(%rdi,%rsi), %ecx
-// 	xorl	%ecx, %edi
-// 	xorl	%ecx, %esi
-// 	testl	%esi, %edi
-// 	cmovsl	%eax, %ecx
-// 	movl	%ecx, (%rdx)
-// 	movl	%r11d, 4(%rdx)
-// 	movl	%r10d, 8(%rdx)
-// 	movl	%r9d, 12(%rdx)
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtd	%xmm1, %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	paddd	%xmm1, %xmm3
+// 	pcmpgtd	%xmm3, %xmm0
+// 	xorps	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	andnps	%xmm3, %xmm1
+// 	psrad	$31, %xmm3
+// 	xorps	.Lconst.sadd_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm3
+// 	andps	%xmm3, %xmm0
+// 	orps	%xmm1, %xmm0
+// 	movups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sadd_sat_4i32_0.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
 // ```
 func @ssub_sat_4i32_0 {
   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
@@ -909,56 +884,28 @@ func @ssub_sat_4i32_0 {
 // ```output
 // ssub_sat_4i32_0:
 // 	.cfi_startproc
-// 	movl	12(%rdi), %eax
-// 	movl	%eax, %ecx
-// 	sarl	$31, %ecx
-// 	xorl	$2147483647, %ecx
-// 	movl	12(%rsi), %r8d
-// 	movl	%eax, %r9d
-// 	subl	%r8d, %r9d
-// 	xorl	%eax, %r8d
-// 	xorl	%r9d, %eax
-// 	testl	%r8d, %eax
-// 	cmovsl	%ecx, %r9d
-// 	movl	8(%rdi), %eax
-// 	movl	%eax, %ecx
-// 	sarl	$31, %ecx
-// 	xorl	$2147483647, %ecx
-// 	movl	8(%rsi), %r8d
-// 	movl	%eax, %r10d
-// 	subl	%r8d, %r10d
-// 	xorl	%eax, %r8d
-// 	xorl	%r10d, %eax
-// 	testl	%r8d, %eax
-// 	cmovsl	%ecx, %r10d
-// 	movl	4(%rdi), %eax
-// 	movl	4(%rsi), %ecx
-// 	movl	%eax, %r8d
-// 	subl	%ecx, %r8d
-// 	xorl	%eax, %ecx
-// 	movl	%eax, %r11d
-// 	sarl	$31, %r11d
-// 	xorl	$2147483647, %r11d
-// 	xorl	%r8d, %eax
-// 	testl	%ecx, %eax
-// 	cmovsl	%r11d, %r8d
-// 	movl	(%rdi), %edi
-// 	movl	(%rsi), %esi
-// 	movl	%edi, %eax
-// 	subl	%esi, %eax
-// 	xorl	%edi, %esi
-// 	movl	%edi, %ecx
-// 	sarl	$31, %ecx
-// 	xorl	$2147483647, %ecx
-// 	xorl	%eax, %edi
-// 	testl	%esi, %edi
-// 	cmovsl	%ecx, %eax
-// 	movl	%eax, (%rdx)
-// 	movl	%r8d, 4(%rdx)
-// 	movl	%r10d, 8(%rdx)
-// 	movl	%r9d, 12(%rdx)
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	movaps	%xmm1, %xmm3
+// 	pcmpgtd	%xmm2, %xmm3
+// 	movaps	%xmm0, %xmm2
+// 	psubd	%xmm1, %xmm2
+// 	pcmpgtd	%xmm2, %xmm0
+// 	xorps	%xmm3, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	andnps	%xmm2, %xmm1
+// 	psrad	$31, %xmm2
+// 	xorps	.Lconst.ssub_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm2
+// 	andps	%xmm2, %xmm0
+// 	orps	%xmm1, %xmm0
+// 	movups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ssub_sat_4i32_0.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
 // ```
 func @uadd_sat_4i32_0 {
   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
@@ -976,33 +923,23 @@ func @uadd_sat_4i32_0 {
 // ```output
 // uadd_sat_4i32_0:
 // 	.cfi_startproc
-// 	movl	12(%rdi), %eax
-// 	movl	%eax, %ecx
-// 	addl	12(%rsi), %ecx
-// 	movq	$-1, %r8
-// 	cmpl	%eax, %ecx
-// 	cmovbl	%r8d, %ecx
-// 	movl	8(%rdi), %eax
-// 	movl	%eax, %r9d
-// 	addl	8(%rsi), %r9d
-// 	cmpl	%eax, %r9d
-// 	cmovbl	%r8d, %r9d
-// 	movl	4(%rdi), %eax
-// 	movl	%eax, %r10d
-// 	addl	4(%rsi), %r10d
-// 	cmpl	%eax, %r10d
-// 	cmovbl	%r8d, %r10d
-// 	movl	(%rdi), %edi
-// 	movl	%edi, %eax
-// 	addl	(%rsi), %eax
-// 	cmpl	%edi, %eax
-// 	cmovbl	%r8d, %eax
-// 	movl	%eax, (%rdx)
-// 	movl	%r10d, 4(%rdx)
-// 	movl	%r9d, 8(%rdx)
-// 	movl	%ecx, 12(%rdx)
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	paddd	%xmm1, %xmm2
+// 	movups	.Lconst.uadd_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	movaps	%xmm2, %xmm3
+// 	xorps	%xmm1, %xmm3
+// 	pcmpgtd	%xmm3, %xmm0
+// 	orps	%xmm2, %xmm0
+// 	movups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.uadd_sat_4i32_0.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
 // ```
 func @usub_sat_4i32_0 {
   attributes "target-features"="+sse2,-sse4.1,-avx,-avx2"
@@ -1020,27 +957,20 @@ func @usub_sat_4i32_0 {
 // ```output
 // usub_sat_4i32_0:
 // 	.cfi_startproc
-// 	movl	12(%rdi), %eax
-// 	movl	12(%rsi), %ecx
-// 	subl	%ecx, %eax
-// 	movl	$0, %ecx
-// 	cmovbl	%ecx, %eax
-// 	movl	8(%rdi), %r8d
-// 	movl	8(%rsi), %r9d
-// 	subl	%r9d, %r8d
-// 	cmovbl	%ecx, %r8d
-// 	movl	4(%rdi), %r9d
-// 	movl	4(%rsi), %r10d
-// 	subl	%r10d, %r9d
-// 	cmovbl	%ecx, %r9d
-// 	movl	(%rdi), %edi
-// 	movl	(%rsi), %esi
-// 	subl	%esi, %edi
-// 	cmovbl	%ecx, %edi
-// 	movl	%edi, (%rdx)
-// 	movl	%r9d, 4(%rdx)
-// 	movl	%r8d, 8(%rdx)
-// 	movl	%eax, 12(%rdx)
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	psubd	%xmm1, %xmm2
+// 	movups	.Lconst.usub_sat_4i32_0.v128.80000000800000008000000080000000(%rip), %xmm3
+// 	xorps	%xmm3, %xmm0
+// 	xorps	%xmm3, %xmm1
+// 	pcmpgtd	%xmm1, %xmm0
+// 	andps	%xmm2, %xmm0
+// 	movups	%xmm0, (%rdx)
 // 	retq
 // 	.cfi_endproc
+// .section	.rodata
+// .Lconst.usub_sat_4i32_0.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
 // ```

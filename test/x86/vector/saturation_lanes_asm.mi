@@ -1,0 +1,410 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Saturating arithmetic (isel/vector_saturation.py). zlib's fill_window
+// after the vectorizer, usub.sat of zero-extended words truncated back: the
+// subtrahend clamped to a word and packed, then vpsubusw (slide_avx2); on
+// SSE2 the clamp is a compare and a select (slide_sse2). Dword and qword
+// lanes without an instruction: usub.sat as a - b where a >u b on SSE2,
+// umax(a, b) - b with SSE4.1; uadd.sat as a + b or all ones where it
+// wrapped, umin(a, ~b) + b with SSE4.1; signed ones as the wrapped result or,
+// where it overflowed, (s >> bits-1) ^ min. Compare/select and umax spellings
+// of psubus and paddus become those (select_usub, max_usub, select_uadd).
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @slide_avx2(ptr, i32) #2
+declare void @slide_sse2(ptr, ptr) #0
+declare void @usub_sse2(ptr, ptr) #0
+declare void @usub_sse41(ptr, ptr) #1
+declare void @uadd_sse2(ptr, ptr) #0
+declare void @uadd_sse41(ptr, ptr) #1
+declare void @sadd_avx2(ptr, ptr) #2
+declare void @ssub_sse42(ptr, ptr) #3
+declare void @select_usub(ptr, ptr) #0
+declare void @max_usub(ptr, ptr) #0
+declare void @select_uadd(ptr, ptr) #0
+declare <8 x i32> @llvm.sadd.sat.v8i32(<8 x i32>, <8 x i32>)
+declare <2 x i64> @llvm.ssub.sat.v2i64(<2 x i64>, <2 x i64>)
+declare <4 x i32> @llvm.uadd.sat.v4i32(<4 x i32>, <4 x i32>)
+declare <16 x i8> @llvm.umax.v16i8(<16 x i8>, <16 x i8>)
+declare <16 x i32> @llvm.usub.sat.v16i32(<16 x i32>, <16 x i32>)
+declare <4 x i32> @llvm.usub.sat.v4i32(<4 x i32>, <4 x i32>)
+declare <8 x i32> @llvm.usub.sat.v8i32(<8 x i32>, <8 x i32>)
+attributes #2 = { "target-features"="+avx2" }
+attributes #0 = { "target-features"="+sse2" }
+attributes #1 = { "target-features"="+sse4.1" }
+attributes #3 = { "target-features"="+sse4.2" }
+}
+g = import generic
+func @slide_avx2 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %w:llvm<i32>):
+    %llvm.usub.sat.v16i32:llvm<ptr> = g.global [@llvm.usub.sat.v16i32]
+    %1:llvm<<16 x i32>> = g.constant [constant="<16 x i32> zeroinitializer"]
+    %2:llvm<<16 x i32>> = g.poison
+    %3:llvm<i64> = g.iconst [0]
+    %4:llvm<<16 x i32>> = g.poison
+    %h:llvm<<16 x i32>> = g.insert_element %4, %w, %3
+    %s:llvm<<16 x i32>> = g.shuffle_vector %h, %2, %1
+    %v:llvm<<16 x i16>>, %5:state = g.load [align=2] %p, %0
+    %x:llvm<<16 x i32>> = g.zext %v
+    %r:llvm<<16 x i32>>, %6:state = g.call [function_type=llvm<"<16 x i32> (<16 x i32>, <16 x i32>)">] %llvm.usub.sat.v16i32, %x, %s, %5
+    %t:llvm<<16 x i16>> = g.trunc [flags=("nuw")] %r
+    %7:state = g.store [align=2] %t, %p, %6
+    g.return
+    > ^exit %7
+  ^exit(%8:state):
+}
+// ```output
+// slide_avx2:
+// 	.cfi_startproc
+// 	vmovd	%esi, %xmm0
+// 	vpbroadcastd	%xmm0, %ymm0
+// 	vmovups	.Lconst.slide_avx2.v256.0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff(%rip), %ymm1
+// 	vpminud	%ymm1, %ymm0, %ymm0
+// 	vpackusdw	%ymm0, %ymm0, %ymm0
+// 	vpermq	$216, %ymm0, %ymm0
+// 	vmovaps	%xmm0, %xmm0
+// 	vinserti128	$1, %xmm0, %ymm0, %ymm0
+// 	vmovups	(%rdi), %ymm1
+// 	vpsubusw	%ymm0, %ymm1, %ymm1
+// 	vmovups	%ymm1, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.slide_avx2.v256.0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// ```
+func @slide_sse2 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.usub.sat.v8i32:llvm<ptr> = g.global [@llvm.usub.sat.v8i32]
+    %v:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
+    %y:llvm<<8 x i32>>, %2:state = g.load [align=4] %q, %0
+    %x:llvm<<8 x i32>> = g.zext %v
+    %r:llvm<<8 x i32>>, %3:state = g.call [function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>)">] %llvm.usub.sat.v8i32, %x, %y, %5
+    %t:llvm<<8 x i16>> = g.trunc [flags=("nuw")] %r
+    %4:state = g.store [align=2] %t, %p, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// slide_sse2:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	16(%rsi), %xmm1
+// 	movups	.Lconst.slide_sse2.v128.80000000800000008000000080000000(%rip), %xmm2
+// 	movaps	%xmm0, %xmm3
+// 	xorps	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm4
+// 	xorps	%xmm2, %xmm4
+// 	movups	.Lconst.slide_sse2.v128.8000ffff8000ffff8000ffff8000ffff(%rip), %xmm2
+// 	movaps	%xmm2, %xmm5
+// 	pcmpgtd	%xmm3, %xmm5
+// 	pcmpgtd	%xmm4, %xmm2
+// 	movaps	%xmm5, %xmm3
+// 	andps	%xmm0, %xmm3
+// 	movups	.Lconst.slide_sse2.v128.0000ffff0000ffff0000ffff0000ffff(%rip), %xmm0
+// 	andnps	%xmm0, %xmm5
+// 	orps	%xmm5, %xmm3
+// 	movaps	%xmm2, %xmm4
+// 	andps	%xmm1, %xmm4
+// 	andnps	%xmm0, %xmm2
+// 	orps	%xmm2, %xmm4
+// 	pslld	$16, %xmm3
+// 	psrad	$16, %xmm3
+// 	movaps	%xmm3, %xmm0
+// 	packssdw	%xmm3, %xmm0
+// 	pslld	$16, %xmm4
+// 	psrad	$16, %xmm4
+// 	movaps	%xmm4, %xmm1
+// 	packssdw	%xmm4, %xmm1
+// 	punpcklqdq	%xmm1, %xmm0
+// 	movups	(%rdi), %xmm1
+// 	psubusw	%xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.slide_sse2.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// .section	.rodata
+// .Lconst.slide_sse2.v128.8000ffff8000ffff8000ffff8000ffff:
+// 	.quad	9223653509684068351
+// 	.quad	9223653509684068351
+// .section	.rodata
+// .Lconst.slide_sse2.v128.0000ffff0000ffff0000ffff0000ffff:
+// 	.quad	281470681808895
+// 	.quad	281470681808895
+// ```
+func @usub_sse2 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.usub.sat.v4i32:llvm<ptr> = g.global [@llvm.usub.sat.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load %q, %0
+    %r:llvm<<4 x i32>>, %3:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %llvm.usub.sat.v4i32, %a, %b, %5
+    %4:state = g.store %r, %p, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// usub_sse2:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	(%rdi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	psubd	%xmm0, %xmm2
+// 	movups	.Lconst.usub_sse2.v128.80000000800000008000000080000000(%rip), %xmm3
+// 	xorps	%xmm3, %xmm1
+// 	xorps	%xmm3, %xmm0
+// 	pcmpgtd	%xmm0, %xmm1
+// 	andps	%xmm2, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.usub_sse2.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// ```
+func @usub_sse41 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.usub.sat.v4i32:llvm<ptr> = g.global [@llvm.usub.sat.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load %q, %0
+    %r:llvm<<4 x i32>>, %3:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %llvm.usub.sat.v4i32, %a, %b, %5
+    %4:state = g.store %r, %p, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// usub_sse41:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	(%rdi), %xmm1
+// 	pmaxud	%xmm0, %xmm1
+// 	psubd	%xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uadd_sse2 {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.uadd.sat.v4i32:llvm<ptr> = g.global [@llvm.uadd.sat.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load %q, %0
+    %r:llvm<<4 x i32>>, %3:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %llvm.uadd.sat.v4i32, %a, %b, %5
+    %4:state = g.store %r, %p, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// uadd_sse2:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	(%rdi), %xmm1
+// 	movaps	%xmm1, %xmm2
+// 	paddd	%xmm0, %xmm2
+// 	movups	.Lconst.uadd_sse2.v128.80000000800000008000000080000000(%rip), %xmm0
+// 	xorps	%xmm0, %xmm1
+// 	movaps	%xmm2, %xmm3
+// 	xorps	%xmm0, %xmm3
+// 	pcmpgtd	%xmm3, %xmm1
+// 	orps	%xmm2, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.uadd_sse2.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// ```
+func @uadd_sse41 {
+  attributes "target-features"="+sse4.1"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.uadd.sat.v4i32:llvm<ptr> = g.global [@llvm.uadd.sat.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load %p, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load %q, %0
+    %r:llvm<<4 x i32>>, %3:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %llvm.uadd.sat.v4i32, %a, %b, %5
+    %4:state = g.store %r, %p, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// uadd_sse41:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	xorps	%xmm1, %xmm2
+// 	movups	(%rdi), %xmm1
+// 	pminud	%xmm2, %xmm1
+// 	paddd	%xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sadd_avx2 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.sadd.sat.v8i32:llvm<ptr> = g.global [@llvm.sadd.sat.v8i32]
+    %a:llvm<<8 x i32>>, %1:state = g.load %p, %0
+    %b:llvm<<8 x i32>>, %2:state = g.load %q, %0
+    %r:llvm<<8 x i32>>, %3:state = g.call [function_type=llvm<"<8 x i32> (<8 x i32>, <8 x i32>)">] %llvm.sadd.sat.v8i32, %a, %b, %5
+    %4:state = g.store %r, %p, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// sadd_avx2:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vpcmpgtd	%ymm0, %ymm1, %ymm1
+// 	vmovups	(%rdi), %ymm2
+// 	vpaddd	%ymm0, %ymm2, %ymm0
+// 	vpcmpgtd	%ymm0, %ymm2, %ymm2
+// 	vxorps	%ymm1, %ymm2, %ymm2
+// 	vpsrad	$31, %ymm0, %ymm1
+// 	vxorps	.Lconst.sadd_avx2.v256.8000000080000000800000008000000080000000800000008000000080000000(%rip), %ymm1, %ymm1
+// 	vblendvps	%ymm2, %ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sadd_avx2.v256.8000000080000000800000008000000080000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// ```
+func @ssub_sse42 {
+  attributes "target-features"="+sse4.2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.ssub.sat.v2i64:llvm<ptr> = g.global [@llvm.ssub.sat.v2i64]
+    %a:llvm<<2 x i64>>, %1:state = g.load %p, %0
+    %b:llvm<<2 x i64>>, %2:state = g.load %q, %0
+    %r:llvm<<2 x i64>>, %3:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>)">] %llvm.ssub.sat.v2i64, %a, %b, %5
+    %4:state = g.store %r, %p, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// ssub_sse42:
+// 	.cfi_startproc
+// 	movups	(%rdi), %xmm0
+// 	movups	(%rsi), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	psubq	%xmm1, %xmm2
+// 	pcmpgtq	%xmm2, %xmm0
+// 	xorps	%xmm3, %xmm3
+// 	pcmpgtq	%xmm3, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	pshufd	$245, %xmm2, %xmm1
+// 	psrad	$31, %xmm1
+// 	xorps	.Lconst.ssub_sse42.v128.80000000000000008000000000000000(%rip), %xmm1
+// 	blendvpd	%xmm0, %xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ssub_sse42.v128.80000000000000008000000000000000:
+// 	.quad	9223372036854775808
+// 	.quad	9223372036854775808
+// ```
+func @select_usub {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> zeroinitializer"]
+    %a:llvm<<8 x i16>>, %2:state = g.load %p, %0
+    %b:llvm<<8 x i16>>, %3:state = g.load %q, %0
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %a, %b
+    %d:llvm<<8 x i16>> = g.sub %a, %b
+    %r:llvm<<8 x i16>> = g.select %c, %d, %1
+    %4:state = g.store %r, %p, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// select_usub:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	(%rdi), %xmm1
+// 	psubusw	%xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @max_usub {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %llvm.umax.v16i8:llvm<ptr> = g.global [@llvm.umax.v16i8]
+    %a:llvm<<16 x i8>>, %1:state = g.load %p, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load %q, %0
+    %m:llvm<<16 x i8>>, %3:state = g.call [function_type=llvm<"<16 x i8> (<16 x i8>, <16 x i8>)">] %llvm.umax.v16i8, %a, %b, %5
+    %r:llvm<<16 x i8>> = g.sub %m, %b
+    %4:state = g.store %r, %p, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// max_usub:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	(%rdi), %xmm1
+// 	psubusb	%xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @select_uadd {
+  attributes "target-features"="+sse2"
+  ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
+    %1:llvm<<8 x i16>> = g.constant [constant="<8 x i16> <i16 -1, i16 -1, i16 -1, i16 -1, i16 -1, i16 -1, i16 -1, i16 -1>"]
+    %a:llvm<<8 x i16>>, %2:state = g.load %p, %0
+    %b:llvm<<8 x i16>>, %3:state = g.load %q, %0
+    %s:llvm<<8 x i16>> = g.add %a, %b
+    %c:llvm<<8 x i1>> = g.icmp [pred=$g.ugt] %a, %s
+    %r:llvm<<8 x i16>> = g.select %c, %1, %s
+    %4:state = g.store %r, %p, %5
+    %5:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// select_uadd:
+// 	.cfi_startproc
+// 	movups	(%rsi), %xmm0
+// 	movups	(%rdi), %xmm1
+// 	paddusw	%xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

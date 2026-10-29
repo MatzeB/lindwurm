@@ -103,9 +103,17 @@ and `usub.sat` also stay packed: SSE2's `padds*`, `psubs*`, `paddus*` and
 `psubus*`, or their VEX/AVX2 forms. The shared opcode lookup in
 `x86/isel/integer_saturation.py` keeps legality and selection in step.
 Whole-register loads fold under the normal alignment and state-chain rules;
-only addition may commute its operands to expose a load. Wider lanes still
-use the generic scalar saturation expansion. Odd lane counts widen and
-oversized vectors split before selecting these operations.
+only addition may commute its operands to expose a load. Dword lanes, and
+qword lanes with SSE4.2, become other vector operations before legalization
+(`expands_saturation()`; doc/vector_legalization.md, "Saturating
+arithmetic"): `pmaxud`/`pminud` with SSE4.1, sign-flipped `pcmpgtd`
+otherwise, `pcmpgtq` for qwords, then `pand`, `por` or a blend. Qwords
+without SSE4.2 unroll. Compare/select and min/max spellings of byte and word
+saturation become `psubus` and `paddus`, and a truncated `usub.sat` of
+extended words or bytes narrows to `psubusw` or `psubusb`, its subtrahend
+clamped by a `umin` whose truncation to words is one `packusdw` with SSE4.1
+(`_unsigned_pack_source()`). Odd lane counts widen and oversized vectors
+split before selecting these operations.
 SSE2 has signed word and unsigned byte min/max; SSE4.1 adds signed bytes,
 unsigned words, and signed/unsigned dwords. AVX2 uses the corresponding
 YMM forms; without it, wide integer operations split into XMM pieces.
@@ -1005,7 +1013,7 @@ Operations on legal types are legal where selection has a packed form
 | Operation | Now | Next |
 | --- | --- | --- |
 | target intrinsics (`llvm.x86.*`) | legal; an error on an illegal type | |
-| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, SSSE3 integer `abs`, supported integer min/max and byte/word saturating arithmetic | unroll | wider-lane packed saturation expansions; `abs` of qwords and without SSSE3 as sign mask, `pxor`, `psub` |
+| element-wise intrinsics but `sqrt`, `fabs`, `fmuladd`, the SSE4.1 roundings, SSSE3 integer `abs`, supported integer min/max and byte/word saturating arithmetic | unroll; dword saturating arithmetic, and qword with SSE4.2, expanded | qword saturation without SSE4.2 through dword compares; `abs` of qwords and without SSSE3 as sign mask, `pxor`, `psub` |
 | reductions | add/and/or/xor packed; power-of-two products and integer min/max with a packed step as a shuffle tree; the rest unroll | other lane widths and reduction shapes |
 | shifts by variable or differing counts (no AVX2) | unroll | shifts by each splat count, blended, as LLVM |
 | division by a variable or by differing constants | unroll | per-lane magic numbers |

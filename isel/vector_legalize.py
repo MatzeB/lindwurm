@@ -79,6 +79,11 @@ from mir.mistate import type_state
 from mir.state_join import join_states
 
 from .rewrite import declare_function
+from .vector_saturation import (
+    expand_saturating_arithmetic,
+    form_saturating_arithmetic,
+    saturating_kind,
+)
 
 _CONSTANTS = {
     ops.I_Constant,
@@ -279,6 +284,17 @@ class VectorLegalizationPolicy:
         """What putting one lane of `typ` into a vector costs, and taking
         one out, against one for an operation on a lane or a piece."""
         return 2, 2
+
+    def native_saturation(self, kind: str, typ: VectorType) -> bool:
+        """Whether the target has an instruction for `llvm.{kind}.sat` on
+        the lanes of `typ`, `kind` one of `uadd`, `usub`, `sadd` and `ssub`
+        (isel/vector_saturation.py)."""
+        return False
+
+    def native_minmax(self, kind: str, typ: VectorType) -> bool:
+        """Whether the target has an instruction for the lane-wise integer
+        min/max `llvm.{kind}` on the lanes of `typ`."""
+        return False
 
     def for_component(
         self, component: list[Operation], layout: DataLayout
@@ -2747,6 +2763,7 @@ def expand_vector_operations(
     for block in function:
         for operation in list(block.operations):
             changed |= _packed_memory(operation)
+    changed |= form_saturating_arithmetic(function, policy)
     for block in function:
         for operation in list(block.operations):
             if (
@@ -2755,6 +2772,15 @@ def expand_vector_operations(
                 and policy.operation_action(operation, layout) is OperationAction.EXPAND
             ):
                 replace_pure(operation, _shuffle_reduction(operation, policy, layout))
+                changed = True
+    # Before min/max: the expansions and the narrowing above may make them.
+    for block in function:
+        for operation in list(block.operations):
+            if (
+                saturating_kind(operation) is not None
+                and policy.operation_action(operation, layout) is OperationAction.EXPAND
+            ):
+                replace_pure(operation, expand_saturating_arithmetic(operation, policy))
                 changed = True
     for block in function:
         for operation in list(block.operations):

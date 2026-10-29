@@ -1,5 +1,6 @@
 Packed byte/word saturation preserves overflow bounds and subtraction order.
-Dword lanes retain their scalar fallback; odd and wide vectors legalize first.
+Dword lanes become other vector operations (cg.saturation_lanes.t); odd and
+wide vectors legalize first.
 
   $ export PATH="${TESTDIR}/../../..:$PATH"
   $ cg_test.py --check-regalloc "${TESTDIR}/packed_saturation.ll" > saturation.s
