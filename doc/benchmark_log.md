@@ -383,6 +383,228 @@ Below the threshold: 321 more functions with more instructions (+9.7M together),
 Below the threshold: 800 more functions with more instructions (+27.4M together), 405 with more bytes (+63.6M).
 
 
+## 2026-10-29: Mandel scalar idioms and call preparation
+
+Branch `codex11_mandel`, starting at main `4afed84e`. Scope is only
+`Misc/mandel`; the other former worst-five workloads were deliberately not
+reanalyzed. The fresh baseline uses clang/llc **23.1.0**, llc `-O3
+-relocation-model=pic`, native **znver4**, Python **3.14.7**, and DynamoRIO
+**11.3.0-1**. llvm-test-suite is
+`4eee8855ad0dcf5683cb11822314401ea7ea1617`. There is no perf timing.
+
+Counts below sum the program-owned object functions from `code_size`,
+excluding runtime libraries and alignment padding. `bench_diff.py dynamic`
+was also run for paired per-function/class evidence; its instruction totals
+include executed padding instructions, so its llc `mandel` count includes
+another 25,000,000 nops. Its byte totals exclude padding by default. Do not
+mix that instruction scope with the object-function gate below.
+
+### Target measurements
+
+| Configuration | Executed instructions | Executed bytes | Static instructions / bytes |
+|---|---:|---:|---:|
+| Main `4afed84e` | 1,075,045,022 | 5,550,220,070 | 107 / 504 |
+| NaN self-compare | 1,050,045,022 | 5,475,220,070 | 105 / 498 |
+| Then volatile scalar add | 1,000,045,022 | 5,275,220,070 | 101 / 482 |
+| Then call-operand ordering | 950,045,022 | 5,050,220,070 | 99 / 473 |
+| llc | 850,050,021 | 4,650,260,063 | 81 / 373 |
+
+All target output checks pass. Fresh combined report
+`/tmp/codex11-mandel-target.json`, work `run-kyjkmw0x`; paired dynamic
+comparison `/tmp/codex11-mandel-target-diff.json` and `.txt` in `/tmp`.
+`mandel` accounts for every dynamic change; `emit` is unexecuted and
+`main` is unchanged. The individual target deltas are:
+
+| Function / step | Instructions delta | Executed bytes delta | Static instructions / bytes delta |
+|---|---:|---:|---:|
+| `mandel`, NaN test | −25,000,000 | −75,000,000 | −2 / −6 |
+| `mandel`, volatile adds | −50,000,000 | −200,000,000 | −2 / −8 |
+| `emit`, volatile adds | 0 | 0 | −2 / −8 |
+| `mandel`, call ordering | −50,000,000 | −225,000,000 | −2 / −9 |
+
+The NaN test uses `vucomisd %xmm8, %xmm8` instead of keeping a separate
+zero operand for parity. The volatile fold replaces each `vmovsd accum`
+plus register add with one `vaddsd accum` while preserving the same read
+width, address, count and input/output state. The call ordering computes
+hypot's real argument first, directly in XMM0, and its imaginary argument
+in XMM1; it removes a `vmovaps` and a stack reload before each hot call.
+The values still spill across the call because both remain live afterwards.
+
+The remaining gap is **99,995,001 instructions (+11.7634%)** and
+**399,960,007 executed bytes (+8.6008%)** relative to llc. Paired assembly
+still shows separately materialized constants, standalone invariant reloads
+where llc uses memory arithmetic, and a taken unconditional jump on the hot
+pixel path. The object-function instruction gap includes the benefit of
+llc's layout without charging its executed alignment nops; the broader
+`bench_diff` gap for `mandel` is 74,995,000 instructions (+8.6%). No
+allocator changes are included, and none of these counts predicts cycles.
+At the `mandel` function level, final opcode counts differ from llc by
++175,000,000 `vmovups` and −100,005,000 `vmovsd` (net +74,995,000
+moves), plus 25,000,000 unconditional jumps. The add/sub and xor-variant
+changes cancel in instruction count. This accounts for the entire remaining
+99,995,000 function gap; the extra instruction in `main` is its separate
+volatile load before FP-to-integer conversion.
+
+### Acceptance ledger
+
+The NaN, volatile and call-order sweeps are separate snapshots. The completed
+gates are below. The LLVM sweep
+includes sqlite3. Supplemental coverage uses all available SPEC train
+inputs: gcc integrate, eight gobmk command files, hmmer leng100 and
+libquantum 143/25. The original zstd benchmark directory remains absent;
+as in the previous GCC-leads ledger, zstd coverage is the unchanged
+upstream 1.5.7 `roundTripCrash.c` driver with 27 library translation units,
+on the existing text and binary round-trip inputs. This is not a Silesia
+zstd test/train/ref run. Its setup and input hashes are recorded in the
+GCC-leads entries below.
+
+
+### Completed native ledgers (before SPEC fallbacks)
+
+| Increment | LLVM instructions delta | LLVM executed bytes delta | Native supplemental instructions / bytes delta |
+|---|---:|---:|---:|
+| NaN (`62dc2311`) | −25,472,185 | −223,655,880 | −249,344 / −904,711 |
+| Volatile (`c44a5495`) | −50,000,000 | −200,000,000 | 0 / 0 |
+
+Both LLVM comparisons have 287 matched successes and the same three baseline
+exclusions: Shootout/methcall's clang pointer-type error, ClamAV's unsupported
+i256, and consumer-typeset's existing font error. The native supplemental
+comparison has four successes and nine matching baseline build exclusions:
+403.gcc and all eight gobmk inputs fail with `Vector-result GEPs are not
+supported`. Those failures are not zero-sized successes. Native report paths:
+`/tmp/codex11-mandel-llvm-{nan,volatile}.json` and
+`/tmp/codex11-mandel-supp-{nan,volatile}.json`; per-function ledgers append
+`-ledger` before `.json`.
+
+The NaN LLVM ledger changes 28 functions. Its only instruction increases are
+Lua `luaH_get` (+1,464 instructions / +4,570 bytes) and `luaO_rawequalObj`
+(+890 / +1,958). Their assembly text is identical; their executed lookup/equality paths
+differ. These measured
+deltas remain in the gate rather than being discarded.
+Olden bh `vp` removes 10 executed instructions but gains 36,280 bytes:
+seven high-register self-compares each gain a VEX-prefix byte on 9,080
+executions (+63,560), while one shift and two packed adds shorten
+(−27,240), and the removed zero saves 40 bytes. This is a real local
+encoding regression, retained in the ledger.
+
+The largest additional byte win is fftbench's `polynomial<double>::fft`:
+−40 instructions / −125,829,280 bytes. Two hot `vsubsd` instructions
+shorten from five to four bytes and one hot `jp` from six to two, each
+executed 20,971,520 times; removed zero materializations save the remaining
+160 bytes. `inverse_fft` saves another 20,971,600 bytes. These are encoding
+and branch-relaxation effects, not proportional arithmetic or cycle gains.
+The native SPEC gain is entirely `quantum_gate1`:
+−249,344 instructions / −904,711 bytes; the other ten changed libquantum
+functions are cold on this input. The volatile LLVM ledger changes only
+`mandel` and unexecuted `emit`, with no function regressions.
+
+### Completed gates and remaining tradeoffs
+
+All three increments are retained: `62dc2311` (NaN), `c44a5495`
+(volatile), and `49c995c8` (call ordering). Each increment lowers the
+**combined** executed-instruction and executed-byte totals. There are
+**300 matched successful workload/input rows**: 287 LLVM workloads
+(including sqlite3), two zstd inputs, two native SPEC inputs, and nine
+SSE2 SPEC inputs. The three LLVM exclusions above remain unchanged.
+
+The native znver4 SPEC gcc/gobmk failures are covered by a separate,
+otherwise identical LLVM 23 run with `--march=x86-64`: gcc integrate and
+all eight gobmk train inputs compile, match their references, and profile
+successfully in all four configurations. Those nine SSE2 rows replace the
+nine failed native rows in the gate; neither failed rows nor duplicate
+successful inputs are counted twice. hmmer and libquantum retain their
+native profiles. Thus the gate includes every available SPEC train input,
+with the target configuration stated explicitly rather than claiming a
+complete native SPEC run.
+
+| Increment | LLVM inst / bytes delta | Native supplemental inst / bytes delta | SSE2 SPEC inst / bytes delta | Unique total inst / bytes delta |
+|---|---:|---:|---:|---:|
+| NaN | −25,472,185 / −223,655,880 | −249,344 / −904,711 | 0 / 0 | **−25,721,529 / −224,560,591** |
+| Volatile | −50,000,000 / −200,000,000 | 0 / 0 | +26,812 / +96,201 | **−49,973,188 / −199,903,799** |
+| Call ordering | −48,111,325 / −266,361,912 | +85,811 / +88,081 | +199,411 / +2,558,293 | **−47,826,103 / −263,715,538** |
+| Retained branch | −123,583,510 / −690,017,792 | −163,533 / −816,630 | +226,223 / +2,654,494 | **−123,520,820 / −688,179,928** |
+
+The complete per-function ledgers are
+`/tmp/codex11-mandel-{llvm,supp,sse2}-{nan,volatile,call,overall}-ledger.json`;
+the raw scope reports are `/tmp/codex11-mandel-llvm-{nan,volatile,call}.json`,
+`/tmp/codex11-mandel-supp-{nan,volatile,call}.json`, and
+`/tmp/codex11-mandel-spec-sse2.json` (work `run-9s2_vy7u`). The LLVM
+baseline is `/tmp/codex11-leads-llvm-final.json`, configuration `final`,
+whose compiler is exactly main `4afed84e`; each compared workload's IR
+hash is asserted equal. Target before/after checks were freshly rerun in
+`/tmp/codex11-mandel-target.json`. The combined decision and largest
+regressions are in `/tmp/codex11-mandel-gates.json`.
+
+The volatile SSE2 regression is in gcc, not gobmk. Its direct code change
+removes one load in each of `estimate_probability` and `propagate_freq`.
+Four unchanged-size helper bodies execute more instructions:
+`rtx_equal_for_cselib_p` +21,284, `entry_and_rtx_equal_p` +11,673,
+`htab_find_slot_with_hash` +5,364, and `sbitmap_intersection_of_succs` +226.
+Other helpers fall; the scope's net +26,812 instructions / +96,201 bytes
+stays in the gate. `estimate_probability` itself loses seven instructions
+but gains 7,612 bytes. Removing a read can therefore improve instruction
+count while the resulting placement and encoding changes cost bytes.
+
+Call ordering changes 353 LLVM function rows, with 36 instruction and
+57 byte increases; 52 native supplemental rows, with nine of each; and
+1,634 SSE2 SPEC function/input rows, with 125 instruction and 176 byte
+increases. These counts include cold static changes, and repeated gobmk
+functions on different train inputs remain separate dynamic rows. Selected
+local regressions, incremental against volatile folding:
+
+| Workload / function | Instructions delta | Executed bytes delta |
+|---|---:|---:|
+| Ptrdist/anagram `FindAnagram` | +4,932,935 | +3,531,295 |
+| Bullet `btBoxBoxDetector::getClosestPoints` | +2,324,696 | +1,162,348 |
+| Obsequi `negamax` | +2,019,495 | +6,058,485 |
+| spiff `F_floatmul` | +990,033 | +2,970,099 |
+| sqlite3 `sqlite3WhereBegin` | +388,652 | +1,347,545 |
+| almabench `planetpv` | 0 | +23,376,000 |
+| Bullet `btManifoldResult::addContactPoint` | 0 | +5,288,129 |
+| native hmmer `P7Viterbi` | +85,000 | +85,000 |
+| SSE2 gcc `insn_extract` | +208,596 | +625,788 |
+| SSE2 gobmk arend `dilate_erode` | 0 | +2,107,562 |
+
+Paired `FindAnagram` assembly shows different preservation around the
+recursive call: RDI is carried through RBP and the candidate counter through
+R13, adding register transfers and changing the callee-save paths.
+`P7Viterbi` needs an extra R9-to-R11 transfer while setting up
+`ResizePlan7Matrix`; shorter integer operand encodings partly offset that
+copy's byte cost. `planetpv` has no additional executed instructions: three
+`vmulsd` encodings and one `vsubsd` encoding each gain a byte on 5,844,000
+executions after argument ordering shifts register choices. Its enclosing
+workload still improves: `main` removes 8,766,000 instructions and
+84,738,000 bytes, exceeding `planetpv`'s byte increase. No function-name
+exceptions or allocator changes hide these costs.
+
+The call increment's native supplemental scope rises by 85,811 instructions
+and 88,081 bytes, and its SSE2 SPEC scope rises by 199,411 and 2,558,293;
+its larger LLVM reductions make the combined gate fall. Across the whole
+retained branch, workloads other than Mandel gain **1,479,180 instructions**
+in aggregate while losing **188,179,928 executed bytes**. The acceptance
+criterion here is the stated suite-wide total, not improvement in every
+workload or function. No cycle or latency claim is made; call argument
+ordering is a pressure preference without a general latency model.
+
+An additional gcc train check used LLVM 23 native IR with
+`-fno-vectorize -fno-slp-vectorize`, in the copied external metadata
+`/tmp/codex11-spec-scalar-suite`. All four output checks pass. The NaN
+increment is unchanged, volatile folding removes 157,773 instructions /
+527,330 bytes, and call ordering removes 120,602 / 1,618,504. This alternate
+IR is extra validation, excluded from the primary sum to avoid counting
+gcc twice. Raw report `/tmp/codex11-mandel-spec-gcc-scalar.json`, work
+`run-c0x838j1`; its four per-function ledgers use the `gccscalar` scope.
+
+The retained compiler source hash is
+`ffa2cb9f88950f96360411a19f93336812ce49f8e1f8c146a579f06aafa0ce76`;
+main's is
+`b5a6682cdb128af1ef7bc74ca62184b9668510db86f420b7bac980c60c5048ca`.
+The full final test run has 8,761 passes and 413 skips; lint passes. The
+single-pass and assembly captures cover both scalar widths, volatile
+ordering, aliasing overwrites, dependent/shared reads, and call operands.
+LLVM runtime checkers cover NaNs (including signaling encodings), signed
+zeros, infinities, subnormals, and values preserved across calls.
+
 ## 2026-10-28: GCC backend lead 4, dying multiply constants in RAX
 
 Implementation `8375cb86` on `codex11_gcc_leads`, based on main

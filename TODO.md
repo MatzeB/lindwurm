@@ -2479,14 +2479,16 @@ follow-up below:
   with AMGmk. The complete function uses fewer stack accesses despite
   executing more instructions; do not diagnose this as a spill regression.
 - **Call preparation and scalar idioms: `Misc/mandel`, function `mandel`.**
-  llpc separately loads the volatile accumulator where llc folds that read
-  into `vaddsd`, materializes zero for an unordered comparison where llc
-  compares the value with itself, and copies/reloads arguments for `hypot`.
-  Start with the small NaN-test idiom. Volatile folding needs a separate
-  state-preserving change: retain exactly the original volatile access.
-  Call-operand scheduling and folded constants are medium-effort follow-ups.
-  The measured gap also includes layout, so it cannot all be assigned to
-  either idiom.
+  Native NaN tests now self-compare instead of materializing zero. A sole
+  scalar volatile read folds into `fadd` at its original state position,
+  preserving its width, address and input/output state. Equal-demand call
+  operands follow ABI argument order, removing the extra `hypot` argument
+  copy and reload. The remaining gap is separately materialized constants,
+  standalone invariant reloads where llc uses memory arithmetic, and hot
+  path layout. Values still spill across `hypot` because they live on.
+  Constant placement/reload folding and layout remain follow-ups; allocator
+  work is separate. The dated Mandel entry in `doc/benchmark_log.md` records
+  the retained changes, complete gate, local regressions and SPEC fallbacks.
 - **FMA ties versus scheduling: `flops-7`, function `main`.** llpc copies
   each factor before a tied FMA because the original is still needed for
   packed-lane construction. llc constructs and consumes those lanes first,
