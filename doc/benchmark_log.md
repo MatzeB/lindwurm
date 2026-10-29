@@ -41,6 +41,65 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: carry chains of wide integers as `adc` and `sbb`
+
+Branch `claude_3_carry`, `0f0f03d8` (carry operations, "carry" below) and
+`9b996021` (parallel load pieces, "par") on main `c4f89436` ("base",
+measured on `5f34366b`, the same code), LLVM 23.1.0, DynamoRIO under `nice`
+on CPUs 0-3, no timing. Instruction counts exclude alignment padding.
+
+**ClamAV** (`MultiSource/Applications/ClamAV/clamscan`; passes in all):
+
+| | base | carry | par | llc |
+|---|---:|---:|---:|---:|
+| executed instructions | 298,299,934 | 298,255,787 | 298,255,675 | 294,493,928 |
+| executed bytes | 1,120,222,030 | 1,118,645,417 | 1,118,662,097 | 1,033,311,681 |
+| static instructions | 166,812 | 166,778 | 166,721 | 139,121 |
+| static bytes | 706,537 | 706,357 | 706,175 | 558,351 |
+
+Nine functions change and none gets worse in either count. Executed:
+`cli_scanrtf` -42,662 (4,488,100; llc 4,194,188), `cli_loadndb` -1,325,
+`cli_vermd5` -170, `load_regex_matcher` -102. Static: `load_regex_matcher`
+-48, `cli_loadndb` -14, `cli_scanpe` -12, the other six by 2 to 4. The rest of
+the gap to llc is elsewhere: `cli_scanpe`'s i256 equalities, which llc
+compares with `vpxor`/`vptest`, are unchanged in execution.
+
+**The wide tests** (`test/x86/arith/wide_limbs.ll`, `wide_limbs_abi.ll` and
+`wide_limbs_check.ll` linked into one program, 1900 cases, 128 to 1000
+bits; passes in all):
+
+| | base | carry | par | llc |
+|---|---:|---:|---:|---:|
+| executed instructions | 1,124,750 | 1,092,326 | 1,088,080 | 943,180 |
+| executed bytes | 3,901,532 | 3,794,399 | 3,775,748 | 3,275,046 |
+| static instructions | 21,002 | 17,388 | 16,772 | 8,336 |
+| static bytes | 78,480 | 66,685 | 63,933 | 31,803 |
+
+The checker's hashing dominates execution. Per tested function, static
+instructions base → par (llc): `add_256` 36 → 13 (13), `sub_256` 32 → 13
+(13), `add_512` 102 → 27 (27), `add_257` 57 → 20 (18), `add_1000` 253 → 89
+(88), `addz_256` (adding a zero-extended i64) 33 → 16 (13), `addk_256`
+(an immediate) 30 → 13 (13), `chain_256` (five dependent additions and
+subtractions) 133 → 47 (27), `pass_1000` 488 → 186 (126), `loop_1000` (an
+accumulation across a loop) 359 → 244 (207). Bitwise operations and
+equalities of loaded values fall by 11-43% with par, the second operand
+folded into the `xor` or `and`. 218 functions change; 6 get worse, shifts
+and a call, by perturbed scheduling and allocation: `ashr_1000` +23 static (+207
+executed, of 9,837), `lshr_1000` +9 (+81), `ashr65_512` +4, `lshr_257` +3
+(carry: the removal of unread operations changes its operation order),
+`lshr65_512` +2, `call_512` +1.
+
+**Spot check, base against par,** on the programs with integer operations
+of 65 to 256 bits (mafft's pairlocalalign, CLAMR, enc-rc4, PathFinder,
+sqlite3, bison, espresso) and zstd's four workloads: all pass. Executed
+instructions are equal except sqlite3 (-12,426) and bison (-2); static
+instructions fall by 219 (mafft -154, CLAMR -48, enc-rc4 -6). 14 functions
+change, none gets worse; zstd is unchanged.
+
+**Compile time.** The 319 functions of the wide test module compile in
+9.9 s on base and 9.0 s with par, a single run each at load 3.4, so only
+indicative: the chains are fewer operations than the comparison carries.
+
 ## 2026-10-29: wide integer arguments and results, as llc passes them
 
 Branch `claude_3_i256`, `5f34366b` on main `4eb721bd`. DynamoRIO under `nice`
