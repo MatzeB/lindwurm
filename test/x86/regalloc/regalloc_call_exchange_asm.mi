@@ -1,0 +1,168 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops --check-regalloc --regalloc-experiment=call-exchange
+// regalloc_call_exchange.mi's functions in assembly. @sums pushes the
+// exchanged registers' caller's values in its prologue; @grow sets its frame
+// up after the null test and saves them with stores, since R14's runs less
+// often than the frame setup (doc/x86_isel.md, "Pushing callee-saved
+// registers").
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @step(ptr, ptr)
+declare i32 @check(ptr)
+declare i64 @sums(ptr, ptr, ptr)
+declare i64 @grow(ptr, i32)
+}
+g = import generic
+func @sums {
+  ^entry(%0:state, %this:llvm<ptr>, %board:llvm<ptr>, %sums:llvm<ptr>):
+    %step:llvm<ptr> = g.global [@step]
+    %1:state = g.call [function_type=llvm<"void (ptr, ptr)">] %step, %this, %board, %0
+    %a:llvm<i64>, %2:state = g.load %sums, %1
+    %3:state = g.call [function_type=llvm<"void (ptr, ptr)">] %step, %board, %this, %2
+    %b:llvm<i64>, %4:state = g.load %sums, %3
+    %5:state = g.call [function_type=llvm<"void (ptr, ptr)">] %step, %this, %sums, %4
+    %c:llvm<i64>, %6:state = g.load %board, %5
+    %7:state = g.call [function_type=llvm<"void (ptr, ptr)">] %step, %sums, %board, %6
+    %d:llvm<i64>, %8:state = g.load %this, %7
+    %ab:llvm<i64> = g.add %a, %b
+    %cd:llvm<i64> = g.add %c, %d
+    %r:llvm<i64> = g.add %ab, %cd
+    g.return
+    > ^exit %8, %r
+  ^exit(%9:state, %10:llvm<i64>):
+}
+// ```output
+// sums:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r13, -32
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r12, -40
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %rbx, -48
+// 	movq	%rdi, %rbx
+// 	movq	%rsi, %r14
+// 	movq	%rdx, %r15
+// 	callq	step@PLT
+// 	movq	(%r15), %r12
+// 	movq	%r14, %rdi
+// 	movq	%rbx, %rsi
+// 	callq	step@PLT
+// 	movq	(%r15), %rax
+// 	addq	%rax, %r12
+// 	movq	%rbx, %rdi
+// 	movq	%r15, %rsi
+// 	callq	step@PLT
+// 	movq	(%r14), %r13
+// 	movq	%r15, %rdi
+// 	movq	%r14, %rsi
+// 	callq	step@PLT
+// 	addq	(%rbx), %r13
+// 	leaq	(%r12,%r13), %rax
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @grow {
+  ^entry(%0:state, %mem:llvm<ptr>, %flags:llvm<i32>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i32> = g.iconst [0]
+    %check:llvm<ptr> = g.global [@check]
+    %4:llvm<i32> = g.iconst [0]
+    %5:llvm<i32> = g.iconst [1]
+    %6:llvm<ptr> = g.constant [constant="ptr null"]
+    %null:llvm<i1> = g.icmp [pred=$g.eq] %mem, %6
+    g.br [probabilities=(0x30000000, 0x50000000)] %null
+    > ^none %0
+    > ^start %0
+  ^start(%7:state):
+    %bit:llvm<i32> = g.and %flags, %5
+    %slow:llvm<i1> = g.icmp [pred=$g.ne] %bit, %4
+    g.br [probabilities=(0x40000000, 0x40000000)] %slow
+    > ^grow1 %7
+    > ^join %7
+  ^grow1(%8:state):
+    %g:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (ptr)">] %check, %mem, %8
+    %failed:llvm<i1> = g.icmp [pred=$g.eq] %g, %3
+    g.br [probabilities=(0x30000000, 0x50000000)] %failed
+    > ^none %9
+    > ^join %9
+  ^join(%10:state):
+    %e:llvm<i32>, %11:state = g.call [function_type=llvm<"i32 (ptr)">] %check, %mem, %10
+    %field:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %mem, %2
+    %x:llvm<i64>, %12:state = g.load %field, %11
+    %f:llvm<i32>, %13:state = g.call [function_type=llvm<"i32 (ptr)">] %check, %mem, %12
+    %y:llvm<i64>, %14:state = g.load %mem, %13
+    %xy:llvm<i64> = g.add %x, %y
+    g.return
+    > ^exit %14, %xy
+  ^none(%15:state):
+    g.return
+    > ^exit %15, %1
+  ^exit(%16:state, %17:llvm<i64>):
+}
+// ```output
+// grow:
+// 	.cfi_startproc
+// 	testq	%rdi, %rdi
+// 	je	.LBB1_4
+// 	subq	$24, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	movq	%rbx, (%rsp)
+// 	.cfi_offset %rbx, -32
+// 	testb	$1, %sil
+// 	je	.LBB1_3
+// 	movq	%rdi, %rbx
+// 	callq	check@PLT
+// 	movq	%rbx, %rdi
+// 	testl	%eax, %eax
+// 	je	.LBB1_5
+// .LBB1_3:
+// 	movq	%r14, 8(%rsp)
+// 	.cfi_offset %r14, -24
+// 	movq	%rdi, %r14
+// 	callq	check@PLT
+// 	movq	8(%r14), %rbx
+// 	movq	%r14, %rdi
+// 	callq	check@PLT
+// 	movq	%rbx, %rax
+// 	addq	(%r14), %rax
+// 	movq	(%rsp), %rbx
+// 	movq	8(%rsp), %r14
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// .LBB1_4:
+// 	.cfi_restore %r14
+// 	.cfi_restore %rbx
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB1_5:
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %rbx, -32
+// 	movq	(%rsp), %rbx
+// 	addq	$24, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	xorl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

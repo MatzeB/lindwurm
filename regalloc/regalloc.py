@@ -46,6 +46,7 @@ from mir.branch_probability import mir_branch_probabilities
 from mir.dead_code import remove_dead_code
 from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
+    IS_CALL,
     MI_CLOBBERS,
     ControlFlowShape,
     FixedRegisterOperand,
@@ -87,7 +88,14 @@ DEBUG = False
 #   the distance to their next use only breaking ties (_evict_register()),
 #   rather than by their store plus their restores per instruction of that
 #   distance (_two_part_cost()).
-REGALLOC_EXPERIMENTS: frozenset[str] = frozenset({"legacy-evict"})
+# - call-exchange: at a call that leaves a value without a free surviving
+#   register, turn out a callee-saved register's entry value for it where
+#   the value's later reloads cost at least the copy and the entry value's
+#   save and restore (_exchange_entry_value()); call-exchange-bytes prices
+#   both sides by their bytes instead.
+REGALLOC_EXPERIMENTS: frozenset[str] = frozenset(
+    {"legacy-evict", "call-exchange", "call-exchange-bytes"}
+)
 
 type InsertionPoint = Operation
 
@@ -359,6 +367,17 @@ class RegAllocContext:
     filled_on_entry: ValueSet = field(default_factory=set, repr=False)
     # Names from REGALLOC_EXPERIMENTS that are enabled.
     experiments: frozenset[str] = frozenset()
+    # Under call-exchange: the calls after which each value is read before
+    # the next call, with their position in their block, and the original
+    # positions of the calls (_call_reloads()).
+    call_reloads: dict[Value, list[tuple[Block, int, float]]] = field(
+        default_factory=dict, repr=False
+    )
+    call_positions: dict[Operation, int] = field(default_factory=dict, repr=False)
+    # The blocks reachable from each block, as bits by `block_indices`.
+    reachable: dict[Block, int] = field(default_factory=dict, repr=False)
+    block_indices: dict[Block, int] = field(default_factory=dict, repr=False)
+    dominators: DominatorTree[Block] | None = field(default=None, repr=False)
 
 
 def get_register(value: Value) -> Register:
@@ -1383,6 +1402,10 @@ def _try_preserve(
             register_class,
             _avoid_units(state, original),
         )
+        if register is None and before in ctx.call_positions:
+            register = _exchange_entry_value(
+                state, original, before, register_class, forbidden
+            )
     if register is None:
         return False
     # Later stores must not read the original register after it has been reused.
@@ -1400,6 +1423,162 @@ def _try_preserve(
     _free_register(state, current, state.register[original], " (preserved)")
     _assign_register(state, saved, register, " (preserved)")
     return True
+
+
+def _exchange_entry_value(
+    state: RegAllocState,
+    original: Value,
+    before: Operation,
+    register_class: RegisterClass,
+    forbidden: RegisterUnits,
+) -> Register | None:
+    """Under call-exchange, a surviving register for `original` at the call
+    `before`, made by spilling the caller's value that waits in it for the
+    return (_waits_for_return()), if that is cheaper than spilling
+    `original`.
+
+    Spilling `original` costs its store and a reload after this call and
+    each later one, in this block or one reachable from it, that `original`
+    is read after before another call comes (_call_reloads()). The exchange
+    costs the copy, the entry value's store, if it has no valid slot yet,
+    and its restore on the way out, at the weight of the block the save
+    lands in (_save_block()): shrink-wrapping sets the save up where the
+    frame's users begin, and reconciliation restores the entry value on the
+    paths through there only. A tie goes to
+    the exchange, which is shorter. The first register in the class's order
+    that pays goes, as free registers are taken in that order: on x86 that
+    keeps RBP and R13, which need a displacement byte as address bases, for
+    last. call-exchange-bytes counts a store or
+    reload as five bytes, a copy as three and a push or pop as one and a
+    half.
+    """
+    ctx = state.ctx
+    copy_weight = _weight(ctx, state.block)
+    by_bytes = "call-exchange-bytes" in ctx.experiments
+    access, move, save = (5.0, 3.0, 1.5) if by_bytes else (1.0, 1.0, 1.0)
+    benefit = access * (
+        _spill_store_cost(state, original)
+        + _later_call_reloads(state, original, before)
+    )
+    for register in register_class:
+        if _clobbered(forbidden, register):
+            continue
+        victim = _register_occupant(state, register)
+        if victim is None or not _waits_for_return(victim):
+            continue
+        if not _available(
+            state.assigned_units & ~state.register[victim].register_units, register
+        ):
+            continue
+        save_weight = _weight(ctx, _save_block(state, victim))
+        stored = victim in state.in_memory
+        cost = move * copy_weight + save * save_weight * (1.0 if stored else 2.0)
+        if DEBUG:
+            print(f"  Call exchange {original} for {victim}: {cost} <= {benefit}")
+        if cost <= benefit:
+            _spill_value(state, victim, before, " (call exchange)")
+            return register
+    return None
+
+
+def _save_block(state: RegAllocState, victim: Value) -> Block:
+    """Where the save of the caller's value `victim` lands if it is spilled
+    here: the nearest common dominator of this block and its other spill
+    points, outside every loop, as stores of a value are placed above their
+    points and shrink-wrapping keeps the frame setup out of loops."""
+    ctx = state.ctx
+    assert ctx.dominators is not None and ctx.flow is not None
+    block = state.block
+    for point in ctx.spill_points.get(victim, ()):
+        block = ctx.dominators.nearest_common_dominator(block, point.block)
+    loop = ctx.flow.loops.node2loop[block]
+    if loop.depth == 0:
+        return block
+    while loop.parent is not None and loop.parent.depth > 0:
+        loop = loop.parent
+    header = loop.members[0]
+    assert isinstance(header, Block)
+    above = ctx.dominators.immediate_dominator(header)
+    return header if above is None else above
+
+
+def _later_call_reloads(state: RegAllocState, value: Value, before: Operation) -> float:
+    """The weights of the calls from `before` on, in its block and the blocks
+    reachable from it, after which `value` would be reloaded."""
+    ctx = state.ctx
+    position = ctx.call_positions[before]
+    reachable = ctx.reachable[state.block]
+    total = 0.0
+    for block, index, weight in ctx.call_reloads.get(_origin(ctx, value), ()):
+        if (block is state.block and index >= position) or (
+            reachable >> ctx.block_indices[block] & 1
+        ):
+            total += weight
+    return total
+
+
+def _call_reloads(ctx: RegAllocContext, function: MIFunction) -> None:
+    """For call-exchange: record, for every value, the calls it lives across
+    and is read after before any other call, on some path, which a spilled
+    value would be reloaded after. Edge operands are reads at the end of
+    their block."""
+    blocks = list(function.blocks)
+    entries: dict[Block, set[Value]] = {block: set() for block in blocks}
+    order = list(reversed(_cfg_rpo(function.entry())))
+    changed = True
+    while changed:
+        changed = False
+        for block in order:
+            reads = _reads_before_call(ctx, block, entries, None)
+            if reads != entries[block]:
+                entries[block] = reads
+                changed = True
+    for block in blocks:
+        _reads_before_call(ctx, block, entries, ctx.call_reloads)
+    ctx.block_indices = {block: index for index, block in enumerate(blocks)}
+    reachable = dict.fromkeys(blocks, 0)
+    changed = True
+    while changed:
+        changed = False
+        for block in order:
+            bits = 0
+            for edge in block.outs:
+                bits |= reachable[edge.dest] | 1 << ctx.block_indices[edge.dest]
+            if bits != reachable[block]:
+                reachable[block] = bits
+                changed = True
+    ctx.reachable = reachable
+    ctx.dominators = compute_dominator_tree(
+        function.entry(), predecessor_blocks, successor_blocks
+    )
+
+
+def _reads_before_call(
+    ctx: RegAllocContext,
+    block: Block,
+    entries: dict[Block, set[Value]],
+    record: dict[Value, list[tuple[Block, int, float]]] | None,
+) -> set[Value]:
+    """The values read in `block`, or in a block after it, before any call,
+    from the block's start; with `record`, note each call's reloads."""
+    reads: set[Value] = set()
+    for edge in block.outs:
+        reads |= entries[edge.dest]
+        reads.update(operand.value for operand in edge.operands)
+    operations = block.operations
+    weight = _weight(ctx, block)
+    for index in range(len(operations) - 1, -1, -1):
+        operation = operations[index]
+        reads.difference_update(operation.results)
+        if operation.name.has_trait(IS_CALL):
+            if record is not None:
+                ctx.call_positions[operation] = index
+                for value in reads:
+                    record.setdefault(value, []).append((block, index, weight))
+            reads = set()
+        reads.update(operand.value for operand in operation.operands)
+    reads.difference_update(block.arguments)
+    return reads
 
 
 def _displace_register(
@@ -2770,6 +2949,10 @@ def _entry_state(
         ):
             if value not in state.in_memory:
                 _yield_register(ctx, state, value)
+        elif inherited is not None and _exchanged_on_entry(
+            ctx, block, allocated, value
+        ):
+            state.in_memory.add(value)
         elif inherited is not None:
             state.register[value] = inherited
 
@@ -2972,6 +3155,50 @@ def _entry_state(
         if loop_entry:
             budgets.consume(banks)
     return state
+
+
+def _exchanged_on_entry(
+    ctx: RegAllocContext, block: Block, allocated: list[Block], value: Value
+) -> bool:
+    """Under call-exchange, whether a join outside loops had better take the
+    caller's value `value` waiting for the return (_waits_for_return()) in
+    memory, since a predecessor brings it there only: an exchange at a call
+    gave its register to a value read after calls, and restoring it at the
+    join would undo that for the calls after it. The other predecessors
+    store it on their edges, so only where they run no more often than the
+    edges bringing it in memory, which would otherwise restore it; it is
+    restored at the returns. Without a call in or after the join, restoring
+    it on the edges that bring it in memory costs less, and keeps the store
+    off the paths that have no call.
+    """
+    assert ctx.flow is not None
+    if (
+        not ctx.call_positions
+        or len(allocated) < 2
+        or ctx.flow.loops.node2loop[block].depth > 0
+        or not _waits_for_return(value)
+        or not _call_ahead(ctx, block)
+    ):
+        return False
+    in_memory = in_register = 0.0
+    for edge in block.ins:
+        if edge.source not in ctx.allocated_blocks:
+            continue
+        incoming = ctx.exit_states[edge.source]
+        if value in incoming.register:
+            in_register += _edge_weight(ctx, edge)
+        elif value in incoming.in_memory:
+            in_memory += _edge_weight(ctx, edge)
+    return in_memory > 0.0 and in_register <= in_memory
+
+
+def _call_ahead(ctx: RegAllocContext, block: Block) -> bool:
+    """Whether `block` or a block reachable from it has a call."""
+    reachable = ctx.reachable[block] | 1 << ctx.block_indices[block]
+    return any(
+        reachable >> ctx.block_indices[operation.block] & 1
+        for operation in ctx.call_positions
+    )
 
 
 def _lost_before_use(
@@ -4709,6 +4936,8 @@ def allocate_registers(ctx: RegAllocContext, function: MIFunction) -> None:
     )
     ctx.value_order = _value_order(function)
     _prepare_loop_costs(ctx, pressure)
+    if not {"call-exchange", "call-exchange-bytes"}.isdisjoint(ctx.experiments):
+        _call_reloads(ctx, function)
     _coalesce_spill_slots(ctx, function)
 
     entry = function.entry()
