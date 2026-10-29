@@ -290,12 +290,36 @@ live value.
 
 The recognition is deliberately bounded to eight incoming edges and 32
 blocks between the immediate dominator and join. Every path must reach the
-join without a backedge or another exit. Nested ifs and split edges qualify;
-loop headers and regions with side exits retain the existing policy. The
-home is a preference, not a reservation: final entry allocation reconciles
-actual residency and pressure can still require edge transfers. Removing
-those transfers can expose empty split blocks to layout's forwarding pass,
-which then keeps conditional arms inline under its existing join policy.
+join without another exit or an edge back to the head. An arm may contain
+whole loops: the region is what the head dominates on the way to the join,
+and an edge back in block order must be a loop's back edge to a header
+inside it. SQLite's `patternCompare` reads a character, and a multibyte
+one's continuation bytes in a loop of their own; without that loop's arm
+the join of the character had no home, the load took the first free
+register, and both ASCII arms copied into the one the join chose. Nested
+ifs and split edges qualify; joins that are loop headers and regions with
+side exits retain the existing policy. The home is a preference, not a
+reservation: final entry allocation reconciles actual residency and
+pressure can still require edge transfers. Removing those transfers can
+expose empty split blocks to layout's forwarding pass, which then keeps
+conditional arms inline under its existing join policy.
+
+The join chooses its argument's register by incoming frequency, and the
+home breaks a tie (`_argument_register()`). Static probabilities tie
+often: `patternCompare`'s two ASCII arms, which agree on the home, weigh
+exactly as much as the multibyte arm, which cannot use it because its
+character is still live where the result is defined. Which arm of a true
+tie runs more often is unknown, so the tie-break itself wins and loses
+alike; gobmk's `count_common_libs` now copies on the busier arm of a swap.
+
+The home is whatever the first allocated arm left the value in, even when
+that arm is cold, and an arm allocated later follows it at the cost of a
+copy when the join then picks another register by frequency anyway: zstd's
+`ZSTD_compressBlock_fast` computes a match end into the home and copies it
+back. Choosing the home by the incoming frequency of the allocated arms
+instead, with or without letting a hotter arm ignore it, fixed that and
+put copies on the hot edges of `ZSTD_decompressSequences`, at a greater
+cost (doc/benchmark_log.md, 2026-10-28, "Coalescing join homes").
 
 Instruction results use the same cross-phi clobber preferences as block
 arguments. A load feeding a phi whose later uses cross a call should start in
@@ -328,6 +352,15 @@ on every iteration to save one preservation at the exit. Misc/pi counts
 with `sbb` in a loop and hands the count to `printf` in RSI once
 afterwards: the count stays in one register and is stored once before the
 call.
+
+The same holds for the register a dying header argument gives up, when
+the result flows back into that argument through the loop's block
+arguments (`_carried_back()`): the result is the argument's next round.
+`patternCompare` advances its string pointer with an LEA; the pointer is
+passed to a recursive call after the loop and read again after it, so the
+LEA's result avoided the caller-saved register the argument held and the
+back edge copied it on every round. Now the pointer stays in one register
+and is copied into a callee-saved one before each call.
 
 The fallback register, when the preferred one is taken, is not another
 argument's of the block the value feeds (`_free_beside_arguments()`). An

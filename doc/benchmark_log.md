@@ -1356,8 +1356,109 @@ Largest affected functions in the targeted profiles:
 | MultiSource/Applications/sqlite3 / `balance_nonroot` | -623,188 | -1,246,424 |
 | MultiSource/Applications/sqlite3 / `sqlite3BtreeInsert` | -285,004 | -570,008 |
 
-||||||| parent of e82d2600 (doc: call-exchange design, outcome and regression ledger; kept off)
 
+
+## 2026-10-28: Coalescing join homes and loop-carried pointers
+
+Branch `claude_2_copies` on main `3cbdf9cf`: hammock join homes reach
+regions whose arms hold whole loops, the home wins a tie of incoming
+frequencies, and a dying header argument's register serves its next
+round (doc/regalloc.md, "Choosing locations"). The target was sqlite3
+`patternCompare`'s search loop, 15 instructions a round against llc's 13:
+its character and the folded one went to r8 and were copied into eax twice,
+and its pointer was copied back on the back edge. The loop is now 12.
+
+DynamoRIO counts only, `--toolchain llvm23`, `--code-bytes`, every
+configuration from a pinned worktree: base `e917693f` with the experiments
+off, which decides as main does, against the final commit. The measured
+experiments were default-off names in `e917693f` and `897b4c12`, WIP
+commits that only the pinned worktrees keep; the final
+code also gives a fixed-register join argument (the return value at the
+exit) its own register as home, which changes 77 of the corpus' modules
+against the measured experiments and each set's total by less than a
+million instructions; the table measures the final code. State `~/llparse_bench_state_claude2_round_20261025`, reports and
+full per-function ledgers (every regression) in `reports/copies1028/`.
+
+```sh
+C="-c base=llpc:$WT/w2 -c final=llpc:$WT/w4"
+B="bench.py --state $ST -e '' --profile-summary --summary-top 0 -j 12 --code-bytes"
+# zstd and sqlite3: work/run-5jkzwfgg; SPEC train: work/run-zr48mnr1;
+# LLVM set: work/run-3w6rvwij
+$B $C --external-flake zstd=$HOME/dev/zstd_bench zstd/test zstd/train \
+  zstd/ref zstd/decompress MultiSource/Applications/sqlite3
+$B $C --external-flake spec=bench_suites/spec2006redist train
+$B $C --code-size all
+bench_diff.py dynamic $ST/work/run-3w6rvwij --a base --b final --json ...
+```
+
+Executed instructions:
+
+| Set | base | final − base | ratio | workloads worse / better |
+|---|---:|---:|---:|---:|
+| sqlite3 | 14,315,818,331 | −374,327,501 | 0.97385 | |
+| zstd/ref | 50,089,752,747 | −39,897,610 | 0.99920 | |
+| zstd/decompress | 52,483,675,937 | −32,969,919 | 0.99937 | |
+| zstd/train | 17,452,879,035 | −18,274,339 | 0.99895 | |
+| zstd/test | 5,765,212,621 | −9,814,304 | 0.99830 | |
+| zstd + sqlite3 | 140,107,338,671 | −475,283,673 | 0.99661 | 0 / 5 |
+| SPEC train (11) | 551,895,141,691 | −68,081,661 | 0.99988 | 4 / 6 |
+| LLVM set (287), sqlite3 included | 2,281,407,751,946 | −480,257,302 | 0.99979 | 25 / 60 |
+
+Without sqlite3 the LLVM set saves 105,929,801 (0.005%). Executed bytes:
+sqlite3 −635,180,566 (−1.15%), zstd + sqlite3 −857,851,257, LLVM set
+−1,026,628,322, SPEC **+449,707,643** (+0.02%). Static instructions
+fall in every set (zstd + sqlite3 −293, SPEC −449, LLVM −3,087); static
+bytes rise by 932 in zstd + sqlite3 and fall elsewhere.
+
+SPEC's worse workloads are all gobmk: nicklas2 +2,098,338, buzco
++1,673,836, arb +703,360, atari_atari +158,044. SPEC has 105 functions
+worse (+56,730,614) against 202 better (−124,812,275); the LLVM set 72
+worse (+203,353,232) against 371 better (−683,610,534); zstd and sqlite3
+31 worse (+13,089,297) against 62 better (−488,372,970).
+
+Where it comes from. Each row was attributed by compiling the function
+with one experiment at a time:
+
+| Function | final − base | part | what changed |
+|---|---:|---|---|
+| sqlite3 `patternCompare` | −372,565,291 | all three | the search loop's two character copies (join homes, tie) and the pointer copy (carried register) |
+| TSVC `s1161`, flt and dbl | −74,397,675 each | tie | a 50/50 join takes the home; its copies leave the busier arm |
+| nsieve-bits `main` | −61,439,990 | loops in arms | |
+| stepanov_container partition | −15,637,116 | the two together | |
+| smg2000 `hypre_SMGResidual` | −14,505,991 | loops in arms | |
+| zstd `HUF_decompress4X2_usingDTable_internal` | −28,288,660 (decompress) | carried register | |
+| zstd `ZSTD_compressBlock_opt2` | −23,716,515 (ref) | tie | |
+| TSVC `s279` (dbl) | **+111,360,000** (+23.9%) | tie | the swap of two loop values (three `vmovaps`) moves from the arms that run least onto the one that runs most; statically the arms tie |
+| paq8p `Mixer::p` | **+58,721,376** (+0.6%) | loops in arms | a dot product's result follows its home into RAX, and the value there moves to RBP and back |
+| gobmk `count_common_libs` | +11,646,634 (arend), +1.5M to +3.8M elsewhere | tie | a swap's copy moves to its busier arm |
+| gobmk `store_persistent_reading_cache` | +9,867,386 (arend) | tie | |
+| Obsequi `score_move` | +9,276,732 | tie | |
+| floyd-warshall `main` | +7,840,000 | loops in arms with tie | one copy per inner iteration moves to the hotter of two points |
+| gobmk `compute_eyes_pessimistic` | +5,699,037 (arend) | loops in arms | |
+| susan `susan_smoothing` | +4,755,456 (+1.7%) | loops in arms | |
+| zstd `ZSTD_compressBlock_fast` | +3,897,528 (ref, decompress) | loops in arms | the home came from a cold arm; the hot arm computes into it and the join copies back |
+| zstd `ZSTD_btGetAllMatches_noDict_3` | +2,199,425 (ref) | loops in arms | three sites gain a copy around an LEA |
+
+The tie is a coin flip by construction: static probabilities make arms
+tie, and which of them runs more often is unknown. Its biggest win and
+biggest loss in the LLVM set nearly cancel (`s1161` −149M, `s279`
++111M); `patternCompare` needs it.
+
+Rejected, `weighted-homes` (`897b4c12`, worktree `w3`, work/run-88wghu53):
+the home is the register the most allocated incoming frequency brings,
+and an arm hotter than that ignores it. It fixed `ZSTD_compressBlock_fast`
+and the gobmk functions, and alone cost zstd + sqlite3 +486,057,483
+(+0.35%), mostly `ZSTD_decompressSequences` (+389,843,130, +1.28%): +188M
+moves and +202M jumps on hot edges whose blocks no longer forward.
+Choosing the home by frequency without the hotter-arm rule, and the rule
+without it, each still put copies on that function's hot edges.
+
+The allocator checks: of 2,380 modules (`test/`'s `.ll`, the LLVM set's
+1,642, zstd's and the four SPEC programs'), all compile with
+`--check-regalloc` and the MIR verifier wherever base does; 16 fail in
+both (unsupported IR features in parser inputs, naked functions,
+ClamAV's i256). The final code compiles 553 modules differently from
+base.
 
 ## 2026-10-28: 64-bit immediates kept for tied loop reads where the loop has room
 

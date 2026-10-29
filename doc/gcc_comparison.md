@@ -111,6 +111,11 @@ constraints and reconciliation decisions together. A special-case local
 rename that overwrites another live value is not sufficient. Start with the
 existing allocator coalescing lead in TODO.md and keep experiments default-off.
 
+Done 2026-10-28: the character's join had no shared home because the
+multibyte arm holds a loop, and its frequencies tied. Both ASCII arms now
+load into the join's register, and the pointer no longer copies on the
+back edge (doc/regalloc.md, "Choosing locations").
+
 ### Fold a shared byte load into its signed extension
 
 Shootout `hash` has a byte load whose value feeds both a zero test and a signed

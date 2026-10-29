@@ -1948,7 +1948,7 @@ def _resolve_operands(
     num_constraints: int,
     pinned: ValueSet,
     last_uses: set[OpOperand],
-) -> list[Register]:
+) -> list[tuple[Value, Register]]:
     """Pass 2: Resolve remaining operands, free last uses.
 
     The operation reads all its operands at once, so a register given up by a
@@ -1958,8 +1958,8 @@ def _resolve_operands(
     A tied operand is the exception, its register passes straight to the result
     -- which is then pinned, so that a later reload cannot turn it out either.
 
-    Returns the registers the dying operands gave up, in operand order, for
-    the results to prefer.
+    Returns the dying operands with the registers they gave up, in operand
+    order, for the results to prefer.
     """
     dying: list[tuple[Value, Register]] = []
     for index in range(num_constraints):
@@ -2034,7 +2034,43 @@ def _resolve_operands(
 
     for value, register in dying:
         _free_register(state, value, register, " (last use)")
-    return [register for _, register in dying]
+    return dying
+
+
+def _carried_back(state: RegAllocState, result: Value, dying: Value) -> bool:
+    """Whether `result` flows back into `dying`, an argument of the header
+    of the loop being allocated, through the loop's block arguments.
+
+    Then `result` is the argument's next round, and taking its register
+    saves the copy on the back edge, as `_loop_local_clobbers()` lets a
+    desired register do: a clobber after the loop costs one preservation
+    at the exit instead.
+    """
+    flow = state.ctx.flow
+    if flow is None:
+        return False
+    loop = flow.loops.node2loop[state.block]
+    argument = _origin(state.ctx, dying)
+    if loop.depth == 0 or argument.owner is not loop.members[0]:
+        return False
+    members = state.ctx.loop_members[loop]
+    pending = [result]
+    seen: ValueSet = {result}
+    while pending:
+        value = pending.pop()
+        for use in value.uses:
+            if not isinstance(use, BlockEdgeOperand):
+                continue
+            dest = use.owner.dest
+            if dest not in members:
+                continue
+            target = dest.arguments[use.number]
+            if target is argument:
+                return True
+            if target not in seen and len(seen) < 32:
+                seen.add(target)
+                pending.append(target)
+    return False
 
 
 def _move_carried_value(
@@ -2086,7 +2122,7 @@ def _assign_results(
     operation: MIOperation,
     results: list[Value],
     pinned: ValueSet,
-    vacated: list[Register],
+    vacated: list[tuple[Value, Register]],
 ) -> None:
     """Pass 3: Assign registers to results.
 
@@ -2151,10 +2187,15 @@ def _assign_results(
             reuse = next(
                 (
                     vacated_register
-                    for vacated_register in vacated
+                    for vacated_value, vacated_register in vacated
                     if vacated_register in result_type.register_class
                     and _available(state.assigned_units, vacated_register)
-                    and not _clobbered(avoid_units, vacated_register)
+                    and not _clobbered(
+                        _loop_local_clobbers(state, avoid_units)
+                        if _carried_back(state, result, vacated_value)
+                        else avoid_units,
+                        vacated_register,
+                    )
                 ),
                 None,
             )
@@ -4058,7 +4099,14 @@ def _argument_register(
                     incoming[hint.register] = (
                         incoming.get(hint.register, 0.0) + hint.weight
                     )
-        return max(candidates, key=lambda register: incoming[register])
+        # On a tie the arms' shared home wins: SQLite's patternCompare
+        # weighs its two ASCII arms, which agree on the character's
+        # register, exactly as much as the multibyte arm, which cannot.
+        home = ctx.join_preferences.get(argument)
+        return max(
+            candidates,
+            key=lambda register: (incoming[register], register is home),
+        )
     # Two distinct destination identities may share one incoming value, or
     # different predecessors may use the same register for different values.
     # Preserve residency with a copy if a compatible register remains free.
@@ -4720,11 +4768,17 @@ def _restore_at_entry(ctx: RegAllocContext, block: Block, value: Value) -> None:
 
 
 def _hammock_joins(entry: Block) -> set[Block]:
-    """Small acyclic if regions whose only exit is their join.
+    """Small if regions whose only exit is their join.
 
-    Include nested conditionals and split edges, but do not speculate across
-    loop backedges, exits, or large control regions. RPO gives a cheap cycle
-    rejection and bounds the amount of graph inspected for each candidate.
+    Include nested conditionals, split edges and whole loops inside an arm,
+    such as patternCompare's loop over a multibyte character's continuation
+    bytes. The region is what the head dominates on the way to the join:
+    every edge goes to the join or to a block the head strictly dominates,
+    and an edge back in RPO is a loop's own back edge to a header inside
+    the region. A side exit, an edge back to the head or a block without
+    successors rejects the join, as does a join that is a loop header
+    itself; its back edges are not allocated when its arguments are. The
+    walk is bounded to 32 blocks.
     """
     order = _cfg_rpo(entry)
     positions = {block: index for index, block in enumerate(order)}
@@ -4735,6 +4789,8 @@ def _hammock_joins(entry: Block) -> set[Block]:
             continue
         head = dominators.immediate_dominator(join)
         if head is None or len(head.outs) != 2:
+            continue
+        if any(dominators.dominates(join, edge.source) for edge in join.ins):
             continue
         pending = [head]
         seen: set[Block] = set()
@@ -4748,10 +4804,23 @@ def _hammock_joins(entry: Block) -> set[Block]:
                 valid = False
                 break
             for edge in block.outs:
-                if not positions[block] < positions[edge.dest] <= positions[join]:
+                dest = edge.dest
+                if dest is join:
+                    if positions[block] < positions[join]:
+                        continue
                     valid = False
                     break
-                pending.append(edge.dest)
+                if (
+                    dest is head
+                    or not dominators.dominates(head, dest)
+                    or (
+                        positions[dest] <= positions[block]
+                        and not dominators.dominates(dest, block)
+                    )
+                ):
+                    valid = False
+                    break
+                pending.append(dest)
         if valid:
             joins.add(join)
     return joins
@@ -4788,7 +4857,14 @@ def _record_join_preferences(
             value = operand.value
             if edge is not outgoing and value.owner is bypass:
                 value = outgoing.operands[value.number].value
-            register = boundary.register.get(_origin(ctx, value))
+            # A fixed-register argument, such as a return value at the
+            # exit, is at home in its own register, wherever the arm
+            # happened to hold the value.
+            argument_type = argument.type
+            if isinstance(argument_type, FixedRegisterResult):
+                register = argument_type.register
+            else:
+                register = boundary.register.get(_origin(ctx, value))
             if register is not None:
                 ctx.join_preferences.setdefault(argument, register)
 

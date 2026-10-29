@@ -13,7 +13,7 @@ rank whole-function compiler totals. Keep allocator experiments default-off.
 | 2 | Shared doubling into LEA users, huffbench decoder | Implemented; validation in task-5 log | Exactly two displacement-only 64-bit LEAs absorb a pure doubling after source-register stability and exclusive-use checks. Flag-producing ADDs stay intact. |
 | 3 | Shared extending byte loads, Shootout `hash` | Trial rejected; negative result in task-5 log | Closed load/argument promotion passes semantic checks and helps hash, but raises full-suite executed bytes through mafft/anagram regressions. Retain split lowering until representation/allocation costs can be bounded. |
 | 4 | Implicit multiply constant placement, hmmer `sre_random` | Implemented; validation in task-5 log | A bounded late rewrite retargets an existing exclusive local MOVABS to RAX, removes its variable copy and proves the original source survives. Shared/hoisted constants and allocator policies stay unchanged. |
-| 5 | Character coalescing, sqlite3 `patternCompare` | High / large | GCC and llc keep the character/table result in eax; ours copies from r8 twice. Trace loop arguments, fixed demands and edge reconciliation. Extend the existing allocator lead rather than adding a function-specific rename. |
+| 5 | Character coalescing, sqlite3 `patternCompare` | Done 2026-10-28 | Hammock homes now reach joins whose arms hold loops and win frequency ties; a dying header argument's register serves its next round (doc/regalloc.md, "Choosing locations"). Left: joins with side exits, below. |
 | 6 | Cold register demand in hot leaf prologues, `sre_random` | High / medium-large | Avoid an unconditional save/restore for a register used only by initialization, or preserve it on cold paths with complete restore/CFI coverage. Keep the initialization-loop transform out of the estimate. |
 | 7 | Branch/SETCC flag reuse, sqlite3 `sqlite3MemCompare` | Medium / medium | Pre-zeroing destroys flags and causes a duplicate CMP; SETCC+MOVZX can retain them and unlock source-load folding. Price the dependent transformations together; GCC's lower call count is inlining, not this gain. |
 | 8 | Branch-only conjunction expansion, sqlite3 `likeFunc` | Smaller / medium | GCC's optimized GIMPLE retains boolean AND, then backend expansion branches directly on each pointer comparison. Preserve effects and poison semantics; compare extra branches against SETCC/AND cost. |
@@ -1763,12 +1763,26 @@ jumps. The parts, by owner:
   A narrow selector whose cases lie closer together unsigned is
   zero-extended before planning (doc/switch_lowering.md, "Selector
   extension").
-- **Copies the allocator does not coalesce (regalloc).** With the LLVM 23
-  IR, `patternCompare`'s hottest loop copies its loop-carried pointer
-  each round (`mov %r14,%rdx`, then `lea 0x1(%rdx),%r14` for llc's `inc
-  %rsi`) and loads the character into r8 to copy it into the argument
-  register eax twice; llc's loop is two instructions shorter. Find why the
-  load's result and the block argument got different registers.
+- **Copies the allocator does not coalesce (regalloc, done 2026-10-28
+  for `patternCompare`'s search loop).** Its character and pointer copies
+  are gone (doc/regalloc.md, "Choosing locations"; benchmark log,
+  "Coalescing join homes"). Left:
+  - A join whose region has a side exit gets no home. `patternCompare`'s
+    loop over the pattern loads each character into r14 and copies it
+    into r15, where the join keeps it across the recursive calls; the
+    end of the pattern returns from inside the region. Letting such
+    regions have a home removes the copy but moves blocks and adds a
+    static instruction elsewhere in the function: measure it suite-wide.
+  - The home is whatever the first allocated arm left the value in, even
+    a cold arm's; a hot arm that follows it pays a copy when the join
+    then picks another register by frequency (zstd's
+    `ZSTD_compressBlock_fast`). Choosing the home by allocated incoming
+    frequency fixed that and cost more in `ZSTD_decompressSequences`.
+  - `patternCompare` zero-extends a character it has just compared
+    against 128 (`mov %r12d,%r12d` before the table load): known bits,
+    not allocation.
+  - `sqlite3VdbeExec` and `sqlite3BtreeMoveto` execute more moves than
+    llc's code; most of the latter's are call argument setup.
 - **Stack accesses in place of pushes.** llc saves callee-saved registers
   with pushes where llpc spills around calls; llpc executes fewer stack
   accesses in all, but each rsp-relative access is three to seven bytes
