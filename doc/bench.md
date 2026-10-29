@@ -260,9 +260,9 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 
 ## External suites
 
-The compression corpus suites `zstd_bench` and `zlib_bench` are **not part of
-default or full benchmark rounds**. Run them only when the user explicitly
-asks for that suite. The examples below describe opt-in commands, not an
+The compression corpus suites `zstd_bench`, `zlib_bench` and `bzip2_bench` are
+**not part of default or full benchmark rounds**. Run them only when the user
+explicitly asks for that suite. The examples below describe opt-in commands, not an
 automatic extension of the default selection.
 
 `--external-flake [SUITE=]DIR[#PACKAGE]` (repeatable) builds a local locked
@@ -579,6 +579,24 @@ independent frame hash/decoder checks. For counts without timing, use
 
 The gzip wrapper here belongs to zlib. GNU gzip is a different program and
 code base, and would need its own separately requested suite.
+
+### bzip2 on the shared compression corpora
+
+`~/dev/bzip2_bench` is a separate split-flake suite using the same verified
+Silesia/Canterbury corpus derivation and restoration as zstd and zlib.
+Its README records the Sourceware stable release tag, peeled commit,
+fetch hash and licenses. The compiled target contains the portable libbz2
+sources and driver; workload references are independent of compiled variants.
+
+`--external-flake bzip2=~/dev/bzip2_bench` exposes `blocks`, `low-work` and
+`decode`. They cover block sizes 1/5/9, default and low sorting work factors,
+normal and small-memory decoding (the CLI's `-s` path), and full/small-buffer
+streaming. Every decode is checked byte for byte, with deterministic sizes
+and XXH64 output. There is no `bench.toml`; all workloads use timed defaults.
+References are regenerated only by `nix develop -c scripts/regen-references`,
+with clang/GCC agreement and independent Python bz2, bzip2 CLI and hash checks.
+For instruction counts without timing, use
+`-c llpc -c llc -e '' --code-bytes --profile-summary`.
 
 ### SPEC CPU2006 (redistributable sources)
 
