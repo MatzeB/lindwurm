@@ -41,6 +41,52 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: OpenSSL compiles with llpc: unit 161, 240 and the YMM ABI
+
+Branch `claude_3_openssl`, on main as `5982bef2` (carry chain state),
+`b2f1fda2` (target instructions) and `eb8a6c76` (vectors of 256 bits in YMM
+registers), measured as `0c70bc37` on codex2's `6043baaf`, the same trees;
+LLVM 23.1.0, `-march=native` (raptorlake), DynamoRIO under `nice` on CPUs
+0-3, no timing. A preliminary run in `~/bench_state_claude3_leads`; codex2's
+run in its own state is the official one.
+
+**Units.** llpc compiled 697 of the suite's 699 units before; unit 161
+(`crypto/ec/curve448/scalar.c`, flag repair of a carry chain) and unit 240
+(`crypto/evp/enc_b64_avx2.c`: AVX2 target intrinsics, `__m256i` arguments
+and results) failed. All 699 compile now, the other 697 to byte-identical
+assembly.
+
+**Elsewhere, against `6043baaf`, compiled code per function:** the 126
+programs of the default llvm-test-suite set (methcall fails in clang in
+both), zlib, zstd, xz with both range decoders and bzip2 compile to the
+same instructions and bytes in every function.
+
+**The suite**, all 22 workloads pass in both:
+
+| | llpc | llc |
+|---|---:|---:|
+| executed instructions | 179,730,408,586 | 156,399,835,515 |
+| executed bytes | 708,609,954,768 | 601,575,533,829 |
+| static instructions | 477,521 | 404,994 |
+| static bytes | 1,941,740 | 1,533,952 |
+
+llpc executes 14.9% more instructions than llc, by workload from x25519
+(3,186,229,741, llc 1,727,970,741), modexp (36,015,888,785, llc
+26,661,146,541) and rsa (+27.6%) to fewer in chacha20-poly1305
+(3,700,926,740, llc 4,277,561,273) and the SHA-1/SHA-256/SHA-512 hashes and
+HMACs (-8.1% to -1.9%). The functions with the most extra instructions,
+summed over the workloads: `bn_mul_add_words` +11,820,457,632 (modexp:
+21,948,991,530, llc 15,703,690,953; static 301, llc 201), `AES_encrypt`
++4,500,458,980, `bn_sqr_comba8` +3,109,183,164, `MOD_EXP_CTIME_COPY_FROM_PREBUF`
++1,162,518,040, `fe51_mul` +933,064,704 (x25519: 1,734,340,608, llc
+801,275,904), `AES_decrypt` +880,817,280, `bn_sqr_comba4` +818,973,372. The
+most fewer: `sha256_block_data_order` -769,245,056, `ChaCha20_ctr32`
+-608,325,243, `BN_ucmp` -504,535,199, `sha1_block_data_order` -413,011,760,
+`gcm_ghash_4bit` -371,909,808. This build's `bn_mul_add_words` multiplies
+32-bit halves without i128; its carries take a `cmp`, `setb` and `adc $0`
+each where llc reads the carry of the `add` (39 compares and `setb` there,
+llc 15).
+
 ## 2026-10-29: OpenSSL corpus suite, llc baseline and compiler coverage
 
 This is the **suite delivery phase** for `~/dev/openssl_bench`, branch
