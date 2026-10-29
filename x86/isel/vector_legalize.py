@@ -60,7 +60,11 @@ from x86.isel.integer_minmax import (
     minmax_opcode,
     packed_minmax,
 )
-from x86.isel.integer_multiply import PMADD_INTRINSICS, combine_word_products
+from x86.isel.integer_multiply import (
+    PMADD_INTRINSICS,
+    combine_word_high_products,
+    combine_word_products,
+)
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
 from x86.isel.vector import (
@@ -1417,6 +1421,7 @@ def legalize_x86_vectors(
     expanded = compose_shuffle_chains(function) or expanded
     expanded = combine_word_products(function, policy.features) or expanded
     expanded = expand_vector_intrinsics(function) or expanded
+    expanded = combine_word_high_products(function, policy.features) or expanded
     expanded = reduce_without_permutations(function) or expanded
     for block in function:
         for operation in tuple(block.operations):

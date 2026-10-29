@@ -233,6 +233,9 @@ insert; a constant-pool vector with relocations would be one load.
 
 Implemented operations:
 
+- The high halves of products of sign- or zero-extended words in dword
+  lanes become PMULHW or PMULHUW, their low halves PMULLW, for whole XMM
+  vectors and YMM ones with AVX2 (`combine_word_high_products()`).
 - Adjacent signed word products added into dword lanes become PMADDWD
   (VPMADDWD for AVX2 YMM vectors). `integer_multiply.py` matches an add of
   two multiplies of sign-extended even/odd shuffles before legalization

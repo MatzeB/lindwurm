@@ -313,6 +313,13 @@ vector operations before types are legalized, independent of them:
   selects each lane over the previous result in increasing lane order,
   starting from the supplied fallback. This keeps the highest active lane,
   preserves its bits, and returns the fallback for an empty mask.
+  `llvm.{u,s}{add,sub,mul}.with.overflow` of vectors become vector
+  arithmetic and a compare, as LLVM's expandUADDSUBO, expandSADDSUBO and
+  expandMULO: products of lanes up to 32 bits in twice the width, their
+  high half compared with zero or with the low half's sign; wider lanes
+  the scalar intrinsic each. The `extractvalue`s of the struct read the two
+  vectors directly, and an `extractelement` at a constant index the lane
+  that went in, so a flag nobody reads costs nothing.
 - Packed memory (`_packed_memory()` in `expand_vector_operations()`): the
   data layout packs lanes that are no whole bytes, lane 0 in the low bits,
   and pads the vector only to a whole byte, so a load or store of
@@ -361,6 +368,11 @@ splits its inputs. On x86, `combine_word_products()` recognizes adjacent
 signed word products from even/odd shuffles and represents their dword sum
 with the SSE2 or AVX2 PMADDWD intrinsic. This keeps the original packed
 inputs visible to selection; unsupported shapes retain generic arithmetic.
+After the intrinsics expand, `combine_word_high_products()` represents the
+high half of a product of extended words, `trunc(lshr(mul(ext, ext), 16))`,
+with PMULHW or PMULHUW, and the low halves of the same product with a word
+multiply, as LLVM's `combinePMULH()`; the overflow flag of word products
+comes out of that.
 
 A call of a target intrinsic (`llvm.x86.*`, `target_intrinsic()`) is legal
 or an error, never unrolled: unrolling `movmsk` has no meaning. Its vector

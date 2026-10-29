@@ -1,0 +1,1057 @@
+// RUN: --check-regalloc --start-before=isel.infinite_loops.end_infinite_loops
+// Arithmetic with an overflow flag on vectors: a sum or difference and a
+// compare of lanes, products of words as pmullw and pmulhw/pmulhuw, of
+// bytes and dwords in twice the width, of qwords one mul and seto per lane;
+// where only one lane's flag is read, one seto. Inputs from
+// vector_overflow.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare { <8 x i64>, <8 x i1> } @llvm.umul.with.overflow.v8i64(<8 x i64>, <8 x i64>)
+declare void @umul_v8i64(ptr, ptr, ptr, ptr)
+declare { <2 x i64>, <2 x i1> } @llvm.smul.with.overflow.v2i64(<2 x i64>, <2 x i64>)
+declare void @smul_v2i64(ptr, ptr, ptr, ptr)
+declare { <2 x i64>, <2 x i1> } @llvm.uadd.with.overflow.v2i64(<2 x i64>, <2 x i64>)
+declare void @uadd_v2i64(ptr, ptr, ptr, ptr)
+declare { <2 x i64>, <2 x i1> } @llvm.usub.with.overflow.v2i64(<2 x i64>, <2 x i64>)
+declare void @usub_v2i64(ptr, ptr, ptr, ptr)
+declare { <2 x i64>, <2 x i1> } @llvm.sadd.with.overflow.v2i64(<2 x i64>, <2 x i64>)
+declare void @sadd_v2i64(ptr, ptr, ptr, ptr)
+declare { <2 x i64>, <2 x i1> } @llvm.ssub.with.overflow.v2i64(<2 x i64>, <2 x i64>)
+declare void @ssub_v2i64(ptr, ptr, ptr, ptr)
+declare { <4 x i32>, <4 x i1> } @llvm.uadd.with.overflow.v4i32(<4 x i32>, <4 x i32>)
+declare void @uadd_v4i32(ptr, ptr, ptr, ptr)
+declare { <4 x i32>, <4 x i1> } @llvm.usub.with.overflow.v4i32(<4 x i32>, <4 x i32>)
+declare void @usub_v4i32(ptr, ptr, ptr, ptr)
+declare { <4 x i32>, <4 x i1> } @llvm.sadd.with.overflow.v4i32(<4 x i32>, <4 x i32>)
+declare void @sadd_v4i32(ptr, ptr, ptr, ptr)
+declare { <4 x i32>, <4 x i1> } @llvm.ssub.with.overflow.v4i32(<4 x i32>, <4 x i32>)
+declare void @ssub_v4i32(ptr, ptr, ptr, ptr)
+declare { <4 x i32>, <4 x i1> } @llvm.umul.with.overflow.v4i32(<4 x i32>, <4 x i32>)
+declare void @umul_v4i32(ptr, ptr, ptr, ptr)
+declare { <4 x i32>, <4 x i1> } @llvm.smul.with.overflow.v4i32(<4 x i32>, <4 x i32>)
+declare void @smul_v4i32(ptr, ptr, ptr, ptr)
+declare { <8 x i16>, <8 x i1> } @llvm.umul.with.overflow.v8i16(<8 x i16>, <8 x i16>)
+declare void @umul_v8i16(ptr, ptr, ptr, ptr)
+declare { <8 x i16>, <8 x i1> } @llvm.smul.with.overflow.v8i16(<8 x i16>, <8 x i16>)
+declare void @smul_v8i16(ptr, ptr, ptr, ptr)
+declare { <16 x i8>, <16 x i1> } @llvm.umul.with.overflow.v16i8(<16 x i8>, <16 x i8>)
+declare void @umul_v16i8(ptr, ptr, ptr, ptr)
+declare { <16 x i8>, <16 x i1> } @llvm.smul.with.overflow.v16i8(<16 x i8>, <16 x i8>)
+declare void @smul_v16i8(ptr, ptr, ptr, ptr)
+declare { <16 x i16>, <16 x i1> } @llvm.umul.with.overflow.v16i16(<16 x i16>, <16 x i16>)
+declare void @umul_v16i16(ptr, ptr, ptr, ptr) "target-features"="+avx2"
+declare { <16 x i16>, <16 x i1> } @llvm.smul.with.overflow.v16i16(<16 x i16>, <16 x i16>)
+declare void @smul_v16i16(ptr, ptr, ptr, ptr) "target-features"="+avx2"
+declare i32 @umul_v8i64_lane0(ptr, ptr, ptr)
+}
+g = import generic
+func @umul_v8i64 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.umul.with.overflow.v8i64:llvm<ptr> = g.global [@llvm.umul.with.overflow.v8i64]
+    %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<8 x i64>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <8 x i64>, <8 x i1> }>, %3:state = g.call [function_type=llvm<"{ <8 x i64>, <8 x i1> } (<8 x i64>, <8 x i64>)">] %llvm.umul.with.overflow.v8i64, %a, %b, %6
+    %r:llvm<<8 x i64>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<8 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<8 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// umul_v8i64:
+// 	.cfi_startproc
+// 	pushq	%rbp
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %rbp, -16
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r15, -24
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r14, -32
+// 	pushq	%r13
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %r13, -40
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 48
+// 	.cfi_offset %r12, -48
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 56
+// 	.cfi_offset %rbx, -56
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	movq	56(%rdx), %r8
+// 	movq	56(%rcx), %r9
+// 	movq	%r8, %rax
+// 	movq	%rdx, %r10
+// 	mulq	%r9
+// 	movq	%rax, %xmm0
+// 	movq	48(%r10), %r11
+// 	movq	48(%rcx), %rbx
+// 	movq	%r11, %rax
+// 	mulq	%rbx
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movq	40(%r10), %r14
+// 	movq	40(%rcx), %r15
+// 	movq	%r14, %rax
+// 	mulq	%r15
+// 	movq	%rax, %xmm0
+// 	movq	32(%r10), %r12
+// 	movq	32(%rcx), %r13
+// 	movq	%r12, %rax
+// 	mulq	%r13
+// 	movq	%rax, %xmm2
+// 	shufpd	$0, %xmm0, %xmm2
+// 	movq	24(%r10), %rbp
+// 	movq	%r8, (%rsp)
+// 	movq	24(%rcx), %r8
+// 	movq	%rbp, %rax
+// 	mulq	%r8
+// 	movq	%rax, %xmm0
+// 	movq	%r9, 8(%rsp)
+// 	movq	16(%r10), %r9
+// 	movq	%r11, 16(%rsp)
+// 	movq	16(%rcx), %r11
+// 	movq	%r9, %rax
+// 	mulq	%r11
+// 	movq	%rax, %xmm3
+// 	shufpd	$0, %xmm0, %xmm3
+// 	movq	%rbx, 24(%rsp)
+// 	movq	8(%r10), %rbx
+// 	movq	%r14, 32(%rsp)
+// 	movq	8(%rcx), %r14
+// 	movq	%rbx, %rax
+// 	mulq	%r14
+// 	movq	%rax, %xmm0
+// 	movq	(%r10), %rax
+// 	movq	(%rcx), %rcx
+// 	mulq	%rcx
+// 	movq	%rax, %xmm4
+// 	shufpd	$0, %xmm0, %xmm4
+// 	movups	%xmm4, (%rdi)
+// 	movups	%xmm3, 16(%rdi)
+// 	movups	%xmm2, 32(%rdi)
+// 	movups	%xmm1, 48(%rdi)
+// 	seto	(%rsi)
+// 	movq	%rbx, %rax
+// 	mulq	%r14
+// 	seto	1(%rsi)
+// 	movq	%r9, %rax
+// 	mulq	%r11
+// 	seto	2(%rsi)
+// 	movq	%rbp, %rax
+// 	mulq	%r8
+// 	seto	3(%rsi)
+// 	movq	%r12, %rax
+// 	mulq	%r13
+// 	seto	4(%rsi)
+// 	movq	32(%rsp), %rax
+// 	mulq	%r15
+// 	seto	5(%rsi)
+// 	movq	16(%rsp), %rax
+// 	movq	24(%rsp), %rcx
+// 	mulq	%rcx
+// 	seto	6(%rsi)
+// 	movq	(%rsp), %rax
+// 	movq	8(%rsp), %rcx
+// 	mulq	%rcx
+// 	seto	7(%rsi)
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 56
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 48
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 40
+// 	popq	%r13
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	popq	%rbp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @smul_v2i64 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.smul.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.smul.with.overflow.v2i64]
+    %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.smul.with.overflow.v2i64, %a, %b, %6
+    %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<2 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// smul_v2i64:
+// 	.cfi_startproc
+// 	movups	(%rdx), %xmm0
+// 	movups	(%rcx), %xmm1
+// 	movq	%xmm0, %rax
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rcx
+// 	movaps	%xmm1, %xmm0
+// 	psrldq	$8, %xmm0
+// 	movq	%xmm0, %rdx
+// 	movq	%rcx, %r8
+// 	imulq	%rdx, %r8
+// 	movq	%r8, %xmm0
+// 	movq	%xmm1, %r8
+// 	imulq	%r8, %rax
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movups	%xmm1, (%rdi)
+// 	seto	(%rsi)
+// 	imulq	%rdx, %rcx
+// 	seto	1(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uadd_v2i64 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.uadd.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.uadd.with.overflow.v2i64]
+    %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.uadd.with.overflow.v2i64, %a, %b, %6
+    %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<2 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// uadd_v2i64:
+// 	.cfi_startproc
+// 	movq	8(%rdx), %rax
+// 	movq	(%rdx), %rdx
+// 	movq	%rax, %r8
+// 	addq	8(%rcx), %r8
+// 	movq	%rdx, %r9
+// 	addq	(%rcx), %r9
+// 	cmpq	%rdx, %r9
+// 	movq	%r9, (%rdi)
+// 	movq	%r8, 8(%rdi)
+// 	setb	(%rsi)
+// 	cmpq	%rax, %r8
+// 	setb	1(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @usub_v2i64 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.usub.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.usub.with.overflow.v2i64]
+    %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.usub.with.overflow.v2i64, %a, %b, %6
+    %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<2 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// usub_v2i64:
+// 	.cfi_startproc
+// 	movq	8(%rdx), %rax
+// 	movq	(%rdx), %rdx
+// 	movq	8(%rcx), %r8
+// 	movq	(%rcx), %rcx
+// 	movq	%rax, %r9
+// 	subq	%r8, %r9
+// 	subq	%rcx, %rdx
+// 	movq	%rdx, (%rdi)
+// 	movq	%r9, 8(%rdi)
+// 	setb	(%rsi)
+// 	cmpq	%r8, %rax
+// 	setb	1(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sadd_v2i64 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.sadd.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.sadd.with.overflow.v2i64]
+    %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.sadd.with.overflow.v2i64, %a, %b, %6
+    %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<2 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// sadd_v2i64:
+// 	.cfi_startproc
+// 	movq	8(%rdx), %rax
+// 	movq	(%rdx), %rdx
+// 	movq	8(%rcx), %r8
+// 	movq	(%rcx), %rcx
+// 	leaq	(%rdx,%rcx), %r9
+// 	xorl	%r10d, %r10d
+// 	cmpq	%rdx, %r9
+// 	movq	%r9, (%rdi)
+// 	setl	%r10b
+// 	xorl	%edx, %edx
+// 	testq	%rcx, %rcx
+// 	sets	%dl
+// 	xorl	%edx, %r10d
+// 	leaq	(%rax,%r8), %rcx
+// 	movq	%rcx, 8(%rdi)
+// 	xorl	%edx, %edx
+// 	cmpq	%rax, %rcx
+// 	movb	%r10b, (%rsi)
+// 	setl	%dl
+// 	xorl	%eax, %eax
+// 	testq	%r8, %r8
+// 	sets	%al
+// 	xorl	%eax, %edx
+// 	movb	%dl, 1(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @ssub_v2i64 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.ssub.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.ssub.with.overflow.v2i64]
+    %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.ssub.with.overflow.v2i64, %a, %b, %6
+    %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<2 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// ssub_v2i64:
+// 	.cfi_startproc
+// 	movq	8(%rdx), %rax
+// 	movq	(%rdx), %rdx
+// 	movq	8(%rcx), %r8
+// 	movq	(%rcx), %rcx
+// 	movq	%rdx, %r9
+// 	subq	%rcx, %r9
+// 	xorl	%r10d, %r10d
+// 	cmpq	%rdx, %r9
+// 	movq	%r9, (%rdi)
+// 	setl	%r10b
+// 	xorl	%edx, %edx
+// 	testq	%rcx, %rcx
+// 	setg	%dl
+// 	xorl	%edx, %r10d
+// 	movq	%rax, %rcx
+// 	subq	%r8, %rcx
+// 	movq	%rcx, 8(%rdi)
+// 	xorl	%edx, %edx
+// 	cmpq	%rax, %rcx
+// 	movb	%r10b, (%rsi)
+// 	setl	%dl
+// 	xorl	%eax, %eax
+// 	testq	%r8, %r8
+// 	setg	%al
+// 	xorl	%eax, %edx
+// 	movb	%dl, 1(%rsi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @uadd_v4i32 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.uadd.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.uadd.with.overflow.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.uadd.with.overflow.v4i32, %a, %b, %6
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<4 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// uadd_v4i32:
+// 	.cfi_startproc
+// 	movups	(%rdx), %xmm0
+// 	movups	(%rcx), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	paddd	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	movups	.Lconst.uadd_v4i32.v128.80000000800000008000000080000000(%rip), %xmm1
+// 	xorps	%xmm1, %xmm2
+// 	xorps	%xmm1, %xmm0
+// 	pcmpgtd	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packssdw	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	packsswb	%xmm1, %xmm0
+// 	andps	.Lconst.uadd_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
+// 	movss	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.uadd_v4i32.v128.00000000000000000000000001010101:
+// 	.quad	16843009
+// 	.zero	8
+// .section	.rodata
+// .Lconst.uadd_v4i32.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// ```
+func @usub_v4i32 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.usub.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.usub.with.overflow.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.usub.with.overflow.v4i32, %a, %b, %6
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<4 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// usub_v4i32:
+// 	.cfi_startproc
+// 	movups	(%rdx), %xmm0
+// 	movups	(%rcx), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	psubd	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	movups	.Lconst.usub_v4i32.v128.80000000800000008000000080000000(%rip), %xmm2
+// 	xorps	%xmm2, %xmm0
+// 	xorps	%xmm2, %xmm1
+// 	pcmpgtd	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	packssdw	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packsswb	%xmm0, %xmm1
+// 	andps	.Lconst.usub_v4i32.v128.00000000000000000000000001010101(%rip), %xmm1
+// 	movss	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.usub_v4i32.v128.00000000000000000000000001010101:
+// 	.quad	16843009
+// 	.zero	8
+// .section	.rodata
+// .Lconst.usub_v4i32.v128.80000000800000008000000080000000:
+// 	.quad	9223372039002259456
+// 	.quad	9223372039002259456
+// ```
+func @sadd_v4i32 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.sadd.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.sadd.with.overflow.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.sadd.with.overflow.v4i32, %a, %b, %6
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<4 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// sadd_v4i32:
+// 	.cfi_startproc
+// 	movups	(%rdx), %xmm0
+// 	movups	(%rcx), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	paddd	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	pcmpgtd	%xmm2, %xmm0
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtd	%xmm1, %xmm2
+// 	xorps	%xmm2, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packssdw	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	packsswb	%xmm1, %xmm0
+// 	andps	.Lconst.sadd_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
+// 	movss	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sadd_v4i32.v128.00000000000000000000000001010101:
+// 	.quad	16843009
+// 	.zero	8
+// ```
+func @ssub_v4i32 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.ssub.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.ssub.with.overflow.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.ssub.with.overflow.v4i32, %a, %b, %6
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<4 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// ssub_v4i32:
+// 	.cfi_startproc
+// 	movups	(%rdx), %xmm0
+// 	movups	(%rcx), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	psubd	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	pcmpgtd	%xmm2, %xmm0
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtd	%xmm2, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packssdw	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	packsswb	%xmm1, %xmm0
+// 	andps	.Lconst.ssub_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
+// 	movss	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.ssub_v4i32.v128.00000000000000000000000001010101:
+// 	.quad	16843009
+// 	.zero	8
+// ```
+func @umul_v4i32 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.umul.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.umul.with.overflow.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.umul.with.overflow.v4i32, %a, %b, %6
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<4 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// umul_v4i32:
+// 	.cfi_startproc
+// 	movsd	(%rdx), %xmm0
+// 	movsd	8(%rdx), %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	punpckldq	%xmm2, %xmm0
+// 	movsd	(%rcx), %xmm3
+// 	punpckldq	%xmm2, %xmm3
+// 	pmuludq	%xmm3, %xmm0
+// 	movsd	8(%rcx), %xmm3
+// 	punpckldq	%xmm2, %xmm1
+// 	punpckldq	%xmm2, %xmm3
+// 	pmuludq	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm3
+// 	shufps	$136, %xmm1, %xmm3
+// 	movups	%xmm3, (%rdi)
+// 	psrlq	$32, %xmm0
+// 	psrlq	$32, %xmm1
+// 	shufps	$136, %xmm1, %xmm0
+// 	pcmpeqd	%xmm2, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packssdw	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	packsswb	%xmm1, %xmm0
+// 	andps	.Lconst.umul_v4i32.v128.00000000000000000000000001010101(%rip), %xmm0
+// 	movss	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.umul_v4i32.v128.00000000000000000000000001010101:
+// 	.quad	16843009
+// 	.zero	8
+// ```
+func @smul_v4i32 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.smul.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.smul.with.overflow.v4i32]
+    %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.smul.with.overflow.v4i32, %a, %b, %6
+    %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<4 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// smul_v4i32:
+// 	.cfi_startproc
+// 	movsd	(%rcx), %xmm0
+// 	movsd	8(%rcx), %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	xorps	%xmm3, %xmm3
+// 	pcmpgtd	%xmm0, %xmm3
+// 	punpckldq	%xmm3, %xmm0
+// 	movsd	(%rdx), %xmm3
+// 	xorps	%xmm4, %xmm4
+// 	pcmpgtd	%xmm3, %xmm4
+// 	punpckldq	%xmm4, %xmm3
+// 	movaps	%xmm3, %xmm4
+// 	psrlq	$32, %xmm4
+// 	pmuludq	%xmm0, %xmm4
+// 	movaps	%xmm3, %xmm5
+// 	pmuludq	%xmm0, %xmm5
+// 	psrlq	$32, %xmm0
+// 	pmuludq	%xmm0, %xmm3
+// 	paddq	%xmm4, %xmm3
+// 	movsd	8(%rdx), %xmm0
+// 	xorps	%xmm4, %xmm4
+// 	pcmpgtd	%xmm1, %xmm4
+// 	punpckldq	%xmm4, %xmm1
+// 	pcmpgtd	%xmm0, %xmm2
+// 	punpckldq	%xmm2, %xmm0
+// 	movaps	%xmm1, %xmm2
+// 	psrlq	$32, %xmm2
+// 	movaps	%xmm0, %xmm4
+// 	pmuludq	%xmm2, %xmm4
+// 	movaps	%xmm0, %xmm2
+// 	psrlq	$32, %xmm2
+// 	pmuludq	%xmm1, %xmm2
+// 	paddq	%xmm2, %xmm4
+// 	pmuludq	%xmm1, %xmm0
+// 	psllq	$32, %xmm3
+// 	paddq	%xmm3, %xmm5
+// 	psllq	$32, %xmm4
+// 	paddq	%xmm4, %xmm0
+// 	movaps	%xmm5, %xmm1
+// 	psrlq	$32, %xmm1
+// 	shufps	$136, %xmm0, %xmm5
+// 	psrlq	$32, %xmm0
+// 	shufps	$136, %xmm0, %xmm1
+// 	movups	%xmm5, (%rdi)
+// 	psrad	$31, %xmm5
+// 	pcmpeqd	%xmm5, %xmm1
+// 	pcmpeqd	%xmm0, %xmm0
+// 	xorps	%xmm0, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	packssdw	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packsswb	%xmm0, %xmm1
+// 	andps	.Lconst.smul_v4i32.v128.00000000000000000000000001010101(%rip), %xmm1
+// 	movss	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.smul_v4i32.v128.00000000000000000000000001010101:
+// 	.quad	16843009
+// 	.zero	8
+// ```
+func @umul_v8i16 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.umul.with.overflow.v8i16:llvm<ptr> = g.global [@llvm.umul.with.overflow.v8i16]
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <8 x i16>, <8 x i1> }>, %3:state = g.call [function_type=llvm<"{ <8 x i16>, <8 x i1> } (<8 x i16>, <8 x i16>)">] %llvm.umul.with.overflow.v8i16, %a, %b, %6
+    %r:llvm<<8 x i16>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<8 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<8 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// umul_v8i16:
+// 	.cfi_startproc
+// 	movups	(%rdx), %xmm0
+// 	movups	(%rcx), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pmullw	%xmm1, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	pmulhuw	%xmm1, %xmm0
+// 	xorps	%xmm1, %xmm1
+// 	pcmpeqw	%xmm1, %xmm0
+// 	pcmpeqd	%xmm1, %xmm1
+// 	xorps	%xmm1, %xmm0
+// 	movaps	%xmm0, %xmm1
+// 	packsswb	%xmm0, %xmm1
+// 	andps	.Lconst.umul_v8i16.v128.00000000000000000101010101010101(%rip), %xmm1
+// 	movsd	%xmm1, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.umul_v8i16.v128.00000000000000000101010101010101:
+// 	.quad	72340172838076673
+// 	.zero	8
+// ```
+func @smul_v8i16 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.smul.with.overflow.v8i16:llvm<ptr> = g.global [@llvm.smul.with.overflow.v8i16]
+    %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <8 x i16>, <8 x i1> }>, %3:state = g.call [function_type=llvm<"{ <8 x i16>, <8 x i1> } (<8 x i16>, <8 x i16>)">] %llvm.smul.with.overflow.v8i16, %a, %b, %6
+    %r:llvm<<8 x i16>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<8 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<8 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// smul_v8i16:
+// 	.cfi_startproc
+// 	movups	(%rdx), %xmm0
+// 	movups	(%rcx), %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	pmulhw	%xmm1, %xmm2
+// 	pmullw	%xmm1, %xmm0
+// 	movups	%xmm0, (%rdi)
+// 	psraw	$15, %xmm0
+// 	pcmpeqw	%xmm0, %xmm2
+// 	pcmpeqd	%xmm0, %xmm0
+// 	xorps	%xmm0, %xmm2
+// 	movaps	%xmm2, %xmm0
+// 	packsswb	%xmm2, %xmm0
+// 	andps	.Lconst.smul_v8i16.v128.00000000000000000101010101010101(%rip), %xmm0
+// 	movsd	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.smul_v8i16.v128.00000000000000000101010101010101:
+// 	.quad	72340172838076673
+// 	.zero	8
+// ```
+func @umul_v16i8 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.umul.with.overflow.v16i8:llvm<ptr> = g.global [@llvm.umul.with.overflow.v16i8]
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <16 x i8>, <16 x i1> }>, %3:state = g.call [function_type=llvm<"{ <16 x i8>, <16 x i1> } (<16 x i8>, <16 x i8>)">] %llvm.umul.with.overflow.v16i8, %a, %b, %6
+    %r:llvm<<16 x i8>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<16 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<16 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// umul_v16i8:
+// 	.cfi_startproc
+// 	movsd	(%rdx), %xmm0
+// 	movsd	8(%rdx), %xmm1
+// 	movsd	(%rcx), %xmm2
+// 	movsd	8(%rcx), %xmm3
+// 	xorps	%xmm4, %xmm4
+// 	punpcklbw	%xmm4, %xmm0
+// 	punpcklbw	%xmm4, %xmm2
+// 	pmullw	%xmm2, %xmm0
+// 	punpcklbw	%xmm4, %xmm1
+// 	punpcklbw	%xmm4, %xmm3
+// 	pmullw	%xmm3, %xmm1
+// 	movaps	%xmm0, %xmm2
+// 	psllw	$8, %xmm2
+// 	psraw	$8, %xmm2
+// 	movaps	%xmm2, %xmm3
+// 	packsswb	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm2
+// 	psllw	$8, %xmm2
+// 	psraw	$8, %xmm2
+// 	movaps	%xmm2, %xmm5
+// 	packsswb	%xmm2, %xmm5
+// 	punpcklqdq	%xmm5, %xmm3
+// 	movups	%xmm3, (%rdi)
+// 	psrlw	$8, %xmm0
+// 	psllw	$8, %xmm0
+// 	psraw	$8, %xmm0
+// 	movaps	%xmm0, %xmm2
+// 	packsswb	%xmm0, %xmm2
+// 	psrlw	$8, %xmm1
+// 	psllw	$8, %xmm1
+// 	psraw	$8, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	packsswb	%xmm1, %xmm0
+// 	punpcklqdq	%xmm0, %xmm2
+// 	pcmpeqb	%xmm4, %xmm2
+// 	pcmpeqd	%xmm0, %xmm0
+// 	xorps	%xmm0, %xmm2
+// 	andps	.Lconst.umul_v16i8.v128.01010101010101010101010101010101(%rip), %xmm2
+// 	movups	%xmm2, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.umul_v16i8.v128.01010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @smul_v16i8 {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.smul.with.overflow.v16i8:llvm<ptr> = g.global [@llvm.smul.with.overflow.v16i8]
+    %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <16 x i8>, <16 x i1> }>, %3:state = g.call [function_type=llvm<"{ <16 x i8>, <16 x i1> } (<16 x i8>, <16 x i8>)">] %llvm.smul.with.overflow.v16i8, %a, %b, %6
+    %r:llvm<<16 x i8>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<16 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<16 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// smul_v16i8:
+// 	.cfi_startproc
+// 	xorps	%xmm0, %xmm0
+// 	movsd	(%rdx), %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtb	%xmm1, %xmm2
+// 	punpcklbw	%xmm2, %xmm1
+// 	movsd	(%rcx), %xmm2
+// 	xorps	%xmm3, %xmm3
+// 	pcmpgtb	%xmm2, %xmm3
+// 	punpcklbw	%xmm3, %xmm2
+// 	movsd	8(%rdx), %xmm3
+// 	pmullw	%xmm2, %xmm1
+// 	xorps	%xmm2, %xmm2
+// 	pcmpgtb	%xmm3, %xmm2
+// 	punpcklbw	%xmm2, %xmm3
+// 	movsd	8(%rcx), %xmm2
+// 	pcmpgtb	%xmm2, %xmm0
+// 	punpcklbw	%xmm0, %xmm2
+// 	pmullw	%xmm2, %xmm3
+// 	movaps	%xmm1, %xmm0
+// 	psllw	$8, %xmm0
+// 	psraw	$8, %xmm0
+// 	movaps	%xmm0, %xmm2
+// 	packsswb	%xmm0, %xmm2
+// 	movaps	%xmm3, %xmm0
+// 	psllw	$8, %xmm0
+// 	psraw	$8, %xmm0
+// 	movaps	%xmm0, %xmm4
+// 	packsswb	%xmm0, %xmm4
+// 	punpcklqdq	%xmm4, %xmm2
+// 	movups	%xmm2, (%rdi)
+// 	psrlw	$8, %xmm1
+// 	psllw	$8, %xmm1
+// 	psraw	$8, %xmm1
+// 	movaps	%xmm1, %xmm0
+// 	packsswb	%xmm1, %xmm0
+// 	psrlw	$8, %xmm3
+// 	psllw	$8, %xmm3
+// 	psraw	$8, %xmm3
+// 	movaps	%xmm3, %xmm1
+// 	packsswb	%xmm3, %xmm1
+// 	punpcklqdq	%xmm1, %xmm0
+// 	psrlw	$7, %xmm2
+// 	movups	.Lconst.smul_v16i8.v128.01010101010101010101010101010101(%rip), %xmm1
+// 	andps	%xmm1, %xmm2
+// 	xorps	%xmm1, %xmm2
+// 	psubb	%xmm1, %xmm2
+// 	pcmpeqb	%xmm2, %xmm0
+// 	pcmpeqd	%xmm2, %xmm2
+// 	xorps	%xmm2, %xmm0
+// 	andps	%xmm1, %xmm0
+// 	movups	%xmm0, (%rsi)
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.smul_v16i8.v128.01010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @umul_v16i16 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.umul.with.overflow.v16i16:llvm<ptr> = g.global [@llvm.umul.with.overflow.v16i16]
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<16 x i16>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <16 x i16>, <16 x i1> }>, %3:state = g.call [function_type=llvm<"{ <16 x i16>, <16 x i1> } (<16 x i16>, <16 x i16>)">] %llvm.umul.with.overflow.v16i16, %a, %b, %6
+    %r:llvm<<16 x i16>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<16 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<16 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// umul_v16i16:
+// 	.cfi_startproc
+// 	vmovups	(%rdx), %ymm0
+// 	vmovups	(%rcx), %ymm1
+// 	vpmullw	%ymm1, %ymm0, %ymm2
+// 	vmovups	%ymm2, (%rdi)
+// 	vpmulhuw	%ymm1, %ymm0, %ymm0
+// 	vxorps	%ymm1, %ymm1, %ymm1
+// 	vpcmpeqw	%ymm1, %ymm0, %ymm0
+// 	vpcmpeqd	%ymm1, %ymm1, %ymm1
+// 	vxorps	%ymm1, %ymm0, %ymm0
+// 	vextracti128	$1, %ymm0, %xmm1
+// 	vpacksswb	%xmm1, %xmm0, %xmm1
+// 	vandps	.Lconst.umul_v16i16.v128.01010101010101010101010101010101(%rip), %xmm1, %xmm1
+// 	vmovups	%xmm1, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.umul_v16i16.v128.01010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @smul_v16i16 {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %llvm.smul.with.overflow.v16i16:llvm<ptr> = g.global [@llvm.smul.with.overflow.v16i16]
+    %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %pa, %0
+    %b:llvm<<16 x i16>>, %2:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <16 x i16>, <16 x i1> }>, %3:state = g.call [function_type=llvm<"{ <16 x i16>, <16 x i1> } (<16 x i16>, <16 x i16>)">] %llvm.smul.with.overflow.v16i16, %a, %b, %6
+    %r:llvm<<16 x i16>> = g.extract_value [indices=(0)] %pair
+    %4:state = g.store [align=1] %r, %out, %3
+    %o:llvm<<16 x i1>> = g.extract_value [indices=(1)] %pair
+    %bytes:llvm<<16 x i8>> = g.zext %o
+    %5:state = g.store [align=1] %bytes, %flags, %4
+    %6:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// smul_v16i16:
+// 	.cfi_startproc
+// 	vmovups	(%rdx), %ymm0
+// 	vmovups	(%rcx), %ymm1
+// 	vpmulhw	%ymm1, %ymm0, %ymm2
+// 	vpmullw	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vpsraw	$15, %ymm0, %ymm0
+// 	vpcmpeqw	%ymm0, %ymm2, %ymm2
+// 	vpcmpeqd	%ymm0, %ymm0, %ymm0
+// 	vxorps	%ymm0, %ymm2, %ymm2
+// 	vextracti128	$1, %ymm2, %xmm0
+// 	vpacksswb	%xmm0, %xmm2, %xmm0
+// 	vandps	.Lconst.smul_v16i16.v128.01010101010101010101010101010101(%rip), %xmm0, %xmm0
+// 	vmovups	%xmm0, (%rsi)
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.smul_v16i16.v128.01010101010101010101010101010101:
+// 	.quad	72340172838076673
+// 	.quad	72340172838076673
+// ```
+func @umul_v8i64_lane0 {
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %llvm.umul.with.overflow.v8i64:llvm<ptr> = g.global [@llvm.umul.with.overflow.v8i64]
+    %a:llvm<<8 x i64>>, %2:state = g.load [align=1] %pa, %0
+    %b:llvm<<8 x i64>>, %3:state = g.load [align=1] %pb, %0
+    %pair:llvm<{ <8 x i64>, <8 x i1> }>, %4:state = g.call [function_type=llvm<"{ <8 x i64>, <8 x i1> } (<8 x i64>, <8 x i64>)">] %llvm.umul.with.overflow.v8i64, %a, %b, %6
+    %r:llvm<<8 x i64>> = g.extract_value [indices=(0)] %pair
+    %5:state = g.store [align=1] %r, %out, %4
+    %o:llvm<<8 x i1>> = g.extract_value [indices=(1)] %pair
+    %bit:llvm<i1> = g.extract_element %o, %1
+    %flag:llvm<i32> = g.zext %bit
+    %6:state = g.state_join %2:state, %3:state
+    g.return
+    > ^exit %5, %flag
+  ^exit(%7:state, %8:llvm<i32>):
+}
+// ```output
+// umul_v8i64_lane0:
+// 	.cfi_startproc
+// 	movq	56(%rsi), %rax
+// 	movq	56(%rdx), %rcx
+// 	movq	%rdx, %r8
+// 	mulq	%rcx
+// 	movq	%rax, %xmm0
+// 	movq	48(%rsi), %rax
+// 	movq	48(%r8), %rcx
+// 	mulq	%rcx
+// 	movq	%rax, %xmm1
+// 	shufpd	$0, %xmm0, %xmm1
+// 	movq	40(%rsi), %rax
+// 	movq	40(%r8), %rcx
+// 	mulq	%rcx
+// 	movq	%rax, %xmm0
+// 	movq	32(%rsi), %rax
+// 	movq	32(%r8), %rcx
+// 	mulq	%rcx
+// 	movq	%rax, %xmm2
+// 	shufpd	$0, %xmm0, %xmm2
+// 	movq	24(%rsi), %rax
+// 	movq	24(%r8), %rcx
+// 	mulq	%rcx
+// 	movq	%rax, %xmm0
+// 	movq	16(%rsi), %rax
+// 	movq	16(%r8), %rcx
+// 	mulq	%rcx
+// 	movq	%rax, %xmm3
+// 	shufpd	$0, %xmm0, %xmm3
+// 	movq	8(%rsi), %rax
+// 	movq	8(%r8), %rcx
+// 	mulq	%rcx
+// 	movq	%rax, %xmm0
+// 	movq	(%rsi), %rax
+// 	movq	(%r8), %r8
+// 	mulq	%r8
+// 	movq	%rax, %xmm4
+// 	shufpd	$0, %xmm0, %xmm4
+// 	movups	%xmm4, (%rdi)
+// 	movups	%xmm3, 16(%rdi)
+// 	movups	%xmm2, 32(%rdi)
+// 	movups	%xmm1, 48(%rdi)
+// 	seto	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

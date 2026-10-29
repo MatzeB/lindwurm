@@ -20,6 +20,17 @@ LLVM expands them before type legalization:
   SelectionDAGBuilder's expansion instead, as LLVM does for every mask:
   the lanes' numbers counted down from the number of lanes, selected under
   the mask, their unsigned maximum taken from the number of lanes.
+- `llvm.{u,s}{add,sub,mul}.with.overflow` of vectors become the vector
+  arithmetic and a vector compare for the overflow lanes, as LLVM's
+  expandUADDSUBO, expandSADDSUBO and expandMULO: an unsigned sum overflows
+  where it is below an operand, a difference where the minuend is below the
+  subtrahend; a signed sum where `sum < a` differs from `b < 0`, a
+  difference where `difference < a` differs from `b > 0`. Products of lanes
+  up to 32 bits are taken in twice the width: the unsigned one overflows
+  where its high half is not zero, the signed one where it is not the sign
+  extension of its low half. Wider lanes call the scalar intrinsic each,
+  `mul` and `seto` on x86. The `{vector, mask}` result is put together with
+  `insertvalue`, whose `extractvalue`s read the two vectors.
 
 The caller replaces nothing else; `expand_vector_intrinsics()` returns
 whether it changed the function.
@@ -27,15 +38,29 @@ whether it changed the function.
 
 from __future__ import annotations
 
-from ir.ir import Operation, Value
+from ir.ir import Operation, OpOperand, Value, ValueProducer
+from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import emit_before, replace_pure
-from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
-from llvm_ir.types import FunctionType, IntegerType, VectorType
+from llvm_ir.constants import (
+    Constant,
+    ConstantAggregateZero,
+    ConstantInt,
+    ConstantVector,
+    UndefValue,
+)
+from llvm_ir.instructions import Predicate
+from llvm_ir.types import FunctionType, IntegerType, StructType, VectorType
 from mir.mifunction import MIFunction
 
 from .rewrite import declare_function
+
+# The name parts of the arithmetic intrinsics with an overflow flag.
+_WITH_OVERFLOW = [
+    [kind, "with", "overflow"]
+    for kind in ("uadd", "usub", "sadd", "ssub", "umul", "smul")
+]
 
 # Floating-point reductions with a start value, by the step of each lane.
 _ORDERED_REDUCTIONS = {"fadd": ops.I_FAdd, "fmul": ops.I_FMul}
@@ -177,6 +202,188 @@ def _last_active_lane(operation: Operation) -> Operation:
     return result
 
 
+def _with_overflow(operation: Operation) -> None:
+    name = _call_name(operation)
+    arguments = g.call_arguments(operation)
+    typ = g.attr(operation, "function_type").return_type
+    if (
+        not isinstance(typ, StructType)
+        or len(typ.contained_types) != 2
+        or len(arguments) != 2
+    ):
+        raise ValueError(f"Invalid {name}")
+    vector_type, mask_type = typ.contained_types
+    if (
+        not isinstance(vector_type, VectorType)
+        or vector_type.scalable
+        or not isinstance(vector_type.element_type, IntegerType)
+        or mask_type != VectorType(IntegerType(1), vector_type.num_elements)
+        or any(g.value_type(argument) != vector_type for argument in arguments)
+    ):
+        raise ValueError(f"Invalid {name}")
+    a, b = arguments
+    kind = name.split(".")[1]
+    result: Operation
+    overflow: Operation
+    if kind in ("umul", "smul"):
+        if vector_type.element_type.bits <= 32:
+            result, overflow = _wide_product(operation, kind == "smul", a, b)
+        else:
+            result, overflow = _lane_products(operation, name, a, b)
+    else:
+        arithmetic = ops.I_Add if kind.endswith("add") else ops.I_Sub
+        result = emit_before(operation, arithmetic, vector_type, (a, b))
+        if kind == "uadd":
+            overflow = _compare(operation, Predicate.ULT, result, a)
+        elif kind == "usub":
+            overflow = _compare(operation, Predicate.ULT, a, b)
+        else:
+            below = _compare(operation, Predicate.SLT, result, a)
+            zero = ConstantAggregateZero(vector_type)
+            sign = _compare(
+                operation, Predicate.SLT if kind == "sadd" else Predicate.SGT, b, zero
+            )
+            overflow = emit_before(operation, ops.I_Xor, mask_type, (below, sign))
+    parts = (result, overflow)
+    for use in list(g.result_value(operation).uses):
+        if not isinstance(use, OpOperand):
+            continue
+        user = use.owner
+        if user.name is ops.I_ExtractValue and g.attr(user, "indices") in ((0,), (1,)):
+            replace_uses_with(
+                user.results[0], parts[g.attr(user, "indices")[0]].results[0]
+            )
+            invalidate_operation(user)
+    for part in parts:
+        _forward_lanes(part)
+    if g.result_value(operation).uses:
+        pair = emit_before(
+            operation, ops.I_InsertValue, typ, (UndefValue(typ), result), indices=(0,)
+        )
+        replace_pure(
+            operation,
+            emit_before(
+                operation, ops.I_InsertValue, typ, (pair, overflow), indices=(1,)
+            ),
+        )
+    else:
+        # Nothing reads the struct any more; only its state goes on.
+        replace_pure(operation, result)
+
+
+def _forward_lanes(vector: Operation) -> None:
+    """Read the lanes that `vector`'s readers extract at a constant index
+    from the `insertelement`s that put them in, so that lanes nobody reads
+    need not be computed and the mask is not a vector for one lane."""
+    for use in list(vector.results[0].uses):
+        if not isinstance(use, OpOperand) or use.number != 0:
+            continue
+        user = use.owner
+        if user.name is not ops.I_ExtractElement:
+            continue
+        index = g.int_constant(user.operands[1].value)
+        source: ValueProducer = vector
+        while (
+            index is not None
+            and isinstance(source, Operation)
+            and source.name is ops.I_InsertElement
+        ):
+            if g.int_constant(source.operands[2].value) == index:
+                replace_uses_with(user.results[0], source.operands[1].value)
+                invalidate_operation(user)
+                break
+            source = source.operands[0].value.owner
+
+
+def _compare(
+    anchor: Operation,
+    predicate: Predicate,
+    left: Value | Operation,
+    right: Value | Operation | Constant,
+) -> Operation:
+    typ = g.value_type(g.result_value(left))
+    assert isinstance(typ, VectorType)
+    mask_type = VectorType(IntegerType(1), typ.num_elements)
+    return emit_before(anchor, ops.I_ICmp, mask_type, (left, right), pred=predicate)
+
+
+def _wide_product(
+    anchor: Operation, signed: bool, a: Value, b: Value
+) -> tuple[Operation, Operation]:
+    """The product of lanes of at most 32 bits, and whether it does not fit
+    their width, from its high half, taken in twice the width."""
+    typ = g.value_type(a)
+    assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
+    bits = typ.element_type.bits
+    wide_element = IntegerType(2 * bits)
+    wide = VectorType(wide_element, typ.num_elements)
+    extend = ops.I_SExt if signed else ops.I_ZExt
+    product = emit_before(
+        anchor,
+        ops.I_Mul,
+        wide,
+        (
+            emit_before(anchor, extend, wide, (a,)),
+            emit_before(anchor, extend, wide, (b,)),
+        ),
+    )
+    low = emit_before(anchor, ops.I_Trunc, typ, (product,))
+    shift = ConstantVector(wide, [ConstantInt(wide_element, bits)] * typ.num_elements)
+    high = emit_before(
+        anchor,
+        ops.I_Trunc,
+        typ,
+        (emit_before(anchor, ops.I_LShr, wide, (product, shift)),),
+    )
+    if not signed:
+        return low, _compare(anchor, Predicate.NE, high, ConstantAggregateZero(typ))
+    sign_shift = ConstantVector(
+        typ, [ConstantInt(typ.element_type, bits - 1)] * typ.num_elements
+    )
+    sign = emit_before(anchor, ops.I_AShr, typ, (low, sign_shift))
+    return low, _compare(anchor, Predicate.NE, high, sign)
+
+
+def _lane_products(
+    anchor: Operation, name: str, a: Value, b: Value
+) -> tuple[Operation, Operation]:
+    """The scalar intrinsic for each lane, its two results put into vectors."""
+    typ = g.value_type(a)
+    assert isinstance(typ, VectorType) and isinstance(typ.element_type, IntegerType)
+    element = typ.element_type
+    flag = IntegerType(1)
+    mask_type = VectorType(flag, typ.num_elements)
+    pair = StructType((element, flag))
+    function_type = FunctionType(pair, (element, element), False)
+    stem = name.rsplit(".", 1)[0]
+    function = declare_function(anchor, f"{stem}.i{element.bits}", function_type)
+    result: Operation | Constant = UndefValue(typ)
+    overflow: Operation | Constant = UndefValue(mask_type)
+    for n in range(typ.num_elements):
+        index = ConstantInt(IntegerType(64), n)
+        call = emit_before(
+            anchor,
+            ops.I_Call,
+            pair,
+            (
+                function,
+                emit_before(anchor, ops.I_ExtractElement, element, (a, index)),
+                emit_before(anchor, ops.I_ExtractElement, element, (b, index)),
+            ),
+            function_type=function_type,
+            num_arguments=2,
+            argument_attributes=(),
+        )
+        lane = emit_before(anchor, ops.I_ExtractValue, element, (call,), indices=(0,))
+        bit = emit_before(anchor, ops.I_ExtractValue, flag, (call,), indices=(1,))
+        result = emit_before(anchor, ops.I_InsertElement, typ, (result, lane, index))
+        overflow = emit_before(
+            anchor, ops.I_InsertElement, mask_type, (overflow, bit, index)
+        )
+    assert isinstance(result, Operation) and isinstance(overflow, Operation)
+    return result, overflow
+
+
 def expand_vector_intrinsics(function: MIFunction) -> bool:
     """Expand the vector intrinsics the module documentation lists."""
     changed = False
@@ -193,6 +400,10 @@ def expand_vector_intrinsics(function: MIFunction) -> bool:
                 replace_pure(operation, _last_active_lane(operation))
             elif name.startswith("llvm.experimental.cttz.elts."):
                 replace_pure(operation, _first_set_lane(operation))
+            elif name.split(".")[1:4] in _WITH_OVERFLOW and isinstance(
+                g.value_type(g.call_arguments(operation)[0]), VectorType
+            ):
+                _with_overflow(operation)
             else:
                 continue
             changed = True

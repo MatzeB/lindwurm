@@ -7,7 +7,7 @@ lanes before widening or splitting loses their common packed sources.
 
 from __future__ import annotations
 
-from ir.ir import Value
+from ir.ir import OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -235,3 +235,96 @@ def combine_word_products(function: MIFunction, features: X86Feature) -> bool:
             _discard_dead_products(list(products))
             changed = True
     return changed
+
+
+PMULH_INTRINSICS = {
+    (True, 8): "llvm.x86.sse2.pmulh.w",
+    (False, 8): "llvm.x86.sse2.pmulhu.w",
+    (True, 16): "llvm.x86.avx2.pmulh.w",
+    (False, 16): "llvm.x86.avx2.pmulhu.w",
+}
+
+
+def _word_factors(product: Value, lanes: int) -> tuple[Value, Value, bool] | None:
+    """The word vectors whose extensions `product` multiplies in dword
+    lanes, and whether both are sign extensions; None unless both extend
+    the same way."""
+    multiply = g.defining_op(product)
+    if multiply is None or multiply.name is not ops.I_Mul:
+        return None
+    extends = [g.defining_op(v) for v in g.data_inputs(multiply)]
+    if any(e is None or e.name not in (ops.I_SExt, ops.I_ZExt) for e in extends):
+        return None
+    first, second = extends
+    assert first is not None and second is not None
+    if first.name is not second.name:
+        return None
+    a, b = first.operands[0].value, second.operands[0].value
+    word = VectorType(IntegerType(16), lanes)
+    if g.value_type(a) != word or g.value_type(b) != word:
+        return None
+    return a, b, first.name is ops.I_SExt
+
+
+def combine_word_high_products(function: MIFunction, features: X86Feature) -> bool:
+    """Replace the high halves of word products, `trunc(lshr(mul(ext a,
+    ext b), 16))` in dword lanes (or `ashr`), by PMULHW for sign extensions
+    and PMULHUW for zero extensions, as LLVM's `combinePMULH()` does, and
+    the low halves of the same products by a multiply of the words. Only
+    whole XMM/YMM shapes are matched."""
+    changed = False
+    for block in function:
+        for operation in tuple(block):
+            if operation.name is not ops.I_Trunc:
+                continue
+            typ = g.value_type(operation.results[0])
+            if (
+                not isinstance(typ, VectorType)
+                or typ.element_type != IntegerType(16)
+                or typ.num_elements not in (8, 16)
+                or (typ.num_elements == 16 and X86Feature.FeatureAVX2 not in features)
+            ):
+                continue
+            shift = g.defining_op(operation.operands[0].value)
+            if (
+                shift is None
+                or shift.name not in (ops.I_LShr, ops.I_AShr)
+                or g.value_type(shift.results[0])
+                != VectorType(IntegerType(32), typ.num_elements)
+                or set(_lanes(shift.operands[1].value) or ()) != {16}
+            ):
+                continue
+            factors = _word_factors(shift.operands[0].value, typ.num_elements)
+            if factors is None:
+                continue
+            a, b, signed = factors
+            function_type = FunctionType(typ, (typ, typ), False)
+            target = declare_function(
+                operation,
+                PMULH_INTRINSICS[signed, typ.num_elements],
+                function_type,
+            )
+            replacement = emit_before(
+                operation,
+                ops.I_Call,
+                typ,
+                (target, a, b),
+                function_type=function_type,
+                num_arguments=2,
+                argument_attributes=(),
+            )
+            replace_pure(operation, replacement)
+            _narrow_low_halves(shift.operands[0].value, a, b, typ)
+            changed = True
+    return changed
+
+
+def _narrow_low_halves(product: Value, a: Value, b: Value, typ: VectorType) -> None:
+    """Multiply the words themselves for the low halves of `product`, the
+    product of their extensions: PMULLW to go with the PMULHW."""
+    for use in list(product.uses):
+        if not isinstance(use, OpOperand):
+            continue
+        user = use.owner
+        if user.name is ops.I_Trunc and g.value_type(user.results[0]) == typ:
+            replace_pure(user, emit_before(user, ops.I_Mul, typ, (a, b)))

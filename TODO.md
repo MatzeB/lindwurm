@@ -1409,6 +1409,12 @@ Portable uuencode `encode_line` uses separate byte-shuffle/mask/OR sequences
 where llc uses wider unpack/interleave operations. HACC's reassociable
 floating reductions use ordered scalar steps in `isel/vector_intrinsics.py`;
 keep ordered behavior by default, but use a packed tree when flags allow it.
+The overflow flags of vector products of bytes and dwords
+(`test/x86/arith/vector_overflow_asm.mi`) take about twice llc's
+instructions: llc multiplies bytes as words and packs the halves, and takes
+the high dwords with `pmuludq` (signed: the correction of
+`_multiply_high_dwords()`), where the expansion legalizes products in twice
+the width.
 These are distinct from AVX-512 legalization; see the portable static-gap
 investigation in doc/benchmark_log.md.
 

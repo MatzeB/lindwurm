@@ -40,7 +40,7 @@ better machine instructions.
 | `is.constant` | Fold known manifest constants; distinguish relocatable symbol addresses. |
 | `ptrmask` | Promising for x86's integral, full-width pointers; a generic helper must account for pointer index width and provenance. |
 | Unsigned saturating add/sub | Plausible arithmetic/comparison/select expressions, but first check whether flag reuse matches direct carry/borrow-based selection. |
-| Signed saturation, `*.with.overflow` | Keep for later: direct x86 overflow flags can avoid extra comparisons; aggregate results also need selection support. |
+| Signed saturation, `*.with.overflow` | Scalar: x86 selects the arithmetic and `seto`/`setb`. Vector: `isel/vector_intrinsics.py` expands them to vector arithmetic and compares, or the scalar intrinsic per lane for products of wide lanes. |
 | `bswap`, `ctpop`, `ctlz`, `cttz`, `fshl`, `fshr` | Prefer target patterns (already used for funnel shifts). Bitwise expansions could obscure native instructions and feature-dependent choices. |
 | `bitreverse` | Potential software fallback; investigate byte-swap and vector opportunities before choosing a generic expansion. |
 | `fabs`, `copysign` | Keep sign manipulation in the floating-point register bank; naive integer bitcasts would add register-bank transfers here. |
