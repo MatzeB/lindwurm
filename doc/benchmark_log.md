@@ -41,6 +41,202 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: OpenSSL, official pure llpc-vs-llc comparison
+
+This completes the suite delivery recorded below. The earlier failed compiler
+and its **697/699** unit audit remain retained as a separate historical ledger;
+this run uses no mixed-compiler or substituted units. The suite payload and
+committed references are unchanged (`openssl_bench` `c0ed653`, with coverage
+notes in `e23626c`). The split flake resolves to
+`/nix/store/5a6z0fyk0qxvnqjx9asz6faq5kcsvy5x-openssl-bench-4.1.0`.
+
+**Frozen setup.** Compiler checkout `eb8a6c76` includes the carry-chain
+scheduling, target-intrinsic and full-width vector ABI repairs. Its compiler
+source hash is
+`d831a3b44d213ca235891f9d2d3bc72ddf9ef7e95f4907239644ef0a7f9a9e37`.
+The snapshot is `cb4f45669559f05977c3b7847120c97a3612f746c63a1f49562b0b73cd2835b5.llpc_source`
+under `~/llparse_bench_state_codex2_openssl/data`.
+The original compiler environment is retained in `reports/original-tool-path.txt`
+(environment hash `08b3ce147562dbd9b9e3841c22ac3dd4b50d63ea80b4199f659d9048a155a5a7`).
+All variants consume the same pinned LLVM 23.1.0 IR, directory
+`377ee5d40d608e18332ca0f2cec3a5e03f9a5e125d7c5929709d92a01fd11eb5.external_ir`.
+This official state is separate from claude_3's preliminary state.
+
+```sh
+PATH="$(cat ~/llparse_bench_state_codex2_openssl/reports/original-tool-path.txt)" \
+  nice -n19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
+  --state ~/llparse_bench_state_codex2_openssl \
+  --external-flake openssl=~/dev/openssl_bench \
+  -c llpc -c llc -e '' --core any -j1 --code-bytes \
+  --profile-summary --summary-top 15 \
+  --json ~/llparse_bench_state_codex2_openssl/reports/openssl-final.json
+```
+
+Run `run-fpx89h_q` records native reference checks, whole-process DynamoRIO
+instruction counts and static instruction bytes. No wall-time, cycle or
+`perf` measurements were taken. The common linked image includes unmeasured
+libcrypto APIs; count its static bytes once, rather than once per workload.
+Instruction counts guide code analysis and are not cycle predictions.
+`reports/official-assembly-identities.json` checks all assembled units: every
+one uses the single frozen source/environment identity, including cache hits.
+The aggregate adds this suite's fixed workloads; it is not a production
+cryptographic workload weighting.
+
+
+**Result.** All **699/699 units** compile with each compiler. All **22/22
+workloads** pass their committed references and have successful DynamoRIO
+profiles in each configuration: no rejected/fallback/mixed image. The explicit
+suite remains outside default/full benchmark rounds.
+
+The primary comparison is the executed instructions of the program's own
+objects, **excluding alignment padding** (`code_size.*.executed`). It excludes
+shared objects, CRT and PLT stubs. The two compilers execute the same symbol
+set; there are no functions executed exclusively by one configuration.
+
+| Aggregate over the fixed workloads | llc | llpc | llpc - llc |
+| --- | ---: | ---: | ---: |
+| Program instructions, excluding padding | 156,399,835,515 | 179,730,408,586 | +23,330,573,071 (+14.9%) |
+| Program executed instruction bytes, excluding padding | 601,575,533,829 | 708,609,954,768 | +107,034,420,939 (+17.8%) |
+| Whole-process DynamoRIO Ir, including shared objects/padding | 157,640,315,467 | 180,920,509,454 | +23,280,193,987 (+14.8%) |
+| Static program instructions, excluding padding | 404,994 | 477,521 | +72,527 (+17.9%) |
+| Static encoded instruction bytes, excluding padding | 1,533,952 | 1,941,740 | +407,788 (+26.6%) |
+
+Static totals are the common image once, not summed over workloads, and are
+neither ELF file size nor data size. The primary totals agree exactly with
+the separately labelled preliminary comparison below; the whole-process
+scope additionally counts shared-object/startup work. The default dynamic
+instruction summary includes main-executable padding; it totals
+156,827,838,711 for llc and 180,107,907,459 for llpc. These scopes should not
+be mixed when comparing tables.
+
+**By workload**, program instructions excluding padding:
+
+| Workload | llc program instructions | llpc program instructions | llpc - llc |
+| --- | ---: | ---: | ---: |
+| `aes-128-cbc` | 2,851,094,868 | 3,587,625,795 | +736,530,927 (+25.8%) |
+| `aes-128-ctr` | 3,389,584,728 | 4,110,421,260 | +720,836,532 (+21.3%) |
+| `aes-128-gcm` | 6,861,937,428 | 7,606,063,275 | +744,125,847 (+10.8%) |
+| `aes-256-cbc` | 3,558,913,068 | 4,594,293,555 | +1,035,380,487 (+29.1%) |
+| `aes-256-ctr` | 4,097,381,328 | 5,117,060,460 | +1,019,679,132 (+24.9%) |
+| `aes-256-gcm` | 7,658,232,903 | 8,738,566,935 | +1,080,334,032 (+14.1%) |
+| `chacha20-poly1305` | 4,277,561,273 | 3,700,926,740 | -576,634,533 (-13.5%) |
+| `ecdh` | 28,927,629,545 | 31,655,076,367 | +2,727,446,822 (+9.4%) |
+| `ecdsa` | 9,469,196,511 | 9,925,421,614 | +456,225,103 (+4.8%) |
+| `hash-blake2b-512` | 1,653,675,321 | 1,825,957,212 | +172,281,891 (+10.4%) |
+| `hash-sha1` | 2,524,729,101 | 2,319,498,792 | -205,230,309 (-8.1%) |
+| `hash-sha256` | 6,105,199,641 | 5,850,823,452 | -254,376,189 (-4.2%) |
+| `hash-sha3-256` | 4,542,549,201 | 4,523,481,252 | -19,067,949 (-0.4%) |
+| `hash-sha512` | 3,950,432,001 | 3,876,028,932 | -74,403,069 (-1.9%) |
+| `hmac-blake2b-512` | 1,654,661,607 | 1,827,014,298 | +172,352,691 (+10.4%) |
+| `hmac-sha1` | 2,525,544,507 | 2,320,289,118 | -205,255,389 (-8.1%) |
+| `hmac-sha256` | 6,106,671,207 | 5,852,266,578 | -254,404,629 (-4.2%) |
+| `hmac-sha3-256` | 4,544,679,927 | 4,525,614,378 | -19,065,549 (-0.4%) |
+| `hmac-sha512` | 3,952,225,647 | 3,877,809,138 | -74,416,509 (-1.9%) |
+| `modexp` | 26,661,146,541 | 36,015,888,785 | +9,354,742,244 (+35.1%) |
+| `rsa` | 19,358,818,421 | 24,694,050,909 | +5,335,232,488 (+27.6%) |
+| `x25519` | 1,727,970,741 | 3,186,229,741 | +1,458,259,000 (+84.4%) |
+
+The main regressions are modular exponentiation/RSA, AES and X25519; X25519
+has the largest relative increase. ChaCha20-Poly1305 and the SHA hash/HMAC
+workloads use fewer instructions with llpc. BLAKE2b regresses. No wall-time
+claim follows from these counts.
+
+**Largest function increases**, summed exclusively over the fixed workloads,
+with padding excluded in both configurations:
+
+| Function | llc instructions | llpc instructions | Difference |
+| --- | ---: | ---: | ---: |
+| `bn_mul_add_words` | 29,959,841,568 | 41,780,299,200 | +11,820,457,632 (+39.5%) |
+| `AES_encrypt` | 16,185,138,422 | 20,685,597,402 | +4,500,458,980 (+27.8%) |
+| `bn_sqr_comba8` | 8,538,535,674 | 11,647,718,838 | +3,109,183,164 (+36.4%) |
+| `MOD_EXP_CTIME_COPY_FROM_PREBUF` | 2,293,600,066 | 3,456,118,106 | +1,162,518,040 (+50.7%) |
+| `fe51_mul` | 801,275,904 | 1,734,340,608 | +933,064,704 (+116.4%) |
+| `AES_decrypt` | 2,996,351,640 | 3,877,168,920 | +880,817,280 (+29.4%) |
+| `bn_sqr_comba4` | 2,613,353,232 | 3,432,326,604 | +818,973,372 (+31.3%) |
+| `BN_nist_mod_256` | 4,098,041,070 | 4,781,364,618 | +683,323,548 (+16.7%) |
+| `bn_add_words` | 2,111,840,898 | 2,710,155,206 | +598,314,308 (+28.3%) |
+| `ossl_x25519` | 891,150,336 | 1,415,356,416 | +524,206,080 (+58.8%) |
+
+**Largest function savings**, in the same scope:
+
+| Function | llc instructions | llpc instructions | Difference |
+| --- | ---: | ---: | ---: |
+| `sha256_block_data_order` | 18,322,584,704 | 17,553,339,648 | -769,245,056 (-4.2%) |
+| `ChaCha20_ctr32` | 3,212,120,988 | 2,603,795,745 | -608,325,243 (-18.9%) |
+| `BN_ucmp` | 2,697,294,949 | 2,192,759,750 | -504,535,199 (-18.7%) |
+| `sha1_block_data_order` | 5,018,523,350 | 4,605,511,590 | -413,011,760 (-8.2%) |
+| `gcm_ghash_4bit` | 7,167,746,130 | 6,795,836,322 | -371,909,808 (-5.2%) |
+| `bn_sub_words` | 4,852,332,002 | 4,626,497,308 | -225,834,694 (-4.7%) |
+| `BN_CTX_start` | 779,497,955 | 561,510,077 | -217,987,878 (-28.0%) |
+| `sha512_block_data_order` | 7,871,326,590 | 7,719,883,760 | -151,442,830 (-1.9%) |
+| `ossl_ec_GFp_nist_field_mul` | 802,845,890 | 704,538,230 | -98,307,660 (-12.2%) |
+| `BN_sub` | 371,601,277 | 281,395,474 | -90,205,803 (-24.3%) |
+
+**Code evidence.** Matched assembly is retained as `reports/{llpc,llc}-*.s`;
+`openssl-final-dynamic.txt` compares modexp, X25519, AES-256-CBC, SHA256
+and ChaCha20-Poly1305 with `bench_diff.py dynamic --top 12 --exact`.
+
+- `bn_mul_add_words` performs the same products of 32-bit halves in both.
+  llpc repeatedly materializes carry tests (`cmp`, `setb`, shifts) where
+  llc uses the carry of `add` and `adc`, and reloads saved multiplicand
+  halves from RSP. llc also folds updates into memory destinations. These
+  are selection/carry-flow and pressure leads; this round changes neither
+  selection nor allocation.
+- `AES_encrypt` uses `vpmovzxdq` and `vpgatherqd` with llpc, plus shifts,
+  masks and shuffles to form table indices. llc uses byte shuffles and
+  `vpgatherdd` with narrower indices. Its gather stays in XMM registers;
+  llpc's widened index uses YMM. This is generated code for the same portable
+  C AES, not assembly-enabled OpenSSL or a different crypto implementation.
+- `fe51_mul` exposes a distinct wide-integer lead. llpc emits `mulq`, then
+  `imulq $0` for known-zero upper limbs, adds those zeros, and separately
+  recomputes a low product with `imulq`. llc uses shared full products with
+  `mulxq`. Simplifying zero limbs and sharing low/high results can remove
+  work before allocation; this is not merely a choice of spill registers.
+  A standalone reduced IR probe is in the suite's
+  `reproducers/zext-product.ll`.
+- In the ChaCha workload, `ChaCha20_ctr32` has **318,524,832 fewer RSP
+  loads** and **318,506,460 fewer RSP stores** with llpc. The matched scalar
+  round loops show llc spilling/reloading several intermediate quarter-round
+  values that llpc keeps in registers. The SHA256 workload's compression
+  function similarly has **202,526,632 fewer RSP loads** and **62,919,616
+  more RSP stores**. These are measured stack-traffic differences; no allocator
+  policy change is isolated by this run. The SHA/ChaCha savings are real
+  executed-code reductions, not an oracle/profiler substitution, and do not
+  establish lower latency.
+
+The reduced zero-extended product compiles with both backends. llpc's
+standalone sequence is `mov; mul; imul $0; add; mov; imul; imul $0; add; ret`;
+llc needs `mov; mul; ret` on generic x86-64 or `mov; mulx; ret` with BMI2.
+The repeated product and zero cross terms therefore do not require a large
+function or register pressure to reproduce. No backend change was made.
+
+**Fresh repeat and limits.** `reports/repeat-profile.py hmac-sha256` collected
+new profiles from private input copies for both executables, captured output
+and diffed the committed reference. Every main-executable PC/count/taken/
+fallthrough row matched exactly. Whole-process totals differed by **-341**
+for llpc and **+94** for llc, entirely outside the main-executable rows;
+these small shared-object differences are not claimed deterministic. The
+primary program counts and class analysis are deterministic in this check.
+See `hmac-sha256-repeat.json` and the retained fresh manifests/segments.
+
+The final raw report is `reports/openssl-final.json`; its smaller analysis
+copy is `openssl-final-lean.json`. `openssl-final-summary.txt` retains all
+scope totals and ranked functions. The original failed-build ledger
+and compiler reproducers remain; successful coverage here does not prove
+correctness of every uncalled libcrypto API, especially X448/base64, which
+are built but not operations of this suite.
+
+**Root validation.** The full `scripts/test.sh` run reports **8,885 passed,
+461 skipped** and the previously recorded Nix-linker negative-control failure
+(`test_link_is_independent_of_the_nix_shell_checkout`, then `test_bench.py:1854`).
+During validation, main fixed that test's compiler-wrapper role markers in
+`de4caed2`. After rebasing onto main `1fcfbca8`, `scripts/lint.sh` passes and
+`scripts/test.sh` passes all **129 focused checks**, with **4 skipped**:
+all of `test_bench.py`, the new shifted-load runtime checker and its MIR case.
+The failed pre-rebase full log and passing post-rebase logs are retained as
+`reports/final-tests.log` and `reports/rebased-{lint,tests}.log`. The compiler
+measured above remains the frozen `eb8a6c76`, not the newer narrowing change.
+
 ## 2026-10-29: narrow loads under whole-byte right shifts; header homes from back edges (rejected)
 
 Branch `claude_2_suite_gaps`. The change, "isel: load the bytes a whole-byte
@@ -150,6 +346,8 @@ ran under `nix develop --command` from a clean login environment.
 - The test does not depend on test order: a serial full run with the same
   command passed from a nix-shell.
 - The test now sets both markers itself.
+
+||||||| parent of 60bfba13 (Record the official pure-compiler OpenSSL comparison)
 
 ## 2026-10-29: OpenSSL compiles with llpc: unit 161, 240 and the YMM ABI
 

@@ -654,6 +654,12 @@ OpenSSL's CLI lacks AEAD encryption support; Python cryptography supplies those
 independent ciphertext/tag checks. For instruction counts without timing, use
 `-c llpc -c llc -e '' --code-bytes --profile-summary`.
 
+The complete portable target builds with llpc, including the unmeasured
+AVX2 base64 unit. Compiler-coverage reproducers remain in the suite so later
+changes can recheck those boundaries. Native/reference and instruction-count
+results, their frozen compiler identities and measurement limits belong in
+`doc/benchmark_log.md`.
+
 Like the other external corpus suites, OpenSSL is **explicit opt-in only**;
 it is outside default and full benchmark rounds and runs only on user request.
 
