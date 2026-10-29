@@ -5,6 +5,7 @@ from copy import copy
 from dataclasses import fields
 from typing import Protocol, cast
 
+from graph.loops import Loop, compute_loopinfo
 from ir.ir import (
     INVALID_BLOCK,
     Block,
@@ -13,6 +14,8 @@ from ir.ir import (
     OperationName,
     OpOperand,
     Value,
+    predecessor_blocks,
+    successor_blocks,
 )
 from ir.mutate import invalidate_operation
 from mir.arbitrary import is_arbitrary
@@ -33,6 +36,7 @@ from mir.mioperation import (
     WriteRegister,
     WriteState,
     add_mi_operand,
+    clobbered_register_units,
     new_mi_operation,
     operand_constraints,
 )
@@ -71,6 +75,8 @@ from .gen.instructions import (
     I_MOV64rm,
     I_MOV64rr,
     I_MOVAPSrr,
+    I_MOVSDrm,
+    I_MOVSSrm,
     I_MOVUPSmr,
     I_MOVUPSrm,
     I_TEST8rr,
@@ -79,6 +85,8 @@ from .gen.instructions import (
     I_TEST64rr,
     I_VMOVAPSrr,
     I_VMOVAPSYrr,
+    I_VMOVSDrm,
+    I_VMOVSSrm,
     I_VMOVUPSmr,
     I_VMOVUPSrm,
     I_VMOVUPSYmr,
@@ -792,19 +800,97 @@ def _fold_operand(
 
 # Loads of whole vectors from the constant pool.
 _POOL_LOADS = frozenset({I_MOVUPSrm, I_VMOVUPSrm, I_VMOVUPSYrm})
+_SCALAR_POOL_LOADS = frozenset({I_MOVSSrm, I_MOVSDrm, I_VMOVSSrm, I_VMOVSDrm})
+
+
+def _clobbering_loop_blocks(function: MIFunction) -> set[Block]:
+    """Blocks in loops containing an operation that destroys every XMM choice."""
+    clobbers = [
+        block
+        for block in function.blocks
+        if any(_clobbers_xmm_bank(operation) for operation in block.operations)
+    ]
+    if not clobbers:
+        return set()
+    loops = compute_loopinfo(function.entry(), predecessor_blocks, successor_blocks)
+    affected: set[Loop[Block]] = set()
+    for block in clobbers:
+        loop = loops.node2loop.get(block)
+        while loop is not None and loop.parent is not None and loop not in affected:
+            affected.add(loop)
+            loop = loop.parent
+    return {block for block, loop in loops.node2loop.items() if loop in affected}
+
+
+def _clobbers_xmm_bank(operation: Operation) -> bool:
+    units = clobbered_register_units(operation)
+    return bool(units) and all(
+        register.register_units & units for register in CLS_VR128
+    )
+
+
+def _scalar_pool_users(result: Value, width: int) -> list[OpOperand] | None:
+    """Direct folds, one reader per block, without widening the pool read."""
+    users: list[OpOperand] = []
+    blocks: set[Block] = set()
+    for use in result.uses:
+        if not isinstance(use, OpOperand):
+            return None
+        user = use.owner
+        name = user.name
+        if (
+            not isinstance(name, MIOperationName)
+            or user.has_trait(UNSCHEDULED)
+            or user.block in blocks
+            or sum(operand.value is result for operand in user.operands) != 1
+        ):
+            return None
+        register = next(
+            (
+                spec.name
+                for spec in name.operands_results
+                if isinstance(spec, ReadRegister) and spec.operand_index == use.number
+            ),
+            None,
+        )
+        entry = RELOAD_FOLDS.get((name, register)) if register is not None else None
+        constraint = operand_constraints(user)[use.number]
+        if (
+            entry is None
+            or not isinstance(constraint, RegisterClassOperand)
+            or constraint.outer_class
+            or constraint.subregister_index is not None
+            or any(
+                spec.size != width
+                for spec in entry[0].operands_results
+                if isinstance(spec, AddressOperand)
+            )
+        ):
+            return None
+        users.append(use)
+        blocks.add(user.block)
+    return users or None
 
 
 def fold_constant_loads(function: MIFunction) -> bool:
-    """Read a vector constant from the pool in the instruction that uses it,
+    """Read a constant from the pool in the instruction that uses it,
     where that is its only use and in its block: `paddd .Lconst(%rip)` in
     place of a `movups` to a register, as llc does. A constant that placement
     hoisted out of a loop, or that several instructions share, stays in its
     register. The pool load and its readers take the ARBITRARY state, so the
-    fold moves nothing out of the state chain."""
+    fold moves nothing out of the state chain.
+
+    Scalar constants also fold across blocks of loops containing full XMM
+    clobbers, where keeping a hoisted register value requires restores. All
+    readers must have same-width memory forms, with at most one per block.
+    This is a profitability policy, not a guarantee about paths through the
+    clobber: rare calls can make the additional memory reads a tradeoff."""
     changed = False
+    clobbering: set[Block] | None = None
     for block in function.blocks:
         for load in list(block.operations):
-            if load.name not in _POOL_LOADS or len(load.operands) != 1:
+            scalar = load.name in _SCALAR_POOL_LOADS
+            if (load.name not in _POOL_LOADS and not scalar) or len(load.operands) != 1:
                 continue
             state = load.operands[0].value
             if not is_arbitrary(state):
@@ -812,6 +898,7 @@ def fold_constant_loads(function: MIFunction) -> bool:
             name = load.name
             assert isinstance(name, MIOperationName)
             spec = name.OP_src
+            assert isinstance(spec, AddressOperand)
             assert spec.name is not None
             properties = getattr(load.properties, spec.name)
             address = properties.address
@@ -823,18 +910,31 @@ def fold_constant_loads(function: MIFunction) -> bool:
             ):
                 continue
             result = load.results[cast(WriteRegister, name.RES_dst).result_index]
-            if len(result.uses) != 1 or any(
-                r.uses for r in load.results if r is not result
-            ):
+            if any(r.uses for r in load.results if r is not result):
                 continue
-            (use,) = result.uses
-            if not isinstance(use, OpOperand) or use.owner.block is not block:
-                continue
-            user = use.owner
-            if user.has_trait(UNSCHEDULED):
-                continue
-            if _fold_operand(user, use.number, address, state) is None:
-                continue
+            if scalar:
+                uses = _scalar_pool_users(result, spec.size)
+                if uses is None:
+                    continue
+                if len(uses) != 1 or uses[0].owner.block is not block:
+                    if clobbering is None:
+                        clobbering = _clobbering_loop_blocks(function)
+                    if any(use.owner.block not in clobbering for use in uses):
+                        continue
+                for use in uses:
+                    folded = _fold_operand(use.owner, use.number, address, state)
+                    assert folded is not None
+            else:
+                if len(result.uses) != 1:
+                    continue
+                (use,) = result.uses
+                if (
+                    not isinstance(use, OpOperand)
+                    or use.owner.block is not block
+                    or use.owner.has_trait(UNSCHEDULED)
+                    or _fold_operand(use.owner, use.number, address, state) is None
+                ):
+                    continue
             for operand in load.operands:
                 operand.clear()
             invalidate_operation(load)

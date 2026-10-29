@@ -47,6 +47,25 @@ one that placement hoisted out of a loop stays in its register, as LLVM's
 MachineLICM keeps a hoisted constant in a register where the pressure
 allows.
 
+Scalar pool reads also fold when a hoisted or shared constant's readers all
+belong to loops containing a clobber of every allocatable XMM register.
+Keeping a register constant across such a clobber requires rematerialization
+or a spill restore. `_clobbering_loop_blocks()` includes the clobber's own
+scope and its enclosing loops; a call in a sibling scope does not qualify a
+reader. A calling convention preserving some XMM registers does not qualify.
+Each reader must have a direct memory form of exactly the pool entry's width,
+and each block may read the constant only once. An unfusable reader, including
+the left input of subtraction, keeps the entire shared materialization.
+Packed users cannot widen a scalar pool read. Ordered reads and state users
+retain their original operations.
+
+This is a profitability heuristic: it does not prove the clobber executes
+between every pair of readers. A rare call can replace a register resident
+constant with repeated memory reads. The suite ledger in the dated Mandel
+follow-up records this tradeoff and every measured regression. No-call loops
+and constants shared by several operations in one block keep the previous
+hoisting policy. A sole local scalar reader can fold without a loop or call.
+
 Instruction selection folds an independent load only when its value has one
 use. Duplicating a shared pool load into every reader would hide it from
 placement and repeat invariant memory reads inside loops. Two readers in one
