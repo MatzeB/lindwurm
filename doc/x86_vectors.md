@@ -117,6 +117,10 @@ split before selecting these operations.
 SSE2 has signed word and unsigned byte min/max; SSE4.1 adds signed bytes,
 unsigned words, and signed/unsigned dwords. AVX2 uses the corresponding
 YMM forms; without it, wide integer operations split into XMM pieces.
+Native YMM conversion admission excludes scalar-only lane types before
+asking for a hardware lane width. For example, `<4 x i128>` truncated to
+`<4 x i64>` scalarizes its wide input even though the result fits a YMM
+register; scalar type legalization then handles each i128 lane.
 Without its own instruction, a min/max becomes a
 compare and a select before the masks become integer lanes, as LLVM's
 `expandIntMINMAX()` (`expands_minmax()` in x86/isel/integer_minmax.py):

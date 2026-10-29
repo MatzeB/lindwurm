@@ -502,7 +502,9 @@ def _ymm_conversion(operation: Operation) -> bool:
     if not isinstance(source, VectorType) or not isinstance(result, VectorType):
         return False
     if (
-        typ_i1 in (source.element_type, result.element_type)
+        lane_only(source)
+        or lane_only(result)
+        or typ_i1 in (source.element_type, result.element_type)
         or source.num_elements != result.num_elements
     ):
         return False
@@ -1057,7 +1059,11 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             and isinstance(t := g.value_type(v), VectorType)
             and t.element_type != typ_i1
         ]
-        if not vectors or max(element_bits(t) * t.num_elements for t in vectors) < 256:
+        if (
+            not vectors
+            or any(lane_only(t) for t in vectors)
+            or max(element_bits(t) * t.num_elements for t in vectors) < 256
+        ):
             return None
         if _ymm_operation(operation, self.features):
             return None
