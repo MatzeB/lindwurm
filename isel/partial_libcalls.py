@@ -27,14 +27,16 @@ with their `f` forms, which never set `errno`.
 A call qualifies as LLVM's TargetLibraryInfo would recognize it
 (`library_function()`, which isel/memcmp.py shares): the callee has
 external linkage and the prototype of the C function, the call is not
-`nobuiltin`, `strictfp` or `musttail` and has no operand bundles. A square
+`nobuiltin`, `strictfp` or `musttail` and has no operand bundles, and the
+calling function has neither `"no-builtins"` nor `"no-builtin-NAME"` for
+the callee (`builtin_disabled()`), clang's -fno-builtin. A square
 root that may set `errno` needs a fast square root of the type in
 the target too (`fast_sqrt`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from analysis.branch_probability import (
     FPH_ORD_WEIGHT,
@@ -61,7 +63,12 @@ from llvm_ir.instructions import Predicate, TailCallKind
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, Type, typ_double, typ_float, typ_i1, typ_void
 from mir.arbitrary import arbitrary_state
-from mir.mifunction import MIFunction, get_value_name, set_successor_probabilities
+from mir.mifunction import (
+    MIFunction,
+    get_value_name,
+    operation_function,
+    set_successor_probabilities,
+)
 from mir.mistate import StateType, type_state
 
 FastSqrt = Callable[[Type], bool]
@@ -109,11 +116,21 @@ def _writes_no_memory(attributes: dict[str, object]) -> bool:
     )
 
 
+def builtin_disabled(attributes: Iterable[Attribute], name: str) -> bool:
+    """Whether a function with `attributes` calls the C library's function
+    `name` as an ordinary function: `"no-builtins"` (clang's -fno-builtin)
+    says so for all of them, `"no-builtin-NAME"` (-fno-builtin-NAME) for
+    one, as LLVM's TargetLibraryInfo reads them."""
+    disabled = f"no-builtin-{name}"
+    return any(a.name in ("no-builtins", disabled) for a in attributes)
+
+
 def library_function(call: Operation, function_type: FunctionType) -> str | None:
     """The name of the C library function a call calls, if it calls one
     of `function_type` as LLVM's TargetLibraryInfo would recognize it: the
-    callee has external linkage and that prototype, and the call is not
-    `nobuiltin`, `strictfp` or `musttail` and has no operand bundles."""
+    callee has external linkage and that prototype, the call is not
+    `nobuiltin`, `strictfp` or `musttail` and has no operand bundles, and
+    the calling function does not turn the builtin off."""
     if call.name is not ops.I_Call or g.attr(call, "bundles"):
         return None
     callee = g.payload(call.operands[0].value)
@@ -132,6 +149,9 @@ def library_function(call: Operation, function_type: FunctionType) -> str | None
     if "nobuiltin" in attributes or (
         "nobuiltin" in _callee_attributes(callee) and "builtin" not in attributes
     ):
+        return None
+    caller = operation_function(call)
+    if caller is not None and builtin_disabled(caller.attributes, callee.name):
         return None
     return callee.name
 

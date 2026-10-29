@@ -67,7 +67,8 @@ multiple lines).
 
 Two entries before the first block carry what MIR keeps of the function's
 LLVM definition, each LLVM text up to the end of its line: `attributes`
-with the function attributes its policy reads (`POLICY_ATTRIBUTES`), and
+with the function attributes its policy and the generic passes read
+(`policy_attribute()`: `POLICY_ATTRIBUTES` and `no-builtin-NAME`), and
 `personality` with its personality, a typed constant that names a global of
 the data. The policy follows from them, the triple and the module flags:
 

@@ -15,10 +15,15 @@ only a return.
 
 The pattern comes from `return c ? f(x) : g(x)` and from the library call
 that `partially_inline_libcalls()` keeps on its cold path.
+
+In a function with `"disable-tail-calls"="true"` only `musttail` calls
+count: the others stay calls, and copying the return for them would only
+duplicate it.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from copy import copy
 
 from ir.ir import Block, BlockEdge, Operation, Value
@@ -31,11 +36,21 @@ from ir.mutate import (
 )
 from isel import generic_ops as ops
 from isel import matchers as g
+from llvm_ir.attributes import Attribute
 from llvm_ir.instructions import TailCallKind
 from mir.mifunction import MIFunction
 from mir.mistate import StateType
 
 _TAIL_KINDS = (TailCallKind.TAIL, TailCallKind.MUSTTAIL)
+
+
+def tail_calls_disabled(attributes: Iterable[Attribute]) -> bool:
+    """Whether function attributes say `"disable-tail-calls"="true"`, which
+    leaves only `musttail` calls tail calls (LLVM's X86 LowerCall)."""
+    return any(
+        attribute.name == "disable-tail-calls" and attribute.argument == "true"
+        for attribute in attributes
+    )
 
 
 def _returns_arguments(block: Block) -> bool:
@@ -50,9 +65,9 @@ def _returns_arguments(block: Block) -> bool:
     )
 
 
-def _tail_call(edge: BlockEdge) -> Operation | None:
-    """The `tail` call whose state and result `edge` passes on, as the last
-    effect of its source, which ends in an unconditional jump."""
+def _tail_call(edge: BlockEdge, kinds: tuple[TailCallKind, ...]) -> Operation | None:
+    """The call of one of `kinds` whose state and result `edge` passes on,
+    as the last effect of its source, which ends in an unconditional jump."""
     source = edge.source
     if len(source.outs) != 1 or source.terminator().name is not ops.I_Br:
         return None
@@ -64,7 +79,7 @@ def _tail_call(edge: BlockEdge) -> Operation | None:
         or not isinstance(call, Operation)
         or call.name is not ops.I_Call
         or call.block is not source
-        or g.attr(call, "tail_kind") not in _TAIL_KINDS
+        or g.attr(call, "tail_kind") not in kinds
     ):
         return None
     results = [r for r in call.results if not isinstance(r.type, StateType)]
@@ -94,13 +109,18 @@ def duplicate_returns_for_tail_calls(function: MIFunction) -> bool:
     """Return from the blocks that end in a `tail` call directly where they
     jump to a block that only returns the call's values."""
     changed = False
+    kinds = (
+        (TailCallKind.MUSTTAIL,)
+        if tail_calls_disabled(function.attributes)
+        else _TAIL_KINDS
+    )
     for block in tuple(function.blocks):
         if block is function.entry() or not _returns_arguments(block):
             continue
         exit_block = block.outs[0].dest
         duplicated = False
         for edge in tuple(block.ins):
-            if _tail_call(edge) is not None:
+            if _tail_call(edge, kinds) is not None:
                 _duplicate(edge, exit_block)
                 duplicated = True
         changed |= duplicated

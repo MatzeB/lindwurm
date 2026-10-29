@@ -1,0 +1,128 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Under "no-builtin-memcmp" memcmp is an ordinary function and stays a call,
+// while sqrt is still inlined; under "no-builtins" bcmp and sqrt stay calls
+// too. Without the attributes memcmp of 8 bytes is expanded.
+// cg.no_builtin.t runs them.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @memcmp(ptr, ptr, i64)
+declare i32 @bcmp(ptr, ptr, i64)
+declare double @sqrt(double)
+declare i32 @expanded_memcmp(ptr, ptr)
+declare i32 @kept_memcmp(ptr, ptr) #0
+declare i1 @kept_bcmp(ptr, ptr) #1
+declare double @inlined_sqrt(double) #0
+declare double @kept_sqrt(double) #1
+attributes #0 = { "no-builtin-memcmp" }
+attributes #1 = { "no-builtins" }
+}
+g = import generic
+func @expanded_memcmp {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// expanded_memcmp:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rdi
+// 	bswapq	%rdi
+// 	movq	(%rsi), %rsi
+// 	bswapq	%rsi
+// 	xorl	%eax, %eax
+// 	cmpq	%rsi, %rdi
+// 	seta	%al
+// 	sbbl	$0, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @kept_memcmp {
+  attributes "no-builtin-memcmp"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [8]
+    %memcmp:llvm<ptr> = g.global [@memcmp]
+    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %memcmp, %a, %b, %1, %0
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// kept_memcmp:
+// 	.cfi_startproc
+// 	movl	$8, %edx
+// 	jmp	memcmp@PLT
+// 	.cfi_endproc
+// ```
+func @kept_bcmp {
+  attributes "no-builtins"
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [4]
+    %bcmp:llvm<ptr> = g.global [@bcmp]
+    %r:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (ptr, ptr, i64)">] %bcmp, %a, %b, %2, %0
+    %e:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %3, %e
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// kept_bcmp:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movl	$4, %edx
+// 	callq	bcmp@PLT
+// 	testl	%eax, %eax
+// 	sete	%al
+// 	movzbl	%al, %eax
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @inlined_sqrt {
+  attributes "no-builtin-memcmp"
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %sqrt, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// inlined_sqrt:
+// 	.cfi_startproc
+// 	xorps	%xmm1, %xmm1
+// 	ucomisd	%xmm1, %xmm0
+// 	jb	.LBB3_2
+// 	sqrtsd	%xmm0, %xmm0
+// 	retq
+// .LBB3_2:
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	callq	sqrt@PLT
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @kept_sqrt {
+  attributes "no-builtins"
+  ^entry(%0:state, %x:llvm<double>):
+    %sqrt:llvm<ptr> = g.global [@sqrt]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %sqrt, %x, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// kept_sqrt:
+// 	.cfi_startproc
+// 	jmp	sqrt@PLT
+// 	.cfi_endproc
+// ```

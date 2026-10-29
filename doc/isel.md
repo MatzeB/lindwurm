@@ -1037,7 +1037,11 @@ generic MIR after `partially_inline_libcalls()`, before tail returns are
 duplicated and memory intrinsics expand. A call qualifies as for that
 pass (`library_function()`, TargetLibraryInfo's checks): it calls the
 external C function with its prototype, is not `nobuiltin` and has no
-bundles, and its size is a positive constant. The target's `MemCmpPolicy`
+bundles, the calling function has neither `"no-builtins"` nor
+`"no-builtin-memcmp"` (or `-bcmp`), clang's -fno-builtin, as
+TargetLibraryInfo reads them (`builtin_disabled()`), and its size is a
+positive constant. Memory intrinsics are no library calls: `llvm.memcpy`
+and its kin still expand under these attributes, as in LLVM. The target's `MemCmpPolicy`
 gives the number of load pairs a call may take (zero expands nothing) and
 the widths of the loads, one list for equality and one for three-way
 results.
@@ -1178,7 +1182,8 @@ in LLVM. A call qualifies as
 TargetLibraryInfo would recognize it: a callee of external linkage named
 `sqrt` or `sqrtf` with the C prototype, a call that is neither `nobuiltin`
 (on the call, or on the callee without `builtin` on the call) nor
-`strictfp` nor `musttail` and has no operand bundles, and a type the target
+`strictfp` nor `musttail` and has no operand bundles, in a function without
+`"no-builtins"` or `"no-builtin-sqrt"`, and a type the target
 has a fast square root for (`fast_sqrt`, LLVM's `haveFastSqrt`; on x86
 `x86_fast_sqrt()` in x86/isel/lower_generic.py, float and double). `sqrtl`
 stays a call, as in LLVM.

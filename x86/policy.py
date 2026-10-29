@@ -103,6 +103,9 @@ class X86Policy:
     # measured fastest; a threshold trades some of that for code size.
     early_tail_duplication_frame_frequency: float = 0.0
     jump_tables: bool = True
+    # Calls in tail position may become tail jumps; `"disable-tail-calls"`
+    # turns that off for all but `musttail` calls, as in LLVM's LowerCall.
+    tail_calls: bool = True
     # The share of a jump table's range that must be cases, as LLVM's
     # getMinimumJumpTableDensity(): 10%, or 40% when optimizing for size.
     jump_table_density: float = 0.1
@@ -164,8 +167,17 @@ _HANDLED = frozenset(
         # selected, and llvm2mir refuses the operations that assume the
         # default environment in such a function (doc/x86_isel.md).
         "strictfp",
+        # No call but a `musttail` one becomes a tail jump, and no return is
+        # copied to make one (`tail_calls`, isel/tail_returns.py).
+        "disable-tail-calls",
+        # Calls of the C library's functions stay calls: clang's
+        # -fno-builtin, `no-builtin-NAME` for one function
+        # (`builtin_disabled()` in isel/partial_libcalls.py).
+        "no-builtins",
     )
 )
+# `no-builtin-NAME`, clang's -fno-builtin-NAME, as "no-builtins" for NAME.
+_HANDLED_PREFIXES = ("no-builtin-",)
 # Function attributes that are facts about the function or permissions to
 # optimize more: code that ignores them is still correct.
 _NO_EFFECT = frozenset(
@@ -219,7 +231,12 @@ def check_attributes(function: Function) -> None:
         *function.attributes,
     ):
         name = attribute.name
-        if name not in _HANDLED and name not in _NO_EFFECT and name not in _KNOWN_GAPS:
+        if (
+            name not in _HANDLED
+            and name not in _NO_EFFECT
+            and name not in _KNOWN_GAPS
+            and not name.startswith(_HANDLED_PREFIXES)
+        ):
             spelling = f'"{name}"' if attribute.is_string else name
             raise UnsupportedAttributeError(
                 f"@{function.name}: unsupported function attribute {spelling}"
@@ -299,7 +316,8 @@ def _thread_pointer_segment(triple: bytes) -> bool:
     )
 
 
-# The function attributes the policy depends on: what MIR keeps of them.
+# The function attributes the policy and the generic passes depend on: what
+# MIR keeps of them (`policy_attribute()`), with `no-builtin-NAME`.
 POLICY_ATTRIBUTES = frozenset(
     {
         "frame-pointer",
@@ -311,8 +329,15 @@ POLICY_ATTRIBUTES = frozenset(
         "uwtable",
         "nounwind",
         "no-jump-tables",
+        "disable-tail-calls",
+        "no-builtins",
     }
 )
+
+
+def policy_attribute(name: str) -> bool:
+    """Whether MIR keeps the function attribute `name`."""
+    return name in POLICY_ATTRIBUTES or name.startswith(_HANDLED_PREFIXES)
 
 
 def policy_attributes(function: Function) -> tuple[Attribute, ...]:
@@ -324,7 +349,7 @@ def policy_attributes(function: Function) -> tuple[Attribute, ...]:
             *(a for group in function.attribute_groups for a in group.attributes),
             *function.attributes,
         )
-        if attribute.name in POLICY_ATTRIBUTES
+        if policy_attribute(attribute.name)
     )
 
 
@@ -380,6 +405,7 @@ def policy_from_attributes(
     optimize_for_size = False
     minimum_size = False
     jump_tables = True
+    tail_calls = True
     uwtable = False
     nounwind = False
     for attribute in attributes:
@@ -411,6 +437,12 @@ def policy_from_attributes(
             if attribute.argument not in ("true", "false"):
                 raise UnsupportedAttributeError("no-jump-tables requires true or false")
             jump_tables = attribute.argument == "false"
+        elif attribute.name == "disable-tail-calls":
+            if attribute.argument not in ("true", "false"):
+                raise UnsupportedAttributeError(
+                    "disable-tail-calls requires true or false"
+                )
+            tail_calls = attribute.argument == "false"
     # As X86TargetMachine: "x86-64", the default of many front ends, asks for
     # generic tuning unless a tune-cpu says otherwise.
     if tune_cpu is None:
@@ -447,6 +479,7 @@ def policy_from_attributes(
         and X86Feature.TuningFastImm16 not in features,
         select_diamonds=not optimize_for_size,
         jump_tables=jump_tables,
+        tail_calls=tail_calls,
         jump_table_density=0.4 if optimize_for_size else 0.1,
     )
 

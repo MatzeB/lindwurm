@@ -73,7 +73,7 @@ from llvm_ir.data_layout import DataLayout
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
-from llvm_ir.instructions import FLAG_DISJOINT, FLAG_EXACT, FLAG_NNEG
+from llvm_ir.instructions import FLAG_DISJOINT, FLAG_EXACT, FLAG_NNEG, TailCallKind
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.target import ObjectFormat
 from llvm_ir.types import FunctionType as LLVMFunctionType
@@ -3112,6 +3112,13 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         return None
     call = ctx.previous_effect.get(llvm_return)
     if call is None or call.name is not generic_ops.I_Call:
+        return None
+    # A plain call is eligible too, but `notail` forbids a jump, and
+    # `"disable-tail-calls"` leaves only `musttail` calls jumps, as in llc.
+    tail_kind = g.attr(call, "tail_kind")
+    if tail_kind is TailCallKind.NOTAIL or (
+        not ctx.policy.tail_calls and tail_kind is not TailCallKind.MUSTTAIL
+    ):
         return None
     if any(
         _isel_eh.scalar_parts(g.value_type(arg)) is not None

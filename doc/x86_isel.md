@@ -1903,12 +1903,16 @@ this hook.
 - **Tail calls** (`_match_tail_call()`): a `ret` of a direct call's result
   with at most six arguments, no allocas in the function, no byval-like
   attributes and a non-variadic caller becomes `jmp sym`, or a memory jump
-  through the GOT under `-fno-plt`. The LLVM `tail` marker is not consulted
-  here. The call has to be in the returning block;
+  through the GOT under `-fno-plt`. The LLVM `tail` marker is not needed:
+  without allocas the callee cannot reach the frame it replaces. A `notail`
+  call stays a call, and in a function with `"disable-tail-calls"="true"`
+  every call but a `musttail` one does, as in llc's `LowerCall()`
+  (`tail_calls` in the policy). The call has to be in the returning block;
   `duplicate_returns_for_tail_calls()` (isel/tail_returns.py), CodeGenPrepare's
   `dupRetToEnableTailCallOpts`, copies a block that only returns its
   arguments into the predecessors that end in a `tail` call passing it the
-  call's state and result, so that `return c ? f(x) : g(x)` and the cold
+  call's state and result (only a `musttail` one under
+  `"disable-tail-calls"`), so that `return c ? f(x) : g(x)` and the cold
   `sqrtf` call of `partially_inline_libcalls()` jump to their callee. A
   join left with one predecessor then returns that edge's values directly,
   so that their computation sinks below the branch.
