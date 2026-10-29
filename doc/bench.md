@@ -633,8 +633,10 @@ checksum-verified Silesia/Canterbury corpus derivation. Its README records the
 current release tag, peeled Git commit, fetch hash, configuration and licenses.
 The target builds libcrypto and the driver together with `no-asm`, `no-threads`
 and `no-shared`; it excludes stock OpenSSL's assembly acceleration and disables
-unneeded protocols and algorithms. The README and generated unit manifest state
-the source count and the skipped assembly files.
+unneeded protocols and algorithms. Upstream still selects C intrinsics such
+as its AVX2 base64 implementation; assembly-disabled does not mean ISA-neutral.
+All selected units remain part of compiler coverage. The README and generated
+unit manifest state the source count and the skipped assembly files.
 
 `--external-flake openssl=~/dev/openssl_bench` covers AES CBC/CTR/GCM with both
 key sizes, ChaCha20-Poly1305, SHA and BLAKE2 hashes/HMAC, fixed-key RSA signing,

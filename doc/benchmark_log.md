@@ -41,6 +41,215 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: OpenSSL corpus suite, llc baseline and compiler coverage
+
+This is the **suite delivery phase** for `~/dev/openssl_bench`, branch
+`codex_2_openssl_suite`. The payload is suite commit `c0ed653`; coverage notes/reproducers in
+`e23626c` do not change the source/workload store outputs.
+The pure llpc-vs-llc comparison is queued until the separate carry-chain,
+target-intrinsic and full-width vector ABI work lands on main and a new
+compiler hash is frozen. There are no mixed-compiler or substituted units.
+No wall-time, cycle or `perf` measurements were taken.
+
+**Pin and configuration.** OpenSSL's current feature release is
+[4.1.0](https://github.com/openssl/openssl/releases/tag/openssl-4.1.0), peeled
+Git commit `2f4e3a5fec05394068cfa7379890ab552483a8a6`, tag object
+`ad2c6be0cf142e3d8ce78fcdb25070674d28130f`, recursive hash
+`sha256-7QXeOETKOfy52UBR50X+al1vNXH3GBCGlfIZZAYDpas=`. The flake fetches
+that Git tree. OpenSSL is Apache-2.0; source and generated headers retain its
+license. Suite/driver code is MIT; the extracted numeric vector subset also
+retains OpenSSL's license. Corpora have the same mixed Silesia and public-domain
+Canterbury terms as the other corpus suites; data is fetched, never committed.
+
+`configure-flags.txt` selects `no-asm no-threads no-shared no-dso no-module`,
+no apps/tests/docs, no TLS/DTLS/QUIC, no config autoload, and disables unrelated
+algorithms including post-quantum families. `no-engine`/`no-ssl3` are accepted
+compatibility names for features removed in this release. MD5 support remains
+because the unmodified release's PEM code otherwise fails to compile with
+`no-md5`; MD5 is not a workload. The target has **698 selected libcrypto C
+units plus one driver**, all compiled directly, including empty guarded units.
+No precompiled libcrypto is linked; the native target's only shared library
+is libc. Unused APIs still contribute to static code size.
+
+A same-feature configuration with `no-asm` removed selects **37 assembly
+units**, recorded in the suite's `asm-enabled-files.txt`: AES/AESNI/VAES,
+GHASH, ChaCha/Poly1305, SHA/Keccak, Montgomery/rsaz bignums, P-256 and X25519,
+among others. The prepared measured IR contains **no inline assembly**.
+OpenSSL nevertheless retains `enc_b64_avx2.c` and its AVX2 C intrinsics under
+`no-asm`, selected by compiler detection. All selected units remain in the
+target, including this unmeasured base64 implementation; assembly-disabled
+is not ISA-neutral.
+
+**Packages and data.** The flake splits `sources`, `workload`, `corpus` and
+`benchmark`/`default` (symlink join). Native preparation uses Configure/Perl
+generators and upstream's dry-run libcrypto recipe to export CMake compile
+commands. Every source/include path names the store; no sandbox paths or
+compiler-probe ELF files remain in the sources output. Workload/references
+have no compiler or executable dependency. The store join was consumed
+read-only by bench.py.
+
+The shared corpus derivation/lock/hash/restoration are reused unchanged from
+zlib suite `1565a60`, originating in zstd suite
+`e71fb9c8bd5b7f6e39baaa7d7c76ac30901b405e`, and resolve to
+`/nix/store/6cscnjqjfzpmz5j3cf5x414fq3bs4nrg-zstd-bench-corpus`.
+The corpus pin is zlib-ng/corpora
+`fd01e05b0e8d1736e7178427297f3790402d4bf4`. Original Silesia CRLFs are
+restored in `dickens`/`webster`; all fifteen files pass `corpus.sha256`.
+Workload materializes the first MiB of each file once, independently of
+compiled variants: **15 MiB** of runtime data, without copying the source
+and header tree into private runs. The original corpus remains shared.
+
+The fixed-work workloads cover AES-128/256 CBC/CTR/GCM, ChaCha20-Poly1305,
+SHA-1/SHA-256/SHA-512/SHA3-256/BLAKE2b hashes and HMAC, fixed RSA-2048
+PKCS#1 v1.5 SHA256 signing/verification, RFC6979 P-256 ECDSA, X25519,
+P-256 ECDH and constant-time bignum modular exponentiation. Ciphers use
+four encrypt/decrypt pairs per file; hashes/HMAC use eight iterations of
+one-MiB prefixes. Signatures use 32 sign/verify pairs per 64-KiB file prefix;
+agreements derive 2,048 times in each direction, and modexp executes 256
+exponentiations. There is no `bench.toml`; every workload has substantial
+fixed work and uses timed defaults, although this round disabled timing.
+All external corpus suites remain outside default/full rounds and run only
+on explicit user request.
+
+**Oracles and entropy.** Only `nix develop -c scripts/regen-references`
+publishes references, after clang 21.1.8 and GCC 15.3.0 agree, clang repeats,
+and independent checks succeed. Both compilers pass all **22 workloads**,
+including startup vectors, all corpus outputs, empty/block/chunk boundaries,
+invalid invocations, byte-exact round trips and modified-tag rejection.
+NIST AES examples, RFC ChaCha20-Poly1305/X25519 and RFC6979 vectors are
+committed. System OpenSSL 3.6.5 checks CBC/CTR, hashes/HMAC, RSA signatures,
+ECDSA verification, agreements and raw RSA exponentiation. Python
+cryptography checks ciphers/AEAD and public-key outputs; hashlib/hmac,
+independent RFC6979/P-256 arithmetic and integer `pow` add separate oracles.
+`xxhsum` checks every printed ciphertext hash. OpenSSL `enc` has no AEAD
+support; its CLI is not claimed as an AEAD ciphertext oracle.
+
+Keys/IVs/nonces are fixed public fixtures. ECDSA uses `nonce-type=1` for
+RFC6979. RSA/EC blinding uses separate public/private TEST-RAND contexts
+with fixed xorshift seed **221953166**, installed before asymmetric APIs.
+`--with-rand-seed=none`, `no-rdrand` and disabled config loading prevent
+OpenSSL entropy fallback. `strace -k` of native RSA signing observed only
+an eight-byte `getrandom(..., GRND_NONBLOCK)` in glibc's loader
+`__ptmalloc_init` before `main`; no OpenSSL entropy request or config load.
+This is a crypto-entropy claim, not a claim that the ELF loader has no
+random syscall. Fixed test randomness is not an application RNG.
+
+**Compiler coverage ledger.** The first bench.py attempt used compiler
+source hash
+`dd9bc17d735cc36ff15d082f2886d38201292b1626b61239200f78007b650f6c`
+(main `07a3661f`, run from docs-only `964fb350`). llc compiled every unit and
+passed every workload. llpc stopped at unit 160, curve448 `f_generic.c`:
+AVX2 conversion admission queried an unsupported i128 lane width before
+scalarization. The reduced `test/x86/vector/trunc_wide_lanes.ll`, MIR
+captures and checked trunc/zext/sext runtime cover the repair in
+`6043baaf` (original `1f5a5223`). Both native-form queries now respect
+scalar-only lanes; no register-allocation code changed.
+
+After rebasing onto main `e06e5f08`, the full independent per-unit audit at
+`6043baaf`, source hash
+`1a91442bc72718e768147b5e0e4eeb1dd15b563c7af2184092942579b54e7aab`,
+compiled **697/699 units**. The complete ledger is `reports/unit-audit.json`:
+
+| Unit / source | Retained rejection | Reduced case / follow-up |
+| --- | --- | --- |
+| 161, `crypto/ec/curve448/scalar.c` | `ADD64rm` flags needed by `ADC64ri32` cannot be restored after `SAR64ri`. State readers reached a memory-reading carry-chain link before the chain's end. | Suite `reproducers/carry-chain-state.ll`; root `carry_chain_state_asm.mi`, scheduling repair `5c49e63c` on `claude_3_openssl`. |
+| 240, `crypto/evp/enc_b64_avx2.c` | Fixed-width AVX2 `pmulhu.w`, `pshuf.b`, `pblendvb` target intrinsics rejected during legalization. | Suite `reproducers/avx2-base64-intrinsics.ll`, each function reproduced; llc accepts all three. Intrinsic repair `0452bf66` is on `claude_3_openssl`; the unit also needs the full-width YMM vector ABI being implemented there. |
+
+The reduced carry-chain LLVM case reproduces a call clobber rather than
+the original shift clobber; it compiles with the approved scheduling repair
+and is accepted by llc. Those subsequent fixes are **not part of the frozen
+697/699 ledger**. The post-ABI whole-program rerun and llpc-vs-llc instruction/size/function-gap
+comparison will be a separately labelled follow-up after main integration.
+There is no pure-llpc performance conclusion in this delivery phase.
+
+**llc count baseline.** LLVM 23.1.0, `clang -O3 -march=native` shared IR,
+llc `-O3 -relocation-model=pic`, DynamoRIO 11.3.0, offset zero, launch
+CPUs 4–15, nice 19 and `-j 1`. All 699 llc units compile, all 22 native
+checks match committed references, and all 22 DynamoRIO runs exit zero
+without profiler rejection. Whole-process Ir includes
+shared-library/startup code and executed padding. Counts are instructions,
+not cycles or throughput.
+
+| Workload | llc whole-process Ir |
+| --- | ---: |
+| `aes-128-cbc` | 2,870,725,837 |
+| `aes-128-ctr` | 3,409,160,302 |
+| `aes-128-gcm` | 6,900,447,633 |
+| `aes-256-cbc` | 3,578,543,358 |
+| `aes-256-ctr` | 4,116,956,248 |
+| `aes-256-gcm` | 7,696,743,050 |
+| `chacha20-poly1305` | 4,291,755,337 |
+| `ecdh` | 29,622,900,689 |
+| `ecdsa` | 9,618,151,338 |
+| `hash-blake2b-512` | 1,657,663,660 |
+| `hash-sha1` | 2,528,266,847 |
+| `hash-sha256` | 6,112,780,841 |
+| `hash-sha3-256` | 4,548,073,501 |
+| `hash-sha512` | 3,956,375,928 |
+| `hmac-blake2b-512` | 1,658,826,677 |
+| `hmac-sha1` | 2,529,221,376 |
+| `hmac-sha256` | 6,114,391,798 |
+| `hmac-sha3-256` | 4,550,370,109 |
+| `hmac-sha512` | 3,958,311,084 |
+| `modexp` | 26,741,791,316 |
+| `rsa` | 19,390,521,945 |
+| `x25519` | 1,788,336,593 |
+
+Total across the 22 workloads: **157,640,315,467 instructions**. The common
+llc executable contains **404,994 static instructions / 1,533,952 encoded
+instruction bytes**, counted once, not multiplied by the workload count.
+This excludes alignment padding/data/ELF metadata and includes unused APIs
+from the selected units; it is not the ELF file size.
+
+Largest exclusive functions in the llc image, summed across the workloads
+(shared-object instructions excluded here):
+
+| Function | llc executed instructions |
+| --- | ---: |
+| `bn_mul_add_words` | 29,959,841,568 |
+| `sha256_block_data_order` | 18,334,444,292 |
+| `AES_encrypt` | 16,226,427,048 |
+| `Round` | 8,752,048,080 |
+| `bn_sqr_comba8` | 8,538,535,674 |
+| `sha512_block_data_order` | 7,875,277,430 |
+| `gcm_ghash_4bit` | 7,203,137,454 |
+| `sha1_block_data_order` | 5,018,540,610 |
+| `bn_sub_words` | 4,915,894,796 |
+| `BN_nist_mod_256` | 4,098,041,070 |
+| `blake2b_compress` | 3,276,708,580 |
+| `ChaCha20_ctr32` | 3,214,333,029 |
+
+`Round` is the portable Keccak round helper. The hot functions confirm that
+work reaches AES, GHASH, ChaCha, SHA/BLAKE2 and bignum/EC kernels. These are
+baseline costs, not a ranking of llpc gaps; both-direction gap analysis is
+reserved for the post-ABI comparison.
+
+**Project validation.** `scripts/lint.sh` passes. The full `scripts/test.sh`
+run has **8,867 passed / 455 skipped / one failure**: the inherited
+`test_link_is_independent_of_the_nix_shell_checkout` negative control at
+`test/unit/test_bench.py:1854` sees equal unnormalized hashes under the Nix
+linker wrapper. That test uses clang and unchanged bench/linking code; it
+is independent of the vector guard. The new MIR/runtime checks and adjacent
+vector tests pass. `reports/tests-full.log` preserves the complete result.
+
+**Artifacts and reproduction.** State
+`~/llparse_bench_state_codex2_openssl`, run `work/run-w5cxjkpr`;
+`reports/openssl-pre-guard.{json,log}` retains the original failure matrix
+and passing llc counts. `reports/unit-audit.{json,log}` and
+`reports/audit-unit-{161,240}.log` preserve the later complete audit.
+`reports/regen-published.log`, `random-stack.log` and the tiny AVX2 checks
+retain oracle/entropy/reproducer evidence. Joined package:
+`/nix/store/5a6z0fyk0qxvnqjx9asz6faq5kcsvy5x-openssl-bench-4.1.0`.
+
+```sh
+nice -n 19 taskset -c 4-15 python scripts/bench.py \
+  --state ~/llparse_bench_state_codex2_openssl \
+  --external-flake openssl=~/dev/openssl_bench \
+  -c llpc -c llc -e '' --core any -j 1 --code-bytes \
+  --profile-summary --summary-top 15 --json openssl.json
+```
+
+
 ## 2026-10-29: early-clobber inline assembly outputs; xz's default range decoder
 
 Branch `claude_3_earlyclobber`, `6eb53bf2` on main `07a3661f`, LLVM 23.1.0,
