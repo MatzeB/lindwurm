@@ -635,27 +635,36 @@ def _piece_address(anchor: Operation, address: Value, offset: int) -> Value:
 
 
 def _split_odd_memory(operation: Operation) -> bool:
-    """A load or store of an integer of 3, 5, 6 or 7 bytes, which no x86
-    instruction accesses, as power-of-two pieces in the state chain, little
-    end first, as LLVM legalizes it: a load joins its pieces with zero
-    extensions, shifts and ors, a store shifts its value down for each."""
+    """A load or store of an integer of 17 to 63 bits other than 32, which
+    no x86 instruction accesses, as power-of-two pieces of its store size in
+    the state chain, little end first, as LLVM legalizes it: a load joins
+    its pieces with zero extensions, shifts and ors, a store shifts its value
+    down for each. A width of no whole bytes goes through the integer of its
+    store size, `i28` through `i32`, `i36` through `i40`: the load truncates
+    to it, the store zero-extends from it, as LLVM promotes them."""
     if operation.name is ops.I_Load:
-        typ = g.value_type(operation.results[0])
+        original = g.value_type(operation.results[0])
     elif operation.name is ops.I_Store:
-        typ = g.value_type(operation.operands[0].value)
+        original = g.value_type(operation.operands[0].value)
     else:
         return False
-    if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
+    if not isinstance(original, IntegerType) or original.bits in (8, 16, 32, 64):
         return False
-    if typ.bits % 8 or not 16 < typ.bits < 64:
+    if not 16 < original.bits < 64:
         return False
     if g.attr(operation, "volatile") or g.attr(operation, "ordering") is not None:
-        raise ValueError(f"Volatile or atomic i{typ.bits} access is not split")
+        raise ValueError(f"Volatile or atomic i{original.bits} access is not split")
+    typ = IntegerType((original.bits + 7) // 8 * 8)
     align = g.attr(operation, "align") or 1
     state = input_state(operation)
     loading = operation.name is ops.I_Load
     address = operation.operands[0 if loading else 1].value
     value: Value | Operation | None = None
+    stored_value: Value | Operation = (
+        operation.operands[0].value
+        if loading or typ == original
+        else emit_before(operation, ops.I_ZExt, typ, (operation.operands[0].value,))
+    )
     for offset, size in _byte_pieces(typ.bits // 8):
         piece_type = IntegerType(size * 8)
         piece_address = _piece_address(operation, address, offset)
@@ -682,7 +691,7 @@ def _split_odd_memory(operation: Operation) -> bool:
                 else emit_before(operation, ops.I_Or, typ, (value, part))
             )
         else:
-            stored: Value | Operation = operation.operands[0].value
+            stored: Value | Operation = stored_value
             if offset:
                 stored = emit_before(
                     operation, ops.I_LShr, typ, (stored, ConstantInt(typ, offset * 8))
@@ -697,6 +706,8 @@ def _split_odd_memory(operation: Operation) -> bool:
             )
             piece.add_operand(state)
             state = piece.add_result(type_state)
+    if value is not None and typ != original:
+        value = emit_before(operation, ops.I_Trunc, original, (value,))
     for result in operation.results:
         if result.type is type_state:
             replace_uses_with(result, state)

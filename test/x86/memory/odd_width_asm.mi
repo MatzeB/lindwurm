@@ -3,7 +3,9 @@
 // becomes power-of-two pieces, little end first, in the state chain
 // (x86/isel/lower_generic.py), as LLVM legalizes it: a load joins the pieces
 // with zero extensions, shifts and ors, a store shifts its value down for
-// each piece. The masks scalar legalization adds are redundant.
+// each piece. The masks scalar legalization adds are redundant. An integer
+// of no whole bytes, i28 or i36, accesses its store size the same way, and
+// is truncated after the load or zero-extended before the store.
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -11,6 +13,10 @@ declare void @store24(ptr, i32)
 declare i32 @load24(ptr)
 declare void @store40(ptr, i64)
 declare i64 @load56(ptr)
+declare void @store28(ptr, i32)
+declare i32 @load28(ptr)
+declare void @store36(ptr, i64)
+declare i64 @load36(ptr)
 }
 g = import generic
 func @store24 {
@@ -88,6 +94,78 @@ func @load56 {
 // 	orq	%rdi, %rax
 // 	shlq	$8, %rax
 // 	sarq	$8, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store28 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i32>):
+    %t:llvm<i28> = g.trunc %x
+    %1:state = g.store [align=4] %t, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store28:
+// 	.cfi_startproc
+// 	andl	$268435455, %esi
+// 	movl	%esi, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load28 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i28>, %1:state = g.load [align=4] %p, %0
+    %w:llvm<i32> = g.sext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// load28:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	shll	$4, %eax
+// 	sarl	$4, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @store36 {
+  ^entry(%0:state, %p:llvm<ptr>, %x:llvm<i64>):
+    %t:llvm<i36> = g.trunc %x
+    %1:state = g.store [align=1] %t, %p, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// store36:
+// 	.cfi_startproc
+// 	movabsq	$68719476735, %rax
+// 	andq	%rax, %rsi
+// 	movl	%esi, (%rdi)
+// 	shrq	$32, %rsi
+// 	movb	%sil, 4(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @load36 {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %v:llvm<i36>, %1:state = g.load [align=1] %p, %0
+    %w:llvm<i64> = g.zext %v
+    g.return
+    > ^exit %1, %w
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// load36:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movzbl	4(%rdi), %edi
+// 	shlq	$32, %rdi
+// 	orq	%rdi, %rax
+// 	movabsq	$68719476735, %rcx
+// 	andq	%rcx, %rax
 // 	retq
 // 	.cfi_endproc
 // ```

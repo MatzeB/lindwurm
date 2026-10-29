@@ -731,7 +731,10 @@ dynamic alloca sizes. A load or store of an integer of 3, 5, 6 or 7 bytes,
 which no instruction accesses, becomes power-of-two pieces in the state
 chain, little end first, as LLVM legalizes it: a load joins them with zero
 extensions, shifts and ors, a store shifts its value down for each
-(`_split_odd_memory()`; paq8p's `i24`, spirit's `i40`). Masks the scalar
+(`_split_odd_memory()`; paq8p's `i24`, spirit's `i40`). An integer of 17
+to 63 bits that fills no whole bytes, `i28` or `i36`, accesses its store
+size the same way through the integer of that many bytes: the load
+truncates to it, the store zero-extends from it. Masks the scalar
 legalization adds around them are redundant where llc has none. A `select`
 of structs selects member by member, as SelectionDAG splits it
 (`_split_struct_select()`). All new
