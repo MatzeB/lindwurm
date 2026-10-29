@@ -1186,6 +1186,72 @@ def _narrow_loaded_bits(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+def _narrow_shifted_load(ctx: RewriteContext, operation: Operation) -> bool:
+    """Load just the bytes a right shift of a load by whole bytes brings
+    down, where its users read no more of them: `trunc (lshr (load i16 p),
+    8)` loads the byte at p+1 (LLVM's `reduceLoadWidth()` of a shift).
+
+    The load must have no other user, and stays at its state position. A
+    high-byte read of the loaded register would need one of four registers
+    instead (doc/x86_isel.md, "High-byte registers").
+    """
+    if operation.name is not ops.I_LShr or not ctx.layout.little_endian:
+        return False
+    shifted, amount = g.data_inputs(operation)
+    count = g.int_constant(amount)
+    load = shifted.owner
+    if (
+        count is None
+        or count % 8
+        or not isinstance(load, Operation)
+        or load.name is not ops.I_Load
+        or len(shifted.uses) != 1
+        or g.attr(load, "volatile")
+        or g.attr(load, "ordering") is not None
+    ):
+        return False
+    typ = g.value_type(shifted)
+    if not isinstance(typ, IntegerType) or not 0 < count < typ.bits:
+        return False
+    # Above the bytes the shift brings down are zeros, which a zero
+    # extension of the narrow load gives as well.
+    demanded = min(demanded_low_bits(operation.results[0]), typ.bits - count)
+    bits = next(
+        (n for n in (8, 16, 32) if demanded <= n and count + n <= typ.bits), None
+    )
+    if bits is None or demanded == 0:
+        return False
+    (address,) = g.data_inputs(load)
+    pointer = g.value_type(address)
+    assert isinstance(pointer, PointerType)
+    index = IntegerType(ctx.layout.index_size_bits(pointer.address_space_id))
+    offset = ctx.constant(load, index, count // 8)
+    moved = ctx.emit(load, ops.I_PtrAdd, (address, offset), LLVMValueType(pointer))
+    align = g.attr(load, "align") or 1
+    narrow = Operation(
+        ops.I_Load,
+        load.block,
+        GenericAttributes(
+            # The largest power of two dividing both.
+            attributes={"align": min(align, (count // 8) & -(count // 8))},
+            kind=ops.I_Load,
+        ),
+    )
+    for operand in load.operands:
+        narrow.add_operand(moved if operand.value is address else operand.value)
+    value = narrow.add_result(LLVMValueType(IntegerType(bits)))
+    load.block.operations.insert(load.block.operations.index(load), narrow)
+    for result in load.results:
+        if isinstance(result.type, StateType):
+            replace_uses_with(result, narrow.add_result(result.type))
+    ctx.replace(
+        operation,
+        ctx.emit(operation, ops.I_ZExt, (value,), LLVMValueType(typ)),
+    )
+    invalidate_operation(load)
+    return True
+
+
 def _fold_masked_extension(ctx: RewriteContext, operation: Operation) -> bool:
     """A low mask covering all bits of a zero-extended value is redundant."""
     if operation.name is not ops.I_And:
@@ -1988,6 +2054,7 @@ REWRITE_RULES = (
     _fold_negation,
     _sign_extend_in_register,
     _narrow_loaded_bits,
+    _narrow_shifted_load,
     _fold_masked_extension,
     _narrow_extended_comparison,
     _extend_load_for_its_users,

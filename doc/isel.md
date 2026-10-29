@@ -251,6 +251,18 @@ input bits could make a previously defined `nsw` or `nuw` operation poison.
 Truncation users lose their wrap flags: restoring a negative loaded value's
 low bytes by zero extension must not introduce poison at a signed truncation.
 
+A logical right shift of such a load by whole bytes, its only reader, loads
+just the bytes it brings down, at their offset, where its users read no more
+of them than a byte, word or dword (DAGCombiner's `reduceLoadWidth()`):
+`trunc (lshr (load i16 p), 8)` is the byte at `p + 1`. The shift's zeros
+above count as unread, so `lshr i32 x, 16` is a zero-extended word. The
+narrow load keeps the state position, and its alignment is what the offset
+leaves of the original one. zlib's `put_short()` stores the second byte of
+its bit buffer this way; on x86 the shift alone would become a store of the
+high-byte register (doc/x86_isel.md, "High-byte registers"), which ties the
+loaded value to one of four registers and, in a loop that needs them all,
+forces spills.
+
 Two comparisons of scalars with the same constant, joined by `and` or `or`,
 become one comparison of the values joined bitwise, as DAGCombiner's
 foldLogicOfSetCCs does: `x != 0 || y != 0` is `(x | y) != 0`, `x == 0 &&
