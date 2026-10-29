@@ -1498,6 +1498,28 @@ This scalar lowering does not add vector-select IR support or branch-based
 selection. After selection, `doc/x86_cmov_conversion.md` turns CMOVs of
 innermost loops into branches where the loop's critical path profits.
 
+## Subtracting a quotient
+
+Before lowering scalar constants, `_fold_subtracted_constant_divisions()`
+rewrites `C - (x / K)` as `(x / -K) + C` for finite scalar constants and a
+nonzero divisor, when the quotient has no other reader. Putting the constant
+on the right of addition permits a pool memory operand; x86 subtraction
+cannot read its left operand from memory.
+
+In LLVM's [default floating-point environment](https://llvm.org/docs/LangRef.html#floating-point-environment),
+round-to-nearest is symmetric under negation, including overflow and
+underflow. Flipping the divisor's sign therefore negates the rounded
+quotient exactly. Adding that quotient has the original subtraction's
+signed-zero result. Neither operation is reassociated and the intermediate
+rounding remains. NaN results retain LLVM's permitted sign and payload
+choices. Shared quotients, variable divisors, vectors, non-finite constants
+and zero divisors keep the original subtraction. Constrained operations do
+not match this rewrite.
+
+`constant_sub_div.mi` and its assembly and runtime companions cover both
+precisions, SSE and AVX, exceptional inputs, signed-zero results and the
+unmodified shared quotient.
+
 ## Floating-point environment
 
 The rounding mode is kept twice, in the x87 control word (bits 10 and 11)

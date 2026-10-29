@@ -1,0 +1,318 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @sub_div64(double) #0
+declare float @sub_div32(float) #0
+declare double @sub_div_negative(double) #0
+declare double @sub_div_zero(double) #0
+declare double @sub_div_sse(double) #1
+declare double @sub_div_zero_divisor(double) #0
+declare double @sub_div_inf(double) #0
+declare double @sub_div_shared(double, ptr) #0
+declare double @sub_div_variable(double, double, double) #0
+declare <2 x double> @sub_div_vector(<2 x double>) #0
+declare double @sub_div_overflow64(double) #0
+declare float @sub_div_overflow32(float) #0
+attributes #0 = { "target-features"="+avx" }
+attributes #1 = { "target-features"="-avx" }
+}
+g = import generic
+func @sub_div64 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x1.388p+12]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sub_div64:
+// 	.cfi_startproc
+// 	vdivsd	.Lconst.sub_div64.f64.c0b3880000000000(%rip), %xmm0, %xmm0
+// 	vaddsd	.Lconst.sub_div64.f64.c000000000000000(%rip), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div64.f64.c000000000000000:
+// 	.quad	13835058055282163712
+// .section	.rodata
+// .Lconst.sub_div64.f64.c0b3880000000000:
+// 	.quad	13885591609694748672
+// ```
+func @sub_div32 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [-0x1p+1]
+    %2:llvm<float> = g.fconst [0x1.388p+12]
+    %q:llvm<float> = g.fdiv %x, %2
+    %r:llvm<float> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// sub_div32:
+// 	.cfi_startproc
+// 	vdivss	.Lconst.sub_div32.f32.c59c4000(%rip), %xmm0, %xmm0
+// 	vaddss	.Lconst.sub_div32.f32.c0000000(%rip), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div32.f32.c0000000:
+// 	.long	3221225472
+// .section	.rodata
+// .Lconst.sub_div32.f32.c59c4000:
+// 	.long	3315351552
+// ```
+func @sub_div_negative {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [0x1p+1]
+    %2:llvm<double> = g.fconst [-0x1.8p+1]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sub_div_negative:
+// 	.cfi_startproc
+// 	vdivsd	.Lconst.sub_div_negative.f64.4008000000000000(%rip), %xmm0, %xmm0
+// 	vaddsd	.Lconst.sub_div_negative.f64.4000000000000000(%rip), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div_negative.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// .section	.rodata
+// .Lconst.sub_div_negative.f64.4008000000000000:
+// 	.quad	4613937818241073152
+// ```
+func @sub_div_zero {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x0p+0]
+    %2:llvm<double> = g.fconst [0x1p+3]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sub_div_zero:
+// 	.cfi_startproc
+// 	vdivsd	.Lconst.sub_div_zero.f64.c020000000000000(%rip), %xmm0, %xmm0
+// 	vaddsd	.Lconst.sub_div_zero.f64.8000000000000000(%rip), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div_zero.f64.8000000000000000:
+// 	.quad	9223372036854775808
+// .section	.rodata
+// .Lconst.sub_div_zero.f64.c020000000000000:
+// 	.quad	13844065254536904704
+// ```
+func @sub_div_sse {
+  attributes "target-features"="-avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x1.388p+12]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sub_div_sse:
+// 	.cfi_startproc
+// 	divsd	.Lconst.sub_div_sse.f64.c0b3880000000000(%rip), %xmm0
+// 	addsd	.Lconst.sub_div_sse.f64.c000000000000000(%rip), %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div_sse.f64.c000000000000000:
+// 	.quad	13835058055282163712
+// .section	.rodata
+// .Lconst.sub_div_sse.f64.c0b3880000000000:
+// 	.quad	13885591609694748672
+// ```
+func @sub_div_zero_divisor {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sub_div_zero_divisor:
+// 	.cfi_startproc
+// 	vxorps	%xmm1, %xmm1, %xmm1
+// 	vdivsd	%xmm1, %xmm0, %xmm0
+// 	vmovsd	.Lconst.sub_div_zero_divisor.f64.c000000000000000(%rip), %xmm1
+// 	vsubsd	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div_zero_divisor.f64.c000000000000000:
+// 	.quad	13835058055282163712
+// ```
+func @sub_div_inf {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [inf]
+    %2:llvm<double> = g.fconst [0x1p+3]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sub_div_inf:
+// 	.cfi_startproc
+// 	vdivsd	.Lconst.sub_div_inf.f64.4020000000000000(%rip), %xmm0, %xmm0
+// 	vmovsd	.Lconst.sub_div_inf.f64.7ff0000000000000(%rip), %xmm1
+// 	vsubsd	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div_inf.f64.7ff0000000000000:
+// 	.quad	9218868437227405312
+// .section	.rodata
+// .Lconst.sub_div_inf.f64.4020000000000000:
+// 	.quad	4620693217682128896
+// ```
+func @sub_div_shared {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>, %out:llvm<ptr>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x1.388p+12]
+    %q:llvm<double> = g.fdiv %x, %2
+    %3:state = g.store [volatile=true] %q, %out, %0
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<double>):
+}
+// ```output
+// sub_div_shared:
+// 	.cfi_startproc
+// 	vdivsd	.Lconst.sub_div_shared.f64.40b3880000000000(%rip), %xmm0, %xmm0
+// 	vmovsd	%xmm0, (%rdi)
+// 	vmovsd	.Lconst.sub_div_shared.f64.c000000000000000(%rip), %xmm1
+// 	vsubsd	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div_shared.f64.c000000000000000:
+// 	.quad	13835058055282163712
+// .section	.rodata
+// .Lconst.sub_div_shared.f64.40b3880000000000:
+// 	.quad	4662219572839972864
+// ```
+func @sub_div_variable {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>, %k:llvm<double>, %c:llvm<double>):
+    %q:llvm<double> = g.fdiv %x, %k
+    %r:llvm<double> = g.fsub %c, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<double>):
+}
+// ```output
+// sub_div_variable:
+// 	.cfi_startproc
+// 	vdivsd	%xmm1, %xmm0, %xmm0
+// 	vsubsd	%xmm0, %xmm2, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sub_div_vector {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<<2 x double>>):
+    %1:llvm<<2 x double>> = g.constant [constant="<2 x double> <double -2.000000e+00, double -2.000000e+00>"]
+    %2:llvm<<2 x double>> = g.constant [constant="<2 x double> <double 5.000000e+03, double 5.000000e+03>"]
+    %q:llvm<<2 x double>> = g.fdiv %x, %2
+    %r:llvm<<2 x double>> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<<2 x double>>):
+}
+// ```output
+// sub_div_vector:
+// 	.cfi_startproc
+// 	vdivpd	.Lconst.sub_div_vector.v128.40b388000000000040b3880000000000(%rip), %xmm0, %xmm0
+// 	vmovups	.Lconst.sub_div_vector.v128.c000000000000000c000000000000000(%rip), %xmm1
+// 	vsubpd	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div_vector.v128.c000000000000000c000000000000000:
+// 	.quad	13835058055282163712
+// 	.quad	13835058055282163712
+// .section	.rodata
+// .Lconst.sub_div_vector.v128.40b388000000000040b3880000000000:
+// 	.quad	4662219572839972864
+// 	.quad	4662219572839972864
+// ```
+func @sub_div_overflow64 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<double>):
+    %1:llvm<double> = g.fconst [-0x1p+1]
+    %2:llvm<double> = g.fconst [0x1p-3]
+    %q:llvm<double> = g.fdiv %x, %2
+    %r:llvm<double> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// sub_div_overflow64:
+// 	.cfi_startproc
+// 	vdivsd	.Lconst.sub_div_overflow64.f64.bfc0000000000000(%rip), %xmm0, %xmm0
+// 	vaddsd	.Lconst.sub_div_overflow64.f64.c000000000000000(%rip), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div_overflow64.f64.c000000000000000:
+// 	.quad	13835058055282163712
+// .section	.rodata
+// .Lconst.sub_div_overflow64.f64.bfc0000000000000:
+// 	.quad	13817043656772681728
+// ```
+func @sub_div_overflow32 {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %x:llvm<float>):
+    %1:llvm<float> = g.fconst [-0x1p+1]
+    %2:llvm<float> = g.fconst [0x1p-3]
+    %q:llvm<float> = g.fdiv %x, %2
+    %r:llvm<float> = g.fsub %1, %q
+    g.return
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
+}
+// ```output
+// sub_div_overflow32:
+// 	.cfi_startproc
+// 	vdivss	.Lconst.sub_div_overflow32.f32.be000000(%rip), %xmm0, %xmm0
+// 	vaddss	.Lconst.sub_div_overflow32.f32.c0000000(%rip), %xmm0, %xmm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.sub_div_overflow32.f32.c0000000:
+// 	.long	3221225472
+// .section	.rodata
+// .Lconst.sub_div_overflow32.f32.be000000:
+// 	.long	3187671040
+// ```

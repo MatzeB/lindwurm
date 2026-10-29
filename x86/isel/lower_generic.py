@@ -53,6 +53,7 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
+from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep
 from llvm_ir.instructions import TailCallKind
@@ -810,9 +811,63 @@ def x86_fast_sqrt(typ: Type) -> bool:
     return typ is typ_float or typ is typ_double
 
 
+def _fold_subtracted_constant_divisions(function: MIFunction) -> bool:
+    """Put the sign of a sole subtracted quotient into its constant divisor.
+
+    C - (x / K) becomes (x / -K) + C. In the default FP environment,
+    round-to-nearest is symmetric under negation, including underflow and
+    overflow. The subtraction's signed-zero behavior is exactly addition
+    of the negated quotient. NaN sign/payload choices are unspecified. This
+    neither reassociates operations nor removes an intermediate rounding.
+
+    Keep shared quotients, variable divisors, vectors, non-finite constants
+    and zero divisors unchanged. The constant on the right of the add can
+    use an x86 memory operand; a constant on the left of SUB cannot.
+    """
+    changed = False
+    for block in function:
+        for operation in tuple(block.operations):
+            if operation.name is not ops.I_FSub:
+                continue
+            typ = g.value_type(operation.results[0])
+            if typ is not typ_float and typ is not typ_double:
+                continue
+            constant, quotient = g.data_inputs(operation)
+            bits = g.float_constant_bits(constant)
+            division = quotient.owner
+            if (
+                bits is None
+                or not isinstance(division, Operation)
+                or division.name is not ops.I_FDiv
+                or len(quotient.uses) != 1
+            ):
+                continue
+            divisor = division.operands[1].value
+            divisor_bits = g.float_constant_bits(divisor)
+            fmt = FORMATS[typ]
+            if divisor_bits is None or divisor_bits & ((1 << (fmt.bits - 1)) - 1) == 0:
+                continue
+            if any(
+                decode(fmt, pattern).float_class is not FloatClass.FINITE
+                for pattern in (bits, divisor_bits)
+            ):
+                continue
+            negative = as_value(
+                block, ConstantFP(typ, divisor_bits ^ (1 << (fmt.bits - 1)))
+            )
+            insert_before(division, negative)
+            division.operands[1].set(negative)
+            operation.name = ops.I_FAdd
+            operation.operands[0].set(quotient)
+            operation.operands[1].set(constant)
+            changed = True
+    return changed
+
+
 def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
     changed = lower_dynamic_allocas(function, layout)
+    changed |= _fold_subtracted_constant_divisions(function)
     if X86Feature.FeatureFMA in policy.features:
         changed |= push_negations(function)
     again = True
