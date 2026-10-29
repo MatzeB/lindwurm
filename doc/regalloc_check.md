@@ -54,7 +54,12 @@ allocated function or a spill slot.
   anything that reads it whole is an error, which `movq` would not be.
   Where edges meet, a location holding a value on one edge and only its
   low bits on another holds the low bits: what holds a value holds its
-  truncations too.
+  truncations too. An inserted narrow move also holds the results of the
+  original moves of the same width and opcode from the same value, since
+  it computes what they do: `hoist_edge_moves` drops a successor's
+  original `movl` for an edge's equal copy hoisted in front of the branch
+  (cjpeg's `GetCode` under `call-exchange`), and the readers of the
+  original's whole register then read the copy.
 - Anything else the allocator inserted is a rematerialization when an
   original operation with the same name and properties, no register operands
   and no ordering exists (its state operands are ARBITRARY); it holds those

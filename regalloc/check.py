@@ -186,6 +186,12 @@ class ValueFlowSnapshot:
     # called: removal invalidates them.
     removable: dict[Operation, str] = field(default_factory=dict)
     invariant_values: set[Value] = field(default_factory=set)
+    # The results of original narrow moves, by what they move, how many bits
+    # and the operation's name: an inserted move of the same bits with the
+    # same name computes the same, and edge moves may merge the two.
+    narrow_moves: dict[tuple[Value, int, OperationName], list[Value]] = field(
+        default_factory=dict
+    )
     # Names as printed before allocation; removed values lose theirs.
     names: dict[Value, str] = field(default_factory=dict)
 
@@ -258,6 +264,13 @@ def snapshot_value_flow(
                     snapshot.producers[result] = operation
             if swaps := hooks.commutable(operation):
                 snapshot.commutable[operation] = swaps
+            kind = hooks.classify(operation)
+            if isinstance(kind, Move) and kind.bits is not None:
+                for operand, result in kind.pairs:
+                    key = (operation.operands[operand].value, kind.bits, operation.name)
+                    snapshot.narrow_moves.setdefault(key, []).append(
+                        operation.results[result]
+                    )
             # Without an effect an operation may go once nothing reads it,
             # as mir/dead_code.py removes it; a read that needed it would
             # find the wrong value.
@@ -396,6 +409,26 @@ class _Checker:
             return item
         self.truncations.add(bits)
         return Truncated(item, bits)
+
+    def _narrow_moved(
+        self, contents: Contents, bits: int | None, name: OperationName
+    ) -> Contents:
+        """`contents` that an inserted move `name` of `bits` bits left, with
+        the results of the original moves of the same bits and name of each
+        of them: these compute the same, and `hoist_edge_moves` may keep the
+        inserted one for both."""
+        moves = self.snapshot.narrow_moves
+        if bits is None or not moves:
+            return contents
+        same = [
+            result
+            for item in contents
+            if not isinstance(item, Truncated) or item.bits == bits
+            for result in moves.get(
+                (item.value if isinstance(item, Truncated) else item, bits, name), ()
+            )
+        ]
+        return contents | frozenset(same) if same else contents
 
     def _with_low_bits(self, contents: Contents) -> Contents:
         """`contents` and the truncations of each of them it implies."""
@@ -577,7 +610,9 @@ class _Checker:
                 for (operand, _), (result, contents) in zip(
                     kind.pairs, moved, strict=True
                 ):
-                    state[result] = self.truncate(contents, kind.bits)
+                    state[result] = self._narrow_moved(
+                        self.truncate(contents, kind.bits), kind.bits, operation.name
+                    )
                     self.origins[result] = describe_operation(operation)
                     self.sources[result] = _Moved(operation.operands[operand].value)
             elif isinstance(kind, SlotStore):
