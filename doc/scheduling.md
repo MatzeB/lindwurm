@@ -257,6 +257,35 @@ repair that moves flag definitions (`_fix_unspillable_register_ranges()`)
 runs for these registers as well (`single_registers` of `schedule_function()`),
 without the flag recomputation, since their values may pass between blocks.
 
+## Flags across an edge
+
+Flag lifetimes normally end in their block: the repair restores a value read
+in another block at that block's start. With `across_edges`, which the x86
+backend passes, one shape stays as it is. The block reading the value has a
+single in-edge, its source defines the value, and nothing writes the register
+after the definition there, or before the last read in the reading block.
+That is the exit of a compare and branch: `cmp; je` in one block, `seta` in
+the exit block it leaves to, which bzip2's `mainGtU` has 28 times over and
+which placement's CSE makes by merging the exit's comparison into the
+branch's. A lifetime never crosses a join, a back edge, two edges or a block
+argument; all of those are still restored.
+
+The repair of a block puts such a group aside rather than deciding at once,
+since the predecessor's own repair may still move, clone or split up the
+producer, depending on the order of the blocks. Once every block is
+repaired, `_restore_or_keep_across_edges()` keeps the groups
+`_survives_edge()` accepts and restores the others at their block's start.
+The final check (`check_unspillable_register_lifetimes()`) accepts exactly
+these lifetimes. The pressure scheduler and adjacency keep them, as they
+model unspillable values live out of a block and those read before their
+definition. What the target's later passes need to preserve the lifetimes is
+in `doc/x86_flags.md`.
+
+LLVM goes further: its flags are ordinary virtual registers that live across
+any number of edges once MachineCSE removed a comparison, and its tail
+merging then shares a single `seta; ret` among all of `mainGtU`'s exits,
+whose flags come from different comparisons.
+
 ## Experiment: calls in the register need
 
 `--sethi-ullman-clobbers` (`count_clobbers`) makes the register need count what

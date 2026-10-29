@@ -39,9 +39,8 @@ func @search_unsigned {
 // 	movq	$-1, %rcx
 // 	.p2align	4
 // .LBB0_1:
-// 	movq	8(%rdi,%rcx,8), %rdx
-// 	incq	%rcx
-// 	cmpq	%rsi, %rdx
+// 	cmpq	%rsi, 8(%rdi,%rcx,8)
+// 	leaq	1(%rcx), %rcx
 // 	jb	.LBB0_1
 // 	cmoveq	%rcx, %rax
 // 	retq
@@ -80,9 +79,8 @@ func @search_signed {
 // 	movq	$-1, %rcx
 // 	.p2align	4
 // .LBB1_1:
-// 	movq	8(%rdi,%rcx,8), %rdx
-// 	incq	%rcx
-// 	cmpq	%rsi, %rdx
+// 	cmpq	%rsi, 8(%rdi,%rcx,8)
+// 	leaq	1(%rcx), %rcx
 // 	jl	.LBB1_1
 // 	cmoveq	%rcx, %rax
 // 	retq

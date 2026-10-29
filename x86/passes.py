@@ -10,10 +10,17 @@ from mir.critical_edges import split_critical_edges, split_edge
 from mir.mifunction import REGISTERS_ASSIGNED, MIFunction
 from mir.mioperation import IS_CALL, ControlFlowShape, MIOperationName
 from scheduler.pressure import schedule_pressure
-from scheduler.schedule import schedule_function
+from scheduler.schedule import (
+    check_unspillable_register_lifetimes,
+    schedule_function,
+)
 from scheduler.tail_duplication import duplicate_jump_targets, duplicate_return_blocks
 from x86.cse import X86CSE
-from x86.flags import recompute_flags, x86_prepare_flag_rematerialization
+from x86.flags import (
+    fold_compared_loads,
+    recompute_flags,
+    x86_prepare_flag_rematerialization,
+)
 from x86.gen.instructions import I_CALL64pcrel32, I_CALL64pcrel32_INVOKE
 from x86.gen.registers import R_RBP, R_RSP
 from x86.instruction_lists import REGISTER_EXTENSIONS
@@ -94,7 +101,8 @@ def _is_sign_extension(operation: Operation) -> bool:
 def x86_place_operations(function: MIFunction, demand_placement: bool = False) -> None:
     """Place operations (ir_transform/placement.py), then fold the vector
     constants that ended up next to their only user into it
-    (`fold_constant_loads()`, doc/x86_placement.md)."""
+    (`fold_constant_loads()`, doc/x86_placement.md), and the loads whose
+    only reader is a comparison there (`fold_compared_loads()`)."""
     place_operations(
         function,
         UNSPILLABLE_REGISTERS,
@@ -104,6 +112,7 @@ def x86_place_operations(function: MIFunction, demand_placement: bool = False) -
         reconsider=_is_sign_extension,
     )
     fold_constant_loads(function)
+    fold_compared_loads(function)
 
 
 def x86_schedule(
@@ -130,6 +139,7 @@ def x86_schedule(
         UNSPILLABLE_REGISTERS,
         recompute_flags,
         prepare_rematerialization=x86_prepare_flag_rematerialization,
+        across_edges=True,
         single_registers=reserved,
         count_clobbers=count_clobbers,
         should_schedule_adjacent=adjacency,
@@ -142,6 +152,9 @@ def x86_schedule(
             UNSPILLABLE_REGISTERS | reserved,
             should_schedule_adjacent=adjacency,
             can_commute=can_commute,
+        )
+        check_unspillable_register_lifetimes(
+            function, UNSPILLABLE_REGISTERS, across_edges=True
         )
     else:
         assert scheduler == "current"

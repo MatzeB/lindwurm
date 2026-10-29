@@ -1603,8 +1603,17 @@ Further rules:
   its own block. The scheduler can repair local and cross-block conflicts by
   unfolding the comparison into one ordered load and register comparisons
   (`x86/flags.py`), integer ones as well as `ucomiss`/`ucomisd` and their
-  VEX forms (`UNFOLD_COMPARISON`); users in other blocks have not been
-  allowed yet.
+  VEX forms (`UNFOLD_COMPARISON`).
+- A load read by comparisons in two blocks, such as `icmp eq` before a
+  branch and `icmp ugt` on its exit, stays a load at selection. Placement's
+  CSE merges the two comparisons into one, and `fold_compared_loads()` then
+  folds a load whose only reader is an integer CMP or TEST of its block into
+  it, the inverse of the unfolding above, as LLVM's peephole folds a load
+  MachineCSE left a single reader. The comparison takes the load's place in
+  the state chain: its state operand and result. It does so unless what it
+  compares the load with depends on the load, as a second load ordered after
+  it does. Only the register view the memory form reads is accepted, the low
+  byte of a `movzbl` for `cmpb` for instance.
 - LLVM puts constants on the right, so the forms above never need to swap
   operands; a non-canonical constant on the left swaps them and commutes the
   condition (`CCODE_INVERTED`, which maps a condition to its form for swapped

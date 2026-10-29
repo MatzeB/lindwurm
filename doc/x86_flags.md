@@ -7,10 +7,55 @@ test. Where flags come from is in `doc/x86_isel.md` (comparisons, flag
 reuse), how comparisons share them in `doc/x86_cse.md`, and how their
 lifetimes are kept apart in `doc/scheduling.md`.
 
+## Flags live into an exit block
+
+The scheduler keeps the flags of a comparison live into a block whose only
+predecessor defines them, where nothing in between writes flags
+(doc/scheduling.md, "Flags across an edge"). The exit of a compare and
+branch reads them there instead of repeating the comparison:
+
+```
+cmpb  %al, (%rdx,%r10)
+je    .LBB2_2
+seta  %al            # the flags of the cmpb above
+```
+
+The passes after scheduling keep these lifetimes intact:
+
+- **Allocation.** EFLAGS is an ordinary fixed register to the allocator. A
+  block with one predecessor starts from its predecessor's assignment, so the
+  edge needs no transfer, and the allocator gives the value a block argument
+  in EFLAGS that the edge feeds. What it inserts, also in front of the
+  predecessor's branch for its other edge, are copies, exchanges, spills and
+  reloads, none of which writes flags; constants it rematerializes become
+  `mov $imm`, never the `xor` that `MOV32r0` emits. `--check-regalloc`
+  follows the value like any other, and the MIR verifier's register lifetime
+  check, after allocation, sees a write of EFLAGS anywhere along it.
+- **Edge moves.** `hoist_edge_moves()` puts a move in front of a branch only
+  if it writes no register the branch reads, EFLAGS included.
+- **Shrink-wrapping.** A frame set up at the top of a block flags live into,
+  or torn down in front of a jump to one, moves the stack pointer with `lea`
+  instead of `sub` or `add`, as LLVM's `emitSPUpdate` does where EFLAGS is
+  live (`flags_live_into()` in `x86/frame.py`). Late combine turns the `lea`
+  of one slot into a `push` or `pop`, as it does with `sub` and `add`.
+- **Late rewrites.** SETCC widening puts its `xor` in front of a flags
+  definition in the same block. False-dependency breaking puts its GPR `xor`
+  only in front of `popcnt`, `lzcnt` and `tzcnt`, which write flags
+  themselves; its `xorps` leaves them alone. Late combine asks a
+  liveness query that follows flags into successors before it writes them.
+- **Tail duplication and layout.** A block is copied only into predecessors
+  that end in a jump, where the copy follows the definition with nothing in
+  between, and layout forwards only empty blocks.
+
+`test/x86/schedule/flags_across_edge.mi` covers which lifetimes the
+scheduler keeps; `test/x86/conditions/flags_across_edge.ll`, its runtime
+checker and assembly capture cover byte and word orders, a write in between,
+and frames set up in the exit and elsewhere.
+
 ## Surviving comparisons across an edge
 
-The scheduler rematerializes cross-block flags so allocation need not spill
-EFLAGS. After allocation and late SETCC fixup, `reuse_surviving_comparisons()`
+The scheduler rematerializes the other cross-block flags so allocation need
+not spill EFLAGS. After allocation and late SETCC fixup, `reuse_surviving_comparisons()`
 in `x86/flags.py` removes a repeated register CMP/TEST when its exact flags
 still survive. A bounded backward walk follows only unique predecessors and
 stops at joins, cycles, EFLAGS block arguments and any flags definition or

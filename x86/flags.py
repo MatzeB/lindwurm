@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 from copy import copy
+from typing import cast
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from isel.isel import make_operand_constraint
 from mir.mifunction import MIFunction
 from mir.mioperation import (
+    AntiDependencyState,
     MIOperationName,
     ReadRegister,
     ReadState,
+    RegisterClassOperand,
+    WriteRegister,
     clobbered_register_units,
     operand_constraints,
 )
 from mir.registers import assigned_register
+from mir.traits import UNSCHEDULED
 
 from .gen import instructions as ins
 from .gen.registers import R_EFLAGS
@@ -27,6 +33,7 @@ from .instruction_lists import (
 from .isel import ZERO_SIGN_CONDITIONS, flag_producer_result
 from .mutate import insert_before
 from .operands import (
+    AddressOperand,
     AddressProperties,
     ImmediateOperand,
     add_address_op,
@@ -34,6 +41,7 @@ from .operands import (
     add_reg_res,
     add_state_op,
     add_state_res,
+    adjust_register_operand,
 )
 
 _REPEATABLE_COMPARISONS = frozenset(COMPARISON_OF_SUBTRACTION.values()) | {
@@ -187,6 +195,156 @@ def x86_prepare_flag_rematerialization(flags: Value) -> Value | None:
     replace_uses_with(flags, new_flags)
     invalidate_operation(operation)
     return new_flags
+
+
+# The integer comparisons fold_compared_loads() makes: (load, register
+# comparison, whether the load is the left operand) -> memory comparison.
+_FOLD_COMPARISON: dict[
+    tuple[MIOperationName, MIOperationName, bool], MIOperationName
+] = {
+    entry: memory
+    for memory, entry in UNFOLD_COMPARISON.items()
+    if entry[1].name.startswith(("CMP", "TEST"))
+}
+_FOLDING_COMPARISONS = frozenset(compare for _, compare, _ in _FOLD_COMPARISON)
+
+
+def fold_compared_loads(function: MIFunction) -> None:
+    """Read memory in the integer CMP or TEST that is the only reader of a
+    load in its block: `cmpb %r10b, (%rdx,%rax)` in place of a `movzbl` and
+    `cmpb`. Selection folds a load only where all its readers are in its
+    block; this catches loads whose readers in other blocks placement's CSE
+    merged into one comparison (doc/x86_isel.md). The comparison takes the
+    load's place in the state chain, which it may unless what it compares
+    the load with depends on the load. Where the scheduler has to repeat its
+    flags it splits it up again (`x86_prepare_flag_rematerialization()`)."""
+    for block in function.blocks:
+        for operation in list(block.operations):
+            if operation.name in _FOLDING_COMPARISONS and operation.block is block:
+                _fold_compared_load(operation)
+
+
+def _fold_compared_load(compare: Operation) -> bool:
+    opcode = compare.name
+    assert isinstance(opcode, MIOperationName)
+    if compare.has_trait(UNSCHEDULED) or len(compare.results) != 1:
+        return False
+    constraints = operand_constraints(compare)
+    for memory_left in (True, False):
+        spec = opcode.OP_src1 if memory_left else getattr(opcode, "OP_src2", None)
+        if not isinstance(spec, ReadRegister):
+            continue
+        operand = compare.operands[spec.operand_index]
+        load = operand.value.owner
+        if not isinstance(load, Operation) or load.block is not compare.block:
+            continue
+        load_opcode = load.name
+        if not isinstance(load_opcode, MIOperationName):
+            continue
+        memory = _FOLD_COMPARISON.get((load_opcode, opcode, memory_left))
+        if (
+            memory is None
+            or load.has_trait(UNSCHEDULED)
+            or len(load.results) != 2
+            or not isinstance(load_opcode.RES_state, AntiDependencyState)
+            or not isinstance(memory.RES_state, AntiDependencyState)
+        ):
+            continue
+        loaded = load.results[cast(WriteRegister, load_opcode.RES_dst).result_index]
+        if operand.value is not loaded or len(loaded.uses) != 1:
+            continue
+        default = make_operand_constraint(spec.constraint)
+        adjust_register_operand(default)
+        constraint = constraints[spec.operand_index]
+        if not (
+            isinstance(constraint, RegisterClassOperand)
+            and isinstance(default, RegisterClassOperand)
+            and constraint.register_class is default.register_class
+            and constraint.subregister_index == default.subregister_index
+            and constraint.outer_class is None
+        ):
+            continue
+        others = [
+            other.value
+            for index, other in enumerate(compare.operands)
+            if index != spec.operand_index
+        ]
+        if _depends_on_operation(others, load):
+            continue
+        _replace_with_memory_comparison(compare, load, memory, memory_left, others)
+        return True
+    return False
+
+
+def _depends_on_operation(values: list[Value], operation: Operation) -> bool:
+    """Whether one of `values` is computed from a result of `operation` in its
+    block."""
+    block = operation.block
+    seen: set[Operation] = set()
+    work = [value.owner for value in values]
+    while work:
+        owner = work.pop()
+        if not isinstance(owner, Operation) or owner.block is not block:
+            continue
+        if owner is operation:
+            return True
+        if owner in seen:
+            continue
+        seen.add(owner)
+        work.extend(operand.value.owner for operand in owner.operands)
+    return False
+
+
+def _replace_with_memory_comparison(
+    compare: Operation,
+    load: Operation,
+    memory: MIOperationName,
+    memory_left: bool,
+    others: list[Value],
+) -> None:
+    load_opcode = load.name
+    assert isinstance(load_opcode, MIOperationName)
+    source = load_opcode.OP_src
+    assert isinstance(source, AddressOperand) and source.name is not None
+    address = getattr(load.properties, source.name)
+    assert isinstance(address, AddressProperties)
+    state_spec = load_opcode.OP_state
+    assert isinstance(state_spec, ReadState)
+    state = load.operands[state_spec.operand_index].value
+    base = load.operands[address.base].value if address.base >= 0 else None
+    index = load.operands[address.index].value if address.index >= 0 else None
+
+    immediate = getattr(compare.properties, "src2", None)
+    properties = (
+        memory.properties_type(src2=immediate)
+        if isinstance(memory.OP_src2, ImmediateOperand)
+        else memory.properties_type()
+    )
+    folded = Operation(memory, INVALID_BLOCK, properties)
+    add_state_op(folded, memory.OP_state, state)
+    if not isinstance(memory.OP_src2, ImmediateOperand):
+        (other,) = others
+        add_reg_op(folded, memory.OP_src2 if memory_left else memory.OP_src1, other)
+    add_address_op(
+        folded,
+        memory.OP_src1 if memory_left else memory.OP_src2,
+        copy(address.address),
+        base,
+        index,
+        address.scale,
+        address.segment,
+    )
+    folded_state = add_state_res(folded, memory.RES_state)
+    flags = add_reg_res(folded, memory.RES_EFLAGS)
+
+    insert_before(compare, folded)
+    replace_uses_with(compare.results[0], flags)
+    replace_uses_with(
+        load.results[cast(AntiDependencyState, load_opcode.RES_state).result_index],
+        folded_state,
+    )
+    invalidate_operation(compare)
+    invalidate_operation(load)
 
 
 def _unfold_read_modify_write(operation: Operation, flags: Value) -> Value | None:

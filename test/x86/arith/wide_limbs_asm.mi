@@ -276,20 +276,18 @@ func @slt192 {
 // 	cmpq	(%rsi), %rax
 // 	movl	$0, %eax
 // 	setb	%al
-// 	movq	8(%rdi), %rcx
-// 	movq	8(%rsi), %rdx
+// 	movq	8(%rsi), %rcx
+// 	xorl	%edx, %edx
 // 	xorl	%r8d, %r8d
-// 	xorl	%r9d, %r9d
-// 	cmpq	%rdx, %rcx
-// 	sete	%r8b
-// 	setb	%r9b
-// 	andl	%r8d, %eax
-// 	orl	%r9d, %eax
-// 	movq	16(%rdi), %rdi
+// 	cmpq	%rcx, 8(%rdi)
+// 	sete	%dl
+// 	setb	%r8b
+// 	andl	%edx, %eax
+// 	orl	%r8d, %eax
 // 	movq	16(%rsi), %rsi
 // 	xorl	%ecx, %ecx
 // 	xorl	%edx, %edx
-// 	cmpq	%rsi, %rdi
+// 	cmpq	%rsi, 16(%rdi)
 // 	sete	%cl
 // 	setl	%dl
 // 	andl	%ecx, %eax

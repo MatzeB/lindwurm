@@ -558,12 +558,18 @@ def _repair_unspillable_registers(
     recompute: RecomputeUnspillable | None,
     dominates: Dominates,
     cleanup: dict[Operation, Value],
+    deferred: list[tuple[Block, list[OpOperand]]] | None = None,
 ) -> None:
     """Repair a suffix once, restoring flags at each conflicting boundary.
 
     Insertions happen behind the reverse cursor and have no flag inputs. A
     target normalization may replace an earlier producer, so recover the
     predecessor from the current operation's identity after every mutation.
+
+    Uses that reach the block's start with a producer in the block's only
+    predecessor go to `deferred`, where given, instead of being restored:
+    `_restore_or_keep_across_edges()` decides about them once every block's
+    own lifetimes are repaired.
     """
     for register in registers:
         pending: list[OpOperand] = []
@@ -622,6 +628,82 @@ def _repair_unspillable_registers(
                 pending.extend(inputs)
             index = block.operations.index(operation) - 1
         if pending:
+            if deferred is not None and _from_only_predecessor(pending[0].value, block):
+                deferred.append((block, pending))
+            else:
+                _restore_flags(
+                    pending,
+                    block,
+                    None,
+                    registers,
+                    prepare,
+                    recompute,
+                    dominates,
+                    cleanup,
+                )
+
+
+def _from_only_predecessor(value: Value, block: Block) -> bool:
+    """Whether `value` is defined in the source of `block`'s only edge, which
+    is another block."""
+    if len(block.ins) != 1 or not isinstance(value.owner, Operation):
+        return False
+    source = block.ins[0].source
+    return source is not block and value.owner.block is source
+
+
+def _survives_edge(value: Value, block: Block, registers: frozenset[Register]) -> bool:
+    """Whether the unspillable `value` may stay live into `block` (doc/
+    scheduling.md, "Flags across an edge"): defined in the source of the
+    block's only edge, with nothing after it there and nothing in `block`
+    before its last use there that writes or clobbers the register."""
+    if not _from_only_predecessor(value, block):
+        return False
+    producer = value.owner
+    assert isinstance(producer, Operation) and isinstance(
+        value.type, FixedRegisterResult
+    )
+    units = value.type.register.register_units
+    source = producer.block
+    after = source.operations[source.operations.index(producer) + 1 :]
+    uses = [
+        index
+        for index, operation in enumerate(block.operations)
+        if any(operand.value is value for operand in operation.operands)
+    ]
+    if not uses or any(not isinstance(use, OpOperand) for use in value.uses):
+        return False
+    before = block.operations[: max(uses)]
+    return not any(
+        _writes_units(operation, units, registers) for operation in after + before
+    )
+
+
+def _writes_units(
+    operation: Operation, units: int, registers: frozenset[Register]
+) -> bool:
+    if clobbered_register_units(operation) & units:
+        return True
+    return any(
+        _is_unspillable_result(result.type, registers)
+        and isinstance(result.type, FixedRegisterResult)
+        and result.type.register.register_units & units
+        for result in operation.results
+    )
+
+
+def _restore_or_keep_across_edges(
+    deferred: list[tuple[Block, list[OpOperand]]],
+    registers: frozenset[Register],
+    prepare: PrepareRematerialization | None,
+    recompute: RecomputeUnspillable | None,
+    dominates: Dominates,
+    cleanup: dict[Operation, Value],
+) -> None:
+    """Keep each deferred group reading flags from the predecessor where they
+    survive the edge, and restore them at the block's start where not."""
+    for block, pending in deferred:
+        if not _survives_edge(pending[0].value, block, registers):
             _restore_flags(
                 pending, block, None, registers, prepare, recompute, dominates, cleanup
             )
@@ -645,9 +727,11 @@ def _cleanup_rematerializations(
 
 
 def _check_cross_block_unspillable_register_use(
-    block: Block, registers: frozenset[Register]
+    block: Block, registers: frozenset[Register], across_edges: bool = False
 ) -> None:
-    """Reject cross-block unspillable-register lifetimes for now."""
+    """Reject cross-block unspillable-register lifetimes, but for those that
+    survive a single edge where `across_edges` allows them
+    (`_survives_edge()`)."""
     for argument in block.arguments:
         if _is_unspillable_result(argument.type, registers):
             raise Exception(
@@ -663,7 +747,9 @@ def _check_cross_block_unspillable_register_use(
             assert isinstance(result_type, FixedRegisterResult)
             for use in op_result.uses:
                 use_block = _use_operation(use).block
-                if use_block is not block:
+                if use_block is not block and not (
+                    across_edges and _survives_edge(op_result, use_block, registers)
+                ):
                     raise Exception(
                         f"{get_value_name(block)}: "
                         f"{describe_operation(operation)} defines "
@@ -672,6 +758,17 @@ def _check_cross_block_unspillable_register_use(
                         f"{describe_operation(_use_operation(use))} in "
                         f"{get_value_name(use_block)}"
                     )
+
+
+def check_unspillable_register_lifetimes(
+    function: MIFunction, registers: frozenset[Register], across_edges: bool = False
+) -> None:
+    """Raise unless no write of an unspillable register falls into a live
+    range of one of its values, and no value lives into another block but
+    as `across_edges` allows."""
+    for block in function.blocks:
+        _check_cross_block_unspillable_register_use(block, registers, across_edges)
+        _check_unspillable_register_ranges(block, registers)
 
 
 def _holds_register(value: Value, registers: frozenset[Register]) -> bool:
@@ -1099,6 +1196,7 @@ def schedule_function(
     recompute_unspillable: RecomputeUnspillable | None = None,
     *,
     prepare_rematerialization: PrepareRematerialization | None = None,
+    across_edges: bool = False,
     single_registers: frozenset[Register] = frozenset(),
     count_clobbers: bool = False,
     should_schedule_adjacent: ShouldScheduleAdjacent | None = None,
@@ -1111,7 +1209,12 @@ def schedule_function(
 
     `count_clobbers` is an experiment (doc/scheduling.md): the register need
     counts every register result and a call above any expression, and the
-    walk starts from the most demanding end of the block."""
+    walk starts from the most demanding end of the block.
+
+    `across_edges` lets an unspillable value stay live into the block whose
+    only predecessor defines it, where nothing writes the register between
+    the definition and the last read (doc/scheduling.md, "Flags across an
+    edge"); elsewhere the repair restores it at the block's start."""
     for block in function.blocks:
         _schedule_dependencies(block, unspillable_registers, count_clobbers)
         _fix_unspillable_register_ranges(block, unspillable_registers)
@@ -1120,6 +1223,9 @@ def schedule_function(
     if unspillable_registers and function.blocks:
         dominates = _dominance_query(function)
         cleanup: dict[Operation, Value] = {}
+        deferred: list[tuple[Block, list[OpOperand]]] | None = (
+            [] if across_edges else None
+        )
         for block in function.blocks:
             _repair_unspillable_registers(
                 block,
@@ -1128,11 +1234,21 @@ def schedule_function(
                 recompute_unspillable,
                 dominates,
                 cleanup,
+                deferred,
+            )
+        if deferred:
+            _restore_or_keep_across_edges(
+                deferred,
+                unspillable_registers,
+                prepare_rematerialization,
+                recompute_unspillable,
+                dominates,
+                cleanup,
             )
         _cleanup_rematerializations(cleanup, unspillable_registers)
-        for block in function.blocks:
-            _check_cross_block_unspillable_register_use(block, unspillable_registers)
-            _check_unspillable_register_ranges(block, unspillable_registers)
+        check_unspillable_register_lifetimes(
+            function, unspillable_registers, across_edges
+        )
 
     function.add_property(SCHEDULED)
     if should_schedule_adjacent is not None:

@@ -68,7 +68,14 @@ from .callee_saves import (
     remove_unused,
     saved_value,
 )
-from .frame import PUSH_SIZE, dominated, save_point, spill_slots, stack_addresses
+from .frame import (
+    PUSH_SIZE,
+    dominated,
+    flags_live_into,
+    save_point,
+    spill_slots,
+    stack_addresses,
+)
 from .gen.instructions import (
     I_ADD64ri32,
     I_LEA64r,
@@ -142,6 +149,31 @@ def _adjust_stack(
     return operation
 
 
+def _adjust_stack_pointer(
+    before: Operation, stack_pointer: Value, state: Value, size: int, keep_flags: bool
+) -> tuple[Value, Value]:
+    """Move the stack pointer by `size` bytes in front of `before`: with an
+    ADD or SUB, or where flags are live there, `keep_flags`, with a LEA, as
+    LLVM's emitSPUpdate does. Returns the new stack pointer and state."""
+    if not keep_flags:
+        opcode = I_ADD64ri32 if size > 0 else I_SUB64ri32
+        stack_pointer, _, state = _adjust_stack(
+            before, opcode, stack_pointer, state, abs(size)
+        ).results
+        return stack_pointer, state
+    operation = Operation(I_LEA64r, INVALID_BLOCK, I_LEA64r.properties_type())
+    add_address_op(
+        operation, I_LEA64r.OP_src, ConstantAddress(size), stack_pointer, None, 0
+    )
+    result = add_reg_res(operation, I_LEA64r.RES_dst)
+    assert isinstance(result.type, RegisterClassResult)
+    result.type._register = R_RSP
+    add_mi_operand(operation, type_state, state)
+    state = operation.add_result(type_state)
+    insert_before(before, operation)
+    return result, state
+
+
 def _push(
     before: Operation, value: Value, stack_pointer: Value, state: Value
 ) -> tuple[Value, Value]:
@@ -177,9 +209,11 @@ def _set_up(
     pushes: Sequence[Value],
     frame_size: int,
     saves: Sequence[CalleeSave] = (),
+    keep_flags: bool = False,
 ) -> tuple[Value, Value]:
-    """Push `pushes`, then subtract the rest of the frame. Returns the body's
-    stack pointer and the frame-ready state."""
+    """Push `pushes`, then subtract the rest of the frame, without writing
+    flags if `keep_flags`. Returns the body's stack pointer and the
+    frame-ready state."""
     for index, value in enumerate(pushes):
         stack_pointer, state = _push(before, value, stack_pointer, state)
         if saves and saves[index].slot.model is StackModel.CONTENTS_SSA:
@@ -191,9 +225,9 @@ def _set_up(
             _replace_saved_contents(function, save)
     rest = frame_size - PUSH_SIZE * len(pushes)
     if rest:
-        stack_pointer, _, state = _adjust_stack(
-            before, I_SUB64ri32, stack_pointer, state, rest
-        ).results
+        stack_pointer, state = _adjust_stack_pointer(
+            before, stack_pointer, state, -rest, keep_flags
+        )
     return stack_pointer, state
 
 
@@ -224,15 +258,16 @@ def _tear_down(
     state: Value,
     pushes: Sequence[CalleeSave],
     frame_size: int,
+    keep_flags: bool = False,
 ) -> tuple[Value, Value, dict[Register, Value]]:
     """Add back what `_set_up()` subtracted and pop the pushed registers.
     Returns the caller's stack pointer, the state after it, and the value
     each pop restores."""
     rest = frame_size - PUSH_SIZE * len(pushes)
     if rest:
-        stack_pointer, _, state = _adjust_stack(
-            before, I_ADD64ri32, stack_pointer, state, rest
-        ).results
+        stack_pointer, state = _adjust_stack_pointer(
+            before, stack_pointer, state, rest, keep_flags
+        )
     restored: dict[Register, Value] = {}
     for push in reversed(pushes):
         value, stack_pointer, state = _pop(before, push.register, stack_pointer, state)
@@ -461,8 +496,11 @@ def _shrink_wrapped_frame(
         ),
         setup.operands[0].value,
     )
+    # Flags the save block reads from its predecessor, or that live across
+    # an edge the teardown goes on, survive a LEA (doc/scheduling.md).
+    flags_live_in = flags_live_into(function)
     body_rsp, frame_state = _set_up(
-        before, entry_rsp, incoming_state, saved, size, pushes
+        before, entry_rsp, incoming_state, saved, size, pushes, save in flags_live_in
     )
     replace_uses_with(setup.results[0], frame_state)
     known = set(old_uses)
@@ -482,7 +520,12 @@ def _shrink_wrapped_frame(
                 if isinstance(operand.value.type, StateType)
             )
             restored, restored_state, popped = _tear_down(
-                block.terminator(), body_rsp, state_operand.value, pushes, size
+                block.terminator(),
+                body_rsp,
+                state_operand.value,
+                pushes,
+                size,
+                edge.dest in flags_live_in,
             )
             state_operand.set(restored_state)
             for operand in edge.operands:

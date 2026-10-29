@@ -104,6 +104,7 @@ from .mutate import insert_before, operand_bits
 from .operands import (
     CCODE,
     AddressProperties,
+    ConstantAddress,
     RelocationType,
     add_reg_op,
     add_reg_res,
@@ -412,19 +413,42 @@ def _match_zero(
     return I_MOV32r0, (), None
 
 
-def _is_slot_adjustment(operation: Operation) -> bool:
-    """`subq $8, %rsp` or `addq $8, %rsp` of the frame, which threads state,
-    whose flags nobody reads."""
-    if operation.name not in (I_ADD64ri32, I_SUB64ri32):
-        return False
-    if len(operation.results) != 3:
-        return False
-    if operation.properties.src2 != SLOT_SIZE or operation.results[1].uses:
-        return False
-    return (
+def _slot_adjustment(operation: Operation) -> int:
+    """By how much `operation` moves the frame's stack pointer if it is by
+    one slot: `subq $8, %rsp` or `addq $8, %rsp`, which thread state and
+    whose flags nobody reads, or the `leaq -8(%rsp), %rsp` or `leaq
+    8(%rsp), %rsp` of a frame set up where flags are live
+    (x86/prologue_epilogue.py); 0 for anything else."""
+    if operation.name in (I_ADD64ri32, I_SUB64ri32):
+        if len(operation.results) != 3:
+            return 0
+        if operation.properties.src2 != SLOT_SIZE or operation.results[1].uses:
+            return 0
+        size = SLOT_SIZE if operation.name is I_ADD64ri32 else -SLOT_SIZE
+    elif operation.name is I_LEA64r:
+        address = operation.properties.src
+        constant = address.address
+        if (
+            len(operation.results) != 2
+            or len(operation.operands) != 2
+            or address.base != 0
+            or address.index != -1
+            or address.segment is not None
+            or not isinstance(constant, ConstantAddress)
+            or constant.relocation is not RelocationType.ABSOLUTE
+            or constant.symbol_or_stackaddress is not None
+            or abs(constant.offset) != SLOT_SIZE
+        ):
+            return 0
+        size = constant.offset
+    else:
+        return 0
+    if (
         assigned_register(operation.results[0]) is R_RSP
         and assigned_register(operation.operands[0].value) is R_RSP
-    )
+    ):
+        return size
+    return 0
 
 
 def _replace_adjustment(
@@ -432,7 +456,7 @@ def _replace_adjustment(
 ) -> None:
     insert_before(adjustment, replacement)
     replace_uses_with(adjustment.results[0], stack_pointer)
-    replace_uses_with(adjustment.results[2], state)
+    replace_uses_with(adjustment.results[-1], state)
     invalidate_operation(adjustment)
 
 
@@ -753,8 +777,9 @@ def x86_late_combine(function: MIFunction, policy: X86Policy | None = None) -> N
                     replace_uses_with(operation.results[0], previous)
                     invalidate_operation(operation)
                     continue
-            if _is_slot_adjustment(operation):
-                if operation.name is I_SUB64ri32:
+            adjustment = _slot_adjustment(operation)
+            if adjustment:
+                if adjustment < 0:
                     _push_slot(function, operation)
                     continue
                 if pop_liveness is None:

@@ -83,8 +83,9 @@ values and newly exposed load results can be preserved or spilled normally.
    This also replaces the separate cross-block cloning mechanism.
 4. Remove unused pure producers/copies created or made obsolete by repair.
    Never remove the extracted load merely because its flags are no longer used.
-5. Reject remaining cross-block unspillable uses and check every physical flag
-   live range. Set `SCHEDULED` only on success. Check new inputs' availability
+5. Reject remaining cross-block unspillable uses, except those that survive
+   a single edge (doc/scheduling.md, "Flags across an edge"), and check every
+   physical flag live range. Set `SCHEDULED` only on success. Check new inputs' availability
    when inserting copies; the surrounding pipeline runs MIR verification.
 
 Scheduling a whole function supports producer normalization in another block.
@@ -108,6 +109,9 @@ must not introduce dependencies on another unspillable family.
   first and then its input requirements.
 - Reaching block entry with a remote producer restores the outstanding result
   before the first ordinary instruction, using the same preparation path.
+  Where the producer is in the block's only predecessor, whole-function
+  repair first sets the group aside and restores it only if, once every
+  block is repaired, its flags do not survive the edge.
 
 At each restoration boundary:
 

@@ -139,18 +139,20 @@ def _frame_users(function: MIFunction, setup: Operation) -> list[Block] | None:
     return blocks
 
 
-def _flags_cross_blocks(function: MIFunction) -> bool:
-    """Whether a flags value is read outside the block defining it. The SUB and
-    ADD of a frame moved away from the entry and the returns would clobber it."""
-    for block in function.blocks:
-        values = [*block.arguments, *(r for op in block.operations for r in op.results)]
-        for value in values:
-            if assigned_register(value) is R_EFLAGS and any(
-                not isinstance(use, OpOperand) or use.owner.block is not block
-                for use in value.uses
-            ):
-                return True
-    return False
+def flags_live_into(function: MIFunction) -> set[Block]:
+    """The blocks flags live into, from the block that branched on them
+    (doc/scheduling.md, "Flags across an edge"). A frame set up at the top
+    of one, or torn down in front of a jump to one, adjusts the stack
+    pointer with a LEA."""
+    liveness = compute_liveness(set(), function)
+    return {
+        block
+        for block in function.blocks
+        if any(
+            assigned_register(value) is R_EFLAGS
+            for value in (*block.arguments, *liveness[block].live_in)
+        )
+    }
 
 
 def dominated(
@@ -185,7 +187,7 @@ def save_point(
     """
     users = _frame_users(function, setup)
     entry = function.entry()
-    if not users or _flags_cross_blocks(function):
+    if not users:
         return None
     dominators = compute_dominator_tree(entry, predecessor_blocks, successor_blocks)
     if not all(dominators.is_reachable(block) for block in users):
