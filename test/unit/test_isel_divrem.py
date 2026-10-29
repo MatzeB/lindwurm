@@ -271,7 +271,7 @@ def test_unsupported_wide_division(opcode: str) -> None:
     """)
     )
     assert module is not None
-    with pytest.raises(ValueError, match="supports scalar widths 1 to 64"):
+    with pytest.raises(ValueError, match=f"wide integer operation {opcode} on i256"):
         llvm_function = module.functions[0]
         lower_to_x86(llvm_function, x86_policy(llvm_function))
 

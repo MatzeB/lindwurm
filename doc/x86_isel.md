@@ -2601,10 +2601,12 @@ and reloads after the invoke. Unwind edges retain their landing-pad model.
 
 ## Wide integers
 
-The generic [wide integer pass](wide_integers.md) expands i128 computations
-before scalar legalization. Selection carries each `g.join_integers` as two
-values and resolves `g.extract_integer` without code. The same multiple-value
-mapping as struct results handles i128 block arguments, calls and returns.
+The generic [wide integer pass](wide_integers.md) expands computations on
+integers wider than 64 bits into i64 limbs before scalar legalization.
+Selection carries each `g.join_integers` as one value per limb and resolves
+`g.extract_integer` without code. The same multiple-value mapping as struct
+results handles block arguments of any wide width (`scalar_parts()` in
+`x86/isel/_isel_eh.py`), and i65..i128 calls and returns.
 Before vector legalization, i128/vector bitcasts bridge through two i64
 lanes. Packed vectors keep the register representation across changes of
 lane shape; the ordinary insert/extract rules move the two words between

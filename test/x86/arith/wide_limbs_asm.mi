@@ -1,0 +1,355 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @clamav_pe(ptr)
+declare i1 @clamav_rtf(ptr)
+declare void @add257(ptr, ptr, ptr)
+declare void @shl256(ptr, ptr, ptr)
+declare i1 @slt192(ptr, ptr)
+}
+g = import generic
+func @clamav_pe {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i256> = g.iconst [0]
+    %2:llvm<i256> = g.iconst [-37651497697926562150708214058922362368989570516435392067053888260719608832583]
+    %3:llvm<i64> = g.iconst [19]
+    %4:llvm<i256> = g.iconst [-19203859017345353211953640725617323027672955783256513829658950871692189332651]
+    %a:llvm<i256>, %5:state = g.load [align=16] %p, %0
+    %x:llvm<i256> = g.xor %a, %4
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %3
+    %b:llvm<i256>, %6:state = g.load [align=1] %q, %0
+    %y:llvm<i256> = g.xor %b, %2
+    %o:llvm<i256> = g.or %x, %y
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %o, %1
+    %7:state = g.state_join %5:state, %6:state
+    g.return
+    > ^exit %7, %c
+  ^exit(%8:state, %9:llvm<i1>):
+}
+// ```output
+// clamav_pe:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movabsq	$16744479442850319189, %rcx
+// 	xorq	%rcx, %rax
+// 	movq	19(%rdi), %rcx
+// 	movabsq	$14333129127160470969, %rdx
+// 	xorq	%rdx, %rcx
+// 	orq	%rcx, %rax
+// 	movq	8(%rdi), %rcx
+// 	movabsq	$7849071962008584192, %rdx
+// 	xorq	%rdx, %rcx
+// 	movq	27(%rdi), %rdx
+// 	movabsq	$14322152519151665192, %rsi
+// 	xorq	%rsi, %rdx
+// 	orq	%rdx, %rcx
+// 	orq	%rcx, %rax
+// 	movq	16(%rdi), %rcx
+// 	movabsq	$18071975649886248, %rdx
+// 	xorq	%rdx, %rcx
+// 	movq	35(%rdi), %rdx
+// 	movabsq	$3744614698771824680, %rsi
+// 	xorq	%rsi, %rdx
+// 	orq	%rdx, %rcx
+// 	orq	%rcx, %rax
+// 	movq	24(%rdi), %rcx
+// 	movabsq	$15387392827403463041, %rdx
+// 	xorq	%rdx, %rcx
+// 	movq	43(%rdi), %rdi
+// 	movabsq	$12448514431250656192, %rdx
+// 	xorq	%rdx, %rdi
+// 	orq	%rdi, %rcx
+// 	orq	%rcx, %rax
+// 	setne	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @clamav_rtf {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i256> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [32]
+    %3:llvm<i256> = g.iconst [221721984599640386457511843230483892182272489019685516313299601730838560]
+    %a:llvm<i256>, %4:state = g.load [align=1] %p, %0
+    %x:llvm<i256> = g.xor %a, %3
+    %q:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %p, %2
+    %b:llvm<i8>, %5:state = g.load [align=1] %q, %0
+    %z:llvm<i256> = g.zext %b
+    %o:llvm<i256> = g.or %x, %z
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %o, %1
+    %6:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %c
+  ^exit(%7:state, %8:llvm<i1>):
+}
+// ```output
+// clamav_rtf:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movabsq	$2314885530818453536, %rcx
+// 	xorq	%rcx, %rax
+// 	movzbl	32(%rdi), %edx
+// 	orq	%rdx, %rax
+// 	movq	8(%rdi), %rdx
+// 	xorq	%rcx, %rdx
+// 	orq	%rdx, %rax
+// 	movq	16(%rdi), %rdx
+// 	xorq	%rcx, %rdx
+// 	orq	%rdx, %rax
+// 	movq	24(%rdi), %rdi
+// 	movabsq	$35322350018592, %rcx
+// 	xorq	%rcx, %rdi
+// 	orq	%rdi, %rax
+// 	setne	%al
+// 	movzbl	%al, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @add257 {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<i257>, %1:state = g.load %a, %0
+    %y:llvm<i257>, %2:state = g.load %b, %0
+    %z:llvm<i257> = g.add %x, %y
+    %3:state = g.store %z, %r, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// add257:
+// 	.cfi_startproc
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r14, -16
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %rbx, -24
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 32
+// 	movq	(%rsi), %rax
+// 	movq	8(%rsi), %rcx
+// 	movq	16(%rsi), %r8
+// 	movq	24(%rsi), %r9
+// 	movzbl	32(%rsi), %esi
+// 	andq	$1, %rsi
+// 	movq	(%rdx), %r10
+// 	movq	8(%rdx), %r11
+// 	movq	16(%rdx), %rbx
+// 	movq	24(%rdx), %r14
+// 	movzbl	32(%rdx), %edx
+// 	andq	$1, %rdx
+// 	addq	%rdx, %rsi
+// 	addq	%rax, %r10
+// 	cmpq	%rax, %r10
+// 	leaq	(%rcx,%r11), %r11
+// 	movq	%r11, %rax
+// 	adcq	$0, %rax
+// 	xorl	%edx, %edx
+// 	cmpq	%rcx, %r11
+// 	setb	%dl
+// 	xorl	%ecx, %ecx
+// 	cmpq	%r11, %rax
+// 	setb	%cl
+// 	orl	%ecx, %edx
+// 	addq	%r8, %rbx
+// 	xorl	%ecx, %ecx
+// 	cmpq	%r8, %rbx
+// 	leaq	(%rbx,%rdx), %rdx
+// 	setb	%cl
+// 	xorl	%r8d, %r8d
+// 	cmpq	%rbx, %rdx
+// 	setb	%r8b
+// 	orl	%r8d, %ecx
+// 	addq	%r9, %r14
+// 	xorl	%r8d, %r8d
+// 	cmpq	%r9, %r14
+// 	leaq	(%r14,%rcx), %rcx
+// 	setb	%r8b
+// 	xorl	%r9d, %r9d
+// 	cmpq	%r14, %rcx
+// 	setb	%r9b
+// 	orl	%r9d, %r8d
+// 	addq	%r8, %rsi
+// 	movq	%r10, (%rdi)
+// 	movq	%rax, 8(%rdi)
+// 	movq	%rdx, 16(%rdi)
+// 	movq	%rcx, 24(%rdi)
+// 	andq	$1, %rsi
+// 	movb	%sil, 32(%rdi)
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 24
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shl256 {
+  ^entry(%0:state, %r:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<i256>, %1:state = g.load %a, %0
+    %y:llvm<i256>, %2:state = g.load %b, %0
+    %z:llvm<i256> = g.shl %x, %y
+    %3:state = g.store %z, %r, %4
+    %4:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3
+  ^exit(%5:state):
+}
+// ```output
+// shl256:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%r12
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %r12, -32
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 40
+// 	.cfi_offset %rbx, -40
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 48
+// 	movq	(%rdx), %rax
+// 	movzbl	%al, %eax
+// 	movl	%eax, %r8d
+// 	andq	$127, %r8
+// 	movq	%r8, %r9
+// 	andq	$63, %r9
+// 	movq	%r9, %r10
+// 	negq	%r10
+// 	movq	(%rsi), %r11
+// 	movl	%r10d, %ecx
+// 	movq	%r11, %rbx
+// 	shrq	%cl, %rbx
+// 	xorl	%ecx, %ecx
+// 	testq	%r9, %r9
+// 	cmoveq	%rcx, %rbx
+// 	movq	8(%rsi), %r14
+// 	movq	%r8, %rcx
+// 	movq	%r14, %r15
+// 	shlq	%cl, %r15
+// 	orq	%rbx, %r15
+// 	movq	16(%rsi), %rbx
+// 	movl	%r10d, %ecx
+// 	movq	%rbx, %r10
+// 	shrq	%cl, %r10
+// 	xorl	%ecx, %ecx
+// 	testq	%r9, %r9
+// 	cmoveq	%rcx, %r10
+// 	movq	24(%rsi), %rsi
+// 	movq	%r8, %rcx
+// 	shlq	%cl, %rsi
+// 	orq	%r10, %rsi
+// 	movq	%r8, %rcx
+// 	negq	%rcx
+// 	movq	%rcx, %r9
+// 	andq	$127, %r9
+// 	movq	%r9, %r10
+// 	andq	$63, %r10
+// 	movq	%r10, %rcx
+// 	negq	%rcx
+// 	movq	%r14, %r12
+// 	shlq	%cl, %r12
+// 	xorl	%ecx, %ecx
+// 	testq	%r10, %r10
+// 	cmoveq	%rcx, %r12
+// 	movq	%r9, %rcx
+// 	movq	%r11, %r10
+// 	shrq	%cl, %r10
+// 	orq	%r12, %r10
+// 	movq	%r8, %rcx
+// 	shlq	%cl, %rbx
+// 	cmpq	$64, %r8
+// 	cmovaeq	%rbx, %rsi
+// 	movq	%r9, %rcx
+// 	shrq	%cl, %r14
+// 	xorl	%ecx, %ecx
+// 	cmpq	$64, %r9
+// 	cmovaeq	%r14, %r10
+// 	cmovaeq	%rcx, %r14
+// 	testq	%r8, %r8
+// 	cmoveq	%rcx, %r14
+// 	orq	%r14, %rsi
+// 	testq	%r8, %r8
+// 	cmoveq	%rcx, %r10
+// 	cmpq	$64, %r8
+// 	cmovaeq	%rcx, %rbx
+// 	orq	%r10, %rbx
+// 	movq	%r8, %rcx
+// 	shlq	%cl, %r11
+// 	cmpq	$64, %r8
+// 	cmovaeq	%r11, %r15
+// 	cmpq	$128, %rax
+// 	cmovaeq	%r15, %rsi
+// 	xorl	%ecx, %ecx
+// 	cmpq	$64, %r8
+// 	cmovaeq	%rcx, %r11
+// 	cmpq	$128, %rax
+// 	cmovaeq	%r11, %rbx
+// 	cmovaeq	%rcx, %r15
+// 	cmovbq	%r11, %rcx
+// 	movq	8(%rdx), %rax
+// 	movq	16(%rdx), %rax
+// 	movq	24(%rdx), %rdx
+// 	movq	%rcx, (%rdi)
+// 	movq	%r15, 8(%rdi)
+// 	movq	%rbx, 16(%rdi)
+// 	movq	%rsi, 24(%rdi)
+// 	popq	%rax
+// 	.cfi_def_cfa_offset 40
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	popq	%r12
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @slt192 {
+  ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
+    %x:llvm<i192>, %1:state = g.load %a, %0
+    %y:llvm<i192>, %2:state = g.load %b, %0
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %x, %y
+    %3:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// slt192:
+// 	.cfi_startproc
+// 	movq	(%rdi), %rax
+// 	movq	(%rsi), %rcx
+// 	cmpq	%rcx, %rax
+// 	movl	$0, %eax
+// 	setb	%al
+// 	movq	8(%rdi), %rcx
+// 	movq	8(%rsi), %rdx
+// 	xorl	%r8d, %r8d
+// 	xorl	%r9d, %r9d
+// 	cmpq	%rdx, %rcx
+// 	sete	%r8b
+// 	setb	%r9b
+// 	andl	%r8d, %eax
+// 	orl	%r9d, %eax
+// 	movq	16(%rdi), %rdi
+// 	movq	16(%rsi), %rsi
+// 	xorl	%ecx, %ecx
+// 	xorl	%edx, %edx
+// 	cmpq	%rsi, %rdi
+// 	sete	%cl
+// 	setl	%dl
+// 	andl	%ecx, %eax
+// 	orl	%edx, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

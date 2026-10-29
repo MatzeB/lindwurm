@@ -257,13 +257,11 @@ func @wide_eq {
 // ```output
 // wide_eq:
 // 	.cfi_startproc
+// 	xorq	%rdx, %rdi
+// 	xorq	%rcx, %rsi
 // 	xorl	%eax, %eax
-// 	cmpq	%rdx, %rdi
+// 	orq	%rsi, %rdi
 // 	sete	%al
-// 	xorl	%edx, %edx
-// 	cmpq	%rcx, %rsi
-// 	sete	%dl
-// 	andl	%edx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -277,13 +275,11 @@ func @wide_ne {
 // ```output
 // wide_ne:
 // 	.cfi_startproc
+// 	xorq	%rdx, %rdi
+// 	xorq	%rcx, %rsi
 // 	xorl	%eax, %eax
-// 	cmpq	%rdx, %rdi
+// 	orq	%rsi, %rdi
 // 	setne	%al
-// 	xorl	%edx, %edx
-// 	cmpq	%rcx, %rsi
-// 	setne	%dl
-// 	orl	%edx, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -531,28 +527,9 @@ func @wide_stack {
 // ```output
 // wide_stack:
 // 	.cfi_startproc
-// 	movl	$64, %eax
-// 	andq	$63, %rax
-// 	movq	%rax, %rdx
-// 	negq	%rdx
-// 	movl	%edx, %ecx
-// 	movq	%r9, %rdx
-// 	shrq	%cl, %rdx
-// 	movl	$64, %ecx
-// 	shlq	%cl, %r9
-// 	testq	%rax, %rax
-// 	movl	$0, %eax
-// 	cmoveq	%rax, %rdx
-// 	xorl	%esi, %esi
-// 	shlq	%cl, %rsi
-// 	orq	%rsi, %rdx
-// 	cmpq	$64, %rcx
-// 	cmovbq	%r9, %rax
-// 	cmovaeq	%r9, %rdx
-// 	movq	8(%rsp), %rcx
-// 	xorq	%rcx, %rax
-// 	movq	16(%rsp), %rcx
-// 	xorq	%rcx, %rdx
+// 	movq	8(%rsp), %rax
+// 	movq	16(%rsp), %rdx
+// 	xorq	%r9, %rdx
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -571,8 +548,7 @@ func @wide_stack_gap {
 // 	movq	24(%rsp), %rcx
 // 	addq	%rcx, %rax
 // 	cmpq	%rcx, %rax
-// 	movq	32(%rsp), %rcx
-// 	movq	%rcx, %rdx
+// 	movq	32(%rsp), %rdx
 // 	adcq	$0, %rdx
 // 	retq
 // 	.cfi_endproc

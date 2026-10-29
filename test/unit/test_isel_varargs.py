@@ -307,7 +307,7 @@ def test_unsupported_va_arg_type(ty: str) -> None:
     # An i128 va_arg stops at wide integer lowering, which runs first.
     with pytest.raises(
         ValueError,
-        match=r"va_arg currently supports only|wide integer operation: va_arg",
+        match=r"va_arg currently supports only|wide integer operation va_arg on i128",
     ):
         llvm_function = module.functions[0]
         lower_to_x86(llvm_function, x86_policy(llvm_function))

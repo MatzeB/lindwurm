@@ -72,10 +72,11 @@ from .lower_generic import (
 
 
 def scalar_parts(source_type: LLVMType) -> tuple[LLVMType, ...] | None:
-    """Scalar types of a struct, array or i65..i128 value selected into multiple
-    values."""
-    if isinstance(source_type, IntegerType) and 64 < source_type.bits <= 128:
-        return (IntegerType(64), IntegerType(64))
+    """Scalar types of a struct, array or wide integer value selected into
+    multiple values: the i64 limbs of isel/wide_integers.py for an integer."""
+    if isinstance(source_type, IntegerType) and source_type.bits > 64:
+        limbs = max(128, 1 << (source_type.bits - 1).bit_length()) // 64
+        return (IntegerType(64),) * limbs
     if isinstance(source_type, ArrayType):
         return (source_type.element_type,) * source_type.num_elements
     if not isinstance(source_type, StructType):
