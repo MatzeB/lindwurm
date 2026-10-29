@@ -195,8 +195,8 @@ func @main {
 // 	je	.LBB0_4
 // 	cmpl	$2, %edi
 // 	je	.LBB0_3
-// 	leaq	.L.str(%rip), %rsi
 // 	leaq	.L.str.2(%rip), %rdi
+// 	leaq	.L.str(%rip), %rsi
 // 	callq	printf@PLT
 // 	jmp	.LBB0_18
 // .LBB0_3:

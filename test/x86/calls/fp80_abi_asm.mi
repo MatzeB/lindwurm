@@ -522,8 +522,8 @@ func @maybe80 {
 // 	movl	$4, %edi
 // 	callq	__cxa_allocate_exception@PLT
 // 	movl	$42, (%rax)
-// 	xorl	%edx, %edx
 // 	movq	_ZTIi@GOTPCREL(%rip), %rsi
+// 	xorl	%edx, %edx
 // 	movq	%rax, %rdi
 // 	callq	__cxa_throw@PLT
 // 	ud2

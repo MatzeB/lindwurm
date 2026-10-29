@@ -108,9 +108,9 @@ func @sqlite3VdbeCursorMoveto {
 // 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 32
 // 	movq	(%rdi), %rax
+// 	xorl	%ecx, %ecx
 // 	movq	48(%rdi), %rdx
 // 	movq	%rsp, %r8
-// 	xorl	%ecx, %ecx
 // 	movq	%rdi, 8(%rsp)
 // 	movq	%rax, %rdi
 // 	xorl	%esi, %esi

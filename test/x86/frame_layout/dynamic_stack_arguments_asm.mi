@@ -158,14 +158,14 @@ func @loop_args {
 // 	movq	%rbx, (%rsp)
 // 	leaq	-56(%rbp), %rax
 // 	movq	%rax, 8(%rsp)
+// 	movq	%rdi, -16(%rbp)
+// 	movl	$1, %edi
 // 	movl	$2, %esi
 // 	movl	$3, %edx
 // 	movl	$4, %ecx
 // 	movl	$5, %r8d
 // 	movl	$6, %r9d
 // 	movsd	.Lconst.loop_args.f64.3fe0000000000000(%rip), %xmm0
-// 	movq	%rdi, -16(%rbp)
-// 	movl	$1, %edi
 // 	callq	many@PLT
 // 	leaq	16(%rsp), %rsp
 // 	.cfi_def_cfa_offset 80

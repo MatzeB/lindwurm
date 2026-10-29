@@ -263,8 +263,8 @@ func @main {
 // 	movl	$100, %esi
 // 	movq	%rax, 88(%rsp)
 // 	callq	add_sext@PLT
-// 	movl	$1, %esi
 // 	movq	$-1, %rdi
+// 	movl	$1, %esi
 // 	movq	%rax, 96(%rsp)
 // 	callq	add_is_zero@PLT
 // 	movq	$-2, %rdi
@@ -331,8 +331,8 @@ func @main {
 // 	movq	184(%rsp), %rcx
 // 	movq	%rcx, 64(%rsp)
 // 	movq	%rax, 72(%rsp)
-// 	xorl	%eax, %eax
 // 	leaq	.L.fmt(%rip), %rdi
+// 	xorl	%eax, %eax
 // 	movq	88(%rsp), %rsi
 // 	movq	96(%rsp), %rdx
 // 	movq	104(%rsp), %rcx

@@ -40,6 +40,14 @@ in descending order, and it needs as few registers as possible
    of an unspillable register the operation reads goes last, directly in
    front of it. Nothing can clobber the flags in between, and the flag repair
    rarely has anything to do.
+   For calls, equally demanding definitions feeding fixed-register operands
+   follow the call's operand order before other equal-demand dependencies.
+   This can put independently computed arguments directly into their ABI
+   registers, avoiding a swap through a copy and reload. Shared definitions
+   use their first fixed operand's position and are still scheduled once.
+   Data/state dependencies and unspillable lifetimes take precedence; there
+   is no change to call operands or register allocation. The later pressure
+   scheduler may replace this preference when its cost improves.
 
 4. **Loop-carried values** (`_add_loop_carried_order()`), described below.
 

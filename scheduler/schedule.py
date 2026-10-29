@@ -39,7 +39,9 @@ from ir.mutate import invalidate_operation
 from ir.verify import describe_operation
 from mir.mifunction import SCHEDULED, MIFunction, get_value_name
 from mir.mioperation import (
+    IS_CALL,
     MI_CLOBBERS,
+    FixedRegisterOperand,
     FixedRegisterResult,
     MIOperationProperties,
     add_mi_operand,
@@ -923,6 +925,22 @@ def _schedule_dependencies(
 
     before: dict[Operation, list[Operation]] = {}
     for operation, local in definitions.items():
+        tie_order = index
+        if operation.has_trait(IS_CALL):
+            tie_order = {
+                definition: len(operation.operands) + index[definition]
+                for definition in local
+            }
+            for operand, constraint in zip(
+                operation.operands, operand_constraints(operation), strict=True
+            ):
+                definition = operand.value.owner
+                if (
+                    isinstance(constraint, FixedRegisterOperand)
+                    and isinstance(definition, Operation)
+                    and definition in local
+                ):
+                    tie_order[definition] = min(tie_order[definition], operand.number)
         # The most demanding operand first, and a flag producer right in front
         # of its reader, so that nothing clobbers the flags in between.
         before[operation] = sorted(
@@ -930,7 +948,7 @@ def _schedule_dependencies(
             key=lambda definition, user=operation: (
                 feeds_unspillable(definition, user),
                 -need[definition],
-                index[definition],
+                tie_order[definition],
             ),
         )
     _add_loop_carried_order(block, before)
