@@ -41,6 +41,209 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: zlib corpus suite, llpc versus llc
+
+New independent repository `~/dev/zlib_bench`, branch
+`codex_2_zlib_suite`, suite commit `1565a60`. Compiler **main `c4f89436`**
+was frozen before later main changes; the documentation branch was subsequently
+rebased onto `f6d27459`. These counts measure the frozen compiler, not the
+later rebase. No backend changes were made for this suite.
+
+**Setup and oracle.** zlib v1.3.2 is pinned to release commit
+`da607da739fa6047df13e66a2af6b8bec7c2a498`. The split flake exposes
+`sources`, `workload`, `corpus`, `benchmark` and `default`. Sources contain the
+driver and eleven portable zlib translation units, without precompiled
+libraries or assembly. Workloads and committed references have no dependency
+on a compiled program. There is no `bench.toml`: all four workloads use the
+timed defaults and substantial fixed work, although this round took no timings.
+
+The corpus derivation, hashes, `corpus.sha256`, CRLF restoration for `dickens`
+and `webster`, and nixpkgs lock are copied unchanged from `zstd_bench`
+`e71fb9c8bd5b7f6e39baaa7d7c76ac30901b405e`. Both resolve to the **same**
+`/nix/store/6cscnjqjfzpmz5j3cf5x414fq3bs4nrg-zstd-bench-corpus`.
+Its zlib-ng/corpora input is `fd01e05b0e8d1736e7178427297f3790402d4bf4`:
+twelve Silesia files plus Canterbury's three large files. No third-party
+corpus data or zlib sources are committed. The suite README records fetch
+hashes, licenses and deliberate reference regeneration.
+
+`nix develop -c scripts/regen-references` built the reference driver with
+pinned clang 21.1.8 and GCC 15.3.0, checked repeated clang output and GCC
+agreement, and only then published references. An additional 216 cases per
+compiler cover empty input, short lengths around the XXH64 block boundary,
+and all byte values across levels, strategies and wrappers. `xxhsum` checks
+input and compressed-frame hashes independently; Python zlib independently
+decodes saved frames. Every workload decode compares bytes, stream end,
+consumed/produced lengths and an output canary, after resetting its buffer.
+Gzip headers use fixed zero mtime and OS 255. Output contains sizes, XXH64
+checksums and status, with no clock, random seed or thread count.
+
+Each case visits all fifteen corpus files. `fast` bounds inputs to 4 MiB,
+level 1/default with raw, zlib and gzip wrappers; `slow` uses 2 MiB, levels 6
+and 9/default with every wrapper; `strategies` uses 2 MiB, level 6 with
+filtered, Huffman-only and RLE across every wrapper. Each frame is decoded
+with full buffers and again with 113-byte input/127-byte output chunks.
+`inflate` uses 4 MiB level-1 zlib frames and twelve alternating decodes.
+
+**Measurement.** LLVM 23.1.0, shared optimized IR for llpc/llc,
+`-march=native` (LLVM reports Raptor Lake), default DynamoRIO 11.3.0,
+`nice -n 19`, CPUs 4–15, one build/profile worker. No `perf`, wall-time or
+cycle measurements. Compiler source content SHA-256 (including generated
+instruction tables):
+`711cf6c9d26ebd21c36c11b919022fe8b23521a17b8eb4f5b2ea2d9cc1d658ef`.
+The joined suite output is
+`/nix/store/p6syxials96zbjf6ifh0vb5dg4yxx4zs-zlib-bench-1.3.2`.
+
+```sh
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
+  --state ~/llparse_bench_state_codex2_zlib \
+  --external-flake zlib=$HOME/dev/zlib_bench \
+  -c llpc -c llc -e '' --core any -j 1 --code-bytes \
+  --profile-summary --summary-top 10 \
+  --json ~/llparse_bench_state_codex2_zlib/reports/zlib.json
+```
+
+**Correctness: all twelve units compile and all four workloads pass in both
+configurations**, natively and under DynamoRIO, against the committed
+references. There are no compile failures, wrong outputs or failure
+reproducers to hand off. The profiles confirm execution of `deflate_fast`,
+`deflate_slow`, `longest_match`, `inflate_fast`, `crc32_z` and `adler32_z` in
+both configurations. No backend workaround was needed.
+
+A native-only recheck after rebasing onto main `f6d27459` also passes all
+eight workload/configuration pairs. Each resulting executable has exactly
+the same SHA-256 as its corresponding profiled executable. The recheck is
+`reports/native-recheck.{json,log}`, run `work/run-qqe4z1tt`, using the same
+command with `--no-run` and without the profile/size options.
+
+Whole-process instruction counts, including shared libraries and executed
+alignment padding; deltas are llpc minus llc, percentages relative to llc:
+
+| Workload | llc instructions | llpc instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| fast | 27,763,306,322 | 29,426,351,092 | +1,663,044,770 | +5.99% |
+| inflate | 32,517,784,550 | 32,365,332,488 | -152,452,062 | -0.47% |
+| slow | 68,955,120,850 | 71,186,080,120 | +2,230,959,270 | +3.24% |
+| strategies | 60,238,537,066 | 64,578,897,880 | +4,340,360,814 | +7.21% |
+| **Sum of workloads** | **189,474,748,788** | **197,556,661,580** | **+8,081,912,792** | **+4.27%** |
+
+This is an instruction-count regression overall: three workloads regress,
+while `inflate` improves slightly. Counts are not cycles or elapsed time.
+
+All workloads share the same executable within each configuration (verified
+by executable SHA-256). Count its static code once, rather than four times:
+
+| Unique program code, excluding alignment padding | llc | llpc | Delta |
+|---|---:|---:|---:|
+| Static instructions | 15,913 | 19,504 | +3,591 (+22.57%) |
+| **Static instruction bytes** | **65,382** | **81,962** | **+16,580 (+25.36%)** |
+
+Bytes are instruction encodings in the compiled objects, not whole ELF file
+sizes or global/table data. Selected translation units also contain APIs
+not exercised here (`inflateBack`, convenience compress/uncompress APIs);
+these contribute to static size. The largest byte increases are `inflateBack`
+(+2,150), `inflate_fast` (+1,973), `inflate` (+1,968), driver `main` (+1,382),
+`deflate` (+1,274) and `fill_window` (+991). Small byte reductions include
+`_tr_align` (-19), `longest_match` (-17) and `adler32_z` (-12).
+
+**Per-function gaps.** Aggregate the four workloads by symbol name, including
+executed padding, but restrict to the executable that `bench_diff.py` pairs
+with objdump. Executable totals are 188,992,915,663 (llc) and 197,074,828,579
+(llpc); their delta differs from the whole-process delta by 124 library
+instructions. Function percentages use that function's llc count. Largest
+increases:
+
+| Function | llc instructions | llpc instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| `fill_window` | 535,080,321 | 7,333,187,748 | +6,798,107,427 | +1270.48% |
+| `compress_block` | 13,604,342,856 | 15,378,391,669 | +1,774,048,813 | +13.04% |
+| `longest_match` | 63,999,940,886 | 64,728,305,469 | +728,364,583 | +1.14% |
+| `xxh64` (driver) | 3,478,911,956 | 3,920,671,052 | +441,759,096 | +12.70% |
+| `crc32_z` | 1,684,879,255 | 1,822,746,061 | +137,866,806 | +8.18% |
+| `deflate_huff` | 2,737,066,551 | 2,831,502,675 | +94,436,124 | +3.45% |
+
+Largest reductions:
+
+| Function | llc instructions | llpc instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| `inflate` | 50,935,521,103 | 49,717,154,426 | -1,218,366,677 | -2.39% |
+| `deflate_fast` | 7,221,826,748 | 6,666,369,840 | -555,456,908 | -7.69% |
+| `deflate_rle` | 3,570,212,166 | 3,477,076,674 | -93,135,492 | -2.61% |
+| `inflate_fast` | 19,957,714,142 | 19,893,234,656 | -64,479,486 | -0.32% |
+| `inflate_table` | 944,862,744 | 897,689,904 | -47,172,840 | -4.99% |
+
+The driver checksum is separate overhead, not a zlib function. Its cost is
+included in workload totals and must not be attributed to zlib alone.
+
+**Confirmed dominant lead: narrow the sliding hash-table saturating
+subtract.** In `fill_window`, shared IR loads `<16 x i16>`, zero-extends to
+`<16 x i32>`, applies `llvm.usub.sat.v16i32` with broadcast window size, then
+truncates back to `<16 x i16>`. Reading both hot loops confirms that llc
+narrows the operation to packed unsigned 16-bit saturation:
+
+```asm
+# llc fast workload, 0x4230; each instruction executes 11,335,680 times
+vmovdqu 0x0(%r13,%rbp,2), %ymm2
+vpsubusw %ymm1, %ymm2, %ymm2
+vmovdqu %ymm2, 0x0(%r13,%rbp,2)
+add $-16, %rbp
+cmp %rbp, %r15
+jne 0x4230
+```
+
+llpc instead extends lanes and performs scalar subtract/borrow-select and
+repacking. The beginning of the corresponding loop is:
+
+```asm
+# llpc fast workload, 0x4c20; same 11,335,680 iterations
+vpmovzxwd (%r11,%rdi,2), %ymm0
+vmovd %xmm0, %r12d
+sub %r10d, %r12d
+cmovb %r15d, %r12d
+vmovd %r12d, %xmm1
+vpextrd $1, %xmm0, %r12d
+sub %r10d, %r12d
+cmovb %r15d, %r12d
+vpinsrd $1, %r12d, %xmm1, %xmm1
+# repeats for other lanes, then packs the results and stores
+```
+
+The second sliding-table loop has the same pattern. Across the four
+workloads, `fill_window` executes 1,412,650,328 cmovs with llpc versus 21,848
+with llc. This is vector legalization/narrowing evidence, not an allocator
+change request. A future reduction must retain the broadcast window-size
+range proof before replacing the promoted saturation.
+
+`compress_block` is a second lead: its llpc profile adds 730,465,246
+RSP-relative loads, 781,462,025 RSP-relative stores and 48,432,357 RBP-relative
+stores, versus none in those classes for llc. That correlates with the
+instruction gap, but does not establish that every access is a spill or
+that register allocation alone causes it; reduction and value-flow analysis
+remain to be done. No backend fixes were attempted in this task.
+
+**Artifacts.** `~/llparse_bench_state_codex2_zlib/reports/zlib.{json,log}`,
+`dynamic.{txt,json}`, `static.{txt,json}`, `function-totals.json`,
+`static-function-deltas.json`, `coverage.json`, `fill-window-{llpc,llc}.txt`
+and reference/build logs. Run directory:
+`~/llparse_bench_state_codex2_zlib/work/run-a9ctpv46`. Comparisons:
+
+```sh
+python scripts/bench_diff.py dynamic RUN --a llc --b llpc --top 15 --exact
+python scripts/bench_diff.py run RUN --a llc --b llpc --top 15 --exact
+```
+
+These corpus suites remain explicit opt-ins outside default/full rounds.
+Only zlib's gzip wrapper was covered. GNU gzip has its own DEFLATE code and
+is worth a separately requested suite with independent pins and references.
+
+**Repository validation.** `scripts/lint.sh` passes. The full
+`scripts/test.sh` run has 8,843 passed, 448 skipped and one failure in
+`test_link_is_independent_of_the_nix_shell_checkout`: its Nix linker-wrapper
+negative control expects the unnormalized RPATH to change the binary, but
+both hashes are equal in this environment. The harness and test files are
+identical to main `f6d27459`; this branch changes only these two documents.
+The full output is retained in `reports/tests.log`.
+
+
 ## 2026-10-29: carry chains of wide integers as `adc` and `sbb`
 
 Branch `claude_3_carry`, `0f0f03d8` (carry operations, "carry" below) and
