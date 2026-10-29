@@ -260,6 +260,11 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 
 ## External suites
 
+The compression corpus suites `zstd_bench` and `zlib_bench` are **not part of
+default or full benchmark rounds**. Run them only when the user explicitly
+asks for that suite. The examples below describe opt-in commands, not an
+automatic extension of the default selection.
+
 `--external-flake [SUITE=]DIR[#PACKAGE]` (repeatable) builds a local locked
 suite flake and consumes its output as a prepared external build directory.
 PACKAGE defaults to `benchmark`; SUITE supplies the benchmark-name prefix:
@@ -552,6 +557,28 @@ machine, through different code. llc uses GFNI where the CPU has it.
 DynamoRIO supports that code on capable hardware. For explicit
 `--profiler callgrind` runs, Valgrind may lack those instructions;
 `--march x86-64-v3` gives both compilers code it can count.
+
+### zlib on the shared compression corpora
+
+`~/dev/zlib_bench` is a separate repository with the same split-flake contract
+and the same restored, checksum-verified Silesia/Canterbury corpus derivation
+as `zstd_bench`. Its README records source commits, fetch hashes and licenses.
+The `sources` package supplies zlib's portable C implementation, the driver
+and compile commands; bench.py compiles them together. `workload` contains
+committed references and corpus links. There is no `bench.toml`, so every
+workload uses the timed external defaults.
+
+`--external-flake zlib=~/dev/zlib_bench` exposes `fast`, `slow`, `strategies`
+and `inflate`. They cover levels 1/6/9, default/filtered/Huffman-only/RLE
+strategies, raw/zlib/gzip wrappers, and both whole-buffer and small-chunk
+streaming inflate. Every decode is compared byte for byte; output contains
+only sizes, XXH64 checksums and status. References are regenerated deliberately
+with `nix develop -c scripts/regen-references`, with clang/GCC agreement and
+independent frame hash/decoder checks. For counts without timing, use
+`-c llpc -c llc -e '' --code-bytes --profile-summary`.
+
+The gzip wrapper here belongs to zlib. GNU gzip is a different program and
+code base, and would need its own separately requested suite.
 
 ### SPEC CPU2006 (redistributable sources)
 
