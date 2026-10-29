@@ -5,6 +5,7 @@ import fcntl
 import importlib.util
 import json
 import platform
+import re
 import resource
 import shlex
 import shutil
@@ -1821,20 +1822,34 @@ def test_link_is_independent_of_the_nix_shell_checkout(
     benchmark = bench.Benchmark("input", source)
     # The shell decides whether Nix's linker wrapper takes the rpath: it
     # reads `NIX_LDFLAGS` only for the roles its markers name, and under
-    # `NIX_ENFORCE_PURITY=1` drops an rpath outside the store. The test sets
-    # these itself, so the wrapper takes it in any shell.
+    # `NIX_ENFORCE_PURITY=1` drops an rpath outside the store. A nix-shell
+    # sets the host role's markers, a `nix develop` from a clean environment
+    # none. The test sets them itself, so the wrapper takes it in any shell.
     base = {
         name: value
         for name, value in bench.CLANG_ENV.items()
         if not name.startswith(
-            ("NIX_LDFLAGS", "NIX_BINTOOLS_WRAPPER_TARGET_", "NIX_ENFORCE_PURITY")
+            (
+                "NIX_LDFLAGS",
+                "NIX_BINTOOLS_WRAPPER_TARGET_",
+                "NIX_CC_WRAPPER_TARGET_",
+                "NIX_ENFORCE_PURITY",
+            )
         )
     }
     clang = shutil.which("clang", path=base.get("PATH"))
-    nix_wrapper = (
-        clang is not None
-        and (Path(clang).resolve().parents[1] / "nix-support").is_dir()
-    )
+    wrapper = Path(clang).resolve() if clang is not None else None
+    nix_wrapper = wrapper is not None and (wrapper.parents[1] / "nix-support").is_dir()
+    if nix_wrapper:
+        assert wrapper is not None
+        # The wrapper's variables end in its target, as in
+        # `NIX_BINTOOLS_WRAPPER_FLAGS_SET_x86_64_unknown_linux_gnu`.
+        suffix = re.search(
+            r"NIX_BINTOOLS_WRAPPER_FLAGS_SET_(\w+)", wrapper.read_text(errors="replace")
+        )
+        assert suffix is not None, f"{wrapper}: no Nix bintools wrapper variables"
+        for role in ("BINTOOLS", "CC"):
+            base[f"NIX_{role}_WRAPPER_TARGET_HOST_{suffix[1]}"] = "1"
     hashes: dict[bool, list[str]] = {True: [], False: []}
     for normalize in (True, False):
         for checkout in ("/home/user/one", "/home/user/other-checkout"):
