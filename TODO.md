@@ -176,13 +176,12 @@ memory results on tail calls/invokes, and `_match_tail_call()` declines
 aggregate/wide arguments and byval forwarding: its eligibility check does not
 account for multipart argument placement. Other calling conventions and
 attributes such as `inreg`, `inalloca`, `preallocated` and Swift ABI attributes
-need lowering. Vectors of 256 bits as arguments and results, in YMM
-registers with AVX (`_return_registers()` raises "TODO: return type"), as
-OpenSSL's `crypto/evp/enc_b64_avx2.c` passes `__m256i` to its static
-helpers: the calling convention, ABI parts in selection, call and return
-operands kept whole in YMM pieces by vector legalization (a call operand of
-256 bits now refuses YMM pieces for its whole graph), and no `vzeroupper`
-in front of a call or return that passes YMM values.
+need lowering. Vectors at boundaries: those of 256 bits pass in YMM
+registers with AVX2; left are vectors split across registers (256 bits
+in XMM halves without AVX, 512 bits in two YMM with AVX2 or a ZMM with
+AVX-512F), which needs vector legalization to hand the boundary its pieces,
+vectors of 32 bytes on the stack (a 32-byte aligned outgoing area), and AVX
+without AVX2, whose graphs vector legalization does not give YMM pieces.
 `_isel_va_arg()` retrieves scalar integer/pointer/float/double/fp80 values;
 `_setup_function_arguments()` does not prune saves or guard XMM saves with AL.
 Regressions: `test/x86/calls/aggregate_arguments_asm.mi`,

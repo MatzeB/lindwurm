@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ir.ir import Operation, OpOperand, Value
+from ir.ir import TERMINATOR, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -1124,6 +1124,56 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         return tuple(parts)
 
 
+def _wide_abi_vector(value: Value) -> bool:
+    """A vector of 17 to 32 bytes, which the calling convention passes in a
+    YMM register with AVX (x86/calling_convention.py)."""
+    if value.type is type_state:
+        return False
+    typ = g.value_type(value)
+    return (
+        isinstance(typ, VectorType)
+        and not typ.scalable
+        and typ.element_type != typ_i1
+        and not lane_only(typ)
+        and 128 < element_bits(typ) * typ.num_elements <= 256
+    )
+
+
+def _abi_boundary(operation: Operation) -> bool:
+    """A call of a function that is no intrinsic, which passes its vectors
+    as the calling convention says."""
+    if operation.name not in (ops.I_Call, ops.I_Invoke):
+        return False
+    return not _call_target(operation).startswith("llvm.")
+
+
+def _touches_wide_abi_vector(component: list[Operation]) -> bool:
+    """Whether a graph has a vector of 256 bits at an ABI boundary: an
+    argument of the function, a result it returns, an argument or result of
+    a call. Such a vector stays whole, in a YMM register."""
+    for operation in component:
+        function = operation.block.parent
+        if isinstance(function, MIFunction):
+            if any(
+                operand.value.owner is function.entry()
+                and _wide_abi_vector(operand.value)
+                for operand in operation.operands
+            ):
+                return True
+            if operation.has_trait(TERMINATOR) and any(
+                edge.dest is function.exit() and _wide_abi_vector(operand.value)
+                for edge in operation.block.outs
+                for operand in edge.operands
+            ):
+                return True
+        if _abi_boundary(operation) and any(
+            _wide_abi_vector(value)
+            for value in (*operation.results, *g.data_inputs(operation))
+        ):
+            return True
+    return False
+
+
 def _component_policy(
     policy: X86VectorLegalization, component: list[Operation], layout: DataLayout
 ) -> X86VectorLegalization:
@@ -1134,10 +1184,14 @@ def _component_policy(
     (`narrow_lanes()`), and where that costs less than 128-bit pieces
     (`_cost()`): selection gives the first the 256-bit forms of their
     instructions, and vectors of up to 128 bits stay in XMM registers.
-    Every vector is at most 128 bits or a whole number of 256-bit pieces."""
+    Every vector is at most 128 bits or a whole number of 256-bit pieces.
+    A graph with a vector of 256 bits at an ABI boundary, which the calling
+    convention passes in a YMM register, takes YMM pieces whatever they
+    cost (`_touches_wide_abi_vector()`)."""
     if policy.ymm or X86Feature.FeatureAVX2 not in policy.features:
         return policy
     ymm = X86VectorLegalization(policy.features, ymm=True)
+    abi = _touches_wide_abi_vector(component)
     wide = False
     for operation in component:
         inputs = g.data_inputs(operation)
@@ -1163,10 +1217,13 @@ def _component_policy(
             wide = True
             if (
                 not _ymm_operation(operation, policy.features)
+                and not (abi and _abi_boundary(operation))
                 and ymm.narrow_lanes(operation, layout) is None
                 and not rejects(ymm, operation, layout)
             ):
                 return policy
+    if abi:
+        return ymm
     if not wide:
         return policy
     if any(

@@ -698,14 +698,25 @@ for it, with a state transition on older cores and a false dependency on
 the upper halves on newer ones. As LLVM's VZeroUpperInserter, a late pass,
 `x86_insert_vzeroupper()` in x86/vzeroupper.py, puts `vzeroupper` in front
 of each call, return and tail call that some path reaches dirty
-(`_dirty_points()`): the function starts clean, an instruction that writes
-a YMM register dirties (but the zero idiom), and a call, which returns
-clean, or a `vzeroupper` cleans. It runs after register allocation, frame
-lowering and return duplication, and before block layout, which keeps the
-edge blocks that receive one. The `VZEROUPPER` it inserts goes without the
-YMM results that LLVM's instruction description lists: it keeps the low
-halves, and no 256-bit value is live across a call or a return, so it
-changes no value the MIR describes.
+(`_dirty_points()`): the function starts clean, unless it has a YMM
+argument, an instruction that writes a YMM register dirties (but the zero
+idiom), and a call, which returns clean, or a `vzeroupper` cleans. A call,
+return or tail call that passes a vector of 256 bits in a YMM register
+(the calling convention does with AVX) gets none, as LLVM leaves an
+instruction that uses a YMM register alone; after a call that returns one
+the state is dirty. It runs after register allocation, frame lowering and
+return duplication, and before block layout, which keeps the edge blocks
+that receive one. The `VZEROUPPER` it inserts goes without the YMM results
+that LLVM's instruction description lists: it keeps the low halves, and
+nothing else of 256 bits is live across a call or a return, so it changes
+no value the MIR describes.
+
+With AVX, a vector of 17 to 32 bytes passes and returns in a YMM register
+(x86/calling_convention.py). A graph of vectors with such a value at a
+boundary, an argument or result of the function or of a call, takes YMM
+pieces whatever they cost (`_touches_wide_abi_vector()`), so that the value
+stays whole; that needs AVX2, without which the graph splits and
+legalization rejects the boundary.
 
 Dirtiness is a may property, but the instruction runs whenever its call
 does. A call in a loop that writes no YMM register is reached dirty on the

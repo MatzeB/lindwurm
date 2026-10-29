@@ -1873,8 +1873,15 @@ this hook.
   the internal representation. Members that
   are aggregates themselves, or `i128`, are not supported. A vector of up to 16 bytes of floats, doubles or whole-byte
   integers is SysV's SSE class: one XMM register, the next floating-point
-  one, as argument and as result (`<2 x float>` in the low half). Wider
-  vectors, and vector arguments past `xmm7`, are not implemented. A call
+  one, as argument and as result (`<2 x float>` in the low half), and past
+  `xmm7` a 16-byte stack slot of that alignment. With AVX a vector of 17 to
+  32 bytes takes a YMM register the same way, and returns in YMM0. As in
+  LLVM the function's own features decide, whatever the other side's are:
+  a caller without AVX passes such a vector in XMM halves, and an AVX
+  callee expects it in a YMM register, which llc does not reconcile
+  either. Here, the halves without AVX, a vector wider than 32 bytes and
+  one of 32 bytes on the stack, which needs a 32-byte aligned area, are
+  rejected. A call
   clobbers caller-saved
   general-purpose registers, EFLAGS and all XMM registers; callee-saved
   registers are preserved.

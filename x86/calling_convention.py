@@ -21,6 +21,7 @@ from .gen.registers import (
     CLS_GR64,
     CLS_RST,
     CLS_VR128,
+    CLS_VR256,
     R_EFLAGS,
     R_R8,
     R_R9,
@@ -77,6 +78,47 @@ def _sse_vector(typ: LLVMType) -> bool:
     return bits * typ.num_elements <= 128
 
 
+def _wide_vector(typ: LLVMType, vector_bits: int) -> bool:
+    """A vector of 17 to 32 bytes, of the element types of `_sse_vector()`:
+    one YMM register, as CC_X86_64_C passes and RetCC_X86_64_C returns it
+    where the function has AVX (`vector_bits` 256). Without AVX, LLVM
+    splits it into XMM halves, and a wider vector into the registers it
+    fills, which the boundary does not take apart yet: rejected, as is any
+    wider vector."""
+    if (
+        not isinstance(typ, LLVMVectorType)
+        or typ.scalable
+        or _sse_vector(typ)
+        or not (
+            typ.element_type in (typ_float, typ_double)
+            or (
+                isinstance(typ.element_type, LLVMIntegerType)
+                and typ.element_type.bits in (8, 16, 32, 64)
+            )
+        )
+    ):
+        return False
+    element = typ.element_type
+    bits = (
+        element.bits
+        if isinstance(element, LLVMIntegerType)
+        else 32
+        if element is typ_float
+        else 64
+    ) * typ.num_elements
+    if bits > 256:
+        raise ValueError(
+            f"Unsupported vector argument or result {typ}: wider than a YMM "
+            "register (TODO.md, Calling-convention boundaries)"
+        )
+    if vector_bits < 256:
+        raise ValueError(
+            f"Unsupported vector argument or result {typ} without AVX: LLVM "
+            "passes it in XMM halves (TODO.md, Calling-convention boundaries)"
+        )
+    return True
+
+
 def aggregate_members(typ: LLVMType) -> tuple[LLVMType, ...]:
     """The scalars a struct or array argument or result passes as, one after
     the other, as LLVM splits a first-class aggregate into its members
@@ -105,6 +147,8 @@ GR_PARAMETER_REGS = (R_RDI, R_RSI, R_RDX, R_RCX, R_R8, R_R9)
 FP_PARAMETER_REGS = CLS_VR128.members[:8]
 GR_RETURN_REGS = (R_RAX, R_RDX, R_RCX)
 FP_RETURN_REGS = CLS_VR128.members[:2]
+# The YMM registers around FP_PARAMETER_REGS, for vectors of 256 bits.
+YMM_PARAMETER_REGS = CLS_VR256.members[:8]
 
 
 @dataclass(slots=True, frozen=True)
@@ -153,12 +197,17 @@ def sret_index(attributes: Sequence[tuple[Attribute, ...]]) -> int | None:
     )
 
 
-def _return_registers(return_types: Sequence[LLVMType]) -> list[Register] | None:
+def _return_registers(
+    return_types: Sequence[LLVMType], vector_bits: int = 128
+) -> list[Register] | None:
     """The registers of RetCC_X86_64_C for the members of a result, or None
     when they do not fit and the result goes to memory instead: more than
     three integer registers' worth, or more than four floating-point members.
     Extended results and a third/fourth float or double use ST0/ST1.
-    Explicit bridges drain or populate the x87 stack at those boundaries."""
+    Explicit bridges drain or populate the x87 stack at those boundaries.
+    A vector of 256 bits returns in YMM0, with AVX."""
+    if len(return_types) == 1 and _wide_vector(return_types[0], vector_bits):
+        return [YMM_PARAMETER_REGS[0]]
     floating = sum(
         typ in (typ_float, typ_double) or _sse_vector(typ) for typ in return_types
     )
@@ -214,6 +263,7 @@ def decide_calling_conv(
     byval: Sequence[ByvalArgument | None] = (),
     *,
     returns_sret: bool = False,
+    vector_bits: int = 128,
 ) -> CallingConvention:
     """Register and stack locations used to pass arguments and return values.
 
@@ -223,7 +273,13 @@ def decide_calling_conv(
     whole, `memory_arguments()`: their pointer takes no register, and the
     caller copies the memory to the stack block of the location. A function
     defined with an `sret` argument, `returns_sret`, returns that pointer in
-    RAX.
+    RAX. `vector_bits` is the widest vector register of the function's
+    features, as LLVM classifies by the caller's or callee's own features,
+    whatever the other side has: 256 with AVX, where a vector of 256 bits
+    passes in a YMM register, taking the floating-point register in turn.
+    A vector of up to 16 bytes past the eighth register goes on the stack,
+    in a 16-byte slot of its own alignment; one of 32 bytes would need a
+    32-byte aligned area and is rejected.
     """
     callee_saves: list[Register] = []
     if for_call:
@@ -257,7 +313,7 @@ def decide_calling_conv(
         return_types = ()
     else:
         return_types = (llvm_return_type,)
-    registers = _return_registers(return_types)
+    registers = _return_registers(return_types, vector_bits)
     # Ordinary ST live ranges never cross calls: explicit bridges populate
     # returns or drain call results. Only result-bearing calls expose the
     # x87 bank in MIR, including its unused physical stack registers.
@@ -296,10 +352,21 @@ def decide_calling_conv(
                 argument_locations.append(StackBlock(stack_offset, 16, 16))
                 stack_offset += 16
                 continue
-            if _sse_vector(llvm_parameter_type):
+            wide = _wide_vector(llvm_parameter_type, vector_bits)
+            if wide or _sse_vector(llvm_parameter_type):
                 if fp_parameter_index >= len(FP_PARAMETER_REGS):
-                    raise Exception("TODO: vector arguments on the stack")
-                register = FP_PARAMETER_REGS[fp_parameter_index]
+                    if wide:
+                        raise ValueError(
+                            "Unsupported vector argument of 32 bytes on the stack: "
+                            "it needs a 32-byte aligned area"
+                        )
+                    stack_offset = (stack_offset + 15) & -16
+                    argument_locations.append(StackBlock(stack_offset, 16, 16))
+                    stack_offset += 16
+                    continue
+                register = (YMM_PARAMETER_REGS if wide else FP_PARAMETER_REGS)[
+                    fp_parameter_index
+                ]
                 arguments.append(register)
                 argument_locations.append(register)
                 fp_parameter_index += 1

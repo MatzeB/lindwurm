@@ -1,0 +1,252 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// Vectors of 256 bits as arguments and results in YMM registers with AVX,
+// the floating-point register in turn; vectors of 16 bytes past the eighth
+// register in 16-byte stack slots (ymm_abi.ll; cg.ymm_abi.t runs it against
+// llc). No vzeroupper where a call or return passes a YMM value; a function
+// with a YMM argument has one before a return that passes none.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i64> @ext_sum(<4 x i64>, <4 x i64>) #0
+declare double @ext_mixed(i64, <8 x float>, double, i32, <4 x float>) #0
+declare <2 x i64> @ext_stack(<2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>) #0
+declare <4 x i64> @sum(<4 x i64>, <4 x i64>) #0
+declare double @mixed(i64, <8 x float>, double, i32, <4 x float>) #0
+declare <2 x i64> @stack(<2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>) #0
+declare <32 x i8> @bytes(<32 x i8>, <16 x i16>) #0
+declare void @call_sum(ptr, ptr, ptr) #0
+declare double @call_mixed(ptr, ptr) #0
+declare void @call_stack(ptr, ptr) #0
+declare <4 x i64> @forward(<4 x i64>, <4 x i64>) #0
+attributes #0 = { "target-features"="+avx2" }
+}
+g = import generic
+func @sum {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<<4 x i64>>, %b:llvm<<4 x i64>>):
+    %t:llvm<<4 x i64>> = g.add %b, %b
+    %r:llvm<<4 x i64>> = g.add %a, %t
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i64>>):
+}
+// ```output
+// sum:
+// 	.cfi_startproc
+// 	vpaddq	%ymm1, %ymm1, %ymm1
+// 	vpaddq	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mixed {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %i:llvm<i64>, %v:llvm<<8 x float>>, %d:llvm<double>, %j:llvm<i32>, %w:llvm<<4 x float>>):
+    %1:llvm<i32> = g.iconst [2]
+    %2:llvm<i32> = g.iconst [7]
+    %e:llvm<float> = g.extract_element %v, %2
+    %f:llvm<double> = g.fpext %e
+    %g:llvm<double> = g.fadd %f, %d
+    %k:llvm<double> = g.sitofp %i
+    %h:llvm<double> = g.fadd %g, %k
+    %l:llvm<double> = g.sitofp %j
+    %m:llvm<double> = g.fadd %h, %l
+    %n:llvm<float> = g.extract_element %w, %1
+    %o:llvm<double> = g.fpext %n
+    %p:llvm<double> = g.fadd %m, %o
+    g.return
+    > ^exit %0, %p
+  ^exit(%3:state, %4:llvm<double>):
+}
+// ```output
+// mixed:
+// 	.cfi_startproc
+// 	vextracti128	$1, %ymm0, %xmm0
+// 	vpsrldq	$12, %xmm0, %xmm0
+// 	vcvtss2sd	%xmm0, %xmm0, %xmm0
+// 	vaddsd	%xmm1, %xmm0, %xmm0
+// 	vcvtsi2sd	%rdi, %xmm15, %xmm1
+// 	vaddsd	%xmm1, %xmm0, %xmm0
+// 	vcvtsi2sd	%esi, %xmm15, %xmm1
+// 	vaddsd	%xmm1, %xmm0, %xmm0
+// 	vpsrldq	$8, %xmm2, %xmm2
+// 	vcvtss2sd	%xmm2, %xmm2, %xmm2
+// 	vaddsd	%xmm2, %xmm0, %xmm0
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @stack {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a0:llvm<<2 x i64>>, %a1:llvm<<2 x i64>>, %a2:llvm<<2 x i64>>, %a3:llvm<<2 x i64>>, %a4:llvm<<2 x i64>>, %a5:llvm<<2 x i64>>, %a6:llvm<<2 x i64>>, %a7:llvm<<2 x i64>>, %a8:llvm<<2 x i64>>, %a9:llvm<<2 x i64>>):
+    %d:llvm<<2 x i64>> = g.sub %a8, %a9
+    %r:llvm<<2 x i64>> = g.add %d, %a0
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<2 x i64>>):
+}
+// ```output
+// stack:
+// 	.cfi_startproc
+// 	vmovups	8(%rsp), %xmm1
+// 	vmovups	24(%rsp), %xmm2
+// 	vpsubq	%xmm2, %xmm1, %xmm1
+// 	vpaddq	%xmm0, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @bytes {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<<32 x i8>>, %w:llvm<<16 x i16>>):
+    %1:llvm<<32 x i32>> = g.constant [constant="<32 x i32> <i32 31, i32 30, i32 29, i32 28, i32 27, i32 26, i32 25, i32 24, i32 23, i32 22, i32 21, i32 20, i32 19, i32 18, i32 17, i32 16, i32 15, i32 14, i32 13, i32 12, i32 11, i32 10, i32 9, i32 8, i32 7, i32 6, i32 5, i32 4, i32 3, i32 2, i32 1, i32 0>"]
+    %2:llvm<<32 x i8>> = g.poison
+    %r:llvm<<32 x i8>> = g.shuffle_vector %a, %2, %1
+    %b:llvm<<32 x i8>> = g.bitcast %w
+    %s:llvm<<32 x i8>> = g.add %r, %b
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<<32 x i8>>):
+}
+// ```output
+// bytes:
+// 	.cfi_startproc
+// 	vperm2i128	$1, %ymm0, %ymm0, %ymm0
+// 	vpshufb	.Lconst.bytes.v256.000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f(%rip), %ymm0, %ymm0
+// 	vpaddb	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.bytes.v256.000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f:
+// 	.quad	579005069656919567
+// 	.quad	283686952306183
+// 	.quad	579005069656919567
+// 	.quad	283686952306183
+// ```
+func @call_sum {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>, %b:llvm<ptr>):
+    %ext_sum:llvm<ptr> = g.global [@ext_sum]
+    %x:llvm<<4 x i64>>, %1:state = g.load [align=1] %a, %0
+    %y:llvm<<4 x i64>>, %2:state = g.load [align=1] %b, %0
+    %r:llvm<<4 x i64>>, %3:state = g.call [function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">] %ext_sum, %x, %y, %5
+    %s:llvm<<4 x i64>> = g.add %r, %x
+    %4:state = g.store [align=1] %s, %out, %3
+    %5:state = g.state_join %1:state, %2:state
+    g.return
+    > ^exit %4
+  ^exit(%6:state):
+}
+// ```output
+// call_sum:
+// 	.cfi_startproc
+// 	subq	$56, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	vmovups	(%rsi), %ymm0
+// 	vmovups	(%rdx), %ymm1
+// 	movq	%rdi, (%rsp)
+// 	vmovups	%ymm0, 16(%rsp)
+// 	callq	ext_sum@PLT
+// 	vpaddq	16(%rsp), %ymm0, %ymm0
+// 	movq	(%rsp), %rax
+// 	vmovups	%ymm0, (%rax)
+// 	addq	$56, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	vzeroupper
+// 	retq
+// 	.cfi_endproc
+// ```
+func @call_mixed {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %v:llvm<ptr>, %w:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [1000]
+    %2:llvm<double> = g.fconst [0x1p-2]
+    %3:llvm<i64> = g.iconst [-5]
+    %ext_mixed:llvm<ptr> = g.global [@ext_mixed]
+    %x:llvm<<8 x float>>, %4:state = g.load [align=1] %v, %0
+    %y:llvm<<4 x float>>, %5:state = g.load [align=1] %w, %0
+    %r:llvm<double>, %6:state = g.call [function_type=llvm<"double (i64, <8 x float>, double, i32, <4 x float>)">] %ext_mixed, %3, %x, %2, %1, %y, %7
+    %7:state = g.state_join %4:state, %5:state
+    g.return
+    > ^exit %6, %r
+  ^exit(%8:state, %9:llvm<double>):
+}
+// ```output
+// call_mixed:
+// 	.cfi_startproc
+// 	vmovups	(%rdi), %ymm0
+// 	vmovups	(%rsi), %xmm2
+// 	movq	$-5, %rdi
+// 	vmovsd	.Lconst.call_mixed.f64.3fd0000000000000(%rip), %xmm1
+// 	movl	$1000, %esi
+// 	jmp	ext_mixed@PLT
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.call_mixed.f64.3fd0000000000000:
+// 	.quad	4598175219545276416
+// ```
+func @call_stack {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %out:llvm<ptr>, %a:llvm<ptr>):
+    %ext_stack:llvm<ptr> = g.global [@ext_stack]
+    %1:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 100, i64 200>"]
+    %2:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 1, i64 2>"]
+    %x:llvm<<2 x i64>>, %3:state = g.load [align=1] %a, %0
+    %y:llvm<<2 x i64>> = g.add %x, %2
+    %z:llvm<<2 x i64>> = g.add %x, %1
+    %r:llvm<<2 x i64>>, %4:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>, <2 x i64>)">] %ext_stack, %x, %x, %x, %x, %x, %x, %x, %x, %y, %z, %3
+    %5:state = g.store [align=1] %r, %out, %4
+    g.return
+    > ^exit %5
+  ^exit(%6:state):
+}
+// ```output
+// call_stack:
+// 	.cfi_startproc
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
+// 	vmovups	(%rsi), %xmm0
+// 	vpaddq	.Lconst.call_stack.v128.00000000000000020000000000000001(%rip), %xmm0, %xmm1
+// 	vmovups	%xmm1, (%rsp)
+// 	vpaddq	.Lconst.call_stack.v128.00000000000000c80000000000000064(%rip), %xmm0, %xmm1
+// 	vmovups	%xmm1, 16(%rsp)
+// 	vmovaps	%xmm0, %xmm1
+// 	vmovaps	%xmm0, %xmm2
+// 	vmovaps	%xmm0, %xmm3
+// 	vmovaps	%xmm0, %xmm4
+// 	vmovaps	%xmm0, %xmm5
+// 	vmovaps	%xmm0, %xmm6
+// 	vmovaps	%xmm0, %xmm7
+// 	movq	%rdi, 32(%rsp)
+// 	callq	ext_stack@PLT
+// 	movq	32(%rsp), %rax
+// 	vmovups	%xmm0, (%rax)
+// 	addq	$40, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.call_stack.v128.00000000000000020000000000000001:
+// 	.quad	1
+// 	.quad	2
+// .section	.rodata
+// .Lconst.call_stack.v128.00000000000000c80000000000000064:
+// 	.quad	100
+// 	.quad	200
+// ```
+func @forward {
+  attributes "target-features"="+avx2"
+  ^entry(%0:state, %a:llvm<<4 x i64>>, %b:llvm<<4 x i64>>):
+    %ext_sum:llvm<ptr> = g.global [@ext_sum]
+    %r:llvm<<4 x i64>>, %1:state = g.call [function_type=llvm<"<4 x i64> (<4 x i64>, <4 x i64>)">, tail_kind=$g.tail_call.tail] %ext_sum, %b, %a, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<<4 x i64>>):
+}
+// ```output
+// forward:
+// 	.cfi_startproc
+// 	vmovaps	%ymm0, %ymm2
+// 	vmovaps	%ymm1, %ymm0
+// 	vmovaps	%ymm2, %ymm1
+// 	jmp	ext_sum@PLT
+// 	.cfi_endproc
+// ```

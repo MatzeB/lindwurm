@@ -103,14 +103,30 @@ def _clears_ymm(operation: Operation) -> bool:
     return all(clobbers & register.register_units for register in CLS_VR256.members)
 
 
+def _passes_ymm(operation: Operation) -> bool:
+    """Whether a call, return or tail call hands on a YMM value, a vector of
+    256 bits the calling convention passes or returns in a YMM register:
+    `vzeroupper` would destroy it, and LLVM's VZeroUpperInserter leaves
+    such an instruction alone."""
+    values = [operand.value for operand in operation.operands]
+    if operation.name.control_flow is ControlFlowShape.EXIT:  # ty: ignore[unresolved-attribute]
+        values.extend(
+            operand.value for edge in operation.block.outs for operand in edge.operands
+        )
+    return any(_is_ymm(value) for value in values)
+
+
 def _dirty_points(
     blocks: list[Block], sites: frozenset[Operation]
 ) -> frozenset[Operation]:
     """The calls, returns, tail calls and `sites` that some path reaches
     dirty. As LLVM's VZeroUpperInserter: the function starts clean, an
     instruction that writes a YMM register dirties, and a `vzeroupper` or a
-    call, which returns clean, cleans."""
+    call, which returns clean, cleans. A function with a YMM argument
+    starts dirty."""
     dirty_out = dict.fromkeys(blocks, False)
+    entry = blocks[0].parent.entry() if blocks else None  # ty: ignore[unresolved-attribute]
+    dirty_entry = entry is not None and any(_is_ymm(a) for a in entry.arguments)
     points: set[Operation] = set()
     changed = True
     while changed:
@@ -118,13 +134,19 @@ def _dirty_points(
         changed = False
         points.clear()
         for block in blocks:
-            dirty = any(dirty_out.get(edge.source, False) for edge in block.ins)
+            dirty = (block is entry and dirty_entry) or any(
+                dirty_out.get(edge.source, False) for edge in block.ins
+            )
             for operation in block.operations:
                 if not is_mi_operation(operation):
                     continue
                 if operation.name is I_VZEROUPPER:
                     dirty = False
                 elif operation in sites or _clears_ymm(operation):
+                    if operation not in sites and _passes_ymm(operation):
+                        # Dirty after it where it returns a YMM value.
+                        dirty = _dirties_ymm(operation)
+                        continue
                     if dirty:
                         points.add(operation)
                     dirty = False
@@ -145,9 +167,10 @@ def _vzeroupper_points(function: MIFunction) -> frozenset[Operation]:
     first iteration only, but a `vzeroupper` in front of it runs on every
     one. Where that loop can be entered with no YMM value live, and its
     entries run less often, `vzeroupper` goes on the edges into it instead
-    (`_loop_entry_sites()`). Selection keeps 256-bit values out of calls
-    and returns, so `vzeroupper` there destroys nothing live; on loop
-    edges, `_site()` checks the liveness."""
+    (`_loop_entry_sites()`). Elsewhere no 256-bit value is live across a
+    call or return, so `vzeroupper` there destroys nothing; on loop
+    edges, `_site()` checks the liveness. A call or return that passes a
+    YMM value gets none (`_passes_ymm()`)."""
     blocks = [block for block in function.blocks if block.operations]
     points = _dirty_points(blocks, frozenset())
     if not points:

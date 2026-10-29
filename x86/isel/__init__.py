@@ -135,6 +135,7 @@ from ..callee_saves import PUSH_ORDER
 from ..calling_convention import (
     FP_PARAMETER_REGS,
     GR_PARAMETER_REGS,
+    YMM_PARAMETER_REGS,
     aggregate_members,
     decide_calling_conv,
     memory_arguments,
@@ -1143,15 +1144,26 @@ def _member_moves(typ: LLVMType) -> tuple[MIOperationName, MIOperationName]:
     return moves
 
 
+def _vector_register_bits(policy: X86Policy) -> int:
+    """The widest vector register the calling convention passes a vector in
+    for a function of these features: YMM with AVX (x86/calling_convention.py)."""
+    return 256 if X86Feature.FeatureAVX in policy.features else 128
+
+
 def _incoming_stack_value(ctx: X86ISel, location: int, typ: LLVMType) -> Value:
     """Load an argument of `typ` from its incoming stack slot at the entry."""
     extended = typ is typ_x86_fp80
+    vector = isinstance(typ, LLVMVectorType)
     slot = StackObject(
-        16 if extended else 8, 16 if extended else 8, incoming_offset=8 + location
+        16 if extended or vector else 8,
+        16 if extended or vector else 8,
+        incoming_offset=8 + location,
     )
     op = (
         _isel_fp80.opcodes.LOAD80
         if extended
+        else I_MOVUPSrm
+        if vector
         else I_MOVSSrm
         if typ is typ_float
         else I_MOVSDrm
@@ -1208,9 +1220,15 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
             )
             continue
         location = next(locations)
-        if isinstance(location, StackBlock) and g.value_type(llvm_arg) is typ_x86_fp80:
+        if isinstance(location, StackBlock) and (
+            g.value_type(llvm_arg) is typ_x86_fp80
+            or isinstance(g.value_type(llvm_arg), LLVMVectorType)
+        ):
+            # An fp80 or a vector of up to 16 bytes, in its 16-byte slot.
             isel_map_value(
-                ctx, llvm_arg, _incoming_stack_value(ctx, location.offset, typ_x86_fp80)
+                ctx,
+                llvm_arg,
+                _incoming_stack_value(ctx, location.offset, g.value_type(llvm_arg)),
             )
             continue
         if isinstance(location, StackBlock):
@@ -1258,7 +1276,12 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
             incoming_offset=8 + convention.stack_end(),
         ),
         sum(reg in GR_PARAMETER_REGS for reg in convention.arguments) * 8,
-        48 + sum(reg in FP_PARAMETER_REGS for reg in convention.arguments) * 16,
+        48
+        + sum(
+            reg in FP_PARAMETER_REGS or reg in YMM_PARAMETER_REGS
+            for reg in convention.arguments
+        )
+        * 16,
     )
     ctx.varargs = info
     registers = (*GR_PARAMETER_REGS, *FP_PARAMETER_REGS)
@@ -1920,6 +1943,7 @@ def _isel_call(
             byval=memory_arguments(call_attributes, ctx.data_layout),
             # What a tail call forwarding our sret pointer returns in RAX.
             returns_sret=tail and sret_index(call_attributes) is not None,
+            vector_bits=_vector_register_bits(ctx.policy),
         )
     )
     block = isel_parent(ctx, llvm_call)
@@ -2003,6 +2027,23 @@ def _isel_call(
             )
             stack_access.store(
                 _isel_fp80.opcodes.STORE80,
+                slot,
+                location.offset if area_pointer is not None else 0,
+                argument,
+            )
+            continue
+        if isinstance(location, StackBlock) and isinstance(typ, LLVMVectorType):
+            if tail:
+                raise ValueError(
+                    "A vector stack argument cannot be forwarded by a tail call"
+                )
+            slot = (
+                area_pointer
+                if area_pointer is not None
+                else StackObject(16, 16, outgoing_offset=location.offset)
+            )
+            stack_access.store(
+                I_MOVUPSmr,
                 slot,
                 location.offset if area_pointer is not None else 0,
                 argument,
@@ -2127,7 +2168,10 @@ def _isel_call(
     if llvm_function_type.variable_arguments:
         # SysV AL counts vector registers used by all arguments, including
         # named parameters, not just the variadic part.
-        count = sum(reg in FP_PARAMETER_REGS for reg in calling_convention.arguments)
+        count = sum(
+            reg in FP_PARAMETER_REGS or reg in YMM_PARAMETER_REGS
+            for reg in calling_convention.arguments
+        )
         # A 32-bit constant like any other, so that it can share a register
         # with another zero; the call reads only its low byte.
         vector_count = _isel_int_constant(ctx, count, 8)
@@ -6498,6 +6542,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
         for_call=False,
         byval=memory_arguments(parameter_attributes, data_layout),
         returns_sret=sret is not None,
+        vector_bits=_vector_register_bits(policy),
     )
     if not data_layout.little_endian or data_layout.pointer_size_bits() != 64:
         raise ValueError("X86 ISel requires little-endian data and 64-bit pointers")
