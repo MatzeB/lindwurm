@@ -1669,6 +1669,17 @@ Register allocation (paused since 2026-10-22):
    rematerialization separately, with their existing failed-experiment guards.
    Keep any prototype default-off and require the sqlite3/zstd/SPEC/LLVM
    suite-wide regression ledger before proposing a default change.
+   **Status 2026-10-28:** the per-call version is the default-off
+   experiment `call-exchange` (doc/regalloc.md, "Exchanging a caller's
+   value at a call"); it fixes `living::sums`, `sqlite3BtreeMoveto` and
+   `sqlite3PagerAcquire` but costs instructions in gobmk, Lua, Pathfinder
+   and `tak`. The seed `sqlite3BtreeDataSize` keeps its spills on the hot
+   path: each pointer is reloaded after one more call there, and a copy,
+   push and pop cost more instructions than a store and a reload, so
+   llc's choice wins bytes there, not instructions. Its ledger
+   (doc/benchmark_log.md) keeps it off. What failed and what a region
+   version needs: doc/regalloc_ideas.md, "The `call-exchange`
+   experiment".
 4. **Spill a loop invariant at its definition, not at the eviction inside
    the loop** (Misc/flops-5, -6, -8). The scale `piref / (three * N)` and
    A5 enter the loop in XMM2 and XMM3, the body evicts them, the eviction
@@ -2096,7 +2107,18 @@ legalization workstream.
   loop state through preserved registers and has fewer surrounding loads.
   Trace the victim/path decisions before changing allocation;
   medium-to-large effort. Do not attribute the whole function's excess to
-  the call-site snippet. The independent dispatch difference is fixed: llpc
+  the call-site snippet. Traced (2026-10-28, the call-exchange entry in
+  doc/benchmark_log.md): the excess is at the loop header, not the call.
+  The split edge from the call's block back into the header (`bb273_bb55`
+  in the zstd18 IR) permutes nine registers and stores three values per
+  round; the other back edge reloads about eleven values into the
+  registers the header expects; and the header stores header arguments
+  that only pass through unchanged, every round, although their slots
+  still hold them. Entry-value exchange at calls cannot reach any of it:
+  the fix is coalescing the header's argument registers with the back
+  edges' (claude_2's copy/coalescing area), or keeping a pass-through
+  header argument in memory once its slot is valid (item 4 of the
+  2026-10-25 leads is the same class). The independent dispatch difference is fixed: llpc
   materialized singleton bit masks for `bt` where llc compares the
   invariant selector against constants. Bit tests now need a destination
   with two comparisons, and a compare chain omits its last test when the

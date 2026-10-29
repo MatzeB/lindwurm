@@ -648,6 +648,7 @@ value for a spill/restore of the occupant and add copies into and out of the
 borrowed register. A distant next use does not make that extra memory traffic
 free. If no compatible register is free, spill the threatened value; ordinary
 register allocation can still evict values when an instruction needs room.
+The default-off experiment of the next section is the exception at calls.
 
 The first preservation point records both its position and the SSA definition
 whose register held the value there. No slot or store is required yet. If
@@ -656,6 +657,58 @@ before the copy. A value inherited from another block may already be a copy
 or reload; the store must read that definition, not its original register.
 Dead-code elimination removes unused preservation chains after stores are
 placed. There is no recursive relocation search or cascading eviction.
+
+## Exchanging a caller's value at a call
+
+A value read after several calls, which arrives in a caller-saved register,
+finds no free surviving register at the first call where the callee-saved
+registers all still hold the caller's values. Those values only wait for the
+return. The value is then stored before the first call and reloaded after
+each, where llc saves a callee-saved register once and keeps the value
+there. The default-off experiment `call-exchange` lets preservation turn out
+such an entry value (`_waits_for_return()`) at a call:
+`_exchange_entry_value()` spills the entry value and copies the threatened
+value into its register.
+
+**What the exchange is weighed against.** Spilling the value costs its store
+and one reload after each call that it is read after before the next call
+comes, from this call on, in this block or a block reachable from it.
+`_call_reloads()` finds those calls once per function with a backward pass
+over the reads before a call, edge operands included, and records reachability
+and the dominator tree for the pricing. The exchange costs the copy at this
+block's weight, and the entry value's save and restore at the weight of the
+block the save lands in, its store only if the value has no valid slot yet.
+`_save_block()` takes that block as the nearest common dominator of this
+block and the entry value's other spill points, and above the outermost loop
+around it, since stores go above their points and shrink-wrapping keeps the
+frame setup out of loops. A tie goes to the exchange. Of the registers that
+pay, the first in the class's order goes, the order in which free registers
+are taken: on x86 that leaves RBP and R13, which need a displacement byte as
+address bases, for last. `call-exchange-bytes` prices a store or reload as
+five bytes, a copy as three and a push or pop as one and a half instead of
+one instruction each.
+
+**Joins.** After an exchange on one path, a join would otherwise restore the
+entry value from whichever predecessor brings it in its register, and the
+exchange would be undone before the calls after the join. Under the
+experiment `_entry_state()` takes an entry value in memory at a join outside
+loops with a call in or after it, when the edges bringing it in memory are
+at least as frequent as those bringing it in its register
+(`_exchanged_on_entry()`). The other edges then store it. Without a later
+call, restoring it on the edges that bring it in memory is cheaper and keeps
+the save off the paths that have no call.
+
+**What it trades.** An exchange replaces stack stores and reloads with a
+copy, a push and a pop: fewer bytes, but more instructions wherever the
+value's reloads would not have run as often as the function's frame setup.
+The weights come from static branch probabilities, and the reload count
+counts every reachable call once, not per path, so the benefit is an
+overestimate where the calls lie on alternative paths. The exchange is also
+decided at the call, greedily: the callee-saved register it hands out is no
+longer free for a later, hotter value, which then spills instead. And a
+different register changes encodings, an RBP or R13 base or a REX prefix.
+The measurements, with the regression ledger, are in `doc/benchmark_log.md`;
+the experiment stays off.
 
 ## Original identities and current representatives
 
@@ -1110,6 +1163,8 @@ of the assembly key (doc/bench.md). An experiment becomes the default, or
 goes, once its measurements say which. A heuristic the default replaced can
 stay selectable for comparison: `legacy-evict` ranks victims by their whole
 store and restore cost, as the allocator did before the two-part cost.
+`call-exchange` and `call-exchange-bytes` turn out a caller's value waiting
+for the return at a call ("Exchanging a caller's value at a call").
 
 `regalloc/loop_reads.py` measures how much a loop reads each value, for
 spill-cost heuristics that need it; the default allocator does not consult

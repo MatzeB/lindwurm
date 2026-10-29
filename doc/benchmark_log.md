@@ -40,8 +40,346 @@ of the pinned core was busy. Unless an entry says otherwise:
   may be off by as much as the change they measure.
 
 
+## 2026-10-28: call-exchange: caller's values turned out at calls, kept off
 
+The call-preservation task (TODO.md, Register allocation item 3; the
+investigation entry of the same day below): a value read after several
+calls that arrives in a caller-saved register is stored before the first
+call and reloaded after each, while the callee-saved registers still hold
+the caller's values that only wait for the return; llc saves one such
+register and keeps the value there. The default-off experiment
+`call-exchange` (`63b93a9d` on main `3cbdf9cf`, branch
+`claude_3_call_spills`; doc/regalloc.md, "Exchanging a caller's value at
+a call") turns such an entry value out at a call where the value's later
+reloads cost at least the copy and the entry value's save and restore.
+Three versions, from pinned worktrees (`~/bench_state_claude3_leads/wt/cs_*`):
 
+- v1 (`1e48c4ce`): every join with an exchanged predecessor takes the
+  entry value in memory; the save priced at the call's block.
+- v2 (`60ef5bf4`): joins only outside loops with a call ahead and the
+  memory edges at least as frequent; the save priced at the block it
+  lands in.
+- v3 (`2711a9f2`, the same code as `63b93a9d`): the first paying register
+  in class order instead of the cheapest.
+- `exb` is `call-exchange-bytes` of the same version, which prices by bytes.
+
+**Result: it stays off.** Over the three corpora (the LLVM set has sqlite3
+again) v3 executes 1.72G more instructions and 22.5G fewer bytes. SPEC +0.24% instructions and −0.72%
+bytes, all of it gobmk; the LLVM set +0.019% and −0.063%, with 67
+workloads worse and 66 better by instructions; zstd and sqlite3 −0.016%
+and +0.010%. Neither total moves convincingly, and they move in opposite
+directions: the exchange mostly trades stack stores and reloads for a
+copy, a push and a pop. Every guard of doc/regalloc_ideas.md got worse
+again (`tak`, gobmk's `trymove`, Lua's `luaV_settable`, Lambda's
+`var_node::bind`). DynamoRIO counts only, `--toolchain llvm23`,
+`--code-bytes --include-padding --profile`; no cycles and no compile time
+were measured, since nothing is promoted.
+
+**Correctness.** `--no-run` builds of all three corpora with
+`llpc:$W/cs_x3@--check-regalloc@--regalloc-experiment=call-exchange`, the
+MIR verifier running after every pass as always (work/run-tpfbg3ft,
+run-vochxotc, run-0ybsqktv), passed except for cjpeg's `GetCode`: there
+hoist_edge_moves kept an inserted `movl` in place of an equal original
+one, which the checker could not prove. The code was right; `bd3cb732`
+teaches the checker (doc/regalloc_check.md), and all 54 of cjpeg's units
+then pass. The ledger runs check each workload's output: the same
+failures in both configurations, the experiment adds none.
+
+```sh
+W=~/bench_state_claude3_leads/wt
+B=".venv/bin/python scripts/bench.py --state ~/bench_state_claude3_leads --toolchain llvm23 \
+  -e '' --profile --code-bytes --include-padding --summary-top 0 -j 12"
+# base and llc: work/run-i2ijroei; v1 (off, ex, exb): work/run-hpzqgs3r;
+# v2 (ex, exb): work/run-41g5sicx; v3: work/run-0zu5ba82
+$B -c base=llpc:$W/cs_base -c ex=llpc:$W/cs_x3@--regalloc-experiment=call-exchange \
+  --external-flake zstd=$HOME/dev/zstd_bench \
+  zstd/test zstd/train zstd/ref zstd/decompress MultiSource/Applications/sqlite3
+# v3, SPEC train: work/run-f2xryfxf; LLVM set: work/run-rfmgqp8l
+$B -c base=... -c ex=... --external-flake spec=bench_suites/spec2006redist train
+$B -c base=... -c ex=... --code-size all
+.venv/bin/python scripts/bench_diff.py dynamic $ST/work/run-f2xryfxf --a base --b ex \
+  --top 30 --opcodes 0 --include-padding arend
+```
+
+v1's `off` (`--regalloc-experiment` not given, v1's code) was identical
+to base on every workload.
+
+| Workload | executed instructions base | v1 ex | v1 exb | v2 ex | v2 exb | v3 ex | llc |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| sqlite3 | 14,296,961,008 | 1.01157 | 1.01730 | 0.99922 | 1.01185 | 0.99920 | 1.00127 |
+| zstd/test | 5,765,200,883 | 0.99719 | 1.00363 | 0.99954 | 0.99954 | 0.99954 | 0.99969 |
+| zstd/train | 17,452,831,979 | 0.99884 | 1.00199 | 0.99979 | 0.99975 | 0.99979 | 0.99726 |
+| zstd/ref | 50,088,700,991 | 0.99946 | 1.00121 | 0.99988 | 0.99980 | 0.99988 | 1.00796 |
+| zstd/decompress | 52,480,673,007 | 1.00001 | 0.99939 | 1.00001 | 0.99940 | 1.00001 | 1.03814 |
+| total | 140,084,367,868 | 1.00073 | 1.00237 | 0.99984 | 1.00086 | 0.99984 | 1.01691 |
+
+| Workload | executed bytes base | v1 ex | v1 exb | v2 ex | v2 exb | v3 ex | llc |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| sqlite3 | 55,355,716,705 | 0.99650 | 0.99447 | 0.99597 | 1.00067 | 0.99602 | 0.96530 |
+| zstd/test | 23,504,207,046 | 0.99939 | 1.00384 | 1.00226 | 1.00261 | 1.00226 | 0.95843 |
+| zstd/train | 72,079,947,198 | 1.00000 | 1.00224 | 1.00113 | 1.00137 | 1.00113 | 0.96291 |
+| zstd/ref | 209,529,467,774 | 0.99971 | 1.00111 | 1.00069 | 1.00095 | 1.00069 | 0.99651 |
+| zstd/decompress | 234,456,801,384 | 0.99994 | 1.00108 | 1.00001 | 1.00115 | 1.00001 | 1.05941 |
+| total | 594,926,140,107 | 0.99952 | 1.00073 | 1.00010 | 1.00112 | 1.00010 | 1.01282 |
+
+v1 lost sqlite3 instructions to pushes on paths without a call:
+`sqlite3VdbeMemRelease` +61M, `applyNumericAffinity` +51M,
+`sqlite3BtreeDataSize` +25M, where its join rule made return joins take
+the entry value in memory and the other edges store it. v2 fixed those.
+v3 changed little against v2: its point was `ZSTD_compressBlock_opt2`,
+whose loop loads went to an RBP base (+168.7M loads with a displacement
+byte, the bytes of zstd/test, train and ref), but there all three entry
+values pay and go, so RBP is taken anyway.
+
+**SPEC train, v3:**
+
+| Workload | executed instructions base | ex | executed bytes base | ex |
+|---|---:|---:|---:|---:|
+| 403.gcc/train.integrate | 2,966,576,242 | 1.00306 (+9,087,661) | 10,936,025,294 | 0.99988 |
+| 445.gobmk/train.arb | 16,920,368,277 | 1.00347 (+58,747,356) | 68,691,134,269 | 0.98702 |
+| 445.gobmk/train.arend | 168,910,647,842 | 1.00456 (+770,523,049) | 688,680,389,718 | 0.98691 |
+| 445.gobmk/train.arion | 24,718,882,417 | 1.00417 (+103,130,497) | 100,374,168,299 | 0.98710 |
+| 445.gobmk/train.atari_atari | 4,560,665,952 | 1.00374 (+17,076,769) | 18,539,099,746 | 0.98814 |
+| 445.gobmk/train.blunder | 3,086,736,663 | 1.00314 (+9,696,576) | 12,769,726,095 | 0.98991 |
+| 445.gobmk/train.buzco | 37,858,654,642 | 1.00420 (+159,186,859) | 153,844,172,476 | 0.98622 |
+| 445.gobmk/train.nicklas2 | 12,470,470,588 | 1.00365 (+45,507,450) | 50,581,811,338 | 0.98547 |
+| 445.gobmk/train.nicklas4 | 33,995,292,889 | 1.00412 (+140,180,423) | 137,638,586,003 | 0.98844 |
+| 456.hmmer/train.leng100 | 240,239,059,212 | 1.00000 (−136) | 942,849,455,138 | 1.00000 |
+| 462.libquantum/train.143_25 | 6,116,931,271 | 1.00000 (+6,825) | 23,950,484,081 | 1.00057 |
+| total | 551,844,285,995 | 1.00238 (+1,313,143,329) | 2,208,855,052,457 | 0.99276 |
+
+**LLVM set, v3 (287 workloads):** executed instructions
+2,278,247,819,771 → 1.00019 (+428.5M), executed bytes
+10,422,457,792,273 → 0.99937 (−6.54G); 67 workloads execute more
+instructions and 66 fewer, 32 more bytes and 125 fewer. Worse:
+PathFinder +258.9M (+2.60%), lua +205.8M (+0.21%), lambda +152.7M
+(+1.12%), fhourstones +55.3M (+1.55%), siod +45.7M (+0.38%), recursive
++43.0M (+1.16%), spirit +24.2M, lencod +23.5M, backprop +20.0M (+1.48%),
+bullet +17.6M, Olden/bh +14.0M, Obsequi +11.5M, paq8p +9.7M, SPASS +8.4M.
+Better: Prolangs-C++/life −288.8M (−11.1%), fannkuch −53.0M, McCat
+iotest −51.0M (−4.9%), Shootout/matrix −30.0M, cfrac −16.9M, sqlite3
+−11.4M, ReedSolomon −9.5M, Olden/health −7.6M (−2.5%). The same three
+programs fail in both configurations (methcall and clamscan do not build,
+consumer-typeset's output differs).
+
+**Code size, v3:** static bytes zstd −176 (−0.02%), sqlite3 −1,088
+(−0.18%), SPEC −0.39% (gobmk −0.43%, hmmer −0.97%), LLVM set −0.42%;
+static instructions SPEC +0.36%, LLVM set −0.03%, sqlite3 +0.37%.
+
+**What was traded for what.** By function and class (bench_diff):
+
+- Stack accesses for a copy, a push and a pop, at more instructions and
+  fewer bytes: gobmk's `approxlib` on arend +541.1M instructions
+  (+529.2M pushes and as many pops, −553.7M rsp loads, −615.3M rsp
+  stores, +641.6M moves), `is_self_atari`, Pathfinder's `findNextLabel`,
+  `tak` (+43.0M pushes and pops, −29.1M rsp loads, −25.3M rsp stores,
+  +29.1M moves), `sqlite3ValueText`. The save and restore run on every
+  call of the function, the reloads they replace on some paths only;
+  the benefit counts each reachable call once.
+- Pushes alone, on a fast path without a call: Lua's `luaV_settable`
+  (+127.8M pushes and pops, rsp −0.8M), `luaL_checknumber`,
+  `luaL_checktype`, `lua_concat`, `luaL_checklstring`, siod's
+  `leval_args`.
+- No pushes, but other values spill: gobmk's `trymove` (+69.8M rsp loads
+  and as many stores) and `do_attack`, sqlite3's `moveToChild` and
+  `reparentPage`, Fhourstones' `ab`, Lambda's `var_node::bind` and
+  `reduce`, Rodinia's `bpnn_train_kernel`, lencod's
+  `write_significant_coefficients`: the callee-saved register handed out
+  at the call is not free for a later, hotter value.
+- Bytes without instructions: `ZSTD_compressBlock_opt2` (RBP and R13
+  bases), and register or alignment changes that move executed padding
+  (miniFE's `cg_solve` +1.38G bytes, mafft's `L__align11` +1.82G, siod's
+  `envlookup` +770M, Shootout/matrix `main` +267M bytes with 30.0M fewer
+  instructions).
+- What it was for: life's `living::sums` −288.8M (−404.3M rsp accesses
+  for +86.6M pushes and pops), gobmk's `order_moves` (arend −222.9M) and
+  `do_trymove` (arend −68.3M), fannkuch's `main` −53.0M, Lambda's
+  `app_node::reduce_vars` −44.4M, lua's `str_gsub` −32.4M,
+  `sqlite3BtreeMoveto` −12.0M, `sqlite3PagerAcquire` −10.8M,
+  `sqlite3VdbeMemDynamicify` −9.3M, `likeFunc` −7.7M.
+- Not reached: `sqlite3BtreeDataSize`, a seed of the investigation,
+  exchanges on a cold path only; on the hot one each pointer is reloaded
+  after one more call, where a store and a reload are fewer instructions
+  than a copy, push and pop (its −25.2M bytes are encodings). zstd's
+  `ZSTD_compressBlock_lazy2_row`, `ZSTD_btGetAllMatches_noDict_3` and
+  `ZSTD_compressBlock_doubleFast_extDict_generic` do not change at all.
+  lazy2_row's excess over llc is at its loop header: the split edge from
+  the call's block (`bb273_bb55`) permutes nine registers and stores three
+  values per round (11.36M rounds in zstd/ref), the other back edge
+  reloads about eleven values into the header's registers, and the
+  header stores pass-through arguments whose slots are still valid; in
+  zstd/ref about 45M header stores and 77M back-edge reloads. That is
+  header coalescing or pass-through argument work (TODO.md), not call
+  preservation.
+
+**Regression ledger, v3.** Every function that executes more
+instructions by at least the threshold, or 4M more bytes, ranked by
+instructions; SPEC summed over each program's workloads. Δ rsp counts
+rsp-based loads, stores and read-modify-writes.
+
+#### zstd and sqlite3 (threshold 100k instructions)
+
+| Program | Function | Δ instructions | Δ bytes | Δ push+pop | Δ rsp accesses |
+|---|---|---:|---:|---:|---:|
+| sqlite3 | `moveToChild` | +8.6M (+8.5%) | +31.1M | ±0 | +3.5M |
+| sqlite3 | `sqlite3ValueText` | +7.7M (+2.5%) | -38.3M | +30.7M | -15.3M |
+| sqlite3 | `reparentPage` | +5.8M (+5.9%) | +24.1M | ±0 | +1.4M |
+| sqlite3 | `sqlite3RunParser` | +4.2M (+7.2%) | +14.9M | +170k | +1.2M |
+| sqlite3 | `sqlite3ExprListAppend` | +1.5M (+15.2%) | +6.1M | ±0 | +543k |
+| sqlite3 | `getToken` | +878k (+0.8%) | +4.2M | ±0 | +1.4M |
+| sqlite3 | `sqlite3VdbeMemGrow` | +855k (+1.7%) | +4.9M | ±0 | +302k |
+| zstd_decompress | `ZSTD_decodeLiteralsBlock` | +360k (+6.4%) | +1.9M | ±0 | +203k |
+| sqlite3 | `sqlite3Prepare` | +341k (+3.1%) | +1.4M | ±0 | ±0 |
+| sqlite3 | `sqlite3SrcListAppend` | +341k (+4.2%) | +938k | ±0 | -170k |
+| sqlite3 | `sqlite3FindCollSeq` | +320k (+4.5%) | -160k | +160k | -800k |
+| sqlite3 | `sqlite3Expr` | +277k (+5.3%) | +1.5M | ±0 | ±0 |
+| sqlite3 | `codeAllEqualityTerms` | +220k (+5.2%) | -20k | +220k | -150k |
+| sqlite3 | `exprAnalyze` | +186k (+3.0%) | +746k | ±0 | +62k |
+| sqlite3 | `sqlite3VdbeReset` | +170k (+5.1%) | +341k | +341k | -256k |
+| zstd_decompress | `ZSTD_decodeSeqHeaders` | +163k (+2.4%) | +447k | ±0 | +41k |
+| sqlite3 | `sqlite3IndexKeyinfo` | +160k (+2.4%) | +480k | ±0 | ±0 |
+| sqlite3 | `sqlite3CompleteInsertion` | +140k (+1.2%) | +466k | ±0 | -70k |
+| sqlite3 | `lookupName` | +137k (+0.6%) | -3.8M | +548k | -1.1M |
+| sqlite3 | `accessPayload` | +125k (+7.1%) | +525k | ±0 | +75k |
+| sqlite3 | `sqlite3ExprDelete` | +114k (+0.7%) | -728k | ±0 | -752k |
+| sqlite3 | `balance_nonroot` | +107k (+0.0%) | +2.2M | +56k | -190k |
+| zstd_test | `ZSTD_compressBlock_opt2` | -2.6M (-0.1%) | +52.8M | +120 | -15k |
+| zstd_train | `ZSTD_compressBlock_opt2` | -3.6M (-0.1%) | +80.1M | +184 | +2k |
+| zstd_ref | `ZSTD_compressBlock_opt2` | -5.9M (-0.1%) | +138.0M | +312 | +47k |
+
+Below the threshold: 84 more functions with more instructions (+852k together), 77 with more bytes (+13.7M).
+
+#### SPEC train (threshold 1M instructions)
+
+| Program | Function | Δ instructions | Δ bytes | Δ push+pop | Δ rsp accesses |
+|---|---|---:|---:|---:|---:|
+| 445.gobmk | `approxlib` | +933.2M (+8.3%) | -3.13G | +1.92G | -2.16G |
+| 445.gobmk | `trymove` | +219.4M (+6.6%) | +987.3M | ±0 | +219.4M |
+| 445.gobmk | `is_self_atari` | +95.1M (+1.4%) | -303.8M | +376.9M | -449.1M |
+| 445.gobmk | `do_attack` | +81.8M (+4.0%) | +488.5M | ±0 | +79.5M |
+| 445.gobmk | `same_string` | +42.5M (+5.1%) | +276.1M | ±0 | -42.5M |
+| 445.gobmk | `assimilate_string` | +42.5M (+0.4%) | -789.4M | ±0 | -6.0M |
+| 445.gobmk | `get_read_result` | +41.3M (+3.7%) | -247.6M | +82.5M | -123.8M |
+| 445.gobmk | `simple_ladder_attack` | +41.2M (+2.5%) | -691.9M | +117.9M | -154.2M |
+| 445.gobmk | `accuratelib` | +39.1M (+11.0%) | +20.5M | +55.8M | -51.6M |
+| 445.gobmk | `check_pattern_hard` | +39.0M (+16.9%) | +151.7M | ±0 | +5.0M |
+| 445.gobmk | `common_vulnerability` | +33.8M (+11.7%) | +123.8M | ±0 | +10.4M |
+| 445.gobmk | `simple_ladder_defend` | +28.3M (+1.5%) | -130.9M | +31.7M | -63.5M |
+| 445.gobmk | `attack2` | +26.0M (+0.8%) | +84.4M | ±0 | ±0 |
+| 445.gobmk | `do_find_break_chain2_efficient_moves` | +23.4M (+1.7%) | -61.3M | +30.5M | -59.6M |
+| 445.gobmk | `no_escape_from_ladder` | +20.7M (+6.0%) | +11.4M | +21.7M | -25.7M |
+| 445.gobmk | `special_rescue_moves` | +20.1M (+2.1%) | +75.7M | ±0 | +1.2M |
+| 445.gobmk | `do_find_defense` | +19.5M (+0.3%) | -1.75G | +151.1M | -251.8M |
+| 445.gobmk | `edge_clamp_moves` | +17.0M (+1.6%) | +37.9M | ±0 | -24.7M |
+| 445.gobmk | `compute_connection_distances` | +13.1M (+0.1%) | +39.9M | ±0 | ±0 |
+| 445.gobmk | `komaster_trymove` | +12.0M (+0.3%) | +55.5M | ±0 | +4.9M |
+| 445.gobmk | `attack_and_defend` | +10.1M (+16.5%) | -6.9M | +14.5M | -13.3M |
+| 445.gobmk | `owl_shapes_callback` | +10.0M (+5.7%) | -4.5M | +10.1M | -4.9M |
+| 445.gobmk | `superstring_add_string` | +8.9M (+1.5%) | -17.1M | +9.4M | -18.8M |
+| 445.gobmk | `do_play_move` | +8.6M (+0.0%) | -2.17G | +659.9M | -668.5M |
+| 445.gobmk | `do_dfa_matchpat` | +8.3M (+0.0%) | +24.8M | ±0 | ±0 |
+| 445.gobmk | `store_persistent_reading_cache` | +8.1M (+0.6%) | +4.4M | +23.7M | -14.7M |
+| 445.gobmk | `break_chain2_moves` | +6.3M (+2.5%) | +7.5M | ±0 | -7.9M |
+| 445.gobmk | `does_secure_through_ladder` | +6.3M (+4.9%) | -28.3M | +6.3M | -22.8M |
+| 445.gobmk | `attack3` | +4.6M (+0.3%) | -257.9M | +36.4M | -41.6M |
+| 445.gobmk | `double_atari_chain2_moves` | +4.4M (+2.0%) | -7.1M | ±0 | -11.5M |
+| 403.gcc | `note_stores` | +4.2M (+11.4%) | +9.5M | +2.4M | -296k |
+| 445.gobmk | `safe_move` | +3.1M (+12.2%) | -6.1M | +5.0M | -3.2M |
+| 445.gobmk | `attack4` | +2.6M (+0.6%) | -13.2M | +4.0M | -4.0M |
+| 403.gcc | `ggc_alloc` | +2.3M (+2.7%) | +9.1M | ±0 | +2.3M |
+| 445.gobmk | `influence_callback` | +1.6M (+0.4%) | +3.7M | ±0 | -4.8M |
+| 445.gobmk | `segment_region` | +1.6M (+0.8%) | +906k | ±0 | -1.8M |
+| 445.gobmk | `liberty_of_string` | +1.4M (+0.1%) | -196.5M | +95.1M | -93.7M |
+| 403.gcc | `for_each_rtx` | +1.2M (+1.1%) | -9.4M | ±0 | -1.1M |
+| 403.gcc | `propagate_one_insn` | +1.1M (+1.4%) | +854k | ±0 | -11k |
+| 445.gobmk | `atari_atari_attack_callback` | +1.1M (+11.7%) | +3.9M | ±0 | -92k |
+| 445.gobmk | `adjacent_strings` | +1.0M (+5.6%) | +2.4M | +1.4M | -1.0M |
+| 445.gobmk | `compute_eyes_pessimistic` | +276k (+0.0%) | +15.9M | ±0 | -179k |
+| 462.libquantum | `quantum_swaptheleads` | ±0 (+0.0%) | +13.8M | ±0 | -840 |
+| 445.gobmk | `owl_determine_life` | -2.1M (-0.1%) | +132.7M | ±0 | -73k |
+
+Below the threshold: 321 more functions with more instructions (+9.7M together), 181 with more bytes (+24.1M).
+
+#### LLVM set (threshold 1M instructions)
+
+| Program | Function | Δ instructions | Δ bytes | Δ push+pop | Δ rsp accesses |
+|---|---|---:|---:|---:|---:|
+| DOE-ProxyApps-C_Pathfinder_PathFinder | `findNextLabel` | +259.0M (+4.1%) | -1.22G | +390.3M | -494.8M |
+| lua | `luaV_settable` | +127.8M (+5.5%) | +127.0M | +127.8M | -800k |
+| lambda-0.1.3_lambda | `var_node::bind` | +94.3M (+2.5%) | +195.6M | ±0 | -87.3M |
+| lambda-0.1.3_lambda | `var_node::reduce` | +94.2M (+8.3%) | +188.5M | ±0 | -47.1M |
+| Fhourstones_fhourstones | `ab` | +55.3M (+3.8%) | +239.2M | ±0 | +23.7M |
+| BenchmarkGame_recursive | `tak` | +43.0M (+4.5%) | -140.5M | +86.1M | -54.4M |
+| siod | `leval_args` | +34.2M (+8.6%) | +45.6M | +22.8M | -11.4M |
+| JM_lencod | `write_significant_coefficients` | +22.1M (+13.0%) | +85.7M | ±0 | +12.2M |
+| Rodinia_backprop | `bpnn_train_kernel` | +20.0M (+1.5%) | +140.1M | ±0 | +20.0M |
+| lua | `luaL_checknumber` | +18.4M (+16.2%) | -4.2M | +18.4M | -11.3M |
+| lua | `lua_concat` | +18.3M (+57.0%) | +54.8M | +18.3M | -6k |
+| lua | `Arith` | +16.8M (+18.2%) | +74.8M | ±0 | +6.0M |
+| lua | `auxresume` | +16.5M (+12.5%) | -63.3M | +16.5M | -52.3M |
+| Olden_bh | `walksub` | +15.2M (+0.9%) | -167.7M | +48.8M | -82.2M |
+| obsequi_Obsequi | `negamax` | +11.5M (+2.1%) | +54.1M | ±0 | +3.1M |
+| siod | `lessp` | +11.4M (+4.5%) | -171.1M | +68.4M | -57.0M |
+| lua | `luaL_checktype` | +10.3M (+22.2%) | ±0 | +10.3M | -5.2M |
+| Misc-C++-EH_spirit | `boost::spirit::parser_result<boost::spirit::alternative<b...` | +9.5M (+22.3%) | +33.8M | ±0 | +3.7M |
+| PAQ8p_paq8p | `recordModel` | +9.4M (+2.0%) | +16.8M | ±0 | -11.5M |
+| SPASS | `subs_SubsumesBasic` | +8.9M (+2.9%) | +19.6M | ±0 | -3.6M |
+| Bullet_bullet | `btTransformUtil::integrateTransform` | +8.8M (+3.1%) | -2.4M | +8.2M | -8.2M |
+| sqlite3 | `moveToChild` | +8.6M (+8.5%) | +31.1M | ±0 | +3.5M |
+| sqlite3 | `sqlite3ValueText` | +7.7M (+2.5%) | -38.3M | +30.7M | -15.3M |
+| lua | `io_readline` | +7.6M (+8.7%) | -7.6M | +15.1M | -7.6M |
+| lua | `luaL_checklstring` | +7.2M (+25.0%) | ±0 | +7.2M | -3.6M |
+| lambda-0.1.3_lambda | `app_node::reduce` | +7.2M (+7.7%) | +10.4M | ±0 | -7.2M |
+| lua | `luaH_free` | +6.4M (+11.7%) | -25.6M | +12.8M | -12.8M |
+| sqlite3 | `reparentPage` | +5.8M (+5.9%) | +24.1M | ±0 | +1.4M |
+| lua | `luaB_coresume` | +5.5M (+6.9%) | -24.8M | +5.5M | -19.3M |
+| minisat | `Heap<Solver::VarOrderLt>::insert` | +5.1M (+3.3%) | +16.8M | +6.8M | -132k |
+| mafft_pairlocalalign | `L__align11` | +5.0M (+0.0%) | +1.82G | ±0 | -4.5M |
+| Misc-C++-EH_spirit | `boost::spirit::parser_result<boost::spirit::alternative<b...` | +4.9M (+19.5%) | +18.1M | ±0 | +2.3M |
+| hexxagon | `HexxagonMoveList::addMove` | +4.2M (+0.4%) | +14.6M | ±0 | +1.9M |
+| lua | `read_line` | +4.2M (+2.8%) | -16.9M | ±0 | -12.7M |
+| Olden_treeadd | `TreeAlloc` | +4.2M (+2.6%) | -12.6M | +8.4M | -12.6M |
+| sqlite3 | `sqlite3RunParser` | +4.2M (+7.2%) | +14.9M | +170k | +1.2M |
+| Bullet_bullet | `btDbvtBroadphase::setAabb` | +4.1M (+4.0%) | +15.1M | +1.9M | +261k |
+| ASCI_Purple_SMG2000_smg2000 | `hypre_SMGResidual` | +4.1M (+0.3%) | +47.0M | ±0 | +3.1M |
+| spiff | `X_com` | +3.1M (+0.3%) | -36.5M | ±0 | ±0 |
+| Bullet_bullet | `btSequentialImpulseConstraintSolver::convertContact` | +3.0M (+0.3%) | -53.0M | ±0 | -107k |
+| DOE-ProxyApps-C_XSBench | `main` | +3.0M (+8.3%) | +11.0M | ±0 | +2.0M |
+| lua | `str_sub` | +2.8M (+4.3%) | -5.6M | +2.8M | -5.6M |
+| Misc-C++-EH_spirit | `boost::spirit::parser_result<boost::spirit::alternative<b...` | +2.4M (+9.1%) | +8.5M | ±0 | +815k |
+| spiff | `F_floatmul` | +2.0M (+0.6%) | -11.9M | +4.0M | -5.0M |
+| Misc-C++-EH_spirit | `boost::spirit::parser_result<boost::spirit::alternative<b...` | +1.9M (+1.7%) | -6.7M | +3.6M | -3.5M |
+| lua | `luaB_setmetatable` | +1.6M (+6.9%) | -4.0M | +1.6M | -4.0M |
+| lua | `luaL_getmetafield` | +1.6M (+22.2%) | ±0 | +1.6M | -800k |
+| sqlite3 | `sqlite3ExprListAppend` | +1.5M (+15.2%) | +6.1M | ±0 | +543k |
+| lua | `tinsert` | +1.5M (+4.5%) | -10.5M | +3.0M | -6.0M |
+| lua | `luaB_error` | +1.5M (+9.1%) | -3.0M | +1.5M | -3.0M |
+| Bullet_bullet | `btVoronoiSimplexSolver::closestPtPointTetrahedron` | +1.4M (+2.8%) | +4.9M | ±0 | -39k |
+| lambda-0.1.3_lambda | `lam_node::eta_reduce` | +1.4M (+2.5%) | -16.5M | +3.1M | -4.8M |
+| lua | `math_fmod` | +1.3M (+11.8%) | -2.0M | +1.3M | -2.0M |
+| Bullet_bullet | `btConvexPlaneCollisionAlgorithm::collideSingleContact` | +1.3M (+0.3%) | -25.6M | +2.6M | -3.8M |
+| lua | `io_write` | +1.2M (+11.1%) | -3.1M | +2.5M | -1.8M |
+| Misc-C++-EH_spirit | `boost::spirit::parser_result<boost::spirit::sequence<boos...` | +1.2M (+1.8%) | +4.8M | +2.4M | -2.4M |
+| lua | `sort_comp` | +1.1M (+15.2%) | -1.2M | +1.1M | -1.2M |
+| Bullet_bullet | `void btAlignedObjectArray<btPersistentManifold*>::quickSo...` | +1.1M (+0.4%) | +1.1M | ±0 | -1.1M |
+| Misc-C++-EH_spirit | `boost::spirit::parser_result<boost::spirit::alternative<b...` | +1.1M (+2.7%) | -19.2M | +4.8M | -5.0M |
+| Bullet_bullet | `btBoxBoxCollisionAlgorithm::processCollision` | +1.1M (+3.0%) | -4.8M | +1.2M | -1.7M |
+| sqlite3 | `getToken` | +878k (+0.8%) | +4.2M | ±0 | +1.4M |
+| sqlite3 | `sqlite3VdbeMemGrow` | +855k (+1.7%) | +4.9M | ±0 | +302k |
+| viterbi | `dec_viterbi_F` | +328k (+0.0%) | +107.8M | +80 | -180 |
+| FreeBench_pifft | `rdft` | +11k (+0.0%) | +4.4M | +17k | -14k |
+| MallocBench_cfrac | `pcmp` | +3k (+0.0%) | +32.1M | ±0 | ±0 |
+| siod | `envlookup` | +35 (+0.0%) | +769.9M | ±0 | +35 |
+| CoyoteBench_fftbench | `polynomial<double>::fft` | +30 (+0.0%) | +83.9M | ±0 | -16 |
+| CoyoteBench_fftbench | `polynomial<double>::inverse_fft` | +16 (+0.0%) | +83.9M | ±0 | -8 |
+| Adobe-C++_functionobjects | `main` | ±0 (+0.0%) | +13.4M | ±0 | -300 |
+| DOE-ProxyApps-C++_miniFE | `void miniFE::cg_solve<miniFE::CSRMatrix<double, int, int>...` | -414 (-0.0%) | +1.38G | ±0 | -2k |
+| DOE-ProxyApps-C++_CLAMR | `State::calc_refine_potential` | -1k (-0.0%) | +29.8M | +6k | -12k |
+| minisat | `Solver::analyze` | -169k (-0.0%) | +67.8M | ±0 | -28 |
+| Misc_ffbench | `fourn` | -3.9M (-0.3%) | +64.3M | ±0 | -7.7M |
+| Shootout_matrix | `main` | -30.0M (-0.4%) | +267.0M | ±0 | -32 |
+
+Below the threshold: 800 more functions with more instructions (+27.4M together), 405 with more bytes (+63.6M).
 
 
 ## 2026-10-28: GCC backend lead 4, dying multiply constants in RAX
@@ -375,6 +713,9 @@ Largest affected functions in the targeted profiles:
 | MultiSource/Applications/sqlite3 / `sqlite3VdbeMakeReady` | -1,483,086 | -4,449,258 |
 | MultiSource/Applications/sqlite3 / `balance_nonroot` | -623,188 | -1,246,424 |
 | MultiSource/Applications/sqlite3 / `sqlite3BtreeInsert` | -285,004 | -570,008 |
+
+||||||| parent of e82d2600 (doc: call-exchange design, outcome and regression ledger; kept off)
+
 
 ## 2026-10-28: 64-bit immediates kept for tied loop reads where the loop has room
 

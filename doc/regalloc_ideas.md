@@ -572,12 +572,72 @@ reserved register, fixed call operand, entry value or useful resident. A
 missing free register and an unprofitable copy demand different fixes.
 Weighted allocator costs are hypotheses, not dynamic performance evidence.
 
-No experiment is enabled or added here. Any prototype must stay behind
-`--regalloc-experiment`, use `--check-regalloc`, and satisfy the complete
-regression ledger below: sqlite3, all zstd workloads, SPEC and the LLVM suite,
-with total counts and every losing function, code size, quiet-machine cycles
-and compile time. Local pointer-spill reductions alone cannot justify a
-default change.
+Any prototype must stay behind `--regalloc-experiment`, use
+`--check-regalloc`, and satisfy the complete regression ledger below:
+sqlite3, all zstd workloads, SPEC and the LLVM suite, with total counts and
+every losing function, code size, quiet-machine cycles and compile time.
+Local pointer-spill reductions alone cannot justify a default change.
+
+### The `call-exchange` experiment
+
+The first proposal is now the default-off experiment `call-exchange`
+(doc/regalloc.md, "Exchanging a caller's value at a call"). Unlike
+`call-preserve-exchange` it only turns out a caller's entry value, never a
+useful resident, and it prices the save where shrink-wrapping puts it. It
+is not planned per region: each call decides alone, with the reloads after
+the calls reachable from it as the benefit. Three versions were measured;
+each fixed what the one before broke, and the ledger in
+`doc/benchmark_log.md` (2026-10-28, "call-exchange") lists what the last one
+still breaks. It stays off: fewer executed bytes in SPEC and the LLVM suite,
+but more instructions, and every guard above got worse again.
+
+- **A join that restores the entry value undoes the exchange.** The
+  first version made every join with an exchanged predecessor take the
+  entry value in memory. At return joins and on paths without a call
+  that made the other edges store it and the frame setup cover paths that
+  never needed it (sqlite3's `MemRelease`, `applyNumericAffinity`,
+  `DataSize`): pushes executed for nothing. The join now takes the
+  memory state only with a call ahead and when the edges bringing it in
+  memory are at least as frequent as the others.
+- **The save lands at the dominator of its points, out of loops.** Pricing
+  the save at the call's block undercounted it whenever the store moved up
+  to a block that runs more often.
+- **Register choice matters for bytes.** zstd's `ZSTD_compressBlock_opt2`
+  exchanges three pointers at its first call, into R12, R13 and RBP, and
+  its hot loop then addresses through R13 and RBP with a displacement
+  byte each: fewer instructions, more bytes. Taking the first paying
+  register in class order rather than the cheapest keeps RBP and R13 for
+  last, but there all three entry values pay and go. Neither pricing,
+  by instructions or by bytes, sees what a register costs as an address
+  base.
+- **Push and pop instead of stack accesses is a byte win and an
+  instruction loss.** gobmk's `approxlib`, `is_self_atari`, Pathfinder's
+  `findNextLabel`, `tak`, sqlite3's `sqlite3ValueText`: the stack stores
+  and reloads go, the copy, the push and the pop come, on every call of
+  the function rather than on the paths that reload. The benefit counts
+  each reachable call's reload once, so calls on alternative paths add
+  up as though they all ran.
+- **A save on the early-out path.** Lua's `luaV_settable` and its
+  argument checkers (`luaL_checknumber`, `luaL_checktype`, `lua_concat`)
+  push and pop a register on the fast path, for a value kept across a
+  call on a conditional path; the same functions failed under
+  `call-preserve-exchange`. Static branch weights put that path closer to
+  the fast one than it runs.
+- **The register is gone for a later, hotter value.** gobmk's `trymove`
+  and `do_attack`, sqlite3's `moveToChild` and `reparentPage`,
+  Fhourstones' `ab`, Lambda's `var_node::bind` and `reduce`: no pushes
+  change, but other values spill instead, since the exchange decides at
+  the call without seeing what wants the callee-saved register later.
+
+The motivating cases did improve: life's `living::sums`, gobmk's
+`order_moves` and `do_trymove`, sqlite3's `sqlite3BtreeMoveto`,
+`sqlite3PagerAcquire`, `sqlite3VdbeMemDynamicify` and `likeFunc`. A
+version worth another try plans the region: which values are read after
+which calls on which paths, with path frequencies rather than reachability,
+choosing the callee-saved registers for the region's values together, and
+leaving out a function whose fast path has no call. The bytes-priced variant
+(`call-exchange-bytes`) favours the exchange more and lost instructions in
+sqlite3 in both versions it was measured in.
 
 ## Regression safety
 
