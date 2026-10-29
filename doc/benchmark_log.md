@@ -41,6 +41,35 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: wide integers in limbs; ClamAV builds
+
+Branch `claude_3_i256`, `15838553` (odd narrow memory) and `f7659192` (limbs)
+on main `30c4711d` (measured on `64c10fd3`), LLVM 23.1.0, DynamoRIO under
+`nice` on CPUs 0-3, no timing.
+
+**ClamAV.** `MultiSource/Applications/ClamAV/clamscan`, which failed in llpc
+on an i256 in every round so far, builds, runs and passes its output check
+(llc too):
+
+| | llpc | llc |
+|---|---:|---:|
+| executed instructions | 298,299,934 | 294,493,928 (0.987) |
+| executed bytes | 1,120,222,030 | 1,033,311,681 (0.922) |
+| static instructions | 166,812 | 139,121 (0.834) |
+
+**Spot check, main against the branch,** on the programs whose IR has
+integer operations of 65 to 256 bits (mafft's pairlocalalign, CLAMR,
+enc-rc4, PathFinder, sqlite3, bison, espresso) and zstd's test workload:
+all pass in both. Executed instructions are equal except sqlite3 (-12,426)
+and bison (-8); static instructions fall by 182 (mafft -106, CLAMR -56,
+enc-rc4 -7): the folded zero limbs, xor/or equality of i128 and i128 shifts
+by constants. No function executes more.
+
+**Compile time.** The 284 functions of `test/x86/arith/wide_limbs.ll`, every
+operation at 128 to 1000 bits, compile in 9.6 s (13 s for the first version
+with 1024 bits); a variable i1000 shift, 16 limbs, is the largest single
+expansion.
+
 ## 2026-10-29: upstream benchmarking-only coverage audit on 64c10fd3
 
 This is a coverage and correctness audit, not a performance round. Compiler
