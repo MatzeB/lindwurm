@@ -18,7 +18,12 @@ from mir.mifunction import (
     set_successor_probabilities,
     set_value_name,
 )
-from mir.mioperation import ControlFlowShape, MIOperationProperties, mioperation_name
+from mir.mioperation import (
+    IS_CALL,
+    ControlFlowShape,
+    MIOperationProperties,
+    mioperation_name,
+)
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from scheduler.block_layout import forwarding_blocks, layout_blocks
@@ -26,6 +31,7 @@ from test.mir.fixtures import parse_mir_fragment
 from x86.print import print_context
 
 WORK = mioperation_name("WORK", "", MIOperationProperties, ())
+CALL_WORK = mioperation_name("CALL_WORK", "", MIOperationProperties, (IS_CALL,))
 SHAPES = {
     shape: mioperation_name(
         shape.name, "", MIOperationProperties, (TERMINATOR,), control_flow=shape
@@ -92,6 +98,28 @@ def test_loop_is_rotated_and_exits_by_falling_through() -> None:
     # through into `done`: the only branch taken on every iteration is the
     # header's back into the latch.
     assert _order(function) == ["entry", "latch", "header", "done"]
+
+
+@pytest.mark.parametrize("chain", [False, True])
+def test_cold_forwarded_header_keeps_a_loop_member(chain: bool) -> None:
+    graph = {
+        "entry": ("header", "hot"),
+        "hot": ("done",),
+        "header": ("bridge" if chain else "body",),
+        "body": ("header", "done"),
+        "done": (),
+    }
+    if chain:
+        graph["bridge"] = ("body",)
+    function = _function(graph, empty=("header", "bridge"))
+    set_successor_probabilities(function.entry(), probabilities_from_weights((1, 1000)))
+    body = next(block for block in function.blocks if get_value_name(block) == "body")
+    body.operations[0].name = CALL_WORK
+    set_successor_probabilities(body, probabilities_from_weights((1, 1)))
+    # Greedy placement leaves the rare loop behind the return. Its original
+    # header forwards to body; outlining body would remove every retained
+    # member of its scope and leave no insertion point for its cold suffix.
+    assert _order(function) == ["entry", "hot", "done", "body"]
 
 
 @pytest.mark.parametrize("reverse", [False, True])

@@ -61,6 +61,7 @@ from analysis.block_frequency import (
     compute_block_frequencies,
 )
 from graph.dfs import postorder
+from graph.dominance import compute_dominator_tree
 from graph.loops import Loop, LoopInfo, compute_loopinfo
 from ir.ir import (
     Block,
@@ -84,7 +85,13 @@ from mir.mifunction import (
     is_landing_pad,
     set_block_alignment,
 )
-from mir.mioperation import ControlFlowShape, MIOperationName, ReadState, WriteState
+from mir.mioperation import (
+    IS_CALL,
+    ControlFlowShape,
+    MIOperationName,
+    ReadState,
+    WriteState,
+)
 from mir.traits import NO_CODE
 
 
@@ -553,6 +560,58 @@ def _fallthrough_member(
     return best
 
 
+def _called_loop_iterations(
+    placed: list[Block], loops: LoopInfo[Block], candidates: set[Loop[Block]]
+) -> set[Loop[Block]]:
+    """Natural innermost loops with a call on every completed iteration.
+
+    A call block must dominate every backedge and every exit, not merely
+    occur on a rare recovery path. Keep irreducible loops unchanged.
+    """
+    candidates = {
+        loop
+        for loop in candidates
+        if not any(isinstance(member, Loop) for member in loop.members)
+    }
+    if not candidates:
+        return set()
+    calls = {
+        block
+        for block in placed
+        if any(operation.has_trait(IS_CALL) for operation in block.operations)
+    }
+    if not calls:
+        return set()
+    scopes: dict[Loop[Block], set[Block]] = {loop: set() for loop in candidates}
+    for block, owner in loops.node2loop.items():
+        for loop in _ancestors(owner):
+            if loop in scopes:
+                scopes[loop].add(block)
+    tree = compute_dominator_tree(placed[0], predecessor_blocks, successor_blocks)
+    eligible: set[Loop[Block]] = set()
+    for loop, inside in scopes.items():
+        header = loop.members[0]
+        assert isinstance(header, Block)
+        if not all(tree.dominates(header, block) for block in inside):
+            continue
+        boundary = [
+            block
+            for block in inside
+            if not block.outs
+            or any(
+                edge.dest not in inside or edge.dest is header for edge in block.outs
+            )
+        ]
+        if not boundary:
+            continue
+        common = boundary[0]
+        for block in boundary[1:]:
+            common = tree.nearest_common_dominator(common, block)
+        if any(tree.dominates(call, common) for call in calls & inside):
+            eligible.add(loop)
+    return eligible
+
+
 def _compact_loops(
     placed: list[Block],
     loops: LoopInfo[Block],
@@ -568,6 +627,43 @@ def _compact_loops(
     Building scopes inside out prevents early exits from splitting a loop
     into several distant chains.
     """
+    # Greedy placement has already put exceptionally cold arms at the end.
+    # Pulling them back into a loop can separate its entry from its hot body
+    # and make every entry jump over a path almost never executed. Keep that
+    # suffix out of rotation, then attach each arm after the hot members of
+    # its own loop. Keeping it nearby also limits long conditional branches.
+    # Restrict this to innermost loops with a call on every completed
+    # iteration. A broad policy can lengthen branches in tight arithmetic
+    # loops enough to outweigh its entry-jump savings. Loop headers, even
+    # when forwarded, stay with their scopes.
+    headers: set[Block] = set()
+    for loop in set(loops.node2loop.values()):
+        header = loop.members[0]
+        assert isinstance(header, Block)
+        headers.add(forward.get(header, header))
+    cut = len(placed)
+    entry_frequency = frequencies.bounded_weight(placed[0])
+    while cut > 1:
+        block = placed[cut - 1]
+        loop = loops.node2loop[block]
+        if (
+            loop.parent is None
+            or block in headers
+            or frequencies.bounded_weight(block) >= entry_frequency * _COLD
+        ):
+            break
+        cut -= 1
+    eligible = _called_loop_iterations(
+        placed, loops, {loops.node2loop[block] for block in placed[cut:]}
+    )
+    for block in recursive:
+        eligible.difference_update(_ancestors(loops.node2loop[block]))
+    end = len(placed)
+    while end > cut and loops.node2loop[placed[end - 1]] in eligible:
+        end -= 1
+    cut = end
+    cold = placed[cut:]
+    placed = placed[:cut]
     greedy_next = dict(pairwise(placed))
     greedy_prev = {following: block for block, following in greedy_next.items()}
     fallthrough_in: dict[Block, list[tuple[Block, float]]] = {}
@@ -651,7 +747,26 @@ def _compact_loops(
                 result, boundaries, cut, fallthrough_in, forward, frequencies
             )
         orders[scope] = result
-    return orders[loops.root]
+    if not cold:
+        return orders[loops.root]
+    cold_loops: dict[Loop[Block], list[Block]] = {}
+    for block in cold:
+        cold_loops.setdefault(loops.node2loop[block], []).append(block)
+    last: dict[Loop[Block], Block] = {}
+    for block in orders[loops.root]:
+        scope = loops.node2loop[block]
+        while scope.parent is not None:
+            if scope in cold_loops:
+                last[scope] = block
+            scope = scope.parent
+    after: dict[Block, list[Block]] = {}
+    for scope in sorted(cold_loops, key=lambda loop: -loop.depth):
+        after.setdefault(last[scope], []).extend(cold_loops[scope])
+    return [
+        member
+        for block in orders[loops.root]
+        for member in (block, *after.get(block, ()))
+    ]
 
 
 def layout_blocks(

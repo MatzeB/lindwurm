@@ -198,6 +198,25 @@ and loop compaction keep ordinary conditional regions and loops together.
    fall-through for another on estimates alone; in huffbench that moved a
    loop's latch away from the inner loop exit that falls into it. Inner loops remain indivisible, and the function entry stays first.
 
+   Exceptionally cold arms already at the end of greedy placement can stay out
+   of compaction and rotation in natural innermost loops with a call on every
+   completed iteration. A call block must dominate all backedges and all loop
+   exits; a call present only on a recovery path is insufficient. Recursive
+   call loops keep the existing policy. A broader version lengthened hot
+   branches in arithmetic loops and failed the suite byte gate; the dated
+   Mandel follow-up records that counterexample and the restricted policy.
+   The eligible suffix contains only non-header loop
+   members with frequency below one fifth of function entry. After all hot
+   scopes are ordered, each arm returns just after the last hot member of its
+   own loop, preserving its order among sibling arms. Inner cold suffixes go
+   before outer ones when their insertion point agrees. Forwarded headers
+   protect their resolved target, so outlining cannot remove every retained
+   member of a loop. This prevents a rare
+   recovery arm from becoming the rotated entry and forcing hot preheaders to
+   jump into the middle. Keeping the arms beside their loop limits the distance
+   of conditional branches to them. Headers, other cold blocks and non-loop
+   suffixes keep the normal policy. No instructions or edges are duplicated.
+
 6. **Rotation** (`_rotate_loop()`), part of compaction, of each loop as soon
    as its members are ordered, before its parent's members are. The loop's
    cyclic order stays; what is chosen is the cut, in front of one of its
@@ -428,8 +447,10 @@ the cut by cost (step 6) came later.
   (`getMaxPermittedBytesForAlignment`, 0 on x86). A cap would matter for
   alignments beyond 16 bytes or when padding runs on a fall-through.
 - **Cold code at the end.** The walk takes the hottest pending chain next,
-  but a chain still extends into a cold fall-through successor, and loop
-  compaction keeps a loop's cold members inside it. Blocks with low
+  but a chain still extends into a cold fall-through successor. Exceptionally
+  cold arms of qualifying innermost call loops already outlined by greedy
+  placement are now attached after their loop's hot members, outside rotation.
+  Other blocks with low
   frequency — error paths, the `abort` after a failed check — could go
   after everything hot of the function. LLVM keeps them in their loop too
   unless it has profile data (`collectLoopBlockSet()`).

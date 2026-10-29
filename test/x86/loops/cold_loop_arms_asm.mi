@@ -1,0 +1,289 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-i64:64-f80:128-n8:16:32:64-S128"
+data {
+declare double @recover(double)
+declare double @observe(double)
+declare double @cold_loop_arms(double, i32) #0
+declare double @cold_loop_no_hot_call(double, i32) #0
+attributes #0 = { "target-features"="+avx" }
+}
+g = import generic
+func @cold_loop_arms {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %seed:llvm<double>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<double> = g.fconst [0x1p+0]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [9]
+    %8:llvm<double> = g.fconst [0x1p+1]
+    %observe:llvm<ptr> = g.global [@observe]
+    %recover:llvm<ptr> = g.global [@recover]
+    %9:llvm<double> = g.fconst [0x0p+0]
+    %10:llvm<double> = g.fconst [0x0p+0]
+    g.br
+    > ^pixel %0, %3, %2
+  ^pixel(%11:state, %i:llvm<i32>, %total:llvm<double>):
+    %column:llvm<double> = g.sitofp %i
+    %start:llvm<double> = g.fadd %seed, %column
+    g.br
+    > ^inner %11, %start, %1
+  ^inner(%12:state, %z:llvm<double>, %attempt:llvm<i32>):
+    %square:llvm<double> = g.fmul %z, %z
+    %bad:llvm<i1> = g.fcmp [pred=$g.uno] %square, %10
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %bad
+    > ^cold_first %12
+    > ^normal %12, %square
+  ^cold_first(%13:state):
+    %bad_again:llvm<i1> = g.fcmp [pred=$g.uno] %z, %9
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %bad_again
+    > ^cold_recover %13
+    > ^normal %13, %square
+  ^cold_recover(%14:state):
+    %fixed:llvm<double>, %15:state = g.call [function_type=llvm<"double (double)">] %recover, %z, %14
+    g.br
+    > ^normal %15, %fixed
+  ^normal(%16:state, %value:llvm<double>):
+    %magnitude:llvm<double>, %17:state = g.call [function_type=llvm<"double (double)">] %observe, %value, %16
+    %small:llvm<i1> = g.fcmp [pred=$g.olt] %magnitude, %8
+    g.br [probabilities=(0x7c000000, 0x04000000)] %small
+    > ^check_attempt %17
+    > ^pixel_done %17
+  ^check_attempt(%18:state):
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %attempt, %7
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^retry %18
+    > ^pixel_done %18
+  ^retry(%19:state):
+    %next_attempt:llvm<i32> = g.add %attempt, %6
+    %next_z:llvm<double> = g.fadd %value, %5
+    g.br
+    > ^inner %19, %next_z, %next_attempt
+  ^pixel_done(%20:state):
+    %sum:llvm<double> = g.fadd %total, %value
+    %next_i:llvm<i32> = g.add %i, %4
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next_i, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^pixel %20, %next_i, %sum
+    > ^done %20
+  ^done(%21:state):
+    g.return
+    > ^exit %21, %sum
+  ^exit(%22:state, %23:llvm<double>):
+}
+// ```output
+// cold_loop_arms:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %rbx, -32
+// 	subq	$48, %rsp
+// 	.cfi_def_cfa_offset 80
+// 	vmovups	%xmm0, 32(%rsp)
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vmovups	%xmm2, 16(%rsp)
+// 	xorl	%r15d, %r15d
+// 	movl	%edi, %ebx
+// 	jmp	.LBB0_3
+// 	.p2align	4
+// .LBB0_1:
+// 	vmovups	16(%rsp), %xmm0
+// 	vaddsd	(%rsp), %xmm0, %xmm0
+// 	incl	%r15d
+// 	cmpl	%ebx, %r15d
+// 	jae	.LBB0_10
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vmovups	32(%rsp), %xmm0
+// .LBB0_3:
+// 	vcvtsi2sd	%r15d, %xmm4, %xmm2
+// 	vaddsd	%xmm2, %xmm0, %xmm2
+// 	xorl	%r14d, %r14d
+// 	.p2align	4
+// .LBB0_4:
+// 	vmulsd	%xmm2, %xmm2, %xmm3
+// 	vucomisd	%xmm3, %xmm3
+// 	jp	.LBB0_8
+// .LBB0_5:
+// 	vmovaps	%xmm3, %xmm0
+// 	vmovups	%xmm3, (%rsp)
+// 	callq	observe@PLT
+// 	vmovsd	.Lconst.cold_loop_arms.f64.4000000000000000(%rip), %xmm1
+// 	vucomisd	%xmm0, %xmm1
+// 	jbe	.LBB0_1
+// 	cmpl	$9, %r14d
+// 	jae	.LBB0_1
+// 	vmovups	(%rsp), %xmm0
+// 	vaddsd	.Lconst.cold_loop_arms.f64.3ff0000000000000(%rip), %xmm0, %xmm2
+// 	incl	%r14d
+// 	jmp	.LBB0_4
+// .LBB0_8:
+// 	vucomisd	%xmm2, %xmm2
+// 	jnp	.LBB0_5
+// 	vmovaps	%xmm2, %xmm0
+// 	callq	recover@PLT
+// 	vmovaps	%xmm0, %xmm3
+// 	jmp	.LBB0_5
+// .LBB0_10:
+// 	addq	$48, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.cold_loop_arms.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.cold_loop_arms.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
+func @cold_loop_no_hot_call {
+  attributes "target-features"="+avx"
+  ^entry(%0:state, %seed:llvm<double>, %n:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<double> = g.fconst [0x0p+0]
+    %3:llvm<i32> = g.iconst [0]
+    %4:llvm<i32> = g.iconst [1]
+    %5:llvm<double> = g.fconst [0x1p+0]
+    %6:llvm<i32> = g.iconst [1]
+    %7:llvm<i32> = g.iconst [9]
+    %8:llvm<double> = g.fconst [0x1p+1]
+    %recover:llvm<ptr> = g.global [@recover]
+    %9:llvm<double> = g.fconst [0x0p+0]
+    %10:llvm<double> = g.fconst [0x0p+0]
+    g.br
+    > ^pixel %0, %3, %2
+  ^pixel(%11:state, %i:llvm<i32>, %total:llvm<double>):
+    %column:llvm<double> = g.sitofp %i
+    %start:llvm<double> = g.fadd %seed, %column
+    g.br
+    > ^inner %11, %start, %1
+  ^inner(%12:state, %z:llvm<double>, %attempt:llvm<i32>):
+    %square:llvm<double> = g.fmul %z, %z
+    %bad:llvm<i1> = g.fcmp [pred=$g.uno] %square, %10
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %bad
+    > ^cold_first %12
+    > ^normal %12, %square
+  ^cold_first(%13:state):
+    %bad_again:llvm<i1> = g.fcmp [pred=$g.uno] %z, %9
+    g.br [probabilities=(0x00000800, 0x7ffff800)] %bad_again
+    > ^cold_recover %13
+    > ^normal %13, %square
+  ^cold_recover(%14:state):
+    %fixed:llvm<double>, %15:state = g.call [function_type=llvm<"double (double)">] %recover, %z, %14
+    g.br
+    > ^normal %15, %fixed
+  ^normal(%16:state, %value:llvm<double>):
+    %small:llvm<i1> = g.fcmp [pred=$g.olt] %value, %8
+    g.br [probabilities=(0x7c000000, 0x04000000)] %small
+    > ^check_attempt %16
+    > ^pixel_done %16
+  ^check_attempt(%17:state):
+    %more:llvm<i1> = g.icmp [pred=$g.ult] %attempt, %7
+    g.br [probabilities=(0x7c000000, 0x04000000)] %more
+    > ^retry %17
+    > ^pixel_done %17
+  ^retry(%18:state):
+    %next_attempt:llvm<i32> = g.add %attempt, %6
+    %next_z:llvm<double> = g.fadd %value, %5
+    g.br
+    > ^inner %18, %next_z, %next_attempt
+  ^pixel_done(%19:state):
+    %sum:llvm<double> = g.fadd %total, %value
+    %next_i:llvm<i32> = g.add %i, %4
+    %again:llvm<i1> = g.icmp [pred=$g.ult] %next_i, %n
+    g.br [probabilities=(0x7c000000, 0x04000000)] %again
+    > ^pixel %19, %next_i, %sum
+    > ^done %19
+  ^done(%20:state):
+    g.return
+    > ^exit %20, %sum
+  ^exit(%21:state, %22:llvm<double>):
+}
+// ```output
+// cold_loop_no_hot_call:
+// 	.cfi_startproc
+// 	pushq	%r15
+// 	.cfi_def_cfa_offset 16
+// 	.cfi_offset %r15, -16
+// 	pushq	%r14
+// 	.cfi_def_cfa_offset 24
+// 	.cfi_offset %r14, -24
+// 	pushq	%rbx
+// 	.cfi_def_cfa_offset 32
+// 	.cfi_offset %rbx, -32
+// 	subq	$32, %rsp
+// 	.cfi_def_cfa_offset 64
+// 	vmovsd	.Lconst.cold_loop_no_hot_call.f64.4000000000000000(%rip), %xmm1
+// 	vxorps	%xmm2, %xmm2, %xmm2
+// 	vmovups	%xmm2, (%rsp)
+// 	xorl	%r15d, %r15d
+// 	movl	%edi, %ebx
+// 	jmp	.LBB1_9
+// .LBB1_1:
+// 	vucomisd	%xmm2, %xmm2
+// 	jnp	.LBB1_6
+// 	vmovups	%xmm0, 16(%rsp)
+// 	vmovaps	%xmm2, %xmm0
+// 	callq	recover@PLT
+// 	vmovaps	%xmm0, %xmm3
+// 	vmovsd	.Lconst.cold_loop_no_hot_call.f64.4000000000000000(%rip), %xmm1
+// 	vmovups	16(%rsp), %xmm0
+// 	jmp	.LBB1_6
+// 	.p2align	4
+// .LBB1_3:
+// 	cmpl	$9, %r14d
+// 	jae	.LBB1_7
+// 	vaddsd	.Lconst.cold_loop_no_hot_call.f64.3ff0000000000000(%rip), %xmm3, %xmm2
+// 	incl	%r14d
+// .LBB1_5:
+// 	vmulsd	%xmm2, %xmm2, %xmm3
+// 	vucomisd	%xmm3, %xmm3
+// 	jp	.LBB1_1
+// .LBB1_6:
+// 	vucomisd	%xmm3, %xmm1
+// 	ja	.LBB1_3
+// .LBB1_7:
+// 	vmovups	(%rsp), %xmm2
+// 	vaddsd	%xmm3, %xmm2, %xmm2
+// 	incl	%r15d
+// 	cmpl	%ebx, %r15d
+// 	jae	.LBB1_10
+// 	vmovups	%xmm2, (%rsp)
+// .LBB1_9:
+// 	vcvtsi2sd	%r15d, %xmm4, %xmm2
+// 	vaddsd	%xmm2, %xmm0, %xmm2
+// 	xorl	%r14d, %r14d
+// 	jmp	.LBB1_5
+// .LBB1_10:
+// 	vmovaps	%xmm2, %xmm0
+// 	addq	$32, %rsp
+// 	.cfi_def_cfa_offset 32
+// 	popq	%rbx
+// 	.cfi_def_cfa_offset 24
+// 	popq	%r14
+// 	.cfi_def_cfa_offset 16
+// 	popq	%r15
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// .section	.rodata
+// .Lconst.cold_loop_no_hot_call.f64.3ff0000000000000:
+// 	.quad	4607182418800017408
+// .section	.rodata
+// .Lconst.cold_loop_no_hot_call.f64.4000000000000000:
+// 	.quad	4611686018427387904
+// ```
