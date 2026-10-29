@@ -41,6 +41,254 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: bzip2 corpus suite, llpc versus llc
+
+New independent repository `~/dev/bzip2_bench`, branch
+`codex_2_bzip2_suite`, suite commits `03dab3b` and `4c7a297`. The latter
+only keeps reused reference-build caches tied to the active flake pins;
+it leaves the measured source, workloads, references and store output
+unchanged. Compiler: **main `bdcd7ad4`**, run from the documentation-only
+commit `580cf3ad`. No backend changes were made for this suite.
+
+**Release and oracle.** [Sourceware still lists bzip2 1.0.8 as stable](https://sourceware.org/bzip2/).
+The suite pins tag `bzip2-1.0.8`, peeled commit
+`6a8690fc8d26c815e798c588f796eabe9d684cf0`, with recursive fetch hash
+`sha256-aPUjQUuKF3pvvWhfFuoW3FhYhsUv4RkxatYpmgX6/EE=`.
+The development NEWS labels 1.1.0 unreleased; no newer release was found in
+that line. The README links both upstreams and explains the stable-release
+choice. The custom bzip2 license, suite MIT license and corpus terms are
+recorded there.
+
+The split flake exposes `sources`, `workload`, `corpus`, `benchmark` and
+`default`. Sources contain the driver plus all seven library translation
+units (blocksort, bzlib, compress, crctable, decompress, huffman, randtable),
+without a precompiled libbz2. Workloads/references have no dependency on a
+compiler or executable. Neither bzip2's CLI nor bzip2recover is compiled
+into the measured target. There is no `bench.toml`: every workload uses the
+timed defaults and fixed substantial work, but this round took no timings.
+
+The corpus derivation, hashes, `corpus.sha256`, restoration and nixpkgs lock
+are copied unchanged from zlib suite `1565a60`, originating in zstd suite
+`e71fb9c8bd5b7f6e39baaa7d7c76ac30901b405e`. All three resolve to
+`/nix/store/6cscnjqjfzpmz5j3cf5x414fq3bs4nrg-zstd-bench-corpus`.
+This pins zlib-ng/corpora `fd01e05b0e8d1736e7178427297f3790402d4bf4`,
+restores the original CRLF bytes in `dickens`/`webster`, and verifies the
+fifteen Silesia/Canterbury files. Mixed-license third-party data is fetched,
+never committed. A separate 128 KiB `abcabdab` periodic input is generated
+by the workload derivation without a compiler.
+
+`nix develop -c scripts/regen-references` generated references deliberately
+with pinned clang 21.1.8, repeated clang output, and GCC 15.3.0 agreement.
+It also passed 81 boundary/matrix cases per compiler: empty/short data,
+XXH64 block boundaries, inputs around the sort threshold, multi-block byte
+patterns, and periodic data across block sizes 1/5/9 and work factors 0/1/30.
+`xxhsum` checks input/frame hashes; Python bz2 and the system bzip2 CLI
+(normal and `-s`) independently decode saved streams. Default-work-factor
+streams match CLI compression byte for byte. Python-encoded streams are
+fed back into every driver decoder mode. Truncation, checksum corruption
+and malformed arguments are rejected. These are independent builds of the
+format implementation, not an independent compression algorithm.
+
+**Workloads.** Each corpus file contributes its first 512 KiB. `blocks`
+compresses all fifteen at block sizes 1/5/9 with default work factor 30.
+`low-work` uses size 9 / factor 1, adding the periodic input. `decode` uses
+size 9 / factor 30 and twelve decodes. Every stream has at least four
+decodes, cycling normal/full, small-memory/full, normal/streaming and
+small-memory/streaming; streaming supplies at most 113 compressed input
+bytes and 127 output bytes per call. Compression uses 64 KiB input and
+16 KiB output chunks without intermediate flushes. Every decode checks
+stream end, exact consumption, decoded length, every byte and an output
+canary, after resetting the buffer. Output is deterministic sizes, seed-zero
+XXH64 hashes, parameters and status, with no clocks or host-derived work.
+
+**Measurement.** Shared LLVM 23.1.0 optimized IR, `-march=native` (Raptor
+Lake), default DynamoRIO 11.3.0, `nice -n 19`, CPUs 4–15, one sequential
+build/profile worker. No `perf`, wall-time or cycle measurements.
+Compiler source content SHA-256, including generated tables:
+`22b7dd935a4b0ea74d065094e5ec1a4bd3a29ab10cf97347d16c07427d12df3a`.
+Shared IR hash:
+`6116a8921396f62b2fcd7a9dd31fae0835fcd7a55a2275458341a4fa351a15ab`.
+Joined suite output:
+`/nix/store/r9yki861gwag45l7594nddk8r3yzi58a-bzip2-bench-1.0.8`.
+
+```sh
+nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
+  --state ~/llparse_bench_state_codex2_bzip2 \
+  --external-flake bzip2=$HOME/dev/bzip2_bench \
+  -c llpc -c llc -e '' --core any -j 1 --code-bytes \
+  --profile-summary --summary-top 15 \
+  --json ~/llparse_bench_state_codex2_bzip2/reports/bzip2.json
+```
+
+**Correctness: all eight units compile and all three workloads pass in
+both configurations**, natively and under DynamoRIO, against committed
+references. No compile failures, wrong outputs, profiler rejections or
+failure reproducers were found; no backend fix was needed.
+
+Whole-process instruction counts, including shared libraries and executed
+alignment padding. Deltas are llpc minus llc, percentages relative to llc:
+
+| Workload | llc instructions | llpc instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| blocks | 31,770,056,612 | 33,166,074,580 | +1,396,017,968 | +4.39% |
+| decode | 24,219,052,886 | 25,361,493,712 | +1,142,440,826 | +4.72% |
+| low-work | 12,703,133,571 | 12,486,269,464 | -216,864,107 | -1.71% |
+| **Sum of workloads** | **68,692,243,069** | **71,013,837,756** | **+2,321,594,687** | **+3.38%** |
+
+This is an overall instruction-count regression. Block-size and decode
+workloads regress; the low-work-factor workload improves. Counts do not
+establish elapsed-time or cycle changes.
+
+All three workload executables are byte-identical within each configuration
+(verified by SHA-256). Count the shared program's static code once:
+
+| Unique program code, excluding alignment padding | llc | llpc | Delta |
+|---|---:|---:|---:|
+| Static instructions | 17,473 | 20,030 | +2,557 (+14.63%) |
+| **Static instruction bytes** | **74,805** | **89,578** | **+14,773 (+19.75%)** |
+
+These are instruction encodings in the compiled objects, excluding global
+data and alignment padding, rather than whole ELF sizes. Unused APIs from
+selected library units (stdio and convenience APIs) contribute to static
+size. The largest byte increases are `BZ2_decompress` (+7,843),
+`BZ2_compressBlock` (+2,144), `BZ2_bzDecompress` (+1,098), driver `main`
+(+950) and `mainGtU` (+428). Byte reductions include `fallbackSort` (-208),
+`BZ2_hbAssignCodes` (-76) and `BZ2_indexIntoF` (-9).
+
+**Function gaps.** Aggregate all three workloads by symbol, including
+executed padding, restricted to the executable paired with objdump.
+Executable totals are 68,638,453,933 (llc) and 70,960,048,279 (llpc); the
+remaining 341 instructions of the whole-process delta are in libraries.
+Function percentages use the same function's llc instructions.
+These are exclusive per-symbol counts: callee instructions belong to their
+own rows. In particular, `BZ2_blockSort` excludes `mainGtU`, and
+`BZ2_bzDecompress` excludes `BZ2_decompress`.
+
+Largest increases:
+
+| Function | llc instructions | llpc instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| `BZ2_decompress` | 28,072,989,302 | 30,658,100,208 | +2,585,110,906 | +9.21% |
+| `mainGtU` | 2,537,579,693 | 3,157,446,174 | +619,866,481 | +24.43% |
+| `xxh64` (driver) | 180,443,647 | 203,355,097 | +22,911,450 | +12.70% |
+| `BZ2_hbMakeCodeLengths` | 215,740,845 | 224,308,363 | +8,567,518 | +3.97% |
+| `handle_compress` | 1,812,500,148 | 1,820,502,415 | +8,002,267 | +0.44% |
+
+Largest reductions:
+
+| Function | llc instructions | llpc instructions | Delta | Delta % |
+|---|---:|---:|---:|---:|
+| `fallbackSort` | 3,805,260,314 | 3,247,281,362 | -557,978,952 | -14.66% |
+| `BZ2_blockSort` | 5,456,006,095 | 5,267,494,175 | -188,511,920 | -3.46% |
+| `BZ2_bzDecompress` | 20,080,740,094 | 19,940,863,140 | -139,876,954 | -0.70% |
+| `BZ2_compressBlock` | 6,290,907,623 | 6,259,946,013 | -30,961,610 | -0.49% |
+| `add_pair_to_block` | 106,851,653 | 100,193,222 | -6,658,431 | -6.23% |
+
+Parent-function reductions do not erase callee regressions:
+`BZ2_blockSort` plus `mainGtU` still adds 431,354,561 instructions;
+`BZ2_bzDecompress` plus `BZ2_decompress` adds 2,445,233,952. These are
+two-function sums rather than complete inclusive call-tree totals.
+
+The checksum routine is driver overhead, separate from libbz2. Optimized
+IR inlines `mainSort` into `BZ2_blockSort`, and `generateMTFValues` plus
+`sendMTFValues` into `BZ2_compressBlock`; their costs cannot be separated
+by symbol. Profiles show both enclosing routines and `BZ2_decompress` /
+`BZ2_hbCreateDecodeTables` executing in both configurations. `fallbackSort`
+is executed in `low-work`, while the other workloads use main sorting.
+For the small-memory flag at DState offset 44, `blocks` takes both sides
+of the `BZ2_bzDecompress` mode branch exactly 185,974 times in each compiler,
+confirming that both normal and `-s` output paths actually execute.
+
+**Observed leads, without backend changes.** `BZ2_decompress` adds
+1,367,261,440 RSP-relative loads and 2,488,301,118 RSP-relative stores.
+The following hot Huffman bit-extension path executes 60,715,448 times in
+`blocks`; llpc saves three registers, compares, then reloads the same
+registers on the continuing path, without an intervening register write:
+
+```asm
+# llpc, 0x11e88 onward; after consuming one bit
+mov %r10, 0x128(%rsp)
+mov %r11d, 0x1c(%rsp)
+mov %r12, 0x38(%rsp)
+mov %r9d, 0x10(%rsp)
+cmp $0x14, %r15d
+jg error_path
+movslq %r15d, %r9
+cmp (%rax,%r9,4), %esi
+jle symbol_ready
+inc %r15d
+mov 0x38(%rsp), %r12
+mov 0x1c(%rsp), %r11d
+mov 0x128(%rsp), %r10
+```
+
+llc's corresponding one-bit extension at `0x1071c` stores only the bit
+temporary to `0xd8(%rsp)` before rejoining its comparison path. This is
+concrete excess stack traffic, but reducing the MIR is still needed to
+assign the cause to allocation, edge reconciliation or spill availability;
+RSP references include source locals as well as allocator spill slots.
+No allocator changes were attempted.
+
+`mainGtU` shows missed byte-load folding plus repeated comparisons on early
+return paths. For the first byte compare, both compilers execute the entry
+37,381,275 times in `blocks`:
+
+```asm
+# llc, 0x5a10
+mov %edi, %eax
+mov %esi, %r10d
+movzbl (%rdx,%r10), %r10d
+cmp %r10b, (%rdx,%rax)
+jne common_seta_return
+
+# llpc, 0x5dd0
+mov %edi, %eax
+movzbl (%rdx,%rax), %eax
+mov %esi, %r10d
+movzbl (%rdx,%r10), %r10d
+cmp %r10b, %al
+je next_byte
+cmp %r10b, %al
+seta %al
+movzbl %al, %eax
+ret
+```
+
+The same pattern recurs across the unrolled prefix. Reusing compare flags,
+folding one load and understanding the narrow internal return convention
+are separate investigation points; this snippet does not account for every
+instruction in the function's gap. On the winning side, `fallbackSort`
+uses 282,800,516 fewer register moves and 91,760,984 more cmovs. Its RBP
+memory accesses are not proof of frame-pointer stack traffic: that register
+can also be an array base. Instruction savings alone do not settle the
+latency tradeoff.
+
+**Artifacts.** `~/llparse_bench_state_codex2_bzip2/reports/bzip2.{json,log}`,
+`dynamic.{txt,json}`, `static.{txt,json}`, `function-totals.json`,
+`static-function-deltas.json`, `coverage.json`, `small-mode-branches.json`,
+`BZ2_decompress-{llpc,llc}.txt`, `mainGtU-{llpc,llc}.txt` and native reference /
+flake build logs. Run: `work/run-0qi2kgzn`. To reproduce analysis, put the
+pinned toolchain's `bin` on PATH (for objdump), then run:
+
+```sh
+python scripts/bench_diff.py dynamic RUN --a llc --b llpc --top 20 --exact
+python scripts/bench_diff.py run RUN --a llc --b llpc --top 20 --exact
+```
+
+The suite remains an explicit user opt-in outside default/full rounds.
+
+**Repository validation.** `scripts/lint.sh` passes. The full
+`scripts/test.sh` run has 8,843 passed, 448 skipped and the same single
+Nix linker-wrapper negative-control failure recorded in the zlib entry:
+`test_link_is_independent_of_the_nix_shell_checkout` expects unequal hashes
+for unnormalized RPATHs but gets equal hashes. Harness/backend/test files
+match main `bdcd7ad4`; this branch changes only the two benchmark documents.
+The full output is retained in `reports/tests.log`.
+Rerunning the final reference-regeneration script also passes all native
+and independent checks and leaves the committed references unchanged
+(`reports/regen-final.log`).
+
+
 ## 2026-10-29: zlib corpus suite, llpc versus llc
 
 New independent repository `~/dev/zlib_bench`, branch
