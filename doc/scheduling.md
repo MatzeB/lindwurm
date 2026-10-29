@@ -61,8 +61,9 @@ in descending order, and it needs as few registers as possible
    such as a limb of the sum that the next chain adds to, is read by
    operations outside the chain, and a walk reaching such a reader first
    computes the link early and leaves the rest of the chain for later, with
-   the next chain's links, which clobber the flags, in between. So each
-   reader of a link's register results depends on the chain's last links,
+   the next chain's links, which clobber the flags, in between; so does the
+   state a link that reads memory hands on, to a call after it. So each
+   reader of a link's results but its flags depends on the chain's last links,
    and first, unless they depend on the reader already: the walk then
    reaches every chain from its end.
 

@@ -915,7 +915,10 @@ def _add_flag_chain_order(
         ends = [member for member in members if member not in readers]
         for member in members:
             for result in member.results:
-                if not _holds_register(result, registers):
+                # Readers of the flags are the chain; those of every other
+                # result, such as the state of a link that reads memory,
+                # wait for its end.
+                if _is_unspillable_result(result.type, registers):
                     continue
                 for use in result.uses:
                     if not isinstance(use, OpOperand):
