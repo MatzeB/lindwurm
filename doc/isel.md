@@ -732,7 +732,7 @@ rotated to the top of the loop, and loops that exit at `i == n` and compute
 a policy for general loop strength reduction. Conditional computations are
 exposed by the generic MIR select-lowering pass. A target with signed
 multiply-add forms can also move negations through products and splats
-into factors or addends of `llvm.fmuladd` (`isel/negation.py`). Every use
+into factors or addends of `llvm.fmuladd` or `llvm.fma` (`isel/negation.py`). Every use
 of the moved-through result must reach an absorbable operand; independently
 observed signed values retain their negation. The transform preserves the
 original rounding points without reassociating arithmetic. Targets may run

@@ -45,7 +45,7 @@ better machine instructions.
 | `bitreverse` | Potential software fallback; investigate byte-swap and vector opportunities before choosing a generic expansion. |
 | `fabs`, `copysign` | Keep sign manipulation in the floating-point register bank; naive integer bitcasts would add register-bank transfers here. |
 | Floating min/max | Requires a separate design for NaNs and signed zero; do not reuse integer min/max expansion. |
-| `fma`, constrained FP | Never substitute ordinary multiply/add for required fused rounding or constrained exception behavior. |
+| `fma`, constrained FP | Never substitute ordinary multiply/add for required fused rounding or constrained exception behavior. x86 selects FMA3's `vfmadd` where the function has it and calls `fma()`/`fmaf()`/`fmal()` otherwise. |
 | Transcendental math | Implemented scalar libm lowering; broader runtime/FP policies remain target choices. |
 
 The semantic screening follows LLVM's language reference:

@@ -1689,6 +1689,15 @@ def isel_fmuladd_load(
     return add_reg_res(operation, op.RES_dst)
 
 
+_MULTIPLY_ADDS = {
+    "llvm.fmuladd.f32": typ_float,
+    "llvm.fmuladd.f64": typ_double,
+    "llvm.fmuladd.f80": typ_x86_fp80,
+    "llvm.fma.f32": typ_float,
+    "llvm.fma.f64": typ_double,
+}
+
+
 def _isel_builtin(
     ctx: X86ISel, llvm_call: Operation
 ) -> tuple[Value | Forward, Value | None]:
@@ -1709,12 +1718,10 @@ def _isel_builtin(
         if vector_result is not None:
             isel_map_value(ctx, llvm_call, vector_result)
             return _isel_builtin_state(ctx, llvm_call), vector_result
-    if target_name in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"):
-        expected = {
-            "llvm.fmuladd.f32": typ_float,
-            "llvm.fmuladd.f64": typ_double,
-            "llvm.fmuladd.f80": typ_x86_fp80,
-        }[target_name]
+    if target_name in _MULTIPLY_ADDS:
+        # fmuladd may round twice and fma only once; both are one FMA3
+        # instruction, and lowering left neither without FMA3.
+        expected = _MULTIPLY_ADDS[target_name]
         if (
             g.attr(llvm_call, "function_type").return_type is not expected
             or len(g.call_arguments(llvm_call)) != 3

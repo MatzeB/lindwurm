@@ -155,7 +155,15 @@ def _lower_call(operation: Operation, policy: X86Policy) -> bool:
         return False
     if (
         len(parts) == 3
-        and (parts[1] in _LIBM or (parts[1] == "fma" and parts[2] == "f80"))
+        and (
+            parts[1] in _LIBM
+            or (
+                # fma rounds once: without FMA3, fma(), fmaf() or fmal(),
+                # never a product and a sum.
+                parts[1] == "fma"
+                and (parts[2] == "f80" or X86Feature.FeatureFMA not in policy.features)
+            )
+        )
         and parts[2] in ("f32", "f64", "f80")
     ):
         typ = {"f32": typ_float, "f64": typ_double, "f80": typ_x86_fp80}[parts[2]]

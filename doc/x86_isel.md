@@ -1263,9 +1263,9 @@ for one variable, which it does, where llc calls again.
   (which keeps NaN payloads and signed zero), for `copysign` an `andps`
   clearing the magnitude's sign, one keeping the other operand's sign alone,
   and an `orps` of the two, `sqrtss`/`sqrtsd`, and
-  `vfmadd213` for `llvm.fmuladd` only when the function's target features
-  include FMA, using the shared subtarget model (including CPU defaults and
-  feature implications). Product and addend signs select `vfmadd`,
+  `vfmadd213` for `llvm.fmuladd` and `llvm.fma` only when the function's
+  target features include FMA, using the shared subtarget model (including
+  CPU defaults and feature implications). Product and addend signs select `vfmadd`,
   `vfnmadd`, `vfmsub` or `vfnmsub` independently
   (`fmuladd_operands()`, `FMA_FORMS`). With FMA, preparation moves negations
   through products and lane splats to any of these absorbable operands.
@@ -1278,7 +1278,10 @@ for one variable, which it does, where llc calls again.
   register inputs live on, the required copy stays. The registry derives
   the forms from `FMA_FORMS` (`x86/instruction_lists.py`, `x86/mutate.py`).
   Otherwise, `expand_fmuladd()` supplies generic `fmul` and
-  `fadd` expressions for ordinary selection. Conversions to and from unsigned
+  `fadd` expressions for ordinary selection; `llvm.fma`, which rounds only
+  once, becomes a call of the C library's `fma()` or `fmaf()` instead, as
+  in LLVM, and vector legalization unrolls a vector one into a call per
+  lane (packed `vfmadd` with FMA). Conversions to and from unsigned
   64-bit integers use the
   usual branch-free sequences. Single-use, ordinary i32/i64 loads fold
   into signed `cvtsi2ss`/`cvtsi2sd` memory operands when the memory and
@@ -2613,8 +2616,8 @@ benchmarks run into.
 Before lowering floating-point helpers, targets with FMA enable generic MIR
 negation propagation (`isel/negation.py`). Negations move through products and
 lane-zero splats only when all uses of the new negated result lead to
-`llvm.fmuladd` factors or addends. Other uses retain their original sign
-flip. A negation on a factor of an ordinary multiply can move to that
+`llvm.fmuladd` or `llvm.fma` factors or addends. Other uses retain their
+original sign flip. A negation on a factor of an ordinary multiply can move to that
 multiply's result, then be absorbed as the subtraction of an FMA addend:
 `fmuladd(a, b, (-c) * d)` becomes `fmsub(a, b, c * d)`. The intervening
 multiply still rounds at the same point; this does not combine two

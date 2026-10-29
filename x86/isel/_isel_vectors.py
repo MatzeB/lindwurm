@@ -3022,12 +3022,13 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         if X86Feature.FeatureSSE41 in ctx.policy.features
         else None
     )
+    fused = base == "fma" and X86Feature.FeatureFMA in ctx.policy.features
     if name != f"llvm.{base}.{suffix}" or (
-        base not in ("sqrt", "fabs", "fmuladd") and rounding is None
+        base not in ("sqrt", "fabs", "fmuladd") and rounding is None and not fused
     ):
         return None
     if (
-        len(g.call_arguments(call)) != (3 if base == "fmuladd" else 1)
+        len(g.call_arguments(call)) != (3 if base in ("fmuladd", "fma") else 1)
         or any(g.value_type(arg) != typ for arg in g.call_arguments(call))
         or g.attr(call, "function_type").variable_arguments
     ):
@@ -3053,7 +3054,8 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             g.call_arguments(call)[0],
             rounding,
         )
-    # fmuladd permits separate rounding; Nativefma does not and is unsupported.
+    # fmuladd permits separate rounding, fma does not: it only gets here with
+    # FMA3, and vector legalization unrolls it to library calls otherwise.
     a, b, c = g.call_arguments(call)
     if X86Feature.FeatureFMA in ctx.policy.features:
         a, b, c, negative_product, negative_addend = isel.fmuladd_operands(call)

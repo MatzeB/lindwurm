@@ -414,7 +414,6 @@ In `test/x86/vector/` (all new pass tests use `.mi`):
 | `cg.vector_integers.t` | `vector_integers`, `_avx`, `vector_variable_division`, `vector_variable_shift`; shell keeps SSE2 rejection |
 | `cg.vector_pointers.t` | `vector_pointers`, `_avx`, `_regalloc`, `_avx_regalloc`; shell keeps SSE2 rejection |
 | `cg.vector_division.t` | `vector_division`, `_sse4`, `_avx`; shell keeps approved numeric oracle |
-| `cg.vector_fmuladd_features.t` | `vector_fmuladd_features`, `_legalize`; shell keeps unsupported FMA diagnostic |
 | `cg.vector_lane_intrinsics.t` | `vector_lane_intrinsics`, `_legalize` |
 | `cg.vector_masks.t` | `vector_masks`, `_sse4`, `_avx`, `vector_mask_graphs`, `vector_mask_graphs_isel` |
 | `cg.vector_piece_fallback.t` | `vector_piece_fallback` |

@@ -1,6 +1,8 @@
 """Move generic MIR negations to multiply-add operands that absorb them.
 
 Targets with signed fused multiply-add forms request this before lowering FNeg.
+The operands of `llvm.fma` absorb them as those of `llvm.fmuladd` do: a sign
+flip is exact, so the single rounding stays the same.
 Multiplication and lane splats commute with sign flips; other uses keep the
 original negation. No reassociation of floating-point arithmetic is involved.
 
@@ -37,7 +39,7 @@ def _is_fmuladd_operand(user: Operation, index: int) -> bool:
         return False
     target = g.payload(user.operands[0].value)
     return isinstance(target, GlobalValue) and (target.name or "").startswith(
-        "llvm.fmuladd."
+        ("llvm.fmuladd.", "llvm.fma.")
     )
 
 

@@ -1,0 +1,361 @@
+// RUN: --check-regalloc --start-before=isel.infinite_loops.end_infinite_loops
+// llvm.fma rounds once, unlike llvm.fmuladd: without FMA3 a call of fma() or
+// fmaf(), a tail call for a scalar and one call per lane for a vector, never
+// mulsd and addsd; with FMA3 one vfmadd, packed for vectors, with negated
+// factors and addends in vfnmsub. Inputs from fma_strict.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare double @llvm.fma.f64(double, double, double)
+declare float @llvm.fma.f32(float, float, float)
+declare <2 x double> @llvm.fma.v2f64(<2 x double>, <2 x double>, <2 x double>)
+declare <4 x float> @llvm.fma.v4f32(<4 x float>, <4 x float>, <4 x float>)
+declare <4 x double> @llvm.fma.v4f64(<4 x double>, <4 x double>, <4 x double>)
+declare double @fma_f64(double, double, double)
+declare float @fma_f32(float, float, float)
+declare double @fma_f64_fma(double, double, double) "target-features"="+fma"
+declare float @fma_f32_fma(float, float, float) "target-features"="+fma"
+declare double @fma_negated_fma(double, double, double) "target-features"="+fma"
+declare void @fma_v2f64(ptr, ptr, ptr, ptr)
+declare void @fma_v4f32(ptr, ptr, ptr, ptr)
+declare void @fma_v4f64(ptr, ptr, ptr, ptr)
+declare void @fma_v2f64_fma(ptr, ptr, ptr, ptr) "target-features"="+fma"
+declare void @fma_v4f32_fma(ptr, ptr, ptr, ptr) "target-features"="+fma"
+declare void @fma_v4f64_fma(ptr, ptr, ptr, ptr) "target-features"="+fma"
+}
+g = import generic
+func @fma_f64 {
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %llvm.fma.f64:llvm<ptr> = g.global [@llvm.fma.f64]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fma.f64, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// fma_f64:
+// 	.cfi_startproc
+// 	jmp	fma@PLT
+// 	.cfi_endproc
+// ```
+func @fma_f32 {
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
+    %llvm.fma.f32:llvm<ptr> = g.global [@llvm.fma.f32]
+    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float, float, float)">] %llvm.fma.f32, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// fma_f32:
+// 	.cfi_startproc
+// 	jmp	fmaf@PLT
+// 	.cfi_endproc
+// ```
+func @fma_f64_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %llvm.fma.f64:llvm<ptr> = g.global [@llvm.fma.f64]
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fma.f64, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// fma_f64_fma:
+// 	.cfi_startproc
+// 	vfmadd213sd	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_f32_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
+    %llvm.fma.f32:llvm<ptr> = g.global [@llvm.fma.f32]
+    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float, float, float)">] %llvm.fma.f32, %a, %b, %c, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<float>):
+}
+// ```output
+// fma_f32_fma:
+// 	.cfi_startproc
+// 	vfmadd213ss	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_negated_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %llvm.fma.f64:llvm<ptr> = g.global [@llvm.fma.f64]
+    %na:llvm<double> = g.fneg %a
+    %nc:llvm<double> = g.fneg %c
+    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fma.f64, %na, %b, %nc, %0
+    g.return
+    > ^exit %1, %r
+  ^exit(%2:state, %3:llvm<double>):
+}
+// ```output
+// fma_negated_fma:
+// 	.cfi_startproc
+// 	vfnmsub213sd	%xmm2, %xmm1, %xmm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_v2f64 {
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %llvm.fma.v2f64:llvm<ptr> = g.global [@llvm.fma.v2f64]
+    %a:llvm<<2 x double>>, %1:state = g.load [align=4] %pa, %0
+    %b:llvm<<2 x double>>, %2:state = g.load [align=4] %pb, %0
+    %c:llvm<<2 x double>>, %3:state = g.load [align=4] %pc, %0
+    %r:llvm<<2 x double>>, %4:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fma.v2f64, %a, %b, %c, %6
+    %5:state = g.store [align=4] %r, %out, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// fma_v2f64:
+// 	.cfi_startproc
+// 	subq	$88, %rsp
+// 	.cfi_def_cfa_offset 96
+// 	movsd	(%rsi), %xmm0
+// 	movsd	8(%rsi), %xmm1
+// 	movups	%xmm1, 16(%rsp)
+// 	movsd	(%rdx), %xmm1
+// 	movsd	8(%rdx), %xmm3
+// 	movsd	(%rcx), %xmm2
+// 	movsd	8(%rcx), %xmm5
+// 	movups	%xmm5, 32(%rsp)
+// 	movups	%xmm3, 48(%rsp)
+// 	movq	%rdi, (%rsp)
+// 	callq	fma@PLT
+// 	movups	%xmm0, 64(%rsp)
+// 	movups	16(%rsp), %xmm0
+// 	movups	48(%rsp), %xmm1
+// 	movups	32(%rsp), %xmm2
+// 	callq	fma@PLT
+// 	movups	64(%rsp), %xmm1
+// 	movq	(%rsp), %rax
+// 	movsd	%xmm1, (%rax)
+// 	movsd	%xmm0, 8(%rax)
+// 	addq	$88, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_v4f32 {
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %llvm.fma.v4f32:llvm<ptr> = g.global [@llvm.fma.v4f32]
+    %a:llvm<<4 x float>>, %1:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x float>>, %2:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x float>>, %3:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x float>>, %4:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %llvm.fma.v4f32, %a, %b, %c, %6
+    %5:state = g.store [align=4] %r, %out, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// fma_v4f32:
+// 	.cfi_startproc
+// 	subq	$184, %rsp
+// 	.cfi_def_cfa_offset 192
+// 	movss	(%rsi), %xmm0
+// 	movss	12(%rsi), %xmm1
+// 	movss	8(%rsi), %xmm2
+// 	movss	4(%rsi), %xmm3
+// 	movups	%xmm1, 48(%rsp)
+// 	movss	(%rdx), %xmm1
+// 	movss	12(%rdx), %xmm5
+// 	movss	8(%rdx), %xmm6
+// 	movss	4(%rdx), %xmm7
+// 	movups	%xmm2, (%rsp)
+// 	movss	(%rcx), %xmm2
+// 	movss	12(%rcx), %xmm9
+// 	movss	8(%rcx), %xmm10
+// 	movss	4(%rcx), %xmm11
+// 	movups	%xmm11, 16(%rsp)
+// 	movups	%xmm10, 64(%rsp)
+// 	movups	%xmm9, 80(%rsp)
+// 	movups	%xmm7, 96(%rsp)
+// 	movups	%xmm6, 112(%rsp)
+// 	movups	%xmm5, 128(%rsp)
+// 	movups	%xmm3, 144(%rsp)
+// 	movq	%rdi, 32(%rsp)
+// 	callq	fmaf@PLT
+// 	movups	%xmm0, 160(%rsp)
+// 	movups	144(%rsp), %xmm0
+// 	movups	96(%rsp), %xmm1
+// 	movups	16(%rsp), %xmm2
+// 	callq	fmaf@PLT
+// 	movups	%xmm0, 16(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	112(%rsp), %xmm1
+// 	movups	64(%rsp), %xmm2
+// 	callq	fmaf@PLT
+// 	movups	%xmm0, (%rsp)
+// 	movups	48(%rsp), %xmm0
+// 	movups	128(%rsp), %xmm1
+// 	movups	80(%rsp), %xmm2
+// 	callq	fmaf@PLT
+// 	movups	160(%rsp), %xmm1
+// 	movq	32(%rsp), %rax
+// 	movss	%xmm1, (%rax)
+// 	movups	16(%rsp), %xmm1
+// 	movss	%xmm1, 4(%rax)
+// 	movups	(%rsp), %xmm1
+// 	movss	%xmm1, 8(%rax)
+// 	movss	%xmm0, 12(%rax)
+// 	addq	$184, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_v4f64 {
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %llvm.fma.v4f64:llvm<ptr> = g.global [@llvm.fma.v4f64]
+    %a:llvm<<4 x double>>, %1:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x double>>, %2:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x double>>, %3:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x double>>, %4:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fma.v4f64, %a, %b, %c, %6
+    %5:state = g.store [align=4] %r, %out, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// fma_v4f64:
+// 	.cfi_startproc
+// 	subq	$184, %rsp
+// 	.cfi_def_cfa_offset 192
+// 	movsd	(%rsi), %xmm0
+// 	movsd	24(%rsi), %xmm1
+// 	movsd	16(%rsi), %xmm2
+// 	movsd	8(%rsi), %xmm3
+// 	movups	%xmm1, 48(%rsp)
+// 	movsd	(%rdx), %xmm1
+// 	movsd	24(%rdx), %xmm5
+// 	movsd	16(%rdx), %xmm6
+// 	movsd	8(%rdx), %xmm7
+// 	movups	%xmm2, (%rsp)
+// 	movsd	(%rcx), %xmm2
+// 	movsd	24(%rcx), %xmm9
+// 	movsd	16(%rcx), %xmm10
+// 	movsd	8(%rcx), %xmm11
+// 	movups	%xmm11, 16(%rsp)
+// 	movups	%xmm10, 64(%rsp)
+// 	movups	%xmm9, 80(%rsp)
+// 	movups	%xmm7, 96(%rsp)
+// 	movups	%xmm6, 112(%rsp)
+// 	movups	%xmm5, 128(%rsp)
+// 	movups	%xmm3, 144(%rsp)
+// 	movq	%rdi, 32(%rsp)
+// 	callq	fma@PLT
+// 	movups	%xmm0, 160(%rsp)
+// 	movups	144(%rsp), %xmm0
+// 	movups	96(%rsp), %xmm1
+// 	movups	16(%rsp), %xmm2
+// 	callq	fma@PLT
+// 	movups	%xmm0, 16(%rsp)
+// 	movups	(%rsp), %xmm0
+// 	movups	112(%rsp), %xmm1
+// 	movups	64(%rsp), %xmm2
+// 	callq	fma@PLT
+// 	movups	%xmm0, (%rsp)
+// 	movups	48(%rsp), %xmm0
+// 	movups	128(%rsp), %xmm1
+// 	movups	80(%rsp), %xmm2
+// 	callq	fma@PLT
+// 	movups	160(%rsp), %xmm1
+// 	movq	32(%rsp), %rax
+// 	movsd	%xmm1, (%rax)
+// 	movups	16(%rsp), %xmm1
+// 	movsd	%xmm1, 8(%rax)
+// 	movups	(%rsp), %xmm1
+// 	movsd	%xmm1, 16(%rax)
+// 	movsd	%xmm0, 24(%rax)
+// 	addq	$184, %rsp
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_v2f64_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %llvm.fma.v2f64:llvm<ptr> = g.global [@llvm.fma.v2f64]
+    %a:llvm<<2 x double>>, %1:state = g.load [align=4] %pa, %0
+    %b:llvm<<2 x double>>, %2:state = g.load [align=4] %pb, %0
+    %c:llvm<<2 x double>>, %3:state = g.load [align=4] %pc, %0
+    %r:llvm<<2 x double>>, %4:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fma.v2f64, %a, %b, %c, %6
+    %5:state = g.store [align=4] %r, %out, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// fma_v2f64_fma:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdx), %xmm1
+// 	vfmadd213pd	(%rcx), %xmm1, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_v4f32_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %llvm.fma.v4f32:llvm<ptr> = g.global [@llvm.fma.v4f32]
+    %a:llvm<<4 x float>>, %1:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x float>>, %2:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x float>>, %3:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x float>>, %4:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %llvm.fma.v4f32, %a, %b, %c, %6
+    %5:state = g.store [align=4] %r, %out, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// fma_v4f32_fma:
+// 	.cfi_startproc
+// 	vmovups	(%rsi), %xmm0
+// 	vmovups	(%rdx), %xmm1
+// 	vfmadd213ps	(%rcx), %xmm1, %xmm0
+// 	vmovups	%xmm0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @fma_v4f64_fma {
+  attributes "target-features"="+fma"
+  ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
+    %llvm.fma.v4f64:llvm<ptr> = g.global [@llvm.fma.v4f64]
+    %a:llvm<<4 x double>>, %1:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x double>>, %2:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x double>>, %3:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x double>>, %4:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fma.v4f64, %a, %b, %c, %6
+    %5:state = g.store [align=4] %r, %out, %4
+    %6:state = g.state_join %1:state, %2:state, %3:state
+    g.return
+    > ^exit %5
+  ^exit(%7:state):
+}
+// ```output
+// fma_v4f64_fma:
+// 	.cfi_startproc
+// 	vmovups	16(%rsi), %xmm0
+// 	vmovups	16(%rdx), %xmm1
+// 	vfmadd213pd	16(%rcx), %xmm1, %xmm0
+// 	vmovups	(%rsi), %xmm1
+// 	vmovups	(%rdx), %xmm2
+// 	vfmadd213pd	(%rcx), %xmm2, %xmm1
+// 	vmovups	%xmm1, (%rdi)
+// 	vmovups	%xmm0, 16(%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```

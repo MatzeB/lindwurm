@@ -165,7 +165,8 @@ def _call_target(operation: Operation) -> str:
 
 def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> bool:
     """Whether vector selection has a packed form of element-wise intrinsic
-    `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, with SSE4.1
+    `name` (`select_intrinsic()`): floating sqrt/fabs/fmuladd, fma with
+    FMA3 (without, its lanes call `fma()` or `fmaf()`), with SSE4.1
     the floating roundings of `ROUNDING_IMMEDIATES`, integer bitreverse
     with GFNI or SSSE3, integer ctpop, ctlz and cttz, integer abs and
     min/max where the CPU has the lane width and signedness, and byte/word
@@ -214,6 +215,7 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
         and typ.element_type in (typ_float, typ_double)
         and (
             base in ("sqrt", "fabs", "fmuladd")
+            or (base == "fma" and X86Feature.FeatureFMA in features)
             or (base in ROUNDING_IMMEDIATES and X86Feature.FeatureSSE41 in features)
         )
     )

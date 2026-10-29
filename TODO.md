@@ -251,13 +251,13 @@ single-rounding fmal. Further constrained and extended intrinsics remain.
 Expanded scratch costs and bounded stack-aware regions are implemented.
 Regions retain one mirrored value across shared expressions and compatible
 block arguments; multiple resident values, removing XMM mirrors, wider stack
-scheduling and edge reloads remain. Scalar `llvm.fma` for float/double
-has no single-rounding lowering (`_isel_intrinsics.py`), and packed bit counts in `_isel_vectors.py`
+scheduling and edge reloads remain. Packed bit counts in `_isel_vectors.py`
 do not select AVX-512 VPOPCNT/VPLZCNT forms. The select policy in
 `x86/isel/lower_selects.py` needs grouped selects and a profitability model
 using profiles/misprediction costs. Regressions:
 `test/unit/test_isel_fallbacks.py` (internal fp80),
-`test/x86/vector/vector_fma_rejected.ll`, `vector_fmuladd_features.mi`,
+`test/x86/arith/fma_strict_asm.mi`,
+`test/x86/vector/vector_fmuladd_features.mi`,
 `test/x86/arith/saturating_asm.mi`, and `test/unit/test_mir_select_diamonds.py`.
 Other FP formats need target rules too; strictfp remains excluded. See
 doc/x86_isel.md, "Internal extended precision", and doc/x86_vectors.md.
@@ -1216,7 +1216,8 @@ but does not form it from eligible multiply/add graphs or introduce an
 approximate reciprocal-square-root sequence. Define the permitted fast-math
 flags and error contract before using HACC's reported opportunity. Coverage:
 `test/x86/vector/vector_fmuladd_features.mi` and
-`vector_fma_rejected.ll` guard the distinction from required-fusion `llvm.fma`;
+`test/x86/arith/fma_strict_asm.mi` guard the distinction from required-fusion
+`llvm.fma`;
 there is no minimized HACC contraction/rsqrt fixture. Rounding and bitreverse
 implementations are documented in doc/x86_isel.md and doc/x86_vectors.md.
 
