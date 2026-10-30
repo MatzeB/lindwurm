@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Under "disable-tail-calls" a `tail` call in tail position stays a call, also
 // in the arms of a join (only the later tail duplication copies the return
 // into them); a `musttail` call still jumps. A `notail` call stays a call in

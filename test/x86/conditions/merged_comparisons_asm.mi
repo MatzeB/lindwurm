@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Two comparisons with the same constant, joined by `and` or `or`, as one
 // comparison of the values joined bitwise (isel/generic_rewrite.py).
 target triple = "x86_64-unknown-linux-gnu"

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // Darwin calls through each variable's descriptor, whatever the model; the
 // call keeps RCX, which holds %d across it. The images are <symbol>$tlv$init,
 // the symbols the descriptors.

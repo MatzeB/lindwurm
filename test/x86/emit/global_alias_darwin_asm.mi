@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // An alias is its aliasee's address under another name, `name = target+offset`
 // after every definition, with the linkage and visibility directives of a
 // definition and `.type @function` for a function, as llc writes it

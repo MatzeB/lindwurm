@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // The edges an indirectbr shares with a switch are split: the label moves to
 // the split block, which the join's arguments are set up in. A label whose
 // block was merged away is defined at the end of its function.

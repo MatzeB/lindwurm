@@ -9,7 +9,9 @@ predicates, attributes, and other details that later lowering must interpret.
 Lifetime intrinsic signatures are checked before state policies can make
 their calls unobservable to later passes. Each block with several
 successors gets LLVM's static probabilities of its edges
-(doc/branch_probability.md).
+(doc/branch_probability.md). Before returning, infinite-loop normalization
+adds never-taken exits so every reachable block has a path to an end
+(doc/infinite_loops.md).
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from ir.ir import Block, Operation, OperationName, Value
+from isel.infinite_loops import end_infinite_loops
 from llvm_analysis.branch_probability import (
     llvm_branch_probabilities,
     select_probabilities,
@@ -612,7 +615,8 @@ def llvm2mir(
 ) -> MIFunction:
     """Copy a defined LLVM function into unscheduled MIR with planned state,
     added to `module` if one is given. Of the function attributes, MIR keeps
-    those whose name `kept_attribute` accepts, by default all."""
+    those whose name `kept_attribute` accepts, by default all. Infinite loops
+    receive never-taken exits before the completed MIR is returned."""
     if not llvm_function.basic_blocks:
         raise ValueError("Cannot transfer a function declaration")
     strictfp = _strictfp(llvm_function)
@@ -815,4 +819,5 @@ def llvm2mir(
             # at hand.
             properties.successor_probabilities = select_probabilities(instruction)
         operation.properties = properties
+    end_infinite_loops(function)
     return function

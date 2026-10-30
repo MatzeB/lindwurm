@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Keep: bit counting on baseline x86-64 (x86/isel/_isel_intrinsics.py).
 // ctlz is BSR, its destination tied to 2*width-1 for a zero source, and an
 // XOR with width-1; an i8 is zero-extended first. cttz is BSF with the width

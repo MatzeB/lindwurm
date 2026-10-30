@@ -195,7 +195,7 @@ register anyway, and the allocator decides where it is cheapest.
 **Infinite loops.** A loop with no way out leads to neither a return nor a
 trap, so nothing keeps the caller's values alive in it either, and an
 exception thrown by a call in it unwinds through the function all the same.
-Every such loop gets a way out that is never taken right after llvm2mir
+Every such loop gets a way out that is never taken before llvm2mir returns
 (`end_infinite_loops()` in isel/infinite_loops.py): one jump in it becomes
 the generic `LOOP_INFINITE`, with the control flow shape `ALWAYS`, whose
 first edge continues the loop and whose second, of probability 1 in 4096,

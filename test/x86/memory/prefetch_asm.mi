@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Keep: llvm.prefetch as llc selects it, PREFETCHT0, T1, T2 or NTA by
 // locality, PREFETCHW for a write where the CPU has it (prfchw), nothing
 // for an instruction prefetch; the address folds into the memory operand.

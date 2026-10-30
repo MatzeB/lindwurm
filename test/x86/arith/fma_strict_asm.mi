@@ -1,4 +1,4 @@
-// RUN: --check-regalloc --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --check-regalloc --start-before=isel.partial_libcalls.partially_inline_libcalls
 // llvm.fma rounds once, unlike llvm.fmuladd: without FMA3 a call of fma() or
 // fmaf(), a tail call for a scalar and one call per lane for a vector, never
 // mulsd and addsd; with FMA3 one vfmadd, packed for vectors, with negated

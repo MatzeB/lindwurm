@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // Instruction selection forms three-address LEAs directly for arithmetic
 // without a matching comparison, so the result can land in any register without
 // a forced copy: add_rr needs no mov, and a subtracted immediate

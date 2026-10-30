@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // Allocas aligned beyond 16 bytes are allocated below the frame like
 // dynamic ones, rounded down to their alignment (doc/x86_isel.md, "Stack").
 target triple = "x86_64-unknown-linux-gnu"

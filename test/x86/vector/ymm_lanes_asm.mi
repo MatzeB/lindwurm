@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Lanes of 256-bit vectors from ymm_lanes.ll with AVX2, run to emission: an
 // insert into lane 0 is vblendpd/vblendps of the scalar's register read as
 // the YMM register around it (x.vr128<in x.vr256>), never its memory form,

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Equality of loaded integers wider than 128 bits, as clang's memcmp
 // expansion writes it for 32 bytes with AVX (MiBench blowfish's bftest) and
 // for 64: lower_wide_integers splits each load into i64 words and or-s the

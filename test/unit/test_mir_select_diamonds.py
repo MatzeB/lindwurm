@@ -125,21 +125,26 @@ def test_shared_arm_dependency_stays_unconditional_and_budget_is_persistent() ->
 
 def test_repeated_backedges_and_state_are_transferred_to_merge() -> None:
     function = _function("""
-        define float @f(i1 %c, i1 %next, float %x, float %y) {
+        define float @f(i1 %c, i1 %next, i1 %leave, float %x, float %y) {
         entry: br label %loop
         loop:
-          %acc = phi float [%x, %entry], [%result, %loop], [%result, %loop]
+          %acc = phi float [%x, %entry], [%result, %body], [%result, %body]
+          br i1 %leave, label %done, label %body
+        body:
           %add = fadd float %acc, %y
           %result = select i1 %c, float %add, float %acc
           br i1 %next, label %loop, label %loop
+        done:
+          ret float %acc
         }
     """)
     loop = function.blocks[1]
-    edges = tuple(loop.outs)
+    body = function.blocks[2]
+    edges = tuple(body.outs)
     assert lower_selects(function, POLICY)
     _check(function)
     merge = edges[0].source
-    assert merge is not loop
+    assert merge is not body
     assert tuple(merge.outs) == edges
     assert all(
         edge.dest is loop and edge.operands[1].value is merge.arguments[1]

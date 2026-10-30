@@ -27,6 +27,10 @@ Instruction selection keeps the owning module when it replaces its input.
 
 ## Generic MIR transfer
 
+Transfer finishes by normalizing infinite loops with never-taken exits
+(`isel/infinite_loops.py`, doc/infinite_loops.md). This is part of the
+`llvm2mir` boundary for all callers, rather than a separate pipeline pass.
+
 Block arguments and operation results are both `ir.Value`, with a `ValueProducer`
 owner and a `number` selecting the owner's argument or result. `Block` and
 `Operation` are producers: an operation has its instruction opcode, and every

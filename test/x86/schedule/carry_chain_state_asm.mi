@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // A carry chain whose first link reads memory, `add (%rdi)` then `adc`,
 // with calls after it in the state chain (OpenSSL's curve448
 // ossl_curve448_scalar_decode, reduced): the calls read the link's state, and

@@ -18,7 +18,6 @@ from ir.ir import Operation
 from ir_transform.placement import place_operations
 from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.infinite_loops import end_infinite_loops
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
@@ -357,7 +356,6 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         ),
         Stage(llvm2mir, StageContext.llvm, execute=_transfer),
         *merged(
-            _mir_stage(end_infinite_loops),
             _mir_stage(
                 partially_inline_libcalls, arguments=lambda _state: (x86_fast_sqrt,)
             ),

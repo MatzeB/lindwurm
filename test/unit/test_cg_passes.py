@@ -17,7 +17,6 @@ import x86.passes as x86_passes
 from cg_test import CGContext, cg_function, cg_mir
 from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.infinite_loops import end_infinite_loops
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.lower_memops import lower_memory_intrinsics
@@ -147,6 +146,46 @@ def test_transfer_stop_after_prints_verified_mir() -> None:
     assert "scheduled" not in output.getvalue()
 
 
+def test_transfer_capture_already_contains_infinite_loop_normalization() -> None:
+    module = parse(
+        StringIO("""
+        define void @forever() {
+        entry:
+          br label %loop
+        loop:
+          br label %loop
+        }
+    """)
+    )
+    assert module is not None
+    output = StringIO()
+    cg_function(
+        CGContext(
+            output,
+            {},
+            capture=True,
+            pass_context=PassRunContext(stop_after=pass_name(llvm2mir)),
+        ),
+        module.functions[0],
+        0,
+    )
+    text = output.getvalue()
+    assert text.startswith(
+        f"// RUN: --run-pass={pass_name(partially_inline_libcalls)}\n"
+    )
+    assert "g.loop_infinite" in text
+    assert "g.unreachable" in text
+    assert all(
+        stage.name != "isel.infinite_loops.end_infinite_loops"
+        for stage in x86_passes.pipeline_stages()
+    )
+    (function,) = parse_mir(StringIO(text)).functions
+    cg_mir(
+        CGContext(StringIO(), {}, run_passes=(pass_name(partially_inline_libcalls),)),
+        function,
+    )
+
+
 def test_rewrite_stop_after_prints_expanded_gep() -> None:
     module = parse(
         StringIO("""
@@ -201,7 +240,6 @@ def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cg_test, "check_mir", lambda _f, where: checked.append(where))
     cg_function(CGContext(StringIO(), {}), _function(), 0)
     calls = [
-        end_infinite_loops,
         partially_inline_libcalls,
         expand_memcmp,
         duplicate_returns_for_tail_calls,
@@ -229,7 +267,7 @@ def test_merged_pass_failure_names_its_passes(
     assert error.value.code == 1
     names = f"{pass_name(duplicate_returns_for_tail_calls)}, "
     names += f"{pass_name(lower_memory_intrinsics)}, {pass_name(_break_entry)}"
-    assert f"after {pass_name(end_infinite_loops)}, " in errors.getvalue()
+    assert f"after {pass_name(partially_inline_libcalls)}, " in errors.getvalue()
     assert names in errors.getvalue()
 
 
@@ -261,7 +299,6 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
     phases = [
         x86_strength_reduce,
         llvm2mir,
-        end_infinite_loops,
         partially_inline_libcalls,
         expand_memcmp,
         duplicate_returns_for_tail_calls,

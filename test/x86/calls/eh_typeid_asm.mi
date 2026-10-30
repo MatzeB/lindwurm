@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // `llvm.eh.typeid.for` is the constant type ID of its type info: its position
 // from 1 among the types the function's landing pads catch, each landing pad's
 // clauses counted from the last, as LLVM's addLandingPadInfo() and

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Integers wider than 128 bits at calls and returns, as llc passes them: an
 // argument as the i64 parts of its store size (i160 three, i257 five), each
 // in the next register or stack slot, so one can straddle R9 and the stack;

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Shuffle chains from shuffle_chains.ll, run to emission: zeros, a splat
 // and ones interleaved are a broadcast and one vpblendd with a constant per
 // piece; 128-bit shuffles that keep every lane in place are vpblendd with

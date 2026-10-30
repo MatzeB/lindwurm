@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Qword products whose factors known bits bound to dwords take one
 // vpmuludq (high dwords zero) or vpmuldq (more than 32 sign bits): masks,
 // sums of extensions, shifts and constants. A 33-bit mask keeps the full

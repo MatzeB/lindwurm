@@ -1947,9 +1947,9 @@ verify once. Every pass keeps its stage for `--run-pass`, `--start-*`,
 
 Merged:
 
-- `end_infinite_loops` to `expand_masked_memory`, the call expansions. Their
-  call sets are disjoint, but fusing their collection walks would change the
-  order: the tail-call duplication reads the libcall pass's cold `sqrt`
+- `partially_inline_libcalls` to `expand_masked_memory`, the call expansions.
+  Their call sets are disjoint, but fusing their collection walks would change
+  the order: the tail-call duplication reads the libcall pass's cold `sqrt`
   calls and runs before memory calls become loads and stores, and blocks
   would be created and named in another order.
 - `remove_unread_loads` and `cse_constants` (uses backwards, dominator tree).

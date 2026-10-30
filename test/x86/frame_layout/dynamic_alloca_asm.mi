@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // Allocas of a run-time size or outside the entry block copy RSP, subtract
 // their size, copy the difference into RSP and the new RSP out as the pointer;
 // the frame pointer addresses the frame and restores RSP at the return. Two

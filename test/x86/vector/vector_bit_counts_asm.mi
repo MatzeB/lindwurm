@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Keep: vector ctpop, ctlz and cttz on SSE2 stay packed, as llc selects them
 // (bit_count() in x86/isel/_isel_vectors.py): bytes count their bits in
 // pairs, nibbles and bytes; words add their high byte, quadwords sum their

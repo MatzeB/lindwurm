@@ -155,7 +155,7 @@ still verified first:
 Every pass keeps its own stage, name and index, so `--run-pass`,
 `--start-*`, `--stop-*`, `--print-*` and captures are unchanged.
 
-The merged passes are the call expansions (`end_infinite_loops` to
+The merged passes are the call expansions (`partially_inline_libcalls` to
 `expand_masked_memory`), `remove_unread_loads` with `cse_constants`, the
 generic lowering (`lower_x86_mir` to `split_x86_conditions`), the ABI and
 scalar legalization (`plan_x86_abi` to `legalize_scalar_operations`),
@@ -166,6 +166,12 @@ selection to `hoist_edge_moves` stay verified on their own: they are large,
 and each is the boundary where a failure is easiest to place. Generic
 lowering and legalization are verified apart for the same reason, the
 change of types between them.
+
+`llvm2mir` includes infinite-loop normalization before its after-hooks and
+verification run. There is no separate `end_infinite_loops` stage: a capture
+stopped after transfer already contains the never-taken exits and resumes at
+`partially_inline_libcalls`. Standalone MIR parsing leaves its input CFG as
+written.
 
 ## Order before selection
 
@@ -179,8 +185,7 @@ removed, and by the checks in the last column.
 | Pass | Needs | Leaves | Enforced |
 |---|---|---|---|
 | `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |
-| `llvm2mir` | an LLVM function | unscheduled generic MIR with state; GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | — |
-| `end_infinite_loops` | the transfer just ran | every block reaches an end (doc/infinite_loops.md) | order |
+| `llvm2mir` | an LLVM function | unscheduled generic MIR with state and never-taken exits for infinite loops; GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | every reachable block reaches an end (doc/infinite_loops.md) |
 | `partially_inline_libcalls` | generic MIR from the transfer | `llvm.sqrt` with a cold errno call | order |
 | `duplicate_returns_for_tail_calls` | the cold calls of the pass before | a `tail` call in its returning block, for `_match_tail_call()` | order |
 | `lower_memory_intrinsics` | before vector and scalar legalization | small `memcpy`/`memmove`/`memset` as loads and stores, possibly of integer vectors | order |
@@ -204,6 +209,5 @@ and its calls would stay out of the ABI plan, which is why `plan_x86_abi`
 checks for one. A check for legal vectors at the same point is not made:
 vectors wider than a register stay legitimately at function and call
 boundaries and in the values that feed them. `lower_to_x86()` lacked
-`lower_wide_integers` until that check found it; it still runs neither
-`end_infinite_loops` nor `cse_constants`. Building both pipelines from one
-list would end that drift.
+`lower_wide_integers` until that check found it; it still omits
+`cse_constants`. Building both pipelines from one list would end that drift.

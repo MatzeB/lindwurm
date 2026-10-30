@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // Calls with stack arguments in functions with variable-length arrays pass
 // them in an area of their own below the arrays (doc/x86_isel.md, "Stack").
 target triple = "x86_64-unknown-linux-gnu"

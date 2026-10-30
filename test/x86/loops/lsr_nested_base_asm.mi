@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // Keep: LLVM-only strength reduction and final nested memory addresses.
 //
 // The row pointers are loaded anew for each pair, then receive the recurring

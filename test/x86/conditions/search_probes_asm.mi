@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // The searches of search_probes.ll: each probe compares the key in memory,
 // once for all users of the comparison, and lower_bound computes its next
 // bounds behind the branch, on the side that needs them. pair_fp's selects

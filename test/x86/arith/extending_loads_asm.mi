@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Extensions that read their loads from memory although the loaded value has
 // other users, in other blocks, or a store follows the load, and extensions
 // that CSE keeps once (isel/generic_rewrite.py, x86/isel, ir_transform/cse.py).

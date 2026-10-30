@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=fib --function=steps --function=wraps --function=two_entries --function=left
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --function=fib --function=steps --function=wraps --function=two_entries --function=left
 // Keep: LLVM strength reduction and final counter/exit register flow.
 //
 //

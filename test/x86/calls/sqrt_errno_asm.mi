@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Keep: sqrt and sqrtf as sqrtsd/sqrtss behind a ucomisd/jb against zero,
 // the library call out of line after the return, which alone saves the
 // values live across it (sqrt_live, sqrt_loop); sqrtf's tail call is a tail

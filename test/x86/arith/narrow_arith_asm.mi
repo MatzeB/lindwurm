@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=count_i8 --function=main
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --function=count_i8 --function=main
 // Narrow arithmetic across passes; what selection makes of each operation is
 // narrow_arith.mi.
 //

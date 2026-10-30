@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Vectors of 256 bits as arguments and results in YMM registers with AVX,
 // the floating-point register in turn; vectors of 16 bytes past the eighth
 // register in 16-byte stack slots (ymm_abi.ll; cg.ymm_abi.t runs it against

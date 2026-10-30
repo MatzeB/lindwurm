@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Masked loads and stores of 512 bits from masked_memory_wide.ll with AVX2,
 // run to emission: two vmaskmovpd of 256 bits each, the mask from two
 // vcmppd, no branch. masked_memory_wide_check.ll runs them

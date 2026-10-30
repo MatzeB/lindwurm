@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // Keep: final UD2 emission and frame/return liveness across the whole pipeline.
 //
 // `unreachable` becomes `ud2`, a terminator without an outgoing edge. Nothing is

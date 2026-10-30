@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // `llvm.modf` calls libm's `modf`, or `modff` for a float, which returns the
 // fractional part and stores the integral one through its pointer argument:
 // a slot of the frame, read back after the call (x86/isel/lower_generic.py),

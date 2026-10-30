@@ -92,7 +92,7 @@ commit they measure. Other notes: `analysis/README.md`,
 ## Compilation pipeline
 
 The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM IR) → `llvm2mir` →
-[`end_infinite_loops` → `partially_inline_libcalls` → `expand_memcmp` →
+[`partially_inline_libcalls` → `expand_memcmp` →
 `duplicate_returns_for_tail_calls` → `lower_memory_intrinsics` → `expand_masked_memory`] → `legalize_x86_vectors` →
 [`remove_unread_loads` → `cse_constants`] → `lower_x86_switches` → [`lower_x86_mir` →
 `rewrite_generic_mir` → `lower_wide_integers` → `lower_x86_selects` → `split_x86_conditions`] →
@@ -107,9 +107,10 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 `x86_duplicate_return_blocks` → `x86_insert_vzeroupper` → `layout_blocks` → `x86_duplicate_jump_targets` →
 `x86_break_false_dependencies`] → `x86_emit_function`
 
-See `cg_test.py:cg_function()` for the active usage. Each MIR pass result is
-checked by `check_function()` from `mir/verify.py`; the passes in brackets
-are merged passes, whose result is checked once, after the last of them
+`llvm2mir` normalizes infinite loops before returning; there is no separate
+normalization stage. See `cg_test.py:cg_function()` for the active usage.
+Each MIR pass result is checked by `check_function()` from `mir/verify.py`;
+the passes in brackets are merged passes, whose result is checked once, after the last of them
 (doc/passes.md). Coverage is transitional;
 some backend tests remain failing while generic MIR legalization is completed.
 

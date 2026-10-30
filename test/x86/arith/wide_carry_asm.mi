@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --check-regalloc
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --check-regalloc
 // Carry chains: lower_wide_integers makes an addition or subtraction of
 // limbs a chain of g.add_carry or g.sub_borrow, which x86 selects as `add`
 // and `adc`, `sub` and `sbb`, the carry in CF from one link to the next. A

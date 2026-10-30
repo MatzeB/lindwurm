@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // `llvm.vector.reduce.fadd` and `fmul` take a start value. They expand before
 // vector legalization into one extractelement and step per lane, in lane
 // order from the start value, as LLVM's ExpandReductions does for an ordered

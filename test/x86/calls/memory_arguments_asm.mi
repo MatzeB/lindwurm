@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
 // Keep: a byval struct is copied into the caller's outgoing arguments, in
 // quadwords and its tail or, beyond 32 bytes, in XMM moves first, beyond
 // 128 bytes with rep movsq and the tail, and takes no register; the callee's pointer is the address of that incoming block

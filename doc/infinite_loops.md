@@ -167,8 +167,8 @@ that means:
 
 ## In this backend
 
-Right after llvm2mir, `end_infinite_loops()` (isel/infinite_loops.py) gives
-each infinite loop its way out, so that every MIR has it: the loops are the
+`llvm2mir()` calls `end_infinite_loops()` (isel/infinite_loops.py) at the
+end of transfer, giving each infinite loop its way out before returning: the loops are the
 parts of the CFG from which no return or trap is reachable and which cannot
 be left, and one jump in each becomes the generic `LOOP_INFINITE`
 (mir/infinite_loops.py), `g.loop_infinite` in MIR, which instruction

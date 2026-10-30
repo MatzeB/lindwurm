@@ -2,7 +2,8 @@
 ; isel/infinite_loops.py, doc/infinite_loops.md) to an unreachable, which
 ; selection makes a trap keeping what must stay alive while they run. A loop
 ; of conditional branches only gets a block of its own on one of its edges.
-; Captured before end_infinite_loops as loop_infinite.mi.
+; llvm2mir returns the normalized CFG; direct transfer tests also cover
+; loops containing only conditional branches.
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=list_sum --function=byte_flags
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --function=list_sum --function=byte_flags
 // The list comparison and old-byte test stay adjacent to their conditional
 // branches through allocation, edge moves and late combining. The list advances
 // in place after the select diamond; the byte load precedes TEST.

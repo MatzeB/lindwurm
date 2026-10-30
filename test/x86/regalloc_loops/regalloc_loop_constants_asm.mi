@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --function=walk
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --function=walk
 // Keep: final frame bypass/restoration and allocation/edge-hoisting interact.
 //
 //

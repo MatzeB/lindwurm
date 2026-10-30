@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // Keep: pool encodings/symbols and recreated operands in final assembly.
 //
 // Constants recreated after a call retain their values: the bound 1e6 is loaded

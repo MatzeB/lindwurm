@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --asm=full
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
 // Keep: final allocation and edge-hoisting interaction for Ack entry/rare edges.
 //
 // The zero-second-argument edge supplies 1; the recursive edge supplies the

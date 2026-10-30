@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.infinite_loops.end_infinite_loops --enable-tlsdesc --function=lib_bump
+// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --enable-tlsdesc --function=lib_bump
 // With descriptors, lib_bump keeps %d (RDI) and its sums in registers across
 // the calls, where __tls_get_addr made it spill.
 target triple = "x86_64-unknown-linux-gnu"
