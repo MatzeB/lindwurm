@@ -14,7 +14,7 @@ tail jump is still for selection to decide; if it does not, the copy costs
 only a return.
 
 The pattern comes from `return c ? f(x) : g(x)` and from the library call
-that `partially_inline_libcalls()` keeps on its cold path.
+that `rewrite_calls()` keeps on its cold path.
 
 In a function with `"disable-tail-calls"="true"` only `musttail` calls
 count: the others stay calls, and copying the return for them would only

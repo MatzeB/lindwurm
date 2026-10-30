@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // A `select` of structs selects member by member, as SelectionDAG splits it
 // (x86/isel/lower_generic.py): one `cmov` per member of the `{ ptr, i32 }`
 // results, on the flags of one comparison.

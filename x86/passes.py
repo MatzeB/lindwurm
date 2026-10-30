@@ -16,14 +16,11 @@ from typing import Literal
 
 from ir.ir import Operation
 from ir_transform.placement import place_operations
+from isel.call_rewrite import rewrite_calls
 from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
-from isel.lower_memops import lower_memory_intrinsics
-from isel.masked_memory import expand_masked_memory
-from isel.memcmp import expand_memcmp
-from isel.partial_libcalls import partially_inline_libcalls
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
@@ -65,18 +62,14 @@ from x86.instruction_lists import REGISTER_EXTENSIONS
 from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
+from x86.isel.call_rewrites import x86_call_rewrites
 from x86.isel.legalize import (
     X86_SCALAR_LEGALIZATION,
     X86_WIDE_INTEGERS,
 )
-from x86.isel.lower_generic import lower_x86_mir, x86_fast_sqrt
+from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
-from x86.isel.memops import (
-    masked_memory_legality,
-    memcmp_policy,
-    memory_lowering_policy,
-)
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.late_combine import x86_late_combine
 from x86.macro_fusion import X86MacroFusion
@@ -357,21 +350,12 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         Stage(llvm2mir, StageContext.llvm, execute=_transfer),
         *merged(
             _mir_stage(
-                partially_inline_libcalls, arguments=lambda _state: (x86_fast_sqrt,)
-            ),
-            _mir_stage(
-                expand_memcmp, arguments=lambda state: (memcmp_policy(state.policy),)
+                rewrite_calls,
+                arguments=lambda state: (
+                    x86_call_rewrites(state.policy, state.options.parallel_loads),
+                ),
             ),
             _mir_stage(duplicate_returns_for_tail_calls),
-            _mir_stage(
-                lower_memory_intrinsics,
-                arguments=lambda state: (memory_lowering_policy(state.policy),),
-                keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
-            ),
-            _mir_stage(
-                expand_masked_memory,
-                arguments=lambda state: (masked_memory_legality(state.policy),),
-            ),
         ),
         _mir_stage(
             legalize_x86_vectors,

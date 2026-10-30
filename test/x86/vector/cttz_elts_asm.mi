@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // `llvm.experimental.cttz.elts` is the number of the first set lane of a
 // mask, or the number of lanes if none is set. It expands before vector
 // legalization into `llvm.cttz` of the mask's bits (isel/vector_intrinsics.py):

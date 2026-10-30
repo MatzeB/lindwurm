@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // Masks of vector compares as integers from mask_bits.ll, run to emission:
 // one movmsk per 128-bit chunk, or with AVX2 one vmovmskps, vmovmskpd or
 // vpmovmskb per 256-bit vector that stays whole (`join_movmsk_pairs()`).

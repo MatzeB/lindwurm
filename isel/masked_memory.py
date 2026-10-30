@@ -1,6 +1,6 @@
 """Expand masked vector loads and stores in unscheduled generic MIR.
 
-`expand_masked_memory()` runs before vector legalization, for targets without
+`rewrite_masked_memory()` runs before vector legalization, for targets without
 masked memory instructions, as LLVM's ScalarizeMaskedMemIntrin does. Each
 `llvm.masked.load`/`llvm.masked.store`/`llvm.masked.gather`/
 `llvm.masked.scatter` becomes ordinary memory operations; a gather's or

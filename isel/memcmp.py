@@ -1,7 +1,7 @@
 """Expand `memcmp` and `bcmp` calls of small constant sizes into loads and
 comparisons, as LLVM's ExpandMemCmp does.
 
-`expand_memcmp()` rewrites unscheduled generic MIR before memory intrinsics
+`rewrite_memcmp()` rewrites unscheduled generic MIR before memory intrinsics
 and vectors are legalized. The target's `MemCmpPolicy` gives the number of
 load pairs a call may take and the load widths. A call is expanded when it
 calls the C library's function (`library_function()`) with a constant size
@@ -37,7 +37,7 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_rewrite import CallRewrites, RewriteContext, rewrite_calls
+from isel.call_rewrite import CallRewrites, RewriteContext
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import (
     argument_alignment,
@@ -548,10 +548,3 @@ def register_memcmp(
     callback = partial(rewrite_memcmp, policy=policy)
     for name in ("memcmp", "bcmp"):
         rewrites.register(name, callback, priority=priority)
-
-
-def expand_memcmp(function: MIFunction, policy: MemCmpPolicy) -> bool:
-    """Apply only the library memory-comparison rewrite family."""
-    rewrites = CallRewrites()
-    register_memcmp(rewrites, policy)
-    return rewrite_calls(function, rewrites)

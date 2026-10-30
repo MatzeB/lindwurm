@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // `llvm.scmp` and `llvm.ucmp` expand to `zext(a > b) - zext(a < b)` in the
 // result type (isel/expand.py), as LLVM's expandCMP() does: one comparison,
 // two `setcc` and a subtraction. The unsigned form becomes `seta; sbb $0`,

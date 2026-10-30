@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // Keep: with SSSE3 the bytes count their bits with two pshufb lookups of the
 // nibbles, and ctlz looks up the leading zeros of each nibble, the low one's
 // counted only below a zero high nibble, then adds the low half's count

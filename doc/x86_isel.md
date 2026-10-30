@@ -1974,7 +1974,7 @@ this hook.
   arguments into the predecessors that end in a `tail` call passing it the
   call's state and result (only a `musttail` one under
   `"disable-tail-calls"`), so that `return c ? f(x) : g(x)` and the cold
-  `sqrtf` call of `partially_inline_libcalls()` jump to their callee. A
+  `sqrtf` call of `rewrite_sqrt_libcall()` jump to their callee. A
   join left with one predecessor then returns that edge's values directly,
   so that their computation sinks below the branch.
 - **Small memory intrinsics**: generic MIR expansion handles constant-size,
@@ -1989,7 +1989,7 @@ this hook.
   joins all parallel reads before a serial store sequence; memset joins
   parallel stores. See [memory expansion](isel.md#small-memory-intrinsics).
 - **`memcmp` and `bcmp`** of small constant sizes expand into loads and
-  comparisons before that (`expand_memcmp()`, doc/isel.md "Comparing
+  comparisons before that (`rewrite_memcmp()`, doc/isel.md "Comparing
   memory") with LLVM's x86 choices (`memcmp_policy()` in
   x86/isel/memops.py): at most two load pairs, none with `minsize`;
   equality with 32-byte vectors under AVX and 16-byte ones under SSE2,
@@ -2072,6 +2072,15 @@ this hook.
   offset check) implement the SysV `va_list`.
 
 ## Memory intrinsic policy
+
+`x86/isel/call_rewrites.py:x86_call_rewrites()` selects the generic call
+preparation callbacks: scalar math libcalls, memory comparisons, ordinary
+memory intrinsics, then masked accesses. Those family priorities preserve
+block creation order with one call snapshot. It binds `x86_fast_sqrt`, the
+policies below and `masked_memory_legality`; the generic dispatcher has no
+x86 instruction or feature knowledge. The pass-driver pipeline and the
+`lower_to_x86()` convenience driver use the same table. Tail-return duplication
+follows separately. See doc/isel.md, "Call rewrites", for the registry contract.
 
 `x86/isel/memops.py` translates `X86Policy` into the generic MIR expansion policy.
 `memory_inline_max_stores` defaults to 8 for memcpy/memmove;

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // flags_across_edge.ll in assembly: each exit block reads the flags its
 // predecessor branched on, a load only the comparison reads is its memory
 // operand, and a frame only the calling path needs is set up there.

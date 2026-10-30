@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-p:64:64:64:32-p256:64:64:64:24-p257:64:64:64:8-p258:64:64:64:48-i64:64"
 data {

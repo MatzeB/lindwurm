@@ -667,7 +667,7 @@ has no target expansion of `memchr`. Sources: `X86ISelLowering.cpp`
 | `memset`, constant size | the same with 16 stores (8 with `optsize`), the byte splatted | the same; dword splats with SSE2 alone | none |
 | leftovers up to 128 bytes, constant size | with ERMSB `rep movsb`, else `rep movsq`/`movsl` for 4-byte aligned copies; `rep stos` for aligned sets; with `minsize` always `rep movsb`/`stosb` | library call | sizes up to 128 bytes that the store budget misses: none with 16-byte vectors, which cover 128 bytes in 8 stores; only targets without SSE2 or with slow unaligned 16-byte accesses and unaligned ranges; `minsize` |
 | `llvm.memcpy.inline`/`memset.inline` | expanded at every constant size, whatever the budget | the same | a size not known (`rep movsb`/`stosb` in LLVM) |
-| `bcmp`, `memcmp` only compared with zero | `ExpandMemCmp`: at most 2 load pairs per call (`MaxLoadsPerMemcmp`, also with `optsize`; none with `minsize`), 2 per block so one block; loads of 32 (AVX), 16 (SSE2), 8, 4, 2, 1 bytes; overlapping when the greedy split needs more than 2; `xor`, `or`, compared with zero; vectors become `pxor`+`ptest` or `pcmpeqb`+`pmovmskb` | the same in `expand_memcmp()` (doc/isel.md, "Comparing memory"), overlapping also on a tie | none |
+| `bcmp`, `memcmp` only compared with zero | `ExpandMemCmp`: at most 2 load pairs per call (`MaxLoadsPerMemcmp`, also with `optsize`; none with `minsize`), 2 per block so one block; loads of 32 (AVX), 16 (SSE2), 8, 4, 2, 1 bytes; overlapping when the greedy split needs more than 2; `xor`, `or`, compared with zero; vectors become `pxor`+`ptest` or `pcmpeqb`+`pmovmskb` | the same in `rewrite_memcmp()` (doc/isel.md, "Comparing memory"), overlapping also on a tie | none |
 | `memcmp`, three-way | loads of 8, 4, 2, 1 bytes, at most 2; one load: sizes 1 and 2 subtract, others `llvm.ucmp` or the one predicate a single user tests; two loads: a block per load with byte-swapped values and an early exit to a block selecting -1 or 1 | the same | the allocator copies the second pair into `res_block`'s argument registers, two `mov`s llc does not have (`memcmp_12` in test/x86/memory/memcmp_asm.mi) |
 | `llvm.abs` | `neg` + `cmov` | the same (doc/x86_isel.md) | none |
 
@@ -1383,7 +1383,7 @@ copies introduced by ties as well as SSA liveness. See doc/regalloc.md.
 
 **25. AVX-512 forms and expanded-mask compile time.**
 `x86/isel/memops.py:_legal_gather_scatter()` selects no scatter forms;
-`isel/masked_memory.py:expand_masked_memory()` expands them lane by lane.
+`isel/masked_memory.py:rewrite_masked_memory()` expands them lane by lane.
 `x86/isel/vector_legalize.py` splits ZMM-sized arithmetic, and selection and
 allocation do not use the EVEX upper XMM bank. Missing word-mask stores,
 packed qword multiplication and those extra registers affect
@@ -1945,19 +1945,21 @@ function. Every stage walks the whole function at least once, and so does
 the verification after it (`verify_mir()`, on in `llpc` and
 `scripts/bench.py`), which costs several times each small pass
 (doc/benchmark_log.md, 2026-10-24). The passes' own walks have nothing to
-share: each collects its own operations, iterates to a fixpoint, or walks in
+share in general: each collects its own operations, iterates to a fixpoint, or walks in
 postorder, over the dominator tree or backwards, and each needs what the one
 before left. Merged passes (doc/passes.md) therefore run them as before and
-verify once. Every pass keeps its stage for `--run-pass`, `--start-*`,
+verify once. Call preparation now shares one snapshot and a target-selected
+registry in `isel.call_rewrite.rewrite_calls`; family priorities preserve the
+previous block creation order. Other merged passes keep their stages for `--run-pass`, `--start-*`,
 `--stop-*` and `--print-*`, which most of their `.mi` tests use.
 
 Merged:
 
-- `partially_inline_libcalls` to `expand_masked_memory`, the call expansions.
-  Their call sets are disjoint, but fusing their collection walks would change
-  the order: the tail-call duplication reads the libcall pass's cold `sqrt`
-  calls and runs before memory calls become loads and stores, and blocks
-  would be created and named in another order.
+- `rewrite_calls` and `duplicate_returns_for_tail_calls`. The former replaces
+  the four call-scanning passes with registered callbacks and shared helpers.
+  The latter stays separate after all call rewrites and reads their remaining
+  tail calls, including cold `sqrt` calls. `remove_unread_loads` also remains
+  separate; it does not dispatch calls.
 - `remove_unread_loads` and `cse_constants` (uses backwards, dominator tree).
 - `lower_x86_mir` to `split_x86_conditions`: each needs what the one before
   exposed (constant expressions, GEPs as `PtrAdd`, wide integer pairs).

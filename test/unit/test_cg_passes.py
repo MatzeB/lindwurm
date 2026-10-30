@@ -15,14 +15,11 @@ import pytest
 import cg_test
 import x86.passes as x86_passes
 from cg_test import CGContext, cg_function, cg_mir
+from isel.call_rewrite import rewrite_calls
 from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
-from isel.lower_memops import lower_memory_intrinsics
-from isel.masked_memory import expand_masked_memory
-from isel.memcmp import expand_memcmp
-from isel.partial_libcalls import partially_inline_libcalls
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
@@ -170,9 +167,7 @@ def test_transfer_capture_already_contains_infinite_loop_normalization() -> None
         0,
     )
     text = output.getvalue()
-    assert text.startswith(
-        f"// RUN: --run-pass={pass_name(partially_inline_libcalls)}\n"
-    )
+    assert text.startswith(f"// RUN: --run-pass={pass_name(rewrite_calls)}\n")
     assert "g.loop_infinite" in text
     assert "g.unreachable" in text
     assert all(
@@ -181,7 +176,7 @@ def test_transfer_capture_already_contains_infinite_loop_normalization() -> None
     )
     (function,) = parse_mir(StringIO(text)).functions
     cg_mir(
-        CGContext(StringIO(), {}, run_passes=(pass_name(partially_inline_libcalls),)),
+        CGContext(StringIO(), {}, run_passes=(pass_name(rewrite_calls),)),
         function,
     )
 
@@ -240,11 +235,8 @@ def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cg_test, "check_mir", lambda _f, where: checked.append(where))
     cg_function(CGContext(StringIO(), {}), _function(), 0)
     calls = [
-        partially_inline_libcalls,
-        expand_memcmp,
+        rewrite_calls,
         duplicate_returns_for_tail_calls,
-        lower_memory_intrinsics,
-        expand_masked_memory,
     ]
     assert checked[:3] == [
         f"after {pass_name(llvm2mir)}",
@@ -261,18 +253,20 @@ def test_merged_pass_failure_names_its_passes(
 ) -> None:
     errors = StringIO()
     monkeypatch.setattr("ir.verify.stderr", errors)
-    _replace_pipeline_pass(monkeypatch, "expand_masked_memory", _break_entry)
+    _replace_pipeline_pass(
+        monkeypatch, "duplicate_returns_for_tail_calls", _break_entry
+    )
     with pytest.raises(SystemExit) as error:
         cg_function(CGContext(StringIO(), {}), _function(), 0)
     assert error.value.code == 1
-    names = f"{pass_name(duplicate_returns_for_tail_calls)}, "
-    names += f"{pass_name(lower_memory_intrinsics)}, {pass_name(_break_entry)}"
-    assert f"after {pass_name(partially_inline_libcalls)}, " in errors.getvalue()
-    assert names in errors.getvalue()
+    assert (
+        f"after {pass_name(rewrite_calls)}, {pass_name(_break_entry)}"
+        in errors.getvalue()
+    )
 
 
 def test_stop_inside_merged_pass_verifies(monkeypatch: pytest.MonkeyPatch) -> None:
-    _replace_pipeline_pass(monkeypatch, "partially_inline_libcalls", _break_entry)
+    _replace_pipeline_pass(monkeypatch, "rewrite_calls", _break_entry)
     output = StringIO()
     run_ctx = PassRunContext(stop_after=pass_name(_break_entry))
     with pytest.raises(SystemExit) as error:
@@ -299,11 +293,8 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
     phases = [
         x86_strength_reduce,
         llvm2mir,
-        partially_inline_libcalls,
-        expand_memcmp,
+        rewrite_calls,
         duplicate_returns_for_tail_calls,
-        lower_memory_intrinsics,
-        expand_masked_memory,
         legalize_x86_vectors,
         remove_unread_loads,
         cse_constants,

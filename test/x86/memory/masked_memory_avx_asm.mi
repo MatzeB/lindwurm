@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // AVX2 masked loads and stores from masked_memory_avx.ll, run to emission:
 // vpmaskmovd/vpmaskmovq for integer lanes, vmaskmovps/vmaskmovpd for
 // floating-point ones, in YMM registers; a pass-through other than zero or

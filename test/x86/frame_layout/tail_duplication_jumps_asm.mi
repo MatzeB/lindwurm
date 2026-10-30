@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // After layout, a jump to a small block that jumps on takes a copy of it
 // (doc/tail_duplication.md, "After layout"): the paths of `f(1)` and `f(2)`
 // store 0 and jump to the loop themselves, and their shared block goes. The

@@ -780,7 +780,7 @@ amortize the AVX2 forms' input packing and vector-mask setup.
 The lanes must be float, double, i32, i64 or pointers, and there must be more than
 one; we also require a power of two of them. ScalarizeMaskedMemIntrin
 expands every other gather, as we do. The target answers this through the
-legality hook of `expand_masked_memory()` (`MaskedAccess`, x86's
+legality hook of `rewrite_masked_memory()` (`MaskedAccess`, x86's
 `_legal_gather_scatter()` in `x86/isel/memops.py`), with these rules.
 
 The gather selector uses AVX2 forms and their vector masks on AVX-512
@@ -793,7 +793,7 @@ A gather is kept as the generic operation `g.gather [align=A, scale=S]
 %base, %index, %mask, %passthru, %state`, which gives `%value, %state`. It
 corresponds to LLVM's `MGATHER` node: lane `i` loads from `base +
 sext(index[i]) * S`. `%base` is a scalar pointer, or null for none.
-`%index` is a vector of i32 or i64 lanes. `expand_masked_memory()` forms it
+`%index` is a vector of i32 or i64 lanes. `rewrite_masked_memory()` forms it
 from a kept call by taking the pointer vector apart through its chain of
 GEPs, as SelectionDAGBuilder's `getUniformBase()` and CodeGenPrepare's
 splitting of GEPs do, but for any number of indices. Constant-expression
@@ -834,7 +834,7 @@ a split load do, and their states are joined. With YMM pieces, a
 `<8 x i32>` result with an `<8 x i64>` index makes chunks of four lanes:
 an XMM result from a YMM index (`vpgatherqd`, as llc does in
 loop_unroll). A gather is never unrolled: unrolling it would take the lane
-expansion that `expand_masked_memory()` owns. For the YMM choice, a 256-bit
+expansion that `rewrite_masked_memory()` owns. For the YMM choice, a 256-bit
 gather is worth its register.
 
 ### Selection
@@ -1040,7 +1040,7 @@ Operations on legal types are legal where selection has a packed form
 | vector GEPs | unroll | vector `ptr_add` and `mul` |
 | `extractelement`/`insertelement` at a variable index | through a stack slot | with SSE4.1 an insert of float/double lanes as a select of a splat, as LLVM |
 | masked loads and stores | with AVX, legal on a power of two of whole XMM registers of 32- or 64-bit lanes (`vmaskmov*`), split into the pieces' width; the rest expanded before legalization | short ones widened, as LLVM does |
-| gathers | with fast AVX2 gathers, kept as `g.gather` and split; otherwise expanded before legalization (`expand_masked_memory()`) | |
+| gathers | with fast AVX2 gathers, kept as `g.gather` and split; otherwise expanded before legalization (`rewrite_masked_memory()`) | |
 | scatters | expanded before legalization | |
 
 ## Validation and future quality work

@@ -246,7 +246,7 @@ def rewrite_calls(function: MIFunction, rewrites: CallRewrites) -> bool:
 
     Callee payload/name lookup happens once per call; indirect and unregistered
     calls are left alone. Newly emitted calls are not revisited. Invalidated
-    snapshot entries are skipped. Per-family planning precedes any mutation.
+    snapshot entries are skipped. Callbacks plan each call before mutating it.
     """
     families: dict[int, list[_Call]] = {}
     for block in function:

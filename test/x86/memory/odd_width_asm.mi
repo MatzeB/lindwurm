@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // No x86 instruction loads or stores 3, 5, 6 or 7 bytes. Such an access
 // becomes power-of-two pieces, little end first, in the state chain
 // (x86/isel/lower_generic.py), as LLVM legalizes it: a load joins the pieces

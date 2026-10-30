@@ -130,12 +130,16 @@ Printing goes to `print_out` (stderr by default); the caller owns the stream.
 `cg_test.py` verifies every MIR result (`verify_mir()`, the first after-hook),
 and `llpc` and `scripts/bench.py` compile through it. For the small passes of
 the pipeline, verifying a result is a larger walk than the pass itself, and
-the passes' own walks have nothing to share: each collects the operations it
+most passes' own walks have nothing to share: each collects the operations it
 rewrites, iterates to a fixpoint, or walks in an order of its own (postorder,
 the dominator tree, uses backwards), and each needs what the one before it
 left. Fusing their loops would change the order in which they create and
 name blocks, and the assembly with it. A merged pass therefore runs its
 passes one after the other, unchanged, and verifies once, after the last.
+Call preparation is an exception: `isel.call_rewrite.rewrite_calls` collects
+direct calls once and dispatches registered callbacks. Its family priorities
+preserve expansion and block naming order; that is one pass, not a merged
+group of the former call-scanning passes (doc/isel.md, "Call rewrites").
 
 `merged(*stages)` from `passes/pipeline.py` builds one: every stage but the
 last has `Stage.verified` False. While such a stage runs, `verify_mir()`
@@ -155,8 +159,8 @@ still verified first:
 Every pass keeps its own stage, name and index, so `--run-pass`,
 `--start-*`, `--stop-*`, `--print-*` and captures are unchanged.
 
-The merged passes are the call expansions (`partially_inline_libcalls` to
-`expand_masked_memory`), `remove_unread_loads` with `cse_constants`, the
+The merged passes are `rewrite_calls` with the separate
+`duplicate_returns_for_tail_calls`, `remove_unread_loads` with `cse_constants`, the
 generic lowering (`lower_x86_mir` to `split_x86_conditions`), the ABI and
 scalar legalization (`plan_x86_abi` to `legalize_scalar_operations`),
 `x86_layout_frame` with `x86_prologue_epilogue`, and what runs after the
@@ -170,7 +174,7 @@ change of types between them.
 `llvm2mir` includes infinite-loop normalization before its after-hooks and
 verification run. There is no separate `end_infinite_loops` stage: a capture
 stopped after transfer already contains the never-taken exits and resumes at
-`partially_inline_libcalls`. Standalone MIR parsing leaves its input CFG as
+`rewrite_calls`. Standalone MIR parsing leaves its input CFG as
 written.
 
 ## Order before selection
@@ -186,10 +190,8 @@ removed, and by the checks in the last column.
 |---|---|---|---|
 | `x86_strength_reduce` (LLVM IR) | LLVM GEPs in loops | loop addresses as byte offsets | runs before the transfer |
 | `llvm2mir` | an LLVM function | unscheduled generic MIR with state and never-taken exits for infinite loops; GEPs, constant expressions, memory intrinsics and `<N x i1>` masks still there | every reachable block reaches an end (doc/infinite_loops.md) |
-| `partially_inline_libcalls` | generic MIR from the transfer | `llvm.sqrt` with a cold errno call | order |
+| `rewrite_calls` | generic MIR, memory intrinsics and `<N x i1>` masks from the transfer | target-registered scalar libcalls, memory comparisons, memory intrinsics and masked accesses rewritten; rejected/target-legal calls retained | registry callbacks check eligibility and plan before mutation |
 | `duplicate_returns_for_tail_calls` | the cold calls of the pass before | a `tail` call in its returning block, for `_match_tail_call()` | order |
-| `lower_memory_intrinsics` | before vector and scalar legalization | small `memcpy`/`memmove`/`memset` as loads and stores, possibly of integer vectors | order |
-| `expand_masked_memory` | masks still `<N x i1>`; before vector legalization | masked accesses the target does not keep as ordinary ones | order |
 | `legalize_x86_vectors` | the above; within it: `lower_wide_integer_bitcasts()` first (the generic legalizer cannot scalarize a cast that changes lane count), then the mask pass, then `lower_masked_memory_masks()`, then `legalize_vectors()` | i128-vector bitcasts as `<2 x i64>` with integer pairs; masks as integer lanes; every vector a legal piece, except at function and call boundaries | order within `legalize_x86_vectors()`; `lower_wide_integers` names a leftover wide bitcast |
 | `cse_constants` | — | shared constants and globals, which switch lowering compares by SSA identity | order (a missed sharing costs code, not correctness) |
 | `lower_x86_switches` | integer selectors of 1 to 64 bits | no `switch` left | raises on wider selectors |

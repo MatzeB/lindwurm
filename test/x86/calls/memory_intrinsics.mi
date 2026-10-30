@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.lower_memops.lower_memory_intrinsics
+// RUN: --run-pass=isel.call_rewrite.rewrite_calls
 // _memcpy/_memmove become the corresponding libc calls; _memset extends
 // its byte fill to int. All three omit the intrinsic-only volatile argument
 // and preserve destination, source/fill, length and memory-state ordering.

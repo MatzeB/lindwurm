@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // Without the store beyond the six-byte array (out_of_bounds_store.ll), the
 // caller's R15 and R14 stay in their pushed slots, which the unwind rows
 // name at each call. @bounds keeps the two stores within its array.

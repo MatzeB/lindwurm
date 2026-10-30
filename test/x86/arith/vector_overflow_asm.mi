@@ -1,4 +1,4 @@
-// RUN: --check-regalloc --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --check-regalloc --start-before=isel.call_rewrite.rewrite_calls
 // Arithmetic with an overflow flag on vectors: a sum or difference and a
 // compare of lanes, products of words as pmullw and pmulhw/pmulhuw, of
 // bytes and dwords in twice the width, of qwords one mul and seto per lane;

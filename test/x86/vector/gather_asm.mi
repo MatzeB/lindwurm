@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // The assembly of gather.ll's gathers (doc/x86_vectors.md, "Gathers"):
 // one form for each lane and index width. @column's second gather shares
 // the first one's index, its rows 512 bytes further in the displacement;

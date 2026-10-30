@@ -12,13 +12,27 @@ from isel import call_rewrite
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.call_rewrite import CallRewrites, RewriteContext, rewrite_calls
+from isel.lower_memops import register_memory_intrinsics
+from isel.masked_memory import register_masked_memory
+from isel.memcmp import register_memcmp
+from isel.partial_libcalls import register_partial_libcalls
 from isel.rewrite import emit_before, replace_call, replace_pure
 from isel.split_block import BlockNames
 from llvm_ir.types import FunctionType, IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from mir.print import print_file
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir
+from x86.isel.call_rewrites import x86_call_rewrites
+from x86.isel.lower_generic import x86_fast_sqrt
+from x86.isel.memops import (
+    masked_memory_legality,
+    memcmp_policy,
+    memory_lowering_policy,
+)
+from x86.policy import x86_policy
+from x86.print import print_context
 
 I64 = IntegerType(64)
 
@@ -38,8 +52,8 @@ entry:
 """
 
 
-def _function() -> MIFunction:
-    module = parse(StringIO(SOURCE))
+def _function(source: str = SOURCE) -> MIFunction:
+    module = parse(StringIO(source))
     assert module is not None
     return transfer_to_mir(next(f for f in module.functions if f))
 
@@ -109,13 +123,14 @@ def test_declined_exact_key_does_not_try_less_specific_prefix() -> None:
     assert seen == [("exact", "foo"), ("prefix", "foo.vector")]
 
 
+def _unexpected_names(_function: MIFunction) -> BlockNames:
+    raise AssertionError("Block names must be lazy")
+
+
 def test_no_match_or_indirect_call_does_not_create_block_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def forbidden(_function: MIFunction) -> BlockNames:
-        raise AssertionError("Block names must be lazy")
-
-    monkeypatch.setattr(call_rewrite, "BlockNames", forbidden)
+    monkeypatch.setattr(call_rewrite, "BlockNames", _unexpected_names)
     function = _function()
     assert not rewrite_calls(function, CallRewrites())
     rewrites = CallRewrites()
@@ -207,3 +222,58 @@ def test_new_calls_are_not_revisited() -> None:
     assert callback.visited == ["foo", "foo.vector"]
     assert sum(op.name is ops.I_Call for block in function for op in block) == 4
     _verify(function)
+
+
+MIXED = """
+target triple = "x86_64-unknown-linux-gnu"
+declare double @sqrt(double)
+declare i32 @memcmp(ptr, ptr, i64)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare <2 x double> @llvm.masked.load.v2f64.p0(ptr, i32, <2 x i1>, <2 x double>)
+define double @mixed(ptr %p, ptr %q, i1 %bit, double %x) {
+entry:
+ %mask0 = insertelement <2 x i1> poison, i1 %bit, i32 0
+ %mask = insertelement <2 x i1> %mask0, i1 %bit, i32 1
+ %v = call <2 x double> @llvm.masked.load.v2f64.p0(
+     ptr %p, i32 8, <2 x i1> %mask, <2 x double> poison)
+ %a = call i32 @memcmp(ptr %p, ptr %q, i64 15)
+ %r = call double @sqrt(double %x)
+ call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 31, i1 false)
+ %b = call i32 @memcmp(ptr %q, ptr %p, i64 7)
+ %s = call double @sqrt(double %r)
+ %lane = extractelement <2 x double> %v, i32 0
+ %sum = add i32 %a, %b
+ %number = sitofp i32 %sum to double
+ %first = fadd double %number, %lane
+ %result = fadd double %first, %s
+ ret double %result
+}
+"""
+
+
+def _text(function: MIFunction) -> str:
+    assert function.module is not None
+    output = StringIO()
+    print_file(print_context(output), function.module)
+    return output.getvalue()
+
+
+def test_family_priority_matches_separate_snapshots_after_block_splits() -> None:
+    separate, combined = _function(MIXED), _function(MIXED)
+    module = parse(StringIO(MIXED))
+    assert module is not None
+    policy = x86_policy(next(f for f in module.functions if f))
+    scalar = CallRewrites()
+    register_partial_libcalls(scalar, x86_fast_sqrt)
+    comparison = CallRewrites()
+    register_memcmp(comparison, memcmp_policy(policy))
+    memory = CallRewrites()
+    register_memory_intrinsics(memory, memory_lowering_policy(policy))
+    masked = CallRewrites()
+    register_masked_memory(masked, masked_memory_legality(policy))
+    for rewrites in (scalar, comparison, memory, masked):
+        rewrite_calls(separate, rewrites)
+    assert rewrite_calls(combined, x86_call_rewrites(policy))
+    _verify(separate)
+    _verify(combined)
+    assert _text(combined) == _text(separate)

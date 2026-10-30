@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --check-regalloc --asm=full
+// RUN: --start-before=isel.call_rewrite.rewrite_calls --check-regalloc --asm=full
 // Keep: shrink wrapping, allocation and epilogue placement on fast/slow paths.
 //
 // The entry comparison uses the incoming argument directly. Only the slow path

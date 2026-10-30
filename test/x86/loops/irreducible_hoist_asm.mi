@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // Strength reduction hoists what a loop does not vary out of every enclosing
 // loop, to its preheader (llvm_transform/lsr_expand.py). The loop analysis
 // also calls an irreducible cycle a loop; here the cycle around the inner loop

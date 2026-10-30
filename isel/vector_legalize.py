@@ -516,7 +516,7 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
     ):
         pass
     elif lanes and name is ops.I_Gather:
-        # Its lanes are the expansion's (`expand_masked_memory()`).
+        # Its lanes are the expansion's (`rewrite_masked_memory()`).
         return "Cannot unroll a gather"
     elif lanes and name is ops.I_Call:
         target = _call_name(operation)

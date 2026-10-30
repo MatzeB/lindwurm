@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // `llvm.fshl` and `llvm.fshr` of bytes and words, as llc selects them
 // (x86/isel/__init__.py, isel/expand.py): a rotate is `rolb`/`rorb` or
 // `rolw`/`rorw`; a funnel of two words is `shldw`/`shrdw`, its variable count

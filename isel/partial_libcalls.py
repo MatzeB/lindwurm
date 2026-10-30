@@ -1,7 +1,7 @@
 """Inline the common case of `sqrt` and `sqrtf` calls in generic MIR, as
 LLVM's PartiallyInlineLibCalls does.
 
-`partially_inline_libcalls()` runs on unscheduled generic MIR right after
+`rewrite_sqrt_libcall()` is registered on unscheduled generic MIR right after
 the transfer. A call to the C library's `sqrt` or `sqrtf` that may set
 `errno` becomes the square root instruction (`llvm.sqrt`), and only where
 the argument is negative or NaN, where the instruction's NaN result is
@@ -25,7 +25,7 @@ roundings `floor`, `ceil`, `trunc`, `rint`, `nearbyint` and `roundeven`
 with their `f` forms, which never set `errno`.
 
 A call qualifies as LLVM's TargetLibraryInfo would recognize it
-(`library_function()`, which isel/memcmp.py shares): the callee has
+(`RewriteContext.library_function()`): the callee has
 external linkage and the prototype of the C function, the call is not
 `nobuiltin`, `strictfp` or `musttail` and has no operand bundles, and the
 calling function has neither `"no-builtins"` nor `"no-builtin-NAME"` for
@@ -52,7 +52,6 @@ from isel.call_rewrite import (
     CallRewrites,
     RewriteContext,
     call_writes_memory,
-    rewrite_calls,
 )
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import (
@@ -182,10 +181,3 @@ def register_partial_libcalls(
     callback = partial(rewrite_sqrt_libcall, fast_sqrt=fast_sqrt)
     for name in _INTRINSICS:
         rewrites.register(name, callback, priority=priority)
-
-
-def partially_inline_libcalls(function: MIFunction, fast_sqrt: FastSqrt) -> bool:
-    """Apply only the scalar-math library rewrite family."""
-    rewrites = CallRewrites()
-    register_partial_libcalls(rewrites, fast_sqrt)
-    return rewrite_calls(function, rewrites)

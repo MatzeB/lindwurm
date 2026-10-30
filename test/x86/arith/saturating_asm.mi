@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --function=sadd16 --function=ssub16 --function=uadd32 --function=sadd64 --function=usub8 --function=ctpop4
+// RUN: --start-before=isel.call_rewrite.rewrite_calls --function=sadd16 --function=ssub16 --function=uadd32 --function=sadd64 --function=usub8 --function=ctpop4
 // Saturating addition and subtraction wrap and then select the bound where
 // they overflowed (isel/expand.py, as LLVM's expandAddSubSat()): the unsigned
 // forms compare the result with an operand, the signed ones test the signs of

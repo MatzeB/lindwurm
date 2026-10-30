@@ -1,6 +1,6 @@
 """Recognize ordinary memory intrinsics and expand bounded constant sizes.
 
-`lower_memory_intrinsics()` rewrites unscheduled generic MIR before vector
+`rewrite_memory_intrinsic()` rewrites unscheduled generic MIR before vector
 and scalar legalization. The policy supplies scalar/vector access types and
 required alignments. Memcpy uses parallel load-to-store chains, joined at the
 end; memset uses parallel stores. Memmove joins all reads before a serial

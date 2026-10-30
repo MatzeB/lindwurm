@@ -3,11 +3,11 @@
 LLVM's getOptimalMemOpType and store budgets guide this policy. See
 doc/x86_isel.md for the comparison with LLVM.
 
-`memcmp_policy()` gives `expand_memcmp()` LLVM's x86 choices
+`memcmp_policy()` gives `rewrite_memcmp()` LLVM's x86 choices
 (`X86TTIImpl::enableMemCmpExpansion()`): two load pairs, vector widths for
 equality only.
 
-`masked_memory_legality()` is the hook of `expand_masked_memory()`: the
+`masked_memory_legality()` is the hook of `rewrite_masked_memory()`: the
 masked loads, stores, gathers and scatters that x86 selects as they are,
 after LLVM's `X86TTIImpl::isLegalMaskedLoad` and `isLegalMaskedGather`.
 """

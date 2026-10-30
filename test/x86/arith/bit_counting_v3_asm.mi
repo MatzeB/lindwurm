@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // Keep: bit counting for x86-64-v3 with LZCNT, TZCNT (BMI) and POPCNT, as llc
 // selects it. lzcnt counts an i8 in 32 bits less 24; tzcnt sets the bit
 // above an i8 or i16 unless zero is poison. A load only the count reads

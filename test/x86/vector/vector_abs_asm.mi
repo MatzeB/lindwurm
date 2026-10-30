@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // Lane-wise llvm.abs without its own instruction becomes (x ^ s) - s in
 // vector legalization, s the sign in every bit: psrad for dwords, pshufd of
 // the high dwords and psrad for qwords on SSE2; with SSE4.1 qwords blend

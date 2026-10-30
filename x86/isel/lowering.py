@@ -6,13 +6,10 @@ selection itself accepts only MIR; this driver owns the LLVM frontend.
 
 from __future__ import annotations
 
+from isel.call_rewrite import rewrite_calls
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
-from isel.lower_memops import lower_memory_intrinsics
-from isel.masked_memory import expand_masked_memory
-from isel.memcmp import expand_memcmp
-from isel.partial_libcalls import partially_inline_libcalls
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers
@@ -22,15 +19,11 @@ from mir.mimodule import MIModule
 from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
+from x86.isel.call_rewrites import x86_call_rewrites
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION, X86_WIDE_INTEGERS
-from x86.isel.lower_generic import lower_x86_mir, x86_fast_sqrt
+from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
-from x86.isel.memops import (
-    masked_memory_legality,
-    memcmp_policy,
-    memory_lowering_policy,
-)
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.policy import X86Policy
 from x86.strength_reduction import x86_strength_reduce
@@ -55,13 +48,8 @@ def lower_to_x86(
     )
     x86_strength_reduce(source, policy)
     function = llvm2mir(source, module=module, parallel_loads=parallel_loads)
-    partially_inline_libcalls(function, x86_fast_sqrt)
-    expand_memcmp(function, memcmp_policy(policy))
+    rewrite_calls(function, x86_call_rewrites(policy, parallel_loads))
     duplicate_returns_for_tail_calls(function)
-    lower_memory_intrinsics(
-        function, memory_lowering_policy(policy), parallel_loads=parallel_loads
-    )
-    expand_masked_memory(function, masked_memory_legality(policy))
     legalize_x86_vectors(function, policy, parallel_loads=parallel_loads)
     if remove_unread:
         remove_unread_loads(function)

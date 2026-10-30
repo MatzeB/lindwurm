@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --asm=full
+// RUN: --start-before=isel.call_rewrite.rewrite_calls --asm=full
 // Strength reduction rewrites a landing pad's phi operand in front of the
 // invoke instead of splitting the unwind edge (doc/strength_reduction.md),
 // which left the landing block without its invokes (7zip).

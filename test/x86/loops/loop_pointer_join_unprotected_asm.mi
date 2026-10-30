@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls --check-regalloc --no-x86-isel-am-protect --asm=full
+// RUN: --start-before=isel.call_rewrite.rewrite_calls --check-regalloc --no-x86-isel-am-protect --asm=full
 // Keep: address protection, two schedulers and allocation interact.
 //
 // Here without address protection.

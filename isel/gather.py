@@ -1,7 +1,7 @@
 """Gathers a target keeps: `llvm.masked.gather` as `g.gather`.
 
 `form_gather()` replaces a call of `llvm.masked.gather` that the target's
-legality hook keeps (`expand_masked_memory()`) with the generic operation
+legality hook keeps (`rewrite_masked_memory()`) with the generic operation
 
     %value, %state = g.gather [align=A, scale=S] %base, %index, %mask,
                                                  %passthru, %state
@@ -28,7 +28,7 @@ so a table-row vector never needs a vector of absolute addresses:
 - pointers that are no GEP of a scalar base become the index as integers,
   with no base.
 
-`expand_masked_memory()` forms a gather under a constant mask at once,
+`rewrite_masked_memory()` forms a gather under a constant mask at once,
 with that `<N x i1>` constant. One under a variable mask waits for the mask
 pass to give the mask the lane width of the data
 (`lower_masked_memory_masks()`), and then reads it as integers whose sign

@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.masked_memory.expand_masked_memory
+// RUN: --run-pass=isel.call_rewrite.rewrite_calls
 // Gathers and scatters a mask may turn lanes off of, from masked_gather.ll:
 // like masked loads and stores (masked_memory.mi), each active lane is a
 // scalar access, behind a branch on its mask bit when the mask is variable,

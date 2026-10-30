@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --run-pass=isel.call_rewrite.rewrite_calls
 // A call of sqrt or sqrtf that may set errno becomes llvm.sqrt, with the call
 // kept on a branch for negative and NaN arguments, predicted as rarely taken
 // as an unordered comparison. What reads the result moves into the join: the

@@ -296,7 +296,7 @@ together (`_reassemble_for_others()`).
 As in LLVM, intrinsics the target has no instruction for become other
 vector operations before types are legalized, independent of them:
 
-- `expand_masked_memory()` (`isel/masked_memory.py`): masked loads and
+- `rewrite_masked_memory()` (`isel/masked_memory.py`): masked loads and
   stores, gathers and scatters, all-active gathers included (step 6): one
   scalar load per lane and `insertelement`, as ScalarizeMaskedMemIntrin
   does, except for the calls the target keeps through its legality hook.
@@ -519,7 +519,7 @@ code shows in the existing captures and is checked there.
    same on generic MIR, for `insertvalue`, `extractvalue`, aggregate loads,
    stores, block arguments and selects, is the way to support them.
 6. **Gathers** (done). All-active gathers expand in
-   `expand_masked_memory()` with the other masked accesses: one load per
+   `rewrite_masked_memory()` with the other masked accesses: one load per
    lane from the call's incoming state, their states joined; vector
    legalization has no gather rule left (test/x86/memory/masked_gather.mi).
 7. **Widening** (done). `TypeAction.WIDEN`: the policy's pieces may hold

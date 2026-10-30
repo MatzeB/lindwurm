@@ -968,13 +968,50 @@ source element types into byte arrays
 always makes the scale arithmetic. LLVM's SelectionDAG and GlobalISel still
 take general GEPs; the explicit normal form is this project's choice.
 
+## Call rewrites
+
+`isel/call_rewrite.py:rewrite_calls(function, rewrites)` is the single call
+preparation pass over unscheduled generic MIR, before vector and scalar
+legalization. Targets construct a `CallRewrites` registry and choose which
+families and policies to register. The registry has exact callee keys
+(`register`) and overloaded-intrinsic prefixes (`register_prefix`). An exact
+key wins; otherwise the longest matching prefix wins. Callbacks for that key
+run in registration order until one returns True. Declining the selected key
+does not fall back to a less specific key.
+
+The pass snapshots direct `I_Call` operations and resolves each callee once.
+Indirect or unregistered calls remain untouched; invalidated snapshot entries
+are skipped, and newly emitted calls are not revisited. A callback receives
+`RewriteContext` with the function, resolved callee/name and lazy shared
+`BlockNames`. Its `library_function` helper applies prototype, linkage,
+builtin-disabling, strict-FP, bundle and musttail checks without resolving the
+callee again. Callbacks finish eligibility checks and planning before mutation,
+and return True when they remove, replace or rewrite a call.
+
+Callbacks normally follow snapshot program order. Optional ascending family
+priorities preserve the old expansion order where block splits and names
+matter. Between families, pending calls are bucketed by their current block:
+an earlier rewrite may have moved them, but another operation scan is not
+needed. Within a family, the snapshot order remains intact. All families
+share the lazy name allocator, so later families see already reserved names.
+
+The supplied registration helpers cover scalar math libcalls, memory
+comparisons, ordinary/inline memory intrinsics and masked accesses. Their
+existing `FastSqrt`, `MemCmpPolicy`, `MemoryLoweringPolicy` and
+`MaskedMemoryLegality` hooks still decide eligibility and expansion. Targets
+can register a subset or their own callbacks. Common value/state construction,
+alignment and constant-source helpers live in `isel/rewrite.py` rather than a
+sibling pass. Tail-return duplication follows this pass separately; unread-load
+removal and masked-mask lowering after vector legalization remain separate too.
+
 ## Small memory intrinsics
 
-`isel/lower_memops.py:lower_memory_intrinsics()` expands ordinary nonvolatile
+`isel/lower_memops.py:rewrite_memory_intrinsic()` expands ordinary nonvolatile
 `llvm.memcpy`, `llvm.memmove` and `llvm.memset` calls in address space zero.
 It rewrites unscheduled generic MIR immediately after `llvm2mir`, before vector
-and scalar legalization. `--stop-after=lower_memory_intrinsics` exposes the
-result. The original LLVM function remains unchanged.
+and scalar legalization, as a registered call rewrite.
+`--stop-after=isel.call_rewrite.rewrite_calls` exposes the result of the
+registered families. The original LLVM function remains unchanged.
 The target supplies a `MemoryLoweringPolicy`: a byte limit, copy/set store
 budgets, and a descending tuple of `MemOpAccess(type, minimum_alignment)`.
 Types can be integer scalars or fixed integer vectors of any power-of-two byte
@@ -1068,13 +1105,14 @@ instruction legalization remain separate from this pass.
 
 ## Comparing memory
 
-`isel/memcmp.py:expand_memcmp()` expands `memcmp` and `bcmp` calls of small
+`isel/memcmp.py:rewrite_memcmp()` expands `memcmp` and `bcmp` calls of small
 constant sizes into loads and comparisons, as LLVM's
 [`ExpandMemCmp`](https://github.com/llvm/llvm-project/blob/f613ead38efdc327c78d4b00f9195e84092c2d57/llvm/lib/Transforms/Scalar/ExpandMemCmp.cpp)
 pass does before LLVM's instruction selection. It runs on unscheduled
-generic MIR after `partially_inline_libcalls()`, before tail returns are
-duplicated and memory intrinsics expand. A call qualifies as for that
-pass (`library_function()`, TargetLibraryInfo's checks): it calls the
+generic MIR as a registered callback. Its family follows scalar libcalls
+and precedes memory intrinsics. Tail returns are duplicated after the whole
+call-rewrite pass. A call qualifies through `RewriteContext.library_function`
+(TargetLibraryInfo's checks): it calls the
 external C function with its prototype, is not `nobuiltin` and has no
 bundles, the calling function has neither `"no-builtins"` nor
 `"no-builtin-memcmp"` (or `-bcmp`), clang's -fno-builtin, as
@@ -1130,9 +1168,10 @@ compares in one block here.
 
 ## Masked memory intrinsics
 
-`isel/masked_memory.py:expand_masked_memory()` replaces `llvm.masked.load`
+`isel/masked_memory.py:rewrite_masked_memory()` replaces `llvm.masked.load`
 and `llvm.masked.store` with ordinary memory operations before vector
-legalization, for targets without masked memory instructions, as LLVM's
+legalization, as a registered callback for targets without masked memory
+instructions, as LLVM's
 `ScalarizeMaskedMemIntrin` does. Clang's vectorizer uses them for the
 remainder of a loop: the lanes past its end must not be touched, as they may
 lie outside the object, so the expansion may access only the active lanes.
@@ -1188,8 +1227,8 @@ C's `sqrt` and `sqrtf` set `errno` to `EDOM` for a negative argument, so
 unless clang was told `-fno-math-errno` the call reaches the backend as a
 call, `memory(errnomem: write)`, and not as `llvm.sqrt`. Compiled as a call
 it costs the call and, worse, the spills and reloads of every value live
-across it. `isel/partial_libcalls.py:partially_inline_libcalls()` runs right
-after the transfer and does what LLVM's PartiallyInlineLibCalls IR pass does
+across it. `isel/partial_libcalls.py:rewrite_sqrt_libcall()` runs as a
+registered callback after the transfer and does what LLVM's PartiallyInlineLibCalls IR pass does
 in its codegen pipeline:
 
     %r = call llvm.sqrt(%x)              // the instruction

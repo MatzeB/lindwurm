@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.partial_libcalls.partially_inline_libcalls
+// RUN: --start-before=isel.call_rewrite.rewrite_calls
 // Vectors of integer lanes no register holds from odd_lanes_avx.ll, run to
 // emission with AVX2: the lanes go one by one (doc/vector_legalization.md,
 // "Type actions"), the two-bit lanes of a compare from its lanes' scalar
