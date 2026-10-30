@@ -5,12 +5,17 @@ belong to real blocks with explicit state. Constant-expression and aggregate
 children are exposed before legalization, including typed GEPs with symbolic
 indices for the generic GEP rewrite; selection never builds scratch MIR.
 Run after vector legalization and before rewrite_generic_mir.
+The keyed registry preserves first-match ordering and complete fixpoint rescans;
+dynamic-stack/division/FMA preparation and TLS finishing remain separate steps.
 
-Function-level layout queries require an owning MIR module.
+Registered callbacks require their opcode/callee keys to match; they do not
+repeat those checks. Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from functools import partial
 from math import gcd
 
 from ir.ir import Operation, Value
@@ -40,6 +45,7 @@ from isel.rewrite import (
     replace_call,
     replace_pure,
 )
+from isel.rewriter import RewriteContext, Rewrites
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     Constant,
@@ -57,7 +63,6 @@ from llvm_ir.constants import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.float_format import FORMATS, FloatClass, decode
-from llvm_ir.function import Function
 from llvm_ir.gep import decompose_gep
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import (
@@ -103,6 +108,11 @@ _LIBM = frozenset(
 )
 
 
+@dataclass(slots=True)
+class X86LoweringContext(RewriteContext):
+    layout: DataLayout
+
+
 def _emit_runtime_call(
     anchor: Operation, name: str, typ: Type, arguments: tuple[Value | Operation, ...]
 ) -> Operation:
@@ -129,14 +139,10 @@ def _emit_runtime_call(
     )
 
 
-def _lower_call(operation: Operation, policy: X86Policy) -> bool:
-    if operation.name is not ops.I_Call:
-        return False
-    target = g.payload(operation.operands[0].value)
-    if not isinstance(target, Function) or not target.isIntrinsic():
-        return False
-    name = target.name
-    assert name is not None
+def _lower_call(
+    ctx: X86LoweringContext, operation: Operation, policy: X86Policy
+) -> bool:
+    name = ctx.callee_name(operation)
     if g.attr(operation, "bundles"):
         return False
     if name.startswith(("llvm.memcpy.", "llvm.memmove.", "llvm.memset.")):
@@ -246,9 +252,8 @@ def _zero(typ: Type) -> Constant:
     return ConstantAggregateZero(typ)
 
 
-def _lower_constant(operation: Operation, layout: DataLayout) -> bool:
-    if operation.name is not ops.I_Constant:
-        return False
+def _lower_constant(ctx: X86LoweringContext, operation: Operation) -> bool:
+    layout = ctx.layout
     constant = g.payload(operation.results[0])
     assert isinstance(constant, Constant)
     typ = constant.type
@@ -327,22 +332,15 @@ _I128_DIVISION = {
 }
 
 
-def _lower_i128_runtime(operation: Operation, function: MIFunction) -> bool:
+def _lower_i128_runtime(ctx: X86LoweringContext, operation: Operation) -> bool:
     """Use compiler runtime helpers for i128 division and float conversions.
 
     Divisions keep their input/output state, including unused results. Pure
     conversions use an arbitrary state like frem: the helper introduces no
     source-visible memory effect and its data result orders its consumers.
     """
+    function = ctx.function
     name = operation.name
-    if name not in (
-        *_I128_DIVISION,
-        ops.I_SIToFP,
-        ops.I_UIToFP,
-        ops.I_FPToSI,
-        ops.I_FPToUI,
-    ):
-        return False
     typ = g.value_type(operation.results[0])
     arguments = tuple(g.data_inputs(operation))
     wide = IntegerType(128)
@@ -376,13 +374,8 @@ def _lower_i128_runtime(operation: Operation, function: MIFunction) -> bool:
     return True
 
 
-def _lower_float_helpers(operation: Operation) -> bool:
-    if operation.name not in (ops.I_Call, ops.I_FNeg, ops.I_FPToUI):
-        return False
-    if operation.name is ops.I_Call and (
-        not isinstance(g.payload(operation.operands[0].value), Function)
-        or g.attr(operation, "bundles")
-    ):
+def _lower_float_helpers(ctx: X86LoweringContext, operation: Operation) -> bool:
+    if operation.name is ops.I_Call and g.attr(operation, "bundles"):
         return False
     typ = (
         g.attr(operation, "function_type").return_type
@@ -395,9 +388,7 @@ def _lower_float_helpers(operation: Operation) -> bool:
         result = emit_before(
             operation, I_FloatNeg, typ, (operand, ConstantFP(typ, bits))
         )
-    elif operation.name is ops.I_Call and g.attr(
-        operation.operands[0].value, "name"
-    ) in ("llvm.fabs.f32", "llvm.fabs.f64"):
+    elif ctx.callee_name(operation) in ("llvm.fabs.f32", "llvm.fabs.f64"):
         arguments = g.call_arguments(operation)
         if (
             typ not in (typ_float, typ_double)
@@ -409,9 +400,7 @@ def _lower_float_helpers(operation: Operation) -> bool:
         result = emit_before(
             operation, I_FloatAbs, typ, (arguments[0], ConstantFP(typ, bits))
         )
-    elif operation.name is ops.I_Call and g.attr(
-        operation.operands[0].value, "name"
-    ) in ("llvm.copysign.f32", "llvm.copysign.f64"):
+    elif ctx.callee_name(operation) in ("llvm.copysign.f32", "llvm.copysign.f64"):
         arguments = g.call_arguments(operation)
         if (
             typ not in (typ_float, typ_double)
@@ -444,9 +433,7 @@ def _lower_float_helpers(operation: Operation) -> bool:
     return True
 
 
-def _lower_resume(operation: Operation) -> bool:
-    if operation.name is not ops.I_Resume:
-        return False
+def _lower_resume(_ctx: X86LoweringContext, operation: Operation) -> bool:
     exception = emit_before(
         operation,
         ops.I_ExtractValue,
@@ -513,16 +500,10 @@ def exception_type_ids(function: MIFunction) -> dict[object, int]:
     return ids
 
 
-def _lower_type_id(operation: Operation, function: MIFunction) -> bool:
+def _lower_type_id(ctx: X86LoweringContext, operation: Operation) -> bool:
     """`llvm.eh.typeid.for` is the constant type ID of its type info, the
     selector value a landing pad compares the unwinder's against."""
-    if operation.name is not ops.I_Call:
-        return False
-    target = g.payload(operation.operands[0].value)
-    if not isinstance(target, Function) or not (target.name or "").startswith(
-        "llvm.eh.typeid.for"
-    ):
-        return False
+    function = ctx.function
     (argument,) = g.call_arguments(operation)
     type_info = g.payload(argument)
     if isinstance(type_info, ConstantPointerNull):
@@ -535,21 +516,14 @@ def _lower_type_id(operation: Operation, function: MIFunction) -> bool:
     return True
 
 
-def _lower_modf(operation: Operation, function: MIFunction) -> bool:
+def _lower_modf(ctx: X86LoweringContext, operation: Operation) -> bool:
     """`llvm.modf` calls libm's `modf` (`modff` for float), which returns
     the fractional part and stores the integral one through its pointer
     argument: a slot of the frame, read back after the call. The pair is
     built with insertvalue, which simplification folds into the
     extractvalues that read it."""
-    if operation.name is not ops.I_Call:
-        return False
-    target = g.payload(operation.operands[0].value)
-    if not isinstance(target, Function) or target.name not in (
-        "llvm.modf.f64",
-        "llvm.modf.f32",
-    ):
-        return False
-    typ = typ_double if target.name == "llvm.modf.f64" else typ_float
+    function = ctx.function
+    typ = typ_double if ctx.callee_name(operation) == "llvm.modf.f64" else typ_float
     (argument,) = g.call_arguments(operation)
     entry = function.entry()
     slot = emit(
@@ -597,15 +571,14 @@ def _lower_modf(operation: Operation, function: MIFunction) -> bool:
     return True
 
 
-def _lower_frem(operation: Operation, function: MIFunction) -> bool:
+def _lower_frem(ctx: X86LoweringContext, operation: Operation) -> bool:
     """A scalar `frem` calls libm's `fmod` (`fmodf` for float), which
     computes the same remainder, truncated toward zero with the sign of the
     dividend. Like LLVM's libcall from the entry chain, the call takes the
     ARBITRARY state: `frem` is pure, and `fmod` at most sets `errno`, which
     LLVM does not order either. Vector legalization has unrolled vector
     `frem` into these; extended precision uses `fmodl`."""
-    if operation.name is not ops.I_FRem:
-        return False
+    function = ctx.function
     typ = g.value_type(operation.results[0])
     if typ not in (typ_float, typ_double, typ_x86_fp80):
         return False
@@ -644,7 +617,7 @@ def _piece_address(anchor: Operation, address: Value, offset: int) -> Value:
     ).results[0]
 
 
-def _split_odd_memory(operation: Operation) -> bool:
+def _split_odd_memory(_ctx: X86LoweringContext, operation: Operation) -> bool:
     """A load or store of an integer of 17 to 63 bits other than 32, which
     no x86 instruction accesses, as power-of-two pieces of its store size in
     the state chain, little end first, as LLVM legalizes it: a load joins
@@ -652,12 +625,10 @@ def _split_odd_memory(operation: Operation) -> bool:
     down for each. A width of no whole bytes goes through the integer of its
     store size, `i28` through `i32`, `i36` through `i40`: the load truncates
     to it, the store zero-extends from it, as LLVM promotes them."""
-    if operation.name is ops.I_Load:
-        original = g.value_type(operation.results[0])
-    elif operation.name is ops.I_Store:
-        original = g.value_type(operation.operands[0].value)
-    else:
-        return False
+    loading = operation.name is ops.I_Load
+    original = g.value_type(
+        operation.results[0] if loading else operation.operands[0].value
+    )
     if not isinstance(original, IntegerType) or original.bits in (8, 16, 32, 64):
         return False
     if not 16 < original.bits < 64:
@@ -667,7 +638,6 @@ def _split_odd_memory(operation: Operation) -> bool:
     typ = IntegerType((original.bits + 7) // 8 * 8)
     align = g.attr(operation, "align") or 1
     state = input_state(operation)
-    loading = operation.name is ops.I_Load
     address = operation.operands[0 if loading else 1].value
     value: Value | Operation | None = None
     stored_value: Value | Operation = (
@@ -728,14 +698,12 @@ def _split_odd_memory(operation: Operation) -> bool:
     return True
 
 
-def _split_struct_select(operation: Operation) -> bool:
+def _split_struct_select(_ctx: X86LoweringContext, operation: Operation) -> bool:
     """A `select` of structs selects member by member, as SelectionDAG
     splits it (Olden/mst picks one of two `{ ptr, i32 }` results): an
     extractvalue of each side and a select for each member, the struct
     built again with insertvalue, which simplification folds into the
     extractvalues that read it."""
-    if operation.name is not ops.I_Select:
-        return False
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, StructType):
         return False
@@ -771,16 +739,15 @@ def _splat(typ: VectorType, bits: int, value: int) -> ConstantVector:
 
 
 def expand_round(operation: Operation, policy: X86Policy) -> bool:
-    """`llvm.round` of float or double, or of vectors of them, as LLVM's
-    x86 LowerFROUND does with SSE4.1: `trunc(x + copysign(0.5 - ulp, x))`,
+    """Expand a generic call to `llvm.round` (callers enforce `I_Call`).
+
+    Float or double, or vectors of them, follow LLVM's x86 LowerFROUND
+    with SSE4.1: `trunc(x + copysign(0.5 - ulp, x))`,
     the call retargeted to `llvm.trunc`, `roundsd`/`roundpd` with
     immediate 11. Scalars take the sign through `FloatSign`/`FloatOr` in
     an XMM register; vectors through integer `and`/`or`, which vector
     legalization keeps packed."""
-    if (
-        operation.name is not ops.I_Call
-        or X86Feature.FeatureSSE41 not in policy.features
-    ):
+    if X86Feature.FeatureSSE41 not in policy.features:
         return False
     name = g.attr(operation.operands[0].value, "name", "") or ""
     parts = name.split(".")
@@ -888,6 +855,88 @@ def _fold_subtracted_constant_divisions(function: MIFunction) -> bool:
     return changed
 
 
+def _rewrite_round(
+    _ctx: X86LoweringContext, operation: Operation, policy: X86Policy
+) -> bool:
+    return expand_round(operation, policy)
+
+
+def x86_lowering_rewrites(policy: X86Policy) -> Rewrites[X86LoweringContext]:
+    """The old lowering chain keyed by its audited opcode/callee domains.
+
+    Keep overlapping rules in their original first-match order: round before
+    the intrinsic fallback, i128 conversions before ordinary float helpers.
+    No unkeyed callback is needed. Callbacks rely on their registered opcode
+    and callee domains; only eligibility and feature checks remain in them,
+    including SSE4.1 rounding, native FMA/POPCNT and bundles.
+    """
+    rewrites = Rewrites[X86LoweringContext]()
+    rewrites.on_operation(ops.I_Constant, _lower_constant)
+    intrinsic = partial(_lower_call, policy=policy)
+    # This prefix needs both callbacks; an exact scalar key would hide round's
+    # SSE4.1 rewrite and incorrectly take the later intrinsic fallback alone.
+    rewrites.on_call_prefix("llvm.round.", partial(_rewrite_round, policy=policy))
+    for name in sorted(_LIBM | ROUNDING_IMMEDIATES.keys()):
+        rewrites.on_call_prefix(f"llvm.{name}.", intrinsic)
+    for prefix in (
+        "llvm.memcpy.",
+        "llvm.memmove.",
+        "llvm.memset.",
+        "llvm.fma.",
+        "llvm.bitreverse.",
+        "llvm.ctpop.",
+        "llvm.uadd.sat.",
+        "llvm.usub.sat.",
+        "llvm.sadd.sat.",
+        "llvm.ssub.sat.",
+        "llvm.smin.",
+        "llvm.smax.",
+        "llvm.umin.",
+        "llvm.umax.",
+        "llvm.abs.",
+        "llvm.scmp.",
+        "llvm.ucmp.",
+    ):
+        rewrites.on_call_prefix(prefix, intrinsic)
+    for name in (
+        "llvm.fmuladd.f32",
+        "llvm.fmuladd.f64",
+        "llvm.fmuladd.f80",
+        "llvm.fshl.i8",
+        "llvm.fshr.i8",
+        "llvm.is.fpclass.f32",
+        "llvm.is.fpclass.f64",
+    ):
+        rewrites.on_call(name, intrinsic)
+    for name in (
+        *_I128_DIVISION,
+        ops.I_SIToFP,
+        ops.I_UIToFP,
+        ops.I_FPToSI,
+        ops.I_FPToUI,
+    ):
+        rewrites.on_operation(name, _lower_i128_runtime)
+    for name in (ops.I_FNeg, ops.I_FPToUI):
+        rewrites.on_operation(name, _lower_float_helpers)
+    for name in (
+        "llvm.fabs.f32",
+        "llvm.fabs.f64",
+        "llvm.copysign.f32",
+        "llvm.copysign.f64",
+    ):
+        rewrites.on_call(name, _lower_float_helpers)
+    rewrites.on_operation(ops.I_Resume, _lower_resume)
+    # Preserve the historical startswith check, including the unsuffixed name.
+    rewrites.on_call_prefix("llvm.eh.typeid.for", _lower_type_id)
+    for name in ("llvm.modf.f32", "llvm.modf.f64"):
+        rewrites.on_call(name, _lower_modf)
+    rewrites.on_operation(ops.I_FRem, _lower_frem)
+    for name in (ops.I_Load, ops.I_Store):
+        rewrites.on_operation(name, _split_odd_memory)
+    rewrites.on_operation(ops.I_Select, _split_struct_select)
+    return rewrites
+
+
 def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
     layout = function.data_layout
@@ -895,25 +944,9 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     changed |= _fold_subtracted_constant_divisions(function)
     if X86Feature.FeatureFMA in policy.features:
         changed |= push_negations(function)
-    again = True
-    while again:
-        again = False
-        for block in function:
-            for operation in tuple(block.operations):
-                if (
-                    _lower_constant(operation, layout)
-                    or expand_round(operation, policy)
-                    or _lower_call(operation, policy)
-                    or _lower_i128_runtime(operation, function)
-                    or _lower_float_helpers(operation)
-                    or _lower_resume(operation)
-                    or _lower_type_id(operation, function)
-                    or _lower_modf(operation, function)
-                    or _lower_frem(operation, function)
-                    or _split_odd_memory(operation)
-                    or _split_struct_select(operation)
-                ):
-                    changed = again = True
+    changed |= x86_lowering_rewrites(policy).run(
+        function, X86LoweringContext(function, layout), fixpoint=True
+    )
     # Expanded constant expressions may have exposed more of them.
     changed |= lower_thread_locals(function, policy)
     return changed

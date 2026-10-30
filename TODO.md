@@ -1981,9 +1981,12 @@ Left, and why:
 - Decided 2026-10-25: `llpc` and `scripts/bench.py` keep verifying by
   default at this stage of development. Make verification cheaper, not
   optional.
-- Fusing the passes themselves would save little beyond verification; if a
-  profile shows one collection walk to matter, the call expansions might share
-  a single collection of calls, processed in the passes' order.
+- Call preparation now shares one call snapshot with family priorities.
+  `lower_x86_mir` also uses the shared `isel/rewriter.py` runner with
+  operation/callee keys and complete fixpoint rescans; every local rule has
+  a key, with no unkeyed fallback. Optional follow-up: audit
+  `rewrite_generic_mir`'s rule domains and register them per opcode,
+  preserving its existing first-match order and rescans. Tail-return duplication and unread-load removal stay separate.
 
 ## Leads 2026-10-22 SPEC (claude_2)
 

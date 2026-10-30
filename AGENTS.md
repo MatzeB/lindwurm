@@ -110,7 +110,10 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 normalization stage. `isel/call_rewrite.py:rewrite_calls` dispatches scalar
 libcalls, memory comparisons, memory intrinsics and masked accesses through
 the target's registry (`x86/isel/call_rewrites.py`). Tail-return duplication
-and unread-load removal remain separate passes. See `cg_test.py:cg_function()`
+and unread-load removal remain separate passes. `isel/rewriter.py` supplies
+ordered operation/callee rules and optional whole-function fixpoint scans;
+`lower_x86_mir` uses `x86_lowering_rewrites(policy)` with that runner.
+See `cg_test.py:cg_function()`
 for the active usage.
 Each MIR pass result is checked by `check_function()` from `mir/verify.py`;
 the passes in brackets are merged passes, whose result is checked once, after the last of them

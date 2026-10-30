@@ -510,13 +510,11 @@ def _expand_blocks(
 def rewrite_memcmp(ctx: RewriteContext, call: Operation, policy: MemCmpPolicy) -> bool:
     """Expand one eligible library comparison after planning its complete loads."""
     layout = ctx.function.data_layout
-    if policy.max_loads == 0:
-        return False
     index = IntegerType(layout.index_size_bits())
     pointer = PointerType(0)
     prototype = FunctionType(I32, (pointer, pointer, index), False)
     name = ctx.library_function(call, prototype)
-    if name not in ("memcmp", "bcmp"):
+    if name is None:
         return False
     first, second, length = g.call_arguments(call)
     size = g.int_constant(length)

@@ -755,10 +755,21 @@ of structs selects member by member, as SelectionDAG splits it
 (`_split_struct_select()`). All new
 operations belong to the original MIR CFG.
 
-The ordered local rules have the following dispatch domain. Registration must
-preserve first-match order for overlapping keys, including FP-to-unsigned
+`x86_lowering_rewrites(policy)` registers the local rules with
+`isel/rewriter.py:Rewrites`. `lower_x86_mir` supplies `X86LoweringContext`
+(function and module layout) and runs complete scans to a fixpoint. Dynamic
+allocas, subtracted constant divisions and FMA negation preparation precede
+that runner; TLS lowering follows it after constant expansion. Its public
+stage name and position are unchanged. `expand_round(operation, policy)` also
+remains usable directly by vector legalization.
+
+The ordered local rules have the following dispatch domain. Registration
+preserves first-match order for overlapping keys, including FP-to-unsigned
 conversion and call families. Constant payload and result-type tests narrow
-these opcode domains; they do not require an unkeyed rule.
+these opcode domains; they do not require an unkeyed rule. Callbacks rely on
+the registered keys, without repeating opcode/name membership guards.
+Expansion helpers called only from the intrinsic callback also require a
+call; `expand_round`'s vector-legalization caller enforces the same precondition.
 
 | Rule, in first-match order | Operation or callee keys | Remaining eligibility |
 |---|---|---|
@@ -782,7 +793,9 @@ Integer families are `llvm.bitreverse.`, `llvm.ctpop.`, signed/unsigned
 add/subtract `.sat.`, `llvm.smin/smax/umin/umax.`, `llvm.abs.`,
 `llvm.scmp/ucmp.`, exact byte `llvm.fshl.i8`/`llvm.fshr.i8`, and exact
 `llvm.is.fpclass.f32/f64`. POPCNT keeps supported native population counts;
-vector min/max sheds conservative call state before remaining native. The
+vector min/max sheds conservative call state before remaining native. Round's
+prefix chain tries `expand_round` before the ordinary intrinsic callback;
+an exact scalar registration must not shadow that chain. The
 memory matcher retains its ordinary/inline, address-space, volatile and
 unsupported-overload checks. Unknown calls remain untouched.
 

@@ -144,7 +144,10 @@ The registry and general operation runner live in `isel/rewriter.py`; the
 small `isel/call_rewrite.py` adapter retains the published stage name and
 capture boundaries. The operation runner uses per-block snapshots and can
 repeat whole-function scans to a fixpoint; the call-preparation adapter
-retains its single call snapshot and family scheduling.
+retains its single call snapshot and family scheduling. `lower_x86_mir` uses
+the general runner in fixpoint mode between its existing pre/post steps;
+its stage name and position stay unchanged. Opcode keys preserve the old
+first-match order for overlapping rules (doc/x86_isel.md).
 
 `merged(*stages)` from `passes/pipeline.py` builds one: every stage but the
 last has `Stage.verified` False. While such a stage runs, `verify_mir()`

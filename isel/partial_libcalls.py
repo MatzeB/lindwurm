@@ -157,10 +157,7 @@ def rewrite_sqrt_libcall(
     ctx: RewriteContext, call: Operation, fast_sqrt: FastSqrt
 ) -> bool:
     """Use the intrinsic, retaining a cold library call where errno needs it."""
-    entry = _INTRINSICS.get(ctx.callee_name(call))
-    if entry is None:
-        return False
-    typ, intrinsic = entry
+    typ, intrinsic = _INTRINSICS[ctx.callee_name(call)]
     if ctx.library_function(call, FunctionType(typ, (typ,), False)) is None:
         return False
     if not call_writes_memory(call, callee=ctx.callee(call)):

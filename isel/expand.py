@@ -2,6 +2,8 @@
 
 Return a replacement in the anchor's real block, or None when no rule applies.
 The caller replaces data/state uses and erases the original operation.
+Intrinsic builders require an I_Call; the registered call dispatcher enforces
+that precondition. Callee/type checks still select among the expansion families.
 """
 
 from __future__ import annotations
@@ -31,8 +33,6 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
     high bits, so shift right by the added width before truncation. Keep the
     widened intrinsic intact for target-specific bitreverse selection.
     """
-    if value.name is not generic_ops.I_Call:
-        return None
     signature = g.attr(value, "function_type")
     typ = signature.return_type
     if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
@@ -81,9 +81,7 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
     operand, the signed ones derive overflow from the signs, as LLVM's
     expandAddSubSat() does. Operands read twice are frozen.
     """
-    if value.name is not generic_ops.I_Call or not isinstance(
-        g.attr(value, "function_type").return_type, IntegerType
-    ):
+    if not isinstance(g.attr(value, "function_type").return_type, IntegerType):
         return None
     typ = g.attr(value, "function_type").return_type
     assert isinstance(typ, IntegerType)
@@ -253,13 +251,10 @@ def expand_constant_expression(value: Operation) -> Operation | None:
 def expand_fmuladd(value: Operation) -> Operation | None:
     """Expand scalar fmuladd when the target chooses separate mul/add.
 
-    This is not valid for llvm.fma, which requires a single rounding.
+    The caller selects llvm.fmuladd.f32/f64/f80. This is not valid for
+    llvm.fma, which requires a single rounding.
     """
-    if value.name is not generic_ops.I_Call:
-        return None
     name = g.attr(value.operands[0].value, "name")
-    if name not in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"):
-        return None
     typ = {
         "llvm.fmuladd.f32": typ_float,
         "llvm.fmuladd.f64": typ_double,
@@ -287,8 +282,6 @@ def expand_minmax(value: Operation) -> Operation | None:
     Width legalization follows this expansion.
     Malformed recognized intrinsics are rejected before allocating expressions.
     """
-    if value.name is not generic_ops.I_Call:
-        return None
     name = g.attr(value.operands[0].value, "name")
     if name is None:
         return None
@@ -352,8 +345,6 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
     Both comparisons must see the same choice for undef, so non-constant
     operands are frozen. Width legalization follows this expansion.
     """
-    if value.name is not generic_ops.I_Call:
-        return None
     name = g.attr(value.operands[0].value, "name")
     if name is None or not name.startswith(("llvm.scmp.", "llvm.ucmp.")):
         return None
@@ -396,8 +387,6 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
     a 32-bit value, shifted by the count modulo 8; a left funnel takes the
     second byte from the bottom. A rotate, of the same value twice, stays
     for `rol`/`ror`."""
-    if value.name is not generic_ops.I_Call:
-        return None
     name = g.attr(value.operands[0].value, "name")
     if name not in ("llvm.fshl.i8", "llvm.fshr.i8"):
         return None
@@ -467,8 +456,6 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
     compared with the bit patterns that bound zero, the subnormals, the
     normals, infinity and the NaNs, quiet ones from the quiet bit on, and the
     sign bit where a class is tested for one sign only."""
-    if value.name is not generic_ops.I_Call:
-        return None
     name = g.attr(value.operands[0].value, "name")
     if name not in ("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"):
         return None
@@ -536,8 +523,6 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
 
 def expand_abs_difference(value: Operation) -> Operation | None:
     """Expand abs(sub nsw a, b) into a signed absolute-difference expression."""
-    if value.name is not generic_ops.I_Call:
-        return None
     typ = g.attr(value, "function_type").return_type
     if not isinstance(typ, IntegerType):
         return None

@@ -975,7 +975,10 @@ name (`on_operation`), exact callee (`on_call`) or longest callee prefix
 (`on_call_prefix`). Each key has an ordered callback chain; the first True
 wins. A call tries its selected callee chain before its operation chain.
 Declining an exact or longer prefix key does not try less specific names.
-Callbacks that return False must leave MIR unchanged.
+Callbacks that return False must leave MIR unchanged. Registered callbacks
+rely on their opcode/callee keys and do not repeat those guards; they retain
+eligibility checks for types, target features, bundles and other semantics.
+Shared matchers used outside dispatch still check their own input domains.
 
 `run(function, ctx, fixpoint=False)` snapshots each block's operations when
 it reaches that block. Emitted operations in that block wait for another scan;
@@ -989,6 +992,12 @@ loops' order rather than using a worklist. Callbacks must converge.
 callee cache. Passes can derive contexts with layout or policy state, and
 bind callback parameters with `functools.partial`. Library eligibility helpers
 live alongside the registry; value/state builders remain in `isel/rewrite.py`.
+
+The x86 `lower_x86_mir` pass uses operation and intrinsic keys with fixpoint
+mode, retaining its dynamic-stack/FMA preparation and TLS finishing steps.
+Its opcode/callee audit is in doc/x86_isel.md, "Generic expansion boundary".
+The later `rewrite_generic_mir` still uses its existing ordered rule loop;
+its `GenericRewriteContext` derives from the shared base.
 
 ### Call preparation
 
