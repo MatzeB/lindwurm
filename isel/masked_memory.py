@@ -44,12 +44,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from functools import partial
 from math import gcd
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_rewrite import CallRewrites, RewriteContext, rewrite_calls
 from isel.gather import form_gather
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import (
@@ -132,13 +134,16 @@ def masked_kind(call: Operation) -> MaskedKind | None:
 
 def masked_parts(
     call: Operation,
+    *,
+    callee_name: str | None = None,
 ) -> tuple[Value | None, Value, int | None, Value, Value | None, VectorType]:
     """`(stored value, pointer, alignment, mask, pass-through, vector type)`
     of a masked load or store, the alignment None where the call gives none.
     LLVM 21 passes it as an argument; later versions as an attribute. A
     gather's or scatter's pointer is a vector, one per lane."""
     arguments = g.call_arguments(call)
-    if _target(call).startswith(("llvm.masked.store.", "llvm.masked.scatter.")):
+    name = _target(call) if callee_name is None else callee_name
+    if name.startswith(("llvm.masked.store.", "llvm.masked.scatter.")):
         stored, pointer, *rest = arguments
         passthru = None
         typ = g.value_type(stored)
@@ -288,10 +293,14 @@ def _constant(block: Block, constant: object, before: Operation | None = None) -
 class _Lanes:
     """Emits the accesses of one masked call's lanes, each where it is put."""
 
-    def __init__(self, call: Operation, layout: DataLayout) -> None:
+    def __init__(
+        self, call: Operation, layout: DataLayout, *, callee_name: str | None = None
+    ) -> None:
         self.call = call
         self.layout = layout
-        stored, pointer, align, mask, passthru, typ = masked_parts(call)
+        stored, pointer, align, mask, passthru, typ = masked_parts(
+            call, callee_name=callee_name
+        )
         self.stored = stored
         self.pointer = pointer
         # A gather or scatter: each lane has its own address.
@@ -556,47 +565,56 @@ def _never(_access: MaskedAccess) -> bool:
     return False
 
 
+def rewrite_masked_memory(
+    ctx: RewriteContext, call: Operation, legal: MaskedMemoryLegality, kind: MaskedKind
+) -> bool:
+    """Keep target-legal accesses; expand the rest without touching masked lanes."""
+    layout = ctx.function.data_layout
+    lanes = _Lanes(call, layout, callee_name=ctx.callee_name)
+    if g.attr(call, "bundles"):
+        raise ValueError("Masked memory with operand bundles is not supported")
+    mask = _constant_mask(lanes.mask)
+    plain = mask is not None and all(mask) and not lanes.scattered
+    if not plain and legal(MaskedAccess(kind, lanes.typ, lanes.align)):
+        if kind is not MaskedKind.GATHER or mask is None:
+            return False
+        if any(mask):
+            assert lanes.passthru is not None
+            form_gather(
+                call,
+                layout,
+                lanes.pointer,
+                lanes.align,
+                lanes.mask,
+                lanes.passthru,
+                lanes.typ,
+            )
+            return True
+    if mask is not None:
+        _expand_constant(call, lanes, mask)
+    else:
+        _expand_variable(call, lanes, ctx.names)
+    return True
+
+
+def register_masked_memory(
+    rewrites: CallRewrites, legal: MaskedMemoryLegality = _never, *, priority: int = 0
+) -> None:
+    for prefix, kind in _KINDS.items():
+        rewrites.register_prefix(
+            prefix,
+            partial(rewrite_masked_memory, legal=legal, kind=kind),
+            priority=priority,
+        )
+
+
 def expand_masked_memory(
     function: MIFunction, legal: MaskedMemoryLegality = _never
 ) -> bool:
-    """Replace every masked vector load and store, gather and scatter that
-    `legal` does not keep by ordinary accesses."""
-    layout = function.data_layout
-    calls = [
-        (op, kind) for block in function for op in block if (kind := masked_kind(op))
-    ]
-    blocks = BlockNames(function)
-    expanded = False
-    for call, kind in calls:
-        lanes = _Lanes(call, layout)
-        if g.attr(call, "bundles"):
-            raise ValueError("Masked memory with operand bundles is not supported")
-        mask = _constant_mask(lanes.mask)
-        plain = mask is not None and all(mask) and not lanes.scattered
-        if not plain and legal(MaskedAccess(kind, lanes.typ, lanes.align)):
-            if kind is not MaskedKind.GATHER or mask is None:
-                # A gather under a variable mask stays a call until the mask
-                # pass gives the mask the data's lane width
-                # (`lower_masked_memory_masks()`).
-                continue
-            if any(mask):
-                assert lanes.passthru is not None
-                form_gather(
-                    call,
-                    layout,
-                    lanes.pointer,
-                    lanes.align,
-                    lanes.mask,
-                    lanes.passthru,
-                    lanes.typ,
-                )
-                continue
-        expanded = True
-        if mask is not None:
-            _expand_constant(call, lanes, mask)
-        else:
-            _expand_variable(call, lanes, blocks)
-    return expanded
+    """Apply only the masked load/store/gather/scatter rewrite family."""
+    rewrites = CallRewrites()
+    register_masked_memory(rewrites, legal)
+    return rewrite_calls(function, rewrites)
 
 
 def _lane_bits(typ: VectorType, layout: DataLayout) -> int:

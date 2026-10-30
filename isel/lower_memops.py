@@ -14,12 +14,14 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from math import gcd
 
 from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_rewrite import CallRewrites, RewriteContext, rewrite_calls
 from isel.rewrite import (
     argument_alignment,
     as_value,
@@ -179,7 +181,9 @@ def _chunks(
     return chunks
 
 
-def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
+def memory_intrinsic_routine(
+    value: Operation, size_bits: int, *, callee_name: str | None = None
+) -> str | None:
     """Match nonvolatile address-space-zero calls with lengths <= size_bits.
 
     Shared by MIR expansion and the libcall fallback. Unsupported overloads,
@@ -188,19 +192,27 @@ def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
     The `.inline` variants, which must not call the library, are
     `inline_memory_intrinsic_routine()`'s.
     """
-    return _memory_intrinsic(value, size_bits, inline=False)
+    return _memory_intrinsic(value, size_bits, inline=False, callee_name=callee_name)
 
 
-def inline_memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
+def inline_memory_intrinsic_routine(
+    value: Operation, size_bits: int, *, callee_name: str | None = None
+) -> str | None:
     """`memory_intrinsic_routine()` for `llvm.memcpy.inline` and
     `llvm.memset.inline`, which expand at every constant size."""
-    return _memory_intrinsic(value, size_bits, inline=True)
+    return _memory_intrinsic(value, size_bits, inline=True, callee_name=callee_name)
 
 
-def _memory_intrinsic(value: Operation, size_bits: int, *, inline: bool) -> str | None:
+def _memory_intrinsic(
+    value: Operation, size_bits: int, *, inline: bool, callee_name: str | None = None
+) -> str | None:
     if value.name is not ops.I_Call:
         return None
-    target = g.payload(value.operands[0].value)
+    if callee_name is None:
+        target = g.payload(value.operands[0].value)
+        if not isinstance(target, Function):
+            return None
+        callee_name = target.name
     arguments = g.call_arguments(value)
     types = [g.value_type(argument) for argument in arguments]
     volatile = g.int_constant(arguments[-1]) if arguments else None
@@ -209,9 +221,7 @@ def _memory_intrinsic(value: Operation, size_bits: int, *, inline: bool) -> str 
     bundles = g.attr(value, "bundles")
     convention = g.attr(value, "calling_convention")
     tail_kind = g.attr(value, "tail_kind")
-    if not isinstance(target, Function):
-        return None
-    name = target.name or ""
+    name = callee_name or ""
     parts = name.split(".")
     if len(parts) < 3 or parts[0] != "llvm":
         return None
@@ -444,69 +454,77 @@ def _expand(
     invalidate_operation(call)
 
 
-def lower_memory_intrinsics(
-    function: MIFunction,
+def rewrite_memory_intrinsic(
+    ctx: RewriteContext,
+    call: Operation,
+    policy: MemoryLoweringPolicy,
+    *,
+    parallel_loads: bool,
+) -> bool:
+    """Plan and expand one bounded memory call; leave unsupported calls alone.
+
+    Inline variants ignore store budgets, zero bytes only forward state, and
+    non-integral-pointer modules retain copies to preserve external state.
+    """
+    layout = ctx.function.data_layout
+    pointer_bits = layout.pointer_size_bits()
+    routine = memory_intrinsic_routine(call, pointer_bits, callee_name=ctx.callee_name)
+    inline = routine is None
+    if inline:
+        routine = inline_memory_intrinsic_routine(
+            call, pointer_bits, callee_name=ctx.callee_name
+        )
+    if routine is None:
+        return False
+    length = g.call_arguments(call)[2]
+    length_type = g.value_type(length)
+    assert isinstance(length_type, IntegerType)
+    constant = g.int_constant(length)
+    if constant is None:
+        return False
+    size = constant & ((1 << length_type.bits) - 1)
+    if size >= 1 << (layout.index_size_bits() - 1) or (
+        not inline and (policy.max_bytes == 0 or size > policy.max_bytes)
+    ):
+        return False
+    if layout.non_integral_address_spaces and routine != "memset":
+        return False
+    destination_alignment = argument_alignment(call, 0)
+    source_alignment = (
+        destination_alignment if routine == "memset" else argument_alignment(call, 1)
+    )
+    limit = (
+        size
+        if inline
+        else policy.max_set_stores
+        if routine == "memset"
+        else policy.max_copy_stores
+    )
+    chunks = _chunks(size, source_alignment, destination_alignment, policy, limit)
+    if chunks is None:
+        return False
+    _expand(call, routine, chunks, layout, parallel_loads=parallel_loads)
+    return True
+
+
+def register_memory_intrinsics(
+    rewrites: CallRewrites,
     policy: MemoryLoweringPolicy,
     *,
     parallel_loads: bool = True,
-) -> bool:
-    """Expand bounded memory calls using current MIR data and state operands.
+    priority: int = 0,
+) -> None:
+    callback = partial(
+        rewrite_memory_intrinsic, policy=policy, parallel_loads=parallel_loads
+    )
+    for routine in ("memcpy", "memmove", "memset"):
+        rewrites.register_prefix(f"llvm.{routine}.", callback, priority=priority)
 
-    Run before vector and scalar legalization. No access extends past the
-    requested length. The `.inline` variants expand at every constant size,
-    whatever the policy's limits, as LLVM's `AlwaysInline`. Zero bytes
-    forward incoming state without touching either pointer.
-    Non-integral-pointer modules keep copies: integer accesses cannot
-    preserve external pointer state. All eligibility/budget checks precede
-    mutation of a call; unsupported calls remain available to libcall
-    lowering.
-    """
-    data_layout = function.data_layout
-    specification = data_layout.specification
-    if isinstance(specification, bytes):
-        specification = specification.decode("ascii")
-    non_integral = any(part.startswith("ni:") for part in specification.split("-"))
-    index_type = IntegerType(data_layout.index_size_bits())
-    changed = False
-    for block in function:
-        for call in tuple(block.operations):
-            pointer_bits = data_layout.pointer_size_bits()
-            routine = memory_intrinsic_routine(call, pointer_bits)
-            inline = routine is None
-            if inline:
-                routine = inline_memory_intrinsic_routine(call, pointer_bits)
-            if routine is None:
-                continue
-            length = g.call_arguments(call)[2]
-            length_type = g.value_type(length)
-            assert isinstance(length_type, IntegerType)
-            constant = g.int_constant(length)
-            if constant is None:
-                continue
-            size = constant & ((1 << length_type.bits) - 1)
-            if size >= 1 << (index_type.bits - 1) or (
-                not inline and (policy.max_bytes == 0 or size > policy.max_bytes)
-            ):
-                continue
-            if non_integral and routine != "memset":
-                continue
-            destination_alignment = argument_alignment(call, 0)
-            source_alignment = (
-                destination_alignment
-                if routine == "memset"
-                else argument_alignment(call, 1)
-            )
-            if inline:
-                limit = size
-            elif routine == "memset":
-                limit = policy.max_set_stores
-            else:
-                limit = policy.max_copy_stores
-            chunks = _chunks(
-                size, source_alignment, destination_alignment, policy, limit
-            )
-            if chunks is None:
-                continue
-            _expand(call, routine, chunks, data_layout, parallel_loads=parallel_loads)
-            changed = True
-    return changed
+
+def lower_memory_intrinsics(
+    function: MIFunction, policy: MemoryLoweringPolicy, *, parallel_loads: bool = True
+) -> bool:
+    """Apply only the ordinary and inline memory-intrinsic rewrite family."""
+    rewrites = CallRewrites()
+    register_memory_intrinsics(rewrites, policy, parallel_loads=parallel_loads)
+    return rewrite_calls(function, rewrites)

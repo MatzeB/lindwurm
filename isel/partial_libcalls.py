@@ -37,6 +37,7 @@ the target too (`fast_sqrt`).
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 
 from analysis.branch_probability import (
     FPH_ORD_WEIGHT,
@@ -47,7 +48,12 @@ from ir.ir import Operation
 from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_rewrite import call_writes_memory, library_function
+from isel.call_rewrite import (
+    CallRewrites,
+    RewriteContext,
+    call_writes_memory,
+    rewrite_calls,
+)
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import (
     as_value,
@@ -60,7 +66,6 @@ from isel.rewrite import (
 )
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import ConstantFP
-from llvm_ir.function import Function
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, Type, typ_double, typ_float, typ_i1, typ_void
 from mir.arbitrary import arbitrary_state
@@ -91,23 +96,6 @@ _INTRINSICS: dict[str, tuple[Type, str]] = {
         ("f", typ_float, "f32"),
     )
 }
-
-
-def _library_call(call: Operation) -> tuple[Type, str] | None:
-    """The type and the intrinsic of a call of a library function of
-    `_INTRINSICS`."""
-    if call.name is not ops.I_Call:
-        return None
-    callee = g.payload(call.operands[0].value)
-    if not isinstance(callee, Function):
-        return None
-    entry = _INTRINSICS.get(callee.name)
-    if entry is None:
-        return None
-    typ = entry[0]
-    if library_function(call, FunctionType(typ, (typ,), False)) is None:
-        return None
-    return entry
 
 
 def _instruction(call: Operation, typ: Type, intrinsic: str) -> Operation:
@@ -166,29 +154,38 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     function.blocks.insert(function.blocks.index(join) + 1, library)
 
 
+def rewrite_sqrt_libcall(
+    ctx: RewriteContext, call: Operation, fast_sqrt: FastSqrt
+) -> bool:
+    """Use the intrinsic, retaining a cold library call where errno needs it."""
+    entry = _INTRINSICS.get(ctx.callee_name)
+    if entry is None:
+        return False
+    typ, intrinsic = entry
+    if ctx.library_function(call, FunctionType(typ, (typ,), False)) is None:
+        return False
+    if not call_writes_memory(call, callee=ctx.callee):
+        function_type = g.attr(call, "function_type")
+        target = as_value(call.block, declare_function(call, intrinsic, function_type))
+        insert_before(call, target)
+        call.operands[0].set(target)
+    elif intrinsic.startswith("llvm.sqrt.") and fast_sqrt(typ):
+        _inline(call, typ, intrinsic, ctx.names)
+    else:
+        return False
+    return True
+
+
+def register_partial_libcalls(
+    rewrites: CallRewrites, fast_sqrt: FastSqrt, *, priority: int = 0
+) -> None:
+    callback = partial(rewrite_sqrt_libcall, fast_sqrt=fast_sqrt)
+    for name in _INTRINSICS:
+        rewrites.register(name, callback, priority=priority)
+
+
 def partially_inline_libcalls(function: MIFunction, fast_sqrt: FastSqrt) -> bool:
-    """Replace the calls of `function` to library functions that are
-    intrinsics by the intrinsics; keep a `sqrt` or `sqrtf` call for the
-    arguments where it sets `errno`."""
-    calls = [
-        (operation, entry)
-        for block in function
-        for operation in block
-        if (entry := _library_call(operation)) is not None
-    ]
-    names = BlockNames(function)
-    changed = False
-    for call, (typ, intrinsic) in calls:
-        if not call_writes_memory(call):
-            function_type = g.attr(call, "function_type")
-            target = as_value(
-                call.block, declare_function(call, intrinsic, function_type)
-            )
-            insert_before(call, target)
-            call.operands[0].set(target)
-        elif intrinsic.startswith("llvm.sqrt.") and fast_sqrt(typ):
-            _inline(call, typ, intrinsic, names)
-        else:
-            continue
-        changed = True
-    return changed
+    """Apply only the scalar-math library rewrite family."""
+    rewrites = CallRewrites()
+    register_partial_libcalls(rewrites, fast_sqrt)
+    return rewrite_calls(function, rewrites)

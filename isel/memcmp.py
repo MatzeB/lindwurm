@@ -28,6 +28,7 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from itertools import pairwise
 from math import gcd
 from typing import Any
@@ -36,7 +37,7 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_rewrite import library_function
+from isel.call_rewrite import CallRewrites, RewriteContext, rewrite_calls
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import (
     argument_alignment,
@@ -506,41 +507,51 @@ def _expand_blocks(
     invalidate_operation(call)
 
 
-def expand_memcmp(function: MIFunction, policy: MemCmpPolicy) -> bool:
-    """Expand the `memcmp` and `bcmp` calls of `function` that the policy
-    covers. Run on unscheduled generic MIR, before legalization."""
-    layout = function.data_layout
+def rewrite_memcmp(ctx: RewriteContext, call: Operation, policy: MemCmpPolicy) -> bool:
+    """Expand one eligible library comparison after planning its complete loads."""
+    layout = ctx.function.data_layout
     if policy.max_loads == 0:
         return False
     index = IntegerType(layout.index_size_bits())
     pointer = PointerType(0)
     prototype = FunctionType(I32, (pointer, pointer, index), False)
-    names: BlockNames | None = None
-    changed = False
-    for call in [operation for block in function for operation in block]:
-        name = library_function(call, prototype)
-        if name not in ("memcmp", "bcmp"):
-            continue
-        first, second, length = g.call_arguments(call)
-        size = g.int_constant(length)
-        if size is None or size <= 0:
-            continue
-        equality = name == "bcmp" or _only_compared_with_zero(call.results[0])
-        sizes = policy.equality_sizes if equality else policy.three_way_sizes
-        loads = load_sequence(size, sizes, policy, equality=equality)
-        if not loads:
-            continue
-        sides = (
-            _Side(first, argument_alignment(call, 0), constant_source(first, layout)),
-            _Side(second, argument_alignment(call, 1), constant_source(second, layout)),
-        )
-        if equality:
-            _expand_equality(call, sides, loads, layout)
-        elif len(loads) == 1:
-            _expand_one_load(call, sides, loads[0], layout)
-        else:
-            if names is None:
-                names = BlockNames(function)
-            _expand_blocks(call, sides, loads, layout, names)
-        changed = True
-    return changed
+    name = ctx.library_function(call, prototype)
+    if name not in ("memcmp", "bcmp"):
+        return False
+    first, second, length = g.call_arguments(call)
+    size = g.int_constant(length)
+    if size is None or size <= 0:
+        return False
+    equality = name == "bcmp" or _only_compared_with_zero(call.results[0])
+    sizes = policy.equality_sizes if equality else policy.three_way_sizes
+    loads = load_sequence(size, sizes, policy, equality=equality)
+    if not loads:
+        return False
+    sides = (
+        _Side(first, argument_alignment(call, 0), constant_source(first, layout)),
+        _Side(second, argument_alignment(call, 1), constant_source(second, layout)),
+    )
+    if equality:
+        _expand_equality(call, sides, loads, layout)
+    elif len(loads) == 1:
+        _expand_one_load(call, sides, loads[0], layout)
+    else:
+        _expand_blocks(call, sides, loads, layout, ctx.names)
+    return True
+
+
+def register_memcmp(
+    rewrites: CallRewrites, policy: MemCmpPolicy, *, priority: int = 0
+) -> None:
+    if policy.max_loads == 0:
+        return
+    callback = partial(rewrite_memcmp, policy=policy)
+    for name in ("memcmp", "bcmp"):
+        rewrites.register(name, callback, priority=priority)
+
+
+def expand_memcmp(function: MIFunction, policy: MemCmpPolicy) -> bool:
+    """Apply only the library memory-comparison rewrite family."""
+    rewrites = CallRewrites()
+    register_memcmp(rewrites, policy)
+    return rewrite_calls(function, rewrites)
