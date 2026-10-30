@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Keep: each rounding intrinsic is one roundss/roundsd with SSE4.1, its
 // immediate the direction (9 floor, 10 ceil, 11 trunc, 4 rint, 12 nearbyint,
 // 8 roundeven), and with AVX the VEX form reading its source twice. round

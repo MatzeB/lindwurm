@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // A vector of up to 16 bytes is passed and returned in one XMM register, the
 // next of the ones floats and doubles take (x86/calling_convention.py), as llc's
 // CC_X86_64_C and RetCC_X86_64_C do: `<2 x double>` in all of XMM0, `<2 x

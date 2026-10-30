@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.call_rewrite.rewrite_calls
+// RUN: --run-pass=isel.rewriter.rewrite_calls
 // Masked vector loads and stores become ordinary accesses: the vector access
 // for a mask of all ones, one access per active lane for another constant mask,
 // and a branch around each lane's access for a variable mask. Each conditional

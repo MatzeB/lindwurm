@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Under "no-builtin-memcmp" memcmp is an ordinary function and stays a call,
 // while sqrt is still inlined; under "no-builtins" bcmp and sqrt stay calls
 // too. Without the attributes memcmp of 8 bytes is expanded.

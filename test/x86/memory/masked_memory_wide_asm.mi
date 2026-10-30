@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Masked loads and stores of 512 bits from masked_memory_wide.ll with AVX2,
 // run to emission: two vmaskmovpd of 256 bits each, the mask from two
 // vcmppd, no branch. masked_memory_wide_check.ll runs them

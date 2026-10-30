@@ -11,13 +11,12 @@ from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel import rewriter
-from isel.call_rewrite import rewrite_calls
 from isel.lower_memops import register_memory_intrinsics
 from isel.masked_memory import register_masked_memory
 from isel.memcmp import register_memcmp
 from isel.partial_libcalls import register_partial_libcalls
 from isel.rewrite import as_value, emit_before, replace_call, replace_pure
-from isel.rewriter import RewriteContext, Rewrites
+from isel.rewriter import RewriteContext, Rewrites, rewrite_calls
 from isel.split_block import BlockNames
 from llvm_ir.function import Function
 from llvm_ir.types import FunctionType, IntegerType

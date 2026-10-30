@@ -31,7 +31,7 @@ with verbose mode enabled.
   $ grep '^// [0-9]* After' passes.txt
   // 0 After x86.strength_reduction.x86_strength_reduce
   // 1 After isel.llvm2mir.llvm2mir
-  // 2 After isel.call_rewrite.rewrite_calls
+  // 2 After isel.rewriter.rewrite_calls
   // 3 After isel.tail_returns.duplicate_returns_for_tail_calls
   // 4 After x86.isel.vector_legalize.legalize_x86_vectors
   // 5 After isel.unread_loads.remove_unread_loads
@@ -49,7 +49,7 @@ with verbose mode enabled.
   // 17 After x86.isel.x86_select_instructions
   // 18 After x86.strength_reduction.x86_strength_reduce
   // 19 After isel.llvm2mir.llvm2mir
-  // 20 After isel.call_rewrite.rewrite_calls
+  // 20 After isel.rewriter.rewrite_calls
   // 21 After isel.tail_returns.duplicate_returns_for_tail_calls
   // 22 After x86.isel.vector_legalize.legalize_x86_vectors
   // 23 After isel.unread_loads.remove_unread_loads
@@ -67,7 +67,7 @@ with verbose mode enabled.
   // 35 After x86.isel.x86_select_instructions
   // 36 After x86.strength_reduction.x86_strength_reduce
   // 37 After isel.llvm2mir.llvm2mir
-  // 38 After isel.call_rewrite.rewrite_calls
+  // 38 After isel.rewriter.rewrite_calls
   // 39 After isel.tail_returns.duplicate_returns_for_tail_calls
   // 40 After x86.isel.vector_legalize.legalize_x86_vectors
   // 41 After isel.unread_loads.remove_unread_loads
@@ -85,7 +85,7 @@ with verbose mode enabled.
   // 53 After x86.isel.x86_select_instructions
   // 54 After x86.strength_reduction.x86_strength_reduce
   // 55 After isel.llvm2mir.llvm2mir
-  // 56 After isel.call_rewrite.rewrite_calls
+  // 56 After isel.rewriter.rewrite_calls
   // 57 After isel.tail_returns.duplicate_returns_for_tail_calls
   // 58 After x86.isel.vector_legalize.legalize_x86_vectors
   // 59 After isel.unread_loads.remove_unread_loads
@@ -103,7 +103,7 @@ with verbose mode enabled.
   // 71 After x86.isel.x86_select_instructions
   // 72 After x86.strength_reduction.x86_strength_reduce
   // 73 After isel.llvm2mir.llvm2mir
-  // 74 After isel.call_rewrite.rewrite_calls
+  // 74 After isel.rewriter.rewrite_calls
   // 75 After isel.tail_returns.duplicate_returns_for_tail_calls
   // 76 After x86.isel.vector_legalize.legalize_x86_vectors
   // 77 After isel.unread_loads.remove_unread_loads
@@ -121,7 +121,7 @@ with verbose mode enabled.
   // 89 After x86.isel.x86_select_instructions
   // 90 After x86.strength_reduction.x86_strength_reduce
   // 91 After isel.llvm2mir.llvm2mir
-  // 92 After isel.call_rewrite.rewrite_calls
+  // 92 After isel.rewriter.rewrite_calls
   // 93 After isel.tail_returns.duplicate_returns_for_tail_calls
   // 94 After x86.isel.vector_legalize.legalize_x86_vectors
   // 95 After isel.unread_loads.remove_unread_loads

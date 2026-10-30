@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --function=clear_bits --function=sum_matching --function=sieve --function=place
+// RUN: --start-before=isel.rewriter.rewrite_calls --function=clear_bits --function=sum_matching --function=sieve --function=place
 // Loops whose body skips a rarely executed arm, as in nsieve-bits, ks and
 // sieve, are cut in front of their latch (doc/block_layout.md, "Rotation"):
 // the branch over the arm is the back edge, the arm jumps back, and each

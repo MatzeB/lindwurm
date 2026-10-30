@@ -136,18 +136,18 @@ the dominator tree, uses backwards), and each needs what the one before it
 left. Fusing their loops would change the order in which they create and
 name blocks, and the assembly with it. A merged pass therefore runs its
 passes one after the other, unchanged, and verifies once, after the last.
-Call preparation is an exception: `isel.call_rewrite.rewrite_calls` collects
+Call preparation is an exception: `isel.rewriter.rewrite_calls` collects
 direct calls once and dispatches registered callbacks. Its family priorities
 preserve expansion and block naming order; that is one pass, not a merged
 group of the former call-scanning passes (doc/isel.md, "Registered rewrites").
-The registry and general operation runner live in `isel/rewriter.py`; the
-small `isel/call_rewrite.py` adapter retains the published stage name and
-capture boundaries. The operation runner uses per-block snapshots and can
-repeat whole-function scans to a fixpoint; the call-preparation adapter
-retains its single call snapshot and family scheduling. `lower_x86_mir` uses
-the general runner in fixpoint mode between its existing pre/post steps;
-its stage name and position stay unchanged. Opcode keys preserve the old
-first-match order for overlapping rules (doc/x86_isel.md).
+The registry, general operation runner and call-preparation runner all live
+in `isel/rewriter.py`. The operation runner uses per-block snapshots and can
+repeat whole-function scans to a fixpoint; `isel.rewriter.rewrite_calls`
+retains its single call snapshot and family scheduling. Captures use that
+qualified stage name; there is no separate call-rewrite adapter module.
+`lower_x86_mir` uses the general runner in fixpoint mode between its existing
+pre/post steps; its stage name and position stay unchanged. Opcode keys
+preserve the old first-match order for overlapping rules (doc/x86_isel.md).
 
 `merged(*stages)` from `passes/pipeline.py` builds one: every stage but the
 last has `Stage.verified` False. While such a stage runs, `verify_mir()`

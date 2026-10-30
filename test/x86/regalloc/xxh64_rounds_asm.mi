@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --check-regalloc
+// RUN: --start-before=isel.rewriter.rewrite_calls --check-regalloc
 // XXH64's main loop from xxh64_rounds.ll, run to emission: PRIME64_2 is the
 // tied operand of each `imul` with a word of memory, which overwrites it.
 // The copy of the prime from a register is three bytes where rebuilding it

@@ -51,7 +51,6 @@ from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Val
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_rewrite import rewrite_calls
 from isel.gather import form_gather
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import (
@@ -62,7 +61,7 @@ from isel.rewrite import (
     state_operand,
     state_result,
 )
-from isel.rewriter import RewriteContext, Rewrites
+from isel.rewriter import RewriteContext, Rewrites, rewrite_calls
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import (
     Constant,

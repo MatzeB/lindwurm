@@ -1949,7 +1949,7 @@ share in general: each collects its own operations, iterates to a fixpoint, or w
 postorder, over the dominator tree or backwards, and each needs what the one
 before left. Merged passes (doc/passes.md) therefore run them as before and
 verify once. Call preparation now shares one snapshot and a target-selected
-registry in `isel.call_rewrite.rewrite_calls`; family priorities preserve the
+registry in `isel.rewriter.rewrite_calls`; family priorities preserve the
 previous block creation order. Other merged passes keep their stages for `--run-pass`, `--start-*`,
 `--stop-*` and `--print-*`, which most of their `.mi` tests use.
 

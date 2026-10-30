@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Keep: a struct or array argument passes as its members, each in the next
 // register of its class, and on the stack once those are taken
 // (aggregate_members() in x86/calling_convention.py). A result whose

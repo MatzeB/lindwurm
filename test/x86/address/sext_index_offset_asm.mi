@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Neighbour squares of a go board, board[pos + 20] and board[pos - 1], and
 // string_number[pos + 20]. The loop makes isel_preparation lower the GEPs
 // before strength reduction; the constants still leave the sign-extended

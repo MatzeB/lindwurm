@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --function=int_return --function=after_saves --asm=full
+// RUN: --start-before=isel.rewriter.rewrite_calls --function=int_return --function=after_saves --asm=full
 // Keep: emitted register spelling and nesting; pass guards are in .mi files.
 //
 // One-slot stack adjustments as emitted (push_pop_adjust.mi has the rest):

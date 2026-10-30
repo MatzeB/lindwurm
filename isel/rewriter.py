@@ -5,7 +5,7 @@ whole function to a fixpoint. First match wins; a call's exact/longest-prefix
 chain precedes its operation chain. Declining callbacks must not mutate MIR.
 Contexts share lazy block names and cache the current direct callee.
 
-snapshot_calls retains call preparation's original whole-call snapshot and
+rewrite_calls retains call preparation's original whole-call snapshot and
 family priorities: emitted calls are not revisited, even in new blocks.
 Library eligibility helpers retain prototype, linkage and builtin restrictions.
 """
@@ -165,7 +165,7 @@ class Rewrite[C: RewriteContext]:
     """True handles the operation and stops its chain; False must not mutate it."""
 
     callback: Callable[[C, Operation], bool] = field(repr=False)
-    # Only snapshot_calls uses family priorities. run always follows scan order.
+    # Only rewrite_calls uses family priorities. run always follows scan order.
     priority: int = 0
 
 
@@ -281,41 +281,42 @@ class Rewrites[C: RewriteContext]:
             if not fixpoint or not again:
                 return changed
 
-    def snapshot_calls(self, function: MIFunction, ctx: C) -> bool:
-        """The call-preparation stage's one snapshot with family priority order.
 
-        Unlike run's lowering scans, this never visits emitted calls, even in
-        blocks created by earlier callbacks. Block-only rebucketing preserves
-        the original family ordering after splits without another operation walk.
-        """
-        assert ctx.function is function
-        families: dict[int, list[_Call[C]]] = {}
-        operation_callbacks = self._operations.get(ops.I_Call, ())
-        for block in function:
-            for operation in block:
-                if operation.name is not ops.I_Call:
-                    continue
-                payload = g.payload(operation.operands[0].value)
-                callee = payload if isinstance(payload, Function) else None
-                name = callee.name if callee is not None else ""
-                named = self.lookup(name) if callee is not None else ()
-                callbacks = (*named, *operation_callbacks)
-                if callbacks:
-                    families.setdefault(callbacks[0].priority, []).append(
-                        _Call(operation, callee, name, callbacks)
-                    )
-        changed = False
-        for priority in sorted(families):
-            calls = families[priority]
-            if len(families) > 1:
-                calls = _current_block_order(function, calls)
-            for candidate in calls:
-                operation = candidate.operation
-                if operation.block is INVALID_BLOCK or operation.name is not ops.I_Call:
-                    continue
-                ctx._bind_callee(operation, candidate.callee, candidate.name)
-                changed |= self._apply(ctx, operation, candidate.callbacks)
-        return changed
+def rewrite_calls(function: MIFunction, rewrites: Rewrites[RewriteContext]) -> bool:
+    """The call-preparation stage's one snapshot with family priority order.
+
+    Unlike run's lowering scans, this never visits emitted calls, even in
+    blocks created by earlier callbacks. Block-only rebucketing preserves
+    the original family ordering after splits without another operation walk.
+    """
+    ctx = RewriteContext(function)
+    families: dict[int, list[_Call[RewriteContext]]] = {}
+    operation_callbacks = rewrites._operations.get(ops.I_Call, ())
+    for block in function:
+        for operation in block:
+            if operation.name is not ops.I_Call:
+                continue
+            payload = g.payload(operation.operands[0].value)
+            callee = payload if isinstance(payload, Function) else None
+            name = callee.name if callee is not None else ""
+            named = rewrites.lookup(name) if callee is not None else ()
+            callbacks = (*named, *operation_callbacks)
+            if callbacks:
+                families.setdefault(callbacks[0].priority, []).append(
+                    _Call(operation, callee, name, callbacks)
+                )
+    changed = False
+    for priority in sorted(families):
+        calls = families[priority]
+        if len(families) > 1:
+            calls = _current_block_order(function, calls)
+        for candidate in calls:
+            operation = candidate.operation
+            if operation.block is INVALID_BLOCK or operation.name is not ops.I_Call:
+                continue
+            ctx._bind_callee(operation, candidate.callee, candidate.name)
+            changed |= rewrites._apply(ctx, operation, candidate.callbacks)
+    return changed
 
 
 @dataclass(slots=True)

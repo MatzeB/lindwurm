@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --function=sum
+// RUN: --start-before=isel.rewriter.rewrite_calls --function=sum
 // With "RtLibUseGOT" (-fno-plt), __tls_get_addr is called through its GOT
 // entry. That call is two bytes longer than the one through the PLT, so the
 // general dynamic sequence drops a data16 to stay at 16 bytes.

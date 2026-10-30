@@ -107,7 +107,7 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 `x86_break_false_dependencies`] → `x86_emit_function`
 
 `llvm2mir` normalizes infinite loops before returning; there is no separate
-normalization stage. `isel/call_rewrite.py:rewrite_calls` dispatches scalar
+normalization stage. `isel/rewriter.py:rewrite_calls` dispatches scalar
 libcalls, memory comparisons, memory intrinsics and masked accesses through
 the target's registry (`x86/isel/call_rewrites.py`). Tail-return duplication
 and unread-load removal remain separate passes. `isel/rewriter.py` supplies

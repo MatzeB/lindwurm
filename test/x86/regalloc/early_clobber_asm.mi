@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Inline assembly with early-clobber outputs to emission: each output in a
 // register of its own, apart from every input, the address of a memory
 // operand included (early_clobber.ll; cg.early_clobber.t runs it).

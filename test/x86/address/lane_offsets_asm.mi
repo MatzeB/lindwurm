@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // The assembly of lane_offsets.ll, compiled for SSE2, where gathers are
 // expanded: @column's loop carries one counter for the lanes of its vector
 // index, and its eight loads share one `imulq $16000`, each with its own

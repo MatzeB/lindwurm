@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --function=list_sum --function=byte_flags
+// RUN: --start-before=isel.rewriter.rewrite_calls --function=list_sum --function=byte_flags
 // The list comparison and old-byte test stay adjacent to their conditional
 // branches through allocation, edge moves and late combining. The list advances
 // in place after the select diamond; the byte load precedes TEST.

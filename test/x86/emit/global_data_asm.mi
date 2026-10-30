@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --asm=full
+// RUN: --start-before=isel.rewriter.rewrite_calls --asm=full
 // Keep: emitted data bytes, padding, relocations, visibility and constructors.
 //
 // Record the data bytes, padding, relocation addends, symbol visibility and

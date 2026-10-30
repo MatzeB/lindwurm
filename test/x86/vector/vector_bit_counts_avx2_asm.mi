@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Keep: with AVX2 the SSSE3 sequences take their VEX forms, vpand, vpandn and
 // vpsadbw included, and 256-bit vectors use YMM registers.
 // vector_bit_counts_avx2.ll is the input, cg.vector_bit_counts.t runs it.

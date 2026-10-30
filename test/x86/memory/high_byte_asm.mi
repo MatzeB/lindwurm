@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // The second byte of a register stored or zero-extended as AH, BH, CH or
 // DH (doc/x86_isel.md, "High-byte registers"): a Huffman table entry whose
 // symbol is stored while its low byte shifts the bit container, a byte

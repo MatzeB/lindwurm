@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // The vectorizer's search for the first element above a threshold, from
 // test/x86/loops/lsr_joined_exit.ll, run to emission (TSVC's s332). The
 // compare stays one YMM register: `cttz.elts` counts the bits of its one

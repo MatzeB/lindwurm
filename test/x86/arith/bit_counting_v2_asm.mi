@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Keep: bit counting for x86-64-v2, which has POPCNT but neither LZCNT nor
 // TZCNT: ctpop is popcnt, of i8 and i16 zero-extended to 32 bits; ctlz and
 // cttz stay BSR and BSF. bit_counting_v2.ll is the input, cg.bit_counting.t

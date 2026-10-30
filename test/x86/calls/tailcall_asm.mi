@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --function=tail_void --function=tail_integer --function=tail_byte --function=tail_pointer --function=tail_swap --function=tail_variadic --function=tail_after_call --function=ordinary_modified --function=ordinary_different --function=ordinary_store --function=ordinary_load --function=ordinary_alloca --function=tail_count
+// RUN: --start-before=isel.rewriter.rewrite_calls --function=tail_void --function=tail_integer --function=tail_byte --function=tail_pointer --function=tail_swap --function=tail_variadic --function=tail_after_call --function=ordinary_modified --function=ordinary_different --function=ordinary_store --function=ordinary_load --function=ordinary_alloca --function=tail_count
 // Keep: argument permutations and frame teardown at the final tail jump.
 //
 //

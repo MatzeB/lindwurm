@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --check-regalloc --regalloc-experiment=call-exchange
+// RUN: --start-before=isel.rewriter.rewrite_calls --check-regalloc --regalloc-experiment=call-exchange
 // regalloc_call_exchange.mi's functions in assembly. @sums pushes the
 // exchanged registers' caller's values in its prologue; @grow sets its frame
 // up after the null test and saves them with stores, since R14's runs less

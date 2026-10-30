@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Qword products whose factors known bits bound to dwords take one
 // vpmuludq (high dwords zero) or vpmuldq (more than 32 sign bits): masks,
 // sums of extensions, shifts and constants. A 33-bit mask keeps the full

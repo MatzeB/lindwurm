@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // The carry out of an addition compared from its sum, `a + b <u a` and the
 // mirrored and negated forms, as the `add`'s carry flag, not a `cmp`; a sum
 // plus such a carry as `adc`, a difference less a borrow as `sbb`; `x &

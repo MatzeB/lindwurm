@@ -1001,7 +1001,7 @@ its `GenericRewriteContext` derives from the shared base.
 
 ### Call preparation
 
-`isel/call_rewrite.py:rewrite_calls(function, rewrites)` is the single call
+`isel/rewriter.py:rewrite_calls(function, rewrites)` is the single call
 preparation pass over unscheduled generic MIR, before vector and scalar
 legalization. Targets construct a `Rewrites` registry and choose which
 families and policies to register. The registry has exact callee keys
@@ -1010,7 +1010,7 @@ key wins; otherwise the longest matching prefix wins. Callbacks for that key
 run in registration order until one returns True. Declining the selected key
 does not fall back to a less specific key.
 
-The stable stage adapter uses `Rewrites.snapshot_calls` to snapshot direct `I_Call` operations and resolves each callee once.
+The runner snapshots direct `I_Call` operations and resolves each callee once.
 Indirect or unregistered calls remain untouched; invalidated snapshot entries
 are skipped, and newly emitted calls are not revisited. A callback receives
 `RewriteContext` with the function, cached callee lookups and lazy shared
@@ -1041,7 +1041,7 @@ removal and masked-mask lowering after vector legalization remain separate too.
 `llvm.memcpy`, `llvm.memmove` and `llvm.memset` calls in address space zero.
 It rewrites unscheduled generic MIR immediately after `llvm2mir`, before vector
 and scalar legalization, as a registered call rewrite.
-`--stop-after=isel.call_rewrite.rewrite_calls` exposes the result of the
+`--stop-after=isel.rewriter.rewrite_calls` exposes the result of the
 registered families. The original LLVM function remains unchanged.
 The target supplies a `MemoryLoweringPolicy`: a byte limit, copy/set store
 budgets, and a descending tuple of `MemOpAccess(type, minimum_alignment)`.

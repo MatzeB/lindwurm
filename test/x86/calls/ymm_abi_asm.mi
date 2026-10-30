@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Vectors of 256 bits as arguments and results in YMM registers with AVX,
 // the floating-point register in turn; vectors of 16 bytes past the eighth
 // register in 16-byte stack slots (ymm_abi.ll; cg.ymm_abi.t runs it against

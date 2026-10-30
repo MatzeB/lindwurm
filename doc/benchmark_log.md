@@ -41,6 +41,43 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-30: keyed generic-MIR lowering dispatch (compiler CPU)
+
+Branch `codex_2_rewrite_ops`, implementation `c084d773`, against
+`lower_x86_mir` from `12378ce8`. The registry framework is `f348aa4f`;
+this probe replaces only the lowering stage's callable with the baseline
+or refactored implementation, keeping the rest of the current pipeline and
+shared expansion builders identical. This measures compiler process CPU
+time, not workload wall time, cycles or executed instructions.
+
+Input: CPython 3.14.10's LLVM IR for `Objects/unicodeobject.c`, cached external
+unit `58.ll`, SHA256
+`a10b5cc60ed19ab7997393eeee5aa6f1a4951afcf2ff568b0c737b9635780e0a`.
+Each trial reparses the same IR and sums `time.process_time_ns()` between
+the before/after hooks of `lower_x86_mir` across its 339 functions. Parsing,
+other passes and emission are outside the interval; the normal merged-pass
+verification boundary is retained. Python 3.14.2, `nice -n19`, CPUs 4-15,
+one compilation process at a time, three interleaved baseline/refactor pairs.
+
+| Trial | Original chain CPU seconds | Keyed dispatch CPU seconds |
+|---|---:|---:|
+| 1 | 1.019087 | 0.806059 |
+| 2 | 1.101436 | 0.930495 |
+| 3 | 1.122207 | 1.311201 |
+| Median | 1.101436 | 0.930495 |
+
+The observed pass median decreases 15.5%. One pair regresses; CPU
+variation is visible, so this is a dispatch-cost probe, not a claim about
+whole-compiler throughput or generated-program speed. All 61 sampled assembly
+outputs are byte-identical, including feature-gated cases. MIR and assembly
+expectations are unchanged. The subsequent adapter removal changes only capture
+headers and CLI stage labels to `isel.rewriter.rewrite_calls`. Registered
+callbacks now rely on dispatch keys instead of repeating opcode/callee
+membership checks; type, feature, bundle and memory eligibility checks remain.
+
+Scripts, input identities, assembly manifests, all CPU trials and validation
+logs are retained under `~/bench_reports_keep/codex2_rewrite_ops/`.
+
 ## 2026-10-30: narrow results returned as llc returns them; fastcc boundaries planned
 
 Branch `claude_2_narrow_returns`: `9a2b4152` (callees no longer extend

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --function=walk
+// RUN: --start-before=isel.rewriter.rewrite_calls --function=walk
 // Keep: final frame bypass/restoration and allocation/edge-hoisting interact.
 //
 //

@@ -15,11 +15,11 @@ import pytest
 import cg_test
 import x86.passes as x86_passes
 from cg_test import CGContext, cg_function, cg_mir
-from isel.call_rewrite import rewrite_calls
 from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
+from isel.rewriter import rewrite_calls
 from isel.tail_returns import duplicate_returns_for_tail_calls
 from isel.unread_loads import remove_unread_loads
 from isel.wide_integers import lower_wide_integers

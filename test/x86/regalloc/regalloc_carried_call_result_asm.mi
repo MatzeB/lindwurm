@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --asm=full
+// RUN: --start-before=isel.rewriter.rewrite_calls --asm=full
 // Keep: final allocation and edge-hoisting interaction for Ack entry/rare edges.
 //
 // The zero-second-argument edge supplies 1; the recursive edge supplies the

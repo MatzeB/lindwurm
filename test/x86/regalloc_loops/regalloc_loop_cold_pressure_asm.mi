@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --asm=full
+// RUN: --start-before=isel.rewriter.rewrite_calls --asm=full
 // Keep: final frame layout retains localized saves and no hot-loop pushes.
 //
 //

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // `llvm.eh.typeid.for` is the constant type ID of its type info: its position
 // from 1 among the types the function's landing pads catch, each landing pad's
 // clauses counted from the last, as LLVM's addLandingPadInfo() and

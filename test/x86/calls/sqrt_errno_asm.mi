@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Keep: sqrt and sqrtf as sqrtsd/sqrtss behind a ucomisd/jb against zero,
 // the library call out of line after the return, which alone saves the
 // values live across it (sqrt_live, sqrt_loop); sqrtf's tail call is a tail

@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls
+// RUN: --start-before=isel.rewriter.rewrite_calls
 // Keep: a byval struct is copied into the caller's outgoing arguments, in
 // quadwords and its tail or, beyond 32 bytes, in XMM moves first, beyond
 // 128 bytes with rep movsq and the tail, and takes no register; the callee's pointer is the address of that incoming block

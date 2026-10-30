@@ -1,4 +1,4 @@
-// RUN: --start-before=isel.call_rewrite.rewrite_calls --enable-tlsdesc --function=lib_bump
+// RUN: --start-before=isel.rewriter.rewrite_calls --enable-tlsdesc --function=lib_bump
 // With descriptors, lib_bump keeps %d (RDI) and its sums in registers across
 // the calls, where __tls_get_addr made it spill.
 target triple = "x86_64-unknown-linux-gnu"
