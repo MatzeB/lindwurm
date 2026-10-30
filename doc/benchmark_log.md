@@ -41,6 +41,78 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: flags live into an exit block, and the compare's load folded
+
+Branch `claude_2_flags_edges`. The change, "x86: flags live into an exit
+block; fold the load its compare alone reads", was measured as `928e8af6`
+against main `1fcfbca8`. It has two parts. The scheduler keeps the flags of
+a comparison live into a block whose only predecessor defines them, instead
+of repeating the comparison there. After placement, a load whose only reader
+is such a comparison is folded into it. The comparison is `cmpb %al,
+(%rdx,%r10)`, as in bzip2's `mainGtU`. The figures are DynamoRIO
+instruction counts and static code sizes only; no timings were taken. llc
+is from LLVM 23.1.0.
+
+**Ledger.** State `~/llparse_bench_state_claude2_suites`, reports
+`reports/flags.{suites,spec,llvm}.{out,json}`. Executed instructions of the
+executables:
+
+| Set (run) | base | new | llc |
+|---|---|---|---|
+| suites (`work/run-6xp99ehv`) | 629,591,881,890 | 628,484,372,876 (-0.18%) | 608,352,407,152 (-3.37%) |
+| zlib | 188,646,077,138 | 188,492,779,410 (-0.08%) | (-0.17%) |
+| bzip2 | 70,606,996,408 | 69,788,178,297 (-1.16%) | (-3.28%) |
+| xz | 65,157,903,568 | 65,100,390,629 (-0.09%) | (+3.50%) |
+| zstd | 125,450,496,190 | 125,463,047,259 (+0.01%) | (+1.95%) |
+| openssl | 179,730,408,586 | 179,639,977,281 (-0.05%) | (-12.98%) |
+| SPEC 2006 redist (`work/run-9pwd1mfg`) | 620,410,573,573 | 620,339,216,001 (-0.01%) | 628,278,229,965 (+1.27%) |
+| LLVM test suite, 289 programs incl. sqlite3 (`work/run-9gsjm1q1`) | 2,265,128,107,875 | 2,258,874,600,431 (-0.28%) | 2,283,238,384,991 (+0.80%) |
+
+Where the counts moved:
+
+- **bzip2.** `mainGtU` fell by 17% on every workload; on blocks it went from
+  2,288M to 1,895M, against llc's 1,839M. Each of its 28 exits now reads the
+  branch's flags instead of comparing again, and one load of each pair is
+  folded into the comparison. llc still has fewer instructions: its tail
+  merging shares one `seta; ret` among all exits. `BZ2_blockSort` (-2.8%)
+  and `fallbackSort` (-3.4%) gained the same way.
+- **SPEC.** 403.gcc -0.13%, 445.gobmk -0.02%; hmmer and libquantum
+  unchanged.
+- **LLVM test suite.** 49 programs fewer, 2 more.
+  - `huffbench`'s `compdecomp` -8.2%: no compare repeated, and an increment
+    that would clobber the live flags became `lea`.
+  - Treesort's `Trees` -10.6%, Shootout-C++ strcat's `main` -8.3%,
+    sqlite3 -0.14% (`sqlite3MemCompare` -7.2%).
+- **Static code.**
+  - Suites: 11,489,667 → 11,485,814 instructions, 46,926,480 →
+    46,917,175 bytes.
+  - SPEC: 4,728,446 → 4,727,699 instructions.
+  - LLVM test suite: 3,786,798 → 3,784,913 instructions, 18,512,780 →
+    18,506,929 bytes.
+
+Functions that execute more:
+
+- **Suites, 3 of 280 that changed.** zstd's `ZSTD_compressBlock_opt2`:
+  +8.2M on ref, +5.0M on train, +3.4M on test, 0.12% each. All are moves; the
+  allocation changed.
+- **SPEC, 20 of 149.**
+  - gobmk's `simple_ladder_defend`: +3.3M on arend (0.24%) and up to 0.5% on
+    the other inputs. With the flags live across the edge,
+    `hoist_edge_moves()` puts the other edge's `mov $5, %eax` in front of
+    the `jne`. That empties the edge block and saves a `jmp` on one path, but
+    runs the `mov` on the hot path too.
+  - gcc's `push_reload`: +22.7k (0.8%) and +9.8k, spills.
+  - The rest are below 200 instructions each.
+- **LLVM test suite, 15 of 291.**
+  - yacr2's `VCV`: +1.27M (1.55%), spills and reloads after a different
+    assignment around its loop.
+  - oourafft's `cdft`: +150k (0.01%), moves.
+  - sqlite3's `balance_nonroot`: +17k.
+  - The rest are below 3k each.
+
+The full program-level ledger has no other regression. `--check-regalloc`
+passes on all 407 IR units of the suites and SPEC.
+
 ## 2026-10-29: CPython fixed-work pyperformance suite and compiler boundaries
 
 **Scope and pins.** Separate repository `~/dev/cpython_bench`, branch
