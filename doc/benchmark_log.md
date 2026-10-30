@@ -41,6 +41,71 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-29: carries compared from sums as the `add`'s flags; zero-limb products
+
+Branch `claude_3_carryidiom`: `4a1cb79c` (carries from the `add`'s flags,
+`adc` of sums, `movl` for `x & 0xffffffff`), `e52c80ba` (cross products of
+zero high limbs fold, one `mul` for both halves) and `09580ea9` (the `adc`
+takes the carry whose sum the other operand is not computed from), measured
+before the rebase as `562ee240` and `8ac86254` against `561ffa32`; LLVM
+23.1.0, `-march=native`, DynamoRIO under `nice` on CPUs 0-3, no timing, in
+`~/bench_state_claude3_leads`.
+
+**OpenSSL**, `8ac86254`: `562ee240` failed to compile `bn_add_words`, and
+with it every workload, which the third commit fixes. All 22 workloads pass.
+Executed instructions 179,730,408,586 to 164,452,197,011 (-8.5%; llc
+156,399,835,515 in the entry "OpenSSL, official pure llpc-vs-llc
+comparison", so 14.9% more than llc to 5.1%), static 477,521 to 474,264.
+No function executes more.
+
+| workload | before | after | change |
+|---|---:|---:|---:|
+| x25519 | 3,186,229,741 | 2,079,012,320 | -34.8% |
+| modexp | 36,015,888,785 | 29,069,435,273 | -19.3% |
+| rsa | 24,694,050,909 | 20,812,306,133 | -15.7% |
+| ecdh | 31,655,076,367 | 28,975,525,619 | -8.5% |
+| ecdsa | 9,925,421,614 | 9,336,234,206 | -5.9% |
+| chacha20-poly1305 | 3,700,926,740 | 3,646,584,240 | -1.5% |
+
+The other 16 lose about 1.23M each, in the bignum code all workloads run
+(`bn_mul_add_words` -629,541, `bn_sqr_comba4` -334,152). By function, modexp:
+`bn_mul_add_words` 21,948,991,530 to 17,350,364,421 (static 301 to 240,
+llc 201), `bn_sqr_comba8` 7,031,985,408 to 5,272,809,984 (1491 to 1118),
+`bn_add_words` 1,269,768,504 to 825,749,522 (124 to 86), `bn_mul_comba8`
+1,575,479,808 to 1,434,696,192; x25519: `fe51_mul` 1,734,340,608 to
+991,051,776 (329 to 188, llc 152), `ossl_x25519` 1,415,356,416 to
+1,052,659,712; chacha20-poly1305: `poly1305_blocks` 1,044,264,442 to
+991,154,147. Left in `bn_mul_add_words`: about 30 more `movq` than llc,
+`select c, 1 << 32, 0` as `setb`/`shl` where llc uses `cmov`, and llc's
+read-modify-write `addq %rax, (%rdi)`.
+
+**Elsewhere**, `562ee240`; the third commit compiles zlib, bzip2, xz, zstd,
+libquantum, hmmer and the llvm-test-suite programs to the same assembly,
+file by file.
+
+| suite | before | after | change |
+|---|---:|---:|---:|
+| zlib | 190,018,261,587 | 189,777,648,383 | -0.127% |
+| zstd | 125,450,504,321 | 125,400,882,589 | -0.040% |
+| xz | 65,177,098,637 | 65,165,835,984 | -0.017% |
+| bzip2 | 70,606,996,408 | 70,606,561,600 | -0.001% |
+| SPEC2006 redist | 620,432,917,525 | 620,432,179,630 | -0.000% |
+| llvm-test-suite default set | 1,059,777,185,819 | 1,059,746,762,239 | -0.003% |
+
+zlib's `deflate_slow` -120,387,342 (slow), `deflate_fast` -52,518,381
+(fast); zstd's `ZSTD_RowFindBestMatch_noDict_5_4` -21,206,993 (ref); xz's
+`lzma_lzma_optimum_normal` -6,404,607; SPEC's 403.gcc `mul_double`
+-102,673 (static 174 to 154). In the llvm-test-suite set
+ReedSolomon's `rsdec_204` -25,789,242, richards' `workfn` -2,326,391 and
+Puzzle's `Trial` -2,301,800 (-0.63%); methcall fails in clang in both.
+sqlite3 (`8ac86254`) 13,889,535,768 to 13,887,434,564.
+
+Regressions: zlib's `crc32_z` +1,610,050 (strategies, of 795,639,604):
+the entry's `movl` of the CRC's low half takes another register than the
+`and`, and the braid loop gains a copy per iteration. gobmk's `node`
++1,116 at most, gcc's `strength_reduce` +3 and zlib's `fill_window` +135
+at most.
+
 ## 2026-10-29: flags live into an exit block, and the compare's load folded
 
 Branch `claude_2_flags_edges`. The change, "x86: flags live into an exit
