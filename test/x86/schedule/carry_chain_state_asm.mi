@@ -30,27 +30,23 @@ func @load_then_calls {
 // ```output
 // load_then_calls:
 // 	.cfi_startproc
-// 	pushq	%rbx
-// 	.cfi_def_cfa_offset 16
-// 	.cfi_offset %rbx, -16
-// 	subq	$16, %rsp
+// 	subq	$24, %rsp
 // 	.cfi_def_cfa_offset 32
-// 	movl	$4294967295, %eax
-// 	movabsq	$13835058055282163713, %rcx
-// 	addq	(%rdi), %rcx
-// 	adcq	$0, %rax
-// 	orq	%rax, %rcx
-// 	setne	%bl
-// 	movq	%rsi, (%rsp)
-// 	movq	%rdi, 8(%rsp)
+// 	movabsq	$13835058055282163713, %rax
+// 	addq	(%rdi), %rax
+// 	movl	$4294967295, %ecx
+// 	adcq	$0, %rcx
+// 	orq	%rcx, %rax
+// 	setne	%al
+// 	movl	%eax, (%rsp)
+// 	movq	%rsi, 8(%rsp)
+// 	movq	%rdi, 16(%rsp)
 // 	callq	montmul@PLT
-// 	movq	(%rsp), %rdi
-// 	movq	8(%rsp), %rsi
+// 	movq	8(%rsp), %rdi
+// 	movq	16(%rsp), %rsi
 // 	callq	montmul@PLT
-// 	movzbl	%bl, %eax
-// 	addq	$16, %rsp
-// 	.cfi_def_cfa_offset 16
-// 	popq	%rbx
+// 	movl	(%rsp), %eax
+// 	addq	$24, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc

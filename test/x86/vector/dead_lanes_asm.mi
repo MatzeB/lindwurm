@@ -236,6 +236,5 @@ func @before_store {
 // 	andq	%rsi, %rax
 // 	cmpq	%rsi, %rax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // ```

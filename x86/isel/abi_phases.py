@@ -131,25 +131,28 @@ def _extension(typ: LLVMType, attributes: tuple[Attribute, ...]) -> ABIExtension
     return ABIExtension(kind, typ.bits, extent)
 
 
+# LLVM's calling conventions whose x86-64 boundaries the C rules describe:
+# C (0) and fastcc (8), which CC_X86_64 assigns as C, extensions included.
+_C_LIKE_CONVENTIONS = frozenset((0, 8))
+
+
 def _return_extension(
     typ: LLVMType,
     attributes: tuple[Attribute, ...],
     *,
     darwin: bool,
-    for_call: bool,
 ) -> ABIExtension | None:
     """What a `signext`/`zeroext` result promises, after LLVM's x86
     getTypeForExtReturn: outside Darwin, the ABI does not extend `i8` and
     `i16` results at all, and an `i1` only to 8 bits; Darwin extends `i8` and
     `i16` to 32 bits for code relying on clang's old behaviour. A function
-    may still extend further than it promises: its `i1` result goes out
-    extended to 32 bits, which a `setcc` gives for free, but a caller relies
-    on 8 only."""
+    extends its `i1` result to 8 bits as llc does, which a `setcc` gives
+    alone (`_returned_condition_byte()`); a caller relies on as much."""
     extension = _extension(typ, attributes)
     if extension is None:
         return None
     if extension.source_bits == 1:
-        return ABIExtension(extension.kind, 1, 8) if for_call else extension
+        return ABIExtension(extension.kind, 1, 8)
     if extension.source_bits in (8, 16) and not darwin:
         return None
     return extension
@@ -174,7 +177,7 @@ def plan_x86_abi(function: MIFunction) -> None:
     )
     convention = None
     if (
-        source.calling_convention == 0
+        source.calling_convention in _C_LIKE_CONVENTIONS
         and not function_type.variable_arguments
         and all(_supported_attributes(arg.attributes) for arg in source.arguments)
         and _supported_attributes(source.return_attributes)
@@ -189,7 +192,6 @@ def plan_x86_abi(function: MIFunction) -> None:
             function_type.return_type,
             source.return_attributes,
             darwin=darwin,
-            for_call=False,
         ),
     )
     for block in function:
@@ -210,7 +212,7 @@ def plan_x86_abi(function: MIFunction) -> None:
                 # `tail` and `notail` are hints; a musttail call needs its
                 # own lowering.
                 or g.attr(call, "tail_kind") is TailCallKind.MUSTTAIL
-                or g.attr(call, "calling_convention") != 0
+                or g.attr(call, "calling_convention") not in _C_LIKE_CONVENTIONS
                 or not _scalar_type(g.attr(call, "function_type").return_type)
                 or not all(
                     _scalar_type(g.value_type(arg)) for arg in g.call_arguments(call)
@@ -239,7 +241,6 @@ def plan_x86_abi(function: MIFunction) -> None:
                     g.attr(call, "function_type").return_type,
                     _call_return_attributes(call),
                     darwin=darwin,
-                    for_call=True,
                 ),
             )
     function.abi_plan = plan

@@ -254,7 +254,6 @@ func @wide_eq {
 // 	.cfi_startproc
 // 	xorq	%rdx, %rdi
 // 	xorq	%rcx, %rsi
-// 	xorl	%eax, %eax
 // 	orq	%rsi, %rdi
 // 	sete	%al
 // 	retq
@@ -272,7 +271,6 @@ func @wide_ne {
 // 	.cfi_startproc
 // 	xorq	%rdx, %rdi
 // 	xorq	%rcx, %rsi
-// 	xorl	%eax, %eax
 // 	orq	%rsi, %rdi
 // 	setne	%al
 // 	retq

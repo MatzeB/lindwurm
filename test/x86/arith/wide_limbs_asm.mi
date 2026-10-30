@@ -54,7 +54,6 @@ func @clamav_pe {
 // 	orq	%rdx, %rcx
 // 	orq	%rcx, %rax
 // 	setne	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -92,7 +91,6 @@ func @clamav_rtf {
 // 	xorq	24(%rdi), %rax
 // 	orq	%rax, %rcx
 // 	setne	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

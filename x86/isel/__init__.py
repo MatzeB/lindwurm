@@ -280,6 +280,7 @@ from ..gen.instructions import (
     I_MULSDrr,
     I_MULSSrm,
     I_MULSSrr,
+    I_NEG8r,
     I_NEG32r,
     I_NEG64r,
     I_NOT32r,
@@ -3414,7 +3415,12 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
         returned = list(converted)
         operand.set(state)
     for value in returned:
-        if g.is_selected(value, ctx.function):
+        byte = (
+            _returned_condition_byte(ctx, block, value) if len(returned) == 1 else None
+        )
+        if byte is not None:
+            edge.add_operand(byte)
+        elif g.is_selected(value, ctx.function):
             edge.add_operand(value)
         else:
             isel_set_or_enqueue(ctx, edge.add_operand(), value)
@@ -3423,6 +3429,60 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
 
     if not bridged:
         _set_or_enqueue_block_end(ctx, operand, source_block)
+
+
+def _returned_condition_byte(
+    ctx: X86ISel, block: Block, source_value: Value
+) -> Value | None:
+    """The `setcc` byte alone for a returned `i1` or `i8` that a comparison
+    computes, integer or floating-point with a single test, zero-extended
+    or, negated, sign-extended: what the caller reads
+    of such a result is AL, as llc returns it. The ABI does not extend an
+    `i8` result, and an `i1` one to 8 bits only (`_return_extension()` in
+    x86/isel/abi_phases.py); a caller extends what it reads wider. None for
+    anything else, which keeps its register value."""
+    function_type = g.function_declaration(ctx.source).value_type
+    assert isinstance(function_type, LLVMFunctionType)
+    return_type = function_type.return_type
+    if not isinstance(return_type, LLVMIntegerType) or return_type.bits not in (1, 8):
+        return None
+    condition = source_value
+    negate = False
+    if g.matches(source_value, generic_ops.I_ZExt, generic_ops.I_SExt):
+        extended = g.value_type(source_value)
+        if not isinstance(extended, LLVMIntegerType) or extended.bits > 8:
+            return None
+        condition = g.input_value(source_value, 0)
+        negate = g.matches(source_value, generic_ops.I_SExt)
+    if g.value_type(condition) != LLVMIntegerType(1):
+        return None
+    if g.matches(condition, generic_ops.I_FCmp):
+        # One `setcc` for the conditions a single test decides, not those
+        # that also look at the parity flag, nor x87 comparisons.
+        predicate = g.attr(condition, "pred")
+        if (
+            predicate not in _FCMP_CONDITIONS
+            or ccode_needs_parity(_FCMP_CONDITIONS[predicate])
+            or g.value_type(g.input_value(condition, 0)) is typ_x86_fp80
+        ):
+            return None
+    elif not g.matches(condition, generic_ops.I_ICmp):
+        return None
+    if g.matches(condition, generic_ops.I_ICmp):
+        # Read in the comparison's own block, its flags may fold a load, as
+        # the `setcc` of its value does (`_value_icmp()`).
+        local = ctx.value_map.get(g.value_block(condition)) is block
+        ccode, flags = _isel_icmp_flags(ctx, g.operation(condition), local_flags=local)
+    else:
+        ccode, flags = _isel_condition(ctx, condition, block)
+    byte = _setcc_byte(block, flags, ccode)
+    if not negate:
+        return byte
+    negation = new_mi_operation(I_NEG8r, block)
+    add_reg_op(negation, I_NEG8r.OP_src1, byte)
+    negated = add_reg_res(negation, I_NEG8r.RES_dst)
+    add_reg_res(negation, I_NEG8r.RES_EFLAGS)
+    return negated
 
 
 def _isel_unreachable(ctx: X86ISel, llvm_unreachable: Operation) -> Value:

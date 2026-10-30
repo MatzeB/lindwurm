@@ -49,7 +49,6 @@ func @code_eq {
 // ```output
 // code_eq:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	cmpw	$61, (%rdi)
 // 	sete	%al
 // 	retq
@@ -69,7 +68,6 @@ func @code_signed {
 // ```output
 // code_signed:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	cmpw	$32768, (%rdi)
 // 	seta	%al
 // 	retq
@@ -89,7 +87,6 @@ func @code_swapped {
 // ```output
 // code_swapped:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	cmpb	$128, (%rdi)
 // 	setae	%al
 // 	retq
@@ -110,7 +107,6 @@ func @code_out_of_range {
 // code_out_of_range:
 // 	.cfi_startproc
 // 	movzwl	(%rdi), %edi
-// 	xorl	%eax, %eax
 // 	cmpl	$65536, %edi
 // 	sete	%al
 // 	retq

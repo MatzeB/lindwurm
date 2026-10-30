@@ -168,20 +168,19 @@ func @observed_addresses {
 // func @observed_addresses {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsi, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
 //     %10:state = g.frame_setup %0:state
-//     %11:x.eflags = x.CMP64rr %14:x.gr64, %15:x.gr64
+//     %11:x.eflags = x.CMP64rr %13:x.gr64, %14:x.gr64
 //     %12:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %11:x.eflags
-//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %12:x.gr64<sub_8bit>
-//     %14:x.gr64 = x.LEA64r [a] %10:state
-//     %15:x.gr64 = x.LEA64r [b] %10:state
-//     %16:state = x.LIFETIME_END [b] %17:state, %10:state
-//     %17:state, %18:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %19:state, %15:x.rdi, %2:x.rsi, %10:state
-//     %19:state = x.LIFETIME_START [b] %20:state, %10:state
-//     %20:state = x.LIFETIME_END [a] %21:state, %10:state
-//     %21:state, %22:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %23:state, %14:x.rdi, %1:x.rsi, %10:state
-//     %23:state = x.LIFETIME_START [a] %0:state, %10:state
+//     %13:x.gr64 = x.LEA64r [a] %10:state
+//     %14:x.gr64 = x.LEA64r [b] %10:state
+//     %15:state = x.LIFETIME_END [b] %16:state, %10:state
+//     %16:state, %17:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %18:state, %14:x.rdi, %2:x.rsi, %10:state
+//     %18:state = x.LIFETIME_START [b] %19:state, %10:state
+//     %19:state = x.LIFETIME_END [a] %20:state, %10:state
+//     %20:state, %21:x.rax = x.CALL64pcrel32 [@touch@PLT, 0x1e7ffff0c0000000200000000fc8010ff0000067ffffffffffffe001f80002f9000080003c0000c3] %22:state, %13:x.rdi, %1:x.rsi, %10:state
+//     %22:state = x.LIFETIME_START [a] %0:state, %10:state
 //     x.RET64
-//     > ^exit %16, %13, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
+//     > ^exit %15, %12, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%23:state, %24:x.rax, %25:x.rsp, %26:x.rbx, %27:x.rbp, %28:x.r12, %29:x.r13, %30:x.r14, %31:x.r15):
 //   frame {
 //     a: size=64, align=16
 //     b: size=64, align=16

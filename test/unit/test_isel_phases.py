@@ -648,7 +648,7 @@ def test_abi_changing_parameter_attributes_stay_generic(attribute: str) -> None:
     _check(function)
 
 
-def test_variadic_calls_and_fastcc_definition_stay_generic() -> None:
+def test_variadic_calls_stay_generic_in_a_fastcc_definition() -> None:
     module = parse(
         StringIO("""
         declare i32 @printf(ptr, ...)
@@ -664,9 +664,9 @@ def test_variadic_calls_and_fastcc_definition_stay_generic() -> None:
     plan_x86_abi(function)
     plan = function.abi_plan
     assert isinstance(plan, ABIPlan)
-    assert plan.function is None and not plan.calls
+    # fastcc boundaries are C ones on x86-64; the variadic call is not planned.
+    assert plan.function is not None and not plan.calls
     materialize_x86_abi(function)
-    assert all(not operand_constraints(op) for op in function.entry())
     _check(function)
 
 
@@ -756,16 +756,16 @@ def test_binary_legalization_records_width_and_drops_poison_flags(bits: int) -> 
     [
         ("x86_64-unknown-linux-gnu", "i8", None, None),
         ("x86_64-unknown-linux-gnu", "i16", None, None),
-        ("x86_64-unknown-linux-gnu", "i1", 32, 8),
+        ("x86_64-unknown-linux-gnu", "i1", 8, 8),
         ("x86_64-apple-macosx", "i8", 32, 32),
-        ("x86_64-apple-macosx", "i1", 32, 8),
+        ("x86_64-apple-macosx", "i1", 8, 8),
     ],
 )
 def test_return_extensions_follow_llvm_outside_darwin(
     triple: str, typ: str, callee_bits: int | None, caller_bits: int | None
 ) -> None:
     # LLVM's x86 getTypeForExtReturn: only Darwin extends i8/i16 results, and
-    # an i1 result is extended to 8 bits; a function may extend further.
+    # an i1 result is extended to 8 bits, by the function as by its callers.
     module = parse(
         StringIO(f"""
         target triple = "{triple}"

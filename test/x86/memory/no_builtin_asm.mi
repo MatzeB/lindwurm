@@ -79,7 +79,6 @@ func @kept_bcmp {
 // 	callq	bcmp@PLT
 // 	testl	%eax, %eax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	popq	%rcx
 // 	.cfi_def_cfa_offset 8
 // 	retq

@@ -74,7 +74,6 @@ func @any_set {
 // ```output
 // any_set:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	orq	%rsi, %rdi
 // 	setne	%al
 // 	retq
@@ -96,7 +95,6 @@ func @both_clear {
 // ```output
 // both_clear:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	orl	%esi, %edi
 // 	sete	%al
 // 	retq
@@ -117,7 +115,6 @@ func @any_negative {
 // ```output
 // any_negative:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	orl	%esi, %edi
 // 	sets	%al
 // 	retq
@@ -139,7 +136,6 @@ func @both_ones {
 // both_ones:
 // 	.cfi_startproc
 // 	andl	%esi, %edi
-// 	xorl	%eax, %eax
 // 	cmpw	$65535, %di
 // 	sete	%al
 // 	retq
@@ -164,7 +160,6 @@ func @any_of_three {
 // any_of_three:
 // 	.cfi_startproc
 // 	orq	%rsi, %rdi
-// 	xorl	%eax, %eax
 // 	orq	%rdx, %rdi
 // 	setne	%al
 // 	retq
@@ -192,7 +187,6 @@ func @both_free {
 // both_free:
 // 	.cfi_startproc
 // 	orq	%rsi, %rdi
-// 	xorl	%eax, %eax
 // 	btq	%rdx, %rdi
 // 	setae	%al
 // 	retq
@@ -218,7 +212,6 @@ func @any_low {
 // any_low:
 // 	.cfi_startproc
 // 	orl	%esi, %edi
-// 	xorl	%eax, %eax
 // 	testb	%dil, %dil
 // 	setne	%al
 // 	retq
@@ -242,7 +235,6 @@ func @any_loaded {
 // ```output
 // any_loaded:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	orq	(%rsi), %rdi
 // 	setne	%al
 // 	retq
@@ -264,7 +256,6 @@ func @both_clear_noundef {
 // ```output
 // both_clear_noundef:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	orl	%esi, %edi
 // 	sete	%al
 // 	retq

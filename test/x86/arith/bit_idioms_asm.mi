@@ -128,7 +128,6 @@ func @clear_zero32 {
 // 	leal	-1(%rdi), %eax
 // 	testl	%eax, %edi
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -150,7 +149,6 @@ func @clear_nonzero32 {
 // 	leal	-1(%rdi), %eax
 // 	testl	%eax, %edi
 // 	setne	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -172,7 +170,6 @@ func @clear_sign32 {
 // 	leal	-1(%rdi), %eax
 // 	testl	%eax, %edi
 // 	sets	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -194,7 +191,6 @@ func @clear_positive32 {
 // 	leal	-1(%rdi), %eax
 // 	testl	%eax, %edi
 // 	setg	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -214,7 +210,6 @@ func @clear_small32 {
 // clear_small32:
 // 	.cfi_startproc
 // 	blsrl	%edi, %edi
-// 	xorl	%eax, %eax
 // 	cmpl	$1, %edi
 // 	setbe	%al
 // 	retq
@@ -407,7 +402,6 @@ func @index_is_zero32 {
 // 	bsrl	%edi, %eax
 // 	testl	%eax, %eax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -501,7 +495,6 @@ func @clear_zero64 {
 // 	leaq	-1(%rdi), %rax
 // 	testq	%rax, %rdi
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -523,7 +516,6 @@ func @clear_nonzero64 {
 // 	leaq	-1(%rdi), %rax
 // 	testq	%rax, %rdi
 // 	setne	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -545,7 +537,6 @@ func @clear_sign64 {
 // 	leaq	-1(%rdi), %rax
 // 	testq	%rax, %rdi
 // 	sets	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -567,7 +558,6 @@ func @clear_positive64 {
 // 	leaq	-1(%rdi), %rax
 // 	testq	%rax, %rdi
 // 	setg	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```
@@ -587,7 +577,6 @@ func @clear_small64 {
 // clear_small64:
 // 	.cfi_startproc
 // 	blsrq	%rdi, %rdi
-// 	xorl	%eax, %eax
 // 	cmpq	$1, %rdi
 // 	setbe	%al
 // 	retq
@@ -780,7 +769,6 @@ func @index_is_zero64 {
 // 	bsrq	%rdi, %rax
 // 	testq	%rax, %rax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

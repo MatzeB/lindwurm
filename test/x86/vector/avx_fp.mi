@@ -95,13 +95,12 @@ func @compare_ss {
 // func @compare_ss {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.eflags = x.VUCOMISSrr %14:x.vr128, %2:x.vr128
+//     %10:x.eflags = x.VUCOMISSrr %13:x.vr128, %2:x.vr128
 //     %11:x.gr64<sub_8bit> = x.SETCCr [$x.float_above] %10:x.eflags
-//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
-//     %13:state, %14:x.vr128 = x.VMOVSSrm [(#1)] %0:state, %1:x.gr64
+//     %12:state, %13:x.vr128 = x.VMOVSSrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
-//     > ^exit %13, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // g = import generic
 // ```
@@ -271,13 +270,12 @@ func @compare_sd {
 // func @compare_sd {
 //   attributes "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rdi, %2:x.xmm0, %3:x.rsp, %4:x.rbx, %5:x.rbp, %6:x.r12, %7:x.r13, %8:x.r14, %9:x.r15):
-//     %10:x.eflags = x.VUCOMISDrr %14:x.vr128, %2:x.vr128
+//     %10:x.eflags = x.VUCOMISDrr %13:x.vr128, %2:x.vr128
 //     %11:x.gr64<sub_8bit> = x.SETCCr [$x.float_above] %10:x.eflags
-//     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
-//     %13:state, %14:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
+//     %12:state, %13:x.vr128 = x.VMOVSDrm [(#1)] %0:state, %1:x.gr64
 //     x.RET64
-//     > ^exit %13, %12, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
+//     > ^exit %12, %11, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
 // }
 // ```
 // Guard convert_i32_sd: sitofp i32 %x to double; preserve matching lanes and

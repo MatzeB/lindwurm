@@ -55,7 +55,6 @@ func @bcmp_5 {
 // 	xorl	1(%rsi), %edi
 // 	orl	%edi, %eax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // ```
 func @bcmp_24 {
@@ -77,7 +76,6 @@ func @bcmp_24 {
 // 	vmovups	8(%rdi), %xmm1
 // 	vxorps	8(%rsi), %xmm1, %xmm1
 // 	vorps	%xmm1, %xmm0, %xmm0
-// 	xorl	%eax, %eax
 // 	vptest	%xmm0, %xmm0
 // 	sete	%al
 // 	retq
@@ -103,7 +101,6 @@ func @bcmp_24_sse41 {
 // 	movups	8(%rsi), %xmm2
 // 	xorps	%xmm2, %xmm1
 // 	orps	%xmm1, %xmm0
-// 	xorl	%eax, %eax
 // 	ptest	%xmm0, %xmm0
 // 	setne	%al
 // 	retq
@@ -132,7 +129,6 @@ func @bcmp_24_sse2 {
 // 	pmovmskb	%xmm0, %eax
 // 	cmpw	$65535, %ax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // ```
 func @bcmp_33 {
@@ -154,7 +150,6 @@ func @bcmp_33 {
 // 	vmovups	1(%rdi), %ymm1
 // 	vxorps	1(%rsi), %ymm1, %ymm1
 // 	vorps	%ymm1, %ymm0, %ymm0
-// 	xorl	%eax, %eax
 // 	vptest	%ymm0, %ymm0
 // 	sete	%al
 // 	vzeroupper
@@ -179,7 +174,6 @@ func @bcmp_65 {
 // 	callq	bcmp@PLT
 // 	testl	%eax, %eax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	popq	%rcx
 // 	retq
 // ```
@@ -204,7 +198,6 @@ func @bcmp_hello {
 // 	xorl	$1869376613, %edi
 // 	orl	%edi, %eax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // ```
 func @bcmp_digits {
@@ -224,7 +217,6 @@ func @bcmp_digits {
 // bcmp_digits:
 // 	vmovups	.Lconst.bcmp_digits.v128.66656463626139383736353433323130(%rip), %xmm0
 // 	vxorps	(%rdi), %xmm0, %xmm0
-// 	xorl	%eax, %eax
 // 	vptest	%xmm0, %xmm0
 // 	sete	%al
 // 	retq
@@ -267,7 +259,6 @@ func @memcmp_eq_16 {
 // memcmp_eq_16:
 // 	vmovups	(%rdi), %xmm0
 // 	vxorps	(%rsi), %xmm0, %xmm0
-// 	xorl	%eax, %eax
 // 	vptest	%xmm0, %xmm0
 // 	sete	%al
 // 	retq
@@ -439,7 +430,6 @@ func @memcmp_lt_8 {
 // memcmp_lt_8:
 // 	movbeq	(%rdi), %rdi
 // 	movbeq	(%rsi), %rsi
-// 	xorl	%eax, %eax
 // 	cmpq	%rsi, %rdi
 // 	setb	%al
 // 	retq
@@ -462,7 +452,6 @@ func @memcmp_ge_4 {
 // 	bswapl	%edi
 // 	movl	(%rsi), %esi
 // 	bswapl	%esi
-// 	xorl	%eax, %eax
 // 	cmpl	%esi, %edi
 // 	setae	%al
 // 	retq
@@ -522,7 +511,6 @@ func @bcmp_minsize {
 // 	callq	bcmp@PLT
 // 	testl	%eax, %eax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	popq	%rcx
 // 	retq
 // ```
@@ -545,7 +533,6 @@ func @bcmp_nobuiltin {
 // 	callq	bcmp@PLT
 // 	testl	%eax, %eax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	popq	%rcx
 // 	retq
 // ```
@@ -566,7 +553,6 @@ func @bcmp_variable {
 // 	callq	bcmp@PLT
 // 	testl	%eax, %eax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	popq	%rcx
 // 	retq
 // ```

@@ -33,7 +33,6 @@ func @uno_zero_f32 {
 // ```output
 // uno_zero_f32:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomiss	%xmm0, %xmm0
 // 	setp	%al
 // 	retq
@@ -51,7 +50,6 @@ func @ord_negzero_f32 {
 // ord_negzero_f32:
 // 	.cfi_startproc
 // 	movss	.Lconst.ord_negzero_f32.f32.80000000(%rip), %xmm1
-// 	xorl	%eax, %eax
 // 	ucomiss	%xmm0, %xmm1
 // 	setnp	%al
 // 	retq
@@ -72,7 +70,6 @@ func @uno_finite_f32 {
 // uno_finite_f32:
 // 	.cfi_startproc
 // 	movss	.Lconst.uno_finite_f32.f32.3fc00000(%rip), %xmm1
-// 	xorl	%eax, %eax
 // 	ucomiss	%xmm0, %xmm1
 // 	setp	%al
 // 	retq
@@ -92,7 +89,6 @@ func @ord_inf_f32 {
 // ```output
 // ord_inf_f32:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomiss	.Lconst.ord_inf_f32.f32.7f800000(%rip), %xmm0
 // 	setnp	%al
 // 	retq
@@ -112,7 +108,6 @@ func @uno_neginf_f32 {
 // ```output
 // uno_neginf_f32:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomiss	.Lconst.uno_neginf_f32.f32.ff800000(%rip), %xmm0
 // 	setp	%al
 // 	retq
@@ -132,7 +127,6 @@ func @ord_qnan_f32 {
 // ```output
 // ord_qnan_f32:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomiss	.Lconst.ord_qnan_f32.f32.7fc00000(%rip), %xmm0
 // 	setnp	%al
 // 	retq
@@ -153,7 +147,6 @@ func @uno_snan_f32 {
 // uno_snan_f32:
 // 	.cfi_startproc
 // 	movss	.Lconst.uno_snan_f32.f32.7f800001(%rip), %xmm1
-// 	xorl	%eax, %eax
 // 	ucomiss	%xmm0, %xmm1
 // 	setp	%al
 // 	retq
@@ -172,7 +165,6 @@ func @two_inputs_f32 {
 // ```output
 // two_inputs_f32:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomiss	%xmm1, %xmm0
 // 	setp	%al
 // 	retq
@@ -193,7 +185,6 @@ func @volatile_nan_f32 {
 // volatile_nan_f32:
 // 	.cfi_startproc
 // 	movss	(%rdi), %xmm0
-// 	xorl	%eax, %eax
 // 	ucomiss	%xmm0, %xmm0
 // 	movss	.Lconst.volatile_nan_f32.f32.3f800000(%rip), %xmm0
 // 	movss	%xmm0, (%rdi)
@@ -215,7 +206,6 @@ func @uno_zero_f64 {
 // ```output
 // uno_zero_f64:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomisd	%xmm0, %xmm0
 // 	setp	%al
 // 	retq
@@ -233,7 +223,6 @@ func @ord_negzero_f64 {
 // ord_negzero_f64:
 // 	.cfi_startproc
 // 	movsd	.Lconst.ord_negzero_f64.f64.8000000000000000(%rip), %xmm1
-// 	xorl	%eax, %eax
 // 	ucomisd	%xmm0, %xmm1
 // 	setnp	%al
 // 	retq
@@ -254,7 +243,6 @@ func @uno_finite_f64 {
 // uno_finite_f64:
 // 	.cfi_startproc
 // 	movsd	.Lconst.uno_finite_f64.f64.3ff8000000000000(%rip), %xmm1
-// 	xorl	%eax, %eax
 // 	ucomisd	%xmm0, %xmm1
 // 	setp	%al
 // 	retq
@@ -274,7 +262,6 @@ func @ord_inf_f64 {
 // ```output
 // ord_inf_f64:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomisd	.Lconst.ord_inf_f64.f64.7ff0000000000000(%rip), %xmm0
 // 	setnp	%al
 // 	retq
@@ -294,7 +281,6 @@ func @uno_neginf_f64 {
 // ```output
 // uno_neginf_f64:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomisd	.Lconst.uno_neginf_f64.f64.fff0000000000000(%rip), %xmm0
 // 	setp	%al
 // 	retq
@@ -314,7 +300,6 @@ func @ord_qnan_f64 {
 // ```output
 // ord_qnan_f64:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomisd	.Lconst.ord_qnan_f64.f64.7ff8000000000042(%rip), %xmm0
 // 	setnp	%al
 // 	retq
@@ -335,7 +320,6 @@ func @uno_snan_f64 {
 // uno_snan_f64:
 // 	.cfi_startproc
 // 	movsd	.Lconst.uno_snan_f64.f64.7ff0000000000001(%rip), %xmm1
-// 	xorl	%eax, %eax
 // 	ucomisd	%xmm0, %xmm1
 // 	setp	%al
 // 	retq
@@ -354,7 +338,6 @@ func @two_inputs_f64 {
 // ```output
 // two_inputs_f64:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	ucomisd	%xmm1, %xmm0
 // 	setp	%al
 // 	retq
@@ -375,7 +358,6 @@ func @volatile_nan_f64 {
 // volatile_nan_f64:
 // 	.cfi_startproc
 // 	movsd	(%rdi), %xmm0
-// 	xorl	%eax, %eax
 // 	ucomisd	%xmm0, %xmm0
 // 	movsd	.Lconst.volatile_nan_f64.f64.3ff0000000000000(%rip), %xmm0
 // 	movsd	%xmm0, (%rdi)

@@ -115,7 +115,6 @@ func @scmp_branch {
 // 	setl	%cl
 // 	subl	%ecx, %eax
 // 	sets	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

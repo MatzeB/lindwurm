@@ -80,7 +80,6 @@ func @is_pattern {
 // 	notq	%rdi
 // 	orq	%rdi, %rax
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

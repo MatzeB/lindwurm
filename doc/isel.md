@@ -601,8 +601,13 @@ extension guarantees through scalar type legalization. The x86 policy
 extends narrow arguments to 32 bits for this contract. Results follow
 LLVM's x86 `getTypeForExtReturn`: outside Darwin the ABI does not extend
 `i8` and `i16` results, whatever the attribute says, and an `i1` result
-only to 8 bits, so a caller relies on no more; a function still extends
-an `i1` result to 32 bits, which costs nothing after a `setcc`. Darwin
+only to 8 bits, so a caller relies on no more, and a function extends
+its result no further either, as llc does. A returned comparison, or its
+zero- or sign-extension to `i8`, is its `setcc` byte, negated for the sign,
+with the bits above AL left as they are (`_returned_condition_byte()` in
+`x86/isel/__init__.py`); an `i16` result of one is extended to its 16 bits.
+fastcc boundaries follow the same rules, as LLVM's CC_X86_64 assigns them as
+C ones. Darwin
 extends `i8` and `i16` results to 32 bits for code that relies on clang's
 old behaviour, and so do we there (`is_darwin()` in `llvm_ir/target.py`). ABI materialization runs
 before operation legalization so those guarantees can avoid redundant

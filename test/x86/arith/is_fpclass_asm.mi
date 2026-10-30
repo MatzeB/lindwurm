@@ -128,7 +128,6 @@ func @signaling_nan {
 // 	subl	$2139095041, %eax
 // 	cmpl	$4194303, %eax
 // 	setb	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

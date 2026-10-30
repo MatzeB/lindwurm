@@ -405,7 +405,6 @@ func @masked_bit_test {
 // ```output
 // masked_bit_test:
 // 	.cfi_startproc
-// 	xorl	%eax, %eax
 // 	btq	%rsi, %rdi
 // 	setb	%al
 // 	retq
@@ -433,7 +432,6 @@ func @low_mask_zero {
 // 	notq	%rax
 // 	testq	%rax, %rdi
 // 	sete	%al
-// 	movzbl	%al, %eax
 // 	retq
 // 	.cfi_endproc
 // ```

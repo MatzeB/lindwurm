@@ -158,18 +158,17 @@ func @add4i32 {
 // func @add4i32 {
 //   attributes "target-cpu"="x86-64" "target-features"="+avx,+sse3,+sse4.1,+sse4.2,+ssse3"
 //   ^entry(%0:state, %1:x.rsp, %2:x.rbx, %3:x.rbp, %4:x.r12, %5:x.r13, %6:x.r14, %7:x.r15):
-//     %8:x.eflags = x.CMP32ri [78] %15:x.gr64<sub_32bit>
+//     %8:x.eflags = x.CMP32ri [78] %14:x.gr64<sub_32bit>
 //     %9:x.gr64<sub_8bit> = x.SETCCr [$x.equal] %8:x.eflags
-//     %10:x.gr64<sub_32bit> = x.MOVZX32rr8 %9:x.gr64<sub_8bit>
-//     %11:x.vr128 = x.VPSRLDQri [8] %17:x.vr128
-//     %12:x.vr128 = x.VPADDDrr %17:x.vr128, %11:x.vr128
-//     %13:x.vr128 = x.VPSRLDQri [4] %12:x.vr128
-//     %14:x.vr128 = x.VPADDDrr %12:x.vr128, %13:x.vr128
-//     %15:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %14:x.vr128
-//     %16:state, %17:x.vr128 = x.VMOVUPSrm [@add4i32.in@RIPREL] %18:state
-//     %18:state = g.arbitrary [state]
+//     %10:x.vr128 = x.VPSRLDQri [8] %16:x.vr128
+//     %11:x.vr128 = x.VPADDDrr %16:x.vr128, %10:x.vr128
+//     %12:x.vr128 = x.VPSRLDQri [4] %11:x.vr128
+//     %13:x.vr128 = x.VPADDDrr %11:x.vr128, %12:x.vr128
+//     %14:x.gr64<sub_32bit> = x.VMOVPDI2DIrr %13:x.vr128
+//     %15:state, %16:x.vr128 = x.VMOVUPSrm [@add4i32.in@RIPREL] %17:state
+//     %17:state = g.arbitrary [state]
 //     x.RET64
-//     > ^exit %0, %10, %1, %2, %3, %4, %5, %6, %7
-//   ^exit(%19:state, %20:x.rax, %21:x.rsp, %22:x.rbx, %23:x.rbp, %24:x.r12, %25:x.r13, %26:x.r14, %27:x.r15):
+//     > ^exit %0, %9, %1, %2, %3, %4, %5, %6, %7
+//   ^exit(%18:state, %19:x.rax, %20:x.rsp, %21:x.rbx, %22:x.rbp, %23:x.r12, %24:x.r13, %25:x.r14, %26:x.r15):
 // }
 // ```
