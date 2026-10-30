@@ -688,6 +688,14 @@ def format_expression(expression: Expression, name: Callable[[Value], str]) -> s
     return f"{{{start},+,{format_linear(expression.step, name)}}}"
 
 
+# How many computations of one description may be under way at a time
+# (doc/strength_reduction.md, Stage 1). A description may need itself once
+# or twice while it is computed, and the inner computation ends, as the
+# header phi stands for itself then; more only repeat a cycle that would
+# not end.
+_MAX_NESTING = 8
+
+
 @dataclass(slots=True, frozen=True)
 class _Extension:
     """How a value is read: extended to `bits`, signed or not."""
@@ -1197,6 +1205,12 @@ class Recurrences:
         # those terms.
         self._pending: dict[tuple[Value, _Extension | None], Term] = {}
         self._provisional: list[tuple[Value, _Extension | None]] = []
+        # How many computations of each description are under way, how
+        # often one was cut short (`_MAX_NESTING`), and every cache entry
+        # in the order it was made.
+        self._computing: dict[tuple[Value, _Extension | None], int] = {}
+        self._cut_short = 0
+        self._made: list[tuple[Value, _Extension | None]] = []
 
     # Linear forms.
 
@@ -1293,8 +1307,32 @@ class Recurrences:
         if key in self._pending:
             # A header phi being analysed stands for itself for now.
             return self._term_expression(value, extension)
-        result = self._compute(value, extension)
+        nesting = self._computing.get(key, 0)
+        if nesting >= _MAX_NESTING:
+            # Describing the value needs its description again and again:
+            # the sign extension of a counter is proved through the latch's
+            # comparison, whose operand the extension computes. As SCEV
+            # does with a cycle, take it as unknown, a term of its own,
+            # which is never wrong.
+            self._cut_short += 1
+            return self._term_expression(value, extension)
+        self._computing[key] = nesting + 1
+        cut_short, made = self._cut_short, len(self._made)
+        try:
+            result = self._compute(value, extension)
+        finally:
+            if nesting:
+                self._computing[key] = nesting
+            else:
+                del self._computing[key]
+        if self._cut_short != cut_short:
+            # What was described meanwhile may rest on the unknown term;
+            # it is described again when asked.
+            for entry in self._made[made:]:
+                self._cache.pop(entry, None)
+            del self._made[made:]
         self._cache[key] = result
+        self._made.append(key)
         if self._pending:
             self._provisional.append(key)
         return result

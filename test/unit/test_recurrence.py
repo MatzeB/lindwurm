@@ -986,3 +986,32 @@ exit:
     )
     # Nothing bounds the counter: it takes on every value.
     assert manager.value_range(form, False, loop.header) in (None, (0, 255))
+
+
+def test_description_that_needs_itself() -> None:
+    # CPython's import_star (Python/intrinsics.c): proving the sign extension
+    # of the counter non-negative reads the latch's comparison, whose operand
+    # the call computes from that extension. The cycle ends as unknown.
+    source = """
+declare ptr @lookup(ptr, i64)
+define void @f(ptr %context) {
+entry:
+  br label %loop
+loop:
+  %index = phi i32 [ 0, %entry ], [ %next, %loop ]
+  %next = add i32 %index, 1
+  %wide = sext i32 %index to i64
+  %item = call ptr @lookup(ptr %context, i64 %wide)
+  %done = icmp eq ptr %item, null
+  br i1 %done, label %exit, label %loop
+exit:
+  ret void
+}
+"""
+    assert _describe(source, {"loop"}) == {
+        "index": "{0,+,1}",
+        "next": "{1,+,1}",
+        "wide": "-",
+        "item": "-",
+        "done": "-",
+    }

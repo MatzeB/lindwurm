@@ -193,6 +193,19 @@ It mirrors the parts of SCEV that LSR relies on:
   in its loop folded into its start. `LoopRecurrences` holds the analyses of
   all loops of a function with one order of terms.
 
+A description can need itself while it is computed. A header phi does so
+by its nature and stands for itself meanwhile, as a term whose provisional
+results are dropped afterwards. Other values reach themselves through the
+proofs about extensions: the sign extension of a counter is its zero
+extension where the latch's comparison bounds the counter, and describing
+the comparison's operand may describe that very extension again. Mostly the
+inner computation ends, as the phi it reaches stands for itself; in CPython's
+`import_star` it never does. So at most `_MAX_NESTING` computations of one
+description run at a time, well above what the suites need. Beyond them the
+value is unknown, a term of its own, as SCEV treats a value whose
+description is in progress, and what was described meanwhile is described
+again when next asked. Below the limit nothing changes.
+
 ### Stage 2: uses (done)
 
 `collect_uses()` is `IVUsers`: the users of the counters, found depth-first
