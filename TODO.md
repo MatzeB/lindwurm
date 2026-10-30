@@ -849,6 +849,10 @@ of only moves, 101 of them register copies. Why blocks stay, in that corpus:
   go in front of the call. **It ends in a plain jump** (38): a chain the
   forwarding of layout does not merge. **The edge is rare** (60): less than a
   third of the other successors' frequency.
+- **A static profile that misses.** With no probability to go by, a branch
+  splits evenly, and the share test hoists a move onto the hot path: gobmk's
+  `simple_ladder_defend` runs `mov $5, %eax` in front of a `jne` that goes
+  the other way three times in four, to save a `jmp` on the rare path.
 - **Both edges need the same move.** When the blocks of both edges of a
   branch copy the same value into the same register (heapsort's
   `movq %rcx, %r8`), hoisting one makes the other redundant but keeps it
