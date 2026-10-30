@@ -243,10 +243,8 @@ func @uadd_v2i64 {
 // 	movq	(%rdx), %rdx
 // 	movq	%rax, %r8
 // 	addq	8(%rcx), %r8
-// 	movq	%rdx, %r9
-// 	addq	(%rcx), %r9
-// 	cmpq	%rdx, %r9
-// 	movq	%r9, (%rdi)
+// 	addq	(%rcx), %rdx
+// 	movq	%rdx, (%rdi)
 // 	movq	%r8, 8(%rdi)
 // 	setb	(%rsi)
 // 	cmpq	%rax, %r8
