@@ -17,6 +17,7 @@ declare i64 @low_half(i64)
 declare i64 @mul_add_words(ptr, ptr, i64, i64)
 declare i64 @zext_product(ptr, i64, i64)
 declare i64 @add_words(ptr, ptr, ptr, i64)
+declare void @stored_carries(ptr, ptr, ptr, ptr)
 declare i32 @puts(ptr)
 declare i32 @memcmp(ptr, ptr, i64)
 
@@ -1703,7 +1704,15 @@ define i32 @main() {
   %aws3 = add i32 %aws2, %awe3
   %awe4 = call i32 @check_add_words(ptr @aw_a4, ptr @aw_b4, i64 0, i64 0, i64 0, i64 1)
   %aws4 = add i32 %aws3, %awe4
-  ret i32 %aws4
+  %sce0 = call i32 @check_stored_carries(ptr @sc_a0, ptr @sc_b0, i64 0, i64 0, i8 1, i8 1)
+  %scs0 = add i32 %aws4, %sce0
+  %sce1 = call i32 @check_stored_carries(ptr @sc_a1, ptr @sc_b1, i64 12, i64 -1, i8 0, i8 0)
+  %scs1 = add i32 %scs0, %sce1
+  %sce2 = call i32 @check_stored_carries(ptr @sc_a2, ptr @sc_b2, i64 0, i64 -1, i8 1, i8 0)
+  %scs2 = add i32 %scs1, %sce2
+  %sce3 = call i32 @check_stored_carries(ptr @sc_a3, ptr @sc_b3, i64 0, i64 0, i8 0, i8 1)
+  %scs3 = add i32 %scs2, %sce3
+  ret i32 %scs3
 }
 
 @aw_name = private constant [10 x i8] c"add_words\00"
@@ -1730,5 +1739,36 @@ define i32 @check_add_words(ptr %a, ptr %b, i64 %c, i64 %r0, i64 %r1, i64 %k) {
   %c01 = and i1 %c0, %c1
   %ok = and i1 %c01, %ck
   %e = call i32 @report(i1 %ok, ptr @aw_name)
+  ret i32 %e
+}
+
+@sc_name = private constant [15 x i8] c"stored_carries\00"
+@sc_a0 = private constant [2 x i64] [i64 -1, i64 1]
+@sc_b0 = private constant [2 x i64] [i64 1, i64 -1]
+@sc_a1 = private constant [2 x i64] [i64 5, i64 -1]
+@sc_b1 = private constant [2 x i64] [i64 7, i64 0]
+@sc_a2 = private constant [2 x i64] [i64 -9223372036854775808, i64 -9223372036854775808]
+@sc_b2 = private constant [2 x i64] [i64 -9223372036854775808, i64 9223372036854775807]
+@sc_a3 = private constant [2 x i64] [i64 0, i64 -1]
+@sc_b3 = private constant [2 x i64] [i64 0, i64 1]
+
+define i32 @check_stored_carries(ptr %a, ptr %b, i64 %r0, i64 %r1, i8 %k0, i8 %k1) {
+  %r = alloca [2 x i64], align 16
+  %k = alloca [2 x i8], align 2
+  call void @stored_carries(ptr %r, ptr %k, ptr %a, ptr %b)
+  %v0 = load i64, ptr %r
+  %p1 = getelementptr inbounds i8, ptr %r, i64 8
+  %v1 = load i64, ptr %p1
+  %f0 = load i8, ptr %k
+  %q1 = getelementptr inbounds i8, ptr %k, i64 1
+  %f1 = load i8, ptr %q1
+  %c0 = icmp eq i64 %v0, %r0
+  %c1 = icmp eq i64 %v1, %r1
+  %c2 = icmp eq i8 %f0, %k0
+  %c3 = icmp eq i8 %f1, %k1
+  %c01 = and i1 %c0, %c1
+  %c23 = and i1 %c2, %c3
+  %ok = and i1 %c01, %c23
+  %e = call i32 @report(i1 %ok, ptr @sc_name)
   ret i32 %e
 }

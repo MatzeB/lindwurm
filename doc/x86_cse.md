@@ -63,13 +63,20 @@ rebuild the required flags at the restoration point:
   which is all a reused flag is read for there. This also covers an `add`
   that reads memory, which cannot be repeated, and the byte `and`/`or`
   of booleans, which would otherwise be repeated with a copy of the
-  operand its destination is tied to.
+  operand its destination is tied to;
+- for an `add` whose flags are read for the carry alone, by `adc`, `sbb` or
+  a below or above-or-equal condition, a `cmp` of the sum with the first
+  operand (`_carry_of_sum()`): the sum is below it exactly when the addition
+  carried, which is how selection reads a carry compared from a sum off the
+  `add` (`_add_carry_flags()`). A memory operand is not read again, an
+  immediate stays one. Two carries of sums that are both stored before
+  either carry is need it.
 
-If neither rule applies, `x86_prepare_flag_rematerialization()` can split a
+If no rule applies, `x86_prepare_flag_rematerialization()` can split a
 memory CMP/TEST into an exact-width load at its original state-chain position
 and a pure register comparison. The scheduler may move or copy that
-comparison without repeating the memory read. Flag consumers requiring carry
-or overflow from arithmetic cannot substitute TEST; the scheduler falls back
+comparison without repeating the memory read. Flag consumers requiring overflow,
+or a carry from anything but an `add`, cannot substitute TEST; the scheduler falls back
 to another valid repair or reports unsupported recovery.
 
 ## History
@@ -97,6 +104,8 @@ one block, and a CSE rule is enough.
 
 - `test/unit/test_x86_cse.py`: the `sub`/`cmp` rules, and flags recomputed
   with `cmp` and with `test` in the scheduler.
+- `test/x86/arith/carry_idiom_asm.mi` (`stored_carries`, run by
+  `cg.carry_idiom.t`): a carry recomputed as `cmp` of a sum.
 - `test/x86/schedule/byte_logic_flags_schedule.mi`: the flags of a byte
   `and` recomputed in a successor with `testb`.
 - `test/unit/test_flag_rematerialization.py`: local conflicts, memory

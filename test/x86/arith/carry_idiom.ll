@@ -190,3 +190,28 @@ define i64 @add_words(ptr %r, ptr %a, ptr %b, i64 %c0) {
   store i64 %t1, ptr %pr
   ret i64 %c2
 }
+
+; Two carries stored after both sums: the flags of the first `add` do not
+; live past the second, so the scheduler compares that sum with its first
+; operand again for the carry.
+define void @stored_carries(ptr %out, ptr %flags, ptr %pa, ptr %pb) {
+  %a0 = load i64, ptr %pa
+  %b0 = load i64, ptr %pb
+  %qa = getelementptr inbounds i8, ptr %pa, i64 8
+  %qb = getelementptr inbounds i8, ptr %pb, i64 8
+  %a1 = load i64, ptr %qa
+  %b1 = load i64, ptr %qb
+  %s0 = add i64 %a0, %b0
+  %s1 = add i64 %a1, %b1
+  store i64 %s0, ptr %out
+  %qo = getelementptr inbounds i8, ptr %out, i64 8
+  store i64 %s1, ptr %qo
+  %c0 = icmp ult i64 %s0, %a0
+  %c1 = icmp ult i64 %s1, %a1
+  %z0 = zext i1 %c0 to i8
+  %z1 = zext i1 %c1 to i8
+  store i8 %z0, ptr %flags
+  %qf = getelementptr inbounds i8, ptr %flags, i64 1
+  store i8 %z1, ptr %qf
+  ret void
+}

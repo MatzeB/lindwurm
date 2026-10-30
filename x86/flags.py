@@ -33,6 +33,7 @@ from .instruction_lists import (
 from .isel import ZERO_SIGN_CONDITIONS, flag_producer_result
 from .mutate import insert_before
 from .operands import (
+    CCODE,
     AddressOperand,
     AddressProperties,
     ImmediateOperand,
@@ -436,10 +437,14 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
     For a `sub` that is the `cmp` of the same operands. For the other
     instructions whose flags describe their result, it is `test` of that
     result: all the same flags after `and`, `or` and `xor`, just ZF and SF
-    after arithmetic, which is all a compare against zero reads there.
+    after arithmetic, which is all a compare against zero reads there. The
+    carry out of an `add`, where only the carry is read, is `cmp` of the sum
+    with its first operand (`_carry_of_sum()`).
     """
     op = COMPARISON_OF_SUBTRACTION.get(operation.name)
     if op is None:
+        if (comparison := _carry_of_sum(operation, before)) is not None:
+            return comparison
         return _test_result(operation, before)
     immediate = getattr(operation.properties, "src2", None)
     properties = (
@@ -458,6 +463,54 @@ def recompute_flags(operation: Operation, before: Operation) -> Operation | None
 
 
 _TEST_OF_WIDTH = {8: ins.I_TEST8rr, 32: ins.I_TEST32rr, 64: ins.I_TEST64rr}
+
+# The `add`s whose carry the sum compared with the first operand says again,
+# and that comparison: an immediate stays one.
+_CARRY_COMPARISONS = {
+    ins.I_ADD64rr: ins.I_CMP64rr,
+    ins.I_ADD64rm: ins.I_CMP64rr,
+    ins.I_ADD64ri32: ins.I_CMP64ri32,
+    ins.I_ADD32rr: ins.I_CMP32rr,
+    ins.I_ADD32rm: ins.I_CMP32rr,
+    ins.I_ADD32ri: ins.I_CMP32ri,
+}
+_CARRY_CONDITIONS = frozenset((CCODE.BELOW, CCODE.ABOVE_EQUAL))
+
+
+def _carry_of_sum(operation: Operation, before: Operation) -> Operation | None:
+    """`cmp sum, a` in front of `before` for `sum = add a, b` whose flags are
+    read for their carry alone, by `adc`, `sbb` or a below/above-or-equal
+    condition: the sum is below `a` exactly when the addition carried, as
+    isel reads `a + b <u a` from the `add` (`_add_carry_flags()`). The
+    memory operand of `add a, (p)` is not read again."""
+    op = _CARRY_COMPARISONS.get(operation.name)
+    if op is None:
+        return None
+    for use in operation.results[-1].uses:
+        if not isinstance(use, OpOperand):
+            return None
+        user = use.owner
+        if user.name.name.startswith(("ADC", "SBB")):
+            continue
+        if getattr(user.properties, "cond", None) not in _CARRY_CONDITIONS:
+            return None
+    immediate = getattr(operation.properties, "src2", None)
+    if isinstance(immediate, int):
+        properties = op.properties_type(src2=immediate)
+    else:
+        properties = op.properties_type()
+    comparison = Operation(name=op, block=INVALID_BLOCK, properties=properties)
+    add_reg_op(comparison, op.OP_src1, flag_producer_result(operation))
+    if not isinstance(immediate, int):
+        opcode = operation.name
+        assert isinstance(opcode, MIOperationName)
+        first_spec = opcode.OP_src1
+        assert isinstance(first_spec, ReadRegister)
+        first = operation.operands[first_spec.operand_index].value
+        add_reg_op(comparison, op.OP_src2, first)
+    add_reg_res(comparison, op.RES_EFLAGS)
+    insert_before(before, comparison)
+    return comparison
 
 
 def _test_result(operation: Operation, before: Operation) -> Operation | None:

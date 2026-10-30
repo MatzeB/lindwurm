@@ -3,8 +3,9 @@
 // mirrored and negated forms, as the `add`'s carry flag, not a `cmp`; a sum
 // plus such a carry as `adc`, a difference less a borrow as `sbb`; `x &
 // 0xffffffff` as `movl`; the product of zero-extended words as one `mul`;
-// two carries summed, of which `adc` reads the later `add`'s (carry_idiom.ll;
-// cg.carry_idiom.t runs it).
+// two carries summed, of which `adc` reads the later `add`'s; a carry whose
+// flags another `add` clobbered as `cmp` of the sum with its first operand
+// (carry_idiom.ll; cg.carry_idiom.t runs it).
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 data {
@@ -22,6 +23,7 @@ declare i64 @low_half(i64)
 declare i64 @mul_add_words(ptr, ptr, i64, i64)
 declare i64 @zext_product(ptr, i64, i64)
 declare i64 @add_words(ptr, ptr, ptr, i64)
+declare void @stored_carries(ptr, ptr, ptr, ptr)
 }
 g = import generic
 func @carry_a {
@@ -465,6 +467,51 @@ func @add_words {
 // 	movq	%rax, 8(%rdi)
 // 	movl	%ecx, %eax
 // 	adcq	$0, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @stored_carries {
+  ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %2:llvm<i64> = g.iconst [8]
+    %3:llvm<i64> = g.iconst [8]
+    %4:llvm<i64> = g.iconst [8]
+    %a0:llvm<i64>, %5:state = g.load %pa, %0
+    %b0:llvm<i64>, %6:state = g.load %pb, %0
+    %qa:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pa, %4
+    %qb:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %pb, %3
+    %a1:llvm<i64>, %7:state = g.load %qa, %0
+    %b1:llvm<i64>, %8:state = g.load %qb, %0
+    %s0:llvm<i64> = g.add %a0, %b0
+    %s1:llvm<i64> = g.add %a1, %b1
+    %9:state = g.store %s0, %out, %13
+    %qo:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %2
+    %10:state = g.store %s1, %qo, %9
+    %c0:llvm<i1> = g.icmp [pred=$g.ult] %s0, %a0
+    %c1:llvm<i1> = g.icmp [pred=$g.ult] %s1, %a1
+    %z0:llvm<i8> = g.zext %c0
+    %z1:llvm<i8> = g.zext %c1
+    %11:state = g.store %z0, %flags, %10
+    %qf:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %flags, %1
+    %12:state = g.store %z1, %qf, %11
+    %13:state = g.state_join %5:state, %6:state, %7:state, %8:state
+    g.return
+    > ^exit %12
+  ^exit(%14:state):
+}
+// ```output
+// stored_carries:
+// 	.cfi_startproc
+// 	movq	8(%rdx), %rax
+// 	movq	(%rdx), %rdx
+// 	movq	%rax, %r8
+// 	addq	8(%rcx), %r8
+// 	addq	(%rcx), %rdx
+// 	movq	%rdx, (%rdi)
+// 	movq	%r8, 8(%rdi)
+// 	setb	(%rsi)
+// 	cmpq	%rax, %r8
+// 	setb	1(%rsi)
 // 	retq
 // 	.cfi_endproc
 // ```
