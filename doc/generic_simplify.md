@@ -514,7 +514,7 @@ ERROR. A function's `null_pointer_is_valid` comes from its LLVM attributes.
 - The folds the combinespec examples mark `instsimplify-missing`, which
   LLVM does not make either.
 - Calling `simplify()` where generic operations are built, starting with
-  `RewriteContext.emit()` in `isel/generic_rewrite.py`, and deciding where
+  `GenericRewriteContext.emit()` in `isel/generic_rewrite.py`, and deciding where
   in the pipeline `simplify_generic_mir()` runs.
 
 ### Common-base pointer joins

@@ -37,7 +37,6 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_rewrite import CallRewrites, RewriteContext
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import (
     argument_alignment,
@@ -48,6 +47,7 @@ from isel.rewrite import (
     input_state,
     insert_before,
 )
+from isel.rewriter import RewriteContext, Rewrites
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import Constant, ConstantInt, ConstantVector
@@ -541,10 +541,10 @@ def rewrite_memcmp(ctx: RewriteContext, call: Operation, policy: MemCmpPolicy) -
 
 
 def register_memcmp(
-    rewrites: CallRewrites, policy: MemCmpPolicy, *, priority: int = 0
+    rewrites: Rewrites[RewriteContext], policy: MemCmpPolicy, *, priority: int = 0
 ) -> None:
     if policy.max_loads == 0:
         return
     callback = partial(rewrite_memcmp, policy=policy)
     for name in ("memcmp", "bcmp"):
-        rewrites.register(name, callback, priority=priority)
+        rewrites.on_call(name, callback, priority=priority)

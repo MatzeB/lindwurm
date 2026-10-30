@@ -139,7 +139,12 @@ passes one after the other, unchanged, and verifies once, after the last.
 Call preparation is an exception: `isel.call_rewrite.rewrite_calls` collects
 direct calls once and dispatches registered callbacks. Its family priorities
 preserve expansion and block naming order; that is one pass, not a merged
-group of the former call-scanning passes (doc/isel.md, "Call rewrites").
+group of the former call-scanning passes (doc/isel.md, "Registered rewrites").
+The registry and general operation runner live in `isel/rewriter.py`; the
+small `isel/call_rewrite.py` adapter retains the published stage name and
+capture boundaries. The operation runner uses per-block snapshots and can
+repeat whole-function scans to a fixpoint; the call-preparation adapter
+retains its single call snapshot and family scheduling.
 
 `merged(*stages)` from `passes/pipeline.py` builds one: every stage but the
 last has `Stage.verified` False. While such a stage runs, `verify_mir()`

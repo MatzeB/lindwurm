@@ -60,13 +60,13 @@ from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import GenericAttributes, LLVMSource, LLVMValueType
 from .relative_loads import rewrite_relative_load
 from .rewrite import set_attribute
+from .rewriter import RewriteContext
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores
 
 
 @dataclass(slots=True)
-class RewriteContext:
-    function: MIFunction
+class GenericRewriteContext(RewriteContext):
     layout: DataLayout
     # Width an integer register operation may be narrowed to for free: its
     # truncation costs nothing and its result is zero-extended. Zero: none.
@@ -155,7 +155,7 @@ class RewriteContext:
         invalidate_operation(operation)
 
 
-def _rewrite_gep(ctx: RewriteContext, operation: Operation) -> bool:
+def _rewrite_gep(ctx: GenericRewriteContext, operation: Operation) -> bool:
     if operation.name is not ops.I_GetElementPtr:
         return False
     # The offset planner only needs typed indexes and GEP attributes.
@@ -216,7 +216,7 @@ def _rewrite_gep(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _peel_ptradd_offset(ctx: RewriteContext, operation: Operation) -> bool:
+def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`p + sext(x +nsw c) * s` is `(p + sext(x) * s) + c * s`, the peeling
     of `_rewrite_gep` for the GEPs that `lower_geps()` expanded before
     strength reduction: its index is `sext(x +nsw c)`, scaled by the
@@ -279,7 +279,7 @@ def _peel_ptradd_offset(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _rewrite_narrow_ptradd(ctx: RewriteContext, operation: Operation) -> bool:
+def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """Wrap the low index-width bits without carrying into higher pointer bits.
 
     Integer reconstruction is valid only for integral pointer representations.
@@ -331,7 +331,7 @@ def _remove_unread(value: Value) -> None:
 
 
 def _peel_constant(
-    ctx: RewriteContext, anchor: Operation, value: Value, width: int, bits: int
+    ctx: GenericRewriteContext, anchor: Operation, value: Value, width: int, bits: int
 ) -> tuple[Value, int]:
     """`(rest, constant)` with `value` equal to `rest + constant` as an index
     of `bits` bits, `rest` already of that width; `(value, 0)` where no
@@ -363,7 +363,7 @@ def _peel_constant(
     return lhs, constant
 
 
-def _rewrite_abs(ctx: RewriteContext, operation: Operation) -> bool:
+def _rewrite_abs(ctx: GenericRewriteContext, operation: Operation) -> bool:
     # Read through the MIR attributes: vector legalization makes calls of
     # its own, one per lane of `llvm.abs.v8i32`.
     if operation.name is not ops.I_Call:
@@ -464,7 +464,7 @@ def _known_defined(operand: Value) -> bool:
     return False
 
 
-def _rewrite_freeze(ctx: RewriteContext, operation: Operation) -> bool:
+def _rewrite_freeze(ctx: GenericRewriteContext, operation: Operation) -> bool:
     if operation.name is not ops.I_Freeze:
         return False
     operand = operation.operands[0].value
@@ -474,7 +474,7 @@ def _rewrite_freeze(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _fold_constant_cast(ctx: RewriteContext, operation: Operation) -> bool:
+def _fold_constant_cast(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """An extension or truncation of an integer constant, which lowering
     creates for call arguments, is a constant of the new width."""
     if operation.name not in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc):
@@ -517,7 +517,7 @@ def _low_mask_bits(value: Value, bits: int) -> int | None:
     return mask.bit_length() if mask & (mask + 1) == 0 else None
 
 
-def _fold_shifted_mask_scale(ctx: RewriteContext, operation: Operation) -> bool:
+def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`((x >> c) & m) << s` with c <= s is `(x & (m << c)) << (s - c)`: the
     right shift only made room for a left shift that puts the bits back. A
     scaled index then needs no shift at all, which LLVM's x86 selection gets
@@ -572,7 +572,7 @@ def _fold_shifted_mask_scale(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _narrow_masked_shift(ctx: RewriteContext, operation: Operation) -> bool:
+def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`(x >> c) & (2**n - 1)` of a wide x, with c + n the free narrow width,
     is that narrow shift extended: it leaves n bits, so it needs no mask.
     LLVM gets there by narrowing the demanded bits; DES's S-box indices
@@ -610,7 +610,7 @@ def _narrow_masked_shift(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _split_multiply(ctx: RewriteContext, operation: Operation) -> bool:
+def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """A multiplication by f * 2**k or by f * g, with f and g factors the
     target multiplies by cheaply, becomes those multiplications and a shift,
     as in LLVM's x86 combineMul: two LEAs or a LEA and a shift beat `imul`,
@@ -655,7 +655,7 @@ def _split_multiply(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _combine_constant_adds(ctx: RewriteContext, operation: Operation) -> bool:
+def _combine_constant_adds(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`(x + c1) + c2` is `x + (c1 + c2)`, as InstCombine reassociates
     constants: the inner sum then has one reader fewer, often none, and the
     lanes of an unrolled vector index `(i + 3) + 4` stay one add from `i`.
@@ -713,7 +713,7 @@ def _splat_int(value: Value) -> int | None:
     return None
 
 
-def _distribute_multiply(ctx: RewriteContext, operation: Operation) -> bool:
+def _distribute_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`(x + c1) * c2` is `x * c2 + c1 * c2`, as LLVM's DAG combiner folds
     it (`isMulAddWithConstProfitable()`): the constant goes into an address
     displacement or a LEA, and the lanes of an unrolled vector index,
@@ -849,7 +849,7 @@ def _logic_of_comparisons(operation: Operation) -> tuple[bool, Value, Value] | N
     return None
 
 
-def _merge_comparisons(ctx: RewriteContext, operation: Operation) -> bool:
+def _merge_comparisons(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`x != 0 || y != 0` is `(x | y) != 0`, `x == 0 && y == 0` is
     `(x | y) == 0`, and likewise for the signs and for -1
     (`_LOGIC_OF_COMPARISONS`): one `or` and one test where each comparison
@@ -914,13 +914,13 @@ def _merge_comparisons(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _fold_constant_select(ctx: RewriteContext, operation: Operation) -> bool:
+def _fold_constant_select(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return ctx.fold_constant_selects and fold_constant_select(
         ctx, operation, ctx.cheap_factors
     )
 
 
-def _narrow_demanded_multiply(ctx: RewriteContext, operation: Operation) -> bool:
+def _narrow_demanded_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """A multiplication by a constant whose product is read only in its low
     n bits multiplies by the constant's n-bit signed value where that is
     smaller: `trunc(x * 255) to i8` is `trunc(x * -1)`, as LLVM's
@@ -962,7 +962,7 @@ def _negation_operand(value: Value) -> Value | None:
     return negated if g.int_constant(zero) == 0 else None
 
 
-def _fold_negation(ctx: RewriteContext, operation: Operation) -> bool:
+def _fold_negation(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`x * -1` is `0 - x` and `x * -2**k` is `0 - (x << k)`; `a - (0 - b)`
     is `a + b` and `a + (0 - b)` is `a - b`, as DAGCombiner folds them."""
     if operation.name not in (ops.I_Mul, ops.I_Sub, ops.I_Add):
@@ -1000,7 +1000,9 @@ def _fold_negation(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _extend_load_for_its_users(ctx: RewriteContext, operation: Operation) -> bool:
+def _extend_load_for_its_users(
+    ctx: GenericRewriteContext, operation: Operation
+) -> bool:
     """A `sext` or `zext` of a plain load that has other users takes the load
     for itself, and those users read the extension truncated, as LLVM's
     DAGCombiner (ExtendUsesToFormExtLoad) makes an extending load: the target
@@ -1096,7 +1098,7 @@ def _same_extension(operation: Operation, other: Operation, wide: Type) -> bool:
     return g.value_type(other.results[0]) == wide
 
 
-def _sign_extend_in_register(ctx: RewriteContext, operation: Operation) -> bool:
+def _sign_extend_in_register(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`ashr (shl x, c), c` keeps the low bits of `x` and extends their sign.
     Where those are 8, 16 or 32 bits, it is `sext (trunc x)`, the
     sign_extend_inreg DAGCombiner makes: one `movsx` for `shl` and `sar`, and
@@ -1126,7 +1128,7 @@ def _sign_extend_in_register(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _narrow_loaded_bits(ctx: RewriteContext, operation: Operation) -> bool:
+def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """Read only the low bytes when every data user masks or truncates them.
 
     Keep the access at its original state position. Do not follow arithmetic:
@@ -1188,7 +1190,7 @@ def _narrow_loaded_bits(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _narrow_shifted_load(ctx: RewriteContext, operation: Operation) -> bool:
+def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """Load just the bytes a right shift of a load by whole bytes brings
     down, where its users read no more of them: `trunc (lshr (load i16 p),
     8)` loads the byte at p+1 (LLVM's `reduceLoadWidth()` of a shift).
@@ -1254,7 +1256,7 @@ def _narrow_shifted_load(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _fold_masked_extension(ctx: RewriteContext, operation: Operation) -> bool:
+def _fold_masked_extension(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """A low mask covering all bits of a zero-extended value is redundant."""
     if operation.name is not ops.I_And:
         return False
@@ -1274,7 +1276,9 @@ def _fold_masked_extension(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _narrow_extended_comparison(ctx: RewriteContext, operation: Operation) -> bool:
+def _narrow_extended_comparison(
+    ctx: GenericRewriteContext, operation: Operation
+) -> bool:
     """Compare a zero extension with an in-range constant at the source width.
 
     Signed wide comparisons become unsigned: the extension is nonnegative,
@@ -1322,7 +1326,7 @@ def _narrow_extended_comparison(ctx: RewriteContext, operation: Operation) -> bo
     return True
 
 
-def _fold_extension_chain(ctx: RewriteContext, operation: Operation) -> bool:
+def _fold_extension_chain(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """An extension of an extension is one extension: `sext(sext x)` and
     `zext(zext x)` of the inner kind, `sext(zext x)` a `zext`; `trunc(ext x)`
     is `x`, its narrower extension, or its truncation. DAGCombiner folds
@@ -1368,7 +1372,7 @@ def _fold_extension_chain(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
+def _extend_through_add(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`sext(x + C)` of an `add nsw` is `sext(x) + C`, and the narrow sum
     `trunc(sext(x) + C)`, where `sext(x)` is already computed in x's own
     block: the sum then needs no extension and no narrow copy. A row's
@@ -1436,7 +1440,7 @@ def _extend_through_add(ctx: RewriteContext, operation: Operation) -> bool:
 
 
 def _extends_for_free(
-    ctx: RewriteContext, value: Value, user: Operation, wide: IntegerType
+    ctx: GenericRewriteContext, value: Value, user: Operation, wide: IntegerType
 ) -> bool:
     """Whether `value` sign-extended to `wide` costs nothing where `user`
     runs: the extension is already computed (`_sign_extended()`), the
@@ -1470,7 +1474,7 @@ def _extends_for_free(
 
 
 def _extend_at_definition(
-    ctx: RewriteContext, value: Value, user: Operation, wide: IntegerType
+    ctx: GenericRewriteContext, value: Value, user: Operation, wide: IntegerType
 ) -> Value:
     """`value` sign-extended to `wide` where it dominates `user`: the
     extension at hand, or a new one right behind the definition of `value`,
@@ -1539,7 +1543,7 @@ def _sign_extended(source: Value, user: Operation, wide: IntegerType) -> Value |
     return None
 
 
-def _mask_odd_truncation(ctx: RewriteContext, operation: Operation) -> bool:
+def _mask_odd_truncation(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`zext(trunc x to iN)` back to x's width, N no register width, is
     `x & (2**N - 1)`, which scalar legalization would make of it later.
     Strength reduction expands a vector loop's trip count so,
@@ -1571,7 +1575,7 @@ def _mask_odd_truncation(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
-def _rewrite_relative_load(ctx: RewriteContext, operation: Operation) -> bool:
+def _rewrite_relative_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return rewrite_relative_load(operation, ctx.layout)
 
 
@@ -1643,7 +1647,7 @@ def _match_byte_compose(
 
 
 def _rewrite_widen_signed_byte_compose(
-    ctx: RewriteContext, operation: Operation
+    ctx: GenericRewriteContext, operation: Operation
 ) -> bool:
     """`sext i32 (composed big-endian value) to i64` -> compose directly at
     i64, dropping the i32 intermediate and its final extend.
@@ -1729,11 +1733,11 @@ def _rewrite_widen_signed_byte_compose(
     return True
 
 
-def _rewrite_bswap(_ctx: RewriteContext, operation: Operation) -> bool:
+def _rewrite_bswap(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     return rewrite_bswap(operation)
 
 
-def _rewrite_double_fmul(ctx: RewriteContext, operation: Operation) -> bool:
+def _rewrite_double_fmul(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """LLVM visitFMUL: X * +2.0 is X + X, without fast-math assumptions."""
     if operation.name is not ops.I_FMul:
         return False
@@ -1867,7 +1871,7 @@ def _vector_recurrence(argument: Value) -> list[tuple[list[int] | None, Value]] 
     return incoming
 
 
-def _scale_vector_inductions(ctx: RewriteContext) -> bool:
+def _scale_vector_inductions(ctx: GenericRewriteContext) -> bool:
     """Give the multiple `v * c` of a vector induction variable `v` a loop
     argument of its own, as loop strength reduction does for scalars: where
     every edge into `v`'s block passes constant lanes or `v` plus constant
@@ -1938,7 +1942,7 @@ def _scale_vector_inductions(ctx: RewriteContext) -> bool:
     return changed
 
 
-def _merge_offset_arguments(ctx: RewriteContext) -> bool:
+def _merge_offset_arguments(ctx: GenericRewriteContext) -> bool:
     """Replace a block argument that is always another of the same block
     plus a constant by that sum, as LLVM's IndVarSimplify folds congruent
     induction variables (`replaceCongruentIVs()`): vector legalization
@@ -1992,7 +1996,7 @@ def _merge_offset_arguments(ctx: RewriteContext) -> bool:
     return changed
 
 
-def _merge_congruent_arguments(ctx: RewriteContext) -> bool:
+def _merge_congruent_arguments(ctx: GenericRewriteContext) -> bool:
     """Replace a block argument by an earlier one of the same block that
     every incoming edge passes the same value, or passes where it passes
     undef or poison, which may become any value. The loop vectorizer's
@@ -2100,7 +2104,7 @@ def rewrite_generic_mir(
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
     """
     layout = function.data_layout
-    ctx = RewriteContext(
+    ctx = GenericRewriteContext(
         function,
         layout,
         free_narrow_bits,

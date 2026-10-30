@@ -7,11 +7,11 @@ policies without teaching its dispatcher about their instructions.
 
 from __future__ import annotations
 
-from isel.call_rewrite import CallRewrites
 from isel.lower_memops import register_memory_intrinsics
 from isel.masked_memory import register_masked_memory
 from isel.memcmp import register_memcmp
 from isel.partial_libcalls import register_partial_libcalls
+from isel.rewriter import RewriteContext, Rewrites
 from x86.isel.lower_generic import x86_fast_sqrt
 from x86.isel.memops import (
     masked_memory_legality,
@@ -21,9 +21,11 @@ from x86.isel.memops import (
 from x86.policy import X86Policy
 
 
-def x86_call_rewrites(policy: X86Policy, parallel_loads: bool = True) -> CallRewrites:
+def x86_call_rewrites(
+    policy: X86Policy, parallel_loads: bool = True
+) -> Rewrites[RewriteContext]:
     """Scalar libcalls, comparisons, memory intrinsics, then masked accesses."""
-    rewrites = CallRewrites()
+    rewrites = Rewrites[RewriteContext]()
     register_partial_libcalls(rewrites, x86_fast_sqrt, priority=0)
     register_memcmp(rewrites, memcmp_policy(policy), priority=1)
     register_memory_intrinsics(

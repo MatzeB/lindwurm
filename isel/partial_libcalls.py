@@ -48,11 +48,6 @@ from ir.ir import Operation
 from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_rewrite import (
-    CallRewrites,
-    RewriteContext,
-    call_writes_memory,
-)
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import (
     as_value,
@@ -62,6 +57,11 @@ from isel.rewrite import (
     insert_before,
     state_operand,
     state_result,
+)
+from isel.rewriter import (
+    RewriteContext,
+    Rewrites,
+    call_writes_memory,
 )
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import ConstantFP
@@ -157,13 +157,13 @@ def rewrite_sqrt_libcall(
     ctx: RewriteContext, call: Operation, fast_sqrt: FastSqrt
 ) -> bool:
     """Use the intrinsic, retaining a cold library call where errno needs it."""
-    entry = _INTRINSICS.get(ctx.callee_name)
+    entry = _INTRINSICS.get(ctx.callee_name(call))
     if entry is None:
         return False
     typ, intrinsic = entry
     if ctx.library_function(call, FunctionType(typ, (typ,), False)) is None:
         return False
-    if not call_writes_memory(call, callee=ctx.callee):
+    if not call_writes_memory(call, callee=ctx.callee(call)):
         function_type = g.attr(call, "function_type")
         target = as_value(call.block, declare_function(call, intrinsic, function_type))
         insert_before(call, target)
@@ -176,8 +176,8 @@ def rewrite_sqrt_libcall(
 
 
 def register_partial_libcalls(
-    rewrites: CallRewrites, fast_sqrt: FastSqrt, *, priority: int = 0
+    rewrites: Rewrites[RewriteContext], fast_sqrt: FastSqrt, *, priority: int = 0
 ) -> None:
     callback = partial(rewrite_sqrt_libcall, fast_sqrt=fast_sqrt)
     for name in _INTRINSICS:
-        rewrites.register(name, callback, priority=priority)
+        rewrites.on_call(name, callback, priority=priority)

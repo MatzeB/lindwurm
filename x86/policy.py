@@ -172,7 +172,7 @@ _HANDLED = frozenset(
         "disable-tail-calls",
         # Calls of the C library's functions stay calls: clang's
         # -fno-builtin, `no-builtin-NAME` for one function
-        # (`builtin_disabled()` in isel/call_rewrite.py).
+        # (`builtin_disabled()` in isel/rewriter.py).
         "no-builtins",
     )
 )

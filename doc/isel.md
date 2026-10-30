@@ -968,21 +968,43 @@ source element types into byte arrays
 always makes the scale arithmetic. LLVM's SelectionDAG and GlobalISel still
 take general GEPs; the explicit normal form is this project's choice.
 
-## Call rewrites
+## Registered rewrites
+
+`isel/rewriter.py:Rewrites` dispatches unscheduled generic MIR by operation
+name (`on_operation`), exact callee (`on_call`) or longest callee prefix
+(`on_call_prefix`). Each key has an ordered callback chain; the first True
+wins. A call tries its selected callee chain before its operation chain.
+Declining an exact or longer prefix key does not try less specific names.
+Callbacks that return False must leave MIR unchanged.
+
+`run(function, ctx, fixpoint=False)` snapshots each block's operations when
+it reaches that block. Emitted operations in that block wait for another scan;
+operations added to a later block can be visited in the current scan.
+Invalidated snapshot entries are skipped. Fixpoint mode repeats complete
+function scans until none changes anything, preserving the old lowering
+loops' order rather than using a worklist. Callbacks must converge.
+
+`RewriteContext` holds the function, lazy shared `BlockNames` and cached
+`callee(op)`/`callee_name(op)` lookups. Successful rewrites invalidate the
+callee cache. Passes can derive contexts with layout or policy state, and
+bind callback parameters with `functools.partial`. Library eligibility helpers
+live alongside the registry; value/state builders remain in `isel/rewrite.py`.
+
+### Call preparation
 
 `isel/call_rewrite.py:rewrite_calls(function, rewrites)` is the single call
 preparation pass over unscheduled generic MIR, before vector and scalar
-legalization. Targets construct a `CallRewrites` registry and choose which
+legalization. Targets construct a `Rewrites` registry and choose which
 families and policies to register. The registry has exact callee keys
-(`register`) and overloaded-intrinsic prefixes (`register_prefix`). An exact
+(`on_call`) and overloaded-intrinsic prefixes (`on_call_prefix`). An exact
 key wins; otherwise the longest matching prefix wins. Callbacks for that key
 run in registration order until one returns True. Declining the selected key
 does not fall back to a less specific key.
 
-The pass snapshots direct `I_Call` operations and resolves each callee once.
+The stable stage adapter uses `Rewrites.snapshot_calls` to snapshot direct `I_Call` operations and resolves each callee once.
 Indirect or unregistered calls remain untouched; invalidated snapshot entries
 are skipped, and newly emitted calls are not revisited. A callback receives
-`RewriteContext` with the function, resolved callee/name and lazy shared
+`RewriteContext` with the function, cached callee lookups and lazy shared
 `BlockNames`. Its `library_function` helper applies prototype, linkage,
 builtin-disabling, strict-FP, bundle and musttail checks without resolving the
 callee again. Callbacks finish eligibility checks and planning before mutation,

@@ -21,7 +21,7 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_rewrite import CallRewrites, RewriteContext, rewrite_calls
+from isel.call_rewrite import rewrite_calls
 from isel.rewrite import (
     argument_alignment,
     as_value,
@@ -31,6 +31,7 @@ from isel.rewrite import (
     insert_before,
     memory_attributes,
 )
+from isel.rewriter import RewriteContext, Rewrites
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import (
     Constant,
@@ -468,11 +469,13 @@ def rewrite_memory_intrinsic(
     """
     layout = ctx.function.data_layout
     pointer_bits = layout.pointer_size_bits()
-    routine = memory_intrinsic_routine(call, pointer_bits, callee_name=ctx.callee_name)
+    routine = memory_intrinsic_routine(
+        call, pointer_bits, callee_name=ctx.callee_name(call)
+    )
     inline = routine is None
     if inline:
         routine = inline_memory_intrinsic_routine(
-            call, pointer_bits, callee_name=ctx.callee_name
+            call, pointer_bits, callee_name=ctx.callee_name(call)
         )
     if routine is None:
         return False
@@ -508,7 +511,7 @@ def rewrite_memory_intrinsic(
 
 
 def register_memory_intrinsics(
-    rewrites: CallRewrites,
+    rewrites: Rewrites[RewriteContext],
     policy: MemoryLoweringPolicy,
     *,
     parallel_loads: bool = True,
@@ -518,13 +521,13 @@ def register_memory_intrinsics(
         rewrite_memory_intrinsic, policy=policy, parallel_loads=parallel_loads
     )
     for routine in ("memcpy", "memmove", "memset"):
-        rewrites.register_prefix(f"llvm.{routine}.", callback, priority=priority)
+        rewrites.on_call_prefix(f"llvm.{routine}.", callback, priority=priority)
 
 
 def lower_memory_intrinsics(
     function: MIFunction, policy: MemoryLoweringPolicy, *, parallel_loads: bool = True
 ) -> bool:
     """Apply only the ordinary and inline memory-intrinsic rewrite family."""
-    rewrites = CallRewrites()
+    rewrites = Rewrites[RewriteContext]()
     register_memory_intrinsics(rewrites, policy, parallel_loads=parallel_loads)
     return rewrite_calls(function, rewrites)
