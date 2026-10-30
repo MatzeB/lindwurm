@@ -13,7 +13,6 @@ from cg_test import (
     _pass_name_argument,
     cg_function,
     cg_mir,
-    pipeline_stages,
     selected_stages,
 )
 from llvm_ir.function import Function
@@ -22,6 +21,7 @@ from mir.parse import ParseError
 from mir.print import print_file
 from passes.run import PassRunContext
 from x86.parse import parse_mir
+from x86.passes import pipeline_stages
 from x86.policy import function_policy
 from x86.print import print_context
 
@@ -238,7 +238,7 @@ def test_invalid_stage_occurrence(suffix: str) -> None:
         _pass_name_argument(f"x86_duplicate_return_blocks@{suffix}")
 
 
-def test_stage_occurrence_selects_exact_wrapper() -> None:
+def test_stage_occurrence_selects_exact_entry() -> None:
     stages = pipeline_stages()
     repeated = "x86.passes.x86_duplicate_return_blocks"
     indices = [i for i, stage in enumerate(stages) if stage.name == repeated]

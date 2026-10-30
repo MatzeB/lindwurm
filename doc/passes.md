@@ -3,9 +3,11 @@
 `passes/run.py` wraps individual pass calls with optional IR printing, hooks,
 and stop points. It does not own the pipeline or depend on a particular IR or
 target. The caller decides which passes run and handles early termination.
-`cg_test.py` describes its pipeline as named stages sharing one IR/configuration
-context. LLVM compilation and standalone MIR execution select from that same
-list; see [mir_tests.md](mir_tests.md) for capture and literal-output tests.
+`passes/pipeline.py` supplies generic stage descriptors and execution helpers.
+`x86/passes.py` describes the x86 pipeline as named stages sharing one
+IR/configuration context. LLVM compilation and standalone MIR execution in
+`cg_test.py` select from that same list; see [mir_tests.md](mir_tests.md) for
+capture and literal-output tests.
 
 For debugging a function in a large module, `cg_test.py --function=NAME`
 runs the backend only for that definition. Names are exact LLVM names without
@@ -28,6 +30,30 @@ Both runners forward additional positional and keyword arguments to the pass,
 for example `run_pass(ctx, x86_layout_frame, function, policy)`. Hooks, printing
 and stop points still operate on the IR argument, and the original pass name is
 preserved. This lets a pipeline keep target configuration separate from its IR.
+
+## Pipeline composition
+
+`Stage[TState]` binds a pass callable to an input selector and optional positional
+and keyword argument resolvers. Its shared `run()` method calls `run_pass()`;
+ordinary passes need no individual stage wrapper. Names come from the actual
+pass callable. A custom execution adapter uses the same invocation runners for
+transforms or additional bookkeeping, such as refreshing the policy after
+instruction selection. The generic descriptor does not know the target or the
+shape of the pipeline state. The x86 pipeline constructs its immutable stage
+list once; argument resolvers read the current state at each invocation.
+
+`number_stages()` assigns occurrences in the complete pipeline. Each entry's
+`specifier` retains that occurrence when entries are selected or reordered, so
+captures resume at the correct invocation of a repeated pass (`name@2`). Stage
+comparison includes the pass, verification boundary and occurrence; argument
+resolvers and execution adapters do not define an entry's identity.
+
+The x86 pipeline context holds its current IR, module, policy, execution options,
+pass context and an emission callback. `X86PipelineOptions` owns the pass settings
+and policy overrides; `CGContext` inherits those keyword options while retaining
+CLI, capture, verification hooks and output bookkeeping. `configured_policy()`
+applies overrides identically to LLVM and standalone MIR input. The emission
+callback lets the pipeline expose emission as a pass without importing the driver.
 
 ## Boundaries
 
@@ -109,7 +135,7 @@ left. Fusing their loops would change the order in which they create and
 name blocks, and the assembly with it. A merged pass therefore runs its
 passes one after the other, unchanged, and verifies once, after the last.
 
-`_merged(*stages)` in `pipeline_stages()` builds one: every stage but the
+`merged(*stages)` from `passes/pipeline.py` builds one: every stage but the
 last has `Stage.verified` False. While such a stage runs, `verify_mir()`
 leaves its result to the next one and remembers the pass in
 `CGContext.unverified`, so a failure names every pass since the last check
@@ -141,7 +167,7 @@ change of types between them.
 
 ## Order before selection
 
-`pipeline_stages()` in `cg_test.py` fixes the order of the MIR passes before
+`pipeline_stages()` in `x86/passes.py` fixes the order of the MIR passes before
 instruction selection, and `x86/isel/lowering.py:lower_to_x86()` repeats it
 for unit tests. No pass records on the function that it has run (the
 `Property` values start with scheduling), so what follows is enforced by

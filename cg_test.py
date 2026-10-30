@@ -12,13 +12,13 @@ import importlib
 import re
 import shlex
 import sys
-from collections.abc import Callable, Collection
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from functools import partial
 from io import StringIO
 from pathlib import Path
 from sys import stderr
-from typing import Literal, TextIO
+from typing import TextIO
 
 import x86.isel as x86_isel
 from analysis.block_frequency import (
@@ -34,25 +34,12 @@ from analysis.register_pressure import RegisterPressure, print_register_pressure
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
-from isel.cse import cse_constants
-from isel.generic_rewrite import rewrite_generic_mir
-from isel.infinite_loops import end_infinite_loops
-from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.llvm2mir import llvm2mir
-from isel.lower_memops import lower_memory_intrinsics
-from isel.masked_memory import expand_masked_memory
-from isel.memcmp import expand_memcmp
-from isel.partial_libcalls import partially_inline_libcalls
-from isel.tail_returns import duplicate_returns_for_tail_calls
-from isel.unread_loads import remove_unread_loads
-from isel.wide_integers import lower_wide_integers
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
 from llvm_ir.module import Module
 from llvm_ir.target import ObjectFormat, recommended_object_format
-from llvm_ir.transform import strip_definition
 from llvm_parse.parser import parse
 from llvm_print.print import DataPrinter
 from llvm_print.print import setup_dunder_str as llvm_setup_dunder_str
@@ -76,14 +63,12 @@ from mir.print import print_file as print_mir_file
 from mir.print import print_function as print_mir_function
 from mir.print import setup_dunder_str as mir_setup_dunder_str
 from mir.verify import MIVerifyContext, check_function
+from passes.pipeline import Stage, stage_specifiers
 from passes.run import (
     PassPipelineStopped,
     PassRunContext,
     boundary_selected,
     pass_name,
-    run_named_pass,
-    run_pass,
-    run_pass_transform,
 )
 from regalloc.check import (
     ValueFlowSnapshot,
@@ -93,7 +78,6 @@ from regalloc.check import (
 from regalloc.regalloc import REGALLOC_EXPERIMENTS
 from scheduler.block_layout import layout_blocks
 from scheduler.edge_moves import hoist_edge_moves
-from x86.cmov_conversion import x86_convert_cmovs
 from x86.combine import x86_combine
 from x86.cost import X86CostModel, estimate_layout_cost
 from x86.emit import (
@@ -104,53 +88,31 @@ from x86.emit import (
     x86_symbol_names,
 )
 from x86.emit_data import DEFAULT_DATA_LAYOUT, x86_emit_globals
-from x86.false_dependencies import x86_break_false_dependencies
 from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
-from x86.isel import x86_select_instructions
-from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
-from x86.isel.branch_conditions import split_x86_conditions
-from x86.isel.legalize import (
-    X86_SCALAR_LEGALIZATION,
-    X86_WIDE_INTEGERS,
-    prune_constant_pool,
-)
-from x86.isel.lower_generic import lower_x86_mir, x86_fast_sqrt
-from x86.isel.lower_selects import lower_x86_selects
-from x86.isel.lower_switch import lower_x86_switches
-from x86.isel.memops import (
-    masked_memory_legality,
-    memcmp_policy,
-    memory_lowering_policy,
-)
-from x86.isel.vector_legalize import legalize_x86_vectors
-from x86.late_combine import x86_late_combine
+from x86.isel.abi_phases import plan_x86_abi
+from x86.isel.legalize import prune_constant_pool
 from x86.lsda import ModuleExceptions, exception_table_notes
-from x86.macro_fusion import X86MacroFusion
 from x86.parse import parse_mir
 from x86.passes import (
-    x86_calls_itself,
-    x86_duplicate_jump_targets,
-    x86_duplicate_return_blocks,
+    StageContext,
+    X86PipelineOptions,
+    configured_policy,
+    pipeline_stages,
     x86_place_operations,
     x86_schedule,
     x86_split_critical_edges,
 )
-from x86.policy import X86Policy, function_policy, policy_attribute, x86_policy
+from x86.policy import function_policy, x86_policy
 from x86.print import print_context
-from x86.prologue_epilogue import x86_prologue_epilogue
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 from x86.register_pressure import x86_register_pressure
-from x86.setcc import widen_setcc
-from x86.stack_ssa import x86_reconstruct_stack_contents
-from x86.strength_reduction import x86_strength_reduce
 from x86.target_info import effective_target
 from x86.unwind import cfi_notes
-from x86.vzeroupper import x86_insert_vzeroupper
 
 
 @dataclass(slots=True)
-class CGContext:
+class CGContext(X86PipelineOptions):
     """Codegen configuration with pass hooks registered once for all functions."""
 
     asm_out: TextIO
@@ -162,36 +124,11 @@ class CGContext:
     # Optional numeric snapshots for tools that compare costs without parsing
     # the human-readable report. Each entry is (before, after) allocation.
     regalloc_costs: dict[str, tuple[FunctionCost, FunctionCost]] | None = None
-    demand_placement: bool = False
-    regalloc: Literal["current", "two-phase"] = "current"
-    carry_loop_invariants: bool = True
-    # Default-off allocator alternatives (doc/regalloc.md, "Experiments").
-    regalloc_experiments: frozenset[str] = frozenset()
-    scheduler: Literal["current", "pressure"] = "pressure"
-    count_clobbers: bool = False
-    parallel_loads: bool = True
-    constant_load_state: bool = True
-    pure_call_state: bool = True
-    safe_div_state: bool = True
-    fixed_alloca_state: bool = True
-    no_code_intrinsic_state: bool = True
-    parallel_read_calls: bool = True
-    select_diamonds: bool = True
-    x86_isel_am_protect: bool = True
-    cmov_conversion: bool = True
     fp80_stack_regions: bool = True
-    tls_descriptors: bool = False
-    early_tail_duplication: int | None = None
-    tail_duplication: int | None = None
-    early_tail_duplication_frame_frequency: float | None = None
-    stack_coloring: bool = True
     register_pressure_out: TextIO | None = None
     register_pressures: dict[str, RegisterPressure] | None = None
     # Check that allocation preserved value flow (regalloc/check.py).
     capture: bool = False
-    # Whether llvm2mir leaves the LLVM function a declaration. The command
-    # line does; callers that compile a function more than once do not.
-    strip_definitions: bool = False
     capture_header: str | None = field(default=None, init=False)
     output_target: MITarget | None = field(default=None, init=False)
     # What the data blocks written so far held, and the LLVM definitions the
@@ -412,481 +349,6 @@ def after_block_layout(
         out.write(f"  frequency cap applied to {cost.capped_blocks} blocks\n")
 
 
-@dataclass(slots=True)
-class StageContext:
-    """Shared configuration and the current IR at a pipeline boundary."""
-
-    codegen: CGContext
-    # The LLVM function the stages before llvm2mir work on; None for MIR
-    # input, and nothing after llvm2mir reads it.
-    source: LLVMFunction | None
-    module: MIModule
-    policy: X86Policy
-    value: LLVMFunction | MIFunction
-    # The function's position among the module's definitions, which local
-    # labels take, and whether its assembly ends the file.
-    function_number: int = 0
-    footer: bool = True
-    # Whether the emission stage wrote the function's assembly.
-    emitted: bool = False
-
-    def llvm(self) -> LLVMFunction:
-        assert self.source is not None, "MIR input has no LLVM function"
-        return self.source
-
-    @property
-    def layout(self) -> DataLayout:
-        return self.module.data_layout
-
-    def mir(self) -> MIFunction:
-        assert isinstance(self.value, MIFunction)
-        return self.value
-
-
-@dataclass(slots=True, frozen=True)
-class Stage:
-    name: str
-    run: Callable[[StageContext], None]
-    # False within a merged pass: the result is verified with the next
-    # stage's, unless it is printed or stopped at (doc/passes.md).
-    verified: bool = True
-
-
-def _merged(*stages: Stage) -> tuple[Stage, ...]:
-    """Stages run one after the other as before, but verified once, after
-    the last: small passes whose own walks cost less than verifying each."""
-    return (*(replace(stage, verified=False) for stage in stages[:-1]), stages[-1])
-
-
-def _stage_x86_strength_reduce(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        x86_strength_reduce,
-        state.llvm(),
-        state.layout,
-        state.policy,
-    )
-
-
-def _stage_llvm2mir(state: StageContext) -> None:
-    state.value = run_pass_transform(
-        state.codegen.pass_context,
-        llvm2mir,
-        state.llvm(),
-        module=state.module,
-        kept_attribute=policy_attribute,
-        parallel_loads=state.codegen.parallel_loads,
-        constant_load_state=state.codegen.constant_load_state,
-        pure_call_state=state.codegen.pure_call_state,
-        safe_div_state=state.codegen.safe_div_state,
-        fixed_alloca_state=state.codegen.fixed_alloca_state,
-        no_code_intrinsic_state=state.codegen.no_code_intrinsic_state,
-        parallel_read_calls=state.codegen.parallel_read_calls,
-    )
-    if state.codegen.strip_definitions:
-        # What follows reads MIR: whatever still reaches the LLVM function
-        # finds a declaration (doc/mir_self_contained.md).
-        strip_definition(state.llvm())
-
-
-def _stage_end_infinite_loops(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, end_infinite_loops, state.mir())
-
-
-def _stage_partially_inline_libcalls(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        partially_inline_libcalls,
-        state.mir(),
-        x86_fast_sqrt,
-    )
-
-
-def _stage_expand_memcmp(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        expand_memcmp,
-        state.mir(),
-        state.layout,
-        memcmp_policy(state.policy),
-    )
-
-
-def _stage_duplicate_returns_for_tail_calls(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, duplicate_returns_for_tail_calls, state.mir())
-
-
-def _stage_lower_memory_intrinsics(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        lower_memory_intrinsics,
-        state.mir(),
-        state.layout,
-        memory_lowering_policy(state.policy),
-        parallel_loads=state.codegen.parallel_loads,
-    )
-
-
-def _stage_expand_masked_memory(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        expand_masked_memory,
-        state.mir(),
-        state.layout,
-        masked_memory_legality(state.policy),
-    )
-
-
-def _stage_legalize_x86_vectors(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        legalize_x86_vectors,
-        state.mir(),
-        state.layout,
-        state.policy,
-        parallel_loads=state.codegen.parallel_loads,
-    )
-
-
-def _stage_remove_unread_loads(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, remove_unread_loads, state.mir())
-
-
-def _stage_cse_constants(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, cse_constants, state.mir())
-
-
-def _stage_lower_x86_switches(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        lower_x86_switches,
-        state.mir(),
-        state.layout,
-        state.policy,
-    )
-
-
-def _stage_lower_x86_mir(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        lower_x86_mir,
-        state.mir(),
-        state.layout,
-        state.policy,
-    )
-
-
-def _stage_lower_wide_integers(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        lower_wide_integers,
-        state.mir(),
-        state.layout,
-        X86_WIDE_INTEGERS,
-        parallel_loads=state.codegen.parallel_loads,
-    )
-
-
-def _stage_rewrite_generic_mir(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        rewrite_generic_mir,
-        state.mir(),
-        state.layout,
-        merge_store_bytes=8,
-        combine_access_bytes=8,
-        free_narrow_bits=32,
-        cheap_factors=(3, 5, 9),
-        fold_constant_selects=True,
-        extend_loads=True,
-        fold_pointer_offsets=True,
-    )
-
-
-def _stage_lower_x86_selects(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, lower_x86_selects, state.mir(), state.policy)
-
-
-def _stage_split_x86_conditions(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, split_x86_conditions, state.mir())
-
-
-def _stage_plan_x86_abi(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, plan_x86_abi, state.mir())
-
-
-def _stage_legalize_scalar_types(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        legalize_scalar_types,
-        state.mir(),
-        X86_SCALAR_LEGALIZATION,
-        state.layout,
-    )
-
-
-def _stage_materialize_x86_abi(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, materialize_x86_abi, state.mir())
-
-
-def _stage_legalize_scalar_operations(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        legalize_scalar_operations,
-        state.mir(),
-        X86_SCALAR_LEGALIZATION,
-    )
-
-
-def _stage_x86_select_instructions(state: StageContext) -> None:
-    state.value = run_pass_transform(
-        state.codegen.pass_context, x86_select_instructions, state.mir(), state.policy
-    )
-    state.policy = function_policy(state.mir())
-
-
-def _stage_x86_combine(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, x86_combine, state.mir())
-
-
-def _stage_x86_split_critical_edges(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, x86_split_critical_edges, state.mir())
-
-
-def _stage_x86_duplicate_return_blocks(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        x86_duplicate_return_blocks,
-        state.mir(),
-        state.policy.early_tail_duplication,
-        state.policy.early_tail_duplication_frame_frequency,
-    )
-
-
-def _stage_x86_place_operations(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        x86_place_operations,
-        state.mir(),
-        state.codegen.demand_placement,
-    )
-
-
-def _stage_x86_convert_cmovs(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        x86_convert_cmovs,
-        state.mir(),
-        state.policy.cmov_conversion,
-    )
-
-
-def _stage_x86_schedule(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        x86_schedule,
-        state.mir(),
-        state.codegen.scheduler,
-        state.policy,
-        state.codegen.count_clobbers,
-    )
-
-
-def _stage_widen_setcc(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, widen_setcc, state.mir())
-
-
-def _stage_x86_allocate_registers(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        x86_allocate_registers,
-        state.mir(),
-        state.policy,
-        state.codegen.regalloc,
-        state.codegen.carry_loop_invariants,
-        state.codegen.regalloc_experiments,
-    )
-
-
-def _stage_x86_reconstruct_stack_contents(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, x86_reconstruct_stack_contents, state.mir())
-
-
-def _stage_hoist_edge_moves(state: StageContext) -> None:
-    fusion = X86MacroFusion(state.policy.features)
-    run_pass(
-        state.codegen.pass_context,
-        hoist_edge_moves,
-        state.mir(),
-        should_schedule_adjacent=fusion.should_schedule_adjacent
-        if fusion.enabled
-        else None,
-    )
-
-
-def _stage_x86_late_combine(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, x86_late_combine, state.mir(), state.policy)
-
-
-def _stage_x86_layout_frame(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        x86_layout_frame,
-        state.mir(),
-        state.policy,
-        stack_coloring=state.codegen.stack_coloring,
-    )
-
-
-def _stage_x86_prologue_epilogue(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context, x86_prologue_epilogue, state.mir(), state.policy
-    )
-
-
-def _stage_x86_duplicate_return_blocks_late(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        x86_duplicate_return_blocks,
-        state.mir(),
-        state.policy.tail_duplication,
-    )
-
-
-def _stage_x86_insert_vzeroupper(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, x86_insert_vzeroupper, state.mir())
-
-
-def _stage_layout_blocks(state: StageContext) -> None:
-    function = state.mir()
-    run_pass(
-        state.codegen.pass_context,
-        layout_blocks,
-        function,
-        state.policy.loop_alignment,
-        partial(x86_calls_itself, function),
-    )
-
-
-def _stage_x86_duplicate_jump_targets(state: StageContext) -> None:
-    run_pass(
-        state.codegen.pass_context,
-        x86_duplicate_jump_targets,
-        state.mir(),
-        state.policy.tail_duplication,
-    )
-
-
-def _stage_x86_break_false_dependencies(state: StageContext) -> None:
-    run_pass(state.codegen.pass_context, x86_break_false_dependencies, state.mir())
-
-
-def pipeline_stages() -> tuple[Stage, ...]:
-    """Ordered, named stages; repeated passes retain their normal hook names."""
-    return (
-        Stage(pass_name(x86_strength_reduce), _stage_x86_strength_reduce),
-        Stage(pass_name(llvm2mir), _stage_llvm2mir),
-        *_merged(
-            Stage(pass_name(end_infinite_loops), _stage_end_infinite_loops),
-            Stage(
-                pass_name(partially_inline_libcalls), _stage_partially_inline_libcalls
-            ),
-            Stage(pass_name(expand_memcmp), _stage_expand_memcmp),
-            Stage(
-                pass_name(duplicate_returns_for_tail_calls),
-                _stage_duplicate_returns_for_tail_calls,
-            ),
-            Stage(pass_name(lower_memory_intrinsics), _stage_lower_memory_intrinsics),
-            Stage(pass_name(expand_masked_memory), _stage_expand_masked_memory),
-        ),
-        Stage(pass_name(legalize_x86_vectors), _stage_legalize_x86_vectors),
-        *_merged(
-            Stage(pass_name(remove_unread_loads), _stage_remove_unread_loads),
-            Stage(pass_name(cse_constants), _stage_cse_constants),
-        ),
-        Stage(pass_name(lower_x86_switches), _stage_lower_x86_switches),
-        *_merged(
-            Stage(pass_name(lower_x86_mir), _stage_lower_x86_mir),
-            Stage(pass_name(rewrite_generic_mir), _stage_rewrite_generic_mir),
-            Stage(pass_name(lower_wide_integers), _stage_lower_wide_integers),
-            Stage(pass_name(lower_x86_selects), _stage_lower_x86_selects),
-            Stage(pass_name(split_x86_conditions), _stage_split_x86_conditions),
-        ),
-        *_merged(
-            Stage(pass_name(plan_x86_abi), _stage_plan_x86_abi),
-            Stage(pass_name(legalize_scalar_types), _stage_legalize_scalar_types),
-            Stage(pass_name(materialize_x86_abi), _stage_materialize_x86_abi),
-            Stage(
-                pass_name(legalize_scalar_operations),
-                _stage_legalize_scalar_operations,
-            ),
-        ),
-        Stage(pass_name(x86_select_instructions), _stage_x86_select_instructions),
-        Stage(pass_name(x86_combine), _stage_x86_combine),
-        Stage(pass_name(x86_split_critical_edges), _stage_x86_split_critical_edges),
-        Stage(
-            pass_name(x86_duplicate_return_blocks), _stage_x86_duplicate_return_blocks
-        ),
-        Stage(pass_name(x86_place_operations), _stage_x86_place_operations),
-        Stage(pass_name(x86_convert_cmovs), _stage_x86_convert_cmovs),
-        Stage(pass_name(x86_schedule), _stage_x86_schedule),
-        Stage(pass_name(widen_setcc), _stage_widen_setcc),
-        Stage(pass_name(x86_allocate_registers), _stage_x86_allocate_registers),
-        Stage(
-            pass_name(x86_reconstruct_stack_contents),
-            _stage_x86_reconstruct_stack_contents,
-        ),
-        Stage(pass_name(hoist_edge_moves), _stage_hoist_edge_moves),
-        *_merged(
-            Stage(pass_name(x86_layout_frame), _stage_x86_layout_frame),
-            Stage(pass_name(x86_prologue_epilogue), _stage_x86_prologue_epilogue),
-        ),
-        *_merged(
-            Stage(pass_name(x86_late_combine), _stage_x86_late_combine),
-            Stage(
-                pass_name(x86_duplicate_return_blocks),
-                _stage_x86_duplicate_return_blocks_late,
-            ),
-            Stage(pass_name(x86_insert_vzeroupper), _stage_x86_insert_vzeroupper),
-            Stage(pass_name(layout_blocks), _stage_layout_blocks),
-            Stage(
-                pass_name(x86_duplicate_jump_targets),
-                _stage_x86_duplicate_jump_targets,
-            ),
-            Stage(
-                pass_name(x86_break_false_dependencies),
-                _stage_x86_break_false_dependencies,
-            ),
-        ),
-        Stage(pass_name(x86_emit_function), _stage_x86_emit_function),
-    )
-
-
-def configured_policy(ctx: CGContext, policy: X86Policy) -> X86Policy:
-    """Apply explicit driver policy overrides to LLVM or captured MIR input."""
-
-    if not ctx.x86_isel_am_protect:
-        policy = replace(policy, isel_am_protect=False)
-    if not ctx.select_diamonds:
-        policy = replace(policy, select_diamonds=False)
-    if not ctx.cmov_conversion:
-        policy = replace(policy, cmov_conversion=False)
-    if ctx.tls_descriptors:
-        policy = replace(policy, tls_descriptors=True)
-    if ctx.early_tail_duplication is not None:
-        policy = replace(policy, early_tail_duplication=ctx.early_tail_duplication)
-    if ctx.tail_duplication is not None:
-        policy = replace(policy, tail_duplication=ctx.tail_duplication)
-    if ctx.early_tail_duplication_frame_frequency is not None:
-        policy = replace(
-            policy,
-            early_tail_duplication_frame_frequency=(
-                ctx.early_tail_duplication_frame_frequency
-            ),
-        )
-    return policy
-
-
 def cg_function(
     ctx: CGContext,
     llvm_function: LLVMFunction,
@@ -906,6 +368,8 @@ def cg_function(
     module = _mir_module(ctx, llvm_function.parent)
     state = StageContext(
         ctx,
+        ctx.pass_context,
+        partial(_emit_function, ctx),
         llvm_function,
         module,
         policy,
@@ -932,7 +396,9 @@ def _mir_module(ctx: CGContext, llvm_module: Module) -> MIModule:
     return ctx.mir_module
 
 
-def _maybe_reparse(ctx: CGContext, state: StageContext, stage: Stage) -> None:
+def _maybe_reparse(
+    ctx: CGContext, state: StageContext, stage: Stage[StageContext]
+) -> None:
     """Continue with the function as its MIR text reads back, if the driver
     was asked to after `stage` (`--reparse-after`): the check that MIR holds
     what the remaining passes need (doc/mir_self_contained.md)."""
@@ -976,7 +442,9 @@ def _maybe_reparse(ctx: CGContext, state: StageContext, stage: Stage) -> None:
     state.value = function
 
 
-def _run_stages(ctx: CGContext, state: StageContext, stages: tuple[Stage, ...]) -> bool:
+def _run_stages(
+    ctx: CGContext, state: StageContext, stages: tuple[Stage[StageContext], ...]
+) -> bool:
     """Run `stages`, and verify what a merged pass ended them with; write
     the IR and return False if the pipeline stopped."""
     last_index = 0
@@ -984,12 +452,12 @@ def _run_stages(ctx: CGContext, state: StageContext, stages: tuple[Stage, ...]) 
         for current_index, stage in enumerate(stages):
             last_index = current_index
             ctx.defer_verification = not stage.verified
-            stage.run(state)
+            stage.run(state.pass_context, state)
             if ctx.reparse_after is not None and isinstance(state.value, MIFunction):
                 _maybe_reparse(ctx, state, stage)
     except PassPipelineStopped as stopped:
         verify_deferred(ctx, stopped.value)
-        write_stopped(state, stopped.value, stages, last_index)
+        write_stopped(ctx, state, stopped.value, stages, last_index)
         return False
     except BaseException:
         ctx.unverified.clear()
@@ -1006,7 +474,7 @@ def _run_function(ctx: CGContext, state: StageContext) -> None:
     if state.emitted:
         return
     if isinstance(state.value, MIFunction):
-        write_mir(state, state.value)
+        write_mir(ctx, state, state.value)
     else:
         ctx.asm_out.write(str(state.value))
 
@@ -1017,18 +485,8 @@ def _run_function(ctx: CGContext, state: StageContext) -> None:
 _FRAME_LINE = re.compile(r"\.(text|globl|p2align|type|size)\b|\.Lfunc_end\d+:$")
 
 
-def _stage_x86_emit_function(state: StageContext) -> None:
-    run_named_pass(
-        state.codegen.pass_context,
-        x86_emit_function,
-        state.mir(),
-        partial(_emit_function, state),
-    )
-
-
-def _emit_function(state: StageContext) -> None:
+def _emit_function(ctx: CGContext, state: StageContext) -> None:
     """Write the function's assembly, and its constant pool after it."""
-    ctx = state.codegen
     function = state.mir()
     policy = state.policy
     # The symbol and its attributes are those of its declaration in the data.
@@ -1090,8 +548,7 @@ def _mark_output(ctx: CGContext, name: str | None) -> None:
         ctx.output_marks.append((name, ctx.asm_out.tell()))
 
 
-def write_mir(state: StageContext, function: MIFunction) -> None:
-    ctx = state.codegen
+def write_mir(ctx: CGContext, state: StageContext, function: MIFunction) -> None:
     target = state.module.target
     out = print_context(ctx.asm_out)
     if ctx.output_target is None:
@@ -1130,9 +587,12 @@ def write_mir(state: StageContext, function: MIFunction) -> None:
 
 
 def write_stopped(
-    state: StageContext, value: object, stages: tuple[Stage, ...], index: int
+    ctx: CGContext,
+    state: StageContext,
+    value: object,
+    stages: tuple[Stage[StageContext], ...],
+    index: int,
 ) -> None:
-    ctx = state.codegen
     if ctx.capture:
         if not isinstance(value, MIFunction):
             raise ValueError("--capture requires a MIR stop boundary")
@@ -1144,13 +604,7 @@ def write_stopped(
         following = index if before else index + 1
         selector = ""
         if following < len(stages):
-            pipeline = pipeline_stages()
-            resume_index = next(
-                i
-                for i, stage in enumerate(pipeline)
-                if stage.run is stages[following].run
-            )
-            selector = stage_specifiers(pipeline)[resume_index]
+            selector = stages[following].specifier
         header = (
             f"// RUN: --start-before={selector}\n"
             if ctx.capture_to_end and selector
@@ -1162,23 +616,14 @@ def write_stopped(
         elif ctx.capture_header != header:
             raise ValueError("captured functions require the same RUN options")
     if isinstance(value, MIFunction):
-        write_mir(state, value)
+        write_mir(ctx, state, value)
     else:
         ctx.asm_out.write(str(value))
 
 
-def stage_specifiers(stages: tuple[Stage, ...]) -> tuple[str, ...]:
-    """Name repeated stages with a one-based occurrence suffix."""
-    counts: dict[str, int] = {}
-    result = []
-    for stage in stages:
-        occurrence = counts.get(stage.name, 0) + 1
-        counts[stage.name] = occurrence
-        result.append(stage.name if occurrence == 1 else f"{stage.name}@{occurrence}")
-    return tuple(result)
-
-
-def selected_stages(ctx: CGContext, *, mir: bool = False) -> tuple[Stage, ...]:
+def selected_stages(
+    ctx: CGContext, *, mir: bool = False
+) -> tuple[Stage[StageContext], ...]:
     stages = pipeline_stages()
     selectors = stage_specifiers(stages)
     if ctx.run_passes is not None:
@@ -1217,6 +662,8 @@ def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> No
     assert function.module is not None
     state = StageContext(
         ctx,
+        ctx.pass_context,
+        partial(_emit_function, ctx),
         None,
         function.module,
         configured_policy(ctx, function_policy(function)),
@@ -1228,7 +675,7 @@ def cg_mir(ctx: CGContext, function: MIFunction, function_number: int = 0) -> No
     if not _run_stages(ctx, state, stages):
         return
     if not state.emitted:
-        write_mir(state, state.mir())
+        write_mir(ctx, state, state.mir())
 
 
 def _pass_name_argument(value: str) -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,8 @@ from typing import Any
 import pytest
 
 import cg_test
-from cg_test import CGContext, cg_function
+import x86.passes as x86_passes
+from cg_test import CGContext, cg_function, cg_mir
 from isel.cse import cse_constants
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.infinite_loops import end_infinite_loops
@@ -35,6 +37,8 @@ from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
 from x86.isel.vector_legalize import legalize_x86_vectors
+from x86.parse import parse_mir
+from x86.policy import X86Policy, function_policy
 from x86.strength_reduction import x86_strength_reduce
 
 SOURCE = "define i32 @f(i32 %x) { %y = add i32 %x, 7 ret i32 %y }"
@@ -44,6 +48,92 @@ def _function() -> Function:
     module = parse(StringIO(SOURCE))
     assert module is not None
     return module.functions[0]
+
+
+def _replace_pipeline_pass(
+    monkeypatch: pytest.MonkeyPatch, name: str, function: Callable[..., object]
+) -> None:
+    original = getattr(x86_passes, name)
+    monkeypatch.setattr(x86_passes, name, function)
+    monkeypatch.setattr(
+        x86_passes,
+        "_PIPELINE",
+        tuple(
+            replace(stage, function=function) if stage.function is original else stage
+            for stage in x86_passes.pipeline_stages()
+        ),
+    )
+
+
+def test_default_pipeline_options_preserve_function_policy() -> None:
+    policy = X86Policy(
+        select_diamonds=False,
+        cmov_conversion=False,
+        tls_descriptors=True,
+        early_tail_duplication=9,
+        tail_duplication=4,
+        early_tail_duplication_frame_frequency=0.5,
+    )
+    assert (
+        x86_passes.configured_policy(x86_passes.X86PipelineOptions(), policy) is policy
+    )
+
+
+@pytest.mark.parametrize("mir_input", [False, True])
+def test_pipeline_overrides_and_repeated_pass_arguments(
+    monkeypatch: pytest.MonkeyPatch, mir_input: bool
+) -> None:
+    selection = pass_name(x86_passes.x86_select_instructions)
+    captured = StringIO()
+    if mir_input:
+        cg_function(
+            CGContext(captured, {}, pass_context=PassRunContext(stop_before=selection)),
+            _function(),
+            0,
+        )
+    policies: list[X86Policy] = []
+    limits: list[tuple[int, float]] = []
+    duplicate_returns = x86_passes.x86_duplicate_return_blocks
+
+    def record_duplication(
+        function: MIFunction, limit: int, frame_frequency: float = 0.0
+    ) -> None:
+        limits.append((limit, frame_frequency))
+        duplicate_returns(function, limit, frame_frequency)
+
+    def record_policy(_ctx: PassRunContext, name: str, value: object) -> None:
+        if name == selection:
+            assert isinstance(value, MIFunction)
+            policies.append(function_policy(value))
+
+    _replace_pipeline_pass(
+        monkeypatch, "x86_duplicate_return_blocks", record_duplication
+    )
+    run = PassRunContext(hooks_after=[record_policy])
+    ctx = CGContext(
+        StringIO(),
+        {},
+        pass_context=run,
+        start_before=selection if mir_input else None,
+        x86_isel_am_protect=False,
+        select_diamonds=False,
+        cmov_conversion=False,
+        tls_descriptors=True,
+        early_tail_duplication=5,
+        tail_duplication=7,
+        early_tail_duplication_frame_frequency=0.25,
+    )
+    if mir_input:
+        cg_mir(ctx, parse_mir(StringIO(captured.getvalue())).functions[0])
+    else:
+        cg_function(ctx, _function(), 0)
+    (policy,) = policies
+    assert not policy.isel_am_protect
+    assert not policy.select_diamonds
+    assert not policy.cmov_conversion
+    assert policy.tls_descriptors
+    assert policy.loop_alignment == 16
+    assert limits == [(5, 0.25), (7, 0.0)]
 
 
 def test_transfer_stop_after_prints_verified_mir() -> None:
@@ -86,7 +176,7 @@ def test_stop_after_does_not_bypass_verification(
         function.entry().operations.clear()
         return function
 
-    monkeypatch.setattr(cg_test, "llvm2mir", broken_transfer)
+    _replace_pipeline_pass(monkeypatch, "llvm2mir", broken_transfer)
     output = StringIO()
     with pytest.raises(SystemExit) as error:
         cg_function(
@@ -123,7 +213,7 @@ def test_merged_passes_verify_once(monkeypatch: pytest.MonkeyPatch) -> None:
         f"after {', '.join(pass_name(phase) for phase in calls)}",
         f"after {pass_name(legalize_x86_vectors)}",
     ]
-    stages = cg_test.pipeline_stages()
+    stages = x86_passes.pipeline_stages()
     mir_stages = stages[1:]
     assert len(checked) == sum(stage.verified for stage in mir_stages)
 
@@ -133,7 +223,7 @@ def test_merged_pass_failure_names_its_passes(
 ) -> None:
     errors = StringIO()
     monkeypatch.setattr("ir.verify.stderr", errors)
-    monkeypatch.setattr(cg_test, "expand_masked_memory", _break_entry)
+    _replace_pipeline_pass(monkeypatch, "expand_masked_memory", _break_entry)
     with pytest.raises(SystemExit) as error:
         cg_function(CGContext(StringIO(), {}), _function(), 0)
     assert error.value.code == 1
@@ -144,7 +234,7 @@ def test_merged_pass_failure_names_its_passes(
 
 
 def test_stop_inside_merged_pass_verifies(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cg_test, "partially_inline_libcalls", _break_entry)
+    _replace_pipeline_pass(monkeypatch, "partially_inline_libcalls", _break_entry)
     output = StringIO()
     run_ctx = PassRunContext(stop_after=pass_name(_break_entry))
     with pytest.raises(SystemExit) as error:
@@ -190,7 +280,7 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         legalize_scalar_types,
         materialize_x86_abi,
         legalize_scalar_operations,
-        cg_test.x86_select_instructions,
+        x86_passes.x86_select_instructions,
     ]
     first = [event for event in events if event[2] == "f"]
     second = [event for event in events if event[2] == "g"]
