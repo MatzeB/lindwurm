@@ -20,6 +20,8 @@ carry their type. See doc/generic_simplify.md.
 
 `simplify_generic_mir()` applies the rules to every pure operation of a
 function in place (`simplify_test.py`).
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -29,7 +31,6 @@ from collections.abc import Sequence
 from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from llvm_ir.constants import Constant
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from mir.mifunction import MIBlockProperties, MIFunction
 from mir.mioperation import RegisterValueType
@@ -175,12 +176,12 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
 
 def simplify_context(
     function: MIFunction,
-    layout: DataLayout,
     source: Function | None = None,
     legalization: ScalarLegalizationPolicy | None = None,
 ) -> SimplifyContext:
     """A context for simplifying in `function`, with `SIMPLIFY_RULES`.
     `source` is the LLVM function it came from, for its attributes."""
+    layout = function.data_layout
     return SimplifyContext(
         layout,
         source is not None and null_pointer_is_valid(source),

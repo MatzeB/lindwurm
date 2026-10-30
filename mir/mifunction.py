@@ -19,6 +19,7 @@ from .mitarget import MITarget
 if TYPE_CHECKING:
     from llvm_ir.attributes import Attribute
     from llvm_ir.constants import Constant
+    from llvm_ir.data_layout import DataLayout
     from llvm_ir.function import Function
 
     from .exceptions import FunctionExceptions, LandingPadActions
@@ -234,6 +235,13 @@ class MIFunction(Region):
     @property
     def target(self) -> MITarget | None:
         return self.module.target if self.module is not None else None
+
+    @property
+    def data_layout(self) -> DataLayout:
+        """The owning module's layout, required by layout-dependent passes."""
+        if self.module is None:
+            raise ValueError(f"Function @{self.name} requires a module for data layout")
+        return self.module.data_layout
 
     def entry(self) -> Block:
         return self.blocks[0]

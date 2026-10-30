@@ -110,7 +110,7 @@ def gep_library(
         source = SOURCE
         if request.param == "prepared-llvm":
             for function in module.functions:
-                isel_preparation(function, module.get_data_layout())
+                isel_preparation(function)
             printed = StringIO()
             print_module(print_context(printed, module), module)
             source = printed.getvalue()

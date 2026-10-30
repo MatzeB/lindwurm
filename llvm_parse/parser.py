@@ -39,6 +39,7 @@ from llvm_ir.constants import (
     PoisonValue,
     UndefValue,
 )
+from llvm_ir.data_layout import DataLayout, LayoutError
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.float_format import (
     DOUBLE,
@@ -920,6 +921,9 @@ PREDICATES = {
 }
 
 
+type TargetResolver = Callable[[bytes, bytes], tuple[bytes, DataLayout]]
+
+
 @dataclass(slots=True)
 class UnresolvedValueReference(Value):
     name_or_id: str | int
@@ -1215,7 +1219,12 @@ class Parser:
     # Values mentioned inside metadata nodes of the function being read.
     _function_metadata_values: list[ValueAsMetadata]
 
-    def __init__(self, scanner: Scanner) -> None:
+    def __init__(
+        self, scanner: Scanner, *, resolve_target: TargetResolver | None = None
+    ) -> None:
+        self._resolve_target = resolve_target
+        self._target_resolved = False
+        self._layout_specification = b""
         self._errors = []
         self._module = Module("")
         self._scanner = scanner
@@ -4176,12 +4185,27 @@ class Parser:
         if t is id_triple:
             self._module.target_triple = string.value
             return
-        self._module.data_layout = string.value
-        # The address spaces things are in when they do not say.
-        defaults = default_address_spaces(string.value)
+        self._layout_specification = string.value
+
+    def _resolve_module_target(self) -> None:
+        """Resolve the headers before definitions use their address spaces."""
+        module = self._module
+        try:
+            if self._resolve_target is None:
+                layout = DataLayout(self._layout_specification)
+            else:
+                module.target_triple, layout = self._resolve_target(
+                    module.target_triple, self._layout_specification
+                )
+        except LayoutError as error:
+            self._error(str(error), at_token=False)
+            return
+        module.data_layout = layout
+        defaults = default_address_spaces(layout)
         self._program_address_space = defaults.program
         self._globals_address_space = defaults.globals
         self._alloca_address_space = defaults.alloca
+        self._target_resolved = True
 
     def _parse_module_asm_options(self) -> tuple[tuple[str, bytes], ...]:
         """`(target_features: "+avx", target_cpu: "znver4")` after `module
@@ -4293,6 +4317,10 @@ class Parser:
         while True:
             t = self._t
             cls = t.__class__
+            if not self._target_resolved and t not in (id_target, id_source_filename):
+                self._resolve_module_target()
+                if self._errors:
+                    return None
             # A function body reports against its own tokens; everything else
             # is about one definition, and said where that starts.
             self._error_line = None if t is id_define else self._scanner.token_line
@@ -4313,6 +4341,9 @@ class Parser:
             elif cls is MetadataName:
                 self._parse_named_metadata()
             elif t is id_target:
+                if self._target_resolved:
+                    self._error("Target definitions must precede module definitions")
+                    return None
                 self._parse_target_definition()
             elif t is id_uselistorder or t is id_uselistorder_bb:
                 self._skip_use_list_order()
@@ -4360,10 +4391,17 @@ class Parser:
         return self._module
 
 
-def parse(fp: TextIO) -> Module | None:
+def parse(fp: TextIO, *, resolve_target: TargetResolver | None = None) -> Module | None:
+    """Read LLVM IR, optionally resolving target headers before definitions.
+
+    The resolver receives the input triple and layout bytes and returns the
+    effective triple and parsed layout. Without one, the original headers are
+    preserved and an omitted layout uses LLVM defaults. Invalid layout text
+    follows the same diagnostic/None convention as other parse errors.
+    """
     scanner = Scanner(fp)
     scanner.begin()
-    parser = Parser(scanner)
+    parser = Parser(scanner, resolve_target=resolve_target)
     parser.begin()
     module = parser.parse()
     if scanner.had_error():

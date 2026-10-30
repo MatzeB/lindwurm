@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.module import Module
 from mir.mitarget import MITarget
 
 DEFAULT_TARGET_TRIPLE = b"x86_64-unknown-linux-gnu"
@@ -15,3 +17,16 @@ def effective_target(triple: bytes = b"", layout: bytes = b"") -> MITarget:
         (triple or DEFAULT_TARGET_TRIPLE).decode(),
         (layout or DEFAULT_DATA_LAYOUT).decode(),
     )
+
+
+def resolve_target(triple: bytes, layout: bytes) -> tuple[bytes, DataLayout]:
+    """Resolve omitted LLVM headers without overriding explicit input values."""
+    return triple or DEFAULT_TARGET_TRIPLE, DataLayout(layout or DEFAULT_DATA_LAYOUT)
+
+
+def resolve_module_target(module: Module) -> None:
+    """Apply backend defaults to programmatically supplied LLVM modules once."""
+    if not module.target_triple:
+        module.target_triple = DEFAULT_TARGET_TRIPLE
+    if not module.data_layout.specification:
+        module.data_layout = DataLayout(DEFAULT_DATA_LAYOUT)

@@ -63,8 +63,7 @@ def test_multidimensional_normal_form_and_roundtrip() -> None:
     """)
     function = module.functions[0]
     old = function.basic_blocks[0].instructions[0]
-    layout = DataLayout()
-    assert isel_preparation(function, layout)
+    assert isel_preparation(function)
     instructions = function.basic_blocks[0].instructions
     assert [type(i) for i in instructions[:-1]] == [
         SExt,
@@ -85,10 +84,10 @@ def test_multidimensional_normal_form_and_roundtrip() -> None:
     _check_uses(module)
     output = _print(module)
     assert "inbounds" not in output
-    assert not isel_preparation(function, layout)
+    assert not isel_preparation(function)
     assert _print(module) == output
     reparsed = _module(output)
-    assert isel_preparation(reparsed.functions[0], layout)
+    assert isel_preparation(reparsed.functions[0])
     assert _print(reparsed) == output
 
 
@@ -117,7 +116,8 @@ def test_constant_offsets(
         }}
     """)
     function = module.functions[0]
-    isel_preparation(function, DataLayout(layout))
+    function.parent.data_layout = DataLayout(layout)
+    isel_preparation(function)
     result = function.basic_blocks[0].instructions[-1].operands[0]
     if offset:
         assert isinstance(result, PtrAdd)
@@ -140,7 +140,7 @@ def test_narrow_index_arithmetic_stays_before_extension() -> None:
     """)
     function = module.functions[0]
     index = function.basic_blocks[0].instructions[0]
-    isel_preparation(function, DataLayout())
+    isel_preparation(function)
     cast = function.basic_blocks[0].instructions[1]
     assert isinstance(cast, SExt) and cast.operands[0] is index
 
@@ -153,7 +153,8 @@ def test_index_width_is_not_pointer_width() -> None:
         }
     """)
     function = module.functions[0]
-    isel_preparation(function, DataLayout("p3:64:64:64:32"))
+    function.parent.data_layout = DataLayout("p3:64:64:64:32")
+    isel_preparation(function)
     cast, add, _ = function.basic_blocks[0].instructions
     assert isinstance(cast, Trunc) and isinstance(cast.type, IntegerType)
     assert cast.type.bits == 32
@@ -180,16 +181,16 @@ def test_constant_expression_and_phi_operands() -> None:
         }
     """)
     function = module.functions[0]
-    isel_preparation(function, DataLayout())
+    isel_preparation(function)
     phi = function.basic_blocks[-1].instructions[0]
     assert isinstance(phi.operands[0], PtrAddConstantExpr)
     assert isinstance(phi.operands[0].operands[1], ConstantInt)
     assert phi.operands[0].operands[1].value == 8
     _check_uses(module)
     output = _print(module)
-    assert not isel_preparation(function, DataLayout())
+    assert not isel_preparation(function)
     reparsed = _module(output)
-    isel_preparation(reparsed.functions[0], DataLayout())
+    isel_preparation(reparsed.functions[0])
     assert output == _print(reparsed)
     machine = lower_to_x86(function, x86_policy(function))
     verify = MIVerifyContext()
@@ -208,7 +209,7 @@ def test_metadata_and_name_collision() -> None:
     gep, ret = function.basic_blocks[0].instructions
     reference = ValueAsMetadata(gep)
     ret.metadata.append(("custom", MDTuple(operands=[reference])))
-    isel_preparation(function, DataLayout())
+    isel_preparation(function)
     assert reference.value is ret.operands[0]
     names = [a.name for a in function.arguments] + [
         i.name for i in function.basic_blocks[0] if i.name
@@ -230,12 +231,12 @@ def test_shared_constant_is_not_mutated_in_other_functions() -> None:
     original = first_ret.operands[0]
     assert isinstance(original, GetElementPtrConstantExpr)
     set_operand(second_ret, 0, original)
-    isel_preparation(first, DataLayout())
+    isel_preparation(first)
     assert isinstance(first_ret.operands[0], PtrAddConstantExpr)
     assert second_ret.operands[0] is original
     assert len(original.operands) == 3
     _check_uses(module)
-    isel_preparation(second, DataLayout())
+    isel_preparation(second)
     assert isinstance(second_ret.operands[0], PtrAddConstantExpr)
     _check_uses(module)
 
@@ -260,7 +261,7 @@ def test_invalid_gep_is_rejected_before_mutation(gep: str, message: str) -> None
     """)
     before = _print(module)
     with pytest.raises(LayoutError, match=message):
-        isel_preparation(module.functions[0], DataLayout())
+        isel_preparation(module.functions[0])
     assert _print(module) == before
     _check_uses(module)
 
@@ -303,8 +304,8 @@ def test_scalar_gep_preparation_leaves_vector_geps() -> None:
     )
     assert module is not None
     function = module.functions[0]
-    assert lower_geps(function, DataLayout(), scalar_only=True)
-    assert not lower_geps(function, DataLayout(), scalar_only=True)
+    assert lower_geps(function, scalar_only=True)
+    assert not lower_geps(function, scalar_only=True)
     geps = [
         inst for block in function for inst in block if isinstance(inst, GetElementPtr)
     ]

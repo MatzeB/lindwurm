@@ -3,6 +3,8 @@
 Only address-only pointer arguments whose incoming addresses have one common
 base and constant displacements qualify. The common base must dominate the
 join, and a second address register is reserved for the merged offset.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -15,7 +17,6 @@ from isel.address_uses import only_addressed
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import as_value, emit_before
 from llvm_ir.constants import ConstantInt
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
 
@@ -37,8 +38,9 @@ def _base_offset(value: Value) -> tuple[Value, int] | None:
     return None
 
 
-def factor_address_arguments(function: MIFunction, layout: DataLayout) -> bool:
+def factor_address_arguments(function: MIFunction) -> bool:
     """Merge offsets instead of several live pointers to one object's fields."""
+    layout = function.data_layout
     if layout.pointer_size_bits(0) != 64 or layout.index_size_bits(0) != 64:
         return False
     tree = compute_dominator_tree(

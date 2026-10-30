@@ -24,10 +24,10 @@ from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.llvm2mir import llvm2mir
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 
 _HEADER = ""
 
@@ -37,7 +37,7 @@ def _function(source: str, name: str = "f") -> MIFunction:
     assert module is not None
     function = next(f for f in module.functions if f.name == name)
     mir = llvm2mir(function)
-    rewrite_generic_mir(mir, module.get_data_layout())
+    rewrite_generic_mir(mir)
     return mir
 
 

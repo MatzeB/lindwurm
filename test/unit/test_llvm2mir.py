@@ -28,7 +28,7 @@ from isel.generic_ops import (
     LLVMSource,
 )
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.llvm2mir import LLVM_TO_GENERIC, llvm2mir
+from isel.llvm2mir import LLVM_TO_GENERIC
 from isel.rewrite import as_value
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
@@ -48,6 +48,7 @@ from mir.mistate import StateType
 from mir.print import print_function
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.print import print_context
 
 
@@ -184,7 +185,7 @@ def test_undef_and_poison_have_distinct_native_definitions() -> None:
         assert isinstance(scratch.owner, Operation)
         assert scratch.owner.name is name
         assert scratch.owner.properties is None
-    assert not rewrite_generic_mir(function, module.get_data_layout())
+    assert not rewrite_generic_mir(function)
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
@@ -218,7 +219,7 @@ def test_transfer_existing_llvm_corpus() -> None:
                 ctx = MIVerifyContext()
                 check_function(ctx, function)
                 assert not ctx.errors, (path, source.name, ctx.errors)
-                rewrite_generic_mir(function, module.get_data_layout())
+                rewrite_generic_mir(function)
                 ctx = MIVerifyContext()
                 check_function(ctx, function)
                 assert not ctx.errors, (path, source.name, ctx.errors)

@@ -5,6 +5,8 @@ Only a direct, exclusively used state edge between stores in the same block
 can be contracted. This preserves read forks, joins, traps and observations
 of either store. The target supplies the maximum access size; only little
 endian layouts and equal power-of-two halves are supported.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -104,10 +106,9 @@ def _merge(second: Operation, layout: DataLayout, max_bytes: int) -> bool:
     return True
 
 
-def merge_constant_stores(
-    function: MIFunction, layout: DataLayout, max_bytes: int
-) -> bool:
+def merge_constant_stores(function: MIFunction, max_bytes: int) -> bool:
     """Contract eligible store pairs to a fixed point, preserving state order."""
+    layout = function.data_layout
     if not layout.little_endian or max_bytes < 2:
         return False
     changed = False

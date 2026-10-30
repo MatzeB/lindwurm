@@ -6,6 +6,8 @@ space, and the target chooses their carrier using the module's data layout.
 Memory access and comparison widths are separate choices. Local extension
 proofs avoid creating obvious redundant SExt/ZExt operations; broader
 simplification remains a later concern.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -31,9 +33,10 @@ from .generic_ops import LegalizedScalarType, LLVMSource, LLVMValueType
 
 
 def legalize_scalar_types(
-    function: MIFunction, policy: ScalarLegalizationPolicy, layout: DataLayout
+    function: MIFunction, policy: ScalarLegalizationPolicy
 ) -> bool:
     """Assign integer/pointer carriers while preserving each logical source type."""
+    layout = function.data_layout
     changed = False
     values: list[Value] = [
         argument for block in function for argument in block.arguments

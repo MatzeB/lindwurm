@@ -11,13 +11,13 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from isel import generic_ops
-from isel.llvm2mir import llvm2mir
 from llvm_ir.module import Module
 from llvm_ir.values import Value as LLVMValue
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86 import isel
 from x86.isel.isel_context import X86ISel
 from x86.isel.lower_generic import lower_x86_mir
@@ -73,7 +73,7 @@ def test_expansions_are_real_mir_and_preserve_llvm(kind: str) -> None:
     uses = {value: list(value.uses) for value in values}
     for _ in range(2):
         mir = llvm2mir(function)
-        assert lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
+        assert lower_x86_mir(mir, x86_policy(function))
         assert not any(op.name is generic_ops.I_Call for block in mir for op in block)
         assert (
             sum(op.name is generic_ops.I_Freeze for block in mir for op in block) == 2
@@ -82,7 +82,7 @@ def test_expansions_are_real_mir_and_preserve_llvm(kind: str) -> None:
         ctx = MIVerifyContext()
         check_function(ctx, mir)
         assert not ctx.errors
-        assert not lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
+        assert not lower_x86_mir(mir, x86_policy(function))
         assert _print(module) == original
         assert all(value.uses == uses[value] for value in values)
 

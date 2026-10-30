@@ -8,7 +8,6 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.lower_switch import lower_switches
 from isel.switch import SwitchLoweringPolicy
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
 from mir.mifunction import MIFunction
 from x86.policy import X86Policy
@@ -21,9 +20,7 @@ POLICY = SwitchLoweringPolicy(
 )
 
 
-def lower_x86_switches(
-    function: MIFunction, layout: DataLayout, policy: X86Policy
-) -> bool:
+def lower_x86_switches(function: MIFunction, policy: X86Policy) -> bool:
     for block in function:
         for operation in block:
             if operation.name is not generic_ops.I_Switch:
@@ -35,7 +32,6 @@ def lower_x86_switches(
                 )
     return lower_switches(
         function,
-        layout,
         replace(
             POLICY,
             allow_jump_tables=policy.jump_tables,

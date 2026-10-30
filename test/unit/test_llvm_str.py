@@ -8,6 +8,7 @@ import pytest
 
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import Constant, ConstantInt
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.instructions import InlineAsm, MetadataAsValue, Return
 from llvm_ir.linkage import Linkage
@@ -93,7 +94,7 @@ def test_function_context_refreshes_module_numbers_and_address_spaces() -> None:
     assert str(function) == expected
     str(module)
     assert str(function) == expected
-    module.data_layout = b"P0"
+    module.data_layout = DataLayout(b"P0")
     module.struct_types.insert(0, IdentifiedStructType(None))
     assert str(function) == "declare void @0(%1) addrspace(1)\n"
 

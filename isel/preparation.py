@@ -19,7 +19,6 @@ from llvm_ir.constants import (
     GetElementPtrConstantExpr,
     PtrAddConstantExpr,
 )
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.gep import GEPOffset, decompose_gep
 from llvm_ir.globals import GlobalValue
@@ -47,7 +46,6 @@ from llvm_transform.strength_reduction import strength_reduce
 
 def isel_preparation(
     function: Function,
-    data_layout: DataLayout,
     strength_reduction: StrengthReductionPolicy | None = None,
 ) -> bool:
     """Prepare `function` in place for selection; return whether IR changed.
@@ -59,7 +57,7 @@ def isel_preparation(
     rewrites of `llvm_transform/induction.py`. Select lowering runs
     separately on generic MIR.
     """
-    lowered = lower_geps(function, data_layout)
+    lowered = lower_geps(function)
     if strength_reduction is not None:
         reduced = strength_reduce(function, strength_reduction)
     else:
@@ -71,9 +69,7 @@ def isel_preparation(
     return lowered or reduced
 
 
-def lower_geps(
-    function: Function, data_layout: DataLayout, *, scalar_only: bool = False
-) -> bool:
+def lower_geps(function: Function, *, scalar_only: bool = False) -> bool:
     """Normalize GEPs in place to byte PtrAdds; return whether IR changed.
 
     The pass is target independent and idempotent. Vector-result and scalable
@@ -86,6 +82,7 @@ def lower_geps(
     global initializers that happen to share them. GEP constant expressions
     with symbolic indices stay typed GEPs until MIR can expose their arithmetic.
     """
+    data_layout = function.parent.data_layout
     instructions = [inst for block in function for inst in block]
     plans: dict[GetElementPtr | GetElementPtrConstantExpr, GEPOffset] = {}
     visited: set[Value] = set()

@@ -7,6 +7,8 @@ end; memset uses parallel stores. Memmove joins all reads before a serial
 store chain because the ranges may overlap. Disabling parallel loads also
 serializes reads and memcpy/memset chunks.
 See doc/isel.md for eligibility, alignment and metadata rules.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -474,7 +476,6 @@ def _expand(
 
 def lower_memory_intrinsics(
     function: MIFunction,
-    data_layout: DataLayout,
     policy: MemoryLoweringPolicy,
     *,
     parallel_loads: bool = True,
@@ -490,6 +491,7 @@ def lower_memory_intrinsics(
     mutation of a call; unsupported calls remain available to libcall
     lowering.
     """
+    data_layout = function.data_layout
     specification = data_layout.specification
     if isinstance(specification, bytes):
         specification = specification.decode("ascii")

@@ -27,7 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from isel.preparation import lower_geps
 from llvm_ir.basic_block import BasicBlock
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.types import typ_void
 from llvm_ir.values import Value
@@ -129,7 +128,7 @@ def our_decisions(path: Path) -> list[Decision]:
         if not isinstance(function, Function) or not function.basic_blocks:
             continue
         _name_unnamed(function)
-        lower_geps(function, DataLayout())
+        lower_geps(function)
 
         def record(
             header: BasicBlock, plan: LSRPlan | None, function: Function = function

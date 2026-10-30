@@ -7,6 +7,12 @@ target-independent machinery — selection on demand, the worklists, the state
 chain, block arguments — is described in `doc/isel.md`. References are to
 function names, which outlive line numbers.
 
+The x86 LLVM parser resolver preserves explicit triples and data layouts and
+fills omissions with the fixed defaults in `x86/target_info.py`, independently
+of the host. Programmatically supplied modules receive the same normalization
+at backend entry. LLVM preparation and MIR lowering then use their owning
+modules' parsed layouts; layout-dependent MIR passes require module ownership.
+
 ## MIR rewrite boundary
 
 `x86_select_instructions()` accepts legalized generic `MIFunction` input and

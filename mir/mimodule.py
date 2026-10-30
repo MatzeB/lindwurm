@@ -32,11 +32,18 @@ class MIModule:
     functions: list[MIFunction] = field(default_factory=list, repr=False)
     # The LLVM module the data is in; None for MIR that refers to no data.
     data: Module | None = field(default=None, repr=False)
-    # The target's data layout, parsed once for every pass that asks.
+    # The declared MIR target is authoritative. Reuse the LLVM module's
+    # parsed layout when its specification matches; otherwise parse it once.
     data_layout: DataLayout = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self.data_layout = DataLayout(self.target.data_layout.encode())
+        specification = self.target.data_layout.encode()
+        self.data_layout = (
+            self.data.data_layout
+            if self.data is not None
+            and self.data.data_layout.specification_bytes == specification
+            else DataLayout(specification)
+        )
 
     def add(self, function: MIFunction) -> None:
         assert function.module is None, f"{function.name} already has a module"

@@ -9,8 +9,8 @@ from io import StringIO
 import pytest
 
 from cg_test import CGContext, cg_function
-from isel.llvm2mir import llvm2mir
 from llvm_parse.parser import parse
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.isel.abi_phases import plan_x86_abi
 
 MASK = (1 << 64) - 1

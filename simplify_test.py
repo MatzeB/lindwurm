@@ -47,7 +47,9 @@ from llvm_parse.parser import parse
 from mir.arbitrary import ARBITRARY
 from mir.dead_code import remove_dead_code
 from mir.mifunction import MIFunction
+from mir.mimodule import MIModule
 from mir.mistate import type_state
+from mir.mitarget import MITarget
 from mir.print import print_function
 from mir.state_join import STATE_JOIN
 
@@ -114,7 +116,12 @@ def _default_combinespec() -> Path:
 
 
 def _transfer(function: Function, name: str) -> MIFunction:
-    mir = llvm2mir(function)
+    source = function.parent
+    target = MITarget(
+        source.target_triple.decode() or "unknown-unknown-unknown",
+        source.data_layout.specification_bytes.decode() or "e",
+    )
+    mir = llvm2mir(function, module=MIModule(target, data=source))
     mir.name = name
     return mir
 
@@ -265,7 +272,6 @@ def _check_file(path: Path, check_all: bool, verbose: bool, counts: Counts) -> N
     if module is None:
         counts.add("ERROR")
         return
-    layout = module.get_data_layout()
     functions = {f.name: f for f in module.functions if f.basic_blocks}
     for name, function in functions.items():
         if name.endswith(SUFFIX):
@@ -283,7 +289,7 @@ def _check_file(path: Path, check_all: bool, verbose: bool, counts: Counts) -> N
                 if verbose:
                     print(f"SKIP {label}")
                 continue
-            context = simplify_context(actual, layout, function)
+            context = simplify_context(actual, function)
             simplify_generic_mir(actual, context)
             actual_text = _canonical_text(actual)
             expected_text = _canonical_text(_transfer(expected_function, name))
@@ -327,12 +333,11 @@ def _simplify_module(text: str, label: str) -> int:
     module = _parse(text, label)
     if module is None:
         return 1
-    layout = module.get_data_layout()
     for function in module.functions:
         if not function.basic_blocks:
             continue
-        mir = llvm2mir(function)
-        context = simplify_context(mir, layout, function)
+        mir = _transfer(function, function.name)
+        context = simplify_context(mir, function)
         simplify_generic_mir(mir, context)
         remove_dead_code(mir)
         sys.stdout.write(_print_text(mir))

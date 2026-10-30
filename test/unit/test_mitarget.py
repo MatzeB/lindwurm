@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from cg_test import CGContext, cg_function
+from llvm_ir.data_layout import DataLayout
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.mitarget import MITarget
@@ -18,7 +19,7 @@ from mir.print import print_file
 from passes.run import PassRunContext
 from x86.parse import parse_mir
 from x86.print import print_context
-from x86.target_info import effective_target
+from x86.target_info import effective_target, resolve_module_target, resolve_target
 
 
 @pytest.mark.parametrize(
@@ -133,3 +134,63 @@ def test_driver_module_holds_functions_in_flight() -> None:
     assert {name for name, _ in seen} == {"f", "g"}
     assert {triple for _, triple in seen} == {"x86_64-apple-darwin"}
     assert context.mir_module is not None and not context.mir_module.functions
+
+
+@pytest.mark.parametrize("explicit_triple", [False, True])
+@pytest.mark.parametrize("explicit_layout", [False, True])
+def test_x86_resolver_only_fills_missing_headers(
+    explicit_triple: bool, explicit_layout: bool
+) -> None:
+    triple = b"x86_64-apple-darwin"
+    specification = b"E-p:32:32-P1-G2-A3"
+    text = 'target triple = "x86_64-apple-darwin"\n' if explicit_triple else ""
+    if explicit_layout:
+        text += f'target datalayout = "{specification.decode()}"\n'
+    module = parse(StringIO(text), resolve_target=resolve_target)
+    assert module is not None
+    default = effective_target()
+    assert module.target_triple == (
+        triple if explicit_triple else default.triple.encode()
+    )
+    assert module.data_layout.specification_bytes == (
+        specification if explicit_layout else default.data_layout.encode()
+    )
+    layout = module.data_layout
+    resolve_module_target(module)
+    assert module.data_layout is layout
+
+
+def test_programmatic_target_resolution_preserves_explicit_layout() -> None:
+    module = parse(StringIO('target datalayout = "E-p:32:32"\n'))
+    assert module is not None
+    layout = module.data_layout
+    resolve_module_target(module)
+    assert module.data_layout is layout
+    assert module.target_triple == effective_target().triple.encode()
+    assert not layout.little_endian
+    assert layout.pointer_size_bits() == 32
+
+
+def test_selection_preserves_the_shared_layout() -> None:
+    module = parse(
+        StringIO("define void @f() { ret void }"), resolve_target=resolve_target
+    )
+    assert module is not None
+    modules = []
+    layouts: list[DataLayout] = []
+
+    def record(_ctx: PassRunContext, _name: str, value: object) -> None:
+        if isinstance(value, MIFunction):
+            modules.append(value.module)
+            layouts.append(value.data_layout)
+
+    context = CGContext(
+        StringIO(),
+        {},
+        pass_context=PassRunContext(
+            stop_after="x86.isel.x86_select_instructions", hooks_after=[record]
+        ),
+    )
+    cg_function(context, module.functions[0], 0)
+    assert modules and all(value is context.mir_module for value in modules)
+    assert all(layout is module.data_layout for layout in layouts)

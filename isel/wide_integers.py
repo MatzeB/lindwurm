@@ -18,6 +18,8 @@ A WideIntegerPolicy says what a target selects beyond the limb operations
 every target has: with `carry_operations`, addition and subtraction chain
 g.add_carry and g.sub_borrow, which it must select; without, they compute
 each carry with unsigned comparisons.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -203,13 +205,14 @@ def _join(anchor: Operation, words: list[Value]) -> Value:
     return _emit(anchor, ops.I_JoinIntegers, *_mask_top(anchor, words, typ), typ=typ)
 
 
-def lower_wide_integer_bitcasts(function: MIFunction, layout: DataLayout) -> bool:
+def lower_wide_integer_bitcasts(function: MIFunction) -> bool:
     """Bridge i128 and vectors through two i64 lanes before vector legalization.
 
     Keeping the vector-to-vector bitcast lets that legalizer regroup unusual
     lanes and masks. Packed vectors can keep their representation while the
     scalar words pass through the ordinary integer legalization later.
     """
+    layout = function.data_layout
     changed = False
     words = VectorType(I64, 2)
     pending = [operation for block in function for operation in block]
@@ -858,7 +861,6 @@ def check_wide_integers_lowered(function: MIFunction, before: str) -> None:
 
 def lower_wide_integers(
     function: MIFunction,
-    layout: DataLayout,
     policy: WideIntegerPolicy = DEFAULT_WIDE_INTEGERS,
     *,
     parallel_loads: bool = True,
@@ -866,6 +868,7 @@ def lower_wide_integers(
     """Expand computations on integers wider than 64 bits into i64 limbs;
     leave joins of limbs for target boundaries. `parallel_loads` as for
     llvm2mir: whether the pieces of a load read from the same state."""
+    layout = function.data_layout
     wide = [
         operation
         for block in function

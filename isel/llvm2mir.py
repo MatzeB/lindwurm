@@ -621,9 +621,7 @@ def llvm2mir(
             _validate_lifetime_intrinsic(instruction)
             if strictfp:
                 _validate_strictfp(llvm_function, instruction)
-    layout = (
-        llvm_function.parent.get_data_layout() if constant_load_state else DataLayout()
-    )
+    layout = llvm_function.parent.data_layout
     plan = compute_state_plan(
         llvm_function,
         parallel_loads=parallel_loads,
@@ -638,7 +636,7 @@ def llvm2mir(
                 and _fixed_entry_alloca(
                     instruction,
                     llvm_function.basic_blocks[0],
-                    llvm_function.parent.get_data_layout(),
+                    layout,
                 )
             )
             or (no_code_intrinsic_state and _no_code_intrinsic(instruction))

@@ -6,6 +6,8 @@ values and map explicit state results. No LLVM instruction graph is rebuilt or
 traversed. Data worklist entries hold MIR Values; state entries hold Operations.
 LLVM constants remain operation payloads and never enter these queues. Generic
 expansions finish before this context is created.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -141,11 +143,11 @@ def isel_begin_function[Context: ISelContext](
     context_type: type[Context],
     calling_convention: CallingConvention,
     source: MIFunction,
-    data_layout: DataLayout,
 ) -> Context:
     """A `context_type` for selecting `source`, with the function's
     entry and exit blocks and their arguments made. The fields a subclass
     adds keep their defaults; the target sets them afterwards."""
+    data_layout = source.data_layout
     function = MIFunction(container=None)
 
     entry = Block(parent=function)

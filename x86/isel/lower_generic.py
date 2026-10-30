@@ -5,6 +5,8 @@ belong to real blocks with explicit state. Constant-expression and aggregate
 children are exposed before legalization, including typed GEPs with symbolic
 indices for the generic GEP rewrite; selection never builds scratch MIR.
 Run after vector legalization and before rewrite_generic_mir.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -886,9 +888,10 @@ def _fold_subtracted_constant_divisions(function: MIFunction) -> bool:
     return changed
 
 
-def lower_x86_mir(function: MIFunction, layout: DataLayout, policy: X86Policy) -> bool:
+def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
-    changed = lower_dynamic_allocas(function, layout)
+    layout = function.data_layout
+    changed = lower_dynamic_allocas(function)
     changed |= _fold_subtracted_constant_divisions(function)
     if X86Feature.FeatureFMA in policy.features:
         changed |= push_negations(function)

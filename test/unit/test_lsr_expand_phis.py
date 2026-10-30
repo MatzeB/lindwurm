@@ -8,7 +8,6 @@ from isel.preparation import lower_geps
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import LoopRecurrences
 from llvm_ir.basic_block import BasicBlock, Instruction
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.instructions import FLAG_NSW, Phi
 from llvm_ir.names import Namer
@@ -22,7 +21,7 @@ def _function(source: str) -> Function:
     assert module is not None
     function = module.symbols["f"]
     assert isinstance(function, Function)
-    lower_geps(function, DataLayout(), scalar_only=True)
+    lower_geps(function, scalar_only=True)
     return function
 
 

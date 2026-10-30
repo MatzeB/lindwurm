@@ -41,6 +41,8 @@ transforms or additional bookkeeping, such as refreshing the policy after
 instruction selection. The generic descriptor does not know the target or the
 shape of the pipeline state. The x86 pipeline constructs its immutable stage
 list once; argument resolvers read the current state at each invocation.
+Function-level passes read data layout from their owning module, so pipeline
+bindings supply target policy and execution options rather than a second layout.
 
 `number_stages()` assigns occurrences in the complete pipeline. Each entry's
 `specifier` retains that occurrence when entries are selected or reordered, so

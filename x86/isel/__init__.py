@@ -69,7 +69,6 @@ from isel.mir_state import (
 from llvm_ir.constants import BlockAddress as LLVMBlockAddress
 from llvm_ir.constants import Constant as LLVMConstant
 from llvm_ir.constants import UndefValue as LLVMUndefValue
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
@@ -6811,14 +6810,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     graph = ir_function
     declaration = g.function_declaration(graph)
     function_type = cast(LLVMFunctionType, declaration.value_type)
-    data_layout = (
-        graph.module.data_layout
-        if graph.module is not None
-        else DataLayout(
-            declaration.parent.data_layout
-            or b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
-        )
-    )
+    data_layout = graph.data_layout
     parameter_attributes = [argument.attributes for argument in declaration.arguments]
     sret = sret_index(parameter_attributes)
     calling_convention = plan.function or decide_calling_conv(
@@ -6833,10 +6825,7 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     require_vector_features(graph, policy)
     _isel_fp80.require_features(graph, policy)
     ctx = isel_begin_function(
-        X86ISel,
-        calling_convention=calling_convention,
-        source=graph,
-        data_layout=data_layout,
+        X86ISel, calling_convention=calling_convention, source=graph
     )
     ctx.policy = policy
     if sret is not None and function_type.return_type is llvm_typ_void:
@@ -6857,8 +6846,8 @@ def x86_select_instructions(ir_function: MIFunction, policy: X86Policy) -> MIFun
     prune_constant_pool(function)
     vex.select_vex(function, policy)
     function.policy = decide_frame_pointer(function, policy)
-    if graph.module is not None:
-        graph.module.replace(graph, function)
+    assert graph.module is not None
+    graph.module.replace(graph, function)
     return function
 
 

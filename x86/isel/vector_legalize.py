@@ -1,4 +1,7 @@
-"""SSE2 vector legality choices for the generic MIR vector legalizer."""
+"""SSE2 vector legality choices for the generic MIR vector legalizer.
+
+Function-level layout queries require an owning MIR module.
+"""
 
 from __future__ import annotations
 
@@ -1391,7 +1394,6 @@ def _shuffle_cost(
 
 def legalize_x86_vectors(
     function: MIFunction,
-    layout: DataLayout,
     policy: X86Policy,
     *,
     parallel_loads: bool = True,
@@ -1411,7 +1413,7 @@ def legalize_x86_vectors(
     them so (`lower_masked_memory_masks()`)."""
     require_vector_features(function, policy)
     expanded = rewrite_zero_tests(function, policy.features)
-    expanded = lower_wide_integer_bitcasts(function, layout) or expanded
+    expanded = lower_wide_integer_bitcasts(function) or expanded
     expanded = compose_shuffle_chains(function) or expanded
     expanded = combine_word_products(function, policy.features) or expanded
     expanded = expand_vector_intrinsics(function) or expanded
@@ -1423,21 +1425,19 @@ def legalize_x86_vectors(
             ):
                 expanded = expand_round(operation, policy) or expanded
     vectors = X86VectorLegalization(policy.features)
-    expanded = expand_vector_operations(function, vectors, layout) or expanded
+    expanded = expand_vector_operations(function, vectors) or expanded
     _convert_through_dwords(function)
-    _step_casts(function, layout, vectors)
+    _step_casts(function, vectors)
     _narrow_truncated_arithmetic(function)
     _truncations_as_shuffles(function)
     changed = lower_vector_masks(
         function,
-        layout,
         X86MaskTarget(policy.features),
-        exclude=_lane_bound_masks(function, layout, vectors),
+        exclude=_lane_bound_masks(function, vectors),
     )
-    changed = lower_masked_memory_masks(function, layout) or changed
+    changed = lower_masked_memory_masks(function) or changed
     changed = (
-        legalize_vectors(function, vectors, layout, parallel_loads=parallel_loads)
-        or changed
+        legalize_vectors(function, vectors, parallel_loads=parallel_loads) or changed
     )
     return join_movmsk_pairs(function) or changed or expanded
 
@@ -1488,13 +1488,12 @@ def _convert_through_dwords(function: MIFunction) -> None:
             replace_pure(operation, replacement)
 
 
-def _step_casts(
-    function: MIFunction, layout: DataLayout, vectors: X86VectorLegalization
-) -> None:
+def _step_casts(function: MIFunction, vectors: X86VectorLegalization) -> None:
     """Split integer vector casts whose chunks would be narrower than 32
     bits into casts of half or double the lane width: `trunc <8 x i64>` to
     `<8 x i8>` works on chunks of two lanes, `<2 x i8>`, which no register
     holds; through `i32` and `i16` each step's chunk is legal."""
+    layout = function.data_layout
     pending = [op for block in function for op in block]
     while pending:
         operation = pending.pop()
@@ -1669,7 +1668,7 @@ def _is_mask_vector(value: Value) -> bool:
 
 
 def _lane_bound_masks(
-    function: MIFunction, layout: DataLayout, vectors: X86VectorLegalization
+    function: MIFunction, vectors: X86VectorLegalization
 ) -> set[Value]:
     """Keep a mask scalar only when all its readers feed operations that
     unroll and read no mask. A select or extension with only such users
@@ -1677,6 +1676,7 @@ def _lane_bound_masks(
     32 lanes does. Another reader, such as a bitcast testing whether any
     lane matches, needs the packed compare even when the first-set-lane
     reader is cold."""
+    layout = function.data_layout
     excluded: set[Value] = set()
     lane_bound: set[Operation] = set()
     for block in function:

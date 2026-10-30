@@ -7,6 +7,24 @@ target-independent machinery in `isel/` and the design decisions behind it.
 Target-specific details — register model, addressing modes, patterns and
 strategies — are described in `doc/<target>_isel.md`.
 
+## Module layout ownership
+
+LLVM modules store a parsed, immutable `DataLayout`, retaining its original
+specification for printing. The parser's optional `resolve_target` callback
+receives the input triple and layout bytes before definitions are parsed and
+returns the effective triple and parsed layout. Without a callback, an omitted
+layout retains LLVM defaults and no target headers are invented. Resolving the
+headers first makes program address-space defaults and symbolic `G`/`A` address
+spaces available while parsing definitions. Target directives must precede
+module definitions.
+
+LLVM function passes read `function.parent.data_layout`. Layout-dependent MIR
+passes and context builders require an owning `MIModule` and use
+`function.data_layout`, a checked accessor for `function.module.data_layout`.
+Detached MIR remains useful for transformations that need no layout. Type,
+constant, address and operation-fragment helpers still take a layout explicitly.
+Instruction selection keeps the owning module when it replaces its input.
+
 ## Generic MIR transfer
 
 Block arguments and operation results are both `ir.Value`, with a `ValueProducer`
@@ -474,7 +492,7 @@ call entry is diagnosed. `ABIPlan.materialized` means the pass ran, while
 `materialized` flag record the actual converted boundaries.
 
 `isel/legalize.py:legalize_scalar_types()` asks the target for integer and
-pointer carrier widths, using an explicit `DataLayout` for pointers.
+pointer carrier widths, using the owning MIR module's `DataLayout` for pointers.
 `LegalizedScalarType(source_type, carrier_bits)` retains the logical integer
 or pointer type, including a pointer's address space. The MIR printer spells
 an i5 in a 32-bit carrier as `:i32<i5>` and a pointer in a 64-bit carrier as

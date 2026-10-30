@@ -8,6 +8,8 @@ Consecutive exclusive state chains storing slices of one integer become a
 wide store. Only native and reversed byte orders of 2/4/8 bytes are accepted.
 Loads must share an input state, or form an exclusive linear chain. No alias
 analysis or list-order assumption is used to move accesses across effects.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -319,10 +321,9 @@ def _address_order(item: tuple[Operation, tuple[Value, int]]) -> int:
     return item[1][1]
 
 
-def combine_byte_accesses(
-    function: MIFunction, layout: DataLayout, max_bytes: int
-) -> bool:
+def combine_byte_accesses(function: MIFunction, max_bytes: int) -> bool:
     """Combine exact byte groups; target limit also authorizes unaligned accesses."""
+    layout = function.data_layout
     if max_bytes < 2:
         return False
     changed = False

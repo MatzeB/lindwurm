@@ -353,7 +353,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         Stage(
             x86_strength_reduce,
             StageContext.llvm,
-            arguments=lambda state: (state.layout, state.policy),
+            arguments=lambda state: (state.policy,),
         ),
         Stage(llvm2mir, StageContext.llvm, execute=_transfer),
         *merged(
@@ -362,42 +362,30 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                 partially_inline_libcalls, arguments=lambda _state: (x86_fast_sqrt,)
             ),
             _mir_stage(
-                expand_memcmp,
-                arguments=lambda state: (state.layout, memcmp_policy(state.policy)),
+                expand_memcmp, arguments=lambda state: (memcmp_policy(state.policy),)
             ),
             _mir_stage(duplicate_returns_for_tail_calls),
             _mir_stage(
                 lower_memory_intrinsics,
-                arguments=lambda state: (
-                    state.layout,
-                    memory_lowering_policy(state.policy),
-                ),
+                arguments=lambda state: (memory_lowering_policy(state.policy),),
                 keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
             ),
             _mir_stage(
                 expand_masked_memory,
-                arguments=lambda state: (
-                    state.layout,
-                    masked_memory_legality(state.policy),
-                ),
+                arguments=lambda state: (masked_memory_legality(state.policy),),
             ),
         ),
         _mir_stage(
             legalize_x86_vectors,
-            arguments=lambda state: (state.layout, state.policy),
+            arguments=lambda state: (state.policy,),
             keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
         ),
         *merged(_mir_stage(remove_unread_loads), _mir_stage(cse_constants)),
-        _mir_stage(
-            lower_x86_switches, arguments=lambda state: (state.layout, state.policy)
-        ),
+        _mir_stage(lower_x86_switches, arguments=lambda state: (state.policy,)),
         *merged(
-            _mir_stage(
-                lower_x86_mir, arguments=lambda state: (state.layout, state.policy)
-            ),
+            _mir_stage(lower_x86_mir, arguments=lambda state: (state.policy,)),
             _mir_stage(
                 rewrite_generic_mir,
-                arguments=lambda state: (state.layout,),
                 keywords=lambda _state: {
                     "merge_store_bytes": 8,
                     "combine_access_bytes": 8,
@@ -410,7 +398,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             ),
             _mir_stage(
                 lower_wide_integers,
-                arguments=lambda state: (state.layout, X86_WIDE_INTEGERS),
+                arguments=lambda _state: (X86_WIDE_INTEGERS,),
                 keywords=lambda state: {"parallel_loads": state.options.parallel_loads},
             ),
             _mir_stage(lower_x86_selects, arguments=lambda state: (state.policy,)),
@@ -420,7 +408,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
             _mir_stage(plan_x86_abi),
             _mir_stage(
                 legalize_scalar_types,
-                arguments=lambda state: (X86_SCALAR_LEGALIZATION, state.layout),
+                arguments=lambda _state: (X86_SCALAR_LEGALIZATION,),
             ),
             _mir_stage(materialize_x86_abi),
             _mir_stage(

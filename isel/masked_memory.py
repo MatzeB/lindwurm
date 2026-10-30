@@ -35,6 +35,8 @@ width once `lower_vector_masks()` has run, as LLVM's x86 lowering passes
 (`set_masked_mask()`), and `lower_masked_memory_masks()` then gives a
 constant mask its integer lanes and expands the calls whose mask stayed
 `<N x i1>` after all.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -565,10 +567,11 @@ def _never(_access: MaskedAccess) -> bool:
 
 
 def expand_masked_memory(
-    function: MIFunction, layout: DataLayout, legal: MaskedMemoryLegality = _never
+    function: MIFunction, legal: MaskedMemoryLegality = _never
 ) -> bool:
     """Replace every masked vector load and store, gather and scatter that
     `legal` does not keep by ordinary accesses."""
+    layout = function.data_layout
     calls = [
         (op, kind) for block in function for op in block if (kind := masked_kind(op))
     ]
@@ -610,12 +613,13 @@ def _lane_bits(typ: VectorType, layout: DataLayout) -> int:
     return layout.store_size(typ.element_type) * 8
 
 
-def lower_masked_memory_masks(function: MIFunction, layout: DataLayout) -> bool:
+def lower_masked_memory_masks(function: MIFunction) -> bool:
     """After `lower_vector_masks()`: give the masked calls left with a
     constant `<N x i1>` mask its lanes as integers of the data's width, and
     expand those whose variable mask stayed `<N x i1>`, as the mask pass
     leaves a group whose other readers go lane by lane. A gather left with
     an integer mask becomes `g.gather` (`form_gather()`)."""
+    layout = function.data_layout
     changed = False
     blocks = BlockNames(function)
     calls = [op for block in function for op in block if masked_kind(op)]

@@ -10,7 +10,6 @@ from ir.ir import Operation, OperationName
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_simplify import simplify_context, simplify_generic_mir
-from isel.llvm2mir import llvm2mir
 from isel.wide_integers import WideIntegerPolicy, lower_wide_integers
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
@@ -19,6 +18,7 @@ from mir.mifunction import MIFunction
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import parse_mir_fragment
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.print import print_context
 
 LAYOUT = DataLayout(b"e-m:e-p:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128")
@@ -35,8 +35,8 @@ def _lowered(body: str, policy: WideIntegerPolicy, bits: int = 256) -> MIFunctio
     """)
     )
     assert module is not None
-    function = llvm2mir(module.functions[0])
-    lower_wide_integers(function, LAYOUT, policy)
+    function = llvm2mir(module.functions[0], layout=LAYOUT)
+    lower_wide_integers(function, policy)
     return function
 
 
@@ -112,6 +112,6 @@ def test_simplify_leaves_links() -> None:
     a link has two and stays as it is."""
     function = _lowered("%z = add i256 %x, %y", CARRIES)
     before = _text(function)
-    simplify_generic_mir(function, simplify_context(function, LAYOUT))
+    simplify_generic_mir(function, simplify_context(function))
     assert len(_ops(function, ops.I_AddCarry)) == 4
     assert _text(function) == before

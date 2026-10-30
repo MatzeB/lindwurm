@@ -1537,8 +1537,9 @@ def print_module(out: _PrintContext, module: Module) -> None:
     """Print a module using a context created by print_context(stream, module)."""
     if module.source_filename:
         out.write(f"source_filename = {format_string(module.source_filename)}\n")
-    if module.data_layout:
-        out.write(f"target datalayout = {format_string(module.data_layout)}\n")
+    if module.data_layout.specification:
+        specification = format_string(module.data_layout.specification_bytes)
+        out.write(f"target datalayout = {specification}\n")
     if module.target_triple:
         out.write(f"target triple = {format_string(module.target_triple)}\n")
     for index, asm in enumerate(module.module_asm):

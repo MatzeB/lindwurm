@@ -14,7 +14,6 @@ from cg_test import CGContext, cg_function
 from isel.preparation import lower_geps
 from llvm_analysis.loops import function_loops
 from llvm_analysis.recurrence import LoopRecurrences
-from llvm_ir.data_layout import DataLayout
 from llvm_parse.parser import parse
 from llvm_transform.lsr_formula import Registers
 
@@ -63,7 +62,7 @@ def test_split_subexpressions_reconstruct_pointer(depth: int, base_kind: str) ->
     module = parse(StringIO(_source(depth, base_kind)))
     assert module is not None
     (function,) = module.functions
-    lower_geps(function, DataLayout())
+    lower_geps(function)
     loops = function_loops(function)
     (loop,) = [loop for loop in loops if loop.innermost]
     analysis = LoopRecurrences(loops).of(loop.header)

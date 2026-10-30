@@ -34,7 +34,6 @@ from analysis.register_pressure import RegisterPressure, print_register_pressure
 from graph.loops import compute_loopinfo
 from ir.ir import Block, predecessor_blocks, successor_blocks
 from ir.verify import context_str, print_verify_errors
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue
 from llvm_ir.globals import GlobalVariable as LLVMGlobalVariable
@@ -87,7 +86,7 @@ from x86.emit import (
     x86_emit_function,
     x86_symbol_names,
 )
-from x86.emit_data import DEFAULT_DATA_LAYOUT, x86_emit_globals
+from x86.emit_data import x86_emit_globals
 from x86.frame import x86_layout_frame
 from x86.gen.features import X86Feature
 from x86.isel.abi_phases import plan_x86_abi
@@ -107,7 +106,7 @@ from x86.policy import function_policy, x86_policy
 from x86.print import print_context
 from x86.regalloc import VALUE_FLOW_HOOKS, x86_allocate_registers
 from x86.register_pressure import x86_register_pressure
-from x86.target_info import effective_target
+from x86.target_info import effective_target, resolve_module_target, resolve_target
 from x86.unwind import cfi_notes
 
 
@@ -362,6 +361,7 @@ def cg_function(
     """
     llvm_setup_dunder_str()
     mir_setup_dunder_str(print_context)
+    resolve_module_target(llvm_function.parent)
     policy = configured_policy(
         ctx, replace(x86_policy(llvm_function), object_format=ctx.object_format)
     )
@@ -389,7 +389,9 @@ def _mir_module(ctx: CGContext, llvm_module: Module) -> MIModule:
     """The MIR module for the functions of `llvm_module`."""
     if ctx.mir_module is None or ctx.mir_module_source is not llvm_module:
         ctx.mir_module = MIModule(
-            effective_target(llvm_module.target_triple, llvm_module.data_layout),
+            effective_target(
+                llvm_module.target_triple, llvm_module.data_layout.specification_bytes
+            ),
             data=llvm_module,
         )
         ctx.mir_module_source = llvm_module
@@ -802,7 +804,7 @@ def _emit_module(
         list(module.globals) if globals_ is None else globals_,
         ctx.symbol_names,
         object_format=ctx.object_format,
-        data_layout=DataLayout(module.data_layout or DEFAULT_DATA_LAYOUT),
+        data_layout=module.data_layout,
         declarations=[f for f in module.functions if f.name not in defined],
     )
 
@@ -1215,7 +1217,7 @@ def main(argv: list[str] | None = None) -> None:
             else Module("mir", target_triple=mir_module.target.triple.encode())
         )
     else:
-        llvm_module = parse(StringIO(text))
+        llvm_module = parse(StringIO(text), resolve_target=resolve_target)
         if llvm_module is None:
             sys.exit(1)
     if args.run_pass is not None and (args.start_before or args.start_after):

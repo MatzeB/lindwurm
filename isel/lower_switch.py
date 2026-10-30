@@ -9,6 +9,8 @@ The current materializer supports scalar selectors and integer results up to
 and must be disabled in the supplied policy. A selector narrower than 32 bits
 whose cases lie closer together as unsigned values is zero-extended before
 planning, as CodeGenPrepare's optimizeSwitchType does.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -46,7 +48,6 @@ from isel.switch import (
     plan_switch,
 )
 from llvm_ir.constants import ConstantFP, ConstantInt
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, Type, typ_i1, typ_void
 from mir.jump_table import MIJumpTable, set_block_jump_table
@@ -561,10 +562,9 @@ def _remove_unreachable(function: MIFunction) -> None:
         block.parent = None
 
 
-def lower_switches(
-    function: MIFunction, layout: DataLayout, policy: SwitchLoweringPolicy
-) -> bool:
+def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
     """Expand each switch immediately; leave only the actual, reachable CFG."""
+    layout = function.data_layout
     switches = [op for block in function for op in block if op.name is ops.I_Switch]
     names = {get_value_name(block) for block in function}
     for switch in switches:

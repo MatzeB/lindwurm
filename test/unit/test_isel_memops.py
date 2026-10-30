@@ -14,7 +14,6 @@ from cg_test import CGContext, cg_function
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.llvm2mir import llvm2mir
 from isel.lower_memops import (
     SCALAR_ACCESSES,
     MemOpAccess,
@@ -34,10 +33,12 @@ from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.features import X86Feature
 from x86.isel.lowering import lower_to_x86
 from x86.isel.memops import memory_lowering_policy
 from x86.policy import x86_policy
+from x86.target_info import resolve_module_target
 
 
 def _module(source: str) -> Module:
@@ -101,10 +102,7 @@ def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) 
     incoming = _state(call)
     destination = g.call_arguments(call)[0]
     assert lower_memory_intrinsics(
-        function,
-        DataLayout(),
-        MemoryLoweringPolicy(max_copy_stores=16),
-        parallel_loads=parallel,
+        function, MemoryLoweringPolicy(max_copy_stores=16), parallel_loads=parallel
     )
     assert call not in block.operations and not call.operands
     loads = [op for op in block if op.name is ops.I_Load]
@@ -165,7 +163,7 @@ def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) 
             assert outgoing is previous
     assert block.outs[0].operands[0].value is outgoing
     _check_uses(function)
-    assert not lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert not lower_memory_intrinsics(function, MemoryLoweringPolicy())
     assert _print(module) == before
 
 
@@ -176,6 +174,7 @@ def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) 
 def test_fallback_and_disabled_policy(kind: str, length: str, limit: int) -> None:
     module = _module(_source(kind, length))
     function = _function(module)
+    resolve_module_target(module)
     before = _print(module)
     selected = lower_to_x86(
         function, replace(x86_policy(function), memory_inline_max_bytes=limit)
@@ -192,7 +191,7 @@ def test_fallback_and_disabled_policy(kind: str, length: str, limit: int) -> Non
 def test_constant_fill_and_unsigned_length(bits: int, fill: int) -> None:
     module = _module(_source("memset", "15", bits=bits, fill=str(fill)))
     function = llvm2mir(_function(module))
-    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
     for block in function:
         for instruction in block:
             if instruction.name is ops.I_Store:
@@ -242,7 +241,7 @@ def test_unsupported_forms_stay_unchanged(variant: str) -> None:
     before = _print(module)
     function = llvm2mir(_function(module))
     operations = tuple(function.entry().operations)
-    assert not lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert not lower_memory_intrinsics(function, MemoryLoweringPolicy())
     assert tuple(function.entry().operations) == operations
     assert _print(module) == before
     _check_uses(function)
@@ -252,14 +251,13 @@ def test_policy_access_width_and_non_integral_pointers() -> None:
     for kind in ("memcpy", "memmove", "memset"):
         module = _module(_source(kind, "7"))
         assert lower_memory_intrinsics(
-            llvm2mir(_function(module)), DataLayout("ni:1"), MemoryLoweringPolicy()
+            llvm2mir(_function(module), layout=DataLayout("ni:1")),
+            MemoryLoweringPolicy(),
         ) == (kind == "memset")
     module = _module(_source("memmove", "7"))
-    function = llvm2mir(_function(module))
+    function = llvm2mir(_function(module), layout=DataLayout("p:64:64:64:32"))
     assert lower_memory_intrinsics(
-        function,
-        DataLayout("p:64:64:64:32"),
-        MemoryLoweringPolicy(accesses=SCALAR_ACCESSES[-2:]),
+        function, MemoryLoweringPolicy(accesses=SCALAR_ACCESSES[-2:])
     )
     loads = [i for block in function for i in block if i.name is ops.I_Load]
     assert [g.value_type(i.results[0]) for i in loads] == [IntegerType(16)] * 3 + [
@@ -292,7 +290,7 @@ def test_metadata_alignment_and_name_collisions() -> None:
     debug, alias = MDTuple(), MDTuple()
     call.metadata = [("dbg", debug), ("tbaa.struct", alias)]
     function = llvm2mir(_function(module))
-    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
     instructions = [
         op
         for op in function.entry()
@@ -313,11 +311,9 @@ def test_zero_budget_disables_mir_expansion() -> None:
     module = _module(_source("memcpy", "16"))
     function = llvm2mir(_function(module))
     before = _print(module)
-    assert not lower_memory_intrinsics(
-        function, DataLayout(), MemoryLoweringPolicy(max_bytes=0)
-    )
+    assert not lower_memory_intrinsics(function, MemoryLoweringPolicy(max_bytes=0))
     assert _print(module) == before
-    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
     assert not any(i.name is ops.I_Call for block in function for i in block)
 
 
@@ -335,7 +331,7 @@ def test_expansion_uses_current_mir_operands() -> None:
             operand.set(source)
         elif operand.value is source:
             operand.set(destination)
-    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
     loads = [op for op in function.entry() if op.name is ops.I_Load]
     stores = [op for op in function.entry() if op.name is ops.I_Store]
     assert [g.value_type(load.results[0]) for load in loads] == [
@@ -357,7 +353,7 @@ def test_indirect_call_with_intrinsic_operand_name_is_not_an_intrinsic() -> None
     """)
     before = _print(module)
     assert not lower_memory_intrinsics(
-        llvm2mir(_function(module)), DataLayout(), MemoryLoweringPolicy()
+        llvm2mir(_function(module)), MemoryLoweringPolicy()
     )
     assert _print(module) == before
 
@@ -372,7 +368,7 @@ def test_policy_provides_wide_types(vector_bytes: int, kind: str) -> None:
         max_bytes=256,
         accesses=(MemOpAccess(vector), *SCALAR_ACCESSES),
     )
-    assert lower_memory_intrinsics(function, DataLayout(), policy)
+    assert lower_memory_intrinsics(function, policy)
     stores = [i for block in function for i in block if i.name is ops.I_Store]
     assert [g.value_type(i.operands[0].value) for i in stores] == [
         vector,
@@ -407,7 +403,7 @@ def test_x86_tail_chunks(kind: str, size: int, expected: list[tuple[int, int]]) 
     module = _module(_source(kind, str(size)))
     function = llvm2mir(_function(module))
     assert lower_memory_intrinsics(
-        function, DataLayout(), memory_lowering_policy(x86_policy(_function(module)))
+        function, memory_lowering_policy(x86_policy(_function(module)))
     )
     actual = []
     for block in function:
@@ -445,9 +441,7 @@ def test_slow_unaligned_vectors_and_tail_alignment(
     target = x86_policy(function)
     target = replace(target, features=target.features | X86Feature.TuningSlowUAMem16)
     function = llvm2mir(function)
-    assert lower_memory_intrinsics(
-        function, DataLayout(), memory_lowering_policy(target)
-    )
+    assert lower_memory_intrinsics(function, memory_lowering_policy(target))
     loads = [i for block in function for i in block if i.name is ops.I_Load]
     vectors = [i for i in loads if isinstance(g.value_type(i.results[0]), VectorType)]
     assert len(vectors) == vector_count
@@ -471,9 +465,7 @@ def test_store_budget_is_checked_before_mutation(kind: str, limit: int) -> None:
     function = llvm2mir(_function(module))
     target = replace(x86_policy(_function(module)), memory_inline_max_bytes=1024)
     before = _print(module)
-    assert not lower_memory_intrinsics(
-        function, DataLayout(), memory_lowering_policy(target)
-    )
+    assert not lower_memory_intrinsics(function, memory_lowering_policy(target))
     assert _print(module) == before
     _check_uses(function)
 
@@ -692,7 +684,7 @@ def test_copy_from_constant_global_stores_immediates(
 ) -> None:
     module = _module(_constant_copy(global_text, kind, len(expected), offset))
     function = llvm2mir(_function(module))
-    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
     _check_uses(function)
     assert _stored_bytes(function) == (expected, 0)
 
@@ -709,5 +701,5 @@ def test_copy_from_constant_global_stores_immediates(
 def test_copy_from_variable_global_keeps_loads(global_text: str) -> None:
     module = _module(_constant_copy(global_text, "memcpy", 8))
     function = llvm2mir(_function(module))
-    assert lower_memory_intrinsics(function, DataLayout(), MemoryLoweringPolicy())
+    assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
     assert _stored_bytes(function)[1] == 1

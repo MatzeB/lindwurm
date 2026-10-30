@@ -144,7 +144,8 @@ builds and drops the (a) ones.
 transferred and then stripped (see Enforcement). A `.mi` file is one
 `MIModule`, and `parse_file()`/`print_file()` read and write one;
 `MIFunction.module` leads back to it. Passes reach the data layout as
-`function.module.target`, in place of the driver's `state.layout`.
+`function.module.data_layout` (also exposed by the checked
+`function.data_layout` accessor), in place of the driver's `state.layout`.
 
 The text puts the data in the LLVM syntax that `llvm_print` writes, in a
 `data` block after the header and before the functions. That needs no syntax
@@ -324,7 +325,8 @@ data, a single-pass `.mi` test shows that reading. Captures checked into
 1. **MIModule** (done). Add the class, holding the target and the functions, with
    `MIFunction.module`. `parse_file()`, `print_file()`, `cg_test.py` and
    `cg_mir` work on it. Passes take the data layout from
-   `function.module.target`, and `state.layout` goes away after `llvm2mir`.
+   `function.module.data_layout`; the driver retains `state.layout` only for
+   emission, rather than passing it to function-level transformations.
 2. **Data.** In three parts:
    - (done) `MIModule.data` and the `data` block. Payloads and nested
      globals resolve against it, and `g.global` prints attributes only for a

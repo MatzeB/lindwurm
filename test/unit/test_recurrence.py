@@ -15,7 +15,6 @@ from llvm_analysis.recurrence import (
     format_linear,
 )
 from llvm_ir.constants import ConstantInt
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.values import Value
 from llvm_parse.parser import parse
@@ -33,7 +32,7 @@ def _describe(source: str, loop: set[str], header: str = "loop") -> dict[str, st
     assert module is not None
     function = module.symbols["f"]
     assert isinstance(function, Function)
-    lower_geps(function, DataLayout())
+    lower_geps(function)
     blocks = {block for block in function if block.name in loop}
     (head,) = [block for block in blocks if block.name == header]
     recurrences = Recurrences(head, blocks)
@@ -382,7 +381,7 @@ exit:
     assert module is not None
     function = module.symbols["f"]
     assert isinstance(function, Function)
-    lower_geps(function, DataLayout())
+    lower_geps(function)
     manager = LoopRecurrences(function_loops(function))
     (inner,) = [block for block in function if block.name == "inner"]
     recurrences = manager.of(inner)
@@ -717,7 +716,7 @@ exit:
     assert module is not None
     function = module.symbols["f"]
     assert isinstance(function, Function)
-    lower_geps(function, DataLayout())
+    lower_geps(function)
     loops = function_loops(function)
     analysis = LoopRecurrences(loops).of(loops[0].header)
     values = {inst.name: inst for block in function for inst in block}

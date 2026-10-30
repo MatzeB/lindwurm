@@ -9,7 +9,7 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from isel.generic_ops import I_Add, LLVMSource
-from isel.llvm2mir import llvm2mir
+from isel.llvm2mir import llvm2mir as transfer_pass
 from llvm_ir.constants import Constant
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalVariable
@@ -19,6 +19,7 @@ from llvm_parse.parser import parse
 from mir.parse import ParseError
 from mir.verify import MIVerifyContext, check_function
 from passes.run import PassRunContext, pass_name
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.features import X86Feature
 from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import plan_x86_abi
@@ -78,7 +79,7 @@ def test_driver_writes_data_before_the_functions_that_need_it() -> None:
     assert module is not None
     out = StringIO()
     context = CGContext(
-        out, {}, pass_context=PassRunContext(stop_after=pass_name(llvm2mir))
+        out, {}, pass_context=PassRunContext(stop_after=pass_name(transfer_pass))
     )
     for number, function in enumerate(module.functions):
         cg_function(context, function, number)

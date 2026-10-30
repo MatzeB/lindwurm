@@ -12,7 +12,6 @@ import pytest
 
 from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
-from isel.llvm2mir import llvm2mir
 from isel.switch import (
     AffineResult,
     BitTests,
@@ -26,6 +25,7 @@ from isel.switch import (
 )
 from llvm_parse.parser import parse
 from passes.run import PassRunContext
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.isel.lower_switch import POLICY
 
 
@@ -345,7 +345,7 @@ def _plans(source: str) -> list[Strategy]:
     module = parse(StringIO(source))
     assert module is not None
     roots = [
-        plan_switch(inst, POLICY, layout=module.get_data_layout()).root
+        plan_switch(inst, POLICY, layout=module.data_layout).root
         for fn in module.functions
         if fn
         for block in llvm2mir(fn)

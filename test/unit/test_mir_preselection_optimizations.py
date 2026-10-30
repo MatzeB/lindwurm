@@ -9,7 +9,6 @@ import pytest
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.llvm2mir import llvm2mir
 from isel.negation import push_negations
 from isel.rewrite import input_state
 from isel.store_merging import merge_constant_stores
@@ -19,13 +18,14 @@ from mir.dead_arguments import remove_unused_block_arguments
 from mir.mifunction import MIFunction
 from mir.state_join import join_states
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 
 
-def _function(source: str) -> MIFunction:
+def _function(source: str, *, layout: DataLayout | None = None) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    function = llvm2mir(module.functions[-1])
-    rewrite_generic_mir(function, module.get_data_layout())
+    function = llvm2mir(module.functions[-1], layout=layout)
+    rewrite_generic_mir(function)
     return function
 
 
@@ -54,7 +54,7 @@ def test_merge_store_state_order_independent_of_operation_order(reverse: bool) -
             block.operations[b],
             block.operations[a],
         )
-    assert merge_constant_stores(function, DataLayout(), 8)
+    assert merge_constant_stores(function, 8)
     stores = [op for op in block if op.name is ops.I_Store]
     assert len(stores) == 1
     store = stores[0]
@@ -62,7 +62,7 @@ def test_merge_store_state_order_independent_of_operation_order(reverse: bool) -
     assert g.attr(store, "align") == 8
     assert input_state(store) is original_state
     assert block.outs[0].operands[0].value is store.results[0]
-    assert not merge_constant_stores(function, DataLayout(), 8)
+    assert not merge_constant_stores(function, 8)
     _check(function)
 
 
@@ -85,7 +85,7 @@ def test_store_merging_keeps_memory_and_trap_barriers(barrier: str) -> None:
           ret void
         }}
     """)
-    assert not merge_constant_stores(function, DataLayout(), 8)
+    assert not merge_constant_stores(function, 8)
     _check(function)
 
 
@@ -105,7 +105,7 @@ def test_store_merging_keeps_atomic_and_volatile_stores(
           ret void
         }}
     """)
-    assert not merge_constant_stores(function, DataLayout(), 8)
+    assert not merge_constant_stores(function, 8)
     _check(function)
 
 
@@ -127,21 +127,24 @@ def test_store_merging_keeps_parallel_observer() -> None:
     stores[1].operands[-1].set(stores[0].results[0])
     joined = join_states(block, [load.results[-1], stores[1].results[0]])
     block.outs[0].operands[0].set(joined)
-    assert not merge_constant_stores(function, DataLayout(), 8)
+    assert not merge_constant_stores(function, 8)
     _check(function)
 
 
 @pytest.mark.parametrize("layout,max_bytes", [("E", 8), ("e", 1), ("e", 0)])
 def test_store_merging_respects_policy(layout: str, max_bytes: int) -> None:
-    function = _function("""
+    function = _function(
+        """
         define void @f(ptr %p) {
           %b = getelementptr i8, ptr %p, i64 1
           store i8 1, ptr %p
           store i8 2, ptr %b
           ret void
         }
-    """)
-    assert not merge_constant_stores(function, DataLayout(layout), max_bytes)
+    """,
+        layout=DataLayout(layout),
+    )
+    assert not merge_constant_stores(function, max_bytes)
 
 
 def test_negation_keeps_unrelated_uses_and_multiply_flags() -> None:

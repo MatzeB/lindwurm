@@ -140,6 +140,12 @@ class DataLayout:
                     f"Invalid data layout {component!r}: {error}"
                 ) from error
 
+    @property
+    def specification_bytes(self) -> bytes:
+        """The original specification in LLVM's byte-string representation."""
+        text = self.specification
+        return text.encode("ascii") if isinstance(text, str) else text
+
     def _set(self, name: str, value: object) -> None:
         """Parsing sets a field of the otherwise frozen layout."""
         object.__setattr__(self, name, value)

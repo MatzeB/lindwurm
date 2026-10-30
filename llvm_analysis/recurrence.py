@@ -732,7 +732,7 @@ class LoopRecurrences:
         address_spaces = self._non_integral
         if address_spaces is None:
             module = instruction.parent.parent.parent
-            address_spaces = module.get_data_layout().non_integral_address_spaces
+            address_spaces = module.data_layout.non_integral_address_spaces
             self._non_integral = address_spaces
         return type.address_space_id in address_spaces
 

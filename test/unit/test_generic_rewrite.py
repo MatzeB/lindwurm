@@ -10,12 +10,12 @@ from ir.ir import BLOCK, Block, Operation, OperationName, Type
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.llvm2mir import llvm2mir
 from llvm_ir.instructions import FLAG_NSW, Predicate
 from llvm_ir.metadata import MDTuple
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 
 
 def test_opcode_matching_covers_block_arguments_and_operation_results() -> None:
@@ -41,7 +41,7 @@ def test_gep_rewrites_to_scaled_pointer_add() -> None:
     )
     assert module is not None
     function = llvm2mir(module.functions[0])
-    assert rewrite_generic_mir(function, module.get_data_layout())
+    assert rewrite_generic_mir(function)
     block = function.entry()
     assert not any(op.name is ops.I_GetElementPtr for op in block)
     multiply = next(op for op in block if op.name is ops.I_Mul)
@@ -49,7 +49,7 @@ def test_gep_rewrites_to_scaled_pointer_add() -> None:
     assert g.attr(multiply, "flags") & FLAG_NSW
     assert ptr_add.operands[1].value is multiply.results[0]
     assert block.outs[0].operands[1].value is ptr_add.results[0]
-    assert not rewrite_generic_mir(function, module.get_data_layout())
+    assert not rewrite_generic_mir(function)
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
@@ -69,7 +69,7 @@ def test_abs_rewrites_and_forwards_original_call_state() -> None:
     )
     assert module is not None
     function = llvm2mir(module.functions[-1])
-    assert rewrite_generic_mir(function, module.get_data_layout())
+    assert rewrite_generic_mir(function)
     block = function.entry()
     assert not any(op.name is ops.I_Call for op in block)
     assert len([op for op in block if op.name is ops.I_Freeze]) == 2
@@ -108,12 +108,12 @@ def test_freeze_removes_only_proven_defined_inputs() -> None:
     )
     assert module is not None
     function = llvm2mir(module.functions[-1])
-    assert rewrite_generic_mir(function, module.get_data_layout())
+    assert rewrite_generic_mir(function)
     block = function.entry()
     freezes = [op for op in block if op.name is ops.I_Freeze]
     assert len(freezes) == 3
     assert block.outs[0].operands[1].value is block.arguments[1]
-    assert not rewrite_generic_mir(function, module.get_data_layout())
+    assert not rewrite_generic_mir(function)
     ctx = MIVerifyContext()
     check_function(ctx, function)
     assert not ctx.errors
@@ -131,7 +131,7 @@ def test_abs_generated_freeze_uses_noundef_parameter_proof() -> None:
     )
     assert module is not None
     function = llvm2mir(module.functions[-1])
-    assert rewrite_generic_mir(function, module.get_data_layout())
+    assert rewrite_generic_mir(function)
     assert not any(op.name is ops.I_Freeze for op in function.entry())
     ctx = MIVerifyContext()
     check_function(ctx, function)
@@ -151,10 +151,10 @@ def test_freeze_definedness_follows_current_mir_operand() -> None:
     function = llvm2mir(module.functions[0])
     freeze = next(op for op in function.entry() if op.name is ops.I_Freeze)
     freeze.operands[0].set(function.entry().arguments[2])
-    rewrite_generic_mir(function, module.get_data_layout())
+    rewrite_generic_mir(function)
     assert freeze in function.entry().operations
     freeze.operands[0].set(function.entry().arguments[1])
-    rewrite_generic_mir(function, module.get_data_layout())
+    rewrite_generic_mir(function)
     assert freeze not in function.entry().operations
     ctx = MIVerifyContext()
     check_function(ctx, function)
@@ -193,8 +193,8 @@ def test_relative_load_uses_current_operands_and_preserves_state(
     # MIR is authoritative: expansion must not reuse LLVM's original base.
     base = block.arguments[3]
     call.operands[1].set(base)
-    assert rewrite_generic_mir(function, module.get_data_layout())
-    assert not rewrite_generic_mir(function, module.get_data_layout())
+    assert rewrite_generic_mir(function)
+    assert not rewrite_generic_mir(function)
     assert not any(op.name is ops.I_Call for op in block)
     if pointer_index_bits == 32:
         adds = [op for op in block if op.name is ops.I_Add]
@@ -269,7 +269,7 @@ def test_casts_of_constants_fold(
     )
     assert module is not None
     function = llvm2mir(module.functions[0])
-    assert rewrite_generic_mir(function, module.get_data_layout())
+    assert rewrite_generic_mir(function)
     block = function.entry()
     assert not any(op.name in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc) for op in block)
     value = block.outs[0].operands[1].value
@@ -292,7 +292,6 @@ def _rewritten(
     function = llvm2mir(module.functions[0])
     rewrite_generic_mir(
         function,
-        module.get_data_layout(),
         free_narrow_bits=free_narrow_bits,
         cheap_factors=cheap_factors,
         fold_constant_selects=fold_constant_selects,

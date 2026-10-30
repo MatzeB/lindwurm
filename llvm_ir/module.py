@@ -1,3 +1,11 @@
+"""LLVM compilation units own their parsed, immutable data layout.
+
+The layout retains its original specification for printing. Generic modules
+with no specification use LLVM defaults; a compilation driver may resolve
+omitted target information before running transformations. Replacing a layout
+leaves previously retained layout objects unchanged.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -21,12 +29,12 @@ class DefaultAddressSpaces:
     alloca: int = 0
 
 
-def default_address_spaces(data_layout: bytes) -> DefaultAddressSpaces:
-    spaces = {"P": 0, "G": 0, "A": 0}
-    for component in data_layout.decode(errors="replace").split("-"):
-        if component[:1] in spaces and component[1:].isdecimal():
-            spaces[component[0]] = int(component[1:])
-    return DefaultAddressSpaces(spaces["P"], spaces["G"], spaces["A"])
+def default_address_spaces(data_layout: DataLayout) -> DefaultAddressSpaces:
+    return DefaultAddressSpaces(
+        data_layout.program_address_space,
+        data_layout.globals_address_space,
+        data_layout.alloca_address_space,
+    )
 
 
 @dataclass(slots=True)
@@ -34,7 +42,7 @@ class Module:
     module_id: str
     source_filename: bytes = b""
     target_triple: bytes = b""
-    data_layout: bytes = b""
+    data_layout: DataLayout = field(default_factory=DataLayout, repr=False)
     module_asm: list[bytes] = field(init=False, default_factory=list)
     # `module asm(target_features: "...", target_cpu: "...")`: the options
     # of a module asm entry, by its index, as a newer LLVM writes them.
@@ -55,15 +63,6 @@ class Module:
 
     __eq__ = object.__eq__
     __hash__ = object.__hash__
-
-    def get_data_layout(self) -> DataLayout:
-        """Parse a snapshot of the current layout string for type queries.
-
-        Keep `data_layout` as the original bytes for printing. Consumers can
-        retain this snapshot; a later assignment to the string requires a new
-        one. An empty string uses LLVM defaults, not the target triple.
-        """
-        return DataLayout(self.data_layout)
 
     def module_flag(self, name: str) -> int | None:
         """The integer value of the `!llvm.module.flags` entry `name`, such as

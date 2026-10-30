@@ -12,6 +12,8 @@ legalization"). Block arguments and edges carry the pieces or lanes through
 loops. Loads keep their incoming state and join piece outputs; stores and
 potentially trapping lane operations remain serial. The LLVM graph is
 retained only as provenance and is never modified.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -2750,7 +2752,7 @@ def _decide(ctx: Context, component: list[Operation], arguments: list[Value]) ->
 
 
 def expand_vector_operations(
-    function: MIFunction, policy: VectorLegalizationPolicy, layout: DataLayout
+    function: MIFunction, policy: VectorLegalizationPolicy
 ) -> bool:
     """Replace the operations the policy expands by other vector operations;
     whether there were any. Reductions go first, as their trees are made of
@@ -2759,6 +2761,7 @@ def expand_vector_operations(
     (isel/vector_masks.py) calls it first, so that the compares and selects
     of expanded min/max do as well. Memory of lanes that are no whole bytes
     becomes an integer access (`_packed_memory()`), whatever the policy."""
+    layout = function.data_layout
     changed = False
     for block in function:
         for operation in list(block.operations):
@@ -3054,7 +3057,6 @@ def _components(function: MIFunction) -> list[tuple[list[Operation], list[Value]
 def legalize_vectors(
     function: MIFunction,
     policy: VectorLegalizationPolicy,
-    layout: DataLayout,
     *,
     parallel_loads: bool = True,
 ) -> bool:
@@ -3062,7 +3064,8 @@ def legalize_vectors(
     vectors split into the policy's pieces, operations the policy rejects
     go lane by lane, and so do their neighbors where that is cheaper
     (`_decide()`)."""
-    changed = expand_vector_operations(function, policy, layout)
+    layout = function.data_layout
+    changed = expand_vector_operations(function, policy)
     operations = [op for block in function for op in block]
     for component, arguments in _components(function):
         chosen = policy.for_component(component, layout)

@@ -6,10 +6,10 @@ from io import StringIO
 
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.llvm2mir import llvm2mir
 from isel.rewrite import input_state
 from llvm_parse.parser import parse
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.isel.abi_phases import ABIPlan, plan_x86_abi
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lowering import lower_to_x86
@@ -30,7 +30,7 @@ def test_resume_lowers_to_an_ordinary_call_and_unreachable() -> None:
     function = llvm2mir(source)
     original = function.entry().terminator()
     incoming = input_state(original)
-    assert lower_x86_mir(function, module.get_data_layout(), x86_policy(source))
+    assert lower_x86_mir(function, x86_policy(source))
     call = next(op for op in function.entry() if op.name is ops.I_Call)
     assert g.attr(call.operands[0].value, "name") == "_Unwind_Resume"
     assert input_state(call) is incoming
@@ -59,9 +59,9 @@ def test_nested_constant_expressions_are_lowered_before_selection() -> None:
     assert module is not None
     source = module.functions[0]
     function = llvm2mir(source)
-    assert lower_x86_mir(function, module.get_data_layout(), x86_policy(source))
+    assert lower_x86_mir(function, x86_policy(source))
     assert any(op.name is ops.I_PtrAdd for block in function for op in block)
-    assert not lower_x86_mir(function, module.get_data_layout(), x86_policy(source))
+    assert not lower_x86_mir(function, x86_policy(source))
     selected = lower_to_x86(source, x86_policy(source))
     context = MIVerifyContext()
     check_function(context, selected)
@@ -83,7 +83,7 @@ def test_intrinsic_names_on_indirect_callees_do_not_trigger_expansion() -> None:
     assert module is not None
     source = module.functions[0]
     function = llvm2mir(source)
-    assert not lower_x86_mir(function, module.get_data_layout(), x86_policy(source))
+    assert not lower_x86_mir(function, x86_policy(source))
     context = MIVerifyContext()
     check_function(context, function)
     assert not context.errors

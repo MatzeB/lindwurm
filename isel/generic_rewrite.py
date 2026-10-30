@@ -6,6 +6,8 @@ mutation, preserve source provenance, and leave state edges intact. Rules are
 run to a fixed point so an expansion's new operations may simplify
 immediately. Integral pointer additions with narrow indices explicitly preserve
 the upper pointer bits before address matching. This pass does not edit LLVM IR.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -2071,7 +2073,6 @@ REWRITE_RULES = (
 
 def rewrite_generic_mir(
     function: MIFunction,
-    layout: DataLayout,
     *,
     merge_store_bytes: int = 0,
     combine_access_bytes: int = 0,
@@ -2098,6 +2099,7 @@ def rewrite_generic_mir(
     Nonzero target limits enable constant-store and byte-access combining
     after GEP expansion. Byte combining assumes profitable unaligned accesses.
     """
+    layout = function.data_layout
     ctx = RewriteContext(
         function,
         layout,
@@ -2119,8 +2121,8 @@ def rewrite_generic_mir(
                         again = True
                         break
     if fold_pointer_offsets:
-        changed |= factor_address_arguments(function, layout)
+        changed |= factor_address_arguments(function)
     changed |= _scale_vector_inductions(ctx)
-    changed |= combine_byte_accesses(function, layout, combine_access_bytes)
-    changed |= merge_constant_stores(function, layout, merge_store_bytes)
+    changed |= combine_byte_accesses(function, combine_access_bytes)
+    changed |= merge_constant_stores(function, merge_store_bytes)
     return changed

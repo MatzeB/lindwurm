@@ -34,6 +34,8 @@ The pointer is the new RSP itself, where the outgoing argument area of a
 fixed frame would be, so a call with stack arguments allocates an area of
 its own below the arrays (`select_call_area()`, `release_call_area()`),
 whose RSP writes are threaded like the allocas'.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -97,10 +99,11 @@ def _alignment(alloca: Operation, layout: DataLayout) -> int:
     )
 
 
-def lower_dynamic_allocas(function: MIFunction, layout: DataLayout) -> bool:
+def lower_dynamic_allocas(function: MIFunction) -> bool:
     """Rewrite each dynamic alloca, and each aligned beyond 16 bytes, into an
     `alloca i8` of its size in bytes, a multiple of 16, keeping an alignment
     above 16; whether there was one."""
+    layout = function.data_layout
     allocas = [
         instruction
         for block in function

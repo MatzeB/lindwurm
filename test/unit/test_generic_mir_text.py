@@ -11,7 +11,6 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.llvm2mir import llvm2mir
 from isel.rewrite import set_attribute
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_NSW, AtomicOrdering, Predicate, TailCallKind
@@ -22,6 +21,7 @@ from mir.parse import ParseError
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import parse_mir_fragment
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.registers import R_RDI, X86SubReg
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
@@ -95,8 +95,7 @@ def test_carrier_identity_and_abi_annotations() -> None:
     source = module.functions[1]
     function = llvm2mir(source)
     plan_x86_abi(function)
-    layout = module.get_data_layout()
-    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     materialize_x86_abi(function)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     parsed = _roundtrip(function)

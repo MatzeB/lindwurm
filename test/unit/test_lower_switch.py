@@ -10,7 +10,6 @@ import pytest
 from ir.ir import Block
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.llvm2mir import llvm2mir
 from isel.lower_switch import lower_switches
 from isel.mir_bounds import unsigned_upper_bound
 from isel.rewrite import as_value
@@ -21,6 +20,7 @@ from mir.jump_table import block_jump_table
 from mir.mifunction import MIFunction, get_value_name
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.isel.lower_switch import POLICY, lower_x86_switches
 from x86.policy import x86_policy
 
@@ -80,8 +80,8 @@ def test_computed_results_remove_only_unreachable_case_blocks(shared: bool) -> N
     dispatch = next(block for block in function if get_value_name(block) == "dispatch")
     state = dispatch.outs[0].operands[0].value
     policy = x86_policy(source)
-    assert lower_x86_switches(function, module.get_data_layout(), policy)
-    assert not lower_x86_switches(function, module.get_data_layout(), policy)
+    assert lower_x86_switches(function, policy)
+    assert not lower_x86_switches(function, policy)
     _verify(function)
     assert _reachable(function) == set(function.blocks)
     blocks = {get_value_name(block): block for block in function}
@@ -119,7 +119,7 @@ def test_dispatch_operations_have_real_successors(tables: bool) -> None:
         allow_bit_tests=not tables,
         max_bit_test_destinations=4,
     )
-    assert lower_switches(function, module.get_data_layout(), policy)
+    assert lower_switches(function, policy)
     _verify(function)
     operations = [op for block in function for op in block]
     if tables:
@@ -156,9 +156,7 @@ def test_multiple_switches_keep_closed_loops_and_drop_dead_cycles() -> None:
     )
     assert module is not None
     function = llvm2mir(module.functions[0])
-    assert lower_x86_switches(
-        function, module.get_data_layout(), x86_policy(module.functions[0])
-    )
+    assert lower_x86_switches(function, x86_policy(module.functions[0]))
     _verify(function)
     assert "dead" not in {get_value_name(block) for block in function}
     assert _reachable(function) == set(function.blocks) - {function.exit()}
@@ -194,7 +192,7 @@ def test_repeated_destinations_preserve_each_edges_arguments(
         as_value(entry, ConstantInt(IntegerType(32), selector))
     )
     policy = replace(POLICY, allow_constant_results=False)
-    assert lower_switches(function, module.get_data_layout(), policy)
+    assert lower_switches(function, policy)
     _verify(function)
     (edge,) = entry.outs
     assert edge.dest is join

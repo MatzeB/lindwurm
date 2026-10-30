@@ -30,7 +30,8 @@ def _synthetic_source(function: MIFunction, data: Module | None) -> Function:
     names have to step around."""
     assert function.target is not None
     module = Module("mir", target_triple=function.target.triple.encode())
-    module.data_layout = function.target.data_layout.encode()
+    assert function.module is not None
+    module.data_layout = function.module.data_layout
     prefix = pool_name_prefix(function.name)
     for name in data.symbols if data is not None else ():
         if name.startswith(prefix):

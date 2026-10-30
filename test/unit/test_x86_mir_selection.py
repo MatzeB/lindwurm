@@ -13,7 +13,6 @@ from isel.generic_ops import LegalizedScalarType, LLVMSource
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.isel import Forward
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.llvm2mir import llvm2mir
 from llvm_ir.constants import ConstantInt, PtrAddConstantExpr
 from llvm_ir.function import Function
 from llvm_ir.transform import set_operand
@@ -31,6 +30,7 @@ from mir.mioperation import (
 from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.instructions import (
     I_CALL64pcrel32,
     I_LEA64r,
@@ -56,17 +56,12 @@ def _prepare(text: str, *, parallel_loads: bool = True) -> tuple[Function, MIFun
     assert module is not None
     source = next(function for function in module.functions if function.basic_blocks)
     function = llvm2mir(source, parallel_loads=parallel_loads)
-    legalize_x86_vectors(
-        function,
-        module.get_data_layout(),
-        x86_policy(source),
-        parallel_loads=parallel_loads,
-    )
-    lower_x86_switches(function, module.get_data_layout(), x86_policy(source))
-    lower_x86_mir(function, module.get_data_layout(), x86_policy(source))
-    rewrite_generic_mir(function, module.get_data_layout())
+    legalize_x86_vectors(function, x86_policy(source), parallel_loads=parallel_loads)
+    lower_x86_switches(function, x86_policy(source))
+    lower_x86_mir(function, x86_policy(source))
+    rewrite_generic_mir(function)
     plan_x86_abi(function)
-    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, module.get_data_layout())
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     materialize_x86_abi(function)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     return source, function
@@ -314,7 +309,7 @@ def test_address_terms_are_native_values() -> None:
     first, result = _operations(function, ops.I_Add)
     (shift,) = _operations(function, ops.I_Shl)
     address = match_address(
-        result.results[0], source.parent.get_data_layout(), fold_root=True
+        result.results[0], source.parent.data_layout, fold_root=True
     )
     assert address.base is first.operands[0].value
     assert address.index is shift.operands[0].value
@@ -346,7 +341,7 @@ def test_shared_index_constant_folds_into_memory_address(
     index_op = _operations(function, ops.I_Xor)[0]
     index_op.name = ops.I_Add if opcode == "add" else ops.I_Sub
     load = _operations(function, ops.I_Load)[0]
-    address = match_address(load.operands[0].value, source.parent.get_data_layout())
+    address = match_address(load.operands[0].value, source.parent.data_layout)
     assert address.address is not None and address.address.offset == offset << scale
     assert address.scale == scale
     assert address.index is not None
@@ -371,7 +366,7 @@ def test_shared_index_keeps_wrap_and_displacement_limits(
         }}
     """)
     load = _operations(function, ops.I_Load)[0]
-    address = match_address(load.operands[0].value, source.parent.get_data_layout())
+    address = match_address(load.operands[0].value, source.parent.data_layout)
     assert address.address is None
     _select(source, function)
 
@@ -393,7 +388,7 @@ def test_shared_index_does_not_extend_input_lifetime_into_successor() -> None:
     """)
     _operations(function, ops.I_Xor)[0].name = ops.I_Add
     load = _operations(function, ops.I_Load)[0]
-    address = match_address(load.operands[0].value, source.parent.get_data_layout())
+    address = match_address(load.operands[0].value, source.parent.data_layout)
     assert address.address is None
     store = _operations(function, ops.I_Store)[0]
     index = store.operands[0].value
@@ -412,9 +407,8 @@ def test_constant_pointer_expression_expands_to_native_address_terms() -> None:
     )
     reference.name = ops.I_Constant
     reference.properties = LLVMSource(constant)
-    layout = source.parent.get_data_layout()
-    assert lower_x86_mir(function, layout, x86_policy(source))
-    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
+    assert lower_x86_mir(function, x86_policy(source))
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     selected = _select(source, function)
     (lea,) = _operations(selected, I_LEA64r)

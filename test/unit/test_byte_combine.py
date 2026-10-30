@@ -16,13 +16,13 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.byte_combine import combine_byte_accesses
 from isel.generic_rewrite import rewrite_generic_mir
-from isel.llvm2mir import llvm2mir
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.state_join import join_states
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 
 
 def _source(
@@ -93,11 +93,13 @@ def _source(
     )
 
 
-def _mir(source: str, parallel: bool = True) -> MIFunction:
+def _mir(
+    source: str, parallel: bool = True, *, layout: DataLayout | None = None
+) -> MIFunction:
     module = parse(StringIO(source))
     assert module is not None
-    function = llvm2mir(module.functions[0], parallel_loads=parallel)
-    rewrite_generic_mir(function, module.get_data_layout())
+    function = llvm2mir(module.functions[0], parallel_loads=parallel, layout=layout)
+    rewrite_generic_mir(function)
     return function
 
 
@@ -123,9 +125,12 @@ def _compile(source: str) -> str:
 def test_combine(
     count: int, big: bool, store: bool, target_big: bool, parallel: bool
 ) -> None:
-    function = _mir(_source(count, big, store=store), parallel)
-    layout = DataLayout(b"E" if target_big else b"e")
-    assert combine_byte_accesses(function, layout, 8)
+    function = _mir(
+        _source(count, big, store=store),
+        parallel,
+        layout=DataLayout(b"E" if target_big else b"e"),
+    )
+    assert combine_byte_accesses(function, 8)
     accesses = [
         op for block in function for op in block if op.name in (ops.I_Load, ops.I_Store)
     ]
@@ -138,14 +143,14 @@ def test_combine(
     swaps = [op for block in function for op in block if op.name is ops.I_BSwap]
     assert len(swaps) == int(big != target_big)
     _check(function)
-    assert not combine_byte_accesses(function, layout, 8)
+    assert not combine_byte_accesses(function, 8)
 
 
 @pytest.mark.parametrize("big", [False, True])
 @pytest.mark.parametrize("store", [False, True])
 def test_wider_integer(big: bool, store: bool) -> None:
     function = _mir(_source(2, big, store=store, bits=64))
-    assert combine_byte_accesses(function, DataLayout(), 8)
+    assert combine_byte_accesses(function, 8)
     _check(function)
 
 
@@ -190,8 +195,12 @@ _WIDTHS = [[2, 1, 1], [1, 1, 2], [1, 2, 1], [2, 2], [4, 2, 1, 1], [4, 4]]
 @pytest.mark.parametrize("big", [False, True])
 @pytest.mark.parametrize("parallel", [False, True])
 def test_mixed_width(widths: list[int], big: bool, parallel: bool) -> None:
-    function = _mir(_mixed_source(_native(widths, big), 64), parallel)
-    assert combine_byte_accesses(function, DataLayout(b"E" if big else b"e"), 8)
+    function = _mir(
+        _mixed_source(_native(widths, big), 64),
+        parallel,
+        layout=DataLayout(b"E" if big else b"e"),
+    )
+    assert combine_byte_accesses(function, 8)
     loads = [op for block in function for op in block if op.name is ops.I_Load]
     assert len(loads) == 1
     assert g.value_type(loads[0].results[0]) == IntegerType(8 * sum(widths))
@@ -217,7 +226,7 @@ def test_mixed_width(widths: list[int], big: bool, parallel: bool) -> None:
 def test_mixed_width_rejected(leaves: list[tuple[int, int, int]]) -> None:
     function = _mir(_mixed_source(leaves, 32))
     # An inner OR may still combine, as bytes 0 and 1 of the last case do.
-    combine_byte_accesses(function, DataLayout(), 8)
+    combine_byte_accesses(function, 8)
     loads = [op for block in function for op in block if op.name is ops.I_Load]
     assert all(g.value_type(load.results[0]) != IntegerType(32) for load in loads)
     _check(function)
@@ -252,7 +261,7 @@ def test_mixed_width_execution(tmp_path: Path, widths: list[int]) -> None:
 @pytest.mark.parametrize("modifier", ["volatile", "atomic"])
 def test_observable_accesses(store: bool, modifier: str) -> None:
     function = _mir(_source(4, True, store=store, modifier=modifier))
-    assert not combine_byte_accesses(function, DataLayout(), 8)
+    assert not combine_byte_accesses(function, 8)
     _check(function)
 
 
@@ -260,7 +269,7 @@ def test_observable_accesses(store: bool, modifier: str) -> None:
 @pytest.mark.parametrize("offsets", [[0, 2], [0, 0], [0, 1, 3], [0, 2, 4, 6]])
 def test_inexact_footprint(store: bool, offsets: list[int]) -> None:
     function = _mir(_source(len(offsets), True, store=store, bits=32, offsets=offsets))
-    assert not combine_byte_accesses(function, DataLayout(), 8)
+    assert not combine_byte_accesses(function, 8)
     _check(function)
 
 
@@ -269,7 +278,7 @@ def test_inexact_footprint(store: bool, offsets: list[int]) -> None:
 def test_intervening_access(store: bool, parallel: bool) -> None:
     barrier = "%observe = load volatile i8, ptr %p" if store else "store i8 0, ptr %p"
     function = _mir(_source(2, True, store=store, barrier=barrier), parallel)
-    assert not combine_byte_accesses(function, DataLayout(), 8)
+    assert not combine_byte_accesses(function, 8)
     _check(function)
 
 
@@ -278,7 +287,7 @@ def test_shared_byte() -> None:
         "ret i16 %r1", "%extra = add i8 %b0, %b1\nstore i8 %extra, ptr %p\nret i16 %r1"
     )
     function = _mir(source)
-    assert not combine_byte_accesses(function, DataLayout(), 8)
+    assert not combine_byte_accesses(function, 8)
     _check(function)
 
 
@@ -356,7 +365,7 @@ def test_state_fork_prevents_serial_contraction(store: bool) -> None:
     block.outs[0].operands[0].set(
         join_states(block, [accesses[0].results[-1], accesses[1].results[-1]])
     )
-    assert not combine_byte_accesses(function, DataLayout(), 8)
+    assert not combine_byte_accesses(function, 8)
     _check(function)
 
 
@@ -367,7 +376,7 @@ def test_operation_order_is_not_memory_order(store: bool) -> None:
     accesses = [op for op in block if op.name in (ops.I_Load, ops.I_Store)]
     a, b = (block.operations.index(op) for op in accesses)
     block.operations[a], block.operations[b] = block.operations[b], block.operations[a]
-    assert combine_byte_accesses(function, DataLayout(), 8)
+    assert combine_byte_accesses(function, 8)
     _check(function)
 
 
@@ -397,5 +406,5 @@ def test_intrinsic_memory_fold(store: bool, count: int) -> None:
 
 def test_target_can_disable_combine() -> None:
     function = _mir(_source(4, True))
-    assert not combine_byte_accesses(function, DataLayout(), 0)
+    assert not combine_byte_accesses(function, 0)
     _check(function)

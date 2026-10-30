@@ -21,6 +21,8 @@ that so many loads cover:
 
 Loads from a constant global are its bytes. See doc/isel.md, "Comparing
 memory".
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -505,11 +507,10 @@ def _expand_blocks(
     invalidate_operation(call)
 
 
-def expand_memcmp(
-    function: MIFunction, layout: DataLayout, policy: MemCmpPolicy
-) -> bool:
+def expand_memcmp(function: MIFunction, policy: MemCmpPolicy) -> bool:
     """Expand the `memcmp` and `bcmp` calls of `function` that the policy
     covers. Run on unscheduled generic MIR, before legalization."""
+    layout = function.data_layout
     if policy.max_loads == 0:
         return False
     index = IntegerType(layout.index_size_bits())

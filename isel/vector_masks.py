@@ -39,6 +39,8 @@ changed the function.
 The design follows LLVM's promotion of `<N x i1>` to the compare's result
 type (`getSetCCResultType()`) during type legalization; doc/x86_vectors.md
 has the reasoning and the x86 side.
+
+Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
@@ -894,12 +896,12 @@ def _constant_selects(ctx: _Context) -> bool:
 
 def lower_vector_masks(
     function: MIFunction,
-    layout: DataLayout,
     target: MaskTarget,
     exclude: set[Value] | None = None,
 ) -> bool:
     """Replace the masks of supported groups by integer masks (see the module
     documentation). Groups with a mask in `exclude` stay."""
+    layout = function.data_layout
     ctx = _Context(function, layout, target)
     changed = _constant_selects(ctx)
     groups = _lowered_groups(ctx, exclude or set())

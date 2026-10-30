@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from isel.preparation import lower_geps
 from llvm_analysis.loops import function_loops
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import Type
@@ -109,14 +108,13 @@ class X86StrengthReductionPolicy:
         return key(a) < key(b)
 
 
-def x86_strength_reduce(
-    function: Function, layout: DataLayout, policy: X86Policy
-) -> bool:
+def x86_strength_reduce(function: Function, policy: X86Policy) -> bool:
     """Reduce LLVM loop recurrences before transfer to generic MIR.
 
     Scalar GEP expansion exposes byte-offset recurrences. Vector GEPs remain
     for MIR vector legalization; non-loop functions need no LLVM preparation.
     """
+    layout = function.parent.data_layout
     if not function.basic_blocks or not function_loops(function):
         return False
     # Recurrences and their expander currently model pointers as full i64
@@ -126,6 +124,6 @@ def x86_strength_reduce(
         layout.index_size_bits(space) != 64 for space in (0, *SEGMENT_ADDRESS_SPACES)
     ):
         return False
-    lowered = lower_geps(function, layout, scalar_only=True)
+    lowered = lower_geps(function, scalar_only=True)
     reduced = strength_reduce(function, X86StrengthReductionPolicy(policy))
     return lowered or reduced

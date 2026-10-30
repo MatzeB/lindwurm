@@ -6,7 +6,6 @@ from io import StringIO
 
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.llvm2mir import llvm2mir
 from isel.masked_memory import (
     MaskedAccess,
     MaskedKind,
@@ -18,6 +17,7 @@ from llvm_ir.types import VectorType, typ_float
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 
 SOURCE = """
 declare <8 x float> @llvm.masked.load.v8f32.p0(ptr, i32, <8 x i1>, <8 x float>)
@@ -42,7 +42,7 @@ def _function() -> MIFunction:
     module = parse(StringIO(SOURCE))
     assert module is not None
     (function,) = (f for f in module.functions if f.basic_blocks)
-    return llvm2mir(function)
+    return llvm2mir(function, layout=LAYOUT)
 
 
 def _verify(function: MIFunction) -> None:
@@ -63,7 +63,7 @@ def test_hook_keeps_accepted_calls_and_sees_each_access() -> None:
         asked.append(access)
         return access.kind is MaskedKind.LOAD
 
-    expand_masked_memory(function, LAYOUT, loads_only)
+    expand_masked_memory(function, loads_only)
     _verify(function)
     v8f32 = VectorType(typ_float, 8)
     # The load of every lane becomes a plain load without asking.
@@ -78,6 +78,6 @@ def test_hook_keeps_accepted_calls_and_sees_each_access() -> None:
 
 def test_without_a_hook_every_call_expands() -> None:
     function = _function()
-    expand_masked_memory(function, LAYOUT)
+    expand_masked_memory(function)
     _verify(function)
     assert _kinds(function) == []

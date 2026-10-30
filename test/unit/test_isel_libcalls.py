@@ -11,13 +11,13 @@ import pytest
 from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.llvm2mir import llvm2mir
 from llvm_ir.module import Module
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.values import Value as LLVMValue
 from llvm_parse.parser import parse
 from llvm_print.print import print_context, print_module
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.isel.abi_phases import ABIPlan, plan_x86_abi
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lowering import lower_to_x86
@@ -124,7 +124,7 @@ def test_replacement_call_is_planned_in_generic_mir() -> None:
             values.update(instruction.operands)
     uses = {value: list(value.uses) for value in values}
     mir = llvm2mir(function)
-    assert lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
+    assert lower_x86_mir(mir, x86_policy(function))
     call = next(op for block in mir for op in block if op.name is ops.I_Call)
     assert g.attr(call.operands[0].value, "name") == "memset"
     assert g.attr(call, "function_type").return_type == PointerType(0)
@@ -138,7 +138,7 @@ def test_replacement_call_is_planned_in_generic_mir() -> None:
     assert not ctx.errors
     plan_x86_abi(mir)
     assert isinstance(mir.abi_plan, ABIPlan) and call in mir.abi_plan.calls
-    assert not lower_x86_mir(mir, module.get_data_layout(), x86_policy(function))
+    assert not lower_x86_mir(mir, x86_policy(function))
     assert _print(module) == before
     assert all(value.uses == uses[value] for value in values)
 

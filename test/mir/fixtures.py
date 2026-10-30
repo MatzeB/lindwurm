@@ -1,4 +1,4 @@
-"""Explicit target setup for unit tests of target-independent MIR fragments.
+"""Explicit module setup for unit tests of MIR fragments and LLVM transfer.
 
 Production parse_mir accepts complete files only. Fragment tests prepend the
 same concrete x86 target declarations as the handwritten .mi test inputs.
@@ -7,9 +7,13 @@ same concrete x86 target declarations as the handwritten .mi test inputs.
 from __future__ import annotations
 
 from io import StringIO
-from typing import TextIO
+from typing import Any, TextIO
 
+from isel.llvm2mir import llvm2mir
+from llvm_ir.data_layout import DataLayout
+from llvm_ir.function import Function
 from mir.mifunction import MIFunction
+from mir.mimodule import MIModule
 from mir.print import print_target
 from x86.parse import parse_mir
 from x86.print import print_context
@@ -43,3 +47,24 @@ def parse_mir_fragment(stream: TextIO) -> list[MIFunction]:
         ]
         text = "".join(lines)
     return parse_mir(StringIO(text)).functions
+
+
+def transfer_to_mir(
+    source: Function,
+    *,
+    module: MIModule | None = None,
+    layout: DataLayout | None = None,
+    **options: Any,
+) -> MIFunction:
+    """Transfer a test function into an explicit module with its LLVM layout.
+
+    Empty LLVM layouts use the equivalent minimal ``e`` specification required
+    by MIR target declarations. Tests of another layout provide it explicitly.
+    """
+    if module is None:
+        layout = source.parent.data_layout if layout is None else layout
+        target = effective_target(
+            source.parent.target_triple, layout.specification_bytes or b"e"
+        )
+        module = MIModule(target)
+    return llvm2mir(source, module=module, **options)

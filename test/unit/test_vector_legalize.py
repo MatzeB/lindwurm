@@ -10,7 +10,6 @@ from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.llvm2mir import llvm2mir
 from llvm_ir.function import Function
 from llvm_ir.types import IntegerType, VectorType, typ_double
 from llvm_parse.parser import parse
@@ -18,6 +17,7 @@ from mir.mifunction import MIFunction, get_value_name
 from mir.mistate import type_state
 from mir.state_join import STATE_JOIN
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.isel.legalize import X86_SCALAR_LEGALIZATION
 from x86.isel.vector_legalize import legalize_x86_vectors
 from x86.policy import x86_policy
@@ -40,10 +40,7 @@ def _state(operation: Operation) -> Value:
 
 def _legalize(source: Function, function: MIFunction, *, parallel: bool = True) -> bool:
     changed = legalize_x86_vectors(
-        function,
-        source.parent.get_data_layout(),
-        x86_policy(source),
-        parallel_loads=parallel,
+        function, x86_policy(source), parallel_loads=parallel
     )
     ctx = MIVerifyContext()
     check_function(ctx, function)
@@ -165,8 +162,7 @@ def test_loop_arguments_and_current_mir_opcode() -> None:
         for r in op.results
         if r.type is not type_state
     )
-    layout = source.parent.get_data_layout()
-    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION, layout)
+    legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     assert all(g.attr(op, "operation_bits") == 32 for op in _ops(function, ops.I_Sub))
 

@@ -16,7 +16,6 @@ from isel.legalize import (
     legalize_scalar_operations,
     legalize_scalar_types,
 )
-from isel.llvm2mir import llvm2mir
 from llvm_ir.constants import ConstantFP
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.transform import set_operand
@@ -26,6 +25,7 @@ from mir.arbitrary import is_arbitrary
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.isel.abi_phases import plan_x86_abi
 from x86.isel.legalize import X86ScalarLegalization
 from x86.isel.lowering import lower_to_x86
@@ -66,7 +66,7 @@ def test_exact_bits_and_load_state(typ: Type, width: int, kind: str) -> None:
     assert operation.properties == ops.FloatConstant(bits)
     result = operation.results[0]
     policy = X86ScalarLegalization()
-    legalize_scalar_types(function, policy, module.get_data_layout())
+    legalize_scalar_types(function, policy)
     # Selection zeroes a register for +0.0; anything else goes to the pool.
     assert legalize_scalar_operations(function, policy) is (kind != "zero")
     assert operation.results[0] is result

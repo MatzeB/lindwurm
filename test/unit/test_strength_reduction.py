@@ -17,7 +17,6 @@ from llvm_analysis.recurrence import (
 )
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import ConstantInt
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from llvm_ir.instructions import Add
 from llvm_ir.names import Namer
@@ -52,7 +51,7 @@ def _function(source: str) -> Function:
     assert module is not None
     function = module.symbols["f"]
     assert isinstance(function, Function)
-    lower_geps(function, DataLayout())
+    lower_geps(function)
     return function
 
 
@@ -609,7 +608,7 @@ def test_exit_value_keeps_live_recurrence() -> None:
     for name in ("live_phi", "live_update"):
         function = module.symbols[name]
         assert isinstance(function, Function)
-        lower_geps(function, DataLayout())
+        lower_geps(function)
         strength_reduce(function, policy)
         exit_block = function.basic_blocks[-1]
         returned = exit_block.terminator().operands[0]

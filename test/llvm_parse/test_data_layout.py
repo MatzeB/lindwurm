@@ -244,7 +244,7 @@ def test_module_snapshot_and_roundtrip() -> None:
     specification = b"E-m:e-p:32:32-i64:64-n8:16:32-S128-P1-G2-A3-Fi32-ni:4"
     module = parse(StringIO(f'target datalayout = "{specification.decode()}"\n'))
     assert module is not None
-    layout = module.get_data_layout()
+    layout = module.data_layout
     assert not layout.little_endian
     assert layout.stack_alignment == 16
     assert layout.program_address_space == 1
@@ -254,10 +254,71 @@ def test_module_snapshot_and_roundtrip() -> None:
     output = StringIO()
     print_module(print_context(output, module), module)
     assert specification.decode() in output.getvalue()
-    assert module.data_layout == specification
-    module.data_layout = b""
-    assert module.get_data_layout().alloc_size(PointerType(0)) == 8
+    assert module.data_layout.specification == specification
+    module.data_layout = DataLayout()
+    assert module.data_layout.alloc_size(PointerType(0)) == 8
     assert layout.alloc_size(PointerType(0)) == 4
+
+
+@pytest.mark.parametrize("layout_first", [False, True])
+@pytest.mark.parametrize("specification", ["e-p:64:64", "unsupported"])
+def test_target_resolver_runs_before_address_space_defaults(
+    layout_first: bool, specification: str
+) -> None:
+    headers = [
+        'target triple = "input-triple"\n',
+        f'target datalayout = "{specification}"\n',
+    ]
+    if layout_first:
+        headers.reverse()
+    calls: list[tuple[bytes, bytes]] = []
+    resolved = DataLayout(b"E-P1-G2-A3-p:32:32")
+
+    def resolve(triple: bytes, layout: bytes) -> tuple[bytes, DataLayout]:
+        calls.append((triple, layout))
+        return b"resolved-triple", resolved
+
+    source = """@g = addrspace("G") global i8 0
+    define ptr addrspace(3) @f() {
+      %a = alloca i8, addrspace("A")
+      ret ptr addrspace(3) %a
+    }
+    """
+    module = parse(StringIO("".join(headers) + source), resolve_target=resolve)
+    assert module is not None
+    assert calls == [(b"input-triple", specification.encode())]
+    assert module.target_triple == b"resolved-triple"
+    assert module.data_layout is resolved
+    assert module.globals[0].type == PointerType(2)
+    (function,) = module.functions
+    assert function.type == PointerType(1)
+    assert function.basic_blocks[0].instructions[0].type == PointerType(3)
+
+
+def test_omitted_headers_remain_omitted_without_resolver() -> None:
+    module = parse(StringIO("define void @f() { ret void }"))
+    assert module is not None
+    assert module.target_triple == b""
+    assert module.data_layout.specification == b""
+    output = StringIO()
+    print_module(print_context(output, module), module)
+    assert "target " not in output.getvalue()
+
+
+@pytest.mark.parametrize("specification", ["p:0:64", "unknown", "e-p:64:64:64:128"])
+def test_parser_reports_invalid_layout(
+    specification: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = parse(StringIO(f'target datalayout = "{specification}"\n'))
+    assert module is None
+    assert "Invalid data layout" in capsys.readouterr().err
+
+
+def test_target_headers_cannot_change_after_definitions(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert parse(StringIO('@g = global i8 0\ntarget datalayout = "P1"\n')) is None
+    assert "Target definitions must precede" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("specification", ["", "p:32:32-i64:64-f80:32-a:64:128"])
