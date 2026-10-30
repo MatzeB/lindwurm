@@ -755,6 +755,37 @@ of structs selects member by member, as SelectionDAG splits it
 (`_split_struct_select()`). All new
 operations belong to the original MIR CFG.
 
+The ordered local rules have the following dispatch domain. Registration must
+preserve first-match order for overlapping keys, including FP-to-unsigned
+conversion and call families. Constant payload and result-type tests narrow
+these opcode domains; they do not require an unkeyed rule.
+
+| Rule, in first-match order | Operation or callee keys | Remaining eligibility |
+|---|---|---|
+| `_lower_constant` | `I_Constant` | constant expressions, pointer vectors and structs |
+| `expand_round` | `llvm.round.` | SSE4.1, scalar/vector float or double, one correctly typed argument, no bundles |
+| `_lower_call` | `llvm.memcpy.`, `llvm.memmove.`, `llvm.memset.`; libm and integer intrinsic families below | intrinsic declaration, no bundles, target features and prototype checks |
+| `_lower_i128_runtime` | `I_SDiv`, `I_UDiv`, `I_SRem`, `I_URem`, `I_SIToFP`, `I_UIToFP`, `I_FPToSI`, `I_FPToUI` | i128 result/source and supported float/double conversion |
+| `_lower_float_helpers` | `I_FNeg`, `I_FPToUI`; exact `llvm.fabs.f32/f64`, `llvm.copysign.f32/f64` | scalar float/double; conversion to unsigned i64; no call bundles |
+| `_lower_resume` | `I_Resume` | explicit exception/state replacement |
+| `_lower_type_id` | `llvm.eh.typeid.for` prefix | landing-pad type table and constant type info |
+| `_lower_modf` | exact `llvm.modf.f32`, `llvm.modf.f64` | fractional/integral pair, frame slot and state chain |
+| `_lower_frem` | `I_FRem` | float, double or extended precision |
+| `_split_odd_memory` | `I_Load`, `I_Store` | odd integer accesses; volatile/atomic forms rejected |
+| `_split_struct_select` | `I_Select` | struct result |
+
+`_lower_call` recognizes libm's ceil, cos, exp, exp2, floor, log, log10, log2,
+nearbyint, pow, rint, round, sin, tan and trunc intrinsics. The SSE4.1 rounding
+immediates stay native; strict `llvm.fma` uses libm without FMA3 and always for
+extended precision, while scalar `llvm.fmuladd` may split into multiply/add.
+Integer families are `llvm.bitreverse.`, `llvm.ctpop.`, signed/unsigned
+add/subtract `.sat.`, `llvm.smin/smax/umin/umax.`, `llvm.abs.`,
+`llvm.scmp/ucmp.`, exact byte `llvm.fshl.i8`/`llvm.fshr.i8`, and exact
+`llvm.is.fpclass.f32/f64`. POPCNT keeps supported native population counts;
+vector min/max sheds conservative call state before remaining native. The
+memory matcher retains its ordinary/inline, address-space, volatile and
+unsupported-overload checks. Unknown calls remain untouched.
+
 `x86/generic_ops.py` supplies three preparation operations: scalar FloatNeg and
 FloatAbs with explicit mask operands, and FPToUI64 with an explicit 2**63
 threshold. This lets constant legalization choose their materialization while
