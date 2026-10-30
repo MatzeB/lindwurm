@@ -30,15 +30,23 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from itertools import pairwise
 from math import gcd
+from typing import Any
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_rewrite import library_function
 from isel.generic_ops import GenericAttributes, LLVMValueType
-from isel.lower_memops import constant_source
-from isel.partial_libcalls import library_function
-from isel.rewrite import as_value, declare_function, emit, insert_before
+from isel.rewrite import (
+    argument_alignment,
+    as_value,
+    constant_source,
+    declare_function,
+    emit,
+    input_state,
+    insert_before,
+)
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import Constant, ConstantInt, ConstantVector
@@ -176,7 +184,7 @@ class _Builder:
         name: OperationName,
         typ: Type,
         operands: tuple[Value | Constant, ...],
-        **attributes: object,
+        **attributes: Any,
     ) -> Value:
         values = tuple(self.value(o) for o in operands)
         operation = emit(self.block, name, typ, values, **attributes)
@@ -249,15 +257,6 @@ def _constant(typ: IntegerType | VectorType, data: bytes) -> Constant:
     return ConstantVector(
         typ, [ConstantInt(I8, b - 256 if b > 127 else b) for b in data]
     )
-
-
-def _alignment(call: Operation, index: int) -> int:
-    attributes = g.attr(call, "argument_attributes", ())
-    if index < len(attributes):
-        for attribute in attributes[index]:
-            if attribute.name == "align" and isinstance(attribute.argument, int):
-                return attribute.argument
-    return 1
 
 
 def _or_tree(builder: _Builder, values: list[Value], typ: Type) -> Value:
@@ -339,7 +338,7 @@ def _replace(operation: Operation, value: Value) -> None:
 def _expand_equality(
     call: Operation, sides: tuple[_Side, _Side], loads: list[Load], layout: DataLayout
 ) -> None:
-    state = next(o.value for o in call.operands if o.value.type is type_state)
+    state = input_state(call)
     builder = _Builder(call, call.block, call, state, layout)
     lhs, rhs = _difference(builder, sides, loads)
     result = call.results[0]
@@ -409,7 +408,7 @@ def _expand_one_load(
     call: Operation, sides: tuple[_Side, _Side], load: Load, layout: DataLayout
 ) -> None:
     """LLVM's getMemCmpOneBlock."""
-    state = next(o.value for o in call.operands if o.value.type is type_state)
+    state = input_state(call)
     builder = _Builder(call, call.block, call, state, layout)
     size = load[0]
     result = call.results[0]
@@ -532,8 +531,8 @@ def expand_memcmp(function: MIFunction, policy: MemCmpPolicy) -> bool:
         if not loads:
             continue
         sides = (
-            _Side(first, _alignment(call, 0), constant_source(first, layout)),
-            _Side(second, _alignment(call, 1), constant_source(second, layout)),
+            _Side(first, argument_alignment(call, 0), constant_source(first, layout)),
+            _Side(second, argument_alignment(call, 1), constant_source(second, layout)),
         )
         if equality:
             _expand_equality(call, sides, loads, layout)

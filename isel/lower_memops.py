@@ -20,9 +20,16 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import GenericAttributes, LLVMValueType
-from isel.rewrite import as_value, insert_before
-from llvm_ir.constant_bytes import constant_global_address, constant_global_bytes
+from isel.rewrite import (
+    argument_alignment,
+    as_value,
+    constant_source,
+    emit,
+    input_state,
+    insert_before,
+    memory_attributes,
+)
+from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import (
     Constant,
     ConstantAggregateZero,
@@ -32,7 +39,6 @@ from llvm_ir.constants import (
 )
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
-from llvm_ir.globals import GlobalVariable
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_void
 from mir.mifunction import MIFunction
@@ -244,16 +250,6 @@ def _memory_intrinsic(value: Operation, size_bits: int, *, inline: bool) -> str 
     return routine
 
 
-def _alignment(call: Operation, index: int) -> int:
-    attributes = g.attr(call, "argument_attributes", ())
-    if index < len(attributes):
-        for attribute in attributes[index]:
-            if attribute.name == "align":
-                assert isinstance(attribute.argument, int)
-                return attribute.argument
-    return 1
-
-
 @dataclass(slots=True)
 class Context:
     anchor: Operation = field(repr=False)
@@ -272,22 +268,17 @@ def _emit(
     state: Value | None = None,
     align: int | None = None,
 ) -> Operation:
-    anchor = ctx.anchor
-    attributes: dict[str, object] = {"flags": 0}
-    if align is not None:
-        attributes.update(align=align, volatile=False, ordering=None, elementwise=False)
-    result = Operation(
-        name, anchor.block, GenericAttributes(attributes, anchor.properties)
+    return emit(
+        ctx.anchor.block,
+        name,
+        typ,
+        operands,
+        state=state,
+        before=ctx.anchor,
+        source=ctx.anchor.properties,
+        flags=0,
+        **memory_attributes(align),
     )
-    for value in operands:
-        result.add_operand(value)
-    if typ is not typ_void:
-        result.add_result(LLVMValueType(typ))
-    if state is not None:
-        result.add_operand(state)
-        result.add_result(type_state)
-    anchor.block.operations.insert(anchor.block.operations.index(anchor), result)
-    return result
 
 
 def _constant(ctx: Context, constant: Constant) -> Value:
@@ -348,26 +339,6 @@ def _fill(ctx: Context, source: Value, typ: IntegerType | VectorType) -> Value:
     return value
 
 
-def constant_source(
-    source: Value, layout: DataLayout, depth: int = 0
-) -> tuple[GlobalVariable, int] | None:
-    """The constant global and offset a copy reads from, if known."""
-    target = g.payload(source)
-    if isinstance(target, Constant):
-        return constant_global_address(target, layout)
-    if depth < 8 and g.matches(source, ops.I_PtrAdd):
-        operands = g.defining_op(source)
-        assert operands is not None
-        base, amount = (operand.value for operand in operands.operands[:2])
-        offset = g.int_constant(amount)
-        if offset is None:
-            return None
-        address = constant_source(base, layout, depth + 1)
-        if address is not None:
-            return address[0], address[1] + offset
-    return None
-
-
 def _source_constants(
     source: Value, chunks: list[tuple[int, MemOpAccess]], layout: DataLayout
 ) -> dict[int, Constant]:
@@ -407,15 +378,14 @@ def _expand(
     destination, source, _length = g.call_arguments(call)[:3]
     index_type = IntegerType(layout.index_size_bits())
     constants = {} if routine == "memset" else _source_constants(source, chunks, layout)
-    inputs = [
-        operand.value for operand in call.operands if operand.value.type is type_state
-    ]
-    assert len(inputs) == 1
     assert len(call.results) == 1 and call.results[0].type is type_state
-    incoming = inputs[0]
+    incoming = input_state(call)
     state = incoming
     ctx = Context(call, index_type, {IntegerType(8): source})
-    source_alignment, destination_alignment = _alignment(call, 1), _alignment(call, 0)
+    source_alignment, destination_alignment = (
+        argument_alignment(call, 1),
+        argument_alignment(call, 0),
+    )
     values: list[Value] = []
     reads: list[Value] = []
     if routine == "memmove":
@@ -520,9 +490,11 @@ def lower_memory_intrinsics(
                 continue
             if non_integral and routine != "memset":
                 continue
-            destination_alignment = _alignment(call, 0)
+            destination_alignment = argument_alignment(call, 0)
             source_alignment = (
-                destination_alignment if routine == "memset" else _alignment(call, 1)
+                destination_alignment
+                if routine == "memset"
+                else argument_alignment(call, 1)
             )
             if inline:
                 limit = size

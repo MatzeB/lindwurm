@@ -36,17 +36,18 @@ the target too (`fast_sqrt`).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
 from analysis.branch_probability import (
     FPH_ORD_WEIGHT,
     FPH_UNO_WEIGHT,
     taken_probabilities,
 )
-from ir.ir import Operation, Value
+from ir.ir import Operation
 from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_rewrite import call_writes_memory, library_function
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import (
     as_value,
@@ -54,22 +55,21 @@ from isel.rewrite import (
     emit,
     emit_before,
     insert_before,
+    state_operand,
+    state_result,
 )
 from isel.split_block import BlockNames, split_after
-from llvm_ir.attributes import Attribute
 from llvm_ir.constants import ConstantFP
 from llvm_ir.function import Function
-from llvm_ir.instructions import Predicate, TailCallKind
-from llvm_ir.linkage import Linkage
+from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, Type, typ_double, typ_float, typ_i1, typ_void
 from mir.arbitrary import arbitrary_state
 from mir.mifunction import (
     MIFunction,
     get_value_name,
-    operation_function,
     set_successor_probabilities,
 )
-from mir.mistate import StateType, type_state
+from mir.mistate import type_state
 
 FastSqrt = Callable[[Type], bool]
 
@@ -92,69 +92,6 @@ _INTRINSICS: dict[str, tuple[Type, str]] = {
     )
 }
 
-_LOCAL = (Linkage.PRIVATE, Linkage.INTERNAL)
-
-
-def _names(attributes: tuple[Attribute, ...]) -> dict[str, object]:
-    return {a.name: a.argument for a in attributes if not a.is_string}
-
-
-def _callee_attributes(callee: Function) -> dict[str, object]:
-    return _names(
-        (
-            *callee.attributes,
-            *(a for group in callee.attribute_groups for a in group.attributes),
-        )
-    )
-
-
-def _writes_no_memory(attributes: dict[str, object]) -> bool:
-    return (
-        "readnone" in attributes
-        or "readonly" in attributes
-        or attributes.get("memory") in ("none", "read")
-    )
-
-
-def builtin_disabled(attributes: Iterable[Attribute], name: str) -> bool:
-    """Whether a function with `attributes` calls the C library's function
-    `name` as an ordinary function: `"no-builtins"` (clang's -fno-builtin)
-    says so for all of them, `"no-builtin-NAME"` (-fno-builtin-NAME) for
-    one, as LLVM's TargetLibraryInfo reads them."""
-    disabled = f"no-builtin-{name}"
-    return any(a.name in ("no-builtins", disabled) for a in attributes)
-
-
-def library_function(call: Operation, function_type: FunctionType) -> str | None:
-    """The name of the C library function a call calls, if it calls one
-    of `function_type` as LLVM's TargetLibraryInfo would recognize it: the
-    callee has external linkage and that prototype, the call is not
-    `nobuiltin`, `strictfp` or `musttail` and has no operand bundles, and
-    the calling function does not turn the builtin off."""
-    if call.name is not ops.I_Call or g.attr(call, "bundles"):
-        return None
-    callee = g.payload(call.operands[0].value)
-    if not isinstance(callee, Function) or callee.linkage in _LOCAL:
-        return None
-    if (
-        g.attr(call, "function_type") != function_type
-        or callee.value_type != function_type
-    ):
-        return None
-    if g.attr(call, "tail_kind") is TailCallKind.MUSTTAIL:
-        return None
-    attributes = _names(tuple(g.attr(call, "attributes") or ()))
-    if "strictfp" in attributes:
-        return None
-    if "nobuiltin" in attributes or (
-        "nobuiltin" in _callee_attributes(callee) and "builtin" not in attributes
-    ):
-        return None
-    caller = operation_function(call)
-    if caller is not None and builtin_disabled(caller.attributes, callee.name):
-        return None
-    return callee.name
-
 
 def _library_call(call: Operation) -> tuple[Type, str] | None:
     """The type and the intrinsic of a call of a library function of
@@ -171,20 +108,6 @@ def _library_call(call: Operation) -> tuple[Type, str] | None:
     if library_function(call, FunctionType(typ, (typ,), False)) is None:
         return None
     return entry
-
-
-def _writes_memory(call: Operation) -> bool:
-    callee = g.payload(call.operands[0].value)
-    assert isinstance(callee, Function)
-    attributes = _names(tuple(g.attr(call, "attributes") or ()))
-    return not (
-        _writes_no_memory(attributes) or _writes_no_memory(_callee_attributes(callee))
-    )
-
-
-def _state_result(call: Operation) -> Value:
-    (result,) = (r for r in call.results if isinstance(r.type, StateType))
-    return result
 
 
 def _instruction(call: Operation, typ: Type, intrinsic: str) -> Operation:
@@ -225,12 +148,11 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
     block.operations.remove(call)
     call.block = library
     library.operations.append(call)
-    (state_operand,) = (o for o in call.operands if isinstance(o.value.type, StateType))
-    state_operand.set(library.arguments[0])
+    state_operand(call).set(library.arguments[0])
 
     result = join.add_argument(LLVMValueType(typ))
     replace_uses_with(call.results[0], result)
-    replace_uses_with(_state_result(call), join.arguments[0])
+    replace_uses_with(state_result(call), join.arguments[0])
 
     emit(block, ops.I_Br, typ_void, (condition,))
     block.add_successor(join, (state, fast))
@@ -239,7 +161,7 @@ def _inline(call: Operation, typ: Type, intrinsic: str, names: BlockNames) -> No
         block, taken_probabilities(FPH_ORD_WEIGHT, FPH_UNO_WEIGHT)
     )
     emit(library, ops.I_Br, typ_void, ())
-    library.add_successor(join, (_state_result(call), call.results[0]))
+    library.add_successor(join, (state_result(call), call.results[0]))
     function = names.function
     function.blocks.insert(function.blocks.index(join) + 1, library)
 
@@ -257,7 +179,7 @@ def partially_inline_libcalls(function: MIFunction, fast_sqrt: FastSqrt) -> bool
     names = BlockNames(function)
     changed = False
     for call, (typ, intrinsic) in calls:
-        if not _writes_memory(call):
+        if not call_writes_memory(call):
             function_type = g.attr(call, "function_type")
             target = as_value(
                 call.block, declare_function(call, intrinsic, function_type)

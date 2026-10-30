@@ -10,10 +10,11 @@ no raw LLVM value enters the MIR graph or the selection queues.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, TypedDict
 
-from ir.ir import TERMINATOR, Block, Operation, OperationName, Value
+from ir.ir import TERMINATOR, Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
     GenericAttributes,
@@ -21,11 +22,14 @@ from isel.generic_ops import (
     constant_operation_name,
     constant_properties,
 )
+from llvm_ir.constant_bytes import constant_global_address
 from llvm_ir.constants import Constant
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
+from llvm_ir.globals import GlobalVariable
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, PointerType, Type, typ_void
-from mir.mistate import type_state
+from mir.mistate import StateType, type_state
 
 
 def emit_before(
@@ -35,11 +39,15 @@ def emit_before(
     operands: Iterable[Value | Operation | Constant],
     **attributes: Any,
 ) -> Operation:
-    operation = emit(anchor.block, name, typ, operands, **attributes)
-    assert isinstance(operation.properties, GenericAttributes)
-    operation.properties.source = anchor.properties
-    insert_before(anchor, operation)
-    return operation
+    return emit(
+        anchor.block,
+        name,
+        typ,
+        operands,
+        before=anchor,
+        source=anchor.properties,
+        **attributes,
+    )
 
 
 def replace_pure(operation: Operation, replacement: Value | Operation) -> None:
@@ -55,9 +63,7 @@ def replace_pure(operation: Operation, replacement: Value | Operation) -> None:
 
 
 def input_state(operation: Operation) -> Value:
-    states = [o.value for o in operation.operands if o.value.type is type_state]
-    assert len(states) == 1
-    return states[0]
+    return state_operand(operation).value
 
 
 def replace_call(original: Operation, call: Operation) -> None:
@@ -87,14 +93,24 @@ def emit(
     name: OperationName,
     typ: Type,
     operands: Iterable[Value | Operation | Constant],
+    *,
+    state: Value | None = None,
+    before: Operation | None = None,
+    source: object = None,
     **attributes: Any,
 ) -> Operation:
-    operation = Operation(name, block, GenericAttributes(attributes))
+    operation = Operation(name, block, GenericAttributes(attributes, source))
     for value in operands:
         operation.add_operand(as_value(block, value))
     if typ is not typ_void:
         operation.add_result(LLVMValueType(typ))
-    _append_operation(block, operation)
+    if state is not None:
+        operation.add_operand(state)
+        operation.add_result(type_state)
+    if before is None:
+        _append_operation(block, operation)
+    else:
+        block.operations.insert(block.operations.index(before), operation)
     return operation
 
 
@@ -162,3 +178,62 @@ def declare_function(
     if data is not None and existing is None:
         data.add_global(declaration)
     return declaration
+
+
+def constant_source(
+    source: Value, layout: DataLayout, depth: int = 0
+) -> tuple[GlobalVariable, int] | None:
+    """The constant global and offset a copy reads from, if known."""
+    target = g.payload(source)
+    if isinstance(target, Constant):
+        return constant_global_address(target, layout)
+    if depth < 8 and g.matches(source, ops.I_PtrAdd):
+        operands = g.defining_op(source)
+        assert operands is not None
+        base, amount = (operand.value for operand in operands.operands[:2])
+        offset = g.int_constant(amount)
+        if offset is None:
+            return None
+        address = constant_source(base, layout, depth + 1)
+        if address is not None:
+            return address[0], address[1] + offset
+    return None
+
+
+def state_operand(operation: Operation) -> OpOperand:
+    """The unique input state operand, including its mutable use."""
+    (operand,) = (o for o in operation.operands if isinstance(o.value.type, StateType))
+    return operand
+
+
+def state_result(operation: Operation) -> Value:
+    """The unique state result of an effectful operation."""
+    (result,) = (r for r in operation.results if isinstance(r.type, StateType))
+    return result
+
+
+def argument_alignment(call: Operation, index: int) -> int:
+    """The argument's explicit alignment, or one byte without a promise."""
+    attributes = g.attr(call, "argument_attributes", ())
+    if index < len(attributes):
+        for attribute in attributes[index]:
+            if attribute.name == "align":
+                assert isinstance(attribute.argument, int)
+                return attribute.argument
+    return 1
+
+
+class MemoryAttributes(TypedDict, total=False):
+    align: int
+    volatile: bool
+    ordering: None
+    elementwise: bool
+
+
+def memory_attributes(align: int | None) -> MemoryAttributes:
+    """Attributes of an ordinary memory access, empty for a pure operation."""
+    return (
+        {}
+        if align is None
+        else {"align": align, "volatile": False, "ordering": None, "elementwise": False}
+    )

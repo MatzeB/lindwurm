@@ -52,7 +52,14 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.gather import form_gather
 from isel.generic_ops import GenericAttributes, LLVMValueType
-from isel.rewrite import as_value, declare_function
+from isel.rewrite import (
+    as_value,
+    declare_function,
+    emit,
+    memory_attributes,
+    state_operand,
+    state_result,
+)
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import (
     Constant,
@@ -76,7 +83,6 @@ from llvm_ir.types import (
     typ_void,
 )
 from mir.mifunction import MIFunction
-from mir.mistate import StateType, type_state
 from mir.state_join import join_states
 
 
@@ -246,26 +252,20 @@ def _emit(
     align: int | None = None,
     before: Operation | None = None,
 ) -> Operation:
-    attrs: dict[str, object] = {}
-    if align is not None:
-        attrs.update(align=align, volatile=False, ordering=None, elementwise=False)
-    # Below the call's own attributes: the LLVM call it came from.
+    # Preserve the LLVM source without inheriting call-only attributes.
     source = anchor.properties
     while isinstance(source, GenericAttributes):
         source = source.source
-    operation = Operation(name, block, GenericAttributes(attrs, source))
-    for value in inputs:
-        operation.add_operand(value)
-    if typ is not typ_void:
-        operation.add_result(LLVMValueType(typ))
-    if state is not None:
-        operation.add_operand(state)
-        operation.add_result(type_state)
-    if before is None:
-        block.operations.append(operation)
-    else:
-        block.operations.insert(block.operations.index(before), operation)
-    return operation
+    return emit(
+        block,
+        name,
+        typ,
+        inputs,
+        state=state,
+        before=before,
+        source=source,
+        **memory_attributes(align),
+    )
 
 
 def _zero(typ: Type) -> Constant:
@@ -407,18 +407,8 @@ class _Lanes:
         return result
 
 
-def _state_operand(call: Operation) -> OpOperand:
-    (operand,) = (o for o in call.operands if isinstance(o.value.type, StateType))
-    return operand
-
-
-def _state_result(call: Operation) -> Value:
-    (result,) = (r for r in call.results if isinstance(r.type, StateType))
-    return result
-
-
 def _finish(call: Operation, state: Value, value: Value | None) -> None:
-    replace_uses_with(_state_result(call), state)
+    replace_uses_with(state_result(call), state)
     if value is not None:
         replace_uses_with(call.results[0], value)
     invalidate_operation(call)
@@ -460,7 +450,7 @@ def _compact_load(call: Operation, lanes: _Lanes, values: list[Value]) -> bool:
 def _expand_constant(call: Operation, lanes: _Lanes, mask: list[bool]) -> None:
     block = call.block
     assert block is not INVALID_BLOCK
-    state = _state_operand(call).value
+    state = state_operand(call).value
     if all(mask) and lanes.scattered and lanes.stored is None:
         # A gather of every lane: the lanes are independent of each other.
         accesses = [

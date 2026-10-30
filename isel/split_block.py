@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OpOperand, Value
 from ir.mutate import set_edge_source
+from isel.rewrite import state_operand, state_result
 from mir.arbitrary import is_arbitrary
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import MIFunction, set_value_name
@@ -40,16 +41,6 @@ class BlockNames:
         set_value_name(block, name)
         block.add_argument(type_state)
         return block
-
-
-def _state_operand(operation: Operation) -> OpOperand:
-    (operand,) = (o for o in operation.operands if isinstance(o.value.type, StateType))
-    return operand
-
-
-def _state_result(operation: Operation) -> Value:
-    (result,) = (r for r in operation.results if isinstance(r.type, StateType))
-    return result
 
 
 def _dependents(operation: Operation) -> set[Operation]:
@@ -101,7 +92,7 @@ def split_after(
     # States the moved operations read that `operation` does not produce come
     # from effects the block orders independently of it: they go first. What
     # is ordered after nothing stays so.
-    own_state = _state_result(operation)
+    own_state = state_result(operation)
     boundary = [
         operand
         for operand in [
@@ -117,8 +108,8 @@ def split_after(
     others = [o.value for o in boundary if o.value is not own_state]
     state = join_states(
         block,
-        [_state_operand(operation).value, *others],
-        fallback=_state_operand(operation).value,
+        [state_operand(operation).value, *others],
+        fallback=state_operand(operation).value,
     )
     for operand in boundary:
         operand.set(final.arguments[0])
