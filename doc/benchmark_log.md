@@ -41,6 +41,95 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-30: narrow results returned as llc returns them; fastcc boundaries planned
+
+Branch `claude_2_narrow_returns`: `9a2b4152` (callees no longer extend
+`i8`/`i16` results, an `i1` one only to 8 bits, a compare result is its
+`setcc` byte; fastcc boundaries planned like C, `zeroext`/`signext`
+included) and `97e7d1fe` (a `zext` of a fitting `trunc` is free, `shr`
+moves a zero extension down), measured before the rebase as `7bf1a1f5`
+against `7530c817`; LLVM 23.1.0, `-march=native`, DynamoRIO under `nice`
+on CPUs 4-15, no timing, in `~/llparse_bench_state_claude2_suites`.
+
+**Safety.** What each side of a call relies on, probed with llc 21.1.8 and
+23.1.0 and with gcc 15.3.0:
+
+- llc as callee never extends an `i8` or `i16` result, whatever the
+  attribute; it makes a `zeroext i1` result 0/1 (`andb $1`), a `signext i1`
+  one 0/-1 (`andb $1; negb`), and leaves a plain `i1` as it is. As caller
+  it extends every narrow result from AL or AX itself and relies only on a
+  `zeroext`/`signext` `i1` being clean in AL. llpc now does the same on both
+  sides; our callers re-extend `i8`/`i16` and mask an `i1` from bit 0, so
+  they rely on nothing that llc does not.
+- `test/x86/calls/narrow_returns.ll` and its checker run llpc and llc
+  callees against llpc and llc callers (`cg.narrow_returns.t`): results with
+  dirty upper bits, compare results (`icmp`, `double` `ogt`/`oeq`/`une`),
+  every width and attribute, fastcc functions, tail calls (which pass the
+  callee's result on as it is) and 43 invokes, whose normal results take
+  the same path. All four combinations pass; main failed 6 of the fastcc
+  checks with llc callers, because its fastcc boundaries ignored
+  `zeroext`/`signext` and returned an `i1` with garbage above bit 0.
+- gcc 15.3.0 callees also leave the bits above a `bool`, `char` or `short`
+  result undefined, and gcc callers extend what they read, so gcc-built
+  callers and callees are fine in both directions; checked both ways
+  against llpc-compiled modules with gcc 15.3.0.
+
+**First run**, `b9e30728` (the first commit alone) against `46313b62`:
+suites 628,484,372,876 to 628,489,051,829 executed instructions
+(+4,678,953), no gain. Honouring `zeroext` across fastcc made callers extend
+what llc passes as it is: xz's `match()` and `lzma_lzma_encode()` an
+`andl $1` for the `bool` loaded from the coder (`load i8, !range [0,2)`,
+`trunc nuw` to `i1`) and passed to `length()`, OpenSSL x25519's
+`table_select()` a `movzbl` after the `shrl $7` it passes to `cmov()`. The
+second commit removes both.
+
+**Suites**, both commits: 612,904,291,892 to 612,734,824,995 executed
+instructions (-0.028%), static 11,413,360 to 11,412,905, bytes 46,613,147
+to 46,611,158. 45 functions shorter, none longer.
+
+| suite | before | after | change | llc |
+|---|---:|---:|---:|---:|
+| xz | 65,089,127,976 | 65,004,278,768 | -0.130% | 67,437,552,404 |
+| zlib | 188,252,229,194 | 188,180,835,512 | -0.038% | 188,327,292,268 |
+| OpenSSL | 164,361,765,706 | 164,348,543,014 | -0.008% | 156,399,835,515 |
+| bzip2 | 69,787,743,489 | 69,787,742,174 | -0.000% | 68,293,147,356 |
+| zstd | 125,413,425,527 | 125,413,425,527 | 0 | 127,894,579,609 |
+
+Largest: xz `lzma_lzma_optimum_normal` -44,077,278 in filters-checks
+(-0.4%, extensions), zlib `deflate_fast` -18,765,423 and `deflate_slow`
+-15,233,874 (extensions), OpenSSL `bn_mul_comba8` -7,409,664 in modexp,
+zlib `build_tree` -7,303,629 and `crc32_z` -5,915,615.
+
+**SPEC 2006** (`bench_suites/spec2006redist`): 620,338,463,675 to
+620,338,589,516 (+125,841), static 4,727,386 to 4,727,344. Only 403.gcc
+moves: cccp +80,201, integrate +45,640. Longer: `purge_addressof_1`
++100,869 in cccp (+1.2%) and +63,127 in integrate, and
+`replace_oldest_value_addr` +6,040 and +3,917 (+1.3%). Both are fastcc
+`zeroext i1` functions whose result is an `and`/`or` of recursive call
+results carried around a loop; the callee now masks it with `andl $1`,
+which `KnownExtensions` cannot prove redundant through the cycle, on each
+of the returns tail duplication made. llc masks the same result
+(`andb $1` before its one return) in both. Shorter: `can_fallthru`
+-24,064 in cccp (-5.5%, now llc's count).
+
+**llvm-test-suite** (290 programs, `--code-size all`): 2,258,784,024,673 to
+2,258,398,578,422 (-385,446,251, -0.017%), static 3,783,845 to 3,783,396,
+bytes 18,500,783 to 18,498,710. 101 functions shorter, 7 longer.
+Adobe-C++ functionobjects -227,651,100 (-3.6%), PathFinder -97,567,473
+(-1.0%), hexxagon -54,538,294 (-0.13%), nbench -4,614,644. Longer:
+
+- sqlite3 `sqlite3Parser` +6,321,408 (+2.8%; llc 225,151,678): fastcc
+  `yy_destructor()` takes `zeroext i8`, so the caller now zero-extends
+  `(YYCODETYPE)yymajor` before the call, as llc does. With the extra value
+  the allocator no longer keeps `yymajor` in RDI around the parser loop and
+  puts a value that enters as 0 there instead: +4,055,565 zeroing,
+  +1,468,353 stack stores, +882,806 moves. sqlite3 +6,330,260 (+0.046%) in
+  all.
+- Allocation shifts after a caller extension, below 25k each:
+  `sqlite3WhereBegin` +20,004, `sqlite3CreateFunc` +240, three tramp3d-v4
+  `RefBlockController<...>::resize` +240, +142 and +4, ClamAV `opt_parse`
+  +3 (a `movsbl` for a `signext i8` argument).
+
 ## 2026-10-29: carries compared from sums as the `add`'s flags; zero-limb products
 
 Branch `claude_3_carryidiom`: `4a1cb79c` (carries from the `add`'s flags,
