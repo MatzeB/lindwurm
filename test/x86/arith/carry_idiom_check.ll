@@ -16,6 +16,7 @@ declare void @sub_pair(ptr, i64, i64, i64, i64)
 declare i64 @low_half(i64)
 declare i64 @mul_add_words(ptr, ptr, i64, i64)
 declare i64 @zext_product(ptr, i64, i64)
+declare i64 @add_words(ptr, ptr, ptr, i64)
 declare i32 @puts(ptr)
 declare i32 @memcmp(ptr, ptr, i64)
 
@@ -1692,5 +1693,42 @@ define i32 @main() {
   %zs3 = add i32 %zs2, %ze3
   %zs4 = add i32 %zs3, %ze4
   %zs5 = add i32 %zs4, %ze5
-  ret i32 %zs5
+  %awe0 = call i32 @check_add_words(ptr @aw_a0, ptr @aw_b0, i64 0, i64 0, i64 0, i64 1)
+  %aws0 = add i32 %zs5, %awe0
+  %awe1 = call i32 @check_add_words(ptr @aw_a1, ptr @aw_b1, i64 1, i64 -1, i64 -1, i64 1)
+  %aws1 = add i32 %aws0, %awe1
+  %awe2 = call i32 @check_add_words(ptr @aw_a2, ptr @aw_b2, i64 1, i64 9, i64 11, i64 0)
+  %aws2 = add i32 %aws1, %awe2
+  %awe3 = call i32 @check_add_words(ptr @aw_a3, ptr @aw_b3, i64 1, i64 0, i64 0, i64 1)
+  %aws3 = add i32 %aws2, %awe3
+  %awe4 = call i32 @check_add_words(ptr @aw_a4, ptr @aw_b4, i64 0, i64 0, i64 0, i64 1)
+  %aws4 = add i32 %aws3, %awe4
+  ret i32 %aws4
+}
+
+@aw_name = private constant [10 x i8] c"add_words\00"
+@aw_a0 = private constant [2 x i64] [i64 -1, i64 -1]
+@aw_b0 = private constant [2 x i64] [i64 1, i64 0]
+@aw_a1 = private constant [2 x i64] [i64 -1, i64 -1]
+@aw_b1 = private constant [2 x i64] [i64 -1, i64 -1]
+@aw_a2 = private constant [2 x i64] [i64 5, i64 7]
+@aw_b2 = private constant [2 x i64] [i64 3, i64 4]
+@aw_a3 = private constant [2 x i64] [i64 -1, i64 0]
+@aw_b3 = private constant [2 x i64] [i64 0, i64 -1]
+@aw_a4 = private constant [2 x i64] [i64 -9223372036854775808, i64 -1]
+@aw_b4 = private constant [2 x i64] [i64 -9223372036854775808, i64 0]
+
+define i32 @check_add_words(ptr %a, ptr %b, i64 %c, i64 %r0, i64 %r1, i64 %k) {
+  %r = alloca [2 x i64], align 16
+  %carry = call i64 @add_words(ptr %r, ptr %a, ptr %b, i64 %c)
+  %v0 = load i64, ptr %r
+  %p1 = getelementptr inbounds i8, ptr %r, i64 8
+  %v1 = load i64, ptr %p1
+  %c0 = icmp eq i64 %v0, %r0
+  %c1 = icmp eq i64 %v1, %r1
+  %ck = icmp eq i64 %carry, %k
+  %c01 = and i1 %c0, %c1
+  %ok = and i1 %c01, %ck
+  %e = call i32 @report(i1 %ok, ptr @aw_name)
+  ret i32 %e
 }

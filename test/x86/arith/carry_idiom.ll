@@ -160,3 +160,33 @@ define i64 @zext_product(ptr %low, i64 %a, i64 %b) {
   %h = trunc i128 %s to i64
   ret i64 %h
 }
+
+; Two limbs of OpenSSL's bn_add_words: each carry out is the sum of two
+; carries, of which `adc` reads the one of the later `add`; the earlier
+; carry's flags do not live across the later `add`, which reads its sum.
+define i64 @add_words(ptr %r, ptr %a, ptr %b, i64 %c0) {
+  %a0 = load i64, ptr %a
+  %s0 = add i64 %a0, %c0
+  %k0 = icmp ult i64 %s0, %c0
+  %z0 = zext i1 %k0 to i64
+  %b0 = load i64, ptr %b
+  %t0 = add i64 %s0, %b0
+  %j0 = icmp ult i64 %t0, %s0
+  %y0 = zext i1 %j0 to i64
+  %c1 = add nuw nsw i64 %y0, %z0
+  store i64 %t0, ptr %r
+  %pa = getelementptr inbounds i8, ptr %a, i64 8
+  %a1 = load i64, ptr %pa
+  %s1 = add i64 %c1, %a1
+  %k1 = icmp ult i64 %s1, %c1
+  %z1 = zext i1 %k1 to i64
+  %pb = getelementptr inbounds i8, ptr %b, i64 8
+  %b1 = load i64, ptr %pb
+  %t1 = add i64 %s1, %b1
+  %j1 = icmp ult i64 %t1, %s1
+  %y1 = zext i1 %j1 to i64
+  %c2 = add nuw nsw i64 %y1, %z1
+  %pr = getelementptr inbounds i8, ptr %r, i64 8
+  store i64 %t1, ptr %pr
+  ret i64 %c2
+}

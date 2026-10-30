@@ -4044,6 +4044,69 @@ def _match_carry_term(value: Value) -> tuple[Operation, int] | None:
     return g.operation(condition), sign
 
 
+def _schedulable_carry_term(lhs: Value, rhs: Value) -> tuple[Operation, int] | None:
+    """`_match_carry_term(rhs)`, unless its carry is that of a sum (an
+    `add`'s flags, `_add_carry_flags()`) that `lhs` is computed from.
+
+    The `adc` reads the flags of that `add`, which cannot be computed again,
+    and `lhs` would have to be computed in between, as in `zext(s + b <u s)
+    + zext(s <u c)` matched the wrong way round: the carry out of `s` read
+    after the `add` of `s + b` set the flags anew. The sum itself is fine.
+    """
+    term = _match_carry_term(rhs)
+    if term is None:
+        return None
+    total = _carry_sum(term[0])
+    if total is None or lhs is total:
+        return term
+    return None if _computed_from(lhs, total) else term
+
+
+def _carry_sum(icmp: Operation) -> Value | None:
+    """The sum `icmp` compares with one of its operands, unsigned, whose
+    carry it is (`_add_carry_flags()`), or None."""
+    if icmp.name is not generic_ops.I_ICmp:
+        return None
+    lhs, rhs = g.data_inputs(icmp)
+    pred = g.attr(icmp, "pred")
+    if pred in (LLVMPredicate.ULT, LLVMPredicate.UGE):
+        total, operand = lhs, rhs
+    elif pred in (LLVMPredicate.UGT, LLVMPredicate.ULE):
+        total, operand = rhs, lhs
+    else:
+        return None
+    if not g.matches(total, generic_ops.I_Add):
+        return None
+    if not any(_same_operand(operand, o) for o in g.data_inputs(g.operation(total))):
+        return None
+    return total
+
+
+# Values `_computed_from()` visits before it gives up and says yes.
+_COMPUTED_FROM_LIMIT = 4096
+
+
+def _computed_from(value: Value, source: Value) -> bool:
+    """Whether `value` reads `source`, through data or state, within the
+    block of `source`; true as well where that takes too long to say."""
+    block = g.value_block(source)
+    pending = [value]
+    seen: set[Value] = set()
+    while pending:
+        current = pending.pop()
+        if current is source:
+            return True
+        if current in seen or not isinstance(current.owner, Operation):
+            continue
+        if g.value_block(current) is not block:
+            continue
+        seen.add(current)
+        if len(seen) > _COMPUTED_FROM_LIMIT:
+            return True
+        pending.extend(operand.value for operand in current.owner.operands)
+    return False
+
+
 def _isel_carry_arithmetic(
     ctx: X86ISel, operation: Operation, *, subtract: bool
 ) -> Value | None:
@@ -4058,14 +4121,14 @@ def _isel_carry_arithmetic(
     reads, the `adc` (`sbb`) computes it: `adc y, x`, as LLVM's DAG combiner
     folds an addition into the ADDCARRY of its carry.
     """
-    lhs, rhs = g.data_inputs(operation)
     bits = g.attr(operation, "operation_bits") or _gpr_bits(operation.results[0])
     if bits not in (32, 64):
         return None
-    term = _match_carry_term(rhs)
+    lhs, rhs = g.data_inputs(operation)
+    term = _schedulable_carry_term(lhs, rhs)
     if term is None and not subtract:
         lhs, rhs = rhs, lhs
-        term = _match_carry_term(rhs)
+        term = _schedulable_carry_term(lhs, rhs)
     if term is None:
         return None
     icmp, sign = term

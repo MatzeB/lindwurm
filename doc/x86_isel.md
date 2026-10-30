@@ -1821,6 +1821,13 @@ one `adc $0` in place of `setb`, `movzx` and `add`.
   the overflow of an UADDO. Such a sum is selected as an `add`, not a LEA
   (`_carry_compared()`). OpenSSL's portable bignum loops,
   `bn_mul_add_words` among them, compute every carry so.
+- Such flags cannot be computed again: the `add` has a sum to deliver. An
+  `adc` reads them only where the other operand is not computed from that
+  sum (`_schedulable_carry_term()`), else the operand's own flags would
+  come in between. `bn_add_words` sums two carries per limb,
+  `zext(s + b <u s) + zext(s <u c)`: the `adc` takes the later carry, of
+  `s + b`, and adds the earlier one, which `setb` saved, as llc does. The
+  walk back from the operand gives up on huge blocks and keeps `setcc`.
 - The `adc`/`sbb` reads EFLAGS, so placement leaves it where the comparison
   is; the scheduler orders it after the other readers of those flags.
 
