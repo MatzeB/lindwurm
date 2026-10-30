@@ -205,7 +205,6 @@ func @pairs_to_mask {
 // 	cmovnel	%ecx, %eax
 // 	vpinsrd	$2, %eax, %xmm2, %xmm2
 // 	vpextrd	$3, %xmm1, %eax
-// 	andl	$3, %edi
 // 	shrl	$1, %edi
 // 	testb	$1, %dil
 // 	vpextrd	$3, %xmm0, %ecx
@@ -412,12 +411,10 @@ func @lshr_i48 {
 // 	movabsq	$281474976710655, %rcx
 // 	andq	%rcx, %rax
 // 	shrq	$4, %rax
-// 	andq	%rcx, %rax
 // 	vmovq	%rax, %xmm1
 // 	vpextrq	$1, %xmm0, %rax
 // 	andq	%rcx, %rax
 // 	shrq	$8, %rax
-// 	andq	%rcx, %rax
 // 	vpinsrq	$1, %rax, %xmm1, %xmm0
 // 	retq
 // 	.cfi_endproc
@@ -475,7 +472,6 @@ func @load_i2 {
 // 	movl	%eax, %ecx
 // 	andl	$3, %ecx
 // 	shrl	$6, %eax
-// 	andl	$3, %eax
 // 	shll	$4, %eax
 // 	orl	%ecx, %eax
 // 	retq

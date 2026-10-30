@@ -70,10 +70,9 @@ func @lshr_word {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state, %10:x.gr64<sub_32bit> = x.MOVZX32rm16 [(#1)] %0:state, %1:x.gr64
 //     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SHR32ri [2] %10:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit> = x.MOVZX32rr16 %11:x.gr64<sub_16bit>
 //     x.RET64
-//     > ^exit %9, %13, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %9, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @lshr_byte {
@@ -91,10 +90,9 @@ func @lshr_byte {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
 //     %9:state, %10:x.gr64<sub_32bit> = x.MOVZX32rm8 [(#1)] %0:state, %1:x.gr64
 //     %11:x.gr64<sub_32bit>, %12:x.eflags = x.SHR32ri [3] %10:x.gr64<sub_32bit>
-//     %13:x.gr64<sub_32bit> = x.MOVZX32rr8 %11:x.gr64<sub_8bit>
 //     x.RET64
-//     > ^exit %9, %13, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%14:state, %15:x.rax, %16:x.rsp, %17:x.rbx, %18:x.rbp, %19:x.r12, %20:x.r13, %21:x.r14, %22:x.r15):
+//     > ^exit %9, %11, %2, %3, %4, %5, %6, %7, %8
+//   ^exit(%13:state, %14:x.rax, %15:x.rsp, %16:x.rbx, %17:x.rbp, %18:x.r12, %19:x.r13, %20:x.r14, %21:x.r15):
 // }
 // ```
 func @mixed_word {
@@ -122,12 +120,11 @@ func @mixed_word {
 //     %13:x.gr64<sub_32bit> = x.MOVSX32rr16 %12:x.gr64<sub_16bit>
 //     %14:x.gr64<sub_32bit>, %15:x.eflags = x.SAR32ri [2] %13:x.gr64<sub_32bit>
 //     %16:x.gr64<sub_32bit> = x.MOVSX32rr16 %14:x.gr64<sub_16bit>
-//     %17:x.gr64, %18:x.eflags = x.SHL64ri [32] %21:x.gr64
+//     %17:x.gr64, %18:x.eflags = x.SHL64ri [32] %19:x.gr64
 //     %19:x.gr64<sub_32bit>, %20:x.eflags = x.SHR32ri [3] %12:x.gr64<sub_32bit>
-//     %21:x.gr64<sub_32bit> = x.MOVZX32rr16 %19:x.gr64<sub_16bit>
 //     x.RET64
 //     > ^exit %11, %9, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%22:state, %23:x.rax, %24:x.rsp, %25:x.rbx, %26:x.rbp, %27:x.r12, %28:x.r13, %29:x.r14, %30:x.r15):
+//   ^exit(%21:state, %22:x.rax, %23:x.rsp, %24:x.rbx, %25:x.rbp, %26:x.r12, %27:x.r13, %28:x.r14, %29:x.r15):
 // }
 // ```
 func @signed_majority {
@@ -151,19 +148,18 @@ func @signed_majority {
 // ```output
 // func @signed_majority {
 //   ^entry(%0:state, %1:x.rdi, %2:x.rsp, %3:x.rbx, %4:x.rbp, %5:x.r12, %6:x.r13, %7:x.r14, %8:x.r15):
-//     %9:x.gr64<sub_32bit>, %10:x.eflags = x.XOR32rr %11:x.gr64<sub_32bit>, %18:x.gr64<sub_32bit>
-//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.XOR32rr %21:x.gr64<sub_32bit>, %24:x.gr64<sub_32bit>
+//     %9:x.gr64<sub_32bit>, %10:x.eflags = x.XOR32rr %11:x.gr64<sub_32bit>, %16:x.gr64<sub_32bit>
+//     %11:x.gr64<sub_32bit>, %12:x.eflags = x.XOR32rr %20:x.gr64<sub_32bit>, %23:x.gr64<sub_32bit>
 //     %13:state, %14:x.gr64<sub_32bit> = x.MOVSX32rm16 [(#1)] %0:state, %1:x.gr64
 //     %15:x.gr64<sub_32bit> = x.MOVZX32rr16 %14:x.gr64<sub_16bit>
 //     %16:x.gr64<sub_32bit>, %17:x.eflags = x.SHR32ri [2] %15:x.gr64<sub_32bit>
-//     %18:x.gr64<sub_32bit> = x.MOVZX32rr16 %16:x.gr64<sub_16bit>
-//     %19:x.gr64<sub_32bit>, %20:x.eflags = x.SAR32ri [1] %14:x.gr64<sub_32bit>
-//     %21:x.gr64<sub_32bit> = x.MOVSX32rr16 %19:x.gr64<sub_16bit>
-//     %22:x.gr64<sub_32bit>, %23:x.eflags = x.SAR32ri [3] %14:x.gr64<sub_32bit>
-//     %24:x.gr64<sub_32bit> = x.MOVSX32rr16 %22:x.gr64<sub_16bit>
+//     %18:x.gr64<sub_32bit>, %19:x.eflags = x.SAR32ri [1] %14:x.gr64<sub_32bit>
+//     %20:x.gr64<sub_32bit> = x.MOVSX32rr16 %18:x.gr64<sub_16bit>
+//     %21:x.gr64<sub_32bit>, %22:x.eflags = x.SAR32ri [3] %14:x.gr64<sub_32bit>
+//     %23:x.gr64<sub_32bit> = x.MOVSX32rr16 %21:x.gr64<sub_16bit>
 //     x.RET64
 //     > ^exit %13, %9, %2, %3, %4, %5, %6, %7, %8
-//   ^exit(%25:state, %26:x.rax, %27:x.rsp, %28:x.rbx, %29:x.rbp, %30:x.r12, %31:x.r13, %32:x.r14, %33:x.r15):
+//   ^exit(%24:state, %25:x.rax, %26:x.rsp, %27:x.rbx, %28:x.rbp, %29:x.r12, %30:x.r13, %31:x.r14, %32:x.r15):
 // }
 // ```
 func @shift_count {

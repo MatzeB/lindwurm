@@ -1,0 +1,134 @@
+// RUN: --start-before=isel.infinite_loops.end_infinite_loops
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare void @take_bool(i1 zeroext)
+declare void @take_byte(i8 zeroext)
+declare void @loaded_bool(ptr)
+declare void @ranged_byte(ptr)
+declare void @wider_range(ptr)
+declare void @wrapping_range(ptr)
+declare void @extended_parameter(i8 zeroext)
+declare void @plain_parameter(i8)
+declare void @top_bit(i8)
+}
+g = import generic
+func @loaded_bool {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %take_bool:llvm<ptr> = g.global [@take_bool]
+    %byte:llvm<i8>, %1:state = g.load [align=1, range=(0, 2)] %p, %0
+    %bool:llvm<i1> = g.trunc [flags=("nuw")] %byte
+    %2:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// loaded_bool:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %edi
+// 	jmp	take_bool@PLT
+// 	.cfi_endproc
+// ```
+func @ranged_byte {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %take_bool:llvm<ptr> = g.global [@take_bool]
+    %byte:llvm<i8>, %1:state = g.load [align=1, range=(0, 2)] %p, %0
+    %bool:llvm<i1> = g.trunc %byte
+    %2:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// ranged_byte:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %edi
+// 	jmp	take_bool@PLT
+// 	.cfi_endproc
+// ```
+func @wider_range {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %take_bool:llvm<ptr> = g.global [@take_bool]
+    %byte:llvm<i8>, %1:state = g.load [align=1, range=(0, 3)] %p, %0
+    %bool:llvm<i1> = g.trunc %byte
+    %2:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// wider_range:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %edi
+// 	andl	$1, %edi
+// 	jmp	take_bool@PLT
+// 	.cfi_endproc
+// ```
+func @wrapping_range {
+  ^entry(%0:state, %p:llvm<ptr>):
+    %take_bool:llvm<ptr> = g.global [@take_bool]
+    %byte:llvm<i8>, %1:state = g.load [align=1, range=(-1, 1)] %p, %0
+    %bool:llvm<i1> = g.trunc %byte
+    %2:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// wrapping_range:
+// 	.cfi_startproc
+// 	movzbl	(%rdi), %edi
+// 	andl	$1, %edi
+// 	jmp	take_bool@PLT
+// 	.cfi_endproc
+// ```
+func @extended_parameter {
+  ^entry(%0:state, %byte:llvm<i8>):
+    %take_bool:llvm<ptr> = g.global [@take_bool]
+    %bool:llvm<i1> = g.trunc [flags=("nuw")] %byte
+    %1:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// extended_parameter:
+// 	.cfi_startproc
+// 	jmp	take_bool@PLT
+// 	.cfi_endproc
+// ```
+func @plain_parameter {
+  ^entry(%0:state, %byte:llvm<i8>):
+    %take_bool:llvm<ptr> = g.global [@take_bool]
+    %bool:llvm<i1> = g.trunc [flags=("nuw")] %byte
+    %1:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i1)">] %take_bool, %bool, %0
+    g.return
+    > ^exit %1
+  ^exit(%2:state):
+}
+// ```output
+// plain_parameter:
+// 	.cfi_startproc
+// 	andl	$1, %edi
+// 	jmp	take_bool@PLT
+// 	.cfi_endproc
+// ```
+func @top_bit {
+  ^entry(%0:state, %byte:llvm<i8>):
+    %take_byte:llvm<ptr> = g.global [@take_byte]
+    %1:llvm<i8> = g.iconst [7]
+    %bit:llvm<i8> = g.lshr %byte, %1
+    %2:state = g.call [argument_attributes=((Attribute(name="zeroext", argument=null, is_string=false))), function_type=llvm<"void (i8)">] %take_byte, %bit, %0
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// top_bit:
+// 	.cfi_startproc
+// 	movzbl	%dil, %edi
+// 	shrl	$7, %edi
+// 	jmp	take_byte@PLT
+// 	.cfi_endproc
+// ```

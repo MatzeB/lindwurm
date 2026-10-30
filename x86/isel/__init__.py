@@ -28,6 +28,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from ir.print import format_operation_name
 from isel import generic_ops
 from isel import matchers as g
+from isel.abi_extensions import ExtensionKind as ABIExtensionKind
 from isel.alloca_lifetime import has_scoped_lifetime
 from isel.branch_conditions import logical_parts
 from isel.calling_convention import StackBlock
@@ -50,6 +51,7 @@ from isel.isel import (
     isel_set_or_enqueue,
     make_operand_constraint,
 )
+from isel.legalize import known_extended
 from isel.magic_division import (
     bounded_unsigned_division,
     exact_division,
@@ -72,7 +74,13 @@ from llvm_ir.constants import UndefValue as LLVMUndefValue
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.function import Function as LLVMFunction
 from llvm_ir.globals import GlobalValue as LLVMGlobalValue
-from llvm_ir.instructions import FLAG_DISJOINT, FLAG_EXACT, FLAG_NNEG, TailCallKind
+from llvm_ir.instructions import (
+    FLAG_DISJOINT,
+    FLAG_EXACT,
+    FLAG_NNEG,
+    FLAG_NUW,
+    TailCallKind,
+)
 from llvm_ir.instructions import Predicate as LLVMPredicate
 from llvm_ir.target import ObjectFormat
 from llvm_ir.types import FunctionType as LLVMFunctionType
@@ -5303,6 +5311,51 @@ def _isel_sext(ctx: X86ISel, llvm_sext: Operation) -> Value | Forward:
     return _isel_ext_impl(ctx, llvm_sext, op_r, op_m)
 
 
+def _range_fits(value: Value, bits: int) -> bool:
+    """Whether the `range` metadata of the operation defining `value` keeps
+    it below `1 << bits`, unsigned. The bounds are normalized signed values
+    of its width: a pair that wraps or reaches the sign bit has a negative
+    one and fails."""
+    owner = value.owner
+    pairs = g.attr(owner, "range") if isinstance(owner, Operation) else None
+    if not pairs or len(pairs) % 2:
+        return False
+    return all(
+        0 <= lower < upper <= 1 << bits
+        for lower, upper in zip(pairs[::2], pairs[1::2], strict=True)
+    )
+
+
+def _zero_after_truncation(
+    ctx: X86ISel, source_value: Value, from_bits: int, to_bits: int
+) -> bool:
+    """Whether `source_value` truncates a value that fits in `from_bits`, as
+    the truncation's `nuw` flag or the range metadata of its source says,
+    in a register that is zero up to `to_bits`: then its zero extension is
+    that register. A `bool` loaded and truncated to `i1` for a `zeroext`
+    argument is a `movzbl` alone, as llc's known bits of the load make it."""
+    if not g.matches(source_value, generic_ops.I_Trunc):
+        return False
+    truncation = g.operation(source_value)
+    inner = truncation.operands[0].value
+    inner_type = g.value_type(inner)
+    if not isinstance(inner_type, LLVMIntegerType) or not (
+        (g.attr(truncation, "flags") or 0) & FLAG_NUW or _range_fits(inner, from_bits)
+    ):
+        return False
+    if to_bits <= inner_type.bits or known_extended(
+        inner, ABIExtensionKind.ZERO, to_bits
+    ):
+        return True
+    if ctx.extensions is None:
+        return False
+    value = _isel_value_now(ctx, inner)
+    width = 64 if to_bits > 32 else 32
+    return value is not None and ctx.extensions.is_extended(
+        value, inner_type.bits, ExtensionKind.ZERO, width
+    )
+
+
 def _isel_zext(ctx: X86ISel, llvm_zext: Operation) -> Value | Forward:
     if (result := _isel_specialized_value(ctx, llvm_zext)) is not None:
         return result
@@ -5318,6 +5371,7 @@ def _isel_zext(ctx: X86ISel, llvm_zext: Operation) -> Value | Forward:
         _already_extended(
             ctx, source_value, from_bits, to_bits, ExtensionKind.ZERO, llvm_zext
         )
+        or _zero_after_truncation(ctx, source_value, from_bits, to_bits)
         or _demanded_low_bits(g.result_value(llvm_zext)) <= from_bits
     ):
         return Forward(source_value)

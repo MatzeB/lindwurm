@@ -89,8 +89,13 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
   63; `movzx`/`movsx` extend from 8 or 16 bits and pass a narrower fact of
   their operand on; `setcc` leaves 0 or 1 in the low byte; `and` with a low
   mask, constants and right shifts by a constant leave the bits above them
-  defined. `_isel_extended()`, `sext` and `zext` skip an extension that is
-  already true (a `zext` then forwards its operand), and combine removes the
+  defined, and `shr` moves its operand's zero extension down. `_isel_extended()`,
+  `sext` and `zext` skip an extension that is
+  already true (a `zext` then forwards its operand). A `zext` of a `trunc`
+  does so too where the truncated value fits, by the `nuw` flag or the range
+  metadata of its load, and its register is zero above it: a C `bool` loaded
+  and passed as a `zeroext i1` argument is a `movzbl` alone, as in llc
+  (`_zero_after_truncation()`). Combine removes the
   `movzx`, `movsx`, `movl %r, %r` and masking `and` that turn out redundant
   once block arguments are known — a 32-bit loop variable extended to 64
   bits, for instance. Operations whose low result bits depend only on

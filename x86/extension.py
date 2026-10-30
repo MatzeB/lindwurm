@@ -11,9 +11,9 @@ The rules of `x86_extension_rule()` for `isel/extension.py`:
 - `and` with a mask of low bits clears everything above the mask.
 - A constant is extended from as few bits as it needs.
 - A right shift by a constant clears (`shr`) or copies the sign into (`sar`)
-  the bits it shifts in from the top; a left shift by a constant, or an
-  `lea` of just a scaled index, moves a zero extension of its operand up by
-  as many bits.
+  the bits it shifts in from the top, and `shr` moves a zero extension of
+  its operand down by as many bits; a left shift by a constant, or an `lea`
+  of just a scaled index, moves one up.
 - `movmsk` writes one bit per lane, zero above them, and `pextrb`/`pextrw`
   the lane's 8 or 16 bits.
 - `setcc` writes 0 or 1 into the low byte, which is zero from bit 1 on
@@ -191,8 +191,13 @@ def x86_extension_rule(result: Value, known: KnownExtensions) -> Extensions:
     elif name in (I_SHR32ri, I_SHR64ri) and result is operation.results[0]:
         width = 32 if name is I_SHR32ri else 64
         count = properties.src2 % width
-        if count:
-            facts.append(Extension(width - count, ZERO))
+        bits = _zero_bits(known, _operand(result, 0), width)
+        if bits is not None:
+            bits = max(bits - count, 0)
+        if count and (bits is None or bits > width - count):
+            bits = width - count
+        if bits is not None and bits < width:
+            facts.append(Extension(bits, ZERO))
     elif name in (I_SHL32ri, I_SHL64ri) and result is operation.results[0]:
         width = 32 if name is I_SHL32ri else 64
         count = properties.src2 % width

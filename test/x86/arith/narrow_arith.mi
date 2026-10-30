@@ -178,10 +178,9 @@ func @add_lshr {
 //     %10:x.gr64<sub_32bit>, %11:x.eflags = x.ADD32rr %1:x.gr64<sub_32bit>, %2:x.gr64<sub_32bit>
 //     %12:x.gr64<sub_32bit> = x.MOVZX32rr8 %10:x.gr64<sub_8bit>
 //     %13:x.gr64<sub_32bit>, %14:x.eflags = x.SHR32ri [3] %12:x.gr64<sub_32bit>
-//     %15:x.gr64<sub_32bit> = x.MOVZX32rr8 %13:x.gr64<sub_8bit>
 //     x.RET64
-//     > ^exit %0, %15, %3, %4, %5, %6, %7, %8, %9
-//   ^exit(%16:state, %17:x.rax, %18:x.rsp, %19:x.rbx, %20:x.rbp, %21:x.r12, %22:x.r13, %23:x.r14, %24:x.r15):
+//     > ^exit %0, %13, %3, %4, %5, %6, %7, %8, %9
+//   ^exit(%15:state, %16:x.rax, %17:x.rsp, %18:x.rbx, %19:x.rbp, %20:x.r12, %21:x.r13, %22:x.r14, %23:x.r15):
 // }
 // ```
 func @add_store {
