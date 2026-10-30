@@ -45,6 +45,10 @@ from .operands import (
 )
 
 _REPEATABLE_COMPARISONS = frozenset(COMPARISON_OF_SUBTRACTION.values()) | {
+    ins.I_CMP8rr,
+    ins.I_CMP8ri,
+    ins.I_CMP16rr,
+    ins.I_CMP16ri,
     ins.I_TEST8rr,
     ins.I_TEST16rr,
     ins.I_TEST32rr,

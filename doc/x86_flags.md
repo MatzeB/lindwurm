@@ -56,8 +56,8 @@ and frames set up in the exit and elsewhere.
 
 The scheduler rematerializes the other cross-block flags so allocation need
 not spill EFLAGS. After allocation and late SETCC fixup, `reuse_surviving_comparisons()`
-in `x86/flags.py` removes a repeated register CMP/TEST when its exact flags
-still survive. A bounded backward walk follows only unique predecessors and
+in `x86/flags.py` removes a repeated register CMP/TEST of any width when its
+exact flags still survive. A bounded backward walk follows only unique predecessors and
 stops at joins, cycles, EFLAGS block arguments and any flags definition or
 clobber. This covers a search loop's CMP/JB followed by CMP/JNE on its exit.
 

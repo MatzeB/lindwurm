@@ -37,6 +37,45 @@ func @exit_flags scheduled registers_assigned {
 // }
 // ```
 
+func @byte_flags_two_edges_away scheduled registers_assigned {
+  ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+    %f:x.eflags = x.CMP8rr %a:x.gr64<sub_8bit>, %b:x.gr64<sub_8bit>
+    x.JCC_1 [$x.equal] %f:x.eflags
+    > ^again %s
+    > ^middle %s
+  ^again(%sa:state):
+    x.RET64
+    > ^exit %sa
+  ^middle(%sm:state):
+    x.JMP_1
+    > ^differ %sm
+  ^differ(%sd:state):
+    %h:x.eflags = x.CMP8rr %a:x.gr64<sub_8bit>, %b:x.gr64<sub_8bit>
+    %bit:x.gr8[x.al] = x.SETCCr [$x.above] %h:x.eflags
+    x.RET64
+    > ^exit %sd
+  ^exit(%se:state):
+}
+// ```output
+// func @byte_flags_two_edges_away scheduled registers_assigned {
+//   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
+//     %f:x.eflags = x.CMP8rr %a:x.gr64<sub_8bit>, %b:x.gr64<sub_8bit>
+//     x.JCC_1 [$x.equal] %f:x.eflags
+//     > ^again %s
+//     > ^middle %s
+//   ^again(%sa:state):
+//     x.RET64
+//     > ^exit %sa
+//   ^middle(%sm:state):
+//     x.JMP_1
+//     > ^differ %sm
+//   ^differ(%sd:state):
+//     %bit:x.gr8[x.al] = x.SETCCr [$x.above] %f:x.eflags
+//     x.RET64
+//     > ^exit %sd
+//   ^exit(%se:state):
+// }
+// ```
 func @clobbered scheduled registers_assigned {
   ^entry(%s:state, %a:x.rdi, %b:x.rsi):
     %f:x.eflags = x.CMP64rr %a:x.gr64, %b:x.gr64
