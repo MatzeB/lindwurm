@@ -57,7 +57,7 @@ reports and the instruction database. `gcc@ARG` appends options, as in
 ```sh
 nice -n 19 taskset -c 4-15 .venv/bin/python scripts/bench.py \
   --state ~/my_bench_state -e '' --code-bytes -c llpc -c llc -c gcc \
-  --external-flake zstd=~/dev/zstd_bench MultiSource/Applications/sqlite3 zstd/test
+  --external-flake zstd=~/dev/compilerbench/zstd MultiSource/Applications/sqlite3 zstd/test
 ```
 
 - **Sources.** gcc reads the translation units the IR is made from, with
@@ -260,8 +260,8 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 
 ## External suites
 
-The external suites `zstd_bench`, `zlib_bench`, `bzip2_bench`,
-`xz_bench`, `openssl_bench` and `cpython_bench` are
+The external suites in `~/dev/compilerbench`, `zstd`, `zlib`, `bzip2`,
+`xz`, `openssl` and `cpython`, each its own repository, are
 **not part of default or full benchmark rounds**. Run them only when the user
 explicitly asks for that suite. The examples below describe opt-in commands, not an
 automatic extension of the default selection.
@@ -271,7 +271,7 @@ suite flake and consumes its output as a prepared external build directory.
 PACKAGE defaults to `benchmark`; SUITE supplies the benchmark-name prefix:
 
 ```sh
-python scripts/bench.py --external-flake zstd=/path/to/zstd_bench --no-run -c llc
+python scripts/bench.py --external-flake zstd=/path/to/compilerbench/zstd --no-run -c llc
 python scripts/bench.py --external-flake spec=/path/to/spec#benchmark train
 ```
 
@@ -540,14 +540,14 @@ cannot overwrite the suite's original data.
 
 ### zstd on the Silesia and Canterbury corpora
 
-`~/dev/zstd_bench` (its README has the details) is a suite in this layout:
-zstd 1.5.7's `lib/common`, `lib/compress` and `lib/decompress` compiled into
-one executable with a small C driver, without assembly (`ZSTD_DISABLE_ASM`),
-threads, legacy formats or the dictionary builder. The flake fetches zstd
-and zlib-ng's corpora collection by hash: Silesia, whose files come under
-mixed licenses and are never committed, and Canterbury's large corpus
-(text and DNA). `--external-flake zstd=~/dev/zstd_bench` runs four
-workloads, each over all fifteen files or their first bytes, all timed:
+`~/dev/compilerbench/zstd` (its README has the details) is a suite in this
+layout: zstd 1.5.7's `lib/common`, `lib/compress` and `lib/decompress` compiled
+into one executable with a small C driver, without assembly
+(`ZSTD_DISABLE_ASM`), threads, legacy formats or the dictionary builder. The
+flake fetches zstd and zlib-ng's corpora collection by hash: Silesia, whose
+files come under mixed licenses and are never committed, and Canterbury's large
+corpus (text and DNA). `--external-flake zstd=~/dev/compilerbench/zstd` runs
+four workloads, each over all fifteen files or their first bytes, all timed:
 
 | Workload | What it does |
 | --- | --- |
@@ -577,63 +577,64 @@ DynamoRIO supports that code on capable hardware. For explicit
 
 ### zlib on the shared compression corpora
 
-`~/dev/zlib_bench` is a separate repository with the same split-flake contract
-and the same restored, checksum-verified Silesia/Canterbury corpus derivation
-as `zstd_bench`. Its README records source commits, fetch hashes and licenses.
-The `sources` package supplies zlib's portable C implementation, the driver
-and compile commands; bench.py compiles them together. `workload` contains
-committed references and corpus links. There is no `bench.toml`, so every
-workload uses the timed external defaults.
+`~/dev/compilerbench/zlib` is a separate repository with the same split-flake
+contract and the same restored, checksum-verified Silesia/Canterbury corpus
+derivation as `compilerbench/zstd`. Its README records source commits, fetch
+hashes and licenses. The `sources` package supplies zlib's portable C
+implementation, the driver and compile commands; bench.py compiles them
+together. `workload` contains committed references and corpus links. There is no
+`bench.toml`, so every workload uses the timed external defaults.
 
-`--external-flake zlib=~/dev/zlib_bench` exposes `fast`, `slow`, `strategies`
-and `inflate`. They cover levels 1/6/9, default/filtered/Huffman-only/RLE
-strategies, raw/zlib/gzip wrappers, and both whole-buffer and small-chunk
-streaming inflate. Every decode is compared byte for byte; output contains
-only sizes, XXH64 checksums and status. References are regenerated deliberately
-with `nix develop -c scripts/regen-references`, with clang/GCC agreement and
-independent frame hash/decoder checks. For counts without timing, use
-`-c llpc -c llc -e '' --code-bytes --profile-summary`.
+`--external-flake zlib=~/dev/compilerbench/zlib` exposes `fast`, `slow`,
+`strategies` and `inflate`. They cover levels 1/6/9,
+default/filtered/Huffman-only/RLE strategies, raw/zlib/gzip wrappers, and both
+whole-buffer and small-chunk streaming inflate. Every decode is compared byte
+for byte; output contains only sizes, XXH64 checksums and status. References are
+regenerated deliberately with `nix develop -c scripts/regen-references`, with
+clang/GCC agreement and independent frame hash/decoder checks. For counts
+without timing, use `-c llpc -c llc -e '' --code-bytes --profile-summary`.
 
 The gzip wrapper here belongs to zlib. GNU gzip is a different program and
 code base, and would need its own separately requested suite.
 
 ### bzip2 on the shared compression corpora
 
-`~/dev/bzip2_bench` is a separate split-flake suite using the same verified
-Silesia/Canterbury corpus derivation and restoration as zstd and zlib.
-Its README records the Sourceware stable release tag, peeled commit,
-fetch hash and licenses. The compiled target contains the portable libbz2
-sources and driver; workload references are independent of compiled variants.
+`~/dev/compilerbench/bzip2` is a separate split-flake suite using the same
+verified Silesia/Canterbury corpus derivation and restoration as zstd and zlib.
+Its README records the Sourceware stable release tag, peeled commit, fetch hash
+and licenses. The compiled target contains the portable libbz2 sources and
+driver; workload references are independent of compiled variants.
 
-`--external-flake bzip2=~/dev/bzip2_bench` exposes `blocks`, `low-work` and
-`decode`. They cover block sizes 1/5/9, default and low sorting work factors,
-normal and small-memory decoding (the CLI's `-s` path), and full/small-buffer
-streaming. Every decode is checked byte for byte, with deterministic sizes
-and XXH64 output. There is no `bench.toml`; all workloads use timed defaults.
-References are regenerated only by `nix develop -c scripts/regen-references`,
-with clang/GCC agreement and independent Python bz2, bzip2 CLI and hash checks.
-For instruction counts without timing, use
-`-c llpc -c llc -e '' --code-bytes --profile-summary`.
+`--external-flake bzip2=~/dev/compilerbench/bzip2` exposes `blocks`, `low-work`
+and `decode`. They cover block sizes 1/5/9, default and low sorting work
+factors, normal and small-memory decoding (the CLI's `-s` path), and
+full/small-buffer streaming. Every decode is checked byte for byte, with
+deterministic sizes and XXH64 output. There is no `bench.toml`; all workloads
+use timed defaults. References are regenerated only by
+`nix develop -c scripts/regen-references`, with clang/GCC agreement and
+independent Python bz2, bzip2 CLI and hash checks. For instruction counts
+without timing, use `-c llpc -c llc -e '' --code-bytes --profile-summary`.
 
 ### xz / LZMA on the shared compression corpora
 
-`~/dev/xz_bench` is a separate split-flake suite using the same verified
+`~/dev/compilerbench/xz` is a separate split-flake suite using the same verified
 Silesia/Canterbury corpus derivation as the other compression suites.
 It pins a maintained xz Git release tag by commit and hash, uses CMake on
 the Git tree, and never uses release tarball assets. Its README explains
 the source provenance relative to the backdoored tarballs and lists licenses.
 
-`--external-flake xz=~/dev/xz_bench` exposes `fast`, `normal`, `containers`,
-`filters-checks` and `decode`: LZMA2 presets including extreme, alone/raw
-LZMA1, x86 BCJ and delta chains, CRC32/CRC64/SHA256, and full/one-shot plus
-small-buffer decoding. Threading is disabled. Generic table CRCs and internal
-SHA256 are pinned; production CLMUL checksum acceleration is outside this
-comparison. The range coder remains part of the compiled library code.
-The main package pins upstream's portable-C range decoder. The optional
+`--external-flake xz=~/dev/compilerbench/xz` exposes `fast`, `normal`,
+`containers`, `filters-checks` and `decode`: LZMA2 presets including extreme,
+alone/raw LZMA1, x86 BCJ and delta chains, CRC32/CRC64/SHA256, and full/one-shot
+plus small-buffer decoding. Threading is disabled. Generic table CRCs and
+internal SHA256 are pinned; production CLMUL checksum acceleration is outside
+this comparison. The range coder remains part of the compiled library code. The
+main package pins upstream's portable-C range decoder. The optional
 `#benchmark-native-range` retains the default x86 inline assembly, with
 early-clobber outputs, which llpc builds since they are supported
-(doc/x86_isel.md, "Inline assembly"); the suite still carries the reduced
-IR reproducer of the earlier failure. Results from these packages must remain separate.
+(doc/x86_isel.md, "Inline assembly"); the suite still carries the reduced IR
+reproducer of the earlier failure. Results from these packages must remain
+separate.
 
 Every decode is compared byte for byte and output is deterministic sizes,
 XXH64 hashes and status. There is no `bench.toml`; all workloads use timed
@@ -644,23 +645,25 @@ For instruction counts without timing, use
 
 ### OpenSSL portable libcrypto on the shared corpora
 
-`~/dev/openssl_bench` is a separate split-flake suite with the same restored,
-checksum-verified Silesia/Canterbury corpus derivation. Its README records the
-current release tag, peeled Git commit, fetch hash, configuration and licenses.
-The target builds libcrypto and the driver together with `no-asm`, `no-threads`
-and `no-shared`; it excludes stock OpenSSL's assembly acceleration and disables
-unneeded protocols and algorithms. Upstream still selects C intrinsics such
-as its AVX2 base64 implementation; assembly-disabled does not mean ISA-neutral.
-All selected units remain part of compiler coverage. The README and generated
-unit manifest state the source count and the skipped assembly files.
+`~/dev/compilerbench/openssl` is a separate split-flake suite with the same
+restored, checksum-verified Silesia/Canterbury corpus derivation. Its README
+records the current release tag, peeled Git commit, fetch hash, configuration
+and licenses. The target builds libcrypto and the driver together with `no-asm`,
+`no-threads` and `no-shared`; it excludes stock OpenSSL's assembly acceleration
+and disables unneeded protocols and algorithms. Upstream still selects C
+intrinsics such as its AVX2 base64 implementation; assembly-disabled does not
+mean ISA-neutral. All selected units remain part of compiler coverage. The
+README and generated unit manifest state the source count and the skipped
+assembly files.
 
-`--external-flake openssl=~/dev/openssl_bench` covers AES CBC/CTR/GCM with both
-key sizes, ChaCha20-Poly1305, SHA and BLAKE2 hashes/HMAC, fixed-key RSA signing,
-RFC6979 ECDSA, X25519, ECDH and constant-time bignum exponentiation. Cipher
-round trips compare every byte; authenticated modes reject modified tags.
-Committed vectors and corpus outputs contain deterministic checksums, digests,
-signatures and secrets. Fixed test keys/nonces and fixed-seed TEST-RAND blinding
-avoid crypto OS entropy in measured paths; this is a test configuration.
+`--external-flake openssl=~/dev/compilerbench/openssl` covers AES CBC/CTR/GCM
+with both key sizes, ChaCha20-Poly1305, SHA and BLAKE2 hashes/HMAC, fixed-key
+RSA signing, RFC6979 ECDSA, X25519, ECDH and constant-time bignum
+exponentiation. Cipher round trips compare every byte; authenticated modes
+reject modified tags. Committed vectors and corpus outputs contain deterministic
+checksums, digests, signatures and secrets. Fixed test keys/nonces and
+fixed-seed TEST-RAND blinding avoid crypto OS entropy in measured paths; this is
+a test configuration.
 
 There is no `bench.toml`; workloads use substantial fixed repetition counts
 and timed external defaults. References are regenerated deliberately with
@@ -681,12 +684,12 @@ it is outside default and full benchmark rounds and runs only on user request.
 
 ### CPython fixed-work pyperformance kernels
 
-`~/dev/cpython_bench` is a separate split-flake suite for the portable CPython
-interpreter running curated stdlib-only pyperformance kernels. Its README
-records the release/tag commits, licenses, selected C units, interpreter
-configuration and fixed work. The measured executable is the interpreter
-built from the common IR, including its static builtin modules; the harness
-does not substitute a host Python or prebuilt libpython.
+`~/dev/compilerbench/cpython` is a separate split-flake suite for the portable
+CPython interpreter running curated stdlib-only pyperformance kernels. Its
+README records the release/tag commits, licenses, selected C units, interpreter
+configuration and fixed work. The measured executable is the interpreter built
+from the common IR, including its static builtin modules; the harness does not
+substitute a host Python or prebuilt libpython.
 
 The GIL build uses computed gotos, with shared libraries, PGO, LTO, JIT and
 the experimental tail-call interpreter disabled. The latter is opt-in and
@@ -707,7 +710,7 @@ deliberate, through `nix develop -c scripts/regen-references`, requiring native
 clang/GCC agreement, repeat output and independent mathematical checks.
 
 ```sh
-python scripts/bench.py --external-flake cpython=~/dev/cpython_bench \
+python scripts/bench.py --external-flake cpython=~/dev/compilerbench/cpython \
   -c llpc -c llc -e '' --code-bytes --profile-summary
 ```
 
@@ -1319,7 +1322,7 @@ and fails on unexplained differences or mismatched executable identities:
 
 ```sh
 python scripts/profile_compare.py --out /tmp/profiles -- \
-  --external-flake function=~/dev/function_bench -c llc --march x86-64-v3 \
+  --external-flake function=~/dev/compilerbench/function -c llc --march x86-64-v3 \
   function/fib/test
 # Or compare existing runs without executing them again:
 python scripts/profile_compare.py --out /tmp/comparison \

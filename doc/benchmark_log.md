@@ -38,6 +38,9 @@ of the pinned core was busy. Unless an entry says otherwise:
   several times the usual branch misses with the same code; the median keeps
   it out. Entries before 2026-09-26 are single-position measurements and
   may be off by as much as the change they measure.
+- **External suites**: entries name them `~/dev/<name>_bench`; since
+  2026-10-31 they are `~/dev/compilerbench/<name>`, whose history keeps the
+  commits the entries name.
 
 
 

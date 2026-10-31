@@ -388,7 +388,7 @@ start around the inner loop).
 **Result.** On SPEC and zstd the cost split alone beats `evict-density`
 and its variants: their gains in the zstd decoder and P7Viterbi, while
 `trymove` and `komaster_trymove` execute what the baseline does, and
-nothing on function_bench gets worse.
+nothing on `compilerbench/function` gets worse.
 Left was `do_dfa_matchpat`, which recreates a global address in its
 innermost loop. Pricing the recreation by its loop weight in full stops
 that, but its first argument, the pattern automaton, becomes the victim
@@ -698,12 +698,12 @@ gets worse and each of them is explained. The ledger:
   key, so `base=llpc` and `exp=llpc@--regalloc-experiment=NAME` compile from
   the same commit; a combination is its own configuration. llc runs beside
   them for the remaining gap.
-- **Corpus.** SPEC CPU2006's 403.gcc, 445.gobmk, 456.hmmer and
-  462.libquantum train workloads (`bench_suites/spec2006redist`), zstd
-  (`~/dev/zstd_bench`), the function kernels (`~/dev/function_bench`) and the
-  LLVM test suite, each with its output check. The test suite's default set is
-  a smoke test; a change of default needs its SingleSource and MultiSource
-  programs of every size (`--code-size all`).
+- **Corpus.** SPEC CPU2006's 403.gcc, 445.gobmk, 456.hmmer and 462.libquantum
+  train workloads (`bench_suites/spec2006redist`), zstd
+  (`~/dev/compilerbench/zstd`), the function kernels
+  (`~/dev/compilerbench/function`) and the LLVM test suite, each with its output
+  check. The test suite's default set is a smoke test; a change of default needs
+  its SingleSource and MultiSource programs of every size (`--code-size all`).
 - **Inputs.** A function that improves on one workload is checked on the
   program's other inputs too (SPEC test and ref, zstd's four), since block
   frequencies are static and the loop that a spill choice favours need not be

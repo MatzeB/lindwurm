@@ -3,9 +3,10 @@
 ## CPython portable-interpreter compiler coverage
 
 The dated CPython suite entry in `doc/benchmark_log.md` preserves the frozen
-unit audit. Reduced LLVM inputs are in `~/dev/cpython_bench/reproducers/`;
-LLVM accepts them, and llpc reproduces the reported failures. Fix these
-boundaries before claiming an interpreter instruction-count comparison:
+unit audit. Reduced LLVM inputs are in
+`~/dev/compilerbench/cpython/reproducers/`; LLVM accepts them, and llpc
+reproduces the reported failures. Fix these boundaries before claiming an
+interpreter instruction-count comparison:
 
 - **Small: recurrence sign-proof cycle.** `recurrence-cycle.ll`, reduced
   from `Python/intrinsics.c:import_star`, has a wrapping phi/add counter
@@ -187,8 +188,8 @@ zero-extended operands currently retain `imul $0` upper cross products and
 recompute a low product separately from the full multiply. Simplify the zero
 limbs before selection and share low/high results; evaluate BMI2 `mulx` after
 that. This should remove work before register allocation. The reduced IR is
-`~/dev/openssl_bench/reproducers/zext-product.ll`; the official OpenSSL entry
-in `doc/benchmark_log.md` records matched assembly and weighted evidence.
+`~/dev/compilerbench/openssl/reproducers/zext-product.ll`; the official OpenSSL
+entry in `doc/benchmark_log.md` records matched assembly and weighted evidence.
 
 Native-width div/rem sharing also stops at compatible same-block state
 edges; cross-block/effect-crossing sharing and a shared divisor load remain.
@@ -1438,14 +1439,13 @@ investigation in doc/benchmark_log.md.
   the carry flag of `ptest`: whether all lanes of a mask are set, and the
   `or` of inverted compares, which LLVM tests as the `and` of the
   compares against all ones, keep a `movmsk` or the inversions.
-- zstd (`~/dev/zstd_bench`, doc/benchmark_log.md "zstd on the Silesia and
-  Canterbury corpora") executes 4-10% more instructions than llc's code,
+- zstd (`~/dev/compilerbench/zstd`, doc/benchmark_log.md "zstd on the Silesia
+  and Canterbury corpora") executes 4-10% more instructions than llc's code,
   most in `ZSTD_decompressSequences` and
-  `HUF_decompress4X1_usingDTable_internal`. Under pressure llpc reloads the
-  same spilled table bases before each use where llc reloads them once per
-  iteration; find out why in the allocator before changing anything. Its
-  cycles also want a quiet machine: three of its four workloads ran
-  disturbed.
+  `HUF_decompress4X1_usingDTable_internal`. Under pressure llpc reloads the same
+  spilled table bases before each use where llc reloads them once per iteration;
+  find out why in the allocator before changing anything. Its cycles also want a
+  quiet machine: three of its four workloads ran disturbed.
 
 - Rotating loop-carried copies now preserve the old value into its free
   header home before defining its successor (`_move_carried_value()` in
