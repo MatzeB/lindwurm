@@ -1419,12 +1419,23 @@ def legalize_x86_vectors(
     features = policy.features
     expanded = _run_rules(ctx, *zero_test_rules(features))
     expanded = lower_wide_integer_bitcasts(function) or expanded
-    expanded = _run_rules(ctx, R_COMPOSE_SHUFFLE_CHAINS) or expanded
-    expanded = _run_rules(ctx, word_product_rule(features)) or expanded
-    expanded = _run_rules(ctx, *VECTOR_INTRINSIC_RULES) or expanded
+    # One scan: a word product reads the shuffles composed before it, and a
+    # reduction the shuffles and products before it; the calls' keys are
+    # disjoint, and none of the rules matches what another one emits.
+    expanded = (
+        _run_rules(
+            ctx,
+            R_COMPOSE_SHUFFLE_CHAINS,
+            word_product_rule(features),
+            *VECTOR_INTRINSIC_RULES,
+            R_REDUCE_WITHOUT_PERMUTATIONS,
+            vector_round_rule(policy),
+        )
+        or expanded
+    )
+    # After the intrinsics: a vector umul/smul.with.overflow of words
+    # expands into the products of dwords whose high halves this takes.
     expanded = _run_rules(ctx, word_high_product_rule(features)) or expanded
-    expanded = _run_rules(ctx, R_REDUCE_WITHOUT_PERMUTATIONS) or expanded
-    expanded = _run_rules(ctx, vector_round_rule(policy)) or expanded
     vectors = X86VectorLegalization(features)
     expanded = expand_vector_operations(function, vectors) or expanded
     _convert_through_dwords(function)

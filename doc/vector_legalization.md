@@ -299,9 +299,15 @@ local rewrites, and x86's combines before legalization (zero tests, word
 products, shuffle chains, permuted reductions, vector `llvm.round`, the
 narrowed truncations and the `movmsk` pairs after it), are rewrite rules
 (doc/isel.md, "Registered rewrites"): `R_*` constants, or functions that
-bind target features. `legalize_x86_vectors()` runs each in a scan of its
-own, in the order they ran in as separate passes, so each sees what the one
-before made:
+bind target features. `legalize_x86_vectors()` runs them in the order they
+ran in as separate passes, so each sees what the ones before made, and
+shares a scan where that changes nothing: the shuffle chains, word
+products, vector intrinsics, permuted reductions and vector `llvm.round`
+take one, since each reads only what comes before it in the function and
+none matches what another emits. The word high products follow in a scan
+of their own, as they read the products a vector `with.overflow` of words
+expands into; the narrowed truncations and the truncations as shuffles
+keep theirs, as the latter take the truncations the former make:
 
 - `rewrite_masked_memory()` (`isel/masked_memory.py`): masked loads and
   stores, gathers and scatters, all-active gathers included (step 6): one
