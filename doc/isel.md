@@ -638,6 +638,15 @@ a defined, local, non-TLS constant global without atomic or volatile access.
 `--pure-call-state` does the same for
 an ordinary direct call with no operand bundles whose attributes guarantee
 `speculatable`, `willreturn`, `nounwind`, and `memory(none)` (or `readnone`).
+An intrinsic's attributes are those LLVM gives it by its name, which
+replace whatever its declaration says when LLVM reads a module
+(`Intrinsic::getAttributes()`, applied by `UpgradeIntrinsicFunction()`), so
+`llvm.cttz` declared without attributes is as free as clang's declaration.
+`llvm_ir/intrinsics.py` reads them from a table generated from LLVM's
+`Intrinsics.td` with the x86 tables, for the target-independent and x86
+intrinsics; it resolves overloaded names (`llvm.cttz.i32`) as
+`Intrinsic::lookupIntrinsicID()` does, and a name it does not know keeps
+its declaration's attributes. The parsed declaration is left as written.
 These operations keep a state result, but the result does not enter the
 ordered chain. Their state inputs let later placement and scheduling treat
 them as independent. Arbitrary pointer loads and calls with only `readnone`

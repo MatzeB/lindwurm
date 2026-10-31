@@ -182,9 +182,9 @@ def test_invalid_overloads(
     call_type = f"{ty} ({parameters})" if "..." in parameters else ty
     source = f"""
         declare {ty} @llvm.{name}({parameters})
-        define void @bad() {{
+        define {ty} @bad() {{
             %r = call {call_type} @llvm.{name}({arguments})
-            ret void
+            ret {ty} %r
         }}
     """
     with pytest.raises(ValueError, match=f"{message} integer min/max"):

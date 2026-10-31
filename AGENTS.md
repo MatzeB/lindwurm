@@ -23,7 +23,7 @@ the task complete.
 | `ir/` | Generic MLIR-inspired IR: `Value`, `ValueProducer`, `Operation`, `Block`, `Region`, `OperationName`, `Trait`, plus `mutate.py`, `critical_edges.py`, `verify.py` and `print.py` |
 | `ir_transform/` | Passes over that IR: code placement, with function-wide CSE and target policies (`cse.py`) |
 | `graph/` | CFG utilities (postorder traversal, dominator tree, loops) |
-| `llvm_ir/` | LLVM-level data model: module, function, basic blocks, instructions, types, constants (`float_format.py` holds the bit-exact floating point encodings), globals, comdats, attribute groups, metadata, linkage |
+| `llvm_ir/` | LLVM-level data model: module, function, basic blocks, instructions, types, constants (`float_format.py` holds the bit-exact floating point encodings), globals, comdats, attribute groups, metadata, linkage; `intrinsics.py` gives the attributes LLVM assigns an intrinsic by its name |
 | `llvm_parse/` | `.ll` frontend: `scanner.py` → `tokens.py` → `parser.py` |
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
 | `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction, `branch_probability.py` LLVM's static branch probabilities |
@@ -503,8 +503,8 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   ordered — CSE and scheduling rely on it, so a new side-effecting operation
   must thread state or it will be reordered incorrectly.
 - **Generated files**: everything in `x86/gen/` (registers, instructions,
-  subtarget features and each CPU's features and tuning) and `asm2mir/gen/`
-  is produced by `make generated` from LLVM tablegen JSON dumps and is
+  subtarget features and each CPU's features and tuning), `asm2mir/gen/` and
+  `llvm_ir/gen/` (the function attributes of intrinsics) is produced by `make generated` from LLVM tablegen JSON dumps and is
   gitignored; intermediate files go to `build/`. Don't edit them. `make` builds the dump itself with the Nix
   flake's `tablegen` package (`flake.nix`, pinned by `flake.lock`, currently
   LLVM 23); see `x86/llvmtables/README`. The same flake pins bench.py's

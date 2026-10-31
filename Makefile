@@ -20,7 +20,7 @@ X86_INSTR_INFO := build/gen/X86GenInstrInfo.inc
 endif
 
 GENERATED := x86/gen/registers.py x86/gen/instructions.py x86/gen/features.py \
-	asm2mir/gen/table.json
+	asm2mir/gen/table.json llvm_ir/gen/intrinsics.py
 
 .PHONY: generated
 generated: $(GENERATED)
@@ -63,6 +63,16 @@ build/instruction_flags.json: $(X86_DUMP) $(X86_INSTR_INFO) x86/llvmtables/instr
 build/features.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
 	mkdir -p build
 	$(PYTHON) -m x86.llvmtables.filter SubtargetFeature Processor < $(X86_JSON) > $@.tmp
+	mv $@.tmp $@
+
+build/intrinsics.json: $(X86_DUMP) x86/llvmtables/filter.py Makefile
+	mkdir -p build
+	$(PYTHON) -m x86.llvmtables.filter Intrinsic IntrinsicProperty TypeInfoGen IntrinsicMemoryLocation < $(X86_JSON) > $@.tmp
+	mv $@.tmp $@
+
+llvm_ir/gen/intrinsics.py: build/intrinsics.json x86/llvmtables/make_intrinsic_defs.py Makefile
+	mkdir -p $(@D)
+	$(PYTHON) -m x86.llvmtables.make_intrinsic_defs < $< > $@.tmp
 	mv $@.tmp $@
 
 x86/gen/features.py: build/features.json x86/llvmtables/make_feature_defs.py Makefile

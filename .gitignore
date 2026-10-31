@@ -8,6 +8,7 @@ x86.json
 # Generated files
 /x86/gen/
 /asm2mir/gen/
+/llvm_ir/gen/
 
 # The TableGen dump, filtered records, and benchmark builds of scripts/bench.py
 /build/

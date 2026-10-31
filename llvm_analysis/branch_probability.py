@@ -39,6 +39,7 @@ from llvm_ir.constants import ConstantInt
 from llvm_ir.function import Function
 from llvm_ir.globals import is_local_linkage
 from llvm_ir.instructions import Predicate
+from llvm_ir.intrinsics import function_attributes
 from llvm_ir.metadata import MDString, MDTuple, Metadata, ValueAsMetadata
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.values import Value
@@ -67,15 +68,14 @@ def _swap(probabilities: tuple[int, int]) -> tuple[int, int]:
 
 
 def has_function_attribute(call: ins.CallBase, name: str) -> bool:
-    """`CallBase::hasFnAttr()`: on the call or on the function it calls."""
+    """`CallBase::hasFnAttr()`: on the call or on the function it calls,
+    an intrinsic's those LLVM gives it by its name (llvm_ir/intrinsics.py)."""
     attributes = [*call.attributes]
     for group in call.attribute_groups:
         attributes.extend(group.attributes)
     target = call.operands[ins.CallBase.OP_target]
     if isinstance(target, Function):
-        attributes.extend(target.attributes)
-        for group in target.attribute_groups:
-            attributes.extend(group.attributes)
+        attributes.extend(function_attributes(target))
     return any(
         attribute.name == name and not attribute.is_string for attribute in attributes
     )

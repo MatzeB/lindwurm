@@ -55,6 +55,7 @@ from llvm_ir.instructions import (
     Return,
     Select,
 )
+from llvm_ir.intrinsics import function_attributes
 from llvm_ir.metadata import MDTuple, ValueAsMetadata
 from llvm_ir.transform import block_labels
 from llvm_ir.types import FunctionType, IntegerType, PointerType, typ_void
@@ -227,14 +228,24 @@ def _attribute_names(
     }
 
 
-def _state_free_call(instruction: Instruction) -> bool:
+def _direct_call_attributes(instruction: Instruction) -> set[tuple[str, object]] | None:
+    """The attributes of a direct call without operand bundles, its own and
+    its callee's, an intrinsic's those LLVM gives it by its name
+    (llvm_ir/intrinsics.py); None for other instructions."""
     if not isinstance(instruction, llvm_instructions.Call) or instruction.bundles:
-        return False
+        return None
     target = instruction.operands[CallBase.OP_target]
     if not isinstance(target, Function):
+        return None
+    return _attribute_names(function_attributes(target), []) | _attribute_names(
+        instruction.attributes, instruction.attribute_groups
+    )
+
+
+def _state_free_call(instruction: Instruction) -> bool:
+    attrs = _direct_call_attributes(instruction)
+    if attrs is None:
         return False
-    attrs = _attribute_names(target.attributes, target.attribute_groups)
-    attrs |= _attribute_names(instruction.attributes, instruction.attribute_groups)
     return (
         ("speculatable", None) in attrs
         and ("willreturn", None) in attrs
@@ -244,13 +255,9 @@ def _state_free_call(instruction: Instruction) -> bool:
 
 
 def _parallel_read_call(instruction: Instruction) -> bool:
-    if not isinstance(instruction, llvm_instructions.Call) or instruction.bundles:
+    attrs = _direct_call_attributes(instruction)
+    if attrs is None:
         return False
-    target = instruction.operands[CallBase.OP_target]
-    if not isinstance(target, Function):
-        return False
-    attrs = _attribute_names(target.attributes, target.attribute_groups)
-    attrs |= _attribute_names(instruction.attributes, instruction.attribute_groups)
     return (
         ("speculatable", None) in attrs
         and ("willreturn", None) in attrs

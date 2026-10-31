@@ -87,8 +87,9 @@ Delete old run directories to reclaim space; data/ remains reusable.
 Suite IR keys include the selected sources, compiler versions, flags and
 suite commit; an LLVM suite checkout must have no staged, modified or untracked
 files. Assembly keys include compiler identity and IR contents. llpc assembly
-keys hash tracked compiler code/data and the actual x86/gen content, including
-transitive analysis/LLVM-printer dependencies and the Python interpreter.
+keys hash tracked compiler code/data and the actual x86/gen and llvm_ir/gen
+content, including transitive analysis/LLVM-printer dependencies and the
+Python interpreter.
 Docs/tests/scripts and checkout paths are excluded: identical code in separate
 checkouts or docs-only commits reuses assembly; generated-table content changes
 invalidate entries. Each run compiles from a snapshot of that code in the
@@ -2145,14 +2146,16 @@ def tracked_compiler_hashes(root: Path, _commit: str) -> tuple[tuple[str, str], 
     )
 
 
+# The ignored generated tables the compiler imports.
+GENERATED_DIRECTORIES = ("x86/gen", "llvm_ir/gen")
+
+
 def _generated_files(root: Path) -> list[str]:
-    """The ignored generated tables the compiler imports (x86/gen)."""
-    generated = root / "x86" / "gen"
-    if not generated.exists():
-        return []
+    """The files of GENERATED_DIRECTORIES in the checkout."""
     return [
         str(path.relative_to(root))
-        for path in sorted(generated.rglob("*"))
+        for directory in GENERATED_DIRECTORIES
+        for path in sorted((root / directory).rglob("*"))
         if path.is_file()
         and "__pycache__" not in path.parts
         and path.suffix not in (".pyc", ".pyo")

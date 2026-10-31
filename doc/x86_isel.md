@@ -1205,9 +1205,9 @@ for one variable, which it does, where llc calls again.
   `i16` in 32 bits with the bit above the width set unless zero is poison;
   `llvm.ctpop` is `popcnt`, of `i8` and `i16` zero-extended to 32 bits. A
   load of the instruction's width that only the count reads folds into it,
-  where the call is off the state chain as LLVM declares these intrinsics,
-  or follows the load directly in it, taking the load's state
-  (`_count_value()`). On processors with TuningPOPCNTFalseDeps or
+  where the call is off the state chain, as the attributes LLVM gives these
+  intrinsics put it whether a declaration spells them or not
+  (`_count_value()`, doc/isel.md). On processors with TuningPOPCNTFalseDeps or
   TuningLZCNTFalseDeps the destination gets a zeroing `xor` where it was
   written recently (doc/false_dependencies.md). Without those features,
   `llvm.ctlz` is `bsr`

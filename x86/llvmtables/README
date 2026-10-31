@@ -4,9 +4,11 @@ Generate the backend tables from the repository root:
 
 This writes the modules of x86/gen/ (registers.py, instructions.py, and
 features.py with the subtarget features, what they imply, and each CPU's
-features and tuning flags) and asm2mir/gen/table.json. Both directories are
-generated entirely and gitignored; x86/gen has no __init__.py, so Python
-imports it as a namespace package inside x86. Make rebuilds a table only
+features and tuning flags), asm2mir/gen/table.json and
+llvm_ir/gen/intrinsics.py, the function attributes LLVM gives each
+target-independent and x86 intrinsic (llvm_ir/intrinsics.py). These
+directories are generated entirely and gitignored; x86/gen and llvm_ir/gen
+have no __init__.py, so Python imports them as namespace packages. Make rebuilds a table only
 when its input or its generator changed.
 
 The input is LLVM TableGen's JSON dump of X86.td. `make` builds it with the
@@ -32,9 +34,12 @@ LLVM source directory and with LC_ALL=C:
         lib/Target/X86/X86.td > x86.json
 
 Make then filters the records each generator needs into build/registers.json,
-build/instructions.json and build/features.json (filter.py), and reads the
-memory and side effects of every instruction from X86GenInstrInfo.inc into
-build/instruction_flags.json (instruction_flags.py). The dump leaves
+build/instructions.json, build/features.json and build/intrinsics.json
+(filter.py), and reads the memory and side effects of every instruction
+from X86GenInstrInfo.inc into build/instruction_flags.json
+(instruction_flags.py). X86.td includes LLVM's Intrinsics.td, so the dump
+holds every intrinsic; make_intrinsic_defs.py computes their attributes as
+LLVM's TableGen backend does (CodeGenIntrinsic, IntrinsicEmitter). The dump leaves
 mayLoad, mayStore and hasSideEffects unset where LLVM infers them from an
 instruction's patterns, or guesses all three for one without patterns;
 only the instruction descriptions hold the result. make_instruction_defs.py
