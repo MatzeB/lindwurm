@@ -38,7 +38,7 @@ from isel.expand import (
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.libcalls import expand_memory_intrinsic
 from isel.negation import push_negations
-from isel.rewrite import RewriteContext, Rewrites, apply_rewrites
+from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import (
     as_value,
     declare_function,
@@ -148,6 +148,12 @@ def _lower_memory_call(_ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+R_LOWER_MEMORY_CALL = RewriteRule(
+    _lower_memory_call,
+    callee_prefixes=("llvm.memcpy.", "llvm.memmove.", "llvm.memset."),
+)
+
+
 def _lower_libm_call(
     _ctx: RewriteContext, operation: Operation, policy: X86Policy
 ) -> bool:
@@ -235,6 +241,12 @@ def _lower_minmax(ctx: RewriteContext, operation: Operation) -> bool:
     return _expand_intrinsic(ctx, operation, expand_minmax)
 
 
+R_LOWER_MINMAX = RewriteRule(
+    _lower_minmax,
+    callee_prefixes=("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax."),
+)
+
+
 def _lower_ctpop(ctx: RewriteContext, operation: Operation, policy: X86Policy) -> bool:
     name = callee_name(operation)
     if (
@@ -262,6 +274,37 @@ def _expand_intrinsic(
         return False
     replace_pure(operation, replacement)
     return True
+
+
+R_EXPAND_BITREVERSE = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_odd_bitreverse),
+    callee_prefixes=("llvm.bitreverse.",),
+)
+R_EXPAND_SATURATING = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_integer_intrinsic),
+    callee_prefixes=(
+        "llvm.uadd.sat.",
+        "llvm.usub.sat.",
+        "llvm.sadd.sat.",
+        "llvm.ssub.sat.",
+    ),
+)
+R_EXPAND_ABS = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_abs_difference),
+    callee_prefixes=("llvm.abs.",),
+)
+R_EXPAND_THREE_WAY_COMPARE = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_three_way_compare),
+    callee_prefixes=("llvm.scmp.", "llvm.ucmp."),
+)
+R_EXPAND_BYTE_FUNNEL_SHIFT = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_byte_funnel_shift),
+    callees=("llvm.fshl.i8", "llvm.fshr.i8"),
+)
+R_EXPAND_IS_FPCLASS = RewriteRule(
+    partial(_expand_intrinsic, expand=expand_is_fpclass),
+    callees=("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"),
+)
 
 
 def _zero(typ: Type) -> Constant:
@@ -346,6 +389,9 @@ def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
     return False
 
 
+R_LOWER_CONSTANT = RewriteRule(_lower_constant, operations=(ops.I_Constant,))
+
+
 _I128_DIVISION: dict[OperationName, str] = {
     ops.I_SDiv: "__divti3",
     ops.I_UDiv: "__udivti3",
@@ -394,6 +440,18 @@ def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
         call.add_result(type_state)
         replace_pure(operation, call)
     return True
+
+
+R_LOWER_I128_RUNTIME = RewriteRule(
+    _lower_i128_runtime,
+    operations=(
+        *_I128_DIVISION,
+        ops.I_SIToFP,
+        ops.I_UIToFP,
+        ops.I_FPToSI,
+        ops.I_FPToUI,
+    ),
+)
 
 
 def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
@@ -455,6 +513,18 @@ def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+R_LOWER_FLOAT_HELPERS = RewriteRule(
+    _lower_float_helpers,
+    operations=(ops.I_FNeg, ops.I_FPToUI),
+    callees=(
+        "llvm.fabs.f32",
+        "llvm.fabs.f64",
+        "llvm.copysign.f32",
+        "llvm.copysign.f64",
+    ),
+)
+
+
 def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
     exception = emit_before(
         operation,
@@ -471,6 +541,9 @@ def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
     emit_before(operation, ops.I_Unreachable, typ_void, (state,))
     invalidate_operation(operation)
     return True
+
+
+R_LOWER_RESUME = RewriteRule(_lower_resume, operations=(ops.I_Resume,))
 
 
 def clause_type_infos(value: Value) -> tuple[object, ...]:
@@ -540,6 +613,10 @@ def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+# The historical startswith check, including the unsuffixed name.
+R_LOWER_TYPE_ID = RewriteRule(_lower_type_id, callee_prefixes=("llvm.eh.typeid.for",))
+
+
 def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
     """`llvm.modf` calls libm's `modf` (`modff` for float), which returns
     the fractional part and stores the integral one through its pointer
@@ -595,6 +672,9 @@ def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+R_LOWER_MODF = RewriteRule(_lower_modf, callees=("llvm.modf.f32", "llvm.modf.f64"))
+
+
 def _lower_frem(ctx: RewriteContext, operation: Operation) -> bool:
     """A scalar `frem` calls libm's `fmod` (`fmodf` for float), which
     computes the same remainder, truncated toward zero with the sign of the
@@ -616,6 +696,9 @@ def _lower_frem(ctx: RewriteContext, operation: Operation) -> bool:
     call.add_result(type_state)
     replace_pure(operation, call)
     return True
+
+
+R_LOWER_FREM = RewriteRule(_lower_frem, operations=(ops.I_FRem,))
 
 
 def _byte_pieces(size: int) -> list[tuple[int, int]]:
@@ -724,6 +807,11 @@ def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
     return True
 
 
+R_SPLIT_ODD_MEMORY = RewriteRule(
+    _split_odd_memory, operations=(ops.I_Load, ops.I_Store)
+)
+
+
 def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
     """A `select` of structs selects member by member, as SelectionDAG
     splits it (Olden/mst picks one of two `{ ptr, i32 }` results): an
@@ -749,6 +837,9 @@ def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
     assert isinstance(result, Operation)
     replace_pure(operation, result)
     return True
+
+
+R_SPLIT_STRUCT_SELECT = RewriteRule(_split_struct_select, operations=(ops.I_Select,))
 
 
 # The largest value below one half, by lane width: added with the sign of
@@ -884,74 +975,58 @@ def _rewrite_round(
     return expand_round(operation, policy)
 
 
-def x86_lowering_rewrites(policy: X86Policy) -> Rewrites[RewriteContext]:
-    """The old lowering chain keyed by its audited opcode/callee domains.
+def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], ...]:
+    """The lowering rules keyed by their audited opcode/callee domains, in the
+    order rules sharing a key are tried: round before the libm call, i128
+    conversions before ordinary float helpers.
 
-    Rules sharing a key keep their original first-match order: round before
-    the libm call, i128 conversions before ordinary float helpers. No
-    unkeyed callback is needed. Each intrinsic family has its own callback,
+    No unkeyed rule is needed. Each intrinsic family has its own callback,
     which relies on its keys; only eligibility and feature checks remain in
-    them, including SSE4.1 rounding, native FMA/POPCNT and bundles.
+    them, including SSE4.1 rounding, native FMA/POPCNT and bundles. The
+    rules that read `policy` are made here, the others are `R_*` constants.
     """
-    rewrites = Rewrites[RewriteContext]()
-    rewrites.on_operation(ops.I_Constant, _lower_constant)
-    # This prefix needs both callbacks: round's SSE4.1 rewrite, then the
-    # libm call. Callee keys cannot overlap, so no exact scalar key can hide
-    # the first.
-    rewrites.on_call_prefix("llvm.round.", partial(_rewrite_round, policy=policy))
-    rewrites.on_call_prefix(
-        (
-            *(f"llvm.{name}." for name in sorted(_LIBM | ROUNDING_IMMEDIATES.keys())),
-            "llvm.fma.",
+    return (
+        R_LOWER_CONSTANT,
+        # This prefix needs both rules: round's SSE4.1 rewrite, then the libm
+        # call. Callee keys cannot overlap, so no exact scalar key can hide
+        # the first.
+        RewriteRule(
+            partial(_rewrite_round, policy=policy), callee_prefixes=("llvm.round.",)
         ),
-        partial(_lower_libm_call, policy=policy),
-    )
-    rewrites.on_call_prefix(
-        ("llvm.memcpy.", "llvm.memmove.", "llvm.memset."), _lower_memory_call
-    )
-    rewrites.on_call(
-        ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"),
-        partial(_lower_fmuladd, policy=policy),
-    )
-    rewrites.on_call_prefix(
-        ("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax."), _lower_minmax
-    )
-    rewrites.on_call_prefix("llvm.ctpop.", partial(_lower_ctpop, policy=policy))
-    for keys, expand in (
-        (("llvm.bitreverse.",), expand_odd_bitreverse),
-        (
-            ("llvm.uadd.sat.", "llvm.usub.sat.", "llvm.sadd.sat.", "llvm.ssub.sat."),
-            expand_integer_intrinsic,
+        RewriteRule(
+            partial(_lower_libm_call, policy=policy),
+            callee_prefixes=(
+                *(
+                    f"llvm.{name}."
+                    for name in sorted(_LIBM | ROUNDING_IMMEDIATES.keys())
+                ),
+                "llvm.fma.",
+            ),
         ),
-        (("llvm.abs.",), expand_abs_difference),
-        (("llvm.scmp.", "llvm.ucmp."), expand_three_way_compare),
-    ):
-        rewrites.on_call_prefix(keys, partial(_expand_intrinsic, expand=expand))
-    rewrites.on_call(
-        ("llvm.fshl.i8", "llvm.fshr.i8"),
-        partial(_expand_intrinsic, expand=expand_byte_funnel_shift),
+        R_LOWER_MEMORY_CALL,
+        RewriteRule(
+            partial(_lower_fmuladd, policy=policy),
+            callees=("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"),
+        ),
+        R_LOWER_MINMAX,
+        RewriteRule(
+            partial(_lower_ctpop, policy=policy), callee_prefixes=("llvm.ctpop.",)
+        ),
+        R_EXPAND_BITREVERSE,
+        R_EXPAND_SATURATING,
+        R_EXPAND_ABS,
+        R_EXPAND_THREE_WAY_COMPARE,
+        R_EXPAND_BYTE_FUNNEL_SHIFT,
+        R_EXPAND_IS_FPCLASS,
+        R_LOWER_I128_RUNTIME,
+        R_LOWER_FLOAT_HELPERS,
+        R_LOWER_RESUME,
+        R_LOWER_TYPE_ID,
+        R_LOWER_MODF,
+        R_LOWER_FREM,
+        R_SPLIT_ODD_MEMORY,
+        R_SPLIT_STRUCT_SELECT,
     )
-    rewrites.on_call(
-        ("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"),
-        partial(_expand_intrinsic, expand=expand_is_fpclass),
-    )
-    rewrites.on_operation(
-        (*_I128_DIVISION, ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI, ops.I_FPToUI),
-        _lower_i128_runtime,
-    )
-    rewrites.on_operation((ops.I_FNeg, ops.I_FPToUI), _lower_float_helpers)
-    rewrites.on_call(
-        ("llvm.fabs.f32", "llvm.fabs.f64", "llvm.copysign.f32", "llvm.copysign.f64"),
-        _lower_float_helpers,
-    )
-    rewrites.on_operation(ops.I_Resume, _lower_resume)
-    # Preserve the historical startswith check, including the unsuffixed name.
-    rewrites.on_call_prefix("llvm.eh.typeid.for", _lower_type_id)
-    rewrites.on_call(("llvm.modf.f32", "llvm.modf.f64"), _lower_modf)
-    rewrites.on_operation(ops.I_FRem, _lower_frem)
-    rewrites.on_operation((ops.I_Load, ops.I_Store), _split_odd_memory)
-    rewrites.on_operation(ops.I_Select, _split_struct_select)
-    return rewrites
 
 
 def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
@@ -961,7 +1036,7 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     if X86Feature.FeatureFMA in policy.features:
         changed |= push_negations(function)
     changed |= apply_rewrites(
-        x86_lowering_rewrites(policy),
+        rewrites_of(*x86_lowering_rules(policy)),
         RewriteContext(function),
         fixpoint=True,
     )

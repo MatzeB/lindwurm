@@ -757,12 +757,13 @@ of structs selects member by member, as SelectionDAG splits it
 (`_split_struct_select()`). All new
 operations belong to the original MIR CFG.
 
-`x86_lowering_rewrites(policy)` registers the local rules with
-`isel/rewrite.py:Rewrites`. `lower_x86_mir` runs them with a plain
-`RewriteContext`, the layout coming from its function, in complete scans to
-a fixpoint. Dynamic
-allocas, subtracted constant divisions and FMA negation preparation precede
-that runner; TLS lowering follows it after constant expansion. Its public
+`x86_lowering_rules(policy)` returns the local rules in first-match order:
+the `R_*` constants of x86/isel/lower_generic.py, and the rules for round,
+libm calls, `fmuladd` and `ctpop`, which it binds to the policy.
+`lower_x86_mir` builds their registry with `rewrites_of()` and runs it with
+a plain `RewriteContext`, the layout coming from its function, in complete
+scans to a fixpoint. Dynamic allocas, subtracted constant divisions and FMA
+negation preparation precede that runner; TLS lowering follows it after constant expansion. Its public
 stage name and position are unchanged. `expand_round(operation, policy)` also
 remains usable directly by vector legalization.
 
