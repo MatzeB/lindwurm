@@ -186,7 +186,7 @@ def _attributes(operation: Operation) -> dict[str, Any]:
         result["bits"] = bits
     if result.get("memory_bits") == implied_memory_bits(operation):
         result.pop("memory_bits", None)
-    if operation.name in ops.CALL_OPERATIONS:
+    if isinstance(properties, ops.CallProperties):
         if not any(result.get("argument_attributes", ())):
             result.pop("argument_attributes", None)
         if not result.get("bundles") and result.get(

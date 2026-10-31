@@ -16,8 +16,13 @@ The verifier reads only the current function's operations, operands, arguments,
 register assignments, and clobber masks. It neither imports the allocator nor
 uses its liveness, flow events, spill records, or original-value maps.
 
-Each operation's properties must match its opcode's declared machine property
-class. Generic comparisons require the existing LLVM `Predicate` enum and
+Property validation lives in `isel/generic_verify.py`, called from the MIR
+walk before machine-constraint checks. It uses the shared `VerifyContext`,
+checks each operation's declared property class and dispatches field checks
+with `isinstance`. A schema mismatch stops checks that require that record
+shape; other field errors are collected alongside machine diagnostics.
+
+Generic comparisons require the existing LLVM `Predicate` enum and
 check its family for `icmp` or `fcmp`, including the shared unsigned relations.
 Their flag masks come from LLVM's allowed-flag table, and an explicit
 computation width must be positive. Generic arithmetic, bitwise operations and

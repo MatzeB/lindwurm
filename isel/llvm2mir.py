@@ -67,6 +67,7 @@ from mir.mifunction import (
     set_value_name,
 )
 from mir.mimodule import MIModule
+from mir.mioperation import MIOperationName
 from mir.mistate import type_state
 from mir.state_join import join_states
 
@@ -589,8 +590,10 @@ def instruction_attributes(
             result[kind] = True
         elif kind == "range" and (pairs := _range_pairs(node)) is not None:
             result["range"] = pairs
-    if operation.name in ops.CALL_OPERATIONS and not any(
-        result.get("argument_attributes", ())
+    if (
+        isinstance(operation.name, MIOperationName)
+        and issubclass(operation.name.properties_type, CallProperties)
+        and not any(result.get("argument_attributes", ()))
     ):
         result.pop("argument_attributes", None)
     return {
@@ -828,7 +831,8 @@ def llvm2mir(
         attributes = instruction_attributes(operation, instruction)
         properties = (
             build_call_properties(operation.name, attributes)
-            if operation.name in ops.CALL_OPERATIONS
+            if isinstance(operation.name, MIOperationName)
+            and issubclass(operation.name.properties_type, CallProperties)
             else ops.generic_properties(operation.name, attributes)
         )
         if isinstance(instruction, Select):

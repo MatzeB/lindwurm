@@ -85,6 +85,7 @@ from llvm_ir.types import (
     typ_i1,
 )
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationName
 from mir.mistate import type_state
 
 from .rewrite import declare_function
@@ -431,21 +432,28 @@ def _emit(
     inputs: list[Value],
     attributes: dict[str, object] | None = None,
 ) -> Value:
-    attrs: dict[str, object] = {}
-    if (
-        name in ops.BINOP_OPERATIONS
-        or name in ops.CAST_OPERATIONS
-        or name in ops.COMPARE_OPERATIONS
-        or name in ops.CALL_OPERATIONS
-        or name in (ops.I_FNeg, ops.I_Select)
-    ):
-        attrs["flags"] = 0
-    attrs.update(attributes or {})
+    attrs = dict(attributes or {})
     properties = (
         build_call_properties(name, attrs, anchor.properties)
-        if name in ops.CALL_OPERATIONS
+        if isinstance(name, MIOperationName)
+        and issubclass(name.properties_type, ops.CallProperties)
         else ops.generic_properties(name, attrs, anchor)
     )
+    if (
+        isinstance(
+            properties,
+            (
+                ops.BinOpProperties,
+                ops.CastProperties,
+                ops.CompareProperties,
+                ops.CallProperties,
+                ops.FNegProperties,
+                ops.SelectProperties,
+            ),
+        )
+        and "flags" not in attrs
+    ):
+        properties.flags = 0
     operation = Operation(name, anchor.block, properties)
     for value in inputs:
         operation.add_operand(value)

@@ -119,8 +119,8 @@ def value_type(value: Value) -> Type:
         assert isinstance(function, MIFunction)
         return function_declaration(function).arguments[value.number - 1].type
     assert isinstance(value.owner, Operation)
-    if value.owner.name in ops.CALL_OPERATIONS:
-        return attr(value.owner, "function_type").return_type
+    if isinstance(value.owner.properties, CallProperties):
+        return value.owner.properties.function_type.return_type
     source = value.owner.props(LLVMSourceProperties)
     return source.value.type
 

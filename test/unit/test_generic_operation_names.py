@@ -6,7 +6,14 @@ import pytest
 
 from ir.ir import KEEP, TERMINATOR, Operation
 from isel import generic_ops as g
-from llvm_ir.instructions import AtomicOrdering, MetadataAsValue, Predicate
+from isel.llvm2mir import LLVM_TO_GENERIC
+from llvm_ir.instructions import (
+    AtomicOrdering,
+    BinOp,
+    CastInst,
+    MetadataAsValue,
+    Predicate,
+)
 from llvm_ir.types import IntegerType, typ_metadata
 from mir.block_address import BLOCK_ADDRESS_BRANCH
 from mir.jump_table import JUMP_TABLE_DISPATCH
@@ -164,15 +171,26 @@ def test_generic_operation_property_types() -> None:
         g.I_CleanupRet,
     ):
         special[opcode] = MIOperationProperties
-    special.update((opcode, g.CastProperties) for opcode in g.CAST_OPERATIONS)
-    special.update((opcode, g.BinOpProperties) for opcode in g.BINOP_OPERATIONS)
+    for kind, opcode in LLVM_TO_GENERIC.items():
+        if issubclass(kind, CastInst):
+            special[opcode] = g.CastProperties
+        elif issubclass(kind, BinOp):
+            special[opcode] = g.BinOpProperties
+    special[g.I_SExtInReg] = g.CastProperties
+    special[g.I_ZExtInReg] = g.CastProperties
     for opcode in g.GENERIC_OPERATION_NAMES.values():
         assert opcode.properties_type is special[opcode]
 
 
 @pytest.mark.parametrize(
     "instruction",
-    ["g.iconst [7]", "g.add %a, %a", "g.zext %a", "g.icmp [pred=$g.eq] %a, %a"],
+    [
+        "g.iconst [7]",
+        "g.add %a, %a",
+        "g.zext %a",
+        "g.icmp [pred=$g.eq] %a, %a",
+        "g.freeze %a",
+    ],
 )
 def test_verifier_rejects_wrong_generic_properties(instruction: str) -> None:
     function = parse_mir_fragment(

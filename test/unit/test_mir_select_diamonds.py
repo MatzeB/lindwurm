@@ -15,6 +15,7 @@ from isel.lower_selects import SelectLoweringPolicy, lower_selects
 from llvm_parse.parser import parse
 from mir.jump_table import MIJumpTable, block_jump_table, set_block_jump_table
 from mir.mifunction import MIFunction, has_no_edge_hoist
+from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
 from mir.verify import MIVerifyContext, check_function
 
@@ -178,6 +179,7 @@ def test_split_moves_jump_table_with_its_dispatch_edges() -> None:
     entry = function.entry()
     dispatch = entry.terminator()
     dispatch.name = ops.I_JumpTable
+    dispatch.properties = MIOperationProperties()
     remove_operands(dispatch, 1, len(dispatch.operands) - 1)
     table = MIJumpTable((0, 1))
     set_block_jump_table(entry, table)

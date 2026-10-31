@@ -341,11 +341,9 @@ I_Load = _name("load", properties_type=LoadProperties)
 # from `base + sext(index[i]) * scale` where the mask is set.
 I_Gather = _name("gather", properties_type=GatherProperties)
 I_Store = _name("store", properties_type=StoreProperties)
-MEMORY_OPERATIONS = frozenset((I_Load, I_Store))
 I_AtomicCmpXchg = _name("atomic_cmp_xchg", properties_type=AtomicCmpXchgProperties)
 I_AtomicRMW = _name("atomic_rmw", properties_type=AtomicRMWProperties)
 I_Fence = _name("fence", properties_type=FenceProperties)
-ATOMIC_ACCESS_OPERATIONS = frozenset((I_AtomicCmpXchg, I_AtomicRMW))
 I_DbgRecord = _name("dbg_record", properties_type=DbgRecordProperties)
 I_Call = _name("call", properties_type=CallProperties)
 I_BuiltinCall = _name("builtin_call", properties_type=BuiltinCallProperties)
@@ -386,8 +384,6 @@ COMPARE_ALLOWED_FLAGS: dict[OperationName, int] = {
     I_ICmp: llvm_instructions.ALLOWED_FLAGS[llvm_instructions.ICmp],
     I_FCmp: llvm_instructions.ALLOWED_FLAGS[llvm_instructions.FCmp],
 }
-COMPARE_OPERATIONS = frozenset(COMPARE_PREDICATES)
-BRANCH_OPERATIONS = frozenset((I_Br, I_Switch))
 I_FNeg = _name("fneg", properties_type=FNegProperties)
 FNEG_ALLOWED_FLAGS = llvm_instructions.ALLOWED_FLAGS[llvm_instructions.FNeg]
 I_Freeze = _name("freeze")
@@ -397,7 +393,6 @@ I_InsertValue = _name("insert_value", properties_type=IndicesProperties)
 # Little-endian integer parts, retained at CFG and calling-convention boundaries.
 I_JoinIntegers = _name("join_integers")
 I_ExtractInteger = _name("extract_integer", properties_type=IndicesProperties)
-INDICES_OPERATIONS = frozenset((I_ExtractValue, I_InsertValue, I_ExtractInteger))
 # Upper half of the unsigned product of two equal-width integer operands.
 I_UMulHigh = _name("umul_high")
 # A link of a carry chain, LLVM's UADDO_CARRY and USUBO_CARRY: `a + b +
@@ -427,26 +422,6 @@ I_PtrToInt = _name("ptrtoint", properties_type=CastProperties)
 I_PtrToAddr = _name("ptrtoaddr", properties_type=CastProperties)
 I_BitCast = _name("bitcast", properties_type=CastProperties)
 I_AddrSpaceCast = _name("addr_space_cast", properties_type=CastProperties)
-CAST_OPERATIONS = frozenset(
-    (
-        I_Trunc,
-        I_SExt,
-        I_ZExt,
-        I_ZExtInReg,
-        I_SExtInReg,
-        I_FPTrunc,
-        I_FPExt,
-        I_UIToFP,
-        I_SIToFP,
-        I_FPToUI,
-        I_FPToSI,
-        I_IntToPtr,
-        I_PtrToInt,
-        I_PtrToAddr,
-        I_BitCast,
-        I_AddrSpaceCast,
-    )
-)
 
 I_Add = _binop("add", llvm_instructions.Add)
 I_Sub = _binop("sub", llvm_instructions.Sub)
@@ -467,7 +442,6 @@ I_And = _binop("and", llvm_instructions.And)
 I_Or = _binop("or", llvm_instructions.Or)
 I_Xor = _binop("xor", llvm_instructions.Xor)
 
-BINOP_OPERATIONS = frozenset(BINOP_ALLOWED_FLAGS)
 
 # Undef and poison have no payload; their result carries their type.
 I_UndefValue = _name("undef", properties_type=MIOperationProperties)
@@ -553,7 +527,6 @@ SPECIAL_CALLS = frozenset(
     (I_BuiltinCall, I_InlineAsmCall, I_BuiltinCallBr, I_InlineAsmCallBr)
 )
 NONTERMINATING_CALLS = frozenset((I_Call, I_BuiltinCall, I_InlineAsmCall))
-CALL_OPERATIONS = frozenset((I_Call, I_Invoke, *SPECIAL_CALLS))
 
 
 DEFAULT_GLOBAL_ATTRIBUTES = {

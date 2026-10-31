@@ -41,7 +41,12 @@ def test_call_kinds_properties_and_roundtrip() -> None:
     source = parse(StringIO(SOURCE))
     assert source is not None
     function = transfer_to_mir(source.functions[-1])
-    calls = [op for block in function for op in block if op.name in ops.CALL_OPERATIONS]
+    calls = [
+        op
+        for block in function
+        for op in block
+        if isinstance(op.properties, CallProperties)
+    ]
     assert [op.name for op in calls] == [
         ops.I_Call,
         ops.I_Call,

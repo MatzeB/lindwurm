@@ -83,6 +83,7 @@ from llvm_ir.types import (
 )
 from llvm_ir.values import Value as LLVMValue
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationName
 from mir.mistate import type_state
 from mir.state_join import join_states
 
@@ -575,7 +576,8 @@ def _emit(
         attrs.update(align=align, volatile=False, ordering=None)
     properties = (
         build_call_properties(name, attrs, anchor.properties)
-        if name in ops.CALL_OPERATIONS
+        if isinstance(name, MIOperationName)
+        and issubclass(name.properties_type, ops.CallProperties)
         else ops.generic_properties(name, attrs, anchor)
     )
     operation = Operation(name, anchor.block, properties)

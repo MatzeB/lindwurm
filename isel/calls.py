@@ -108,9 +108,9 @@ def callee_properties(
 
 def specialize_call(operation: Operation) -> None:
     """Finish a builder call, specializing legacy callee-first operands."""
-    if operation.name not in ops.CALL_OPERATIONS:
+    old = operation.properties
+    if not isinstance(old, CallProperties):
         return
-    old = operation.props(CallProperties)
     if operation.name is not ops.I_Invoke and not isinstance(
         old, (BuiltinCallProperties, InlineAsmCallProperties)
     ):

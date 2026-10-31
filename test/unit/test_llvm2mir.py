@@ -11,7 +11,7 @@ from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
-    CALL_OPERATIONS,
+    CallProperties,
     I_Add,
     I_Alloca,
     I_CleanupPad,
@@ -285,7 +285,7 @@ def test_independent_state_policies() -> None:
     block = function.entry()
     store = next(op for op in block if op.name is I_Store)
     loads = [op for op in block if op.name is I_Load]
-    calls = [op for op in block if op.name in CALL_OPERATIONS]
+    calls = [op for op in block if isinstance(op.properties, CallProperties)]
     arbitrary = next(op for op in block if op.name is ARBITRARY).results[0]
     assert loads[0].operands[-1].value is arbitrary
     assert loads[1].operands[-1].value is store.results[-1]
@@ -302,7 +302,7 @@ def test_independent_state_policies() -> None:
         pure_call_state=False,
     ).entry()
     default_loads = [op for op in default if op.name is I_Load]
-    default_calls = [op for op in default if op.name in CALL_OPERATIONS]
+    default_calls = [op for op in default if isinstance(op.properties, CallProperties)]
     assert (
         default_loads[0].operands[-1].value
         is next(op for op in default if op.name is I_Store).results[-1]
@@ -416,7 +416,9 @@ def test_lifetime_signatures_keep_original_pointer_types(
     )
     assert module is not None
     function = llvm2mir(module.functions[-1], no_code_intrinsic_state=transparent)
-    call = next(op for op in function.entry() if op.name in CALL_OPERATIONS)
+    call = next(
+        op for op in function.entry() if isinstance(op.properties, CallProperties)
+    )
     assert len(call.results) == 1
     assert g.pointer_address_space(g.call_arguments(call)[-1]) == address_space
     ctx = MIVerifyContext()
@@ -447,7 +449,7 @@ def test_fixed_entry_alloca_and_no_code_intrinsics_are_transparent() -> None:
     function = llvm2mir(source, fixed_alloca_state=True, no_code_intrinsic_state=True)
     entry, following, _ = function.blocks
     allocas = [op for op in entry if op.name is I_Alloca]
-    calls = [op for op in entry if op.name in CALL_OPERATIONS]
+    calls = [op for op in entry if isinstance(op.properties, CallProperties)]
     assert len(allocas[0].results) == 1
     assert len(allocas[0].operands) == 1
     assert len(allocas[1].results) == 2
@@ -469,7 +471,9 @@ def test_fixed_entry_alloca_and_no_code_intrinsics_are_transparent() -> None:
     serial = llvm2mir(source, fixed_alloca_state=False, no_code_intrinsic_state=False)
     assert len(next(op for op in serial.entry() if op.name is I_Alloca).results) == 2
     assert all(
-        len(op.results) == 1 for op in serial.entry() if op.name in CALL_OPERATIONS
+        len(op.results) == 1
+        for op in serial.entry()
+        if isinstance(op.properties, CallProperties)
     )
 
 
@@ -520,7 +524,7 @@ def test_speculatable_read_only_call_joins_load_group() -> None:
     function = llvm2mir(source, parallel_read_calls=True)
     entry = function.entry()
     load = next(op for op in entry if op.name is I_Load)
-    calls = [op for op in entry if op.name in CALL_OPERATIONS]
+    calls = [op for op in entry if isinstance(op.properties, CallProperties)]
     store = next(op for op in entry if op.name is I_Store)
     join = next(op for op in entry if op.name is STATE_JOIN)
     assert load.operands[-1].value is entry.arguments[0]
@@ -537,7 +541,7 @@ def test_speculatable_read_only_call_joins_load_group() -> None:
 
     serial = llvm2mir(source, parallel_read_calls=True, parallel_loads=False).entry()
     serial_load = next(op for op in serial if op.name is I_Load)
-    serial_call = next(op for op in serial if op.name in CALL_OPERATIONS)
+    serial_call = next(op for op in serial if isinstance(op.properties, CallProperties))
     assert serial_call.operands[-1].value is serial_load.results[-1]
 
 
@@ -557,7 +561,7 @@ def test_no_code_marker_does_not_split_load_group() -> None:
     assert module is not None
     block = llvm2mir(module.functions[-1]).entry()
     loads = [op for op in block if op.name is I_Load]
-    marker = next(op for op in block if op.name in CALL_OPERATIONS)
+    marker = next(op for op in block if isinstance(op.properties, CallProperties))
     join = next(op for op in block if op.name is STATE_JOIN)
     assert all(load.operands[-1].value is block.arguments[0] for load in loads)
     assert not marker.results
@@ -581,7 +585,7 @@ def test_edgeless_exits_keep_preceding_effects_live() -> None:
         assert module is not None
         function = llvm2mir(module.functions[-1])
         entry = function.entry()
-        call = next(op for op in entry if op.name in CALL_OPERATIONS)
+        call = next(op for op in entry if isinstance(op.properties, CallProperties))
         assert entry.terminator().operands[-1].value is call.results[-1]
         assert not entry.outs
         ctx = MIVerifyContext()

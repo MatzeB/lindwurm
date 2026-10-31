@@ -57,7 +57,10 @@ def test_transfer_and_roundtrip_cast_properties(
     assert module is not None
     function = transfer_to_mir(module.functions[0])
     (cast,) = [
-        op for block in function for op in block if op.name in ops.CAST_OPERATIONS
+        op
+        for block in function
+        for op in block
+        if isinstance(op.properties, CastProperties)
     ]
     properties = cast.props(CastProperties)
     assert properties.flags == flags
@@ -68,7 +71,10 @@ def test_transfer_and_roundtrip_cast_properties(
     print_function(print_context(text), function)
     (restored,) = parse_mir_fragment(StringIO(text.getvalue()))
     (cast,) = [
-        op for block in restored for op in block if op.name in ops.CAST_OPERATIONS
+        op
+        for block in restored
+        for op in block
+        if isinstance(op.properties, CastProperties)
     ]
     # Parsing also materializes operand constraints; compare the semantic fields.
     assert replace(cast.props(CastProperties)) == replace(properties)
@@ -160,7 +166,10 @@ def test_dynamic_alloca_sizing_builds_typed_casts(count_bits: int) -> None:
     function = transfer_to_mir(source)
     assert lower_x86_mir(function, x86_policy(source))
     (cast,) = [
-        op for block in function for op in block if op.name in ops.CAST_OPERATIONS
+        op
+        for block in function
+        for op in block
+        if isinstance(op.properties, CastProperties)
     ]
     assert cast.name is (ops.I_ZExt if count_bits < 64 else ops.I_Trunc)
     assert cast.props(CastProperties).flags == 0

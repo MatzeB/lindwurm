@@ -91,7 +91,11 @@ def test_aggregate_index_paths_survive_transfer_and_text() -> None:
     )
     assert module is not None
     function = _roundtrip(transfer_to_mir(module.functions[0]))
-    indexed = [op for op in function.entry() if op.name in ops.INDICES_OPERATIONS]
+    indexed = [
+        op
+        for op in function.entry()
+        if isinstance(op.properties, ops.IndicesProperties)
+    ]
     assert len(indexed) == 2
     for operation in indexed:
         assert operation.props(ops.IndicesProperties).indices == (1, 0)

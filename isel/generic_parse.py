@@ -21,6 +21,7 @@ from isel.calls import build_call_properties
 from isel.generic_ops import (
     DEFAULT_GLOBAL_ATTRIBUTES,
     CallProperties,
+    CompareProperties,
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
@@ -48,7 +49,7 @@ from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.fragments import Fragments, continue_module, module_fragments
 from llvm_parse.parser import parse as parse_llvm_module
 from mir.mifunction import set_successor_probabilities
-from mir.mioperation import FixedRegisterResult, MIOperationProperties
+from mir.mioperation import FixedRegisterResult, MIOperationName, MIOperationProperties
 from mir.parse import Parser
 from mir.scan import (
     AT,
@@ -520,7 +521,7 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
     """Fill in what the printer left out because the operands imply it, once
     their values, and with them their types, are known."""
     properties = operation.properties
-    if operation.name in ops.CALL_OPERATIONS and isinstance(properties, CallProperties):
+    if isinstance(properties, CallProperties):
         parse.defer(partial(_fill_num_arguments, operation, properties))
 
 
@@ -622,7 +623,9 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
         # As llvm2mir makes them: nothing to say beyond the type.
         return MIOperationProperties()
     probabilities = values.pop("probabilities", None)
-    if name in ops.CALL_OPERATIONS:
+    if isinstance(name, MIOperationName) and issubclass(
+        name.properties_type, CallProperties
+    ):
         if name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
             callee_name = values.get("callee_name")
             if not isinstance(callee_name, str) or not callee_name.startswith("llvm."):
@@ -652,8 +655,10 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
             values.get("allocated_type"), lt.Type
         ):
             raise parse.fail("alloca requires an LLVM allocated_type")
-        if name in ops.COMPARE_OPERATIONS and not isinstance(
-            values.get("pred"), Predicate
+        if (
+            isinstance(name, MIOperationName)
+            and issubclass(name.properties_type, CompareProperties)
+            and not isinstance(values.get("pred"), Predicate)
         ):
             raise parse.fail("comparison requires an LLVM Predicate in 'pred='")
         try:

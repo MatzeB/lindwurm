@@ -91,12 +91,11 @@ def test_binop_flag_contract_matches_frontend() -> None:
         if issubclass(kind, BinOp)
     }
     assert expected == ops.BINOP_ALLOWED_FLAGS
-    assert frozenset(expected) == ops.BINOP_OPERATIONS
-    assert ops.I_ICmp not in ops.BINOP_OPERATIONS
-    assert ops.I_FCmp not in ops.BINOP_OPERATIONS
-    assert ops.I_AddCarry not in ops.BINOP_OPERATIONS
-    assert ops.I_SubBorrow not in ops.BINOP_OPERATIONS
-    assert ops.I_UMulHigh not in ops.BINOP_OPERATIONS
+    assert ops.I_ICmp.properties_type is not BinOpProperties
+    assert ops.I_FCmp.properties_type is not BinOpProperties
+    assert ops.I_AddCarry.properties_type is not BinOpProperties
+    assert ops.I_SubBorrow.properties_type is not BinOpProperties
+    assert ops.I_UMulHigh.properties_type is not BinOpProperties
 
 
 def test_builder_fields_are_independent_and_do_not_cross_opcodes() -> None:

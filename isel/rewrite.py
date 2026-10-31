@@ -30,6 +30,7 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, PointerType, Type, typ_void
+from mir.mioperation import MIOperationName
 from mir.mistate import StateType, type_state
 
 
@@ -106,7 +107,8 @@ def emit(
             attributes,
             source.properties if isinstance(source, Operation) else source,
         )
-        if name in ops.CALL_OPERATIONS
+        if isinstance(name, MIOperationName)
+        and issubclass(name.properties_type, ops.CallProperties)
         else generic_properties(name, attributes, source)
     )
     operation = Operation(name, block, properties)
