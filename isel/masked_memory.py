@@ -237,8 +237,7 @@ def set_masked_mask(call: Operation, mask: Value) -> None:
     *_, typ = masked_parts(call)
     name, function_type = masked_signature(call, typ, g.value_type(mask))
     call.operands[_mask_index(call)].set(mask)
-    properties = call.properties
-    assert isinstance(properties, BuiltinCallProperties)
+    properties = call.props(BuiltinCallProperties)
     properties.function_type = function_type
     target = declare_function(call, name, function_type)
     call.properties = callee_properties(target, properties)

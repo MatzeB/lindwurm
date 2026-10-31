@@ -232,6 +232,15 @@ class Operation(ValueProducer):
     results: list[Value] = field(init=False, default_factory=list)
     properties: Any = None
 
+    def props[P](self, properties_type: type[P]) -> P:
+        """The existing properties, checked against the requested class."""
+        properties = self.properties
+        assert isinstance(properties, properties_type), (
+            f"{self.name.name} properties: expected {properties_type.__name__}, "
+            f"got {type(properties).__name__}"
+        )
+        return properties
+
     def add_operand(self, value: Value = INVALID_VALUE) -> OpOperand:
         operands = self.operands
         operand = OpOperand(value, len(operands), self)

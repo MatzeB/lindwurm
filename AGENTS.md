@@ -364,6 +364,9 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   unresolved or cleared operands use `INVALID_VALUE`, and detached operations
   use `INVALID_BLOCK`. Compare these sentinels by identity; they are not valid
   IR definitions, and `INVALID_VALUE` never collects uses.
+- **Typed properties**: `op.props(PropertiesType)` checks `isinstance` and
+  returns the existing properties with the requested static type. Use it
+  instead of repeating a property read and a narrowing assertion.
 - **Clobbers and calls are two traits**: `MI_CLOBBERS` says an operation
   overwrites the registers of its properties' `clobbers` mask, which
   `clobbered_register_units()` reads; allocation, scheduling, placement and

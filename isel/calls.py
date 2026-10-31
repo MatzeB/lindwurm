@@ -110,8 +110,7 @@ def specialize_call(operation: Operation) -> None:
     """Finish a builder call, specializing legacy callee-first operands."""
     if operation.name not in ops.CALL_OPERATIONS:
         return
-    old = operation.properties
-    assert isinstance(old, CallProperties)
+    old = operation.props(CallProperties)
     if operation.name is not ops.I_Invoke and not isinstance(
         old, (BuiltinCallProperties, InlineAsmCallProperties)
     ):
@@ -124,8 +123,7 @@ def specialize_call(operation: Operation) -> None:
             operation.name = kind
             operation.properties = callee_properties(target, old)
             remove_operands(operation, 0, 1, remap_mi_operands)
-    properties = operation.properties
-    assert isinstance(properties, CallProperties)
+    properties = operation.props(CallProperties)
     if properties.num_arguments < 0:
         properties.num_arguments = sum(
             not isinstance(operand.value.type, StateType)

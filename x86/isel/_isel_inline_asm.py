@@ -159,8 +159,7 @@ def _output_types(call: Operation, count: int) -> list[Type]:
 def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | None]:
     """The state after the assembly, and its result where it has one
     output; several are the parts of the call's struct."""
-    asm = call.properties
-    assert isinstance(asm, InlineAsmCallProperties)
+    asm = call.props(InlineAsmCallProperties)
     if asm.intel_dialect:
         raise InlineAsmError("inline asm in Intel syntax")
     if asm.can_unwind:

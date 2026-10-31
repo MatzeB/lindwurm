@@ -935,8 +935,7 @@ def _inline_asm_operand(
     operation: MIOperation, number: int, modifier: str | None
 ) -> str:
     """`$number` of an `INLINEASM` template, with its modifier."""
-    properties = operation.properties
-    assert isinstance(properties, InlineAsmProperties)
+    properties = operation.props(InlineAsmProperties)
     entries = properties.asm.entries
     if number >= len(entries):
         raise InlineAsmError(f"inline asm template refers to operand {number}")
@@ -967,8 +966,7 @@ def _inline_asm_operand(
 
 def _emit_inline_asm(ctx: _EmitContext, operation: MIOperation) -> None:
     """The template between the markers llc writes around it."""
-    properties = operation.properties
-    assert isinstance(properties, InlineAsmProperties)
+    properties = operation.props(InlineAsmProperties)
     ctx.inline_asm_count += 1
     out = ctx.out
     out.write("\t#APP\n")

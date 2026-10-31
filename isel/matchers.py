@@ -62,8 +62,7 @@ def payload(value: Value) -> object:
     owner = value.owner
     if owner.name is ops.I_Constant or owner.name is ops.I_Global:
         assert isinstance(owner, Operation)
-        assert isinstance(owner.properties, LLVMSourceProperties)
-        return owner.properties.value
+        return owner.props(LLVMSourceProperties).value
     return value
 
 
@@ -73,8 +72,7 @@ def thread_local_variable(value: Value) -> GlobalValue | None:
     if owner.name is not ops.I_ThreadLocal:
         return None
     assert isinstance(owner, Operation)
-    assert isinstance(owner.properties, LLVMSourceProperties)
-    variable = owner.properties.value
+    variable = owner.props(LLVMSourceProperties).value
     assert isinstance(variable, GlobalValue)
     return variable
 
@@ -90,8 +88,7 @@ def int_constant(value: Value) -> int | None:
     if operation.name is not ops.I_IConst:
         return None
     assert isinstance(operation, Operation)
-    assert isinstance(operation.properties, ops.IConstProperties)
-    return operation.properties.value
+    return operation.props(ops.IConstProperties).value
 
 
 def float_constant_bits(value: Value) -> int | None:
@@ -100,8 +97,7 @@ def float_constant_bits(value: Value) -> int | None:
     if operation.name is not ops.I_FConst:
         return None
     assert isinstance(operation, Operation)
-    assert isinstance(operation.properties, ops.FConstProperties)
-    return operation.properties.bits
+    return operation.props(ops.FConstProperties).bits
 
 
 def result_value(value: Value | Operation) -> Value:
@@ -124,8 +120,7 @@ def value_type(value: Value) -> Type:
     assert isinstance(value.owner, Operation)
     if value.owner.name in ops.CALL_OPERATIONS:
         return attr(value.owner, "function_type").return_type
-    source = value.owner.properties
-    assert isinstance(source, LLVMSourceProperties), value.owner
+    source = value.owner.props(LLVMSourceProperties)
     return source.value.type
 
 
@@ -185,11 +180,8 @@ def data_uses(value: Value | Operation) -> list[Operand]:
 
 
 def call_properties(call: Value | Operation) -> CallProperties:
-    properties = (
-        operation(call).properties if isinstance(call, Value) else call.properties
-    )
-    assert isinstance(properties, CallProperties)
-    return properties
+    call = operation(call) if isinstance(call, Value) else call
+    return call.props(CallProperties)
 
 
 def call_arguments(value: Value | Operation) -> list[Value]:
@@ -308,9 +300,7 @@ def callee_name(value: Value | Operation) -> str:
     """A special call's stored name, or an ordinary direct function's name."""
     call = operation(value) if isinstance(value, Value) else value
     if call.name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
-        properties = call.properties
-        assert isinstance(properties, BuiltinCallProperties)
-        return properties.callee_name
+        return call.props(BuiltinCallProperties).callee_name
     if call.name not in (ops.I_Call, ops.I_Invoke):
         return ""
     target = payload(call.operands[0].value)

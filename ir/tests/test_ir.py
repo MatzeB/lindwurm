@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import assert_type
+
 import pytest
 
 from ir.ir import (
@@ -148,3 +151,55 @@ def test_identity_and_traits() -> None:
     op = Operation(name)
     assert name.has_trait(trait) and producer.has_trait(trait) and op.has_trait(trait)
     assert not op.has_trait(Trait("trait"))
+
+
+@dataclass(slots=True)
+class _Properties:
+    count: int
+
+
+@dataclass(slots=True)
+class _DerivedProperties(_Properties):
+    flag: bool = False
+
+
+@dataclass(slots=True)
+class _OtherProperties:
+    count: int
+
+
+def test_props_returns_the_same_object_with_a_static_type() -> None:
+    properties = _Properties(7)
+    operation = Operation(OperationName("op"), properties=properties)
+    result = operation.props(_Properties)
+    assert_type(result, _Properties)
+    assert result is properties
+    result.count = 11
+    assert properties.count == 11
+    assert operation.properties is properties
+
+
+def test_props_accepts_subclasses() -> None:
+    properties = _DerivedProperties(7, flag=True)
+    operation = Operation(OperationName("op"), properties=properties)
+    assert_type(operation.props(_Properties), _Properties)
+    assert_type(operation.props(_DerivedProperties), _DerivedProperties)
+    assert operation.props(_Properties) is properties
+    assert operation.props(_DerivedProperties).flag
+
+
+def test_props_can_explicitly_request_none() -> None:
+    operation = Operation(OperationName("op"))
+    assert operation.props(type(None)) is None
+
+
+@pytest.mark.parametrize("properties", [None, object(), _OtherProperties(7)])
+def test_props_rejects_a_different_type_without_mutating_properties(
+    properties: object,
+) -> None:
+    operation = Operation(OperationName("op"), properties=properties)
+    with pytest.raises(
+        AssertionError, match="op properties: expected _Properties, got"
+    ):
+        operation.props(_Properties)
+    assert operation.properties is properties

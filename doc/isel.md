@@ -1015,7 +1015,9 @@ corresponding concrete property class. Ordinary calls and invokes declare
 Intrinsic declaration return/parameter attributes are copied as
 `callee_return_attributes` and `callee_argument_attributes`, so queries still
 work in standalone MIR without declarations. The ordinary-call callee remains
-operand zero. Use `g.call_properties(call)` to obtain the typed shared fields;
+operand zero. Every operation exposes `op.props(PropertiesType)`, which checks
+`isinstance` and returns that static type without copying the properties.
+`g.call_properties(call)` delegates to it to obtain the typed shared fields;
 selectors and rewrites read the fields directly. Generic attribute queries
 still handle mixed operation kinds, but calls store no dynamic attributes.
 

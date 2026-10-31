@@ -320,8 +320,7 @@ def _calls(plan: ABIPlan) -> None:
             or len(call.operands) < 1 + len(g.call_arguments(call))
         ):
             continue
-        properties = call.properties
-        assert isinstance(properties, CallProperties)
+        properties = call.props(CallProperties)
         constraints = properties.operand_constraints
         # Parsed generic MIR has explicit unconstrained operand entries.
         assert all(constraint is None for constraint in constraints)

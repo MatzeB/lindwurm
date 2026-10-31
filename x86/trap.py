@@ -83,8 +83,7 @@ def fold_trap(
     """The trap reading `slot` in place of operand `index`, for the
     allocator's reload folding; every operand stays where it is."""
     assert operation.name is I_TRAP_KEEP
-    properties = operation.properties
-    assert isinstance(properties, TrapProperties)
+    properties = operation.props(TrapProperties)
     function = operation.block.parent
     assert isinstance(function, MIFunction)
     replacement: MIOperation = Operation(
@@ -123,8 +122,7 @@ def trap_operands(
     regalloc/check.py."""
     if original is not I_TRAP_KEEP:
         return []
-    properties = operation.properties
-    assert isinstance(properties, TrapProperties)
+    properties = operation.props(TrapProperties)
     mapping: list[OperandSource] = list(range(len(operation.operands)))
     for position, slot in zip(properties.folded, properties.slots, strict=True):
         mapping[position] = SlotRead(slot)
