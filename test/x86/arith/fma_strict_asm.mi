@@ -26,10 +26,11 @@ declare void @fma_v4f64_fma(ptr, ptr, ptr, ptr) "target-features"="+fma"
 g = import generic
 func @fma_f64 {
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
-    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %0
+    %1:state = g.arbitrary [state]
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %1
     g.return
-    > ^exit %1, %r
-  ^exit(%2:state, %3:llvm<double>):
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
 }
 // ```output
 // fma_f64:
@@ -39,10 +40,11 @@ func @fma_f64 {
 // ```
 func @fma_f32 {
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
-    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %0
+    %1:state = g.arbitrary [state]
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %1
     g.return
-    > ^exit %1, %r
-  ^exit(%2:state, %3:llvm<float>):
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
 }
 // ```output
 // fma_f32:
@@ -53,10 +55,11 @@ func @fma_f32 {
 func @fma_f64_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
-    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %0
+    %1:state = g.arbitrary [state]
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %1
     g.return
-    > ^exit %1, %r
-  ^exit(%2:state, %3:llvm<double>):
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
 }
 // ```output
 // fma_f64_fma:
@@ -68,10 +71,11 @@ func @fma_f64_fma {
 func @fma_f32_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
-    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %0
+    %1:state = g.arbitrary [state]
+    %r:llvm<float>, %2:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %1
     g.return
-    > ^exit %1, %r
-  ^exit(%2:state, %3:llvm<float>):
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<float>):
 }
 // ```output
 // fma_f32_fma:
@@ -83,12 +87,13 @@ func @fma_f32_fma {
 func @fma_negated_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
+    %1:state = g.arbitrary [state]
     %na:llvm<double> = g.fneg %a
     %nc:llvm<double> = g.fneg %c
-    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %na, %b, %nc, %0
+    %r:llvm<double>, %2:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %na, %b, %nc, %1
     g.return
-    > ^exit %1, %r
-  ^exit(%2:state, %3:llvm<double>):
+    > ^exit %0, %r
+  ^exit(%3:state, %4:llvm<double>):
 }
 // ```output
 // fma_negated_fma:
@@ -99,178 +104,169 @@ func @fma_negated_fma {
 // ```
 func @fma_v2f64 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %a:llvm<<2 x double>>, %1:state = g.load [align=4] %pa, %0
-    %b:llvm<<2 x double>>, %2:state = g.load [align=4] %pb, %0
-    %c:llvm<<2 x double>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %6
-    %5:state = g.store [align=4] %r, %out, %4
-    %6:state = g.state_join %1:state, %2:state, %3:state
+    %1:state = g.arbitrary [state]
+    %a:llvm<<2 x double>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<2 x double>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<2 x double>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<2 x double>>, %5:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
     g.return
-    > ^exit %5
-  ^exit(%7:state):
+    > ^exit %6
+  ^exit(%8:state):
 }
 // ```output
 // fma_v2f64:
 // 	.cfi_startproc
-// 	subq	$88, %rsp
-// 	.cfi_def_cfa_offset 96
+// 	subq	$40, %rsp
+// 	.cfi_def_cfa_offset 48
 // 	movsd	(%rsi), %xmm0
-// 	movsd	8(%rsi), %xmm1
-// 	movups	%xmm1, 16(%rsp)
 // 	movsd	(%rdx), %xmm1
-// 	movsd	8(%rdx), %xmm3
 // 	movsd	(%rcx), %xmm2
-// 	movsd	8(%rcx), %xmm5
-// 	movups	%xmm5, 32(%rsp)
-// 	movups	%xmm3, 48(%rsp)
+// 	movq	%rcx, 8(%rsp)
+// 	movq	%rdx, 16(%rsp)
+// 	movq	%rsi, 24(%rsp)
 // 	movq	%rdi, (%rsp)
 // 	callq	fma@PLT
-// 	movups	%xmm0, 64(%rsp)
-// 	movups	16(%rsp), %xmm0
-// 	movups	48(%rsp), %xmm1
-// 	movups	32(%rsp), %xmm2
-// 	callq	fma@PLT
-// 	movups	64(%rsp), %xmm1
+// 	movq	24(%rsp), %rax
+// 	movsd	8(%rax), %xmm3
+// 	movq	16(%rsp), %rax
+// 	movsd	8(%rax), %xmm1
+// 	movq	8(%rsp), %rax
+// 	movsd	8(%rax), %xmm2
 // 	movq	(%rsp), %rax
-// 	movsd	%xmm1, (%rax)
+// 	movsd	%xmm0, (%rax)
+// 	movaps	%xmm3, %xmm0
+// 	callq	fma@PLT
+// 	movq	(%rsp), %rax
 // 	movsd	%xmm0, 8(%rax)
-// 	addq	$88, %rsp
+// 	addq	$40, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
 // ```
 func @fma_v4f32 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %a:llvm<<4 x float>>, %1:state = g.load [align=4] %pa, %0
-    %b:llvm<<4 x float>>, %2:state = g.load [align=4] %pb, %0
-    %c:llvm<<4 x float>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<4 x float>>, %4:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %6
-    %5:state = g.store [align=4] %r, %out, %4
-    %6:state = g.state_join %1:state, %2:state, %3:state
+    %1:state = g.arbitrary [state]
+    %a:llvm<<4 x float>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x float>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x float>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x float>>, %5:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
     g.return
-    > ^exit %5
-  ^exit(%7:state):
+    > ^exit %6
+  ^exit(%8:state):
 }
 // ```output
 // fma_v4f32:
 // 	.cfi_startproc
-// 	subq	$184, %rsp
-// 	.cfi_def_cfa_offset 192
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
 // 	movss	(%rsi), %xmm0
-// 	movss	12(%rsi), %xmm1
-// 	movss	8(%rsi), %xmm2
-// 	movss	4(%rsi), %xmm3
-// 	movups	%xmm1, 48(%rsp)
 // 	movss	(%rdx), %xmm1
-// 	movss	12(%rdx), %xmm5
-// 	movss	8(%rdx), %xmm6
-// 	movss	4(%rdx), %xmm7
-// 	movups	%xmm2, (%rsp)
 // 	movss	(%rcx), %xmm2
-// 	movss	12(%rcx), %xmm9
-// 	movss	8(%rcx), %xmm10
-// 	movss	4(%rcx), %xmm11
-// 	movups	%xmm11, 16(%rsp)
-// 	movups	%xmm10, 64(%rsp)
-// 	movups	%xmm9, 80(%rsp)
-// 	movups	%xmm7, 96(%rsp)
-// 	movups	%xmm6, 112(%rsp)
-// 	movups	%xmm5, 128(%rsp)
-// 	movups	%xmm3, 144(%rsp)
-// 	movq	%rdi, 32(%rsp)
+// 	movq	%rcx, (%rsp)
+// 	movq	%rdx, 8(%rsp)
+// 	movq	%rsi, 16(%rsp)
+// 	movq	%rdi, 24(%rsp)
 // 	callq	fmaf@PLT
-// 	movups	%xmm0, 160(%rsp)
-// 	movups	144(%rsp), %xmm0
-// 	movups	96(%rsp), %xmm1
-// 	movups	16(%rsp), %xmm2
+// 	movq	16(%rsp), %rax
+// 	movups	%xmm0, 32(%rsp)
+// 	movss	4(%rax), %xmm0
+// 	movq	8(%rsp), %rcx
+// 	movss	4(%rcx), %xmm1
+// 	movq	(%rsp), %rdx
+// 	movss	4(%rdx), %xmm2
 // 	callq	fmaf@PLT
-// 	movups	%xmm0, 16(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	112(%rsp), %xmm1
-// 	movups	64(%rsp), %xmm2
+// 	movq	16(%rsp), %rax
+// 	movups	%xmm0, 48(%rsp)
+// 	movss	8(%rax), %xmm0
+// 	movq	8(%rsp), %rcx
+// 	movss	8(%rcx), %xmm1
+// 	movq	(%rsp), %rdx
+// 	movss	8(%rdx), %xmm2
 // 	callq	fmaf@PLT
-// 	movups	%xmm0, (%rsp)
-// 	movups	48(%rsp), %xmm0
-// 	movups	128(%rsp), %xmm1
-// 	movups	80(%rsp), %xmm2
+// 	movq	16(%rsp), %rax
+// 	movss	12(%rax), %xmm3
+// 	movq	8(%rsp), %rax
+// 	movss	12(%rax), %xmm1
+// 	movq	(%rsp), %rax
+// 	movss	12(%rax), %xmm2
+// 	movups	32(%rsp), %xmm4
+// 	movq	24(%rsp), %rax
+// 	movss	%xmm4, (%rax)
+// 	movups	48(%rsp), %xmm4
+// 	movss	%xmm4, 4(%rax)
+// 	movss	%xmm0, 8(%rax)
+// 	movaps	%xmm3, %xmm0
 // 	callq	fmaf@PLT
-// 	movups	160(%rsp), %xmm1
-// 	movq	32(%rsp), %rax
-// 	movss	%xmm1, (%rax)
-// 	movups	16(%rsp), %xmm1
-// 	movss	%xmm1, 4(%rax)
-// 	movups	(%rsp), %xmm1
-// 	movss	%xmm1, 8(%rax)
+// 	movq	24(%rsp), %rax
 // 	movss	%xmm0, 12(%rax)
-// 	addq	$184, %rsp
+// 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
 // ```
 func @fma_v4f64 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %a:llvm<<4 x double>>, %1:state = g.load [align=4] %pa, %0
-    %b:llvm<<4 x double>>, %2:state = g.load [align=4] %pb, %0
-    %c:llvm<<4 x double>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fma.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %c, %6
-    %5:state = g.store [align=4] %r, %out, %4
-    %6:state = g.state_join %1:state, %2:state, %3:state
+    %1:state = g.arbitrary [state]
+    %a:llvm<<4 x double>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x double>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x double>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x double>>, %5:state = g.builtin_call [callee_name="llvm.fma.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
     g.return
-    > ^exit %5
-  ^exit(%7:state):
+    > ^exit %6
+  ^exit(%8:state):
 }
 // ```output
 // fma_v4f64:
 // 	.cfi_startproc
-// 	subq	$184, %rsp
-// 	.cfi_def_cfa_offset 192
+// 	subq	$72, %rsp
+// 	.cfi_def_cfa_offset 80
 // 	movsd	(%rsi), %xmm0
-// 	movsd	24(%rsi), %xmm1
-// 	movsd	16(%rsi), %xmm2
-// 	movsd	8(%rsi), %xmm3
-// 	movups	%xmm1, 48(%rsp)
 // 	movsd	(%rdx), %xmm1
-// 	movsd	24(%rdx), %xmm5
-// 	movsd	16(%rdx), %xmm6
-// 	movsd	8(%rdx), %xmm7
-// 	movups	%xmm2, (%rsp)
 // 	movsd	(%rcx), %xmm2
-// 	movsd	24(%rcx), %xmm9
-// 	movsd	16(%rcx), %xmm10
-// 	movsd	8(%rcx), %xmm11
-// 	movups	%xmm11, 16(%rsp)
-// 	movups	%xmm10, 64(%rsp)
-// 	movups	%xmm9, 80(%rsp)
-// 	movups	%xmm7, 96(%rsp)
-// 	movups	%xmm6, 112(%rsp)
-// 	movups	%xmm5, 128(%rsp)
-// 	movups	%xmm3, 144(%rsp)
-// 	movq	%rdi, 32(%rsp)
+// 	movq	%rcx, (%rsp)
+// 	movq	%rdx, 8(%rsp)
+// 	movq	%rsi, 16(%rsp)
+// 	movq	%rdi, 24(%rsp)
 // 	callq	fma@PLT
-// 	movups	%xmm0, 160(%rsp)
-// 	movups	144(%rsp), %xmm0
-// 	movups	96(%rsp), %xmm1
-// 	movups	16(%rsp), %xmm2
+// 	movq	16(%rsp), %rax
+// 	movups	%xmm0, 32(%rsp)
+// 	movsd	8(%rax), %xmm0
+// 	movq	8(%rsp), %rcx
+// 	movsd	8(%rcx), %xmm1
+// 	movq	(%rsp), %rdx
+// 	movsd	8(%rdx), %xmm2
 // 	callq	fma@PLT
-// 	movups	%xmm0, 16(%rsp)
-// 	movups	(%rsp), %xmm0
-// 	movups	112(%rsp), %xmm1
-// 	movups	64(%rsp), %xmm2
+// 	movq	16(%rsp), %rax
+// 	movups	%xmm0, 48(%rsp)
+// 	movsd	16(%rax), %xmm0
+// 	movq	8(%rsp), %rcx
+// 	movsd	16(%rcx), %xmm1
+// 	movq	(%rsp), %rdx
+// 	movsd	16(%rdx), %xmm2
 // 	callq	fma@PLT
-// 	movups	%xmm0, (%rsp)
-// 	movups	48(%rsp), %xmm0
-// 	movups	128(%rsp), %xmm1
-// 	movups	80(%rsp), %xmm2
+// 	movq	16(%rsp), %rax
+// 	movsd	24(%rax), %xmm3
+// 	movq	8(%rsp), %rax
+// 	movsd	24(%rax), %xmm1
+// 	movq	(%rsp), %rax
+// 	movsd	24(%rax), %xmm2
+// 	movups	32(%rsp), %xmm4
+// 	movq	24(%rsp), %rax
+// 	movsd	%xmm4, (%rax)
+// 	movups	48(%rsp), %xmm4
+// 	movsd	%xmm4, 8(%rax)
+// 	movsd	%xmm0, 16(%rax)
+// 	movaps	%xmm3, %xmm0
 // 	callq	fma@PLT
-// 	movups	160(%rsp), %xmm1
-// 	movq	32(%rsp), %rax
-// 	movsd	%xmm1, (%rax)
-// 	movups	16(%rsp), %xmm1
-// 	movsd	%xmm1, 8(%rax)
-// 	movups	(%rsp), %xmm1
-// 	movsd	%xmm1, 16(%rax)
+// 	movq	24(%rsp), %rax
 // 	movsd	%xmm0, 24(%rax)
-// 	addq	$184, %rsp
+// 	addq	$72, %rsp
 // 	.cfi_def_cfa_offset 8
 // 	retq
 // 	.cfi_endproc
@@ -278,15 +274,16 @@ func @fma_v4f64 {
 func @fma_v2f64_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %a:llvm<<2 x double>>, %1:state = g.load [align=4] %pa, %0
-    %b:llvm<<2 x double>>, %2:state = g.load [align=4] %pb, %0
-    %c:llvm<<2 x double>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %6
-    %5:state = g.store [align=4] %r, %out, %4
-    %6:state = g.state_join %1:state, %2:state, %3:state
+    %1:state = g.arbitrary [state]
+    %a:llvm<<2 x double>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<2 x double>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<2 x double>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<2 x double>>, %5:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
     g.return
-    > ^exit %5
-  ^exit(%7:state):
+    > ^exit %6
+  ^exit(%8:state):
 }
 // ```output
 // fma_v2f64_fma:
@@ -301,15 +298,16 @@ func @fma_v2f64_fma {
 func @fma_v4f32_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %a:llvm<<4 x float>>, %1:state = g.load [align=4] %pa, %0
-    %b:llvm<<4 x float>>, %2:state = g.load [align=4] %pb, %0
-    %c:llvm<<4 x float>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<4 x float>>, %4:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %6
-    %5:state = g.store [align=4] %r, %out, %4
-    %6:state = g.state_join %1:state, %2:state, %3:state
+    %1:state = g.arbitrary [state]
+    %a:llvm<<4 x float>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x float>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x float>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x float>>, %5:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
     g.return
-    > ^exit %5
-  ^exit(%7:state):
+    > ^exit %6
+  ^exit(%8:state):
 }
 // ```output
 // fma_v4f32_fma:
@@ -324,15 +322,16 @@ func @fma_v4f32_fma {
 func @fma_v4f64_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %a:llvm<<4 x double>>, %1:state = g.load [align=4] %pa, %0
-    %b:llvm<<4 x double>>, %2:state = g.load [align=4] %pb, %0
-    %c:llvm<<4 x double>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fma.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %c, %6
-    %5:state = g.store [align=4] %r, %out, %4
-    %6:state = g.state_join %1:state, %2:state, %3:state
+    %1:state = g.arbitrary [state]
+    %a:llvm<<4 x double>>, %2:state = g.load [align=4] %pa, %0
+    %b:llvm<<4 x double>>, %3:state = g.load [align=4] %pb, %0
+    %c:llvm<<4 x double>>, %4:state = g.load [align=4] %pc, %0
+    %r:llvm<<4 x double>>, %5:state = g.builtin_call [callee_name="llvm.fma.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %c, %1
+    %6:state = g.store [align=4] %r, %out, %7
+    %7:state = g.state_join %2:state, %3:state, %4:state
     g.return
-    > ^exit %5
-  ^exit(%7:state):
+    > ^exit %6
+  ^exit(%8:state):
 }
 // ```output
 // fma_v4f64_fma:

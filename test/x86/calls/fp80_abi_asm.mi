@@ -259,12 +259,13 @@ func @memory80 {
 // ```
 func @sine80 {
   ^entry(%0:state, %x:llvm<double>):
+    %1:state = g.arbitrary [state]
     %extended:llvm<x86_fp80> = g.fpext %x
-    %result:llvm<x86_fp80>, %1:state = g.builtin_call [callee_name="llvm.sin.f80", function_type=llvm<"x86_fp80 (x86_fp80)">] %extended, %0
+    %result:llvm<x86_fp80>, %2:state = g.builtin_call [callee_name="llvm.sin.f80", function_type=llvm<"x86_fp80 (x86_fp80)">] %extended, %1
     %double:llvm<double> = g.fptrunc %result
     g.return
-    > ^exit %1, %double
-  ^exit(%2:state, %3:llvm<double>):
+    > ^exit %0, %double
+  ^exit(%3:state, %4:llvm<double>):
 }
 // ```output
 // sine80:
@@ -291,10 +292,11 @@ func @sine80 {
 // ```
 func @fused80 {
   ^entry(%0:state, %a:llvm<x86_fp80>, %b:llvm<x86_fp80>, %c:llvm<x86_fp80>):
-    %result:llvm<x86_fp80>, %1:state = g.builtin_call [callee_name="llvm.fma.f80", function_type=llvm<"x86_fp80 (x86_fp80, x86_fp80, x86_fp80)">] %a, %b, %c, %0
+    %1:state = g.arbitrary [state]
+    %result:llvm<x86_fp80>, %2:state = g.builtin_call [callee_name="llvm.fma.f80", function_type=llvm<"x86_fp80 (x86_fp80, x86_fp80, x86_fp80)">] %a, %b, %c, %1
     g.return
-    > ^exit %1, %result
-  ^exit(%2:state, %3:llvm<x86_fp80>):
+    > ^exit %0, %result
+  ^exit(%3:state, %4:llvm<x86_fp80>):
 }
 // ```output
 // fused80:
@@ -305,18 +307,16 @@ func @fused80 {
 // 	fld	%st(0)
 // 	fstpt	64(%rsp)
 // 	movups	64(%rsp), %xmm0
-// 	fldt	128(%rsp)
-// 	fstpt	64(%rsp)
-// 	movups	64(%rsp), %xmm1
-// 	fldt	144(%rsp)
-// 	fstpt	64(%rsp)
-// 	movups	64(%rsp), %xmm2
 // 	fstpt	(%rsp)
-// 	movups	%xmm1, 48(%rsp)
-// 	fldt	48(%rsp)
+// 	fldt	128(%rsp)
+// 	fld	%st(0)
+// 	fstpt	64(%rsp)
+// 	movups	64(%rsp), %xmm0
 // 	fstpt	16(%rsp)
-// 	movups	%xmm2, 48(%rsp)
-// 	fldt	48(%rsp)
+// 	fldt	144(%rsp)
+// 	fld	%st(0)
+// 	fstpt	64(%rsp)
+// 	movups	64(%rsp), %xmm0
 // 	fstpt	32(%rsp)
 // 	callq	fmal@PLT
 // 	fstpt	48(%rsp)
