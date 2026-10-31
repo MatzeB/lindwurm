@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import cast
+from typing import Never, cast
 
 from graph.dfs import postorder as postorder
 from graph.loops import compute_loopinfo
@@ -1267,12 +1267,8 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
         inst
         for block in ctx.source
         for inst in block
-        if inst.name is generic_ops.I_Call
-        and isinstance(g.payload(inst.operands[0].value), LLVMGlobalValue)
-        and (
-            (g.attr(inst.operands[0].value, "name") or "").split(".")[:2]
-            == ["llvm", "va_start"]
-        )
+        if inst.name is generic_ops.I_BuiltinCall
+        and ((g.callee_name(inst) or "").split(".")[:2] == ["llvm", "va_start"])
     ]
     if not starts:
         return
@@ -1710,8 +1706,7 @@ def _isel_builtin(
     ctx: X86ISel, llvm_call: Operation
 ) -> tuple[Value | Forward, Value | None]:
     source_operands = g.data_inputs(llvm_call)
-    llvm_target = source_operands[0]
-    target_name = g.attr(llvm_target, "name")
+    target_name = g.callee_name(llvm_call)
     if masked_kind(llvm_call) in (MaskedKind.LOAD, MaskedKind.STORE):
         state, loaded = _isel_vectors.select_masked_memory(ctx, llvm_call)
         if loaded is not None:
@@ -1829,7 +1824,7 @@ def _isel_builtin(
         if input_state(llvm_call) is not None and _is_static_alloca(ctx, pointer):
             slot = _alloca_slot(ctx, g.operation(pointer))
             size = (
-                g.int_constant(source_operands[1]) if len(source_operands) == 3 else -1
+                g.int_constant(source_operands[0]) if len(source_operands) == 2 else -1
             )
             if size in (-1, slot.size_bytes):
                 opcode = (
@@ -1860,9 +1855,9 @@ def _isel_builtin(
         return _isel_builtin_state(ctx, llvm_call), None
 
     if target_name.startswith(("llvm.fshl.", "llvm.fshr.")):
-        if len(source_operands) != 4:
+        if len(source_operands) != 3:
             raise Exception(f"Invalid funnel shift intrinsic {target_name}")
-        first, second, count = source_operands[1:]
+        first, second, count = source_operands
         if (
             g.value_type(first) != g.attr(llvm_call, "function_type").return_type
             or g.value_type(second) != g.attr(llvm_call, "function_type").return_type
@@ -1909,6 +1904,14 @@ def _call_uses_got(ctx: X86ISel, call: Operation, target: LLVMGlobalValue) -> bo
     )
 
 
+def _unsupported_branch_call(_ctx: X86ISel, call: Operation) -> Never:
+    if call.name is generic_ops.I_BuiltinCallBr:
+        raise NotImplementedError(
+            f"Unsupported intrinsic branch call {g.callee_name(call)}"
+        )
+    raise _isel_inline_asm.InlineAsmError("asm-goto is not supported")
+
+
 def _isel_call(
     ctx: X86ISel,
     llvm_call: Operation,
@@ -1918,6 +1921,16 @@ def _isel_call(
 ) -> tuple[Value | Forward, Value | None]:
     """A call, a tail call, or with `invoke` the call as terminator of its
     block (`x86/isel/_isel_eh.py` adds the edges and maps the result)."""
+    if llvm_call.name is generic_ops.I_BuiltinCall:
+        if g.attr(llvm_call, "bundles") and not _is_discarded_intrinsic(
+            g.callee_name(llvm_call)
+        ):
+            raise Exception("TODO: Call with operand bundles")
+        return _isel_builtin(ctx, llvm_call)
+    if llvm_call.name is generic_ops.I_InlineAsmCall:
+        if invoke or tail:
+            raise _isel_inline_asm.InlineAsmError("inline asm as invoke or tail call")
+        return _isel_inline_asm.select_inline_asm(ctx, llvm_call)
     anchor = llvm_call
     source_operands = g.data_inputs(llvm_call)
     llvm_target = source_operands[0]
@@ -1932,17 +1945,10 @@ def _isel_call(
         # arguments would pass them to the callee.
         raise Exception("TODO: Call with operand bundles")
 
-    if llvm_target.owner.name is generic_ops.I_InlineAsm:
-        if invoke or tail:
-            raise _isel_inline_asm.InlineAsmError("inline asm as invoke or tail call")
-        return _isel_inline_asm.select_inline_asm(ctx, llvm_call)
-
-    if isinstance(g.payload(llvm_target), LLVMGlobalValue):
+    if invoke and isinstance(g.payload(llvm_target), LLVMGlobalValue):
         target_name = g.attr(llvm_target, "name")
         if target_name.startswith("llvm."):
-            if llvm_call.name is not generic_ops.I_Call:
-                raise Exception(f"TODO: invoke of the intrinsic {target_name}")
-            return _isel_builtin(ctx, llvm_call)
+            raise Exception(f"TODO: invoke of the intrinsic {target_name}")
 
     llvm_function_type = g.attr(llvm_call, "function_type")
     # A variadic function type does not describe the variadic arguments, so the
@@ -3297,9 +3303,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     elif g.attr(call, "function_type").return_type is not llvm_typ_void:
         return None
     target = call.operands[0].value
-    if not isinstance(g.payload(target), LLVMGlobalValue) or g.attr(
-        target, "name"
-    ).startswith("llvm."):
+    if not isinstance(g.payload(target), LLVMGlobalValue):
         return None
     if any(inst.name is generic_ops.I_Alloca for block in function for inst in block):
         return None
@@ -3556,7 +3560,7 @@ def _isel_frame_address(
     entry value here; setting the frame up replaces that with the frame
     pointer it defines. Frames further up would need loads through the
     records and are not supported."""
-    level = source_operands[1] if len(source_operands) == 2 else None
+    level = source_operands[0] if len(source_operands) == 1 else None
     if level is None or g.int_constant(level) != 0:
         raise ValueError(
             "llvm.frameaddress is supported for the current frame (level 0) only"
@@ -6826,7 +6830,11 @@ VALUE_RULES: dict[OperationName, ValueRule] = {
     generic_ops.I_Mul: _isel_mul,
     generic_ops.I_Load: _isel_load_value,
     generic_ops.I_Gather: _isel_gather_value,
+    generic_ops.I_BuiltinCallBr: _unsupported_branch_call,
+    generic_ops.I_InlineAsmCallBr: _unsupported_branch_call,
     generic_ops.I_Call: _isel_call_value,
+    generic_ops.I_BuiltinCall: _isel_call_value,
+    generic_ops.I_InlineAsmCall: _isel_call_value,
     generic_ops.I_Invoke: _value_invoke,
     generic_ops.I_ExtractValue: _isel_eh.extract_value,
     generic_ops.I_ExtractInteger: _isel_eh.extract_value,
@@ -6857,7 +6865,11 @@ STATE_RULES: dict[OperationName, StateRule] = {
     generic_ops.I_URem: _state_divrem,
     generic_ops.I_Alloca: _state_alloca,
     generic_ops.I_VAArg: _state_vaarg,
+    generic_ops.I_BuiltinCallBr: _unsupported_branch_call,
+    generic_ops.I_InlineAsmCallBr: _unsupported_branch_call,
     generic_ops.I_Call: _isel_call_state,
+    generic_ops.I_BuiltinCall: _isel_call_state,
+    generic_ops.I_InlineAsmCall: _isel_call_state,
     generic_ops.I_Invoke: _isel_eh.select_invoke,
     generic_ops.I_Br: _isel_br,
     generic_ops.I_IndirectBr: _isel_indirect_br,
@@ -6974,12 +6986,11 @@ def _select_function(ctx: X86ISel) -> MIFunction:
 
     for block in ctx.source.blocks[:-1]:
         for instruction in block:
-            if instruction.name is generic_ops.I_Call:
-                target = instruction.operands[0].value
-                if isinstance(
-                    g.payload(target), LLVMGlobalValue
-                ) and _is_discarded_intrinsic(g.attr(target, "name")):
-                    _isel_builtin(ctx, instruction)
+            if (
+                instruction.name is generic_ops.I_BuiltinCall
+                and _is_discarded_intrinsic(g.callee_name(instruction))
+            ):
+                _isel_builtin(ctx, instruction)
             if instruction.name in (
                 generic_ops.I_SDiv,
                 generic_ops.I_UDiv,

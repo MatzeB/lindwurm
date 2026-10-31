@@ -110,9 +110,8 @@ func @add_v2i8 {
 // ```
 func @sum_v3i32 {
   ^entry(%0:state, %a:llvm<ptr>):
-    %llvm.vector.reduce.add.v3i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v3i32]
     %x:llvm<<3 x i32>>, %1:state = g.load [align=4] %a, %0
-    %s:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (<3 x i32>)">] %llvm.vector.reduce.add.v3i32, %x, %1
+    %s:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v3i32", function_type=llvm<"i32 (<3 x i32>)">] %x, %1
     g.return
     > ^exit %2, %s
   ^exit(%3:state, %4:llvm<i32>):
@@ -120,7 +119,6 @@ func @sum_v3i32 {
 // ```output
 // func @sum_v3i32 {
 //   ^entry(%0:state, %a:llvm<ptr>):
-//     %llvm.vector.reduce.add.v3i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v3i32]
 //     %1:llvm<<2 x i32>>, %2:state = g.load [align=4] %a, %0
 //     %3:llvm<<2 x i32>> = g.poison
 //     %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 undef, i32 undef>"]
@@ -134,7 +132,7 @@ func @sum_v3i32 {
 //     %13:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 7>"]
 //     %14:llvm<<4 x i32>> = g.shuffle_vector %11, %12, %13
 //     %15:llvm<ptr> = g.global [@llvm.vector.reduce.add.v4i32]
-//     %16:llvm<i32>, %17:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %15, %14, %18
+//     %16:llvm<i32>, %17:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %14, %18
 //     %18:state = g.state_join %2:state, %9:state
 //     g.return
 //     > ^exit %17, %16
@@ -146,11 +144,9 @@ func @sum_v3i32 {
 // ```
 func @reductions {
   ^entry(%0:state, %a:llvm<ptr>):
-    %llvm.vector.reduce.umin.v3i32:llvm<ptr> = g.global [@llvm.vector.reduce.umin.v3i32]
-    %llvm.vector.reduce.add.v3i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v3i32]
     %x:llvm<<3 x i32>>, %1:state = g.load [align=4] %a, %0
-    %s:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (<3 x i32>)">] %llvm.vector.reduce.add.v3i32, %x, %1
-    %m:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (<3 x i32>)">] %llvm.vector.reduce.umin.v3i32, %x, %2
+    %s:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v3i32", function_type=llvm<"i32 (<3 x i32>)">] %x, %1
+    %m:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.umin.v3i32", function_type=llvm<"i32 (<3 x i32>)">] %x, %2
     %r:llvm<i32> = g.add %s, %m
     g.return
     > ^exit %3, %r
@@ -159,8 +155,6 @@ func @reductions {
 // ```output
 // func @reductions {
 //   ^entry(%0:state, %a:llvm<ptr>):
-//     %llvm.vector.reduce.umin.v3i32:llvm<ptr> = g.global [@llvm.vector.reduce.umin.v3i32]
-//     %llvm.vector.reduce.add.v3i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v3i32]
 //     %1:llvm<i32>, %2:state = g.load [align=4] %a, %0
 //     %3:llvm<i64> = g.iconst [4]
 //     %4:llvm<ptr> = g.ptr_add %a, %3
@@ -171,9 +165,9 @@ func @reductions {
 //     %11:llvm<i32> = g.add %1, %5
 //     %12:llvm<i32> = g.add %11, %9
 //     %13:llvm<ptr> = g.global [@llvm.umin.i32]
-//     %14:llvm<i32>, %15:state = g.call [function_type=llvm<"i32 (i32, i32)">] %13, %1, %5, %19
+//     %14:llvm<i32>, %15:state = g.builtin_call [callee_name="llvm.umin.i32", function_type=llvm<"i32 (i32, i32)">] %1, %5, %19
 //     %16:llvm<ptr> = g.global [@llvm.umin.i32]
-//     %17:llvm<i32>, %18:state = g.call [function_type=llvm<"i32 (i32, i32)">] %16, %14, %9, %15
+//     %17:llvm<i32>, %18:state = g.builtin_call [callee_name="llvm.umin.i32", function_type=llvm<"i32 (i32, i32)">] %14, %9, %15
 //     %r:llvm<i32> = g.add %12, %17
 //     %19:state = g.state_join %2:state, %6:state, %10:state
 //     g.return

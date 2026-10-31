@@ -16,6 +16,7 @@ from ir.ir import TERMINATOR, Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_properties import BuiltinCallProperties, specialize_call
 from isel.generic_ops import (
     GenericAttributes,
     LLVMValueType,
@@ -99,7 +100,31 @@ def emit(
     source: object = None,
     **attributes: Any,
 ) -> Operation:
-    operation = Operation(name, block, GenericAttributes(attributes, source))
+    if name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr) and "callee_name" in attributes:
+        callee_name = attributes.pop("callee_name")
+        previous = (
+            source
+            if isinstance(source, BuiltinCallProperties)
+            and source.callee_name == callee_name
+            else None
+        )
+        properties = BuiltinCallProperties(
+            attributes,
+            source,
+            name,
+            callee_name=callee_name,
+            callee_return_attributes=attributes.pop(
+                "callee_return_attributes",
+                previous.callee_return_attributes if previous is not None else (),
+            ),
+            callee_argument_attributes=attributes.pop(
+                "callee_argument_attributes",
+                previous.callee_argument_attributes if previous is not None else (),
+            ),
+        )
+    else:
+        properties = GenericAttributes(attributes, source)
+    operation = Operation(name, block, properties)
     for value in operands:
         operation.add_operand(as_value(block, value))
     if typ is not typ_void:
@@ -111,6 +136,8 @@ def emit(
         _append_operation(block, operation)
     else:
         block.operations.insert(block.operations.index(before), operation)
+
+    specialize_call(operation)
     return operation
 
 

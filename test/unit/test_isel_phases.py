@@ -324,9 +324,9 @@ def test_unsupported_builtin_call_stays_generic() -> None:
     assert isinstance(plan, ABIPlan)
     assert not plan.calls
     materialize_x86_abi(function)
-    call = next(op for op in function.entry() if op.name is ops.I_Call)
+    call = next(op for op in function.entry() if op.name is ops.I_BuiltinCall)
     assert not operand_constraints(call)
-    assert call.operands[1].value is function.entry().arguments[1]
+    assert call.operands[0].value is function.entry().arguments[1]
     _check(function)
 
 

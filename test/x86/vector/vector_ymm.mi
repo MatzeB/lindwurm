@@ -644,11 +644,10 @@ func @splat_v8float {
 func @reduce_add_v8i32 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %llvm.vector.reduce.add.v8i32:i64<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
     %a:llvm<<8 x i32>>, %1:state = g.load [align=4] %in, %0
     %b:llvm<<8 x i32>>, %2:state = g.load [align=4] %in2, %0
     %c:llvm<<8 x i32>> = g.mul %a, %b
-    %r:i32, %3:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.add.v8i32, %c, %5
+    %r:i32, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %c, %5
     %4:state = g.store [align=4] %r, %out, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -680,11 +679,10 @@ func @reduce_add_v8i32 {
 func @reduce_add_v4i64 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %llvm.vector.reduce.add.v4i64:i64<ptr> = g.global [@llvm.vector.reduce.add.v4i64]
     %a:llvm<<4 x i64>>, %1:state = g.load [align=8] %in, %0
     %b:llvm<<4 x i64>>, %2:state = g.load [align=8] %in2, %0
     %c:llvm<<4 x i64>> = g.mul %a, %b
-    %r:i64, %3:state = g.call [function_type=llvm<"i64 (<4 x i64>)">] %llvm.vector.reduce.add.v4i64, %c, %5
+    %r:i64, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %c, %5
     %4:state = g.store [align=8] %r, %out, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -722,11 +720,10 @@ func @reduce_add_v4i64 {
 func @reduce_xor_v32i8 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %llvm.vector.reduce.xor.v32i8:i64<ptr> = g.global [@llvm.vector.reduce.xor.v32i8]
     %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %in, %0
     %b:llvm<<32 x i8>>, %2:state = g.load [align=1] %in2, %0
     %c:llvm<<32 x i8>> = g.mul %a, %b
-    %r:i32<i8>, %3:state = g.call [function_type=llvm<"i8 (<32 x i8>)">] %llvm.vector.reduce.xor.v32i8, %c, %5
+    %r:i32<i8>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v32i8", function_type=llvm<"i8 (<32 x i8>)">] %c, %5
     %4:state = g.store [align=1] %r, %out, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -776,11 +773,10 @@ func @reduce_xor_v32i8 {
 func @reduce_or_v16i16 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %llvm.vector.reduce.or.v16i16:i64<ptr> = g.global [@llvm.vector.reduce.or.v16i16]
     %a:llvm<<16 x i16>>, %1:state = g.load [align=2] %in, %0
     %b:llvm<<16 x i16>>, %2:state = g.load [align=2] %in2, %0
     %c:llvm<<16 x i16>> = g.mul %a, %b
-    %r:i32<i16>, %3:state = g.call [function_type=llvm<"i16 (<16 x i16>)">] %llvm.vector.reduce.or.v16i16, %c, %5
+    %r:i32<i16>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v16i16", function_type=llvm<"i16 (<16 x i16>)">] %c, %5
     %4:state = g.store [align=2] %r, %out, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -825,15 +821,14 @@ func @reduce_add_v16i32 {
     %12:llvm<<8 x i32>> = g.mul %1, %6
     %13:llvm<<8 x i32>> = g.mul %4, %10
     %14:llvm<<8 x i32>> = g.add %12, %13
-    %15:i64<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
-    %16:i32, %17:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %15, %14, %19
-    %18:state = g.store [align=4] %16, %out, %17
-    %19:state = g.state_join %20:state, %21:state
-    %20:state = g.state_join %2:state, %5:state
-    %21:state = g.state_join %7:state, %11:state
+    %15:i32, %16:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %14, %18
+    %17:state = g.store [align=4] %15, %out, %16
+    %18:state = g.state_join %19:state, %20:state
+    %19:state = g.state_join %2:state, %5:state
+    %20:state = g.state_join %7:state, %11:state
     g.return
-    > ^exit %18
-  ^exit(%22:state):
+    > ^exit %17
+  ^exit(%21:state):
 }
 // ```output
 // func @reduce_add_v16i32 {
@@ -865,11 +860,10 @@ func @reduce_add_v16i32 {
 func @reduce_and_v8i32 {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %llvm.vector.reduce.and.v8i32:i64<ptr> = g.global [@llvm.vector.reduce.and.v8i32]
     %a:llvm<<8 x i32>>, %1:state = g.load [align=4] %in, %0
     %b:llvm<<8 x i32>>, %2:state = g.load [align=4] %in2, %0
     %c:llvm<<8 x i32>> = g.mul %a, %b
-    %r:i32, %3:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.and.v8i32, %c, %5
+    %r:i32, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %c, %5
     %4:state = g.store [align=4] %r, %out, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -1941,7 +1935,6 @@ func @splat_pressure {
     %18:i64 = g.iconst [-64]
     %19:i64 = g.iconst [-68]
     %20:i64 = g.iconst [-72]
-    %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
     %21:i64 = g.iconst [-76]
     %22:i64 = g.iconst [2]
     %23:llvm<<8 x i32>> = g.constant [constant="<8 x i32> zeroinitializer"]
@@ -2132,101 +2125,101 @@ func @splat_pressure {
     %scevgep38:i64<ptr> = g.ptr_add %scevgep, %lsr.shl19
     %scevgep39:i64<ptr> = g.ptr_add %scevgep38, %21
     %v0:llvm<<8 x float>>, %125:state = g.load [align=4] %scevgep39, %124
-    %a0:llvm<<8 x float>>, %126:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b0, %v0, %acc, %125
+    %a0:llvm<<8 x float>>, %126:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b0, %v0, %acc, %125
     %lsr.shl18:i64 = g.shl %j, %22
     %scevgep36:i64<ptr> = g.ptr_add %scevgep, %lsr.shl18
     %scevgep37:i64<ptr> = g.ptr_add %scevgep36, %20
     %v1:llvm<<8 x float>>, %127:state = g.load [align=4] %scevgep37, %126
-    %a1:llvm<<8 x float>>, %128:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b1, %v1, %a0, %127
+    %a1:llvm<<8 x float>>, %128:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b1, %v1, %a0, %127
     %lsr.shl17:i64 = g.shl %j, %22
     %scevgep34:i64<ptr> = g.ptr_add %scevgep, %lsr.shl17
     %scevgep35:i64<ptr> = g.ptr_add %scevgep34, %19
     %v2:llvm<<8 x float>>, %129:state = g.load [align=4] %scevgep35, %128
-    %a2:llvm<<8 x float>>, %130:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b2, %v2, %a1, %129
+    %a2:llvm<<8 x float>>, %130:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b2, %v2, %a1, %129
     %lsr.shl16:i64 = g.shl %j, %22
     %scevgep32:i64<ptr> = g.ptr_add %scevgep, %lsr.shl16
     %scevgep33:i64<ptr> = g.ptr_add %scevgep32, %18
     %v3:llvm<<8 x float>>, %131:state = g.load [align=4] %scevgep33, %130
-    %a3:llvm<<8 x float>>, %132:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b3, %v3, %a2, %131
+    %a3:llvm<<8 x float>>, %132:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b3, %v3, %a2, %131
     %lsr.shl15:i64 = g.shl %j, %22
     %scevgep30:i64<ptr> = g.ptr_add %scevgep, %lsr.shl15
     %scevgep31:i64<ptr> = g.ptr_add %scevgep30, %17
     %v4:llvm<<8 x float>>, %133:state = g.load [align=4] %scevgep31, %132
-    %a4:llvm<<8 x float>>, %134:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b4, %v4, %a3, %133
+    %a4:llvm<<8 x float>>, %134:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b4, %v4, %a3, %133
     %lsr.shl14:i64 = g.shl %j, %22
     %scevgep28:i64<ptr> = g.ptr_add %scevgep, %lsr.shl14
     %scevgep29:i64<ptr> = g.ptr_add %scevgep28, %16
     %v5:llvm<<8 x float>>, %135:state = g.load [align=4] %scevgep29, %134
-    %a5:llvm<<8 x float>>, %136:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b5, %v5, %a4, %135
+    %a5:llvm<<8 x float>>, %136:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b5, %v5, %a4, %135
     %lsr.shl13:i64 = g.shl %j, %22
     %scevgep26:i64<ptr> = g.ptr_add %scevgep, %lsr.shl13
     %scevgep27:i64<ptr> = g.ptr_add %scevgep26, %15
     %v6:llvm<<8 x float>>, %137:state = g.load [align=4] %scevgep27, %136
-    %a6:llvm<<8 x float>>, %138:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b6, %v6, %a5, %137
+    %a6:llvm<<8 x float>>, %138:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b6, %v6, %a5, %137
     %lsr.shl12:i64 = g.shl %j, %22
     %scevgep24:i64<ptr> = g.ptr_add %scevgep, %lsr.shl12
     %scevgep25:i64<ptr> = g.ptr_add %scevgep24, %14
     %v7:llvm<<8 x float>>, %139:state = g.load [align=4] %scevgep25, %138
-    %a7:llvm<<8 x float>>, %140:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b7, %v7, %a6, %139
+    %a7:llvm<<8 x float>>, %140:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b7, %v7, %a6, %139
     %lsr.shl11:i64 = g.shl %j, %22
     %scevgep22:i64<ptr> = g.ptr_add %scevgep, %lsr.shl11
     %scevgep23:i64<ptr> = g.ptr_add %scevgep22, %13
     %v8:llvm<<8 x float>>, %141:state = g.load [align=4] %scevgep23, %140
-    %a8:llvm<<8 x float>>, %142:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b8, %v8, %a7, %141
+    %a8:llvm<<8 x float>>, %142:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b8, %v8, %a7, %141
     %lsr.shl10:i64 = g.shl %j, %22
     %scevgep20:i64<ptr> = g.ptr_add %scevgep, %lsr.shl10
     %scevgep21:i64<ptr> = g.ptr_add %scevgep20, %12
     %v9:llvm<<8 x float>>, %143:state = g.load [align=4] %scevgep21, %142
-    %a9:llvm<<8 x float>>, %144:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b9, %v9, %a8, %143
+    %a9:llvm<<8 x float>>, %144:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b9, %v9, %a8, %143
     %lsr.shl9:i64 = g.shl %j, %22
     %scevgep18:i64<ptr> = g.ptr_add %scevgep, %lsr.shl9
     %scevgep19:i64<ptr> = g.ptr_add %scevgep18, %11
     %v10:llvm<<8 x float>>, %145:state = g.load [align=4] %scevgep19, %144
-    %a10:llvm<<8 x float>>, %146:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b10, %v10, %a9, %145
+    %a10:llvm<<8 x float>>, %146:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b10, %v10, %a9, %145
     %lsr.shl8:i64 = g.shl %j, %22
     %scevgep16:i64<ptr> = g.ptr_add %scevgep, %lsr.shl8
     %scevgep17:i64<ptr> = g.ptr_add %scevgep16, %10
     %v11:llvm<<8 x float>>, %147:state = g.load [align=4] %scevgep17, %146
-    %a11:llvm<<8 x float>>, %148:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b11, %v11, %a10, %147
+    %a11:llvm<<8 x float>>, %148:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b11, %v11, %a10, %147
     %lsr.shl7:i64 = g.shl %j, %22
     %scevgep14:i64<ptr> = g.ptr_add %scevgep, %lsr.shl7
     %scevgep15:i64<ptr> = g.ptr_add %scevgep14, %9
     %v12:llvm<<8 x float>>, %149:state = g.load [align=4] %scevgep15, %148
-    %a12:llvm<<8 x float>>, %150:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b12, %v12, %a11, %149
+    %a12:llvm<<8 x float>>, %150:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b12, %v12, %a11, %149
     %lsr.shl6:i64 = g.shl %j, %22
     %scevgep12:i64<ptr> = g.ptr_add %scevgep, %lsr.shl6
     %scevgep13:i64<ptr> = g.ptr_add %scevgep12, %8
     %v13:llvm<<8 x float>>, %151:state = g.load [align=4] %scevgep13, %150
-    %a13:llvm<<8 x float>>, %152:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b13, %v13, %a12, %151
+    %a13:llvm<<8 x float>>, %152:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b13, %v13, %a12, %151
     %lsr.shl5:i64 = g.shl %j, %22
     %scevgep10:i64<ptr> = g.ptr_add %scevgep, %lsr.shl5
     %scevgep11:i64<ptr> = g.ptr_add %scevgep10, %7
     %v14:llvm<<8 x float>>, %153:state = g.load [align=4] %scevgep11, %152
-    %a14:llvm<<8 x float>>, %154:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b14, %v14, %a13, %153
+    %a14:llvm<<8 x float>>, %154:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b14, %v14, %a13, %153
     %lsr.shl4:i64 = g.shl %j, %22
     %scevgep8:i64<ptr> = g.ptr_add %scevgep, %lsr.shl4
     %scevgep9:i64<ptr> = g.ptr_add %scevgep8, %6
     %v15:llvm<<8 x float>>, %155:state = g.load [align=4] %scevgep9, %154
-    %a15:llvm<<8 x float>>, %156:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b15, %v15, %a14, %155
+    %a15:llvm<<8 x float>>, %156:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b15, %v15, %a14, %155
     %lsr.shl3:i64 = g.shl %j, %22
     %scevgep6:i64<ptr> = g.ptr_add %scevgep, %lsr.shl3
     %scevgep7:i64<ptr> = g.ptr_add %scevgep6, %5
     %v16:llvm<<8 x float>>, %157:state = g.load [align=4] %scevgep7, %156
-    %a16:llvm<<8 x float>>, %158:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b16, %v16, %a15, %157
+    %a16:llvm<<8 x float>>, %158:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b16, %v16, %a15, %157
     %lsr.shl2:i64 = g.shl %j, %22
     %scevgep4:i64<ptr> = g.ptr_add %scevgep, %lsr.shl2
     %scevgep5:i64<ptr> = g.ptr_add %scevgep4, %4
     %v17:llvm<<8 x float>>, %159:state = g.load [align=4] %scevgep5, %158
-    %a17:llvm<<8 x float>>, %160:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b17, %v17, %a16, %159
+    %a17:llvm<<8 x float>>, %160:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b17, %v17, %a16, %159
     %lsr.shl1:i64 = g.shl %j, %22
     %scevgep2:i64<ptr> = g.ptr_add %scevgep, %lsr.shl1
     %scevgep3:i64<ptr> = g.ptr_add %scevgep2, %3
     %v18:llvm<<8 x float>>, %161:state = g.load [align=4] %scevgep3, %160
-    %a18:llvm<<8 x float>>, %162:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b18, %v18, %a17, %161
+    %a18:llvm<<8 x float>>, %162:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b18, %v18, %a17, %161
     %lsr.shl:i64 = g.shl %j, %22
     %scevgep1:i64<ptr> = g.ptr_add %scevgep, %lsr.shl
     %v19:llvm<<8 x float>>, %163:state = g.load [align=4] %scevgep1, %162
-    %a19:llvm<<8 x float>>, %164:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %b19, %v19, %a18, %163
+    %a19:llvm<<8 x float>>, %164:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %b19, %v19, %a18, %163
     %j.next:i64 = g.add %j, %2
     %c:i32<i1> = g.icmp [pred=$g.ult] %j.next, %70
     g.br %c

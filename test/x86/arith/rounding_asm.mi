@@ -61,8 +61,7 @@ g = import generic
 func @floor_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %llvm.floor.f64:llvm<ptr> = g.global [@llvm.floor.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.floor.f64, %x, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -75,8 +74,7 @@ func @floor_f64 {
 func @floor_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %llvm.floor.f32:llvm<ptr> = g.global [@llvm.floor.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.floor.f32, %x, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.floor.f32", function_type=llvm<"float (float)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -89,8 +87,7 @@ func @floor_f32 {
 func @ceil_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %llvm.ceil.f64:llvm<ptr> = g.global [@llvm.ceil.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.ceil.f64, %x, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.ceil.f64", function_type=llvm<"double (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -103,8 +100,7 @@ func @ceil_f64 {
 func @ceil_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %llvm.ceil.f32:llvm<ptr> = g.global [@llvm.ceil.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.ceil.f32, %x, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.ceil.f32", function_type=llvm<"float (float)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -117,8 +113,7 @@ func @ceil_f32 {
 func @trunc_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %llvm.trunc.f64:llvm<ptr> = g.global [@llvm.trunc.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.trunc.f64, %x, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.trunc.f64", function_type=llvm<"double (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -131,8 +126,7 @@ func @trunc_f64 {
 func @trunc_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %llvm.trunc.f32:llvm<ptr> = g.global [@llvm.trunc.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.trunc.f32, %x, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.trunc.f32", function_type=llvm<"float (float)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -145,8 +139,7 @@ func @trunc_f32 {
 func @rint_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %llvm.rint.f64:llvm<ptr> = g.global [@llvm.rint.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.rint.f64, %x, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.rint.f64", function_type=llvm<"double (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -159,8 +152,7 @@ func @rint_f64 {
 func @rint_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %llvm.rint.f32:llvm<ptr> = g.global [@llvm.rint.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.rint.f32, %x, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.rint.f32", function_type=llvm<"float (float)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -173,8 +165,7 @@ func @rint_f32 {
 func @nearbyint_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %llvm.nearbyint.f64:llvm<ptr> = g.global [@llvm.nearbyint.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.nearbyint.f64, %x, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.nearbyint.f64", function_type=llvm<"double (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -187,8 +178,7 @@ func @nearbyint_f64 {
 func @nearbyint_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %llvm.nearbyint.f32:llvm<ptr> = g.global [@llvm.nearbyint.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.nearbyint.f32, %x, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.nearbyint.f32", function_type=llvm<"float (float)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -201,8 +191,7 @@ func @nearbyint_f32 {
 func @roundeven_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %llvm.roundeven.f64:llvm<ptr> = g.global [@llvm.roundeven.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.roundeven.f64, %x, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.roundeven.f64", function_type=llvm<"double (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -215,8 +204,7 @@ func @roundeven_f64 {
 func @roundeven_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %llvm.roundeven.f32:llvm<ptr> = g.global [@llvm.roundeven.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.roundeven.f32, %x, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.roundeven.f32", function_type=llvm<"float (float)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -229,8 +217,7 @@ func @roundeven_f32 {
 func @round_f64 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<double>):
-    %llvm.round.f64:llvm<ptr> = g.global [@llvm.round.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.round.f64, %x, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.round.f64", function_type=llvm<"double (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -255,8 +242,7 @@ func @round_f64 {
 func @round_f32 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %x:llvm<float>):
-    %llvm.round.f32:llvm<ptr> = g.global [@llvm.round.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.round.f32, %x, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.round.f32", function_type=llvm<"float (float)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -281,8 +267,7 @@ func @round_f32 {
 func @floor_f64_avx {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %x:llvm<double>):
-    %llvm.floor.f64:llvm<ptr> = g.global [@llvm.floor.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.floor.f64, %x, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.floor.f64", function_type=llvm<"double (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -295,8 +280,7 @@ func @floor_f64_avx {
 func @nearbyint_f32_avx {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %x:llvm<float>):
-    %llvm.nearbyint.f32:llvm<ptr> = g.global [@llvm.nearbyint.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float)">] %llvm.nearbyint.f32, %x, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.nearbyint.f32", function_type=llvm<"float (float)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -312,7 +296,6 @@ func @floor_v2f64 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [2]
     %3:llvm<i64> = g.iconst [3]
-    %llvm.floor.v2f64:llvm<ptr> = g.global [@llvm.floor.v2f64]
     %4:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %1
@@ -320,7 +303,7 @@ func @floor_v2f64 {
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
     %x:llvm<<2 x double>>, %6:state = g.load [align=16] %scevgep1, %5
-    %r:llvm<<2 x double>>, %7:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %llvm.floor.v2f64, %x, %6
+    %r:llvm<<2 x double>>, %7:state = g.builtin_call [callee_name="llvm.floor.v2f64", function_type=llvm<"<2 x double> (<2 x double>)">] %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
     %8:state = g.store [align=4] %r, %scevgep, %7
@@ -352,7 +335,6 @@ func @nearbyint_v4f32 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [4]
     %3:llvm<i64> = g.iconst [2]
-    %llvm.nearbyint.v4f32:llvm<ptr> = g.global [@llvm.nearbyint.v4f32]
     %4:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %1
@@ -360,7 +342,7 @@ func @nearbyint_v4f32 {
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
     %x:llvm<<4 x float>>, %6:state = g.load [align=16] %scevgep1, %5
-    %r:llvm<<4 x float>>, %7:state = g.call [function_type=llvm<"<4 x float> (<4 x float>)">] %llvm.nearbyint.v4f32, %x, %6
+    %r:llvm<<4 x float>>, %7:state = g.builtin_call [callee_name="llvm.nearbyint.v4f32", function_type=llvm<"<4 x float> (<4 x float>)">] %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
     %8:state = g.store [align=4] %r, %scevgep, %7
@@ -392,7 +374,6 @@ func @trunc_v4f64 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [4]
     %3:llvm<i64> = g.iconst [3]
-    %llvm.trunc.v4f64:llvm<ptr> = g.global [@llvm.trunc.v4f64]
     %4:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %1
@@ -400,7 +381,7 @@ func @trunc_v4f64 {
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
     %x:llvm<<4 x double>>, %6:state = g.load [align=4] %scevgep1, %5
-    %r:llvm<<4 x double>>, %7:state = g.call [function_type=llvm<"<4 x double> (<4 x double>)">] %llvm.trunc.v4f64, %x, %6
+    %r:llvm<<4 x double>>, %7:state = g.builtin_call [callee_name="llvm.trunc.v4f64", function_type=llvm<"<4 x double> (<4 x double>)">] %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
     %8:state = g.store [align=4] %r, %scevgep, %7
@@ -433,7 +414,6 @@ func @roundeven_v8f32 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [8]
     %3:llvm<i64> = g.iconst [2]
-    %llvm.roundeven.v8f32:llvm<ptr> = g.global [@llvm.roundeven.v8f32]
     %4:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %1
@@ -441,7 +421,7 @@ func @roundeven_v8f32 {
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
     %x:llvm<<8 x float>>, %6:state = g.load [align=4] %scevgep1, %5
-    %r:llvm<<8 x float>>, %7:state = g.call [function_type=llvm<"<8 x float> (<8 x float>)">] %llvm.roundeven.v8f32, %x, %6
+    %r:llvm<<8 x float>>, %7:state = g.builtin_call [callee_name="llvm.roundeven.v8f32", function_type=llvm<"<8 x float> (<8 x float>)">] %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
     %8:state = g.store [align=4] %r, %scevgep, %7
@@ -474,7 +454,6 @@ func @ceil_v2f64 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [2]
     %3:llvm<i64> = g.iconst [3]
-    %llvm.ceil.v2f64:llvm<ptr> = g.global [@llvm.ceil.v2f64]
     %4:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %1
@@ -482,7 +461,7 @@ func @ceil_v2f64 {
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
     %x:llvm<<2 x double>>, %6:state = g.load [align=4] %scevgep1, %5
-    %r:llvm<<2 x double>>, %7:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %llvm.ceil.v2f64, %x, %6
+    %r:llvm<<2 x double>>, %7:state = g.builtin_call [callee_name="llvm.ceil.v2f64", function_type=llvm<"<2 x double> (<2 x double>)">] %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
     %8:state = g.store [align=4] %r, %scevgep, %7
@@ -514,7 +493,6 @@ func @rint_v4f32 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [4]
     %3:llvm<i64> = g.iconst [2]
-    %llvm.rint.v4f32:llvm<ptr> = g.global [@llvm.rint.v4f32]
     %4:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %1
@@ -522,7 +500,7 @@ func @rint_v4f32 {
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
     %x:llvm<<4 x float>>, %6:state = g.load [align=4] %scevgep1, %5
-    %r:llvm<<4 x float>>, %7:state = g.call [function_type=llvm<"<4 x float> (<4 x float>)">] %llvm.rint.v4f32, %x, %6
+    %r:llvm<<4 x float>>, %7:state = g.builtin_call [callee_name="llvm.rint.v4f32", function_type=llvm<"<4 x float> (<4 x float>)">] %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
     %8:state = g.store [align=4] %r, %scevgep, %7
@@ -554,7 +532,6 @@ func @round_v2f64 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [2]
     %3:llvm<i64> = g.iconst [3]
-    %llvm.round.v2f64:llvm<ptr> = g.global [@llvm.round.v2f64]
     %4:llvm<i64> = g.iconst [3]
     g.br
     > ^loop %0, %1
@@ -562,7 +539,7 @@ func @round_v2f64 {
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
     %x:llvm<<2 x double>>, %6:state = g.load [align=16] %scevgep1, %5
-    %r:llvm<<2 x double>>, %7:state = g.call [function_type=llvm<"<2 x double> (<2 x double>)">] %llvm.round.v2f64, %x, %6
+    %r:llvm<<2 x double>>, %7:state = g.builtin_call [callee_name="llvm.round.v2f64", function_type=llvm<"<2 x double> (<2 x double>)">] %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
     %8:state = g.store [align=4] %r, %scevgep, %7
@@ -609,7 +586,6 @@ func @round_v8f32 {
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<i64> = g.iconst [8]
     %3:llvm<i64> = g.iconst [2]
-    %llvm.round.v8f32:llvm<ptr> = g.global [@llvm.round.v8f32]
     %4:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %1
@@ -617,7 +593,7 @@ func @round_v8f32 {
     %lsr.shl1:llvm<i64> = g.shl %i, %4
     %scevgep1:llvm<ptr> = g.ptr_add %a, %lsr.shl1
     %x:llvm<<8 x float>>, %6:state = g.load [align=4] %scevgep1, %5
-    %r:llvm<<8 x float>>, %7:state = g.call [function_type=llvm<"<8 x float> (<8 x float>)">] %llvm.round.v8f32, %x, %6
+    %r:llvm<<8 x float>>, %7:state = g.builtin_call [callee_name="llvm.round.v8f32", function_type=llvm<"<8 x float> (<8 x float>)">] %x, %6
     %lsr.shl:llvm<i64> = g.shl %i, %3
     %scevgep:llvm<ptr> = g.ptr_add %o, %lsr.shl
     %8:state = g.store [align=4] %r, %scevgep, %7

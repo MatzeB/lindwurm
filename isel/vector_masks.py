@@ -59,6 +59,7 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_properties import specialize_call
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
 from isel.rewrite import as_value, insert_before
@@ -163,7 +164,7 @@ class _Context:
 
 
 def _call_name(operation: Operation) -> str:
-    return g.attr(operation.operands[0].value, "name", "") or ""
+    return g.callee_name(operation) or ""
 
 
 def _element_bits(typ: Type) -> int | None:
@@ -232,14 +233,14 @@ def _reads_mask(ctx: _Context, operation: Operation, value: Value) -> bool:
             and result_type.bits <= 64
             and ctx.layout.little_endian
         )
-    if name is ops.I_Call and masked_kind(operation) is not None:
+    if name is ops.I_BuiltinCall and masked_kind(operation) is not None:
         stored, pointer, _, mask, passthru, typ = masked_parts(operation)
         return (
             mask is value
             and value not in (stored, pointer, passthru)
             and _data_bits(ctx, typ) is not None
         )
-    if name is ops.I_Call:
+    if name is ops.I_BuiltinCall:
         target = _call_name(operation)
         args = g.call_arguments(operation)
         return (
@@ -439,6 +440,8 @@ def _emit(
         operation.add_operand(value)
     result = operation.add_result(LLVMValueType(typ))
     anchor.block.operations.insert(anchor.block.operations.index(anchor), operation)
+
+    specialize_call(operation)
     return result
 
 
@@ -605,7 +608,7 @@ def _call(anchor: Operation, name: str, typ: Type, arguments: list[Value]) -> Va
     callee = declare_function(anchor, name, function_type)
     return _emit(
         anchor,
-        ops.I_Call,
+        ops.I_BuiltinCall,
         typ,
         [_constant(anchor, callee), *arguments],
         {
@@ -705,7 +708,7 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
     """Replace `user`, reading mask `value` and making no mask; a masked
     access reads the integer mask instead."""
     name = user.name
-    if name is ops.I_Call and masked_kind(user) is not None:
+    if name is ops.I_BuiltinCall and masked_kind(user) is not None:
         *_, typ = masked_parts(user)
         bits = _data_bits(ctx, typ)
         assert bits is not None
@@ -762,7 +765,7 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
         if g.value_type(replacement) != typ:
             replacement = _emit(user, ops.I_Trunc, typ, [replacement])
     else:
-        assert name is ops.I_Call
+        assert name is ops.I_BuiltinCall
         kind = _call_name(user).split(".")[3]
         vector = g.value_type(value)
         assert isinstance(vector, VectorType)

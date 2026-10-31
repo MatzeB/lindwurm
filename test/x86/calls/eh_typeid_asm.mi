@@ -33,7 +33,6 @@ func @dispatch {
     %5:llvm<i32> = g.iconst [3]
     %__cxa_end_catch:llvm<ptr> = g.global [@__cxa_end_catch]
     %__cxa_begin_catch:llvm<ptr> = g.global [@__cxa_begin_catch]
-    %llvm.eh.typeid.for.p0:llvm<ptr> = g.global [@llvm.eh.typeid.for.p0]
     %6:llvm<ptr> = g.constant [constant="ptr null"]
     %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
     %_ZTI1A:llvm<ptr> = g.global [@_ZTI1A]
@@ -46,7 +45,7 @@ func @dispatch {
     %lp:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch, $g.landing_pad.catch)] %_ZTI1B, %_ZTI1A, %_ZTIi, %6
     %exception:llvm<ptr> = g.extract_value [indices=(0)] %lp
     %selector:llvm<i32> = g.extract_value [indices=(1)] %lp
-    %b:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (ptr)">] %llvm.eh.typeid.for.p0, %_ZTI1B, %8
+    %b:llvm<i32>, %9:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTI1B, %8
     %is_b:llvm<i1> = g.icmp [pred=$g.eq] %selector, %b
     g.br [probabilities=(0x40000000, 0x40000000)] %is_b
     > ^caught_b %9
@@ -57,7 +56,7 @@ func @dispatch {
     g.br
     > ^done %13, %2
   ^not_b(%14:state):
-    %a:llvm<i32>, %15:state = g.call [function_type=llvm<"i32 (ptr)">] %llvm.eh.typeid.for.p0, %_ZTI1A, %14
+    %a:llvm<i32>, %15:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTI1A, %14
     %is_a:llvm<i1> = g.icmp [pred=$g.eq] %selector, %a
     g.br [probabilities=(0x40000000, 0x40000000)] %is_a
     > ^caught_a %15
@@ -68,7 +67,7 @@ func @dispatch {
     g.br
     > ^done %19, %1
   ^not_a(%20:state):
-    %i:llvm<i32>, %21:state = g.call [function_type=llvm<"i32 (ptr)">] %llvm.eh.typeid.for.p0, %_ZTIi, %20
+    %i:llvm<i32>, %21:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTIi, %20
     %is_int:llvm<i1> = g.icmp [pred=$g.eq] %selector, %i
     %22:llvm<ptr>, %23:state = g.call [function_type=llvm<"ptr (ptr)">] %__cxa_begin_catch, %exception, %21
     %24:state = g.call [function_type=llvm<"void ()">] %__cxa_end_catch, %23
@@ -169,8 +168,7 @@ func @dispatch {
 func @unnamed {
   ^entry(%0:state):
     %_ZTId:llvm<ptr> = g.global [@_ZTId]
-    %llvm.eh.typeid.for.p0:llvm<ptr> = g.global [@llvm.eh.typeid.for.p0]
-    %d:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (ptr)">] %llvm.eh.typeid.for.p0, %_ZTId, %0
+    %d:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTId, %0
     g.return
     > ^exit %1, %d
   ^exit(%2:state, %3:llvm<i32>):

@@ -40,7 +40,6 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.function import Function
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_void
 from mir.mifunction import MIFunction
@@ -206,13 +205,10 @@ def inline_memory_intrinsic_routine(
 def _memory_intrinsic(
     value: Operation, size_bits: int, *, inline: bool, callee_name: str | None = None
 ) -> str | None:
-    if value.name is not ops.I_Call:
+    if value.name is not ops.I_BuiltinCall:
         return None
     if callee_name is None:
-        target = g.payload(value.operands[0].value)
-        if not isinstance(target, Function):
-            return None
-        callee_name = target.name
+        callee_name = g.callee_name(value)
     arguments = g.call_arguments(value)
     types = [g.value_type(argument) for argument in arguments]
     volatile = g.int_constant(arguments[-1]) if arguments else None

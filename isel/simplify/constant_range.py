@@ -20,7 +20,9 @@ from isel.generic_ops import (
     I_Add,
     I_And,
     I_AShr,
+    I_BuiltinCall,
     I_Call,
+    I_InlineAsmCall,
     I_LShr,
     I_Or,
     I_SDiv,
@@ -400,11 +402,14 @@ def annotated_range(ctx: SimplifyContext, term: Term) -> ConstantRange | None:
     if not isinstance(operation, Operation):
         return None
     result = _metadata_range(operation, bits)
-    if operation.name is I_Call:
+    if operation.name in (I_Call, I_BuiltinCall, I_InlineAsmCall):
         attributes = tuple(g.attr(operation, "return_attributes") or ())
-        function = callee(operation)
-        if function is not None:
-            attributes += tuple(function.return_attributes)
+        if operation.name is I_BuiltinCall:
+            attributes += tuple(g.attr(operation, "callee_return_attributes") or ())
+        else:
+            function = callee(operation)
+            if function is not None:
+                attributes += tuple(function.return_attributes)
         attribute = _attribute_range(attributes, bits)
         if attribute is not None:
             result = attribute if result is None else result.intersect(attribute)
@@ -643,7 +648,7 @@ def constant_range(
             ctx, operation.operands[2].value, for_signed, depth + 1
         )
         result = true_range.union(false_range)
-    elif name is I_Call:
+    elif name is I_BuiltinCall:
         intrinsic_range = _intrinsic_range(term, bits)
         if intrinsic_range is not None:
             result = intrinsic_range

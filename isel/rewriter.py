@@ -143,7 +143,9 @@ class RewriteContext:
         return self._callee
 
     def callee_name(self, operation: Operation) -> str:
-        """The resolved direct name, empty for an indirect/non-call operation."""
+        """The stored builtin or resolved ordinary direct name; empty otherwise."""
+        if operation.name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
+            return g.callee_name(operation)
         return self._callee_name if self.callee(operation) is not None else ""
 
     def library_function(self, call: Operation, prototype: FunctionType) -> str | None:
@@ -156,7 +158,10 @@ class RewriteContext:
         self._call = None
 
     def _bind_callee(self, call: Operation, callee: Function | None, name: str) -> None:
-        self._call, self._target = call, call.operands[0].value
+        self._call, self._target = (
+            call,
+            call.operands[0].value if call.name is ops.I_Call else None,
+        )
         self._callee, self._callee_name = callee, name
 
 
@@ -264,9 +269,9 @@ class Rewrites[C: RewriteContext]:
                     if operation.block is INVALID_BLOCK:
                         continue
                     if (
-                        operation.name is ops.I_Call
+                        operation.name in (ops.I_Call, ops.I_BuiltinCall)
                         and (self._exact or self._prefix)
-                        and ctx.callee(operation) is not None
+                        and ctx.callee_name(operation)
                         and self._apply(
                             ctx, operation, self.lookup(ctx.callee_name(operation))
                         )
@@ -291,16 +296,19 @@ def rewrite_calls(function: MIFunction, rewrites: Rewrites[RewriteContext]) -> b
     """
     ctx = RewriteContext(function)
     families: dict[int, list[_Call[RewriteContext]]] = {}
-    operation_callbacks = rewrites._operations.get(ops.I_Call, ())
     for block in function:
         for operation in block:
-            if operation.name is not ops.I_Call:
+            if operation.name not in (ops.I_Call, ops.I_BuiltinCall):
                 continue
-            payload = g.payload(operation.operands[0].value)
+            payload = (
+                g.payload(operation.operands[0].value)
+                if operation.name is ops.I_Call
+                else None
+            )
             callee = payload if isinstance(payload, Function) else None
-            name = callee.name if callee is not None else ""
-            named = rewrites.lookup(name) if callee is not None else ()
-            callbacks = (*named, *operation_callbacks)
+            name = g.callee_name(operation)
+            named = rewrites.lookup(name) if name else ()
+            callbacks = (*named, *rewrites._operations.get(operation.name, ()))
             if callbacks:
                 families.setdefault(callbacks[0].priority, []).append(
                     _Call(operation, callee, name, callbacks)
@@ -312,7 +320,10 @@ def rewrite_calls(function: MIFunction, rewrites: Rewrites[RewriteContext]) -> b
             calls = _current_block_order(function, calls)
         for candidate in calls:
             operation = candidate.operation
-            if operation.block is INVALID_BLOCK or operation.name is not ops.I_Call:
+            if operation.block is INVALID_BLOCK or operation.name not in (
+                ops.I_Call,
+                ops.I_BuiltinCall,
+            ):
                 continue
             ctx._bind_callee(operation, candidate.callee, candidate.name)
             changed |= rewrites._apply(ctx, operation, candidate.callbacks)

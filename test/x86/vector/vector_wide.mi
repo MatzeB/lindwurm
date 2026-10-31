@@ -1780,9 +1780,8 @@ func @extract_v8i32 {
 // lanes and value flow.
 func @reduce_add_v8i32 {
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-    %llvm.vector.reduce.add.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
     %a:llvm<<8 x i32>>, %1:state = g.load [align=1] %in, %0
-    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.add.v8i32, %a, %1
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %a, %1
     %3:state = g.store [align=1] %r, %out, %2
     g.return
     > ^exit %3
@@ -1791,14 +1790,13 @@ func @reduce_add_v8i32 {
 // ```output
 // func @reduce_add_v8i32 {
 //   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-//     %llvm.vector.reduce.add.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
 //     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %in, %3
 //     %5:llvm<<4 x i32>>, %6:state = g.load [align=1] %4, %0
 //     %7:llvm<<4 x i32>> = g.add %1, %5
 //     %8:llvm<ptr> = g.global [@llvm.vector.reduce.add.v4i32]
-//     %9:llvm<i32>, %10:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %8, %7, %12
+//     %9:llvm<i32>, %10:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %7, %12
 //     %11:state = g.store [align=1] %9, %out, %10
 //     %12:state = g.state_join %2:state, %6:state
 //     g.return
@@ -1813,9 +1811,8 @@ func @reduce_add_v8i32 {
 // lanes and value flow.
 func @reduce_xor_v32i8 {
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-    %llvm.vector.reduce.xor.v32i8:llvm<ptr> = g.global [@llvm.vector.reduce.xor.v32i8]
     %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %in, %0
-    %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (<32 x i8>)">] %llvm.vector.reduce.xor.v32i8, %a, %1
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v32i8", function_type=llvm<"i8 (<32 x i8>)">] %a, %1
     %3:state = g.store [align=1] %r, %out, %2
     g.return
     > ^exit %3
@@ -1824,14 +1821,13 @@ func @reduce_xor_v32i8 {
 // ```output
 // func @reduce_xor_v32i8 {
 //   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-//     %llvm.vector.reduce.xor.v32i8:llvm<ptr> = g.global [@llvm.vector.reduce.xor.v32i8]
 //     %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %in, %3
 //     %5:llvm<<16 x i8>>, %6:state = g.load [align=1] %4, %0
 //     %7:llvm<<16 x i8>> = g.xor %1, %5
 //     %8:llvm<ptr> = g.global [@llvm.vector.reduce.xor.v16i8]
-//     %9:llvm<i8>, %10:state = g.call [function_type=llvm<"i8 (<16 x i8>)">] %8, %7, %12
+//     %9:llvm<i8>, %10:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v16i8", function_type=llvm<"i8 (<16 x i8>)">] %7, %12
 //     %11:state = g.store [align=1] %9, %out, %10
 //     %12:state = g.state_join %2:state, %6:state
 //     g.return
@@ -1846,9 +1842,8 @@ func @reduce_xor_v32i8 {
 // lanes and value flow.
 func @reduce_and_v4i64 {
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-    %llvm.vector.reduce.and.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.and.v4i64]
     %a:llvm<<4 x i64>>, %1:state = g.load [align=1] %in, %0
-    %r:llvm<i64>, %2:state = g.call [function_type=llvm<"i64 (<4 x i64>)">] %llvm.vector.reduce.and.v4i64, %a, %1
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %a, %1
     %3:state = g.store [align=1] %r, %out, %2
     g.return
     > ^exit %3
@@ -1857,14 +1852,13 @@ func @reduce_and_v4i64 {
 // ```output
 // func @reduce_and_v4i64 {
 //   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-//     %llvm.vector.reduce.and.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.and.v4i64]
 //     %1:llvm<<2 x i64>>, %2:state = g.load [align=1] %in, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %in, %3
 //     %5:llvm<<2 x i64>>, %6:state = g.load [align=1] %4, %0
 //     %7:llvm<<2 x i64>> = g.and %1, %5
 //     %8:llvm<ptr> = g.global [@llvm.vector.reduce.and.v2i64]
-//     %9:llvm<i64>, %10:state = g.call [function_type=llvm<"i64 (<2 x i64>)">] %8, %7, %12
+//     %9:llvm<i64>, %10:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %7, %12
 //     %11:state = g.store [align=1] %9, %out, %10
 //     %12:state = g.state_join %2:state, %6:state
 //     g.return
@@ -1879,9 +1873,8 @@ func @reduce_and_v4i64 {
 // lanes and value flow.
 func @reduce_or_v16i16 {
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-    %llvm.vector.reduce.or.v16i16:llvm<ptr> = g.global [@llvm.vector.reduce.or.v16i16]
     %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %in, %0
-    %r:llvm<i16>, %2:state = g.call [function_type=llvm<"i16 (<16 x i16>)">] %llvm.vector.reduce.or.v16i16, %a, %1
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v16i16", function_type=llvm<"i16 (<16 x i16>)">] %a, %1
     %3:state = g.store [align=1] %r, %out, %2
     g.return
     > ^exit %3
@@ -1890,14 +1883,13 @@ func @reduce_or_v16i16 {
 // ```output
 // func @reduce_or_v16i16 {
 //   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-//     %llvm.vector.reduce.or.v16i16:llvm<ptr> = g.global [@llvm.vector.reduce.or.v16i16]
 //     %1:llvm<<8 x i16>>, %2:state = g.load [align=1] %in, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %in, %3
 //     %5:llvm<<8 x i16>>, %6:state = g.load [align=1] %4, %0
 //     %7:llvm<<8 x i16>> = g.or %1, %5
 //     %8:llvm<ptr> = g.global [@llvm.vector.reduce.or.v8i16]
-//     %9:llvm<i16>, %10:state = g.call [function_type=llvm<"i16 (<8 x i16>)">] %8, %7, %12
+//     %9:llvm<i16>, %10:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %7, %12
 //     %11:state = g.store [align=1] %9, %out, %10
 //     %12:state = g.state_join %2:state, %6:state
 //     g.return
@@ -1909,9 +1901,8 @@ func @reduce_or_v16i16 {
 // lanes and value flow.
 func @reduce_add_v16i32 {
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-    %llvm.vector.reduce.add.v16i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v16i32]
     %a:llvm<<16 x i32>>, %1:state = g.load [align=1] %in, %0
-    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (<16 x i32>)">] %llvm.vector.reduce.add.v16i32, %a, %1
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v16i32", function_type=llvm<"i32 (<16 x i32>)">] %a, %1
     %3:state = g.store [align=1] %r, %out, %2
     g.return
     > ^exit %3
@@ -1920,7 +1911,6 @@ func @reduce_add_v16i32 {
 // ```output
 // func @reduce_add_v16i32 {
 //   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-//     %llvm.vector.reduce.add.v16i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v16i32]
 //     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %in, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %in, %3
@@ -1935,7 +1925,7 @@ func @reduce_add_v16i32 {
 //     %16:llvm<<4 x i32>> = g.add %15, %9
 //     %17:llvm<<4 x i32>> = g.add %16, %13
 //     %18:llvm<ptr> = g.global [@llvm.vector.reduce.add.v4i32]
-//     %19:llvm<i32>, %20:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %18, %17, %22
+//     %19:llvm<i32>, %20:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %17, %22
 //     %21:state = g.store [align=1] %19, %out, %20
 //     %22:state = g.state_join %2:state, %6:state, %10:state, %14:state
 //     g.return
@@ -1950,9 +1940,8 @@ func @reduce_add_v16i32 {
 // lanes and value flow.
 func @reduce_add_v32i8 {
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-    %llvm.vector.reduce.add.v32i8:llvm<ptr> = g.global [@llvm.vector.reduce.add.v32i8]
     %a:llvm<<32 x i8>>, %1:state = g.load [align=1] %in, %0
-    %r:llvm<i8>, %2:state = g.call [function_type=llvm<"i8 (<32 x i8>)">] %llvm.vector.reduce.add.v32i8, %a, %1
+    %r:llvm<i8>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v32i8", function_type=llvm<"i8 (<32 x i8>)">] %a, %1
     %3:state = g.store [align=1] %r, %out, %2
     g.return
     > ^exit %3
@@ -1961,14 +1950,13 @@ func @reduce_add_v32i8 {
 // ```output
 // func @reduce_add_v32i8 {
 //   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-//     %llvm.vector.reduce.add.v32i8:llvm<ptr> = g.global [@llvm.vector.reduce.add.v32i8]
 //     %1:llvm<<16 x i8>>, %2:state = g.load [align=1] %in, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %in, %3
 //     %5:llvm<<16 x i8>>, %6:state = g.load [align=1] %4, %0
 //     %7:llvm<<16 x i8>> = g.add %1, %5
 //     %8:llvm<ptr> = g.global [@llvm.vector.reduce.add.v16i8]
-//     %9:llvm<i8>, %10:state = g.call [function_type=llvm<"i8 (<16 x i8>)">] %8, %7, %12
+//     %9:llvm<i8>, %10:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v16i8", function_type=llvm<"i8 (<16 x i8>)">] %7, %12
 //     %11:state = g.store [align=1] %9, %out, %10
 //     %12:state = g.state_join %2:state, %6:state
 //     g.return
@@ -3964,10 +3952,9 @@ func @zext_v3i8_i64 {
 // value flow.
 func @fmuladd_v8float {
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-    %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
     %b:llvm<<8 x float>>, %2:state = g.load [align=1] %in2, %0
-    %r:llvm<<8 x float>>, %3:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %a, %b, %a, %5
+    %r:llvm<<8 x float>>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %a, %b, %a, %5
     %4:state = g.store [align=1] %r, %out, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -3977,7 +3964,6 @@ func @fmuladd_v8float {
 // ```output
 // func @fmuladd_v8float {
 //   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-//     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
 //     %1:llvm<<4 x float>>, %2:state = g.load [align=1] %in, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %in, %3
@@ -3987,9 +3973,9 @@ func @fmuladd_v8float {
 //     %10:llvm<ptr> = g.ptr_add %in2, %9
 //     %11:llvm<<4 x float>>, %12:state = g.load [align=1] %10, %0
 //     %13:llvm<ptr> = g.global [@llvm.fmuladd.v4f32]
-//     %14:llvm<<4 x float>>, %15:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %13, %1, %7, %1, %23
+//     %14:llvm<<4 x float>>, %15:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %1, %7, %1, %23
 //     %16:llvm<ptr> = g.global [@llvm.fmuladd.v4f32]
-//     %17:llvm<<4 x float>>, %18:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %16, %5, %11, %5, %15
+//     %17:llvm<<4 x float>>, %18:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %5, %11, %5, %15
 //     %19:state = g.store [align=1] %14, %out, %18
 //     %20:llvm<i64> = g.iconst [16]
 //     %21:llvm<ptr> = g.ptr_add %out, %20

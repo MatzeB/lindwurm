@@ -15,9 +15,8 @@ g = import generic
 func @product_v4i32 {
   attributes "target-cpu"="nehalem"
   ^entry(%0:state, %p:llvm<ptr>):
-    %llvm.vector.reduce.mul.v4i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v4i32]
     %v:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
-    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %llvm.vector.reduce.mul.v4i32, %v, %1
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.mul.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v, %1
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<i32>):
@@ -26,7 +25,6 @@ func @product_v4i32 {
 // func @product_v4i32 {
 //   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %llvm.vector.reduce.mul.v4i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v4i32]
 //     %v:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
 //     %2:llvm<<4 x i32>> = g.shuffle_vector %v, %7, %8
 //     %3:llvm<<4 x i32>> = g.mul %v, %2
@@ -46,9 +44,8 @@ func @product_v4i32 {
 func @product_v8i32 {
   attributes "target-cpu"="nehalem"
   ^entry(%0:state, %p:llvm<ptr>):
-    %llvm.vector.reduce.mul.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i32]
     %v:llvm<<8 x i32>>, %1:state = g.load [align=4] %p, %0
-    %r:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.mul.v8i32, %v, %1
+    %r:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.mul.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %v, %1
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<i32>):
@@ -57,7 +54,6 @@ func @product_v8i32 {
 // func @product_v8i32 {
 //   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %llvm.vector.reduce.mul.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i32]
 //     %1:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %p, %3
@@ -85,9 +81,8 @@ func @product_v8i32 {
 // ```
 func @product_v8i16 {
   ^entry(%0:state, %p:llvm<ptr>):
-    %llvm.vector.reduce.mul.v8i16:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i16]
     %v:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
-    %r:llvm<i16>, %2:state = g.call [function_type=llvm<"i16 (<8 x i16>)">] %llvm.vector.reduce.mul.v8i16, %v, %1
+    %r:llvm<i16>, %2:state = g.builtin_call [callee_name="llvm.vector.reduce.mul.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %v, %1
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<i16>):
@@ -95,7 +90,6 @@ func @product_v8i16 {
 // ```output
 // func @product_v8i16 {
 //   ^entry(%0:state, %p:llvm<ptr>):
-//     %llvm.vector.reduce.mul.v8i16:llvm<ptr> = g.global [@llvm.vector.reduce.mul.v8i16]
 //     %v:llvm<<8 x i16>>, %1:state = g.load [align=2] %p, %0
 //     %2:llvm<<8 x i16>> = g.shuffle_vector %v, %9, %10
 //     %3:llvm<<8 x i16>> = g.mul %v, %2

@@ -91,7 +91,6 @@ func @columns4 {
 func @abs_columns8 {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>):
-    %llvm.vector.reduce.add.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 7, i32 15, i32 23, i32 31, i32 39, i32 47, i32 55, i32 63>"]
     %2:llvm<<64 x i32>> = g.poison
     %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 6, i32 14, i32 22, i32 30, i32 38, i32 46, i32 54, i32 62>"]
@@ -109,9 +108,8 @@ func @abs_columns8 {
     %15:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>"]
     %16:llvm<<64 x i32>> = g.poison
     %17:llvm<i1> = g.iconst [1]
-    %llvm.abs.v64i32:llvm<ptr> = g.global [@llvm.abs.v64i32]
     %m:llvm<<64 x i32>>, %18:state = g.load [align=4] %in, %0
-    %a:llvm<<64 x i32>>, %19:state = g.call [function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %llvm.abs.v64i32, %m, %17, %18
+    %a:llvm<<64 x i32>>, %19:state = g.builtin_call [callee_name="llvm.abs.v64i32", function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %m, %17, %18
     %c0:llvm<<8 x i32>> = g.shuffle_vector %a, %16, %15
     %c1:llvm<<8 x i32>> = g.shuffle_vector %a, %14, %13
     %c2:llvm<<8 x i32>> = g.shuffle_vector %a, %12, %11
@@ -127,7 +125,7 @@ func @abs_columns8 {
     %s5:llvm<<8 x i32>> = g.add %s4, %c5
     %s6:llvm<<8 x i32>> = g.add %s5, %c6
     %s7:llvm<<8 x i32>> = g.add %s6, %c7
-    %r:llvm<i32>, %20:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.add.v8i32, %s7, %19
+    %r:llvm<i32>, %20:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %s7, %19
     g.return
     > ^exit %20, %r
   ^exit(%21:state, %22:llvm<i32>):
@@ -193,7 +191,6 @@ func @abs_columns8 {
 func @abs_columns_partial {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>):
-    %llvm.vector.reduce.add.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 3, i32 11, i32 19, i32 27, i32 35, i32 43, i32 51, i32 59>"]
     %2:llvm<<64 x i32>> = g.poison
     %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 10, i32 18, i32 26, i32 34, i32 42, i32 50, i32 58>"]
@@ -203,9 +200,8 @@ func @abs_columns_partial {
     %7:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>"]
     %8:llvm<<64 x i32>> = g.poison
     %9:llvm<i1> = g.iconst [1]
-    %llvm.abs.v64i32:llvm<ptr> = g.global [@llvm.abs.v64i32]
     %m:llvm<<64 x i32>>, %10:state = g.load [align=4] %in, %0
-    %a:llvm<<64 x i32>>, %11:state = g.call [function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %llvm.abs.v64i32, %m, %9, %10
+    %a:llvm<<64 x i32>>, %11:state = g.builtin_call [callee_name="llvm.abs.v64i32", function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %m, %9, %10
     %c0:llvm<<8 x i32>> = g.shuffle_vector %a, %8, %7
     %c1:llvm<<8 x i32>> = g.shuffle_vector %a, %6, %5
     %c2:llvm<<8 x i32>> = g.shuffle_vector %a, %4, %3
@@ -213,7 +209,7 @@ func @abs_columns_partial {
     %s1:llvm<<8 x i32>> = g.add %c0, %c1
     %s2:llvm<<8 x i32>> = g.add %s1, %c2
     %s3:llvm<<8 x i32>> = g.add %s2, %c3
-    %r:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.add.v8i32, %s3, %11
+    %r:llvm<i32>, %12:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %s3, %11
     g.return
     > ^exit %12, %r
   ^exit(%13:state, %14:llvm<i32>):
@@ -287,7 +283,6 @@ func @abs_columns_partial {
 func @abs_columns_twice {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>):
-    %llvm.vector.reduce.add.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 6, i32 14, i32 22, i32 30, i32 38, i32 46, i32 54, i32 62>"]
     %2:llvm<<64 x i32>> = g.poison
     %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 5, i32 13, i32 21, i32 29, i32 37, i32 45, i32 53, i32 61>"]
@@ -305,9 +300,8 @@ func @abs_columns_twice {
     %15:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 8, i32 16, i32 24, i32 32, i32 40, i32 48, i32 56>"]
     %16:llvm<<64 x i32>> = g.poison
     %17:llvm<i1> = g.iconst [1]
-    %llvm.abs.v64i32:llvm<ptr> = g.global [@llvm.abs.v64i32]
     %m:llvm<<64 x i32>>, %18:state = g.load [align=4] %in, %0
-    %a:llvm<<64 x i32>>, %19:state = g.call [function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %llvm.abs.v64i32, %m, %17, %18
+    %a:llvm<<64 x i32>>, %19:state = g.builtin_call [callee_name="llvm.abs.v64i32", function_type=llvm<"<64 x i32> (<64 x i32>, i1)">] %m, %17, %18
     %c0:llvm<<8 x i32>> = g.shuffle_vector %a, %16, %15
     %c1:llvm<<8 x i32>> = g.shuffle_vector %a, %14, %13
     %c2:llvm<<8 x i32>> = g.shuffle_vector %a, %12, %11
@@ -323,7 +317,7 @@ func @abs_columns_twice {
     %s5:llvm<<8 x i32>> = g.add %s4, %c5
     %s6:llvm<<8 x i32>> = g.add %s5, %c6
     %s7:llvm<<8 x i32>> = g.add %s6, %c7
-    %r:llvm<i32>, %20:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.add.v8i32, %s7, %19
+    %r:llvm<i32>, %20:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %s7, %19
     g.return
     > ^exit %20, %r
   ^exit(%21:state, %22:llvm<i32>):
@@ -435,7 +429,6 @@ func @abs_columns_twice {
 func @xor_columns8 {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>):
-    %llvm.vector.reduce.xor.v8i32:llvm<ptr> = g.global [@llvm.vector.reduce.xor.v8i32]
     %1:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 6, i32 14, i32 22, i32 30, i32 38, i32 46, i32 54, i32 62>"]
     %2:llvm<<64 x i32>> = g.poison
     %3:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 2, i32 10, i32 18, i32 26, i32 34, i32 42, i32 50, i32 58>"]
@@ -468,7 +461,7 @@ func @xor_columns8 {
     %s5:llvm<<8 x i32>> = g.xor %s4, %c5
     %s6:llvm<<8 x i32>> = g.xor %s5, %c6
     %s7:llvm<<8 x i32>> = g.xor %s6, %c7
-    %r:llvm<i32>, %18:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %llvm.vector.reduce.xor.v8i32, %s7, %17
+    %r:llvm<i32>, %18:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %s7, %17
     g.return
     > ^exit %18, %r
   ^exit(%19:state, %20:llvm<i32>):
@@ -898,7 +891,6 @@ func @idct_row {
     %48:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 1, i32 9, i32 17, i32 25>"]
     %49:llvm<<32 x i16>> = g.poison
     %50:llvm<<4 x double>> = g.constant [constant="<4 x double> zeroinitializer"]
-    %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
     %51:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %52:llvm<<4 x double>> = g.poison
     %53:llvm<i64> = g.iconst [0]
@@ -913,56 +905,56 @@ func @idct_row {
     %f0:llvm<double>, %59:state = g.load [align=8] %q0, %0
     %i0:llvm<<4 x double>> = g.insert_element %54, %f0, %53
     %s0:llvm<<4 x double>> = g.shuffle_vector %i0, %52, %51
-    %a0:llvm<<4 x double>>, %60:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %s0, %d0, %50, %76
+    %a0:llvm<<4 x double>>, %60:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %s0, %d0, %50, %76
     %c1:llvm<<4 x i16>> = g.shuffle_vector %m, %49, %48
     %d1:llvm<<4 x double>> = g.sitofp %c1
     %q1:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %coefficients, %47
     %f1:llvm<double>, %61:state = g.load [align=8] %q1, %60
     %i1:llvm<<4 x double>> = g.insert_element %46, %f1, %45
     %s1:llvm<<4 x double>> = g.shuffle_vector %i1, %44, %43
-    %a1:llvm<<4 x double>>, %62:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %s1, %d1, %a0, %61
+    %a1:llvm<<4 x double>>, %62:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %s1, %d1, %a0, %61
     %c2:llvm<<4 x i16>> = g.shuffle_vector %m, %42, %41
     %d2:llvm<<4 x double>> = g.sitofp %c2
     %q2:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %coefficients, %40
     %f2:llvm<double>, %63:state = g.load [align=8] %q2, %62
     %i2:llvm<<4 x double>> = g.insert_element %39, %f2, %38
     %s2:llvm<<4 x double>> = g.shuffle_vector %i2, %37, %36
-    %a2:llvm<<4 x double>>, %64:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %s2, %d2, %a1, %63
+    %a2:llvm<<4 x double>>, %64:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %s2, %d2, %a1, %63
     %c3:llvm<<4 x i16>> = g.shuffle_vector %m, %35, %34
     %d3:llvm<<4 x double>> = g.sitofp %c3
     %q3:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %coefficients, %33
     %f3:llvm<double>, %65:state = g.load [align=8] %q3, %64
     %i3:llvm<<4 x double>> = g.insert_element %32, %f3, %31
     %s3:llvm<<4 x double>> = g.shuffle_vector %i3, %30, %29
-    %a3:llvm<<4 x double>>, %66:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %s3, %d3, %a2, %65
+    %a3:llvm<<4 x double>>, %66:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %s3, %d3, %a2, %65
     %c4:llvm<<4 x i16>> = g.shuffle_vector %m, %28, %27
     %d4:llvm<<4 x double>> = g.sitofp %c4
     %q4:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %coefficients, %26
     %f4:llvm<double>, %67:state = g.load [align=8] %q4, %66
     %i4:llvm<<4 x double>> = g.insert_element %25, %f4, %24
     %s4:llvm<<4 x double>> = g.shuffle_vector %i4, %23, %22
-    %a4:llvm<<4 x double>>, %68:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %s4, %d4, %a3, %67
+    %a4:llvm<<4 x double>>, %68:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %s4, %d4, %a3, %67
     %c5:llvm<<4 x i16>> = g.shuffle_vector %m, %21, %20
     %d5:llvm<<4 x double>> = g.sitofp %c5
     %q5:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %coefficients, %19
     %f5:llvm<double>, %69:state = g.load [align=8] %q5, %68
     %i5:llvm<<4 x double>> = g.insert_element %18, %f5, %17
     %s5:llvm<<4 x double>> = g.shuffle_vector %i5, %16, %15
-    %a5:llvm<<4 x double>>, %70:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %s5, %d5, %a4, %69
+    %a5:llvm<<4 x double>>, %70:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %s5, %d5, %a4, %69
     %c6:llvm<<4 x i16>> = g.shuffle_vector %m, %14, %13
     %d6:llvm<<4 x double>> = g.sitofp %c6
     %q6:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %coefficients, %12
     %f6:llvm<double>, %71:state = g.load [align=8] %q6, %70
     %i6:llvm<<4 x double>> = g.insert_element %11, %f6, %10
     %s6:llvm<<4 x double>> = g.shuffle_vector %i6, %9, %8
-    %a6:llvm<<4 x double>>, %72:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %s6, %d6, %a5, %71
+    %a6:llvm<<4 x double>>, %72:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %s6, %d6, %a5, %71
     %c7:llvm<<4 x i16>> = g.shuffle_vector %m, %7, %6
     %d7:llvm<<4 x double>> = g.sitofp %c7
     %q7:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<double>] %coefficients, %5
     %f7:llvm<double>, %73:state = g.load [align=8] %q7, %72
     %i7:llvm<<4 x double>> = g.insert_element %4, %f7, %3
     %s7:llvm<<4 x double>> = g.shuffle_vector %i7, %2, %1
-    %a7:llvm<<4 x double>>, %74:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %s7, %d7, %a6, %73
+    %a7:llvm<<4 x double>>, %74:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %s7, %d7, %a6, %73
     %75:state = g.store [align=8] %a7, %out, %74
     %76:state = g.state_join %58:state, %59:state
     g.return
@@ -1207,36 +1199,32 @@ func @abs_lanes {
   attributes nounwind "target-cpu"="core2"
   ^entry(%0:state, %in:llvm<ptr>, %out:llvm<ptr>):
     %1:llvm<i1> = g.iconst [0]
-    %llvm.abs.v2i64:llvm<ptr> = g.global [@llvm.abs.v2i64]
     %2:llvm<i64> = g.iconst [48]
     %3:llvm<i64> = g.iconst [48]
     %4:llvm<i1> = g.iconst [0]
-    %llvm.abs.v16i8:llvm<ptr> = g.global [@llvm.abs.v16i8]
     %5:llvm<i64> = g.iconst [32]
     %6:llvm<i64> = g.iconst [32]
     %7:llvm<i1> = g.iconst [0]
-    %llvm.abs.v8i16:llvm<ptr> = g.global [@llvm.abs.v8i16]
     %8:llvm<i64> = g.iconst [16]
     %9:llvm<i64> = g.iconst [16]
     %10:llvm<i1> = g.iconst [0]
-    %llvm.abs.v4i32:llvm<ptr> = g.global [@llvm.abs.v4i32]
     %d:llvm<<4 x i32>>, %11:state = g.load [align=16] %in, %0
-    %ad:llvm<<4 x i32>>, %12:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %llvm.abs.v4i32, %d, %10, %11
+    %ad:llvm<<4 x i32>>, %12:state = g.builtin_call [callee_name="llvm.abs.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, i1)">] %d, %10, %11
     %13:state = g.store [align=16] %ad, %out, %12
     %win:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %in, %9
     %wout:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %8
     %w:llvm<<8 x i16>>, %14:state = g.load [align=16] %win, %13
-    %aw:llvm<<8 x i16>>, %15:state = g.call [function_type=llvm<"<8 x i16> (<8 x i16>, i1)">] %llvm.abs.v8i16, %w, %7, %14
+    %aw:llvm<<8 x i16>>, %15:state = g.builtin_call [callee_name="llvm.abs.v8i16", function_type=llvm<"<8 x i16> (<8 x i16>, i1)">] %w, %7, %14
     %16:state = g.store [align=16] %aw, %wout, %15
     %bin:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %in, %6
     %bout:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %5
     %b:llvm<<16 x i8>>, %17:state = g.load [align=16] %bin, %16
-    %ab:llvm<<16 x i8>>, %18:state = g.call [function_type=llvm<"<16 x i8> (<16 x i8>, i1)">] %llvm.abs.v16i8, %b, %4, %17
+    %ab:llvm<<16 x i8>>, %18:state = g.builtin_call [callee_name="llvm.abs.v16i8", function_type=llvm<"<16 x i8> (<16 x i8>, i1)">] %b, %4, %17
     %19:state = g.store [align=16] %ab, %bout, %18
     %qin:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %in, %3
     %qout:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %out, %2
     %q:llvm<<2 x i64>>, %20:state = g.load [align=16] %qin, %19
-    %aq:llvm<<2 x i64>>, %21:state = g.call [function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %llvm.abs.v2i64, %q, %1, %20
+    %aq:llvm<<2 x i64>>, %21:state = g.builtin_call [callee_name="llvm.abs.v2i64", function_type=llvm<"<2 x i64> (<2 x i64>, i1)">] %q, %1, %20
     %22:state = g.store [align=16] %aq, %qout, %21
     g.return
     > ^exit %22

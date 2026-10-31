@@ -14,8 +14,7 @@ g = import generic
 func @bzhi64 {
   attributes "target-features"="+bmi2"
   ^entry(%0:state, %x:llvm<i64>, %n:llvm<i64>):
-    %llvm.x86.bmi.bzhi.64:llvm<ptr> = g.global [@llvm.x86.bmi.bzhi.64]
-    %r:llvm<i64>, %1:state = g.call [function_type=llvm<"i64 (i64, i64)">] %llvm.x86.bmi.bzhi.64, %x, %n, %0
+    %r:llvm<i64>, %1:state = g.builtin_call [callee_name="llvm.x86.bmi.bzhi.64", function_type=llvm<"i64 (i64, i64)">] %x, %n, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<i64>):
@@ -30,8 +29,7 @@ func @bzhi64 {
 func @bzhi32 {
   attributes "target-features"="+bmi2"
   ^entry(%0:state, %x:llvm<i32>, %n:llvm<i32>):
-    %llvm.x86.bmi.bzhi.32:llvm<ptr> = g.global [@llvm.x86.bmi.bzhi.32]
-    %r:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32, i32)">] %llvm.x86.bmi.bzhi.32, %x, %n, %0
+    %r:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.x86.bmi.bzhi.32", function_type=llvm<"i32 (i32, i32)">] %x, %n, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<i32>):

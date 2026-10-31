@@ -86,8 +86,6 @@ func @loop_args {
   }
   ^entry(%0:state, %n:i64[x.rdi]):
     %1:i64 = g.iconst [0]
-    %llvm.stackrestore.p0:i64<ptr> = g.global [@llvm.stackrestore.p0]
-    %llvm.stacksave.p0:i64<ptr> = g.global [@llvm.stacksave.p0]
     %2:i64<ptr> = g.global [@const.loop_args.f64.3fe0000000000000]
     %3:state = g.arbitrary [state]
     %4:llvm<double>, %5:state = g.load [align=8] %2, %3
@@ -106,7 +104,7 @@ func @loop_args {
     g.br
     > ^loop %15, %1, %first
   ^loop(%16:state, %i:i64, %sum:i64):
-    %sp:i64<ptr>, %17:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave.p0, %16
+    %sp:i64<ptr>, %17:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %16
     %18:i64 = g.iconst [8]
     %19:i64 = g.mul %i, %18
     %20:i64 = g.iconst [8]
@@ -117,7 +115,7 @@ func @loop_args {
     %25:state = g.store %i, %a, %24
     %r:i64, %26:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, ptr, double)">] %many, %i, %11, %10, %9, %8, %7, %6, %a, %4, %25
     %x:i64, %27:state = g.load %a, %26
-    %28:state = g.call [function_type=llvm<"void (ptr)">] %llvm.stackrestore.p0, %sp, %27
+    %28:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %sp, %27
     %rx:i64 = g.add %r, %x
     %total:i64 = g.add %sum, %rx
     %next:i64 = g.add %i, %12

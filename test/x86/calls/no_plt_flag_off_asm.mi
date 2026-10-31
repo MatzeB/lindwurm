@@ -70,8 +70,7 @@ func @tail {
 func @copy {
   ^entry(%0:state, %dst:llvm<ptr>, %src:llvm<ptr>, %n:llvm<i64>):
     %1:llvm<i1> = g.iconst [0]
-    %llvm.memcpy.p0.p0.i64:llvm<ptr> = g.global [@llvm.memcpy.p0.p0.i64]
-    %2:state = g.call [function_type=llvm<"void (ptr, ptr, i64, i1)">] %llvm.memcpy.p0.p0.i64, %dst, %src, %n, %1, %0
+    %2:state = g.builtin_call [callee_name="llvm.memcpy.p0.p0.i64", function_type=llvm<"void (ptr, ptr, i64, i1)">] %dst, %src, %n, %1, %0
     g.return
     > ^exit %2
   ^exit(%3:state):
@@ -89,8 +88,7 @@ func @copy {
 // ```
 func @sine {
   ^entry(%0:state, %x:llvm<double>):
-    %llvm.sin.f64:llvm<ptr> = g.global [@llvm.sin.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double)">] %llvm.sin.f64, %x, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.sin.f64", function_type=llvm<"double (double)">] %x, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):

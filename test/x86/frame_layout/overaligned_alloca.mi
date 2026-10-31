@@ -66,18 +66,16 @@ func @aligned {
 // ```
 func @aligned_array {
   ^entry(%0:state, %x:i32[x.rdi], %n:i64[x.rsi]):
-    %llvm.stackrestore.p0:i64<ptr> = g.global [@llvm.stackrestore.p0]
     %use:i64<ptr> = g.global [@use]
-    %llvm.stacksave.p0:i64<ptr> = g.global [@llvm.stacksave.p0]
     %1:i32 = g.iconst [1]
     %a:i64<ptr>, %2:state = g.alloca [align=4096, allocated_type=llvm<i8>, dynamic_size_lowered=true] %12, %0
     %3:state = g.store [volatile=true] %x, %a, %2
-    %sp:i64<ptr>, %4:state = g.call [function_type=llvm<"ptr ()">] %llvm.stacksave.p0, %3
+    %sp:i64<ptr>, %4:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %3
     %5:i64 = g.add [name="alloca.size.0"] %n, %13
     %6:i64 = g.and [name="alloca.size.1"] %5, %14
     %d:i64<ptr>, %7:state = g.alloca [align=2048, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %4
     %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %d:x.rdi, %7
-    %9:state = g.call [function_type=llvm<"void (ptr)">] %llvm.stackrestore.p0, %sp, %8
+    %9:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %sp, %8
     %10:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %9
     %r:i32, %11:state = g.load [volatile=true] %a, %10
     %12:i64 = g.iconst [16]

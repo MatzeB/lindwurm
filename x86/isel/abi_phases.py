@@ -22,7 +22,6 @@ from isel.legalize import extend_before
 from isel.wide_integers import check_wide_integers_lowered
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
-from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.target import is_darwin
 from llvm_ir.types import (
@@ -199,7 +198,6 @@ def plan_x86_abi(function: MIFunction) -> None:
             if operation.name is not ops.I_Call:
                 continue
             call = operation
-            target = g.payload(call.operands[0].value)
             if (
                 g.attr(call, "bundles")
                 or g.attr(call, "forwards_variadic_arguments")
@@ -217,9 +215,6 @@ def plan_x86_abi(function: MIFunction) -> None:
                 or not all(
                     _scalar_type(g.value_type(arg)) for arg in g.call_arguments(call)
                 )
-                or (isinstance(target, GlobalValue) and target.name.startswith("llvm."))
-                # Its constraints say where its operands go (x86/inline_asm.py).
-                or call.operands[0].value.owner.name is ops.I_InlineAsm
             ):
                 continue
             plan.calls[operation] = ABICallPlan(

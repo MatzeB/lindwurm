@@ -676,7 +676,7 @@ def test_trap_uses_state_dependency_in_unscheduled_mir() -> None:
           unreachable
         }
     """)
-    (call,) = _operations(function, ops.I_Call)
+    (call,) = _operations(function, ops.I_BuiltinCall)
     # Pure operations may intervene in storage order.
     constant = Operation(ops.I_IConst, function.entry(), ops.IntConstant(1))
     constant.add_result(LegalizedScalarType(IntegerType(32), 32))

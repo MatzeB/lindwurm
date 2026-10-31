@@ -16,20 +16,16 @@ func @facts {
     %1:i64<ptr> = g.iconst [0]
     %2:i32 = g.iconst [1]
     %.str:i64<ptr> = g.global [@.str, linkage=$g.linkage.private, dso_local=true]
-    %llvm.var.annotation.p0.p0:i64<ptr> = g.global [@llvm.var.annotation.p0.p0]
-    %llvm.sideeffect:i64<ptr> = g.global [@llvm.sideeffect]
     %3:llvm<metadata> = g.metadata_as_value
-    %llvm.experimental.noalias.scope.decl:i64<ptr> = g.global [@llvm.experimental.noalias.scope.decl]
     %4:i64 = g.iconst [8]
     %5:i32<i1> = g.iconst [1]
-    %llvm.assume:i64<ptr> = g.global [@llvm.assume]
     %6:i32 = g.iconst [0]
     %positive:i32<i1> = g.icmp [pred=$g.sgt] %n, %6
-    g.call [function_type=llvm<"void (i1)">] %llvm.assume, %positive
-    %7:state = g.call [bundles=(OperandBundle(tag=bytes("616c69676e"), start=2, end=4), OperandBundle(tag=bytes("6e6f6e6e756c6c"), start=4, end=5)), function_type=llvm<"void (i1)">, num_arguments=1] %llvm.assume, %5, %p, %4, %p, %0
-    %8:state = g.call [function_type=llvm<"void (metadata)">] %llvm.experimental.noalias.scope.decl, %3, %7
-    %9:state = g.call [function_type=llvm<"void ()">] %llvm.sideeffect, %8
-    %10:state = g.call [function_type=llvm<"void (ptr, ptr, ptr, i32, ptr)">] %llvm.var.annotation.p0.p0, %p, %.str, %.str, %2, %1, %9
+    g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %positive
+    %7:state = g.builtin_call [bundles=(OperandBundle(tag=bytes("616c69676e"), start=1, end=3), OperandBundle(tag=bytes("6e6f6e6e756c6c"), start=3, end=4)), callee_name="llvm.assume", function_type=llvm<"void (i1)">, num_arguments=1] %5, %p, %4, %p, %0
+    %8:state = g.builtin_call [callee_name="llvm.experimental.noalias.scope.decl", function_type=llvm<"void (metadata)">] %3, %7
+    %9:state = g.builtin_call [callee_name="llvm.sideeffect", function_type=llvm<"void ()">] %8
+    %10:state = g.builtin_call [callee_name="llvm.var.annotation.p0.p0", function_type=llvm<"void (ptr, ptr, ptr, i32, ptr)">] %p, %.str, %.str, %2, %1, %9
     %v:i32, %11:state = g.load %p, %10
     %r:i32 = g.add %v, %n
     g.return

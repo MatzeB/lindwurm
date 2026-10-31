@@ -61,8 +61,11 @@ I_AtomicRMW = _name("atomic_rmw")
 I_Fence = _name("fence")
 I_DbgRecord = _name("dbg_record")
 I_Call = _name("call")
+I_BuiltinCall = _name("builtin_call")
+I_InlineAsmCall = _name("inline_asm_call")
+I_BuiltinCallBr = _name("builtin_call_br", terminator=True)
+I_InlineAsmCallBr = _name("inline_asm_call_br", terminator=True)
 I_Invoke = _name("invoke", terminator=True)
-I_CallBr = _name("call_br", terminator=True)
 I_LandingPad = _name("landing_pad")
 I_Resume = _name("resume", terminator=True)
 I_IndirectBr = _name("indirect_br", terminator=True)
@@ -174,7 +177,6 @@ I_Global = _name("global")
 # selection. It is pure: a thread's variables stay where they are while a
 # function runs (LLVM's llvm.threadlocal.address is the same value).
 I_ThreadLocal = _name("thread_local")
-I_InlineAsm = _name("inline_asm")
 I_MetadataAsValue = _name("metadata_as_value")
 
 
@@ -271,6 +273,8 @@ DEFAULT_ATTRIBUTES = {
     "volatile": False,
     "ordering": None,
     "argument_attributes": (),
+    "callee_return_attributes": (),
+    "callee_argument_attributes": (),
     "return_attributes": (),
     "bundles": (),
     "calling_convention": 0,
@@ -279,7 +283,11 @@ DEFAULT_ATTRIBUTES = {
     "runtime_call": False,
 }
 
-CALL_OPERATIONS = frozenset((I_Call, I_Invoke, I_CallBr))
+SPECIAL_CALLS = frozenset(
+    (I_BuiltinCall, I_InlineAsmCall, I_BuiltinCallBr, I_InlineAsmCallBr)
+)
+NONTERMINATING_CALLS = frozenset((I_Call, I_BuiltinCall, I_InlineAsmCall))
+CALL_OPERATIONS = frozenset((I_Call, I_Invoke, *SPECIAL_CALLS))
 
 
 DEFAULT_GLOBAL_ATTRIBUTES = {

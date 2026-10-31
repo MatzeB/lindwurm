@@ -30,17 +30,13 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import emit_before
-from llvm_ir.globals import GlobalValue
 from mir.mifunction import MIFunction
 
 
 def _is_fmuladd_operand(user: Operation, index: int) -> bool:
-    if user.name is not ops.I_Call or index not in (1, 2, 3):
+    if user.name is not ops.I_BuiltinCall or index not in (0, 1, 2):
         return False
-    target = g.payload(user.operands[0].value)
-    return isinstance(target, GlobalValue) and (target.name or "").startswith(
-        ("llvm.fmuladd.", "llvm.fma.")
-    )
+    return g.callee_name(user).startswith(("llvm.fmuladd.", "llvm.fma."))
 
 
 def _splat_of(insert: Operation, index: int) -> Operation | None:

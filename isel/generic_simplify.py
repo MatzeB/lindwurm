@@ -42,7 +42,7 @@ from .generic_ops import (
     I_And,
     I_AShr,
     I_BitCast,
-    I_Call,
+    I_BuiltinCall,
     I_ExtractElement,
     I_ExtractValue,
     I_FAdd,
@@ -170,7 +170,7 @@ SIMPLIFY_RULES: dict[OperationName, SimplifyRule] = {
     I_ExtractElement: vectors.simplify_extractelement,
     I_ShuffleVector: vectors.simplify_shufflevector,
     # integer_builtins.md, fp_arithmetic.md, vectors.md
-    I_Call: calls.simplify_call,
+    I_BuiltinCall: calls.simplify_call,
 }
 
 

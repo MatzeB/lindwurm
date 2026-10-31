@@ -77,14 +77,12 @@ func @stack_distinct {
 // Preserve array alignment and element displacement 24.
 func @stack_array {
   ^entry(%0:state, %value:i64[x.rdi]):
-    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
     %fill_array:i64<ptr> = g.global [@fill_array]
     %1:i64 = g.iconst [3]
     %2:i64 = g.iconst [32]
-    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
     %3:i32 = g.iconst [4]
     %slots:i64<ptr> = g.alloca [align=16, allocated_type=llvm<i64>] %3
-    g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %2, %slots
+    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %slots
     %4:i64 = g.iconst [24]
     %last:i64<ptr> = g.ptr_add %slots, %4
     %5:state = g.store %value, %last, %0
@@ -92,7 +90,7 @@ func @stack_array {
     %first_value:i64, %7:state = g.load %slots, %6
     %last_value:i64, %8:state = g.load %last, %6
     %result:i64 = g.add %first_value, %last_value
-    g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %2, %slots
+    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slots
     %9:state = g.state_join %7:state, %8:state
     g.return
     > ^exit %9, %result
@@ -231,13 +229,11 @@ func @stack_zero_alignment {
 // Erase lifetime markers and their otherwise-unused slot.
 func @stack_markers_only {
   ^entry(%0:state):
-    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
     %1:i64 = g.iconst [-1]
-    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
     %2:i32 = g.iconst [1]
     %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %2
-    g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %1, %slot
-    g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %1, %slot
+    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot
+    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %1, %slot
     g.return
     > ^exit %0
   ^exit(%3:state):
@@ -253,13 +249,11 @@ func @stack_markers_only {
 // Read the same stored contents on both branch return paths.
 func @stack_branch {
   ^entry(%0:state, %value:i64[x.rdi]):
-    %llvm.lifetime.end.p0:i64<ptr> = g.global [@llvm.lifetime.end.p0]
     %1:i64 = g.iconst [0]
     %2:i64 = g.iconst [8]
-    %llvm.lifetime.start.p0:i64<ptr> = g.global [@llvm.lifetime.start.p0]
     %3:i32 = g.iconst [1]
     %slot:i64<ptr> = g.alloca [allocated_type=llvm<i64>] %3
-    g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.start.p0, %2, %slot
+    g.builtin_call [callee_name="llvm.lifetime.start.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot
     %4:state = g.store %value, %slot, %0
     %cond:i32<i1> = g.icmp [pred=$g.slt] %value, %1
     g.br %cond
@@ -267,12 +261,12 @@ func @stack_branch {
     > ^positive %4
   ^negative(%5:state):
     %neg:i64, %6:state = g.load %slot, %5
-    g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %2, %slot
+    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot
     g.return
     > ^exit %6, %neg
   ^positive(%7:state):
     %pos:i64, %8:state = g.load %slot, %7
-    g.call [function_type=llvm<"void (i64, ptr)">] %llvm.lifetime.end.p0, %2, %slot
+    g.builtin_call [callee_name="llvm.lifetime.end.p0", function_type=llvm<"void (i64, ptr)">] %2, %slot
     g.return
     > ^exit %8, %pos
   ^exit(%9:state, %10:i64[x.rax]):

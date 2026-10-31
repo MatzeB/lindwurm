@@ -48,10 +48,9 @@ declare i32 @umul_v8i64_lane0(ptr, ptr, ptr)
 g = import generic
 func @umul_v8i64 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.umul.with.overflow.v8i64:llvm<ptr> = g.global [@llvm.umul.with.overflow.v8i64]
     %a:llvm<<8 x i64>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<8 x i64>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <8 x i64>, <8 x i1> }>, %3:state = g.call [function_type=llvm<"{ <8 x i64>, <8 x i1> } (<8 x i64>, <8 x i64>)">] %llvm.umul.with.overflow.v8i64, %a, %b, %6
+    %pair:llvm<{ <8 x i64>, <8 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.umul.with.overflow.v8i64", function_type=llvm<"{ <8 x i64>, <8 x i1> } (<8 x i64>, <8 x i64>)">] %a, %b, %6
     %r:llvm<<8 x i64>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<8 x i1>> = g.extract_value [indices=(1)] %pair
@@ -181,10 +180,9 @@ func @umul_v8i64 {
 // ```
 func @smul_v2i64 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.smul.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.smul.with.overflow.v2i64]
     %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.smul.with.overflow.v2i64, %a, %b, %6
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.smul.with.overflow.v2i64", function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %a, %b, %6
     %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
@@ -222,10 +220,9 @@ func @smul_v2i64 {
 // ```
 func @uadd_v2i64 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.uadd.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.uadd.with.overflow.v2i64]
     %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.uadd.with.overflow.v2i64, %a, %b, %6
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.uadd.with.overflow.v2i64", function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %a, %b, %6
     %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
@@ -254,10 +251,9 @@ func @uadd_v2i64 {
 // ```
 func @usub_v2i64 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.usub.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.usub.with.overflow.v2i64]
     %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.usub.with.overflow.v2i64, %a, %b, %6
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.usub.with.overflow.v2i64", function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %a, %b, %6
     %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
@@ -288,10 +284,9 @@ func @usub_v2i64 {
 // ```
 func @sadd_v2i64 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.sadd.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.sadd.with.overflow.v2i64]
     %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.sadd.with.overflow.v2i64, %a, %b, %6
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.sadd.with.overflow.v2i64", function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %a, %b, %6
     %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
@@ -334,10 +329,9 @@ func @sadd_v2i64 {
 // ```
 func @ssub_v2i64 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.ssub.with.overflow.v2i64:llvm<ptr> = g.global [@llvm.ssub.with.overflow.v2i64]
     %a:llvm<<2 x i64>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.call [function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %llvm.ssub.with.overflow.v2i64, %a, %b, %6
+    %pair:llvm<{ <2 x i64>, <2 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.ssub.with.overflow.v2i64", function_type=llvm<"{ <2 x i64>, <2 x i1> } (<2 x i64>, <2 x i64>)">] %a, %b, %6
     %r:llvm<<2 x i64>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<2 x i1>> = g.extract_value [indices=(1)] %pair
@@ -382,10 +376,9 @@ func @ssub_v2i64 {
 // ```
 func @uadd_v4i32 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.uadd.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.uadd.with.overflow.v4i32]
     %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.uadd.with.overflow.v4i32, %a, %b, %6
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.uadd.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %a, %b, %6
     %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
@@ -427,10 +420,9 @@ func @uadd_v4i32 {
 // ```
 func @usub_v4i32 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.usub.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.usub.with.overflow.v4i32]
     %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.usub.with.overflow.v4i32, %a, %b, %6
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.usub.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %a, %b, %6
     %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
@@ -472,10 +464,9 @@ func @usub_v4i32 {
 // ```
 func @sadd_v4i32 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.sadd.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.sadd.with.overflow.v4i32]
     %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.sadd.with.overflow.v4i32, %a, %b, %6
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.sadd.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %a, %b, %6
     %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
@@ -513,10 +504,9 @@ func @sadd_v4i32 {
 // ```
 func @ssub_v4i32 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.ssub.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.ssub.with.overflow.v4i32]
     %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.ssub.with.overflow.v4i32, %a, %b, %6
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.ssub.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %a, %b, %6
     %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
@@ -554,10 +544,9 @@ func @ssub_v4i32 {
 // ```
 func @umul_v4i32 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.umul.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.umul.with.overflow.v4i32]
     %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.umul.with.overflow.v4i32, %a, %b, %6
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.umul.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %a, %b, %6
     %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
@@ -606,10 +595,9 @@ func @umul_v4i32 {
 // ```
 func @smul_v4i32 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.smul.with.overflow.v4i32:llvm<ptr> = g.global [@llvm.smul.with.overflow.v4i32]
     %a:llvm<<4 x i32>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.call [function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %llvm.smul.with.overflow.v4i32, %a, %b, %6
+    %pair:llvm<{ <4 x i32>, <4 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.smul.with.overflow.v4i32", function_type=llvm<"{ <4 x i32>, <4 x i1> } (<4 x i32>, <4 x i32>)">] %a, %b, %6
     %r:llvm<<4 x i32>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<4 x i1>> = g.extract_value [indices=(1)] %pair
@@ -685,10 +673,9 @@ func @smul_v4i32 {
 // ```
 func @umul_v8i16 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.umul.with.overflow.v8i16:llvm<ptr> = g.global [@llvm.umul.with.overflow.v8i16]
     %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <8 x i16>, <8 x i1> }>, %3:state = g.call [function_type=llvm<"{ <8 x i16>, <8 x i1> } (<8 x i16>, <8 x i16>)">] %llvm.umul.with.overflow.v8i16, %a, %b, %6
+    %pair:llvm<{ <8 x i16>, <8 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.umul.with.overflow.v8i16", function_type=llvm<"{ <8 x i16>, <8 x i1> } (<8 x i16>, <8 x i16>)">] %a, %b, %6
     %r:llvm<<8 x i16>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<8 x i1>> = g.extract_value [indices=(1)] %pair
@@ -725,10 +712,9 @@ func @umul_v8i16 {
 // ```
 func @smul_v8i16 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.smul.with.overflow.v8i16:llvm<ptr> = g.global [@llvm.smul.with.overflow.v8i16]
     %a:llvm<<8 x i16>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<8 x i16>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <8 x i16>, <8 x i1> }>, %3:state = g.call [function_type=llvm<"{ <8 x i16>, <8 x i1> } (<8 x i16>, <8 x i16>)">] %llvm.smul.with.overflow.v8i16, %a, %b, %6
+    %pair:llvm<{ <8 x i16>, <8 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.smul.with.overflow.v8i16", function_type=llvm<"{ <8 x i16>, <8 x i1> } (<8 x i16>, <8 x i16>)">] %a, %b, %6
     %r:llvm<<8 x i16>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<8 x i1>> = g.extract_value [indices=(1)] %pair
@@ -765,10 +751,9 @@ func @smul_v8i16 {
 // ```
 func @umul_v16i8 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.umul.with.overflow.v16i8:llvm<ptr> = g.global [@llvm.umul.with.overflow.v16i8]
     %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <16 x i8>, <16 x i1> }>, %3:state = g.call [function_type=llvm<"{ <16 x i8>, <16 x i1> } (<16 x i8>, <16 x i8>)">] %llvm.umul.with.overflow.v16i8, %a, %b, %6
+    %pair:llvm<{ <16 x i8>, <16 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.umul.with.overflow.v16i8", function_type=llvm<"{ <16 x i8>, <16 x i1> } (<16 x i8>, <16 x i8>)">] %a, %b, %6
     %r:llvm<<16 x i8>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<16 x i1>> = g.extract_value [indices=(1)] %pair
@@ -830,10 +815,9 @@ func @umul_v16i8 {
 // ```
 func @smul_v16i8 {
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.smul.with.overflow.v16i8:llvm<ptr> = g.global [@llvm.smul.with.overflow.v16i8]
     %a:llvm<<16 x i8>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<16 x i8>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <16 x i8>, <16 x i1> }>, %3:state = g.call [function_type=llvm<"{ <16 x i8>, <16 x i1> } (<16 x i8>, <16 x i8>)">] %llvm.smul.with.overflow.v16i8, %a, %b, %6
+    %pair:llvm<{ <16 x i8>, <16 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.smul.with.overflow.v16i8", function_type=llvm<"{ <16 x i8>, <16 x i1> } (<16 x i8>, <16 x i8>)">] %a, %b, %6
     %r:llvm<<16 x i8>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<16 x i1>> = g.extract_value [indices=(1)] %pair
@@ -908,10 +892,9 @@ func @smul_v16i8 {
 func @umul_v16i16 {
   attributes "target-features"="+avx2"
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.umul.with.overflow.v16i16:llvm<ptr> = g.global [@llvm.umul.with.overflow.v16i16]
     %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<16 x i16>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <16 x i16>, <16 x i1> }>, %3:state = g.call [function_type=llvm<"{ <16 x i16>, <16 x i1> } (<16 x i16>, <16 x i16>)">] %llvm.umul.with.overflow.v16i16, %a, %b, %6
+    %pair:llvm<{ <16 x i16>, <16 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.umul.with.overflow.v16i16", function_type=llvm<"{ <16 x i16>, <16 x i1> } (<16 x i16>, <16 x i16>)">] %a, %b, %6
     %r:llvm<<16 x i16>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<16 x i1>> = g.extract_value [indices=(1)] %pair
@@ -949,10 +932,9 @@ func @umul_v16i16 {
 func @smul_v16i16 {
   attributes "target-features"="+avx2"
   ^entry(%0:state, %out:llvm<ptr>, %flags:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
-    %llvm.smul.with.overflow.v16i16:llvm<ptr> = g.global [@llvm.smul.with.overflow.v16i16]
     %a:llvm<<16 x i16>>, %1:state = g.load [align=1] %pa, %0
     %b:llvm<<16 x i16>>, %2:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <16 x i16>, <16 x i1> }>, %3:state = g.call [function_type=llvm<"{ <16 x i16>, <16 x i1> } (<16 x i16>, <16 x i16>)">] %llvm.smul.with.overflow.v16i16, %a, %b, %6
+    %pair:llvm<{ <16 x i16>, <16 x i1> }>, %3:state = g.builtin_call [callee_name="llvm.smul.with.overflow.v16i16", function_type=llvm<"{ <16 x i16>, <16 x i1> } (<16 x i16>, <16 x i16>)">] %a, %b, %6
     %r:llvm<<16 x i16>> = g.extract_value [indices=(0)] %pair
     %4:state = g.store [align=1] %r, %out, %3
     %o:llvm<<16 x i1>> = g.extract_value [indices=(1)] %pair
@@ -990,10 +972,9 @@ func @smul_v16i16 {
 func @umul_v8i64_lane0 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>):
     %1:llvm<i32> = g.iconst [0]
-    %llvm.umul.with.overflow.v8i64:llvm<ptr> = g.global [@llvm.umul.with.overflow.v8i64]
     %a:llvm<<8 x i64>>, %2:state = g.load [align=1] %pa, %0
     %b:llvm<<8 x i64>>, %3:state = g.load [align=1] %pb, %0
-    %pair:llvm<{ <8 x i64>, <8 x i1> }>, %4:state = g.call [function_type=llvm<"{ <8 x i64>, <8 x i1> } (<8 x i64>, <8 x i64>)">] %llvm.umul.with.overflow.v8i64, %a, %b, %6
+    %pair:llvm<{ <8 x i64>, <8 x i1> }>, %4:state = g.builtin_call [callee_name="llvm.umul.with.overflow.v8i64", function_type=llvm<"{ <8 x i64>, <8 x i1> } (<8 x i64>, <8 x i64>)">] %a, %b, %6
     %r:llvm<<8 x i64>> = g.extract_value [indices=(0)] %pair
     %5:state = g.store [align=1] %r, %out, %4
     %o:llvm<<8 x i1>> = g.extract_value [indices=(1)] %pair

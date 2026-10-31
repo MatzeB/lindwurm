@@ -24,10 +24,11 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.ir import Type as IRType
+from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
     FloatConstant,
-    I_Call,
+    I_BuiltinCall,
     I_Constant,
     I_FConst,
     I_Global,
@@ -58,8 +59,7 @@ from llvm_ir.instructions import Predicate
 from llvm_ir.types import ArrayType, IntegerType, PointerType, StructType, VectorType
 from llvm_ir.types import Type as LLVMType
 from mir.arbitrary import ARBITRARY
-from mir.mifunction import MIFunction
-from mir.mistate import type_state
+from mir.mifunction import MIFunction, operation_function
 
 # How deep LLVM's InstructionSimplify recurses from a public entry point.
 RECURSION_LIMIT = 3
@@ -545,33 +545,28 @@ def intrinsic_base(name: str) -> str:
 
 
 def callee(operation: Operation) -> Function | None:
-    """The function a call calls directly."""
-    if operation.name is not I_Call or not operation.operands:
-        return None
-    target = operation.operands[0].value.owner
-    if target.name is not I_Global:
-        return None
-    assert isinstance(target, Operation)
-    source = target.properties
-    if not isinstance(source, LLVMSource) or not isinstance(source.value, Function):
-        return None
-    return source.value
+    """Optional intrinsic declaration metadata; never needed to read its name."""
+
+    if operation.name is ops.I_Call:
+        target = g.payload(operation.operands[0].value)
+        return target if isinstance(target, Function) else None
+    name = g.callee_name(operation)
+    function = operation_function(operation)
+    data = (
+        function.module.data
+        if function is not None and function.module is not None
+        else None
+    )
+    target = data.symbols.get(name) if data is not None else None
+    return target if isinstance(target, Function) else None
 
 
-def intrinsic(term: Term) -> tuple[str, list[Value], Function] | None:
-    """The base name, data arguments and callee of an intrinsic call."""
-    call = producer(term, I_Call)
+def intrinsic(term: Term) -> tuple[str, list[Value], Function | None] | None:
+    """The intrinsic base name, arguments and optional declaration metadata."""
+    call = producer(term, I_BuiltinCall)
     if call is None:
         return None
-    function = callee(call)
-    if function is None or not function.name.startswith("llvm."):
-        return None
-    arguments = [
-        operand.value
-        for operand in call.operands[1:]
-        if operand.value.type is not type_state
-    ]
-    return intrinsic_base(function.name), arguments, function
+    return intrinsic_base(g.callee_name(call)), g.call_arguments(call), callee(call)
 
 
 def entry_argument(ctx: SimplifyContext, term: Term) -> Argument | None:

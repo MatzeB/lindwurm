@@ -1,0 +1,279 @@
+"""Call kinds expose special callees as properties and retain SSA arguments."""
+
+from __future__ import annotations
+
+from io import StringIO
+from pathlib import Path
+
+import pytest
+
+from cg_test import CGContext, cg_function
+from isel import generic_ops as ops
+from isel import matchers as g
+from isel.alloca_lifetime import _events, _noncapturing
+from isel.call_properties import BuiltinCallProperties, InlineAsmCallProperties
+from isel.rewrite import as_value, emit_before
+from isel.simplify.constant_range import ConstantRange, annotated_range
+from isel.simplify.context import SimplifyContext
+from isel.simplify.value_tracking import is_known_nonzero, is_noalias_call
+from isel.wide_integers import lower_wide_integers
+from llvm_ir.instructions import CallBase
+from llvm_ir.types import IntegerType
+from llvm_parse.parser import parse
+from mir.parse import ParseError
+from mir.print import print_file
+from mir.verify import MIVerifyContext, check_function
+from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
+from x86.isel._isel_inline_asm import InlineAsmError
+from x86.parse import parse_mir
+from x86.print import print_context
+
+SOURCE = (Path(__file__).parents[1] / "x86/calls/call_kinds.ll").read_text()
+
+
+def test_call_kinds_properties_and_roundtrip() -> None:
+    source = parse(StringIO(SOURCE))
+    assert source is not None
+    function = transfer_to_mir(source.functions[-1])
+    calls = [op for block in function for op in block if op.name in ops.CALL_OPERATIONS]
+    assert [op.name for op in calls] == [
+        ops.I_Call,
+        ops.I_Call,
+        ops.I_BuiltinCall,
+        ops.I_InlineAsmCall,
+    ]
+    direct, indirect, builtin, assembly = calls
+    assert g.callee_name(direct) == "ordinary"
+    assert g.callee_name(indirect) == ""
+    assert isinstance(builtin.properties, BuiltinCallProperties)
+    assert builtin.properties.callee_name == "llvm.bswap.i32"
+    assert isinstance(assembly.properties, InlineAsmCallProperties)
+    assert assembly.properties.asm_string == b""
+    assert assembly.properties.constraints == b"=r,0"
+    assert assembly.properties.side_effects
+    assert g.call_arguments(builtin) == [g.result_value(indirect)]
+    assert builtin.operands[0].value is g.result_value(indirect)
+    assert g.call_arguments(assembly) == [g.result_value(builtin)]
+    assert assembly.operands[0].value is g.result_value(builtin)
+    verify = MIVerifyContext()
+    check_function(verify, function)
+    assert not verify.errors
+    assert function.module is not None
+    output = StringIO()
+    print_file(print_context(output), function.module)
+    reparsed = parse_mir(StringIO(output.getvalue()))
+    repeated = StringIO()
+    print_file(print_context(repeated), reparsed)
+    assert repeated.getvalue() == output.getvalue()
+
+
+def test_builtin_bundle_offsets_are_arguments_relative() -> None:
+    source = parse(
+        StringIO("""
+        declare void @llvm.assume(i1)
+        define void @f(i1 %condition, ptr %p) {
+          call void @llvm.assume(i1 %condition) [ "nonnull"(ptr %p) ]
+          ret void
+        }
+    """)
+    )
+    assert source is not None
+    instruction = source.functions[-1].basic_blocks[0].instructions[0]
+    assert isinstance(instruction, CallBase)
+    original = tuple((b.start, b.end) for b in instruction.bundles)
+    function = transfer_to_mir(source.functions[-1])
+    call = next(
+        op for block in function for op in block if op.name is ops.I_BuiltinCall
+    )
+    (bundle,) = g.attr(call, "bundles")
+    assert (bundle.start, bundle.end) == (original[0][0] - 1, original[0][1] - 1)
+    assert tuple((b.start, b.end) for b in instruction.bundles) == original
+    assert call.operands[bundle.start].value is function.entry().arguments[2]
+
+
+def test_branch_call_kinds_keep_cfg_edges() -> None:
+    source = parse(
+        StringIO("""
+        declare void @llvm.amdgcn.kill(i1)
+        define void @builtin(i1 %condition) {
+          callbr void @llvm.amdgcn.kill(i1 %condition) to label %cont [label %killed]
+        cont:
+          ret void
+        killed:
+          unreachable
+        }
+        define void @assembly(i32 %x) {
+          callbr void asm sideeffect "", "r,!i"(i32 %x) to label %cont [label %other]
+        cont:
+          ret void
+        other:
+          ret void
+        }
+    """)
+    )
+    assert source is not None
+    for definition, kind in zip(
+        source.functions[-2:], (ops.I_BuiltinCallBr, ops.I_InlineAsmCallBr), strict=True
+    ):
+        function = transfer_to_mir(definition)
+        call = function.entry().terminator()
+        assert call.name is kind
+        assert len(function.entry().outs) == 2
+        assert len(g.call_arguments(call)) == 1
+        verify = MIVerifyContext()
+        check_function(verify, function)
+        assert not verify.errors
+        message = (
+            r"Unsupported intrinsic branch call llvm\.amdgcn\.kill"
+            if kind is ops.I_BuiltinCallBr
+            else "asm-goto is not supported"
+        )
+        with pytest.raises((NotImplementedError, InlineAsmError), match=message):
+            cg_function(CGContext(StringIO(), {}), definition, 0)
+
+
+def test_builtin_declaration_metadata_survives_without_module_data() -> None:
+    source = parse(
+        StringIO("""
+        declare range(i8 0, 9) i8 @llvm.ctpop.i8(i8)
+        define i8 @f(i8 %x) {
+          %r = call i8 @llvm.ctpop.i8(i8 %x)
+          ret i8 %r
+        }
+    """)
+    )
+    assert source is not None
+    function = transfer_to_mir(source.functions[-1])
+    assert function.module is not None and function.module.data is None
+    output = StringIO()
+    print_file(print_context(output), function.module)
+    function = parse_mir(StringIO(output.getvalue())).functions[0]
+    call = next(
+        op for block in function for op in block if op.name is ops.I_BuiltinCall
+    )
+    ctx = SimplifyContext(function.data_layout, True, {})
+    assert annotated_range(ctx, g.result_value(call)) == ConstantRange.non_empty(
+        8, 0, 9
+    )
+
+
+def test_wide_builtin_diagnostic_needs_no_declaration() -> None:
+    source = parse(
+        StringIO("""
+        declare i256 @llvm.bswap.i256(i256)
+        define i256 @f(i256 %x) {
+          %r = call i256 @llvm.bswap.i256(i256 %x)
+          ret i256 %r
+        }
+    """)
+    )
+    assert source is not None
+    function = transfer_to_mir(source.functions[-1])
+    assert function.module is not None and function.module.data is None
+    with pytest.raises(ValueError, match=r"Unsupported intrinsic @llvm\.bswap\.i256"):
+        lower_wide_integers(function)
+
+
+def test_builder_can_reuse_a_callee_value() -> None:
+    source = parse(
+        StringIO("""
+        declare i32 @llvm.bswap.i32(i32)
+        define i32 @f(i32 %x) { ret i32 %x }
+    """)
+    )
+    assert source is not None
+    function = transfer_to_mir(source.functions[-1])
+    anchor = function.entry().terminator()
+    target = as_value(anchor.block, source.functions[0])
+    arguments = (target, function.entry().arguments[1])
+    for _ in range(2):
+        call = emit_before(
+            anchor,
+            ops.I_Call,
+            IntegerType(32),
+            arguments,
+            function_type=source.functions[0].value_type,
+            num_arguments=1,
+        )
+        assert call.name is ops.I_BuiltinCall
+        assert isinstance(call.properties, BuiltinCallProperties)
+        assert call.properties.callee_name == "llvm.bswap.i32"
+        assert g.call_arguments(call) == [function.entry().arguments[1]]
+    verify = MIVerifyContext()
+    check_function(verify, function)
+    assert not verify.errors
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ('g.builtin_call [callee_name="ordinary"]', "LLVM intrinsic callee_name"),
+        ("g.builtin_call []", "LLVM intrinsic callee_name"),
+        (
+            'g.inline_asm_call [asm_string="text", constraints=bytes("")]',
+            "asm_string and constraints bytes",
+        ),
+        (
+            'g.inline_asm_call [asm_string=bytes(""), '
+            'constraints=bytes(""), side_effects=1]',
+            "side_effects must be boolean",
+        ),
+    ],
+)
+def test_malformed_special_properties_are_rejected(line: str, message: str) -> None:
+    with pytest.raises(ParseError, match=message):
+        parse_mir_fragment(StringIO("func @f {\n  ^entry:\n    " + line + "\n}\n"))
+
+
+def test_builtin_parameter_metadata_survives_without_declarations() -> None:
+    source = parse(
+        StringIO("""
+        declare void @llvm.memset.p0.i64(ptr nocapture, i8, i64, i1)
+        define void @f(ptr %p) {
+          call void @llvm.memset.p0.i64(ptr %p, i8 0, i64 8, i1 false)
+          ret void
+        }
+    """)
+    )
+    assert source is not None
+    function = transfer_to_mir(source.functions[-1])
+    assert function.module is not None and function.module.data is None
+    output = StringIO()
+    print_file(print_context(output), function.module)
+    function = parse_mir(StringIO(output.getvalue())).functions[0]
+    call = next(
+        op for block in function for op in block if op.name is ops.I_BuiltinCall
+    )
+    assert _noncapturing(call, 0)
+
+
+def test_assembly_callsite_guarantees_still_apply() -> None:
+    source = parse(
+        StringIO("""
+        define ptr @pointer(ptr %p) {
+          %r = call noalias nonnull ptr asm "", "=r,0"(ptr nocapture %p)
+          ret ptr %r
+        }
+        define i8 @integer(i8 %x) {
+          %r = call range(i8 0, 9) i8 asm "", "=q,0"(i8 %x)
+          ret i8 %r
+        }
+    """)
+    )
+    assert source is not None
+    function = transfer_to_mir(source.functions[0])
+    call = next(
+        op for block in function for op in block if op.name is ops.I_InlineAsmCall
+    )
+    ctx = SimplifyContext(function.data_layout, False, {})
+    assert is_known_nonzero(ctx, g.result_value(call))
+    assert is_noalias_call(g.result_value(call))
+    assert _events(function.entry().arguments[1], 8) is not None
+    function = transfer_to_mir(source.functions[1])
+    call = next(
+        op for block in function for op in block if op.name is ops.I_InlineAsmCall
+    )
+    ctx = SimplifyContext(function.data_layout, False, {})
+    assert annotated_range(ctx, g.result_value(call)) == ConstantRange.non_empty(
+        8, 0, 9
+    )

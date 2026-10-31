@@ -12,8 +12,7 @@ declare double @copysign_double(double, double)
 g = import generic
 func @copysign_float {
   ^entry(%0:state, %x:llvm<float>, %y:llvm<float>):
-    %llvm.copysign.f32:llvm<ptr> = g.global [@llvm.copysign.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float, float)">] %llvm.copysign.f32, %x, %y, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.copysign.f32", function_type=llvm<"float (float, float)">] %x, %y, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -49,8 +48,7 @@ func @copysign_float {
 // ```
 func @copysign_double {
   ^entry(%0:state, %x:llvm<double>, %y:llvm<double>):
-    %llvm.copysign.f64:llvm<ptr> = g.global [@llvm.copysign.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double)">] %llvm.copysign.f64, %x, %y, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.copysign.f64", function_type=llvm<"double (double, double)">] %x, %y, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):

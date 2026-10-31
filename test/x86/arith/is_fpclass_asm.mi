@@ -19,8 +19,7 @@ g = import generic
 func @inf_or_zero {
   ^entry(%0:state, %x:llvm<double>):
     %1:llvm<i32> = g.iconst [612]
-    %llvm.is.fpclass.f64:llvm<ptr> = g.global [@llvm.is.fpclass.f64]
-    %r:llvm<i1>, %2:state = g.call [function_type=llvm<"i1 (double, i32)">] %llvm.is.fpclass.f64, %x, %1, %0
+    %r:llvm<i1>, %2:state = g.builtin_call [callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %1, %0
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<i1>):
@@ -44,8 +43,7 @@ func @inf_or_zero {
 func @not_positive {
   ^entry(%0:state, %x:llvm<double>):
     %1:llvm<i32> = g.iconst [639]
-    %llvm.is.fpclass.f64:llvm<ptr> = g.global [@llvm.is.fpclass.f64]
-    %r:llvm<i1>, %2:state = g.call [function_type=llvm<"i1 (double, i32)">] %llvm.is.fpclass.f64, %x, %1, %0
+    %r:llvm<i1>, %2:state = g.builtin_call [callee_name="llvm.is.fpclass.f64", function_type=llvm<"i1 (double, i32)">] %x, %1, %0
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<i1>):
@@ -91,8 +89,7 @@ func @not_positive {
 func @positive_zero {
   ^entry(%0:state, %x:llvm<float>):
     %1:llvm<i32> = g.iconst [64]
-    %llvm.is.fpclass.f32:llvm<ptr> = g.global [@llvm.is.fpclass.f32]
-    %r:llvm<i1>, %2:state = g.call [function_type=llvm<"i1 (float, i32)">] %llvm.is.fpclass.f32, %x, %1, %0
+    %r:llvm<i1>, %2:state = g.builtin_call [callee_name="llvm.is.fpclass.f32", function_type=llvm<"i1 (float, i32)">] %x, %1, %0
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<i1>):
@@ -114,8 +111,7 @@ func @positive_zero {
 func @signaling_nan {
   ^entry(%0:state, %x:llvm<float>):
     %1:llvm<i32> = g.iconst [1]
-    %llvm.is.fpclass.f32:llvm<ptr> = g.global [@llvm.is.fpclass.f32]
-    %r:llvm<i1>, %2:state = g.call [function_type=llvm<"i1 (float, i32)">] %llvm.is.fpclass.f32, %x, %1, %0
+    %r:llvm<i1>, %2:state = g.builtin_call [callee_name="llvm.is.fpclass.f32", function_type=llvm<"i1 (float, i32)">] %x, %1, %0
     g.return
     > ^exit %2, %r
   ^exit(%3:state, %4:llvm<i1>):

@@ -382,25 +382,23 @@ func @fmuladd_v8float {
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
     %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
     %1:llvm<<4 x float>>, %2:state = g.load [align=1] %in, %0
-    %3:i64<ptr> = g.ptr_add %in, %18
+    %3:i64<ptr> = g.ptr_add %in, %16
     %4:llvm<<4 x float>>, %5:state = g.load [align=1] %3, %0
     %6:llvm<<4 x float>>, %7:state = g.load [align=1] %in2, %0
-    %8:i64<ptr> = g.ptr_add %in2, %18
+    %8:i64<ptr> = g.ptr_add %in2, %16
     %9:llvm<<4 x float>>, %10:state = g.load [align=1] %8, %0
-    %11:i64<ptr> = g.global [@llvm.fmuladd.v4f32]
-    %12:llvm<<4 x float>>, %13:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %11, %1, %6, %1, %21
-    %14:i64<ptr> = g.global [@llvm.fmuladd.v4f32]
-    %15:llvm<<4 x float>>, %16:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %14, %4, %9, %4, %13
-    %17:state = g.store [align=1] %12, %out, %16
-    %18:i64 = g.iconst [16]
-    %19:i64<ptr> = g.ptr_add %out, %18
-    %20:state = g.store [align=1] %15, %19, %17
-    %21:state = g.state_join %22:state, %23:state
-    %22:state = g.state_join %2:state, %5:state
-    %23:state = g.state_join %7:state, %10:state
+    %11:llvm<<4 x float>>, %12:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %1, %6, %1, %19
+    %13:llvm<<4 x float>>, %14:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %4, %9, %4, %12
+    %15:state = g.store [align=1] %11, %out, %14
+    %16:i64 = g.iconst [16]
+    %17:i64<ptr> = g.ptr_add %out, %16
+    %18:state = g.store [align=1] %13, %17, %15
+    %19:state = g.state_join %20:state, %21:state
+    %20:state = g.state_join %2:state, %5:state
+    %21:state = g.state_join %7:state, %10:state
     g.return
-    > ^exit %20
-  ^exit(%24:state):
+    > ^exit %18
+  ^exit(%22:state):
 }
 // ```output
 // func @fmuladd_v8float {

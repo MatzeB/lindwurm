@@ -12,11 +12,10 @@ g = import generic
 func @quotient_signs {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-    %llvm.x86.sse2.pmovmskb.128:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
     %x:llvm<<16 x i8>>, %1:state = g.load [align=1] %a, %0
     %y:llvm<<16 x i8>>, %2:state = g.load [align=1] %b, %0
     %q:llvm<<16 x i8>>, %3:state = g.sdiv %x, %y, %5
-    %m:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (<16 x i8>)">] %llvm.x86.sse2.pmovmskb.128, %q, %3
+    %m:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %q, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
     > ^exit %4, %m
@@ -26,7 +25,6 @@ func @quotient_signs {
 // func @quotient_signs {
 //   attributes "target-cpu"="x86-64"
 //   ^entry(%0:state, %a:llvm<ptr>, %b:llvm<ptr>):
-//     %llvm.x86.sse2.pmovmskb.128:llvm<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
 //     %1:llvm<i8>, %2:state = g.load [align=1] %a, %0
 //     %3:llvm<i64> = g.iconst [1]
 //     %4:llvm<ptr> = g.ptr_add %a, %3
@@ -168,7 +166,7 @@ func @quotient_signs {
 //     %187:llvm<<16 x i8>> = g.insert_element %185, %153, %186
 //     %188:llvm<i32> = g.iconst [15]
 //     %189:llvm<<16 x i8>> = g.insert_element %187, %155, %188
-//     %m:llvm<i32>, %190:state = g.call [function_type=llvm<"i32 (<16 x i8>)">] %llvm.x86.sse2.pmovmskb.128, %189, %156
+//     %m:llvm<i32>, %190:state = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %189, %156
 //     %191:state = g.state_join %192:state, %193:state
 //     %192:state = g.state_join %2:state, %6:state, %10:state, %14:state, %18:state, %22:state, %26:state, %30:state, %34:state, %38:state, %42:state, %46:state, %50:state, %54:state, %58:state, %62:state
 //     %193:state = g.state_join %64:state, %68:state, %72:state, %76:state, %80:state, %84:state, %88:state, %92:state, %96:state, %100:state, %104:state, %108:state, %112:state, %116:state, %120:state, %124:state

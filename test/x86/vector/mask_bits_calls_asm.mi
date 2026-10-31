@@ -17,10 +17,8 @@ func @two_arguments {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<i32>, %b:llvm<i32>, %c:llvm<i32>, %d:llvm<i32>):
     %1:llvm<i32> = g.iconst [4]
-    %llvm.umin.i32:llvm<ptr> = g.global [@llvm.umin.i32]
-    %llvm.smax.i32:llvm<ptr> = g.global [@llvm.smax.i32]
-    %x:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32, i32)">] %llvm.smax.i32, %a, %b, %0
-    %y:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32, i32)">] %llvm.umin.i32, %c, %d, %2
+    %x:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.smax.i32", function_type=llvm<"i32 (i32, i32)">] %a, %b, %0
+    %y:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.umin.i32", function_type=llvm<"i32 (i32, i32)">] %c, %d, %2
     %s:llvm<i32> = g.shl %y, %1
     %o:llvm<i32> = g.or %x, %s
     g.return
@@ -42,9 +40,8 @@ func @one_argument {
   attributes nounwind "target-cpu"="x86-64-v3"
   ^entry(%0:state, %a:llvm<i32>, %c:llvm<i32>):
     %1:llvm<i32> = g.iconst [4]
-    %llvm.ctpop.i32:llvm<ptr> = g.global [@llvm.ctpop.i32]
-    %x:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %llvm.ctpop.i32, %a, %0
-    %y:llvm<i32>, %3:state = g.call [function_type=llvm<"i32 (i32)">] %llvm.ctpop.i32, %c, %2
+    %x:llvm<i32>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i32", function_type=llvm<"i32 (i32)">] %a, %0
+    %y:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctpop.i32", function_type=llvm<"i32 (i32)">] %c, %2
     %s:llvm<i32> = g.shl %y, %1
     %o:llvm<i32> = g.or %x, %s
     g.return

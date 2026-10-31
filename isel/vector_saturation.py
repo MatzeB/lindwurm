@@ -54,12 +54,12 @@ _BORROW = (
 def saturating_kind(operation: Operation) -> str | None:
     """`uadd`, `usub`, `sadd` or `ssub` for a call of the saturating
     intrinsic of that kind on integer vectors, else None."""
-    if operation.name is not ops.I_Call or not operation.results:
+    if operation.name is not ops.I_BuiltinCall or not operation.results:
         return None
     typ = g.attr(operation, "function_type").return_type
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return None
-    name = g.attr(operation.operands[0].value, "name", "") or ""
+    name = g.callee_name(operation) or ""
     kind = name.removeprefix("llvm.").split(".")[0]
     if kind not in SATURATING_KINDS or name != _intrinsic_name(f"{kind}.sat", typ):
         return None
@@ -108,7 +108,7 @@ def _call(
     callee = declare_function(anchor, _intrinsic_name(stem, typ), function_type)
     return emit_before(
         anchor,
-        ops.I_Call,
+        ops.I_BuiltinCall,
         typ,
         (callee, *arguments),
         function_type=function_type,
@@ -186,18 +186,18 @@ def _saturating_difference(operation: Operation) -> tuple[str, Value, Value] | N
     lhs, rhs = g.data_inputs(operation)
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType)
-    maximum = _operation(lhs, ops.I_Call)
+    maximum = _operation(lhs, ops.I_BuiltinCall)
     if (
         maximum is not None
-        and g.attr(maximum.operands[0].value, "name") == _intrinsic_name("umax", typ)
+        and g.callee_name(maximum) == _intrinsic_name("umax", typ)
         and rhs in g.call_arguments(maximum)
     ):
         x, y = g.call_arguments(maximum)
         return "usub", x if y is rhs else y, rhs
-    minimum = _operation(rhs, ops.I_Call)
+    minimum = _operation(rhs, ops.I_BuiltinCall)
     if (
         minimum is not None
-        and g.attr(minimum.operands[0].value, "name") == _intrinsic_name("umin", typ)
+        and g.callee_name(minimum) == _intrinsic_name("umin", typ)
         and lhs in g.call_arguments(minimum)
     ):
         x, y = g.call_arguments(minimum)

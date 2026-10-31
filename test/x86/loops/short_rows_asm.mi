@@ -32,7 +32,6 @@ func @matvec {
     %12:llvm<i64> = g.iconst [3]
     %13:llvm<i64> = g.iconst [-2]
     %14:llvm<i64> = g.iconst [1]
-    %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
     %15:llvm<i64> = g.iconst [8]
     %16:llvm<i64> = g.iconst [4]
     %17:llvm<i64> = g.iconst [8]
@@ -81,7 +80,7 @@ func @matvec {
     %gep.prep.9:llvm<i64> = g.mul [flags=("nsw")] %wj0, %15
     %x0:llvm<ptr> = g.ptr_add %x, %gep.prep.9
     %b0:llvm<double>, %34:state = g.load [align=8] %x0, %31
-    %s0:llvm<double>, %35:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %a0, %b0, %start, %36
+    %s0:llvm<double>, %35:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a0, %b0, %start, %36
     %k0:llvm<i64> = g.add [flags=("nsw")] %wlo, %14
     %36:state = g.state_join %32:state, %33:state, %34:state
     g.br
@@ -109,7 +108,7 @@ func @matvec {
     %gep.prep.15:llvm<i64> = g.mul [flags=("nsw")] %wj1, %8
     %x1:llvm<ptr> = g.ptr_add %x, %gep.prep.15
     %b1:llvm<double>, %42:state = g.load [align=8] %x1, %39
-    %s1:llvm<double>, %43:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %a1, %b1, %sum, %48
+    %s1:llvm<double>, %43:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a1, %b1, %sum, %48
     %lsr.shl2:llvm<i64> = g.shl %kk, %7
     %scevgep5:llvm<ptr> = g.ptr_add %scevgep4, %lsr.shl2
     %a2:llvm<double>, %44:state = g.load [align=8] %scevgep5, %43
@@ -120,7 +119,7 @@ func @matvec {
     %gep.prep.19:llvm<i64> = g.mul [flags=("nsw")] %wj2, %5
     %x2:llvm<ptr> = g.ptr_add %x, %gep.prep.19
     %b2:llvm<double>, %46:state = g.load [align=8] %x2, %43
-    %s2:llvm<double>, %47:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %a2, %b2, %s1, %49
+    %s2:llvm<double>, %47:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a2, %b2, %s1, %49
     %kk.next:llvm<i64> = g.add %kk, %4
     %done:llvm<i1> = g.icmp [pred=$g.eq] %lsr.cast, %kk.next
     %48:state = g.state_join %40:state, %41:state, %42:state

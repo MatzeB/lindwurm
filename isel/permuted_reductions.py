@@ -47,7 +47,7 @@ _COMBINES = {
 
 
 def _call_name(operation: Operation) -> str:
-    return g.attr(operation.operands[0].value, "name", "") or ""
+    return g.callee_name(operation) or ""
 
 
 def _leaves(value: Value, combine: object, leaves: list[Value]) -> None:
@@ -88,9 +88,9 @@ def _same_vector(a: Value, b: Value) -> bool:
     if (
         first is None
         or second is None
-        or first.name is not ops.I_Call
-        or second.name is not ops.I_Call
-        or first.operands[0].value is not second.operands[0].value
+        or first.name is not ops.I_BuiltinCall
+        or second.name is not ops.I_BuiltinCall
+        or g.callee_name(first) != g.callee_name(second)
         or lane_intrinsic(_call_name(first)) is None
     ):
         return False
@@ -144,7 +144,7 @@ def _remove_unread(values: list[Value]) -> None:
         if any(r.uses for r in operation.results if r.type is not type_state):
             continue
         name = operation.name
-        if name is ops.I_Call:
+        if name is ops.I_BuiltinCall:
             if lane_intrinsic(_call_name(operation)) is None:
                 continue
             arguments = g.call_arguments(operation)
@@ -161,7 +161,7 @@ def reduce_without_permutations(function: MIFunction) -> bool:
     changed = False
     for block in function:
         for operation in tuple(block.operations):
-            if operation.name is not ops.I_Call:
+            if operation.name is not ops.I_BuiltinCall:
                 continue
             name = _call_name(operation)
             if not name.startswith("llvm.vector.reduce."):
@@ -186,7 +186,7 @@ def reduce_without_permutations(function: MIFunction) -> bool:
                 operation,
                 emit_before(
                     operation,
-                    ops.I_Call,
+                    ops.I_BuiltinCall,
                     element,
                     (declare_function(operation, reduced, signature), source),
                     function_type=signature,

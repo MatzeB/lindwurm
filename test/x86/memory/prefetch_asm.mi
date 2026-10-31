@@ -33,15 +33,14 @@ func @prefetches {
     %17:llvm<i32> = g.iconst [1]
     %18:llvm<i32> = g.iconst [3]
     %19:llvm<i32> = g.iconst [0]
-    %llvm.prefetch.p0:llvm<ptr> = g.global [@llvm.prefetch.p0]
     %q:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %i
-    %20:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32)">] %llvm.prefetch.p0, %q, %19, %18, %17, %0
+    %20:state = g.builtin_call [callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %q, %19, %18, %17, %0
     %r:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %p, %16
-    %21:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32)">] %llvm.prefetch.p0, %r, %15, %14, %13, %20
-    %22:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32)">] %llvm.prefetch.p0, %p, %12, %11, %10, %21
-    %23:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32)">] %llvm.prefetch.p0, %p, %9, %8, %7, %22
-    %24:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32)">] %llvm.prefetch.p0, %p, %6, %5, %4, %23
-    %25:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32)">] %llvm.prefetch.p0, %p, %3, %2, %1, %24
+    %21:state = g.builtin_call [callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %r, %15, %14, %13, %20
+    %22:state = g.builtin_call [callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %p, %12, %11, %10, %21
+    %23:state = g.builtin_call [callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %p, %9, %8, %7, %22
+    %24:state = g.builtin_call [callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %p, %6, %5, %4, %23
+    %25:state = g.builtin_call [callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %p, %3, %2, %1, %24
     g.return
     > ^exit %25
   ^exit(%26:state):
@@ -63,8 +62,7 @@ func @prefetch_write {
     %1:llvm<i32> = g.iconst [1]
     %2:llvm<i32> = g.iconst [3]
     %3:llvm<i32> = g.iconst [1]
-    %llvm.prefetch.p0:llvm<ptr> = g.global [@llvm.prefetch.p0]
-    %4:state = g.call [function_type=llvm<"void (ptr, i32, i32, i32)">] %llvm.prefetch.p0, %p, %3, %2, %1, %0
+    %4:state = g.builtin_call [callee_name="llvm.prefetch.p0", function_type=llvm<"void (ptr, i32, i32, i32)">] %p, %3, %2, %1, %0
     g.return
     > ^exit %4
   ^exit(%5:state):

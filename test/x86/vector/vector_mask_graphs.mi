@@ -43,7 +43,7 @@ func @two_groups {
 //     %6:llvm<<2 x i64>> = g.shuffle_vector %3, %4, %5
 //     %7:llvm<<2 x double>> = g.bitcast %6
 //     %8:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %9:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %8, %7
+//     %9:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %7
 //     %10:llvm<i8> = g.trunc %9
 //     %11:llvm<i2> = g.trunc %10
 //     %12:llvm<<2 x i64>> = g.sext %d
@@ -52,7 +52,7 @@ func @two_groups {
 //     %15:llvm<<2 x i64>> = g.shuffle_vector %12, %13, %14
 //     %16:llvm<<2 x double>> = g.bitcast %15
 //     %17:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %18:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %17, %16
+//     %18:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %16
 //     %19:llvm<i8> = g.trunc %18
 //     %d:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %a, %b
 //     %20:llvm<i1> = g.trunc %19

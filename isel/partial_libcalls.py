@@ -48,6 +48,7 @@ from ir.ir import Operation
 from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_properties import specialize_call
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import (
     as_value,
@@ -165,6 +166,7 @@ def rewrite_sqrt_libcall(
         target = as_value(call.block, declare_function(call, intrinsic, function_type))
         insert_before(call, target)
         call.operands[0].set(target)
+        specialize_call(call)
     elif intrinsic.startswith("llvm.sqrt.") and fast_sqrt(typ):
         _inline(call, typ, intrinsic, ctx.names)
     else:

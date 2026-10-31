@@ -2682,10 +2682,8 @@ def zero_test_flags(ctx: X86ISel, block: Block, value: Value) -> Value | None:
     SSE4.1."""
     if (
         X86Feature.FeatureSSE41 not in ctx.policy.features
-        or not g.matches(value, generic_ops.I_Call)
-        or not (g.attr(g.input_value(value, 0), "name", "") or "").startswith(
-            "llvm.vector.reduce.or."
-        )
+        or not g.matches(value, generic_ops.I_BuiltinCall)
+        or not (g.callee_name(value) or "").startswith("llvm.vector.reduce.or.")
     ):
         return None
     (vector,) = g.call_arguments(g.operation(value))
@@ -3665,6 +3663,6 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
             value.operands[0].value,
             value.operands[1].value,
         )
-    if value.name in (generic_ops.I_Load, generic_ops.I_Call):
+    if value.name in (generic_ops.I_Load, generic_ops.I_BuiltinCall):
         return None  # Shared state/CFG handling in the main selector.
     raise ValueError(f"Unsupported X86 vector operation: {type(value).__name__}")

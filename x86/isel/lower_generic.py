@@ -22,6 +22,7 @@ from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_properties import BuiltinCallProperties, callee_properties
 from isel.expand import (
     expand_abs_difference,
     expand_byte_funnel_shift,
@@ -210,7 +211,11 @@ def _lower_call(
             # clamp without selection visiting its unused intermediate calls.
             if any(result.type is type_state for result in operation.results):
                 replacement = emit_before(
-                    operation, ops.I_Call, typ, g.data_inputs(operation)
+                    operation,
+                    ops.I_BuiltinCall,
+                    typ,
+                    g.data_inputs(operation),
+                    callee_name=name,
                 )
                 replace_pure(operation, replacement)
                 return True
@@ -375,11 +380,11 @@ def _lower_i128_runtime(ctx: X86LoweringContext, operation: Operation) -> bool:
 
 
 def _lower_float_helpers(ctx: X86LoweringContext, operation: Operation) -> bool:
-    if operation.name is ops.I_Call and g.attr(operation, "bundles"):
+    if operation.name is ops.I_BuiltinCall and g.attr(operation, "bundles"):
         return False
     typ = (
         g.attr(operation, "function_type").return_type
-        if operation.name is ops.I_Call
+        if operation.name is ops.I_BuiltinCall
         else g.value_type(operation.results[0])
     )
     if operation.name is ops.I_FNeg and typ in (typ_float, typ_double):
@@ -739,7 +744,7 @@ def _splat(typ: VectorType, bits: int, value: int) -> ConstantVector:
 
 
 def expand_round(operation: Operation, policy: X86Policy) -> bool:
-    """Expand a generic call to `llvm.round` (callers enforce `I_Call`).
+    """Expand a generic call to `llvm.round` (callers enforce `I_BuiltinCall`).
 
     Float or double, or vectors of them, follow LLVM's x86 LowerFROUND
     with SSE4.1: `trunc(x + copysign(0.5 - ulp, x))`,
@@ -749,7 +754,7 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
     legalization keeps packed."""
     if X86Feature.FeatureSSE41 not in policy.features:
         return False
-    name = g.attr(operation.operands[0].value, "name", "") or ""
+    name = g.callee_name(operation) or ""
     parts = name.split(".")
     if len(parts) != 3 or parts[:2] != ["llvm", "round"]:
         return False
@@ -786,13 +791,12 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
             operation, I_FloatOr, typ, (sign_bit, ConstantFP(typ, _BELOW_HALF[bits]))
         )
     total = emit_before(operation, ops.I_FAdd, typ, (x, offset))
-    trunc = as_value(
-        operation.block,
-        declare_function(operation, f"llvm.trunc.{parts[2]}", function_type),
+    assert isinstance(operation.properties, BuiltinCallProperties)
+    target = declare_function(operation, f"llvm.trunc.{parts[2]}", function_type)
+    operation.properties = callee_properties(
+        target, operation.properties, ops.I_BuiltinCall
     )
-    insert_before(operation, trunc)
-    operation.operands[0].set(trunc)
-    operation.operands[1].set(g.result_value(total))
+    operation.operands[0].set(g.result_value(total))
     return True
 
 

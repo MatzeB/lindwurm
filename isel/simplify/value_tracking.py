@@ -19,9 +19,11 @@ from isel.generic_ops import (
     I_And,
     I_AShr,
     I_BitCast,
+    I_BuiltinCall,
     I_Call,
     I_GetElementPtr,
     I_Global,
+    I_InlineAsmCall,
     I_IntToPtr,
     I_Load,
     I_LShr,
@@ -258,7 +260,7 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
     if name is I_Load:
         # `!nonnull`, which llvm2mir keeps as an attribute.
         return bool(g.attr(operation, "nonnull"))
-    if name is I_Call:
+    if name in (I_Call, I_BuiltinCall, I_InlineAsmCall):
         found = intrinsic(operation.results[0])
         if found is None:
             return _call_nonnull(operation)
@@ -539,18 +541,23 @@ def is_dereferenceable_argument(ctx: SimplifyContext, term: Term) -> bool:
 
 def is_noalias_call(term: Term) -> bool:
     """A call whose result is `noalias`: a fresh allocation."""
-    operation = producer(term, I_Call)
-    if operation is None:
+    if isinstance(term, Constant):
         return False
-    attributes: list[Attribute] = list(g.attr(operation, "return_attributes") or ())
-    callee = operation.operands[0].value.owner
-    if callee.name is I_Global:
-        assert isinstance(callee, Operation)
-        callee_source = callee.properties
-        if isinstance(callee_source, LLVMSource) and isinstance(
-            callee_source.value, Function
-        ):
-            attributes += list(callee_source.value.return_attributes)
+    operation = term.owner
+    if not isinstance(operation, Operation) or operation.name not in (
+        I_Call,
+        I_BuiltinCall,
+        I_InlineAsmCall,
+    ):
+        return False
+    attributes = [
+        *(g.attr(operation, "return_attributes") or ()),
+        *(g.attr(operation, "callee_return_attributes") or ()),
+    ]
+    if operation.name is I_Call:
+        target = g.payload(operation.operands[0].value)
+        if isinstance(target, Function):
+            attributes.extend(target.return_attributes)
     return any(a.name == "noalias" and not a.is_string for a in attributes)
 
 
@@ -785,7 +792,7 @@ def is_known_power_of_two(
         return power(ctx, operands[1], or_zero, depth) and power(
             ctx, operands[2], or_zero, depth
         )
-    if name is I_Call:
+    if name in (I_Call, I_BuiltinCall, I_InlineAsmCall):
         found = intrinsic(term)
         if found is None:
             return False

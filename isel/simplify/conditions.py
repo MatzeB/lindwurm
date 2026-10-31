@@ -13,20 +13,18 @@ None if neither. `dominating_condition()` is getDomPredecessorCondition,
 from __future__ import annotations
 
 from ir.ir import Operation, OperationName, Value
+from isel import matchers as g
 from isel.generic_ops import (
     I_Add,
     I_And,
     I_Br,
-    I_Call,
-    I_Global,
+    I_BuiltinCall,
     I_ICmp,
     I_LShr,
     I_Or,
     I_Select,
     I_UDiv,
-    LLVMSource,
 )
-from llvm_ir.function import Function
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import IntegerType
 
@@ -386,16 +384,9 @@ def _assumptions(ctx: SimplifyContext) -> list[Operation]:
 
 def intrinsic_call(operation: Operation) -> str | None:
     """The base name of an intrinsic a call without results calls."""
-    if operation.name is not I_Call or not operation.operands:
+    if operation.name is not I_BuiltinCall:
         return None
-    callee = operation.operands[0].value.owner
-    if callee.name is not I_Global:
-        return None
-    assert isinstance(callee, Operation)
-    source = callee.properties
-    if not isinstance(source, LLVMSource) or not isinstance(source.value, Function):
-        return None
-    return intrinsic_base(source.value.name)
+    return intrinsic_base(g.callee_name(operation))
 
 
 def _valid_for_context(ctx: SimplifyContext, assumption: Operation) -> bool:

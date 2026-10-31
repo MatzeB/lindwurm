@@ -15,10 +15,10 @@ def call_address_operand(operation: Operation) -> int | None:
     number = masked_address_operand(operation)
     if (
         number is None
-        and operation.name is generic_ops.I_Call
-        and g.attr(operation.operands[0].value, "name") == "llvm.prefetch.p0"
+        and operation.name is generic_ops.I_BuiltinCall
+        and g.callee_name(operation) == "llvm.prefetch.p0"
     ):
-        return 1
+        return 0
     return number
 
 

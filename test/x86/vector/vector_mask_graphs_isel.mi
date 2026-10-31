@@ -24,27 +24,25 @@ func @two_groups {
     %5:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
     %6:llvm<<2 x i64>> = g.shuffle_vector %3, %4, %5
     %7:llvm<<2 x double>> = g.bitcast %6
-    %8:i64<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-    %9:i32 = g.call [function_type=llvm<"i32 (<2 x double>)">] %8, %7
-    %10:i32<i8> = g.trunc %9
-    %11:i32<i2> = g.trunc %10
-    %12:llvm<<2 x i64>> = g.sext %d
+    %8:i32 = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %7
+    %9:i32<i8> = g.trunc %8
+    %10:i32<i2> = g.trunc %9
+    %11:llvm<<2 x i64>> = g.sext %d
     %d:llvm<<2 x i1>> = g.fcmp [pred=$g.ogt] %a, %b
-    %13:llvm<<2 x i64>> = g.poison
-    %14:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
-    %15:llvm<<2 x i64>> = g.shuffle_vector %12, %13, %14
-    %16:llvm<<2 x double>> = g.bitcast %15
-    %17:i64<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-    %18:i32 = g.call [function_type=llvm<"i32 (<2 x double>)">] %17, %16
-    %19:i32<i8> = g.trunc %18
-    %20:i32<i1> = g.trunc %19
-    %z:i32 = g.zext %20
-    %w:i32 = g.zext %11
+    %12:llvm<<2 x i64>> = g.poison
+    %13:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
+    %14:llvm<<2 x i64>> = g.shuffle_vector %11, %12, %13
+    %15:llvm<<2 x double>> = g.bitcast %14
+    %16:i32 = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %15
+    %17:i32<i8> = g.trunc %16
+    %18:i32<i1> = g.trunc %17
+    %z:i32 = g.zext %18
+    %w:i32 = g.zext %10
     %r:i32 = g.add %z, %w
-    %21:state = g.state_join %1:state, %2:state
+    %19:state = g.state_join %1:state, %2:state
     g.return
-    > ^exit %21, %r
-  ^exit(%22:state, %23:i32[x.rax]):
+    > ^exit %19, %r
+  ^exit(%20:state, %21:i32[x.rax]):
 }
 // ```output
 // func @two_groups {

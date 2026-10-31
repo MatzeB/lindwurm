@@ -44,7 +44,6 @@ from llvm_ir.instructions import (
     FLAG_NNEG,
     FLAG_NSW,
     FLAG_NUW,
-    Call,
     Predicate,
 )
 from llvm_ir.types import IntegerType, PointerType, Type, VectorType, typ_i1
@@ -366,13 +365,13 @@ def _peel_constant(
 def _rewrite_abs(ctx: GenericRewriteContext, operation: Operation) -> bool:
     # Read through the MIR attributes: vector legalization makes calls of
     # its own, one per lane of `llvm.abs.v8i32`.
-    if operation.name is not ops.I_Call:
+    if operation.name is not ops.I_BuiltinCall:
         return False
     function_type = g.attr(operation, "function_type")
     typ = function_type.return_type
     if not isinstance(typ, IntegerType):
         return False
-    if g.attr(operation.operands[0].value, "name") != f"llvm.abs.i{typ.bits}":
+    if g.callee_name(operation) != f"llvm.abs.i{typ.bits}":
         return False
     arguments = g.call_arguments(operation)
     poison = g.int_constant(arguments[1]) if len(arguments) == 2 else None
@@ -385,7 +384,7 @@ def _rewrite_abs(ctx: GenericRewriteContext, operation: Operation) -> bool:
         or poison not in (0, 1)
     ):
         return False
-    input_value = operation.operands[1].value
+    input_value = arguments[0]
     value_type = LLVMValueType(typ)
     frozen = ctx.emit(
         operation,
@@ -434,7 +433,7 @@ def _known_defined(operand: Value) -> bool:
         ops.I_FConst,
     ):
         return True
-    if name is not ops.I_Constant and name is not ops.I_Call:
+    if name is not ops.I_Constant and name not in ops.NONTERMINATING_CALLS:
         return False
     assert isinstance(producer, Operation)
     source = producer.properties
@@ -450,17 +449,18 @@ def _known_defined(operand: Value) -> bool:
                 ConstantDataSequential,
             ),
         )
-    if name is ops.I_Call:
-        target = producer.operands[Call.OP_target].value.owner
-        declaration = None
-        if target.name is ops.I_Global:
-            assert isinstance(target, Operation)
-            declaration = target.properties
-        return _noundef(g.attr(producer, "return_attributes")) or (
-            isinstance(declaration, LLVMSource)
-            and isinstance(declaration.value, Function)
-            and _noundef(declaration.value.return_attributes)
-        )
+    if name in ops.NONTERMINATING_CALLS:
+        attributes = g.attr(producer, "return_attributes") or ()
+        if name is ops.I_Call:
+            target = g.payload(producer.operands[0].value)
+            if isinstance(target, Function):
+                attributes = (*attributes, *target.return_attributes)
+        else:
+            attributes = (
+                *attributes,
+                *(g.attr(producer, "callee_return_attributes") or ()),
+            )
+        return _noundef(attributes)
     return False
 
 

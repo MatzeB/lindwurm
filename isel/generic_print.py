@@ -140,14 +140,11 @@ def implied_memory_bits(operation: Operation) -> int | None:
 def implied_num_arguments(operation: Operation) -> int:
     """The arguments of a call without operand bundles: every operand but
     the callee and the state."""
-    return (
-        sum(
-            1
-            for operand in operation.operands
-            if not isinstance(operand.value.type, StateType)
-        )
-        - 1
-    )
+    return sum(
+        1
+        for operand in operation.operands
+        if not isinstance(operand.value.type, StateType)
+    ) - (0 if operation.name in ops.SPECIAL_CALLS else 1)
 
 
 def is_default_attribute(key: str, value: Any) -> bool:
@@ -167,6 +164,19 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     result: dict[str, Any] = {}
     while isinstance(source, GenericAttributes):
         if source.kind is None or source.kind is operation.name:
+            for key in (
+                "callee_name",
+                "callee_return_attributes",
+                "callee_argument_attributes",
+                "asm_string",
+                "constraints",
+                "side_effects",
+                "align_stack",
+                "intel_dialect",
+                "can_unwind",
+            ):
+                if hasattr(source, key):
+                    result.setdefault(key, getattr(source, key))
             for key, value in source.attributes.items():
                 result.setdefault(key, value)
         source = source.source

@@ -6,12 +6,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import Operation, OperationName, Value
+from isel import matchers as g
 from isel.demanded_bits import signed_low_bits
 from isel.generic_ops import (
     I_Add,
     I_And,
     I_AShr,
-    I_Call,
+    I_BuiltinCall,
     I_Freeze,
     I_GetElementPtr,
     I_LShr,
@@ -42,7 +43,6 @@ from .context import (
     Term,
     as_constant,
     binary_operands,
-    callee,
     dominates_phi,
     incoming,
     int_constant,
@@ -525,7 +525,7 @@ def _non_refining(
             return absorber
     if name is I_GetElementPtr and len(operands) == 2 and is_zero(operands[1]):
         return operands[0]
-    if name is I_Call:
+    if name is I_BuiltinCall:
         return _non_refining_intrinsic(operation, operands, typ)
     return None
 
@@ -535,13 +535,10 @@ def _non_refining_intrinsic(
 ) -> Simplified | None:
     """`scmp`/`ucmp` of equal operands is 0, a min/max with its identity
     the other operand, if the call has no poison-generating attributes."""
-    function = callee(operation)
-    if function is None:
-        return None
-    base = intrinsic_base(function.name)
+    base = intrinsic_base(g.callee_name(operation))
     arguments = [
         operand
-        for operand in operands[1:]
+        for operand in operands
         if not (isinstance(operand, Value) and operand.type is type_state)
     ]
     if len(arguments) != 2:
@@ -614,6 +611,6 @@ def simplify_with_replaced(
     ):
         return None
     # Intrinsics are taken without their poison arguments, as LLVM does.
-    if can_create_poison(operation, consider_flags=operation.name is not I_Call):
+    if can_create_poison(operation, consider_flags=operation.name is not I_BuiltinCall):
         return None
     return query(ctx, operation.name, operands, typ, recurse, operation)

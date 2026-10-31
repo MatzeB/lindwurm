@@ -56,7 +56,6 @@ from isel.isel import Forward, isel_map_value, isel_parent
 from isel.rewrite import as_value, emit, insert_before, set_attribute, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.globals import GlobalValue as LLVMGlobalValue
 from llvm_ir.types import IntegerType
 from mir.mifunction import DYNAMIC_STACK, MIFunction
 from mir.mioperation import (
@@ -276,12 +275,9 @@ def _copy_stack_pointer(ctx: X86ISel, block: Block) -> Value:
 
 def stack_intrinsic(instruction: Operation) -> str | None:
     """ "stacksave" or "stackrestore" for a call of that intrinsic."""
-    if instruction.name is not generic_ops.I_Call:
+    if instruction.name is not generic_ops.I_BuiltinCall:
         return None
-    target = instruction.operands[0].value
-    if not isinstance(g.payload(target), LLVMGlobalValue):
-        return None
-    name = g.attr(target, "name")
+    name = g.callee_name(instruction)
     for intrinsic in ("stacksave", "stackrestore"):
         if name in (f"llvm.{intrinsic}", f"llvm.{intrinsic}.p0"):
             return intrinsic

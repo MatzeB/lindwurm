@@ -21,10 +21,9 @@ g = import generic
 func @smin_3xi32 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-    %llvm.smin.v3i32:llvm<ptr> = g.global [@llvm.smin.v3i32]
     %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<3 x i32>>, %3:state = g.call [function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %llvm.smin.v3i32, %a, %b, %5
+    %s:llvm<<3 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smin.v3i32", function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %a, %b, %5
     %4:state = g.store [align=1] %s, %o, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -35,7 +34,6 @@ func @smin_3xi32 {
 // func @smin_3xi32 {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-//     %llvm.smin.v3i32:llvm<ptr> = g.global [@llvm.smin.v3i32]
 //     %1:llvm<<2 x i32>>, %2:state = g.load [align=1] %p, %0
 //     %3:llvm<<2 x i32>> = g.poison
 //     %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 undef, i32 undef>"]
@@ -83,10 +81,9 @@ func @smin_3xi32 {
 func @umax_5xi16 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-    %llvm.umax.v5i16:llvm<ptr> = g.global [@llvm.umax.v5i16]
     %a:llvm<<5 x i16>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<5 x i16>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<5 x i16>>, %3:state = g.call [function_type=llvm<"<5 x i16> (<5 x i16>, <5 x i16>)">] %llvm.umax.v5i16, %a, %b, %5
+    %s:llvm<<5 x i16>>, %3:state = g.builtin_call [callee_name="llvm.umax.v5i16", function_type=llvm<"<5 x i16> (<5 x i16>, <5 x i16>)">] %a, %b, %5
     %4:state = g.store [align=1] %s, %o, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -97,7 +94,6 @@ func @umax_5xi16 {
 // func @umax_5xi16 {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-//     %llvm.umax.v5i16:llvm<ptr> = g.global [@llvm.umax.v5i16]
 //     %1:llvm<<4 x i16>>, %2:state = g.load [align=1] %p, %0
 //     %3:llvm<<4 x i16>> = g.poison
 //     %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef>"]
@@ -145,10 +141,9 @@ func @umax_5xi16 {
 func @smax_7xi8 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-    %llvm.smax.v7i8:llvm<ptr> = g.global [@llvm.smax.v7i8]
     %a:llvm<<7 x i8>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<7 x i8>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<7 x i8>>, %3:state = g.call [function_type=llvm<"<7 x i8> (<7 x i8>, <7 x i8>)">] %llvm.smax.v7i8, %a, %b, %5
+    %s:llvm<<7 x i8>>, %3:state = g.builtin_call [callee_name="llvm.smax.v7i8", function_type=llvm<"<7 x i8> (<7 x i8>, <7 x i8>)">] %a, %b, %5
     %4:state = g.store [align=1] %s, %o, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -159,7 +154,6 @@ func @smax_7xi8 {
 // func @smax_7xi8 {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-//     %llvm.smax.v7i8:llvm<ptr> = g.global [@llvm.smax.v7i8]
 //     %1:llvm<<4 x i8>>, %2:state = g.load [align=1] %p, %0
 //     %3:llvm<<4 x i8>> = g.poison
 //     %4:llvm<<8 x i32>> = g.constant [constant="<8 x i32> <i32 0, i32 1, i32 2, i32 3, i32 undef, i32 undef, i32 undef, i32 undef>"]
@@ -240,10 +234,9 @@ func @smax_7xi8 {
 func @umin_3xi32_sse41 {
   attributes nounwind "target-cpu"="x86-64-v2"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-    %llvm.umin.v3i32:llvm<ptr> = g.global [@llvm.umin.v3i32]
     %a:llvm<<3 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<3 x i32>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<3 x i32>>, %3:state = g.call [function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %llvm.umin.v3i32, %a, %b, %5
+    %s:llvm<<3 x i32>>, %3:state = g.builtin_call [callee_name="llvm.umin.v3i32", function_type=llvm<"<3 x i32> (<3 x i32>, <3 x i32>)">] %a, %b, %5
     %4:state = g.store [align=1] %s, %o, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -254,7 +247,6 @@ func @umin_3xi32_sse41 {
 // func @umin_3xi32_sse41 {
 //   attributes nounwind "target-cpu"="x86-64-v2"
 //   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-//     %llvm.umin.v3i32:llvm<ptr> = g.global [@llvm.umin.v3i32]
 //     %1:llvm<<2 x i32>>, %2:state = g.load [align=1] %p, %0
 //     %3:llvm<<2 x i32>> = g.poison
 //     %4:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 undef, i32 undef>"]
@@ -274,7 +266,7 @@ func @umin_3xi32_sse41 {
 //     %21:llvm<i32> = g.iconst [2]
 //     %22:llvm<<4 x i32>> = g.insert_element %16, %19, %21
 //     %23:llvm<ptr> = g.global [@llvm.umin.v4i32]
-//     %24:llvm<<4 x i32>>, %25:state = g.call [function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %23, %11, %22, %35
+//     %24:llvm<<4 x i32>>, %25:state = g.builtin_call [callee_name="llvm.umin.v4i32", function_type=llvm<"<4 x i32> (<4 x i32>, <4 x i32>)">] %11, %22, %35
 //     %26:llvm<<4 x i32>> = g.poison
 //     %27:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
 //     %28:llvm<<2 x i32>> = g.shuffle_vector %24, %26, %27
@@ -295,10 +287,9 @@ func @umin_3xi32_sse41 {
 func @smin_6xi32 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-    %llvm.smin.v6i32:llvm<ptr> = g.global [@llvm.smin.v6i32]
     %a:llvm<<6 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<6 x i32>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<6 x i32>>, %3:state = g.call [function_type=llvm<"<6 x i32> (<6 x i32>, <6 x i32>)">] %llvm.smin.v6i32, %a, %b, %5
+    %s:llvm<<6 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smin.v6i32", function_type=llvm<"<6 x i32> (<6 x i32>, <6 x i32>)">] %a, %b, %5
     %4:state = g.store [align=1] %s, %o, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -309,7 +300,6 @@ func @smin_6xi32 {
 // func @smin_6xi32 {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-//     %llvm.smin.v6i32:llvm<ptr> = g.global [@llvm.smin.v6i32]
 //     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %p, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %p, %3
@@ -351,10 +341,9 @@ func @smin_6xi32 {
 func @smax_5xi32 {
   attributes nounwind "target-cpu"="x86-64"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-    %llvm.smax.v5i32:llvm<ptr> = g.global [@llvm.smax.v5i32]
     %a:llvm<<5 x i32>>, %1:state = g.load [align=1] %p, %0
     %b:llvm<<5 x i32>>, %2:state = g.load [align=1] %q, %0
-    %s:llvm<<5 x i32>>, %3:state = g.call [function_type=llvm<"<5 x i32> (<5 x i32>, <5 x i32>)">] %llvm.smax.v5i32, %a, %b, %5
+    %s:llvm<<5 x i32>>, %3:state = g.builtin_call [callee_name="llvm.smax.v5i32", function_type=llvm<"<5 x i32> (<5 x i32>, <5 x i32>)">] %a, %b, %5
     %4:state = g.store [align=1] %s, %o, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -365,7 +354,6 @@ func @smax_5xi32 {
 // func @smax_5xi32 {
 //   attributes nounwind "target-cpu"="x86-64"
 //   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>, %o:llvm<ptr>):
-//     %llvm.smax.v5i32:llvm<ptr> = g.global [@llvm.smax.v5i32]
 //     %1:llvm<<4 x i32>>, %2:state = g.load [align=1] %p, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %p, %3

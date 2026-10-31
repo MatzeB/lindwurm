@@ -17,9 +17,7 @@ func @count_bits {
     %1:llvm<i32> = g.iconst [0]
     %2:llvm<i64> = g.iconst [0]
     %3:llvm<i64> = g.iconst [1]
-    %llvm.ctpop.i32:llvm<ptr> = g.global [@llvm.ctpop.i32]
     %4:llvm<i1> = g.iconst [0]
-    %llvm.ctlz.i32:llvm<ptr> = g.global [@llvm.ctlz.i32]
     %5:llvm<i64> = g.iconst [2]
     g.br
     > ^loop %0, %2, %1
@@ -27,8 +25,8 @@ func @count_bits {
     %lsr.shl:llvm<i64> = g.shl %i, %5
     %scevgep:llvm<ptr> = g.ptr_add %p, %lsr.shl
     %x:llvm<i32>, %7:state = g.load %scevgep, %6
-    %leading:llvm<i32>, %8:state = g.call [function_type=llvm<"i32 (i32, i1)">] %llvm.ctlz.i32, %x, %4, %7
-    %bits:llvm<i32>, %9:state = g.call [function_type=llvm<"i32 (i32)">] %llvm.ctpop.i32, %x, %8
+    %leading:llvm<i32>, %8:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %4, %7
+    %bits:llvm<i32>, %9:state = g.builtin_call [callee_name="llvm.ctpop.i32", function_type=llvm<"i32 (i32)">] %x, %8
     %both:llvm<i32> = g.xor %leading, %bits
     %add:llvm<i32> = g.add %sum, %both
     %next:llvm<i64> = g.add %i, %3

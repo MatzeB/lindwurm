@@ -71,7 +71,7 @@ def test_abs_rewrites_and_forwards_original_call_state() -> None:
     function = llvm2mir(module.functions[-1])
     assert rewrite_generic_mir(function)
     block = function.entry()
-    assert not any(op.name is ops.I_Call for op in block)
+    assert not any(op.name is ops.I_BuiltinCall for op in block)
     assert len([op for op in block if op.name is ops.I_Freeze]) == 2
     compares = [op for op in block if op.name is ops.I_ICmp]
     assert len(compares) == 2
@@ -189,13 +189,13 @@ def test_relative_load_uses_current_operands_and_preserves_state(
     llvm_call.metadata.extend((("dbg", marker), ("custom", marker)))
     function = llvm2mir(source)
     block = function.entry()
-    call = next(op for op in block if op.name is ops.I_Call)
+    call = next(op for op in block if op.name is ops.I_BuiltinCall)
     # MIR is authoritative: expansion must not reuse LLVM's original base.
     base = block.arguments[3]
-    call.operands[1].set(base)
+    call.operands[0].set(base)
     assert rewrite_generic_mir(function)
     assert not rewrite_generic_mir(function)
-    assert not any(op.name is ops.I_Call for op in block)
+    assert not any(op.name is ops.I_BuiltinCall for op in block)
     if pointer_index_bits == 32:
         adds = [op for op in block if op.name is ops.I_Add]
         addresses = [op.results[0] for op in block if op.name is ops.I_IntToPtr]

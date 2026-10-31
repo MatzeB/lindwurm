@@ -58,7 +58,7 @@ def latency(operation: Operation) -> int:
         return 20
     if name in (ops.I_FDiv, ops.I_FRem):
         return 11
-    if name in (ops.I_Call, ops.I_Invoke):
+    if name in (*ops.NONTERMINATING_CALLS, ops.I_Invoke):
         return 40
     if name in _THREE:
         return 3

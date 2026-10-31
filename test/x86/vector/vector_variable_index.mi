@@ -147,7 +147,6 @@ func @insert_v8i16 {
 func @first_above {
   ^entry(%0:state, %p:llvm<ptr>, %limit:llvm<double>):
     %1:llvm<i1> = g.iconst [0]
-    %llvm.experimental.cttz.elts.i64.v4i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v4i1]
     %2:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %3:llvm<<4 x double>> = g.poison
     %4:llvm<i64> = g.iconst [0]
@@ -156,7 +155,7 @@ func @first_above {
     %head:llvm<<4 x double>> = g.insert_element %5, %limit, %4
     %splat:llvm<<4 x double>> = g.shuffle_vector %head, %3, %2
     %c:llvm<<4 x i1>> = g.fcmp [pred=$g.ogt] %v, %splat
-    %n:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (<4 x i1>, i1)">] %llvm.experimental.cttz.elts.i64.v4i1, %c, %1, %6
+    %n:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %c, %1, %6
     %e:llvm<double> = g.extract_element %v, %n
     g.return
     > ^exit %7, %e
@@ -167,7 +166,6 @@ func @first_above {
 //   ^entry(%0:state, %p:llvm<ptr>, %limit:llvm<double>):
 //     %1:llvm<i32> = g.iconst [1]
 //     %2:llvm<ptr> = g.alloca [align=16, allocated_type=llvm<<4 x double>>] %1
-//     %llvm.experimental.cttz.elts.i64.v4i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v4i1]
 //     %3:llvm<<2 x double>> = g.poison
 //     %4:llvm<<2 x double>>, %5:state = g.load [align=8] %p, %0
 //     %6:llvm<i64> = g.iconst [16]
@@ -187,12 +185,12 @@ func @first_above {
 //     %21:llvm<<2 x i64>> = g.shuffle_vector %17, %17, %20
 //     %22:llvm<<2 x double>> = g.bitcast %21
 //     %23:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %24:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %23, %22
+//     %24:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %22
 //     %25:llvm<<2 x i32>> = g.constant [constant="<2 x i32> <i32 0, i32 1>"]
 //     %26:llvm<<2 x i64>> = g.shuffle_vector %19, %19, %25
 //     %27:llvm<<2 x double>> = g.bitcast %26
 //     %28:llvm<ptr> = g.global [@llvm.x86.sse2.movmsk.pd]
-//     %29:llvm<i32> = g.call [function_type=llvm<"i32 (<2 x double>)">] %28, %27
+//     %29:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse2.movmsk.pd", function_type=llvm<"i32 (<2 x double>)">] %27
 //     %30:llvm<i32> = g.iconst [2]
 //     %31:llvm<i32> = g.shl %29, %30
 //     %32:llvm<i32> = g.or %24, %31
@@ -200,7 +198,7 @@ func @first_above {
 //     %34:llvm<i4> = g.trunc %33
 //     %35:llvm<i32> = g.zext %34
 //     %36:llvm<i32> = g.or %35, %50
-//     %37:llvm<i32> = g.call [function_type=llvm<"i32 (i32, i1)">] %51, %36, %52
+//     %37:llvm<i32> = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %36, %52
 //     %38:llvm<i64> = g.zext %37
 //     %39:state = g.store [align=16] %4, %2, %0
 //     %40:llvm<i64> = g.iconst [16]

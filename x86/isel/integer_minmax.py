@@ -88,11 +88,11 @@ def _clamp_operand(value: Value, kind: str) -> tuple[Value, int] | None:
     """The nonconstant input and signed splat bound of an integer min/max."""
     operation = g.defining_op(value)
     typ = g.value_type(value)
-    if operation is None or operation.name is not ops.I_Call:
+    if operation is None or operation.name is not ops.I_BuiltinCall:
         return None
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return None
-    name = g.attr(operation.operands[0].value, "name", "")
+    name = g.callee_name(operation)
     if name != f"llvm.{kind}.v{typ.num_elements}i{typ.element_type.bits}":
         return None
     if g.attr(operation, "function_type").variable_arguments:
@@ -146,7 +146,7 @@ def folded_saturation_only(operation: Operation, depth: int = 0) -> bool:
     value still needs normal min/max legalization. At most two calls are
     visited, so an unrelated min/max feeding the clamp is not exempted.
     """
-    if depth > 1 or operation.name is not ops.I_Call:
+    if depth > 1 or operation.name is not ops.I_BuiltinCall:
         return False
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, VectorType) or typ.element_type != IntegerType(32):
@@ -156,7 +156,7 @@ def folded_saturation_only(operation: Operation, depth: int = 0) -> bool:
     lanes = typ.num_elements
     if lanes < 2 or lanes & (lanes - 1):
         return False
-    target = g.attr(operation.operands[0].value, "name", "") or ""
+    target = g.callee_name(operation) or ""
     if target not in (
         f"llvm.smin.v{typ.num_elements}i32",
         f"llvm.smax.v{typ.num_elements}i32",

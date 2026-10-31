@@ -17,11 +17,10 @@ func @store_as_pointers {
   attributes "target-cpu"="x86-64-v3"
   ^entry(%0:state, %src:llvm<ptr>, %slots_ptr:llvm<ptr>):
     %1:llvm<<8 x i1>> = g.constant [constant="<8 x i1> <i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true, i1 true>"]
-    %llvm.masked.scatter.v8p0.v8p0:llvm<ptr> = g.global [@llvm.masked.scatter.v8p0.v8p0]
     %v:llvm<<8 x i64>>, %2:state = g.load %src, %0
     %slots:llvm<<8 x ptr>>, %3:state = g.load %slots_ptr, %0
     %p:llvm<<8 x ptr>> = g.inttoptr %v
-    %4:state = g.call [argument_attributes=((), (Attribute(name="align", argument=8, is_string=false)), ()), function_type=llvm<"void (<8 x ptr>, <8 x ptr>, <8 x i1>)">] %llvm.masked.scatter.v8p0.v8p0, %p, %slots, %1, %5
+    %4:state = g.builtin_call [argument_attributes=((), (Attribute(name="align", argument=8, is_string=false)), ()), callee_name="llvm.masked.scatter.v8p0.v8p0", function_type=llvm<"void (<8 x ptr>, <8 x ptr>, <8 x i1>)">] %p, %slots, %1, %5
     %5:state = g.state_join %2:state, %3:state
     g.return
     > ^exit %4

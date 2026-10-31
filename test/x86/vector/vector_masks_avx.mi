@@ -1377,19 +1377,18 @@ func @reduce_and_v8i32 {
     %31:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 1, i32 2, i32 3>"]
     %32:llvm<<4 x i32>> = g.shuffle_vector %29, %30, %31
     %33:llvm<<4 x float>> = g.bitcast %32
-    %34:i64<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
-    %35:i32 = g.call [function_type=llvm<"i32 (<4 x float>)">] %34, %33
-    %36:i32<i8> = g.trunc %35
-    %37:i32<i8> = g.iconst [15]
-    %38:i32<i1> = g.icmp [pred=$g.eq] %36, %37
-    %rz:i32<i8> = g.zext %38
-    %39:state = g.store [align=1] %rz, %out, %40
-    %40:state = g.state_join %41:state, %42:state
-    %41:state = g.state_join %2:state, %5:state
-    %42:state = g.state_join %7:state, %11:state
+    %34:i32 = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %33
+    %35:i32<i8> = g.trunc %34
+    %36:i32<i8> = g.iconst [15]
+    %37:i32<i1> = g.icmp [pred=$g.eq] %35, %36
+    %rz:i32<i8> = g.zext %37
+    %38:state = g.store [align=1] %rz, %out, %39
+    %39:state = g.state_join %40:state, %41:state
+    %40:state = g.state_join %2:state, %5:state
+    %41:state = g.state_join %7:state, %11:state
     g.return
-    > ^exit %39
-  ^exit(%43:state):
+    > ^exit %38
+  ^exit(%42:state):
 }
 // ```output
 // func @reduce_and_v8i32 {
@@ -1456,23 +1455,21 @@ func @bits_v32i8 {
     %23:llvm<<16 x i8>> = g.or %15, %21
     %24:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
     %25:llvm<<16 x i8>> = g.shuffle_vector %22, %22, %24
-    %26:i64<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
-    %27:i32 = g.call [function_type=llvm<"i32 (<16 x i8>)">] %26, %25
-    %28:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
-    %29:llvm<<16 x i8>> = g.shuffle_vector %23, %23, %28
-    %30:i64<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
-    %31:i32 = g.call [function_type=llvm<"i32 (<16 x i8>)">] %30, %29
-    %32:i32 = g.iconst [16]
-    %33:i32 = g.shl %31, %32
-    %34:i32 = g.or %27, %33
-    %bz:i64 = g.zext %34
-    %35:state = g.store [align=1] %bz, %out, %36
-    %36:state = g.state_join %37:state, %38:state
-    %37:state = g.state_join %2:state, %5:state
-    %38:state = g.state_join %7:state, %11:state
+    %26:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %25
+    %27:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %28:llvm<<16 x i8>> = g.shuffle_vector %23, %23, %27
+    %29:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %28
+    %30:i32 = g.iconst [16]
+    %31:i32 = g.shl %29, %30
+    %32:i32 = g.or %26, %31
+    %bz:i64 = g.zext %32
+    %33:state = g.store [align=1] %bz, %out, %34
+    %34:state = g.state_join %35:state, %36:state
+    %35:state = g.state_join %2:state, %5:state
+    %36:state = g.state_join %7:state, %11:state
     g.return
-    > ^exit %35
-  ^exit(%39:state):
+    > ^exit %33
+  ^exit(%37:state):
 }
 // ```output
 // func @bits_v32i8 {
@@ -1539,61 +1536,59 @@ func @reduce_xor_v32i8 {
     %23:llvm<<16 x i8>> = g.and %15, %21
     %24:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
     %25:llvm<<16 x i8>> = g.shuffle_vector %22, %22, %24
-    %26:i64<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
-    %27:i32 = g.call [function_type=llvm<"i32 (<16 x i8>)">] %26, %25
-    %28:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
-    %29:llvm<<16 x i8>> = g.shuffle_vector %23, %23, %28
-    %30:i64<ptr> = g.global [@llvm.x86.sse2.pmovmskb.128]
-    %31:i32 = g.call [function_type=llvm<"i32 (<16 x i8>)">] %30, %29
-    %32:i32 = g.iconst [16]
-    %33:i32 = g.shl %31, %32
-    %34:i32 = g.or %27, %33
-    %35:i64<ptr> = g.global [@llvm.ctpop.i32]
-    %36:i32 = g.freeze [function_type=llvm<"i32 (i32)">, num_arguments=1] %34
-    %37:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %36, %62
-    %38:i32 = g.and %36, %63
-    %39:i32 = g.and %37, %64
-    %40:i32 = g.add %38, %39
-    %41:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %40, %65
-    %42:i32 = g.and %40, %66
-    %43:i32 = g.and %41, %67
-    %44:i32 = g.add %42, %43
-    %45:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %44, %68
-    %46:i32 = g.and %44, %69
-    %47:i32 = g.and %45, %70
-    %48:i32 = g.add %46, %47
-    %49:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %48, %71
-    %50:i32 = g.and %48, %72
-    %51:i32 = g.and %49, %73
-    %52:i32 = g.add %50, %51
-    %53:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %52, %74
-    %54:i32 = g.and %52, %75
-    %55:i32 = g.and %53, %76
-    %56:i32 = g.add %54, %55
-    %57:i32<i1> = g.trunc %56
-    %rz:i32<i8> = g.zext %57
-    %58:state = g.store [align=1] %rz, %out, %59
-    %59:state = g.state_join %60:state, %61:state
-    %60:state = g.state_join %2:state, %5:state
-    %61:state = g.state_join %7:state, %11:state
-    %62:i32 = g.iconst [1]
-    %63:i32 = g.iconst [1431655765]
-    %64:i32 = g.iconst [1431655765]
-    %65:i32 = g.iconst [2]
-    %66:i32 = g.iconst [858993459]
-    %67:i32 = g.iconst [858993459]
-    %68:i32 = g.iconst [4]
-    %69:i32 = g.iconst [252645135]
-    %70:i32 = g.iconst [252645135]
-    %71:i32 = g.iconst [8]
-    %72:i32 = g.iconst [16711935]
-    %73:i32 = g.iconst [16711935]
-    %74:i32 = g.iconst [16]
-    %75:i32 = g.iconst [65535]
-    %76:i32 = g.iconst [65535]
+    %26:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %25
+    %27:llvm<<16 x i32>> = g.constant [constant="<16 x i32> <i32 0, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7, i32 8, i32 9, i32 10, i32 11, i32 12, i32 13, i32 14, i32 15>"]
+    %28:llvm<<16 x i8>> = g.shuffle_vector %23, %23, %27
+    %29:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %28
+    %30:i32 = g.iconst [16]
+    %31:i32 = g.shl %29, %30
+    %32:i32 = g.or %26, %31
+    %33:i64<ptr> = g.global [@llvm.ctpop.i32]
+    %34:i32 = g.freeze [function_type=llvm<"i32 (i32)">, num_arguments=1] %32
+    %35:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %34, %60
+    %36:i32 = g.and %34, %61
+    %37:i32 = g.and %35, %62
+    %38:i32 = g.add %36, %37
+    %39:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %38, %63
+    %40:i32 = g.and %38, %64
+    %41:i32 = g.and %39, %65
+    %42:i32 = g.add %40, %41
+    %43:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %42, %66
+    %44:i32 = g.and %42, %67
+    %45:i32 = g.and %43, %68
+    %46:i32 = g.add %44, %45
+    %47:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %46, %69
+    %48:i32 = g.and %46, %70
+    %49:i32 = g.and %47, %71
+    %50:i32 = g.add %48, %49
+    %51:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %50, %72
+    %52:i32 = g.and %50, %73
+    %53:i32 = g.and %51, %74
+    %54:i32 = g.add %52, %53
+    %55:i32<i1> = g.trunc %54
+    %rz:i32<i8> = g.zext %55
+    %56:state = g.store [align=1] %rz, %out, %57
+    %57:state = g.state_join %58:state, %59:state
+    %58:state = g.state_join %2:state, %5:state
+    %59:state = g.state_join %7:state, %11:state
+    %60:i32 = g.iconst [1]
+    %61:i32 = g.iconst [1431655765]
+    %62:i32 = g.iconst [1431655765]
+    %63:i32 = g.iconst [2]
+    %64:i32 = g.iconst [858993459]
+    %65:i32 = g.iconst [858993459]
+    %66:i32 = g.iconst [4]
+    %67:i32 = g.iconst [252645135]
+    %68:i32 = g.iconst [252645135]
+    %69:i32 = g.iconst [8]
+    %70:i32 = g.iconst [16711935]
+    %71:i32 = g.iconst [16711935]
+    %72:i32 = g.iconst [16]
+    %73:i32 = g.iconst [65535]
+    %74:i32 = g.iconst [65535]
     g.return
-    > ^exit %58
-  ^exit(%77:state):
+    > ^exit %56
+  ^exit(%75:state):
 }
 // ```output
 // func @reduce_xor_v32i8 {

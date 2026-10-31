@@ -120,7 +120,7 @@ def value_type(value: Value) -> Type:
         assert isinstance(function, MIFunction)
         return function_declaration(function).arguments[value.number - 1].type
     assert isinstance(value.owner, Operation)
-    if value.owner.name in (ops.I_Call, ops.I_Invoke):
+    if value.owner.name in ops.CALL_OPERATIONS:
         return attr(value.owner, "function_type").return_type
     source = value.owner.properties
     assert isinstance(source, LLVMSource), value.owner
@@ -149,8 +149,21 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
     # as those of the anchor a rewrite emitted an operation for, do not hold.
     kind = operation.name
     while isinstance(source, GenericAttributes):
-        if (source.kind is None or source.kind is kind) and name in source.attributes:
-            return source.attributes[name]
+        if source.kind is None or source.kind is kind:
+            if name in source.attributes:
+                return source.attributes[name]
+            if name in (
+                "callee_name",
+                "callee_return_attributes",
+                "callee_argument_attributes",
+                "asm_string",
+                "constraints",
+                "side_effects",
+                "align_stack",
+                "intel_dialect",
+                "can_unwind",
+            ) and hasattr(source, name):
+                return getattr(source, name)
         source = source.source
     if isinstance(source, LLVMSource):
         # A payload: a constant, a global of the module's data, inline asm.
@@ -178,8 +191,10 @@ def data_uses(value: Value | Operation) -> list[Operand]:
 
 def call_arguments(value: Value | Operation) -> list[Value]:
     call = value if isinstance(value, Operation) else operation(value)
+    offset = 0 if call.name in ops.SPECIAL_CALLS else 1
     return [
-        operand.value for operand in call.operands[1 : 1 + attr(call, "num_arguments")]
+        operand.value
+        for operand in call.operands[offset : offset + attr(call, "num_arguments")]
     ]
 
 
@@ -292,3 +307,14 @@ def vector_mask(value: Value) -> tuple[int | None, ...] | None:
     mask = payload(input_value(value, 2))
     assert isinstance(mask, Constant)
     return shuffle_mask(mask)
+
+
+def callee_name(value: Value | Operation) -> str:
+    """A special call's stored name, or an ordinary direct function's name."""
+    call = operation(value) if isinstance(value, Value) else value
+    if call.name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
+        return attr(call, "callee_name")
+    if call.name not in (*ops.NONTERMINATING_CALLS, ops.I_Invoke):
+        return ""
+    target = payload(call.operands[0].value)
+    return target.name if isinstance(target, Function) else ""

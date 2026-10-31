@@ -26,8 +26,7 @@ declare void @fma_v4f64_fma(ptr, ptr, ptr, ptr) "target-features"="+fma"
 g = import generic
 func @fma_f64 {
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
-    %llvm.fma.f64:llvm<ptr> = g.global [@llvm.fma.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fma.f64, %a, %b, %c, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -40,8 +39,7 @@ func @fma_f64 {
 // ```
 func @fma_f32 {
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
-    %llvm.fma.f32:llvm<ptr> = g.global [@llvm.fma.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float, float, float)">] %llvm.fma.f32, %a, %b, %c, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -55,8 +53,7 @@ func @fma_f32 {
 func @fma_f64_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
-    %llvm.fma.f64:llvm<ptr> = g.global [@llvm.fma.f64]
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fma.f64, %a, %b, %c, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %c, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -71,8 +68,7 @@ func @fma_f64_fma {
 func @fma_f32_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %a:llvm<float>, %b:llvm<float>, %c:llvm<float>):
-    %llvm.fma.f32:llvm<ptr> = g.global [@llvm.fma.f32]
-    %r:llvm<float>, %1:state = g.call [function_type=llvm<"float (float, float, float)">] %llvm.fma.f32, %a, %b, %c, %0
+    %r:llvm<float>, %1:state = g.builtin_call [callee_name="llvm.fma.f32", function_type=llvm<"float (float, float, float)">] %a, %b, %c, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<float>):
@@ -87,10 +83,9 @@ func @fma_f32_fma {
 func @fma_negated_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>):
-    %llvm.fma.f64:llvm<ptr> = g.global [@llvm.fma.f64]
     %na:llvm<double> = g.fneg %a
     %nc:llvm<double> = g.fneg %c
-    %r:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fma.f64, %na, %b, %nc, %0
+    %r:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fma.f64", function_type=llvm<"double (double, double, double)">] %na, %b, %nc, %0
     g.return
     > ^exit %1, %r
   ^exit(%2:state, %3:llvm<double>):
@@ -104,11 +99,10 @@ func @fma_negated_fma {
 // ```
 func @fma_v2f64 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %llvm.fma.v2f64:llvm<ptr> = g.global [@llvm.fma.v2f64]
     %a:llvm<<2 x double>>, %1:state = g.load [align=4] %pa, %0
     %b:llvm<<2 x double>>, %2:state = g.load [align=4] %pb, %0
     %c:llvm<<2 x double>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<2 x double>>, %4:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fma.v2f64, %a, %b, %c, %6
+    %r:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %6
     %5:state = g.store [align=4] %r, %out, %4
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
@@ -147,11 +141,10 @@ func @fma_v2f64 {
 // ```
 func @fma_v4f32 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %llvm.fma.v4f32:llvm<ptr> = g.global [@llvm.fma.v4f32]
     %a:llvm<<4 x float>>, %1:state = g.load [align=4] %pa, %0
     %b:llvm<<4 x float>>, %2:state = g.load [align=4] %pb, %0
     %c:llvm<<4 x float>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<4 x float>>, %4:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %llvm.fma.v4f32, %a, %b, %c, %6
+    %r:llvm<<4 x float>>, %4:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %6
     %5:state = g.store [align=4] %r, %out, %4
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
@@ -216,11 +209,10 @@ func @fma_v4f32 {
 // ```
 func @fma_v4f64 {
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %llvm.fma.v4f64:llvm<ptr> = g.global [@llvm.fma.v4f64]
     %a:llvm<<4 x double>>, %1:state = g.load [align=4] %pa, %0
     %b:llvm<<4 x double>>, %2:state = g.load [align=4] %pb, %0
     %c:llvm<<4 x double>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<4 x double>>, %4:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fma.v4f64, %a, %b, %c, %6
+    %r:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fma.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %c, %6
     %5:state = g.store [align=4] %r, %out, %4
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
@@ -286,11 +278,10 @@ func @fma_v4f64 {
 func @fma_v2f64_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %llvm.fma.v2f64:llvm<ptr> = g.global [@llvm.fma.v2f64]
     %a:llvm<<2 x double>>, %1:state = g.load [align=4] %pa, %0
     %b:llvm<<2 x double>>, %2:state = g.load [align=4] %pb, %0
     %c:llvm<<2 x double>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<2 x double>>, %4:state = g.call [function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %llvm.fma.v2f64, %a, %b, %c, %6
+    %r:llvm<<2 x double>>, %4:state = g.builtin_call [callee_name="llvm.fma.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %a, %b, %c, %6
     %5:state = g.store [align=4] %r, %out, %4
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
@@ -310,11 +301,10 @@ func @fma_v2f64_fma {
 func @fma_v4f32_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %llvm.fma.v4f32:llvm<ptr> = g.global [@llvm.fma.v4f32]
     %a:llvm<<4 x float>>, %1:state = g.load [align=4] %pa, %0
     %b:llvm<<4 x float>>, %2:state = g.load [align=4] %pb, %0
     %c:llvm<<4 x float>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<4 x float>>, %4:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %llvm.fma.v4f32, %a, %b, %c, %6
+    %r:llvm<<4 x float>>, %4:state = g.builtin_call [callee_name="llvm.fma.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %a, %b, %c, %6
     %5:state = g.store [align=4] %r, %out, %4
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return
@@ -334,11 +324,10 @@ func @fma_v4f32_fma {
 func @fma_v4f64_fma {
   attributes "target-features"="+fma"
   ^entry(%0:state, %out:llvm<ptr>, %pa:llvm<ptr>, %pb:llvm<ptr>, %pc:llvm<ptr>):
-    %llvm.fma.v4f64:llvm<ptr> = g.global [@llvm.fma.v4f64]
     %a:llvm<<4 x double>>, %1:state = g.load [align=4] %pa, %0
     %b:llvm<<4 x double>>, %2:state = g.load [align=4] %pb, %0
     %c:llvm<<4 x double>>, %3:state = g.load [align=4] %pc, %0
-    %r:llvm<<4 x double>>, %4:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fma.v4f64, %a, %b, %c, %6
+    %r:llvm<<4 x double>>, %4:state = g.builtin_call [callee_name="llvm.fma.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %c, %6
     %5:state = g.store [align=4] %r, %out, %4
     %6:state = g.state_join %1:state, %2:state, %3:state
     g.return

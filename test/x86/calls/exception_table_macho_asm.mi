@@ -33,7 +33,6 @@ func @rich {
     %_ZTId:llvm<ptr> = g.global [@_ZTId]
     %6:llvm<i32> = g.iconst [2]
     %7:llvm<i32> = g.iconst [1]
-    %llvm.eh.typeid.for.p0:llvm<ptr> = g.global [@llvm.eh.typeid.for.p0]
     %_ZTIc:llvm<ptr> = g.global [@_ZTIc]
     %_ZTIi:llvm<ptr> = g.global [@_ZTIi]
     %8:llvm<i32> = g.iconst [4]
@@ -62,7 +61,7 @@ func @rich {
   ^lp1(%20:state):
     %p1:llvm<{ ptr, i32 }> = g.landing_pad [clauses=($g.landing_pad.catch, $g.landing_pad.catch)] %_ZTIi, %_ZTIc
     %s1:llvm<i32> = g.extract_value [indices=(1)] %p1
-    %t1:llvm<i32>, %21:state = g.call [function_type=llvm<"i32 (ptr)">] %llvm.eh.typeid.for.p0, %_ZTIc, %20
+    %t1:llvm<i32>, %21:state = g.builtin_call [callee_name="llvm.eh.typeid.for.p0", function_type=llvm<"i32 (ptr)">] %_ZTIc, %20
     %m1:llvm<i1> = g.icmp [pred=$g.eq] %s1, %t1
     %r1:llvm<i32> = g.select %m1, %7, %6
     g.return

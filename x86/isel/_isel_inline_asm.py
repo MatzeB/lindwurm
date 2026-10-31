@@ -19,9 +19,8 @@ from __future__ import annotations
 
 from ir.ir import Operation, Value
 from isel import matchers as g
-from isel.generic_ops import LLVMSource
+from isel.call_properties import InlineAsmCallProperties
 from isel.isel import isel_map_state, isel_map_value, isel_parent
-from llvm_ir.instructions import InlineAsm
 from llvm_ir.types import (
     IntegerType,
     PointerType,
@@ -160,12 +159,8 @@ def _output_types(call: Operation, count: int) -> list[Type]:
 def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | None]:
     """The state after the assembly, and its result where it has one
     output; several are the parts of the call's struct."""
-    callee = call.operands[0].value.owner
-    assert isinstance(callee, Operation)
-    source = callee.properties
-    assert isinstance(source, LLVMSource)
-    asm = source.value
-    assert isinstance(asm, InlineAsm)
+    asm = call.properties
+    assert isinstance(asm, InlineAsmCallProperties)
     if asm.intel_dialect:
         raise InlineAsmError("inline asm in Intel syntax")
     if asm.can_unwind:

@@ -287,10 +287,9 @@ func @ashr_v4i64_13 {
 func @fmuladd_v8float {
   attributes "target-cpu"="nehalem"
   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-    %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
     %b:llvm<<8 x float>>, %2:state = g.load [align=1] %in2, %0
-    %r:llvm<<8 x float>>, %3:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %a, %b, %a, %5
+    %r:llvm<<8 x float>>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %a, %b, %a, %5
     %4:state = g.store [align=1] %r, %out, %3
     %5:state = g.state_join %1:state, %2:state
     g.return
@@ -301,7 +300,6 @@ func @fmuladd_v8float {
 // func @fmuladd_v8float {
 //   attributes "target-cpu"="nehalem"
 //   ^entry(%0:state, %in:llvm<ptr>, %in2:llvm<ptr>, %out:llvm<ptr>):
-//     %llvm.fmuladd.v8f32:llvm<ptr> = g.global [@llvm.fmuladd.v8f32]
 //     %1:llvm<<4 x float>>, %2:state = g.load [align=1] %in, %0
 //     %3:llvm<i64> = g.iconst [16]
 //     %4:llvm<ptr> = g.ptr_add %in, %3
@@ -311,9 +309,9 @@ func @fmuladd_v8float {
 //     %10:llvm<ptr> = g.ptr_add %in2, %9
 //     %11:llvm<<4 x float>>, %12:state = g.load [align=1] %10, %0
 //     %13:llvm<ptr> = g.global [@llvm.fmuladd.v4f32]
-//     %14:llvm<<4 x float>>, %15:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %13, %1, %7, %1, %23
+//     %14:llvm<<4 x float>>, %15:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %1, %7, %1, %23
 //     %16:llvm<ptr> = g.global [@llvm.fmuladd.v4f32]
-//     %17:llvm<<4 x float>>, %18:state = g.call [function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %16, %5, %11, %5, %15
+//     %17:llvm<<4 x float>>, %18:state = g.builtin_call [callee_name="llvm.fmuladd.v4f32", function_type=llvm<"<4 x float> (<4 x float>, <4 x float>, <4 x float>)">] %5, %11, %5, %15
 //     %19:state = g.store [align=1] %14, %out, %18
 //     %20:llvm<i64> = g.iconst [16]
 //     %21:llvm<ptr> = g.ptr_add %out, %20

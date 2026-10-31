@@ -14,8 +14,7 @@ g = import generic
 x = import x86
 func @_fshl32 {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %count:i32[x.rdx]):
-    %llvm.fshl.i32:i64<ptr> = g.global [@llvm.fshl.i32]
-    %res:i32, %1:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %llvm.fshl.i32, %a, %b, %count, %0
+    %res:i32, %1:state = g.builtin_call [callee_name="llvm.fshl.i32", function_type=llvm<"i32 (i32, i32, i32)">] %a, %b, %count, %0
     g.return
     > ^exit %1, %res
   ^exit(%2:state, %3:i32[x.rax]):
@@ -32,8 +31,7 @@ func @_fshl32 {
 func @_fshl64_7 {
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
     %1:i64 = g.iconst [7]
-    %llvm.fshl.i64:i64<ptr> = g.global [@llvm.fshl.i64]
-    %res:i64, %2:state = g.call [function_type=llvm<"i64 (i64, i64, i64)">] %llvm.fshl.i64, %a, %b, %1, %0
+    %res:i64, %2:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %a, %b, %1, %0
     g.return
     > ^exit %2, %res
   ^exit(%3:state, %4:i64[x.rax]):
@@ -49,8 +47,7 @@ func @_fshl64_7 {
 // ```
 func @_fshr32 {
   ^entry(%0:state, %a:i32[x.rdi], %b:i32[x.rsi], %count:i32[x.rdx]):
-    %llvm.fshr.i32:i64<ptr> = g.global [@llvm.fshr.i32]
-    %res:i32, %1:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %llvm.fshr.i32, %a, %b, %count, %0
+    %res:i32, %1:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %a, %b, %count, %0
     g.return
     > ^exit %1, %res
   ^exit(%2:state, %3:i32[x.rax]):
@@ -67,8 +64,7 @@ func @_fshr32 {
 func @_fshr64_7 {
   ^entry(%0:state, %a:i64[x.rdi], %b:i64[x.rsi]):
     %1:i64 = g.iconst [7]
-    %llvm.fshr.i64:i64<ptr> = g.global [@llvm.fshr.i64]
-    %res:i64, %2:state = g.call [function_type=llvm<"i64 (i64, i64, i64)">] %llvm.fshr.i64, %a, %b, %1, %0
+    %res:i64, %2:state = g.builtin_call [callee_name="llvm.fshr.i64", function_type=llvm<"i64 (i64, i64, i64)">] %a, %b, %1, %0
     g.return
     > ^exit %2, %res
   ^exit(%3:state, %4:i64[x.rax]):
@@ -84,8 +80,7 @@ func @_fshr64_7 {
 // ```
 func @_rotl32 {
   ^entry(%0:state, %a:i32[x.rdi], %count:i32[x.rsi]):
-    %llvm.fshl.i32:i64<ptr> = g.global [@llvm.fshl.i32]
-    %res:i32, %1:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %llvm.fshl.i32, %a, %a, %count, %0
+    %res:i32, %1:state = g.builtin_call [callee_name="llvm.fshl.i32", function_type=llvm<"i32 (i32, i32, i32)">] %a, %a, %count, %0
     g.return
     > ^exit %1, %res
   ^exit(%2:state, %3:i32[x.rax]):
@@ -102,8 +97,7 @@ func @_rotl32 {
 func @_rotl64_7 {
   ^entry(%0:state, %a:i64[x.rdi]):
     %1:i64 = g.iconst [7]
-    %llvm.fshl.i64:i64<ptr> = g.global [@llvm.fshl.i64]
-    %res:i64, %2:state = g.call [function_type=llvm<"i64 (i64, i64, i64)">] %llvm.fshl.i64, %a, %a, %1, %0
+    %res:i64, %2:state = g.builtin_call [callee_name="llvm.fshl.i64", function_type=llvm<"i64 (i64, i64, i64)">] %a, %a, %1, %0
     g.return
     > ^exit %2, %res
   ^exit(%3:state, %4:i64[x.rax]):
@@ -119,8 +113,7 @@ func @_rotl64_7 {
 // ```
 func @_rotr32 {
   ^entry(%0:state, %a:i32[x.rdi], %count:i32[x.rsi]):
-    %llvm.fshr.i32:i64<ptr> = g.global [@llvm.fshr.i32]
-    %res:i32, %1:state = g.call [function_type=llvm<"i32 (i32, i32, i32)">] %llvm.fshr.i32, %a, %a, %count, %0
+    %res:i32, %1:state = g.builtin_call [callee_name="llvm.fshr.i32", function_type=llvm<"i32 (i32, i32, i32)">] %a, %a, %count, %0
     g.return
     > ^exit %1, %res
   ^exit(%2:state, %3:i32[x.rax]):
@@ -137,8 +130,7 @@ func @_rotr32 {
 func @_rotr64_7 {
   ^entry(%0:state, %a:i64[x.rdi]):
     %1:i64 = g.iconst [7]
-    %llvm.fshr.i64:i64<ptr> = g.global [@llvm.fshr.i64]
-    %res:i64, %2:state = g.call [function_type=llvm<"i64 (i64, i64, i64)">] %llvm.fshr.i64, %a, %a, %1, %0
+    %res:i64, %2:state = g.builtin_call [callee_name="llvm.fshr.i64", function_type=llvm<"i64 (i64, i64, i64)">] %a, %a, %1, %0
     g.return
     > ^exit %2, %res
   ^exit(%3:state, %4:i64[x.rax]):

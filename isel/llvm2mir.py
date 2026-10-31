@@ -21,6 +21,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from ir.ir import Block, Operation, OperationName, Value
+from isel.call_properties import call_kind, callee_properties
 from isel.infinite_loops import end_infinite_loops
 from llvm_analysis.branch_probability import (
     llvm_branch_probabilities,
@@ -92,7 +93,6 @@ LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
     llvm_instructions.DbgRecord: ops.I_DbgRecord,
     llvm_instructions.Call: ops.I_Call,
     llvm_instructions.Invoke: ops.I_Invoke,
-    llvm_instructions.CallBr: ops.I_CallBr,
     llvm_instructions.LandingPad: ops.I_LandingPad,
     llvm_instructions.Resume: ops.I_Resume,
     llvm_instructions.IndirectBr: ops.I_IndirectBr,
@@ -150,12 +150,21 @@ LLVM_TO_GENERIC: dict[type[LLVMValue], OperationName] = {
     PoisonValue: ops.I_PoisonValue,
     Constant: ops.I_Constant,
     GlobalValue: ops.I_Global,
-    llvm_instructions.InlineAsm: ops.I_InlineAsm,
     llvm_instructions.MetadataAsValue: ops.I_MetadataAsValue,
 }
 
 
 def _operation_name(value: LLVMValue) -> OperationName:
+    if isinstance(value, (llvm_instructions.Call, llvm_instructions.CallBr)):
+        kind = call_kind(
+            value.operands[0], branching=isinstance(value, llvm_instructions.CallBr)
+        )
+        if kind is not None:
+            return kind
+        if isinstance(value, llvm_instructions.CallBr):
+            raise ValueError("callbr requires inline assembly or a supported intrinsic")
+    if isinstance(value, InlineAsm):
+        raise ValueError("inline assembly invoke is not supported")
     if isinstance(value, Constant):
         return ops.constant_operation_name(value)
     name = LLVM_TO_GENERIC.get(type(value))
@@ -559,7 +568,9 @@ def instruction_attributes(
     `nonnull`, and the pairs of `!range` as `range`.
     """
     result: dict[str, Any] = {}
-    if LLVM_TO_GENERIC.get(type(instruction)) is operation.name:
+    if LLVM_TO_GENERIC.get(type(instruction)) is operation.name or (
+        isinstance(instruction, CallBase) and operation.name in ops.SPECIAL_CALLS
+    ):
         result = {
             f.name: getattr(instruction, f.name)
             for f in fields(instruction)
@@ -749,10 +760,12 @@ def llvm2mir(
                 continue
             operation = operations[instruction]
             # Returns carry their data on the ABI exit edge only.
-            for operand in (
+            for operand_number, operand in enumerate(
                 () if isinstance(instruction, Return) else instruction.operands
             ):
-                if not isinstance(operand, BasicBlock):
+                if not isinstance(operand, BasicBlock) and not (
+                    operation.name in ops.SPECIAL_CALLS and operand_number == 0
+                ):
                     operation.add_operand(transfer.value(operand))
             if _effectful(instruction) and instruction not in plan.transparent:
                 if instruction in plan.independent:
@@ -818,6 +831,10 @@ def llvm2mir(
             # For the branch a select may become, while its LLVM condition is
             # at hand.
             properties.successor_probabilities = select_probabilities(instruction)
+        if operation.name in ops.SPECIAL_CALLS:
+            target = instruction.operands[0]
+            assert isinstance(target, (Function, InlineAsm))
+            properties = callee_properties(target, properties, operation.name)
         operation.properties = properties
     end_infinite_loops(function)
     return function

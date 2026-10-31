@@ -172,7 +172,6 @@ func @variable_offset {
 func @dot_pairs {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %a:i64<ptr>[x.rdi], %b:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx], %offset:i64[x.rcx]):
-    %llvm.x86.avx2.pmadd.wd:i64<ptr> = g.global [@llvm.x86.avx2.pmadd.wd]
     %1:i64 = g.iconst [32]
     %a0:i64<ptr> = g.ptr_add %a, %offset
     %2:i64 = g.iconst [32]
@@ -182,10 +181,10 @@ func @dot_pairs {
     %b1:i64<ptr> = g.ptr_add %b0, %3
     %x0:llvm<<16 x i16>>, %4:state = g.load [align=1] %a0, %0
     %y0:llvm<<16 x i16>>, %5:state = g.load [align=1] %b0, %0
-    %r0:llvm<<8 x i32>>, %6:state = g.call [function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %llvm.x86.avx2.pmadd.wd, %x0, %y0, %13
+    %r0:llvm<<8 x i32>>, %6:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.wd", function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %x0, %y0, %13
     %x1:llvm<<16 x i16>>, %7:state = g.load [align=1] %a1, %6
     %y1:llvm<<16 x i16>>, %8:state = g.load [align=1] %b1, %6
-    %r1:llvm<<8 x i32>>, %9:state = g.call [function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %llvm.x86.avx2.pmadd.wd, %x1, %y1, %14
+    %r1:llvm<<8 x i32>>, %9:state = g.builtin_call [callee_name="llvm.x86.avx2.pmadd.wd", function_type=llvm<"<8 x i32> (<16 x i16>, <16 x i16>)">] %x1, %y1, %14
     %10:i64 = g.iconst [32]
     %o1:i64<ptr> = g.ptr_add %out, %10
     %11:state = g.store [align=1] %r0, %out, %9

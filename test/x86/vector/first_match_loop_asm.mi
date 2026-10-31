@@ -22,7 +22,6 @@ func @first_above {
     %1:llvm<i64> = g.iconst [-1]
     %2:llvm<i64> = g.iconst [-4]
     %3:llvm<i1> = g.iconst [1]
-    %llvm.experimental.cttz.elts.i64.v4i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v4i1]
     %4:llvm<i64> = g.iconst [60]
     %5:llvm<i64> = g.iconst [4]
     %6:llvm<i4> = g.iconst [0]
@@ -56,7 +55,7 @@ func @first_above {
     > ^found %15
     > ^done %15, %1
   ^found(%16:state):
-    %lane:llvm<i64>, %17:state = g.call [function_type=llvm<"i64 (<4 x i1>, i1)">] %llvm.experimental.cttz.elts.i64.v4i1, %m, %3, %16
+    %lane:llvm<i64>, %17:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %m, %3, %16
     %index:llvm<i64> = g.add %lsr.iv.next, %lane
     g.br
     > ^done %17, %index
@@ -100,7 +99,6 @@ func @value_above {
     %1:llvm<double> = g.fconst [-0x1p+0]
     %2:llvm<i64> = g.iconst [0]
     %3:llvm<i1> = g.iconst [1]
-    %llvm.experimental.cttz.elts.i64.v4i1:llvm<ptr> = g.global [@llvm.experimental.cttz.elts.i64.v4i1]
     %4:llvm<i64> = g.iconst [64]
     %5:llvm<i4> = g.iconst [0]
     %6:llvm<i64> = g.iconst [4]
@@ -132,7 +130,7 @@ func @value_above {
     > ^found %14
     > ^done %14, %1
   ^found(%15:state):
-    %lane:llvm<i64>, %16:state = g.call [function_type=llvm<"i64 (<4 x i1>, i1)">] %llvm.experimental.cttz.elts.i64.v4i1, %m, %3, %15
+    %lane:llvm<i64>, %16:state = g.builtin_call [callee_name="llvm.experimental.cttz.elts.i64.v4i1", function_type=llvm<"i64 (<4 x i1>, i1)">] %m, %3, %15
     %value:llvm<double> = g.extract_element %v, %lane
     g.br
     > ^done %16, %value

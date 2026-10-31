@@ -314,16 +314,14 @@ func @copy_v16i16_i64_avx2 {
 func @dot40_avx2 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %wt:llvm<ptr>, %dp:llvm<ptr>):
-    %llvm.vector.reduce.add.v8i64:llvm<ptr> = g.global [@llvm.vector.reduce.add.v8i64]
     %1:llvm<i64> = g.iconst [64]
     %2:llvm<i64> = g.iconst [64]
-    %llvm.vector.reduce.add.v32i64:llvm<ptr> = g.global [@llvm.vector.reduce.add.v32i64]
     %a:llvm<<32 x i16>>, %3:state = g.load [align=2] %wt, %0
     %b:llvm<<32 x i16>>, %4:state = g.load [align=2] %dp, %0
     %sa:llvm<<32 x i64>> = g.sext %a
     %sb:llvm<<32 x i64>> = g.sext %b
     %m:llvm<<32 x i64>> = g.mul [flags=("nsw")] %sa, %sb
-    %r:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (<32 x i64>)">] %llvm.vector.reduce.add.v32i64, %m, %9
+    %r:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v32i64", function_type=llvm<"i64 (<32 x i64>)">] %m, %9
     %wt8:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %wt, %2
     %dp8:llvm<ptr> = g.gep [inbounds=true, source_element_type=llvm<i8>] %dp, %1
     %c:llvm<<8 x i16>>, %6:state = g.load [align=2] %wt8, %5
@@ -331,7 +329,7 @@ func @dot40_avx2 {
     %sc:llvm<<8 x i64>> = g.sext %c
     %sd:llvm<<8 x i64>> = g.sext %d
     %n:llvm<<8 x i64>> = g.mul [flags=("nsw")] %sc, %sd
-    %q:llvm<i64>, %8:state = g.call [function_type=llvm<"i64 (<8 x i64>)">] %llvm.vector.reduce.add.v8i64, %n, %10
+    %q:llvm<i64>, %8:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i64", function_type=llvm<"i64 (<8 x i64>)">] %n, %10
     %t:llvm<i64> = g.add %r, %q
     %9:state = g.state_join %3:state, %4:state
     %10:state = g.state_join %6:state, %7:state

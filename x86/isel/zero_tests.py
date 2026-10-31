@@ -66,7 +66,7 @@ _PURE = frozenset(
 
 
 def _call_name(operation: Operation) -> str:
-    return g.attr(operation.operands[0].value, "name", "") or ""
+    return g.callee_name(operation) or ""
 
 
 def _whole(typ: Type, *, integer: bool = True) -> bool:
@@ -137,7 +137,7 @@ def _shuffle_tree(extract: Operation) -> tuple[str, Value] | None:
 def _reduction(value: Value) -> tuple[str, Value, bool] | None:
     """`(kind, vector, is_call)` if `value` is the or/and reduction of the
     lanes of `vector`, by `llvm.vector.reduce` or by a shuffle tree."""
-    if g.matches(value, ops.I_Call):
+    if g.matches(value, ops.I_BuiltinCall):
         call = g.operation(value)
         name = _call_name(call)
         for kind in ("or", "and"):
@@ -267,7 +267,7 @@ def _zero_test(operation: Operation) -> tuple[Value, Value | None, bool] | None:
             return _mask_test(source, question)
         return _bitcast_test(operation)
     if (
-        operation.name not in (ops.I_Call, ops.I_ExtractElement)
+        operation.name not in (ops.I_BuiltinCall, ops.I_ExtractElement)
         or not operation.results
         or operation.results[0].type is type_state
         or g.value_type(operation.results[0]) != IntegerType(1)
@@ -408,7 +408,7 @@ def _rewrite(anchor: Operation, a: Value, b: Value | None, zero: bool) -> None:
     name = f"llvm.vector.reduce.or.v{typ.num_elements}i{element.bits}"
     reduction = emit_before(
         anchor,
-        ops.I_Call,
+        ops.I_BuiltinCall,
         element,
         (declare_function(anchor, name, signature), a),
         function_type=signature,

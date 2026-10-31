@@ -50,7 +50,6 @@ func @main {
     %13:llvm<i32> = g.iconst [-1]
     %14:llvm<i64> = g.iconst [4]
     %15:llvm<i1> = g.iconst [1]
-    %llvm.abs.i32:llvm<ptr> = g.global [@llvm.abs.i32]
     %16:llvm<i32> = g.iconst [1]
     %17:llvm<i64> = g.iconst [2]
     %18:llvm<i32> = g.iconst [1]
@@ -123,7 +122,7 @@ func @main {
     > ^bb31 %40
   ^bb31(%41:state):
     %i32:llvm<i32> = g.sub [flags=("nsw")] %i22, %i29
-    %i33:llvm<i32>, %42:state = g.call [function_type=llvm<"i32 (i32, i1)">, tail_kind=$g.tail_call.tail] %llvm.abs.i32, %i32, %15, %41
+    %i33:llvm<i32>, %42:state = g.builtin_call [callee_argument_attributes=((), (Attribute(name="immarg", argument=null, is_string=false))), callee_name="llvm.abs.i32", function_type=llvm<"i32 (i32, i1)">, tail_kind=$g.tail_call.tail] %i32, %15, %41
     %lsr.iv.next:llvm<i64> = g.add %lsr.iv, %14
     %lsr.iv.next1:llvm<i32> = g.add %lsr.iv1, %13
     %i35:llvm<i1> = g.icmp [pred=$g.eq] %i33, %lsr.iv.next1

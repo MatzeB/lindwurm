@@ -30,9 +30,13 @@ def _noncapturing(call: Operation, index: int) -> bool:
         return False
     groups = g.attr(call, "argument_attributes")
     attributes = list(groups[index]) if index < len(groups) else []
-    target = g.payload(call.operands[0].value)
+    target = g.payload(call.operands[0].value) if call.name is ops.I_Call else None
     if isinstance(target, Function) and index < len(target.arguments):
         attributes.extend(target.arguments[index].attributes)
+    elif call.name is ops.I_BuiltinCall:
+        declared = g.attr(call, "callee_argument_attributes") or ()
+        if index < len(declared):
+            attributes.extend(declared[index])
     return any(
         not attribute.is_string
         and (
@@ -70,10 +74,9 @@ def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
             ):
                 events[operation] = _ACCESS
                 continue
-            if name is not ops.I_Call:
+            if name not in ops.NONTERMINATING_CALLS:
                 return None
-            target = g.payload(operation.operands[0].value)
-            target_name = target.name if isinstance(target, Function) else ""
+            target_name = g.callee_name(operation)
             if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
                 arguments = g.call_arguments(operation)
                 if (
@@ -90,7 +93,9 @@ def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
                 events[operation] = (
                     _START if target_name.startswith("llvm.lifetime.start") else _END
                 )
-            elif _noncapturing(operation, use.number - 1):
+            elif _noncapturing(
+                operation, use.number - (1 if name is ops.I_Call else 0)
+            ):
                 events[operation] = _ACCESS
             else:
                 return None

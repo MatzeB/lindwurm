@@ -98,7 +98,7 @@ def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) 
     before = _print(module)
     function = llvm2mir(_function(module), parallel_loads=parallel)
     block = function.entry()
-    call = next(op for op in block if op.name is ops.I_Call)
+    call = next(op for op in block if op.name is ops.I_BuiltinCall)
     incoming = _state(call)
     destination = g.call_arguments(call)[0]
     assert lower_memory_intrinsics(
@@ -107,7 +107,7 @@ def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) 
     assert call not in block.operations and not call.operands
     loads = [op for op in block if op.name is ops.I_Load]
     stores = [op for op in block if op.name is ops.I_Store]
-    assert not any(op.name is ops.I_Call for op in block)
+    assert not any(op.name is ops.I_BuiltinCall for op in block)
     assert len(loads) == (0 if kind == "memset" else len(stores))
     offset = 0
     for index, store in enumerate(stores):
@@ -314,14 +314,14 @@ def test_zero_budget_disables_mir_expansion() -> None:
     assert not lower_memory_intrinsics(function, MemoryLoweringPolicy(max_bytes=0))
     assert _print(module) == before
     assert lower_memory_intrinsics(function, MemoryLoweringPolicy())
-    assert not any(i.name is ops.I_Call for block in function for i in block)
+    assert not any(i.name is ops.I_BuiltinCall for block in function for i in block)
 
 
 def test_expansion_uses_current_mir_operands() -> None:
     module = _module(_source("memmove", "64"))
     before = _print(module)
     function = llvm2mir(_function(module))
-    call = next(op for op in function.entry() if op.name is ops.I_Call)
+    call = next(op for op in function.entry() if op.name is ops.I_BuiltinCall)
     destination, source, length, _volatile = g.call_arguments(call)
     replacement = as_value(call.block, ConstantInt(IntegerType(64), 3))
     for operand in call.operands:

@@ -86,7 +86,7 @@ from x86.policy import X86Policy
 
 def _shuffle_reduction(operation: Operation, features: X86Feature) -> bool:
     """Whether a power-of-two integer reduction has a packed tree step."""
-    if operation.name is not ops.I_Call:
+    if operation.name is not ops.I_BuiltinCall:
         return False
     target = _call_target(operation)
     if not target.startswith("llvm.vector.reduce."):
@@ -121,7 +121,7 @@ def _expanded_minmax(operation: Operation, features: X86Feature) -> bool:
     (`expands_minmax()`), for vectors of at least 32 bits, which the
     compare takes (`compare_width()`). A clamp that selection folds into a
     saturating pack stays (`folded_saturation_only()`)."""
-    if operation.name is not ops.I_Call:
+    if operation.name is not ops.I_BuiltinCall:
         return False
     # Mask users include void calls such as llvm.assume, which have no
     # data result (and may have no state result either).
@@ -155,7 +155,7 @@ def _expanded_saturation(operation: Operation, features: X86Feature) -> bool:
 def _expanded_abs(operation: Operation, features: X86Feature) -> bool:
     """Whether a lane-wise `llvm.abs` becomes a shift, an xor and a
     subtraction (`expands_abs()`)."""
-    if operation.name is not ops.I_Call:
+    if operation.name is not ops.I_BuiltinCall:
         return False
     typ = g.attr(operation, "function_type").return_type
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
@@ -167,7 +167,7 @@ def _expanded_abs(operation: Operation, features: X86Feature) -> bool:
 
 
 def _call_target(operation: Operation) -> str:
-    return g.attr(operation.operands[0].value, "name", "") or ""
+    return g.callee_name(operation) or ""
 
 
 def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> bool:
@@ -361,7 +361,7 @@ def join_movmsk_pairs(function: MIFunction) -> bool:
                 operation,
                 emit_before(
                     operation,
-                    ops.I_Call,
+                    ops.I_BuiltinCall,
                     IntegerType(32),
                     (declare_function(operation, name, signature), vector),
                     function_type=signature,
@@ -383,7 +383,7 @@ def _movmsk_pair(low: Value, high: Value) -> tuple[Value, str, VectorType] | Non
     halves = []
     for value in (low, high):
         call = g.defining_op(value)
-        if call is None or call.name is not ops.I_Call or len(value.uses) != 1:
+        if call is None or call.name is not ops.I_BuiltinCall or len(value.uses) != 1:
             return None
         name = _call_target(call)
         arguments = g.call_arguments(call)
@@ -581,14 +581,14 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
                 for v in (operation.results[0], operation.operands[0].value)
             )
         )
-    if name is ops.I_Call and masked_kind(operation) in (
+    if name is ops.I_BuiltinCall and masked_kind(operation) in (
         MaskedKind.LOAD,
         MaskedKind.STORE,
     ):
         # `vmaskmovps` and the rest, kept by `masked_memory_legality()`.
         return True
-    if name is ops.I_Call:
-        target = g.attr(operation.operands[0].value, "name", "") or ""
+    if name is ops.I_BuiltinCall:
+        target = g.callee_name(operation) or ""
         if target in TARGET_INSTRUCTIONS:
             # An AVX2 intrinsic of 256 bits is its YMM instruction.
             return TARGET_INSTRUCTIONS[target][1] == 256
@@ -923,15 +923,8 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             if self.type_action(shape, layout) is TypeAction.SCALARIZE:
                 return True
             vectors.append(shape)
-        if operation.name is ops.I_Call:
-            name = (
-                g.attr(
-                    operation.operands[0].value,
-                    "name",
-                    "",
-                )
-                or ""
-            )
+        if operation.name is ops.I_BuiltinCall:
+            name = g.callee_name(operation) or ""
             if name.startswith("llvm.vector.reduce."):
                 # Integer add/and/or/xor reduce in one register (selection's
                 # `_integer_reduce()`), split vectors after combining pieces.
@@ -984,7 +977,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
         if (
             operation.name in _PACKED_LANEWISE
             or operation.name in _DIVISIONS
-            or operation.name is ops.I_Call
+            or operation.name is ops.I_BuiltinCall
             or mask
         ):
             lanes = chunk_lanes(self, layout, vectors)
@@ -1060,7 +1053,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             name in _PACKED_LANEWISE
             or name is ops.I_ShuffleVector
             or (
-                name is ops.I_Call
+                name is ops.I_BuiltinCall
                 and lane_intrinsic(target := _call_target(operation)) is not None
                 and _native_intrinsic(operation, target, self.features)
             )
@@ -1151,7 +1144,7 @@ def _wide_abi_vector(value: Value) -> bool:
 def _abi_boundary(operation: Operation) -> bool:
     """A call of a function that is no intrinsic, which passes its vectors
     as the calling convention says."""
-    if operation.name not in (ops.I_Call, ops.I_Invoke):
+    if operation.name not in (*ops.NONTERMINATING_CALLS, ops.I_Invoke):
         return False
     return not _call_target(operation).startswith("llvm.")
 
@@ -1322,7 +1315,7 @@ def _joined_movmsk_halves(component: list[Operation]) -> set[Operation]:
     members = set(component)
     joined: set[Operation] = set()
     for operation in component:
-        if operation.name is not ops.I_Call:
+        if operation.name is not ops.I_BuiltinCall:
             continue
         user = _only_reader(operation.results[0])
         if user is not None and user.name is ops.I_Shl:
@@ -1425,7 +1418,7 @@ def legalize_x86_vectors(
     expanded = reduce_without_permutations(function) or expanded
     for block in function:
         for operation in tuple(block.operations):
-            if operation.name is ops.I_Call and isinstance(
+            if operation.name is ops.I_BuiltinCall and isinstance(
                 g.attr(operation, "function_type").return_type, VectorType
             ):
                 expanded = expand_round(operation, policy) or expanded

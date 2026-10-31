@@ -17,6 +17,7 @@ from ir.names import format_name, format_string
 from ir.print import format_operation_name
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
+from isel.call_properties import BuiltinCallProperties, InlineAsmCallProperties
 from isel.generic_ops import (
     DEFAULT_GLOBAL_ATTRIBUTES,
     GenericAttributes,
@@ -39,7 +40,6 @@ from llvm_ir.float_format import (
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
     FLAG_KEYWORDS,
-    InlineAsm,
     OperandBundle,
 )
 from llvm_ir.thread_local import ThreadLocalMode
@@ -529,7 +529,7 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
         values = _parse_global(parse, name)
     else:
         values = _parse_fields(parse, RBRACKET) if parse.maybe(LBRACKET) else {}
-    if name in (ops.I_Constant, ops.I_Global, ops.I_ThreadLocal, ops.I_InlineAsm):
+    if name in (ops.I_Constant, ops.I_Global, ops.I_ThreadLocal):
         key = "global" if name in (ops.I_Global, ops.I_ThreadLocal) else "constant"
         if key not in values or not isinstance(values[key], str):
             raise parse.fail(f"{format_operation_name(name)} needs a '{key}' payload")
@@ -577,10 +577,8 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
                     setattr(payload, field_name, value)
                 if name is ops.I_ThreadLocal:
                     payload = _thread_local_variable(payload, mode)
-            elif (
-                values
-                or (name is ops.I_InlineAsm and not isinstance(payload, InlineAsm))
-                or (name is ops.I_Constant and not isinstance(payload, Constant))
+            elif values or (
+                name is ops.I_Constant and not isinstance(payload, Constant)
             ):
                 raise parse.fail("invalid constant payload")
             elif (
@@ -617,7 +615,42 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
         # As llvm2mir makes them: nothing to say beyond the type.
         return None
     probabilities = values.pop("probabilities", None)
-    properties = GenericAttributes(attributes=values, kind=name)
+    if name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
+        callee_name = values.pop("callee_name", None)
+        if not isinstance(callee_name, str) or not callee_name.startswith("llvm."):
+            raise parse.fail("builtin call requires an LLVM intrinsic callee_name")
+        properties = BuiltinCallProperties(
+            attributes=values,
+            kind=name,
+            callee_name=callee_name,
+            callee_return_attributes=values.pop("callee_return_attributes", ()),
+            callee_argument_attributes=values.pop("callee_argument_attributes", ()),
+        )
+    elif name in (ops.I_InlineAsmCall, ops.I_InlineAsmCallBr):
+        special = {
+            key: values.pop(key)
+            for key in (
+                "asm_string",
+                "constraints",
+                "side_effects",
+                "align_stack",
+                "intel_dialect",
+                "can_unwind",
+            )
+            if key in values
+        }
+        if not isinstance(special.get("asm_string"), bytes) or not isinstance(
+            special.get("constraints"), bytes
+        ):
+            raise parse.fail(
+                "inline assembly requires asm_string and constraints bytes"
+            )
+        for flag in ("side_effects", "align_stack", "intel_dialect", "can_unwind"):
+            if flag in special and not isinstance(special[flag], bool):
+                raise parse.fail(f"inline assembly flag {flag} must be boolean")
+        properties = InlineAsmCallProperties(attributes=values, kind=name, **special)
+    else:
+        properties = GenericAttributes(attributes=values, kind=name)
     if probabilities is not None:
         properties.successor_probabilities = probabilities
     return properties

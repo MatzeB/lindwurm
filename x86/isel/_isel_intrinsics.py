@@ -254,16 +254,15 @@ def select_bit_scan_index(ctx: X86ISel, xor: Operation) -> Value | None:
     for count, mask in ((lhs, rhs), (rhs, lhs)):
         if (
             g.int_constant(mask) != bits - 1
-            or not g.matches(count, generic_ops.I_Call)
+            or not g.matches(count, generic_ops.I_BuiltinCall)
             or g.integer_bits(count) != bits
             or len(g.data_uses(count)) != 1
         ):
             continue
         call = g.operation(count)
-        target = g.data_inputs(call)[0]
         name = f"llvm.ctlz.i{bits}"
         if (
-            g.attr(target, "name") != name
+            g.callee_name(call) != name
             or g.attr(call, "bundles")
             or not _zero_is_poison(call, name)
         ):

@@ -134,9 +134,8 @@ func @reduce_zero {
     %1:llvm<i32> = g.iconst [9]
     %2:llvm<i32> = g.iconst [7]
     %3:llvm<i64> = g.iconst [0]
-    %llvm.vector.reduce.or.v2i64:llvm<ptr> = g.global [@llvm.vector.reduce.or.v2i64]
     %v:llvm<<2 x i64>>, %4:state = g.load [align=8] %p, %0
-    %o:llvm<i64>, %5:state = g.call [function_type=llvm<"i64 (<2 x i64>)">] %llvm.vector.reduce.or.v2i64, %v, %4
+    %o:llvm<i64>, %5:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v, %4
     %z:llvm<i1> = g.icmp [pred=$g.eq] %o, %3
     %r:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %z, %2, %1
     g.return
@@ -156,11 +155,10 @@ func @reduce_and_zero {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
     %1:llvm<i32> = g.iconst [0]
-    %llvm.vector.reduce.or.v4i32:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i32]
     %a:llvm<<4 x i32>>, %2:state = g.load [align=4] %p, %0
     %b:llvm<<4 x i32>>, %3:state = g.load [align=4] %q, %0
     %m:llvm<<4 x i32>> = g.and %a, %b
-    %o:llvm<i32>, %4:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %llvm.vector.reduce.or.v4i32, %m, %5
+    %o:llvm<i32>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %m, %5
     %z:llvm<i1> = g.icmp [pred=$g.ne] %o, %1
     %r:llvm<i32> = g.zext %z
     %5:state = g.state_join %2:state, %3:state
@@ -297,11 +295,10 @@ func @mask_not_all_eq {
 func @reduce_any_ne {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %llvm.vector.reduce.or.v4i1:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i1]
     %a:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
     %b:llvm<<4 x i32>>, %2:state = g.load [align=4] %q, %0
     %c:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %a, %b
-    %any:llvm<i1>, %3:state = g.call [function_type=llvm<"i1 (<4 x i1>)">] %llvm.vector.reduce.or.v4i1, %c, %4
+    %any:llvm<i1>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i1", function_type=llvm<"i1 (<4 x i1>)">] %c, %4
     %r:llvm<i32> = g.zext %any
     %4:state = g.state_join %1:state, %2:state
     g.return
@@ -321,11 +318,10 @@ func @reduce_any_ne {
 func @reduce_all_eq {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %llvm.vector.reduce.and.v4i1:llvm<ptr> = g.global [@llvm.vector.reduce.and.v4i1]
     %a:llvm<<4 x i32>>, %1:state = g.load [align=4] %p, %0
     %b:llvm<<4 x i32>>, %2:state = g.load [align=4] %q, %0
     %c:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %b
-    %all:llvm<i1>, %3:state = g.call [function_type=llvm<"i1 (<4 x i1>)">] %llvm.vector.reduce.and.v4i1, %c, %4
+    %all:llvm<i1>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v4i1", function_type=llvm<"i1 (<4 x i1>)">] %c, %4
     %r:llvm<i32> = g.zext %all
     %4:state = g.state_join %1:state, %2:state
     g.return
@@ -397,9 +393,8 @@ func @reduce_zero_v4i64 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i64> = g.iconst [0]
-    %llvm.vector.reduce.or.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i64]
     %v:llvm<<4 x i64>>, %2:state = g.load [align=8] %p, %0
-    %o:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (<4 x i64>)">] %llvm.vector.reduce.or.v4i64, %v, %2
+    %o:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %v, %2
     %z:llvm<i1> = g.icmp [pred=$g.eq] %o, %1
     %r:llvm<i32> = g.zext %z
     g.return
@@ -419,9 +414,8 @@ func @reduce_zero_v4i64_sse41 {
   attributes nounwind "target-features"="+sse4.1"
   ^entry(%0:state, %p:llvm<ptr>):
     %1:llvm<i64> = g.iconst [0]
-    %llvm.vector.reduce.or.v4i64:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i64]
     %v:llvm<<4 x i64>>, %2:state = g.load [align=8] %p, %0
-    %o:llvm<i64>, %3:state = g.call [function_type=llvm<"i64 (<4 x i64>)">] %llvm.vector.reduce.or.v4i64, %v, %2
+    %o:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i64", function_type=llvm<"i64 (<4 x i64>)">] %v, %2
     %z:llvm<i1> = g.icmp [pred=$g.eq] %o, %1
     %r:llvm<i32> = g.zext %z
     g.return
@@ -519,13 +513,12 @@ func @mask_select_none {
 func @reduce_or_masks_v4i64 {
   attributes nounwind "target-features"="+avx2"
   ^entry(%0:state, %p:llvm<ptr>, %q:llvm<ptr>):
-    %llvm.vector.reduce.or.v4i1:llvm<ptr> = g.global [@llvm.vector.reduce.or.v4i1]
     %a:llvm<<4 x i64>>, %1:state = g.load [align=8] %p, %0
     %b:llvm<<4 x i64>>, %2:state = g.load [align=8] %q, %0
     %x:llvm<<4 x i1>> = g.icmp [pred=$g.ult] %a, %b
     %y:llvm<<4 x i1>> = g.icmp [pred=$g.ugt] %a, %b
     %o:llvm<<4 x i1>> = g.or %x, %y
-    %any:llvm<i1>, %3:state = g.call [function_type=llvm<"i1 (<4 x i1>)">] %llvm.vector.reduce.or.v4i1, %o, %4
+    %any:llvm<i1>, %3:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i1", function_type=llvm<"i1 (<4 x i1>)">] %o, %4
     %r:llvm<i32> = g.zext %any
     %4:state = g.state_join %1:state, %2:state
     g.return

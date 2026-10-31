@@ -2,7 +2,7 @@
 
 Return a replacement in the anchor's real block, or None when no rule applies.
 The caller replaces data/state uses and erases the original operation.
-Intrinsic builders require an I_Call; the registered call dispatcher enforces
+Intrinsic builders require an I_BuiltinCall; the registered call dispatcher enforces
 that precondition. Callee/type checks still select among the expansion families.
 """
 
@@ -37,7 +37,7 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
     typ = signature.return_type
     if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
         return None
-    name = g.attr(value.operands[0].value, "name")
+    name = g.callee_name(value)
     if name != f"llvm.bitreverse.i{typ.bits}":
         return None
     arguments = g.call_arguments(value)
@@ -85,7 +85,7 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
         return None
     typ = g.attr(value, "function_type").return_type
     assert isinstance(typ, IntegerType)
-    name = g.attr(value.operands[0].value, "name")
+    name = g.callee_name(value)
     if name is None:
         return None
     stem = name.rsplit(".", 1)[0]
@@ -254,7 +254,7 @@ def expand_fmuladd(value: Operation) -> Operation | None:
     The caller selects llvm.fmuladd.f32/f64/f80. This is not valid for
     llvm.fma, which requires a single rounding.
     """
-    name = g.attr(value.operands[0].value, "name")
+    name = g.callee_name(value)
     typ = {
         "llvm.fmuladd.f32": typ_float,
         "llvm.fmuladd.f64": typ_double,
@@ -282,7 +282,7 @@ def expand_minmax(value: Operation) -> Operation | None:
     Width legalization follows this expansion.
     Malformed recognized intrinsics are rejected before allocating expressions.
     """
-    name = g.attr(value.operands[0].value, "name")
+    name = g.callee_name(value)
     if name is None:
         return None
     stem = name.rsplit(".", 1)[0]
@@ -345,7 +345,7 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
     Both comparisons must see the same choice for undef, so non-constant
     operands are frozen. Width legalization follows this expansion.
     """
-    name = g.attr(value.operands[0].value, "name")
+    name = g.callee_name(value)
     if name is None or not name.startswith(("llvm.scmp.", "llvm.ucmp.")):
         return None
     signed = name.startswith("llvm.scmp.")
@@ -387,7 +387,7 @@ def expand_byte_funnel_shift(value: Operation) -> Operation | None:
     a 32-bit value, shifted by the count modulo 8; a left funnel takes the
     second byte from the bottom. A rotate, of the same value twice, stays
     for `rol`/`ror`."""
-    name = g.attr(value.operands[0].value, "name")
+    name = g.callee_name(value)
     if name not in ("llvm.fshl.i8", "llvm.fshr.i8"):
         return None
     arguments = g.call_arguments(value)
@@ -456,7 +456,7 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
     compared with the bit patterns that bound zero, the subnormals, the
     normals, infinity and the NaNs, quiet ones from the quiet bit on, and the
     sign bit where a class is tested for one sign only."""
-    name = g.attr(value.operands[0].value, "name")
+    name = g.callee_name(value)
     if name not in ("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"):
         return None
     arguments = g.call_arguments(value)
@@ -526,7 +526,7 @@ def expand_abs_difference(value: Operation) -> Operation | None:
     typ = g.attr(value, "function_type").return_type
     if not isinstance(typ, IntegerType):
         return None
-    if g.attr(value.operands[0].value, "name") != f"llvm.abs.i{typ.bits}":
+    if g.callee_name(value) != f"llvm.abs.i{typ.bits}":
         return None
     arguments = g.call_arguments(value)
     if len(arguments) != 2:

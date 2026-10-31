@@ -28,7 +28,6 @@ func @column {
     %10:llvm<<4 x double>> = g.poison
     %11:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
     %12:llvm<i32> = g.iconst [8]
-    %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
     %13:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 4, i64 4, i64 4, i64 4>"]
     g.br
     > ^loop %0, %2, %1
@@ -36,8 +35,8 @@ func @column {
     %v4:llvm<<4 x i64>> = g.add %v, %13
     %p0:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[2000 x double]>] %a, %v, %col
     %p1:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[2000 x double]>] %a, %v4, %col
-    %g0:llvm<<4 x double>>, %15:state = g.call [function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %llvm.masked.gather.v4f64.v4p0, %p0, %12, %11, %10, %14
-    %g1:llvm<<4 x double>>, %16:state = g.call [function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %llvm.masked.gather.v4f64.v4p0, %p1, %9, %8, %7, %15
+    %g0:llvm<<4 x double>>, %15:state = g.builtin_call [callee_name="llvm.masked.gather.v4f64.v4p0", function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %p0, %12, %11, %10, %14
+    %g1:llvm<<4 x double>>, %16:state = g.builtin_call [callee_name="llvm.masked.gather.v4f64.v4p0", function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %p1, %9, %8, %7, %15
     %s:llvm<<4 x double>> = g.fadd %g0, %g1
     %lsr.shl:llvm<i64> = g.shl %i, %6
     %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
@@ -91,7 +90,6 @@ func @apart {
     %6:llvm<<4 x double>> = g.poison
     %7:llvm<<4 x i1>> = g.constant [constant="<4 x i1> <i1 true, i1 true, i1 true, i1 true>"]
     %8:llvm<i32> = g.iconst [8]
-    %llvm.masked.gather.v4f64.v4p0:llvm<ptr> = g.global [@llvm.masked.gather.v4f64.v4p0]
     %9:llvm<i64> = g.iconst [2]
     %10:llvm<<4 x i64>> = g.constant [constant="<4 x i64> <i64 0, i64 1, i64 2, i64 3>"]
     %init:llvm<<4 x i64>> = g.insert_element %10, %start, %9
@@ -99,7 +97,7 @@ func @apart {
     > ^loop %0, %1, %init
   ^loop(%11:state, %i:llvm<i64>, %v:llvm<<4 x i64>>):
     %p:llvm<<4 x ptr>> = g.gep [inbounds=true, source_element_type=llvm<[2000 x double]>] %a, %v
-    %g:llvm<<4 x double>>, %12:state = g.call [function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %llvm.masked.gather.v4f64.v4p0, %p, %8, %7, %6, %11
+    %g:llvm<<4 x double>>, %12:state = g.builtin_call [callee_name="llvm.masked.gather.v4f64.v4p0", function_type=llvm<"<4 x double> (<4 x ptr>, i32, <4 x i1>, <4 x double>)">] %p, %8, %7, %6, %11
     %lsr.shl:llvm<i64> = g.shl %i, %5
     %scevgep:llvm<ptr> = g.ptr_add %out, %lsr.shl
     %13:state = g.store [align=8] %g, %scevgep, %12

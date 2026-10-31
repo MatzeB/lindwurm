@@ -10,10 +10,9 @@ g = import generic
 func @product_addend {
   attributes "target-features"="+avx2,+fma"
   ^entry(%0:state, %a:llvm<double>, %b:llvm<double>, %c:llvm<double>, %d:llvm<double>):
-    %llvm.fmuladd.f64:llvm<ptr> = g.global [@llvm.fmuladd.f64]
     %negative:llvm<double> = g.fneg %c
     %product:llvm<double> = g.fmul %negative, %d
-    %result:llvm<double>, %1:state = g.call [function_type=llvm<"double (double, double, double)">] %llvm.fmuladd.f64, %a, %b, %product, %0
+    %result:llvm<double>, %1:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %a, %b, %product, %0
     g.return
     > ^exit %1, %result
   ^exit(%2:state, %3:llvm<double>):

@@ -3090,11 +3090,10 @@ func @add16i8 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i8> = g.iconst [24]
-    %llvm.vector.reduce.add.v16i8:i64<ptr> = g.global [@llvm.vector.reduce.add.v16i8]
     %add16i8.in:i64<ptr> = g.global [@add16i8.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<16 x i8>>, %3:state = g.load [align=16] %add16i8.in, %2
-    %r:i32<i8>, %4:state = g.call [function_type=llvm<"i8 (<16 x i8>)">] %llvm.vector.reduce.add.v16i8, %v, %0
+    %r:i32<i8>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v16i8", function_type=llvm<"i8 (<16 x i8>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3128,11 +3127,10 @@ func @xor16i8 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i8> = g.iconst [0]
-    %llvm.vector.reduce.xor.v16i8:i64<ptr> = g.global [@llvm.vector.reduce.xor.v16i8]
     %xor16i8.in:i64<ptr> = g.global [@xor16i8.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<16 x i8>>, %3:state = g.load [align=16] %xor16i8.in, %2
-    %r:i32<i8>, %4:state = g.call [function_type=llvm<"i8 (<16 x i8>)">] %llvm.vector.reduce.xor.v16i8, %v, %0
+    %r:i32<i8>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v16i8", function_type=llvm<"i8 (<16 x i8>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3166,11 +3164,10 @@ func @and16i8 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i8> = g.iconst [0]
-    %llvm.vector.reduce.and.v16i8:i64<ptr> = g.global [@llvm.vector.reduce.and.v16i8]
     %and16i8.in:i64<ptr> = g.global [@and16i8.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<16 x i8>>, %3:state = g.load [align=16] %and16i8.in, %2
-    %r:i32<i8>, %4:state = g.call [function_type=llvm<"i8 (<16 x i8>)">] %llvm.vector.reduce.and.v16i8, %v, %0
+    %r:i32<i8>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v16i8", function_type=llvm<"i8 (<16 x i8>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3204,11 +3201,10 @@ func @or16i8 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i8> = g.iconst [-1]
-    %llvm.vector.reduce.or.v16i8:i64<ptr> = g.global [@llvm.vector.reduce.or.v16i8]
     %or16i8.in:i64<ptr> = g.global [@or16i8.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<16 x i8>>, %3:state = g.load [align=16] %or16i8.in, %2
-    %r:i32<i8>, %4:state = g.call [function_type=llvm<"i8 (<16 x i8>)">] %llvm.vector.reduce.or.v16i8, %v, %0
+    %r:i32<i8>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v16i8", function_type=llvm<"i8 (<16 x i8>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3242,11 +3238,10 @@ func @add8i16 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [364]
-    %llvm.vector.reduce.add.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.add.v8i16]
     %add8i16.in:i64<ptr> = g.global [@add8i16.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<8 x i16>>, %3:state = g.load [align=16] %add8i16.in, %2
-    %r:i32<i16>, %4:state = g.call [function_type=llvm<"i16 (<8 x i16>)">] %llvm.vector.reduce.add.v8i16, %v, %0
+    %r:i32<i16>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3279,11 +3274,10 @@ func @xor8i16 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [80]
-    %llvm.vector.reduce.xor.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.xor.v8i16]
     %xor8i16.in:i64<ptr> = g.global [@xor8i16.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<8 x i16>>, %3:state = g.load [align=16] %xor8i16.in, %2
-    %r:i32<i16>, %4:state = g.call [function_type=llvm<"i16 (<8 x i16>)">] %llvm.vector.reduce.xor.v8i16, %v, %0
+    %r:i32<i16>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3315,11 +3309,10 @@ func @and8i16 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [-32768]
-    %llvm.vector.reduce.and.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.and.v8i16]
     %and8i16.in:i64<ptr> = g.global [@and8i16.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<8 x i16>>, %3:state = g.load [align=16] %and8i16.in, %2
-    %r:i32<i16>, %4:state = g.call [function_type=llvm<"i16 (<8 x i16>)">] %llvm.vector.reduce.and.v8i16, %v, %0
+    %r:i32<i16>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3352,11 +3345,10 @@ func @or8i16 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32<i16> = g.iconst [-32641]
-    %llvm.vector.reduce.or.v8i16:i64<ptr> = g.global [@llvm.vector.reduce.or.v8i16]
     %or8i16.in:i64<ptr> = g.global [@or8i16.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<8 x i16>>, %3:state = g.load [align=16] %or8i16.in, %2
-    %r:i32<i16>, %4:state = g.call [function_type=llvm<"i16 (<8 x i16>)">] %llvm.vector.reduce.or.v8i16, %v, %0
+    %r:i32<i16>, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v8i16", function_type=llvm<"i16 (<8 x i16>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3389,11 +3381,10 @@ func @add4i32 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [78]
-    %llvm.vector.reduce.add.v4i32:i64<ptr> = g.global [@llvm.vector.reduce.add.v4i32]
     %add4i32.in:i64<ptr> = g.global [@add4i32.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<4 x i32>>, %3:state = g.load [align=16] %add4i32.in, %2
-    %r:i32, %4:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %llvm.vector.reduce.add.v4i32, %v, %0
+    %r:i32, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3423,11 +3414,10 @@ func @xor4i32 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [48]
-    %llvm.vector.reduce.xor.v4i32:i64<ptr> = g.global [@llvm.vector.reduce.xor.v4i32]
     %xor4i32.in:i64<ptr> = g.global [@xor4i32.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<4 x i32>>, %3:state = g.load [align=16] %xor4i32.in, %2
-    %r:i32, %4:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %llvm.vector.reduce.xor.v4i32, %v, %0
+    %r:i32, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3457,11 +3447,10 @@ func @and4i32 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
-    %llvm.vector.reduce.and.v4i32:i64<ptr> = g.global [@llvm.vector.reduce.and.v4i32]
     %and4i32.in:i64<ptr> = g.global [@and4i32.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<4 x i32>>, %3:state = g.load [align=16] %and4i32.in, %2
-    %r:i32, %4:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %llvm.vector.reduce.and.v4i32, %v, %0
+    %r:i32, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3491,11 +3480,10 @@ func @or4i32 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483585]
-    %llvm.vector.reduce.or.v4i32:i64<ptr> = g.global [@llvm.vector.reduce.or.v4i32]
     %or4i32.in:i64<ptr> = g.global [@or4i32.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<4 x i32>>, %3:state = g.load [align=16] %or4i32.in, %2
-    %r:i32, %4:state = g.call [function_type=llvm<"i32 (<4 x i32>)">] %llvm.vector.reduce.or.v4i32, %v, %0
+    %r:i32, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v4i32", function_type=llvm<"i32 (<4 x i32>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3525,11 +3513,10 @@ func @add2i64 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [13]
-    %llvm.vector.reduce.add.v2i64:i64<ptr> = g.global [@llvm.vector.reduce.add.v2i64]
     %add2i64.in:i64<ptr> = g.global [@add2i64.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<2 x i64>>, %3:state = g.load [align=16] %add2i64.in, %2
-    %r:i64, %4:state = g.call [function_type=llvm<"i64 (<2 x i64>)">] %llvm.vector.reduce.add.v2i64, %v, %0
+    %r:i64, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3557,11 +3544,10 @@ func @xor2i64 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [13]
-    %llvm.vector.reduce.xor.v2i64:i64<ptr> = g.global [@llvm.vector.reduce.xor.v2i64]
     %xor2i64.in:i64<ptr> = g.global [@xor2i64.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<2 x i64>>, %3:state = g.load [align=16] %xor2i64.in, %2
-    %r:i64, %4:state = g.call [function_type=llvm<"i64 (<2 x i64>)">] %llvm.vector.reduce.xor.v2i64, %v, %0
+    %r:i64, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3589,11 +3575,10 @@ func @and2i64 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [-9223372036854775808]
-    %llvm.vector.reduce.and.v2i64:i64<ptr> = g.global [@llvm.vector.reduce.and.v2i64]
     %and2i64.in:i64<ptr> = g.global [@and2i64.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<2 x i64>>, %3:state = g.load [align=16] %and2i64.in, %2
-    %r:i64, %4:state = g.call [function_type=llvm<"i64 (<2 x i64>)">] %llvm.vector.reduce.and.v2i64, %v, %0
+    %r:i64, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3622,11 +3607,10 @@ func @or2i64 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i64 = g.iconst [-9223372036854775795]
-    %llvm.vector.reduce.or.v2i64:i64<ptr> = g.global [@llvm.vector.reduce.or.v2i64]
     %or2i64.in:i64<ptr> = g.global [@or2i64.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<2 x i64>>, %3:state = g.load [align=16] %or2i64.in, %2
-    %r:i64, %4:state = g.call [function_type=llvm<"i64 (<2 x i64>)">] %llvm.vector.reduce.or.v2i64, %v, %0
+    %r:i64, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v2i64", function_type=llvm<"i64 (<2 x i64>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3655,11 +3639,10 @@ func @add1i32 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
-    %llvm.vector.reduce.add.v1i32:i64<ptr> = g.global [@llvm.vector.reduce.add.v1i32]
     %add1i32.in:i64<ptr> = g.global [@add1i32.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<1 x i32>>, %3:state = g.load [align=16] %add1i32.in, %2
-    %r:i32, %4:state = g.call [function_type=llvm<"i32 (<1 x i32>)">] %llvm.vector.reduce.add.v1i32, %v, %0
+    %r:i32, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v1i32", function_type=llvm<"i32 (<1 x i32>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3685,11 +3668,10 @@ func @xor1i32 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
-    %llvm.vector.reduce.xor.v1i32:i64<ptr> = g.global [@llvm.vector.reduce.xor.v1i32]
     %xor1i32.in:i64<ptr> = g.global [@xor1i32.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<1 x i32>>, %3:state = g.load [align=16] %xor1i32.in, %2
-    %r:i32, %4:state = g.call [function_type=llvm<"i32 (<1 x i32>)">] %llvm.vector.reduce.xor.v1i32, %v, %0
+    %r:i32, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.xor.v1i32", function_type=llvm<"i32 (<1 x i32>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3715,11 +3697,10 @@ func @and1i32 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
-    %llvm.vector.reduce.and.v1i32:i64<ptr> = g.global [@llvm.vector.reduce.and.v1i32]
     %and1i32.in:i64<ptr> = g.global [@and1i32.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<1 x i32>>, %3:state = g.load [align=16] %and1i32.in, %2
-    %r:i32, %4:state = g.call [function_type=llvm<"i32 (<1 x i32>)">] %llvm.vector.reduce.and.v1i32, %v, %0
+    %r:i32, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.and.v1i32", function_type=llvm<"i32 (<1 x i32>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0
@@ -3745,11 +3726,10 @@ func @or1i32 {
   attributes "target-cpu"="x86-64"
   ^entry(%0:state):
     %1:i32 = g.iconst [-2147483648]
-    %llvm.vector.reduce.or.v1i32:i64<ptr> = g.global [@llvm.vector.reduce.or.v1i32]
     %or1i32.in:i64<ptr> = g.global [@or1i32.in, linkage=$g.linkage.private, dso_local=true]
     %2:state = g.arbitrary [state]
     %v:llvm<<1 x i32>>, %3:state = g.load [align=16] %or1i32.in, %2
-    %r:i32, %4:state = g.call [function_type=llvm<"i32 (<1 x i32>)">] %llvm.vector.reduce.or.v1i32, %v, %0
+    %r:i32, %4:state = g.builtin_call [callee_name="llvm.vector.reduce.or.v1i32", function_type=llvm<"i32 (<1 x i32>)">] %v, %0
     %ok0:i32<i1> = g.icmp [pred=$g.eq] %r, %1
     g.return
     > ^exit %4, %ok0

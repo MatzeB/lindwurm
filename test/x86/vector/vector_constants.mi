@@ -106,8 +106,7 @@ func @addresses {
 func @sine_pair {
   ^entry(%0:state, %v:llvm<<2 x float>>, %f:llvm<float>):
     %1:llvm<{ <2 x float>, float }> = g.poison
-    %llvm.sin.v2f32:llvm<ptr> = g.global [@llvm.sin.v2f32]
-    %s:llvm<<2 x float>>, %2:state = g.call [function_type=llvm<"<2 x float> (<2 x float>)">] %llvm.sin.v2f32, %v, %0
+    %s:llvm<<2 x float>>, %2:state = g.builtin_call [callee_name="llvm.sin.v2f32", function_type=llvm<"<2 x float> (<2 x float>)">] %v, %0
     %t:llvm<<2 x float>> = g.fadd %s, %v
     %a:llvm<{ <2 x float>, float }> = g.insert_value [indices=(0)] %1, %t
     %b:llvm<{ <2 x float>, float }> = g.insert_value [indices=(1)] %a, %f
@@ -119,15 +118,14 @@ func @sine_pair {
 // func @sine_pair {
 //   ^entry(%0:state, %v:llvm<<2 x float>>, %f:llvm<float>):
 //     %1:llvm<{ <2 x float>, float }> = g.poison
-//     %llvm.sin.v2f32:llvm<ptr> = g.global [@llvm.sin.v2f32]
 //     %2:llvm<i32> = g.iconst [0]
 //     %3:llvm<float> = g.extract_element %v, %2
 //     %4:llvm<ptr> = g.global [@llvm.sin.f32]
-//     %5:llvm<float>, %6:state = g.call [function_type=llvm<"float (float)">] %4, %3, %0
+//     %5:llvm<float>, %6:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %3, %0
 //     %7:llvm<i32> = g.iconst [1]
 //     %8:llvm<float> = g.extract_element %v, %7
 //     %9:llvm<ptr> = g.global [@llvm.sin.f32]
-//     %10:llvm<float>, %11:state = g.call [function_type=llvm<"float (float)">] %9, %8, %6
+//     %10:llvm<float>, %11:state = g.builtin_call [callee_name="llvm.sin.f32", function_type=llvm<"float (float)">] %8, %6
 //     %12:llvm<<2 x float>> = g.poison
 //     %13:llvm<i32> = g.iconst [0]
 //     %14:llvm<<2 x float>> = g.insert_element %12, %5, %13

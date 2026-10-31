@@ -33,6 +33,7 @@ from pathlib import Path
 from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.cse import cse_constants
 from isel.generic_print import print_attributes, print_context
 from isel.generic_simplify import (
@@ -170,6 +171,8 @@ def _removable(operation: Operation) -> bool:
             and not getattr(load, "volatile", False)
             and getattr(load, "ordering", None) is None
         )
+    if operation.name is ops.I_BuiltinCall:
+        return not g.callee_name(operation).startswith(EFFECTFUL_INTRINSICS)
     if operation.name is not ops.I_Call:
         return False
     callee = operation.operands[0].value.owner

@@ -51,6 +51,7 @@ from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Val
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.call_properties import BuiltinCallProperties, callee_properties
 from isel.gather import form_gather
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.rewrite import (
@@ -118,12 +119,12 @@ _KINDS = {
 
 
 def _target(call: Operation) -> str:
-    return g.attr(call.operands[0].value, "name", "") or ""
+    return g.callee_name(call) or ""
 
 
 def masked_kind(call: Operation) -> MaskedKind | None:
     """The kind of masked memory intrinsic `call` calls, if any."""
-    if call.name is not ops.I_Call:
+    if call.name is not ops.I_BuiltinCall:
         return None
     target = _target(call)
     for prefix, kind in _KINDS.items():
@@ -170,9 +171,9 @@ def masked_address_operand(operation: Operation) -> int | None:
     for anything else, gathers and scatters included."""
     kind = masked_kind(operation)
     if kind is MaskedKind.LOAD:
-        return 1
+        return 0
     if kind is MaskedKind.STORE:
-        return 2
+        return 1
     return None
 
 
@@ -235,15 +236,12 @@ def set_masked_mask(call: Operation, mask: Value) -> None:
     assert block is not INVALID_BLOCK
     *_, typ = masked_parts(call)
     name, function_type = masked_signature(call, typ, g.value_type(mask))
-    call.operands[1 + _mask_index(call)].set(mask)
-    callee = declare_function(call, name, function_type)
-    old = call.operands[0].value
-    call.operands[0].set(_constant(block, callee, call))
-    if not old.uses and isinstance(old.owner, Operation):
-        invalidate_operation(old.owner)
-    call.properties = GenericAttributes(
-        {"function_type": function_type}, call.properties
-    )
+    call.operands[_mask_index(call)].set(mask)
+    properties = call.properties
+    assert isinstance(properties, BuiltinCallProperties)
+    properties.attributes["function_type"] = function_type
+    target = declare_function(call, name, function_type)
+    call.properties = callee_properties(target, properties, ops.I_BuiltinCall)
 
 
 def _emit(

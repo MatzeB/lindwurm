@@ -15,8 +15,7 @@ declare double @add(double, double) noinline
 g = import generic
 func @get {
   ^entry(%0:state):
-    %llvm.get.rounding:llvm<ptr> = g.global [@llvm.get.rounding]
-    %mode:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 ()">] %llvm.get.rounding, %0
+    %mode:llvm<i32>, %1:state = g.builtin_call [callee_name="llvm.get.rounding", function_type=llvm<"i32 ()">] %0
     g.return
     > ^exit %1, %mode
   ^exit(%2:state, %3:llvm<i32>):
@@ -46,8 +45,7 @@ func @get {
 // ```
 func @set {
   ^entry(%0:state, %mode:llvm<i32>):
-    %llvm.set.rounding:llvm<ptr> = g.global [@llvm.set.rounding]
-    %1:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %mode, %0
+    %1:state = g.builtin_call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), callee_name="llvm.set.rounding", function_type=llvm<"void (i32)">] %mode, %0
     g.return
     > ^exit %1
   ^exit(%2:state):
@@ -88,8 +86,7 @@ func @set {
 func @set_upward {
   ^entry(%0:state):
     %1:llvm<i32> = g.iconst [2]
-    %llvm.set.rounding:llvm<ptr> = g.global [@llvm.set.rounding]
-    %2:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %1, %0
+    %2:state = g.builtin_call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), callee_name="llvm.set.rounding", function_type=llvm<"void (i32)">] %1, %0
     g.return
     > ^exit %2
   ^exit(%3:state):
@@ -125,8 +122,7 @@ func @set_upward {
 func @set_nearest {
   ^entry(%0:state):
     %1:llvm<i32> = g.iconst [1]
-    %llvm.set.rounding:llvm<ptr> = g.global [@llvm.set.rounding]
-    %2:state = g.call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), function_type=llvm<"void (i32)">] %llvm.set.rounding, %1, %0
+    %2:state = g.builtin_call [attributes=(Attribute(name="strictfp", argument=null, is_string=false)), callee_name="llvm.set.rounding", function_type=llvm<"void (i32)">] %1, %0
     g.return
     > ^exit %2
   ^exit(%3:state):

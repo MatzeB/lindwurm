@@ -430,10 +430,10 @@ func @memcmp_2 {
 //     %2:llvm<i64> = g.iconst [2]
 //     %memcmp:llvm<ptr> = g.global [@memcmp]
 //     %3:llvm<i16>, %4:state = g.load [align=1] %a, %0
-//     %5:llvm<i16>, %6:state = g.call [function_type=llvm<"i16 (i16)">] %14, %3, %1
+//     %5:llvm<i16>, %6:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %1
 //     %7:llvm<i32> = g.zext %5
 //     %8:llvm<i16>, %9:state = g.load [align=1] %b, %0
-//     %10:llvm<i16>, %11:state = g.call [function_type=llvm<"i16 (i16)">] %15, %8, %1
+//     %10:llvm<i16>, %11:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %8, %1
 //     %12:llvm<i32> = g.zext %10
 //     %13:llvm<i32> = g.sub %7, %12
 //     %14:llvm<ptr> = g.global [@llvm.bswap.i16]
@@ -466,10 +466,10 @@ func @memcmp_4 {
 //     %2:llvm<i64> = g.iconst [4]
 //     %memcmp:llvm<ptr> = g.global [@memcmp]
 //     %3:llvm<i32>, %4:state = g.load [align=1] %a, %0
-//     %5:llvm<i32>, %6:state = g.call [function_type=llvm<"i32 (i32)">] %13, %3, %1
+//     %5:llvm<i32>, %6:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %1
 //     %7:llvm<i32>, %8:state = g.load [align=1] %b, %0
-//     %9:llvm<i32>, %10:state = g.call [function_type=llvm<"i32 (i32)">] %14, %7, %1
-//     %11:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (i32, i32)">] %15, %5, %9, %1
+//     %9:llvm<i32>, %10:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %7, %1
+//     %11:llvm<i32>, %12:state = g.builtin_call [callee_name="llvm.ucmp.i32.i32", function_type=llvm<"i32 (i32, i32)">] %5, %9, %1
 //     %13:llvm<ptr> = g.global [@llvm.bswap.i32]
 //     %14:llvm<ptr> = g.global [@llvm.bswap.i32]
 //     %15:llvm<ptr> = g.global [@llvm.ucmp.i32.i32]
@@ -498,10 +498,10 @@ func @memcmp_3 {
 //     %memcmp:llvm<ptr> = g.global [@memcmp]
 //     %3:llvm<i16>, %4:state = g.load [align=1] %a, %0
 //     %5:llvm<ptr> = g.global [@llvm.bswap.i16]
-//     %6:llvm<i16>, %7:state = g.call [function_type=llvm<"i16 (i16)">] %5, %3, %1
+//     %6:llvm<i16>, %7:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %3, %1
 //     %8:llvm<i16>, %9:state = g.load [align=1] %b, %0
 //     %10:llvm<ptr> = g.global [@llvm.bswap.i16]
-//     %11:llvm<i16>, %12:state = g.call [function_type=llvm<"i16 (i16)">] %10, %8, %1
+//     %11:llvm<i16>, %12:state = g.builtin_call [callee_name="llvm.bswap.i16", function_type=llvm<"i16 (i16)">] %8, %1
 //     %13:llvm<i1> = g.icmp [pred=$g.eq] %6, %11
 //     %14:state = g.state_join %4:state, %9:state
 //     g.br %13
@@ -555,10 +555,10 @@ func @memcmp_12 {
 //     %memcmp:llvm<ptr> = g.global [@memcmp]
 //     %3:llvm<i64>, %4:state = g.load [align=1] %a, %0
 //     %5:llvm<ptr> = g.global [@llvm.bswap.i64]
-//     %6:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (i64)">] %5, %3, %1
+//     %6:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %3, %1
 //     %8:llvm<i64>, %9:state = g.load [align=1] %b, %0
 //     %10:llvm<ptr> = g.global [@llvm.bswap.i64]
-//     %11:llvm<i64>, %12:state = g.call [function_type=llvm<"i64 (i64)">] %10, %8, %1
+//     %11:llvm<i64>, %12:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %8, %1
 //     %13:llvm<i1> = g.icmp [pred=$g.eq] %6, %11
 //     %14:state = g.state_join %4:state, %9:state
 //     g.br %13
@@ -569,13 +569,13 @@ func @memcmp_12 {
 //     %17:llvm<ptr> = g.ptr_add %a, %16
 //     %18:llvm<i32>, %19:state = g.load [align=1] %17, %15
 //     %20:llvm<ptr> = g.global [@llvm.bswap.i32]
-//     %21:llvm<i32>, %22:state = g.call [function_type=llvm<"i32 (i32)">] %20, %18, %1
+//     %21:llvm<i32>, %22:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %18, %1
 //     %23:llvm<i64> = g.zext %21
 //     %24:llvm<i64> = g.iconst [8]
 //     %25:llvm<ptr> = g.ptr_add %b, %24
 //     %26:llvm<i32>, %27:state = g.load [align=1] %25, %15
 //     %28:llvm<ptr> = g.global [@llvm.bswap.i32]
-//     %29:llvm<i32>, %30:state = g.call [function_type=llvm<"i32 (i32)">] %28, %26, %1
+//     %29:llvm<i32>, %30:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %26, %1
 //     %31:llvm<i64> = g.zext %29
 //     %32:llvm<i1> = g.icmp [pred=$g.eq] %23, %31
 //     %33:state = g.state_join %19:state, %27:state
@@ -615,10 +615,10 @@ func @memcmp_7 {
 //     %memcmp:llvm<ptr> = g.global [@memcmp]
 //     %3:llvm<i32>, %4:state = g.load [align=1] %a, %0
 //     %5:llvm<ptr> = g.global [@llvm.bswap.i32]
-//     %6:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (i32)">] %5, %3, %1
+//     %6:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %3, %1
 //     %8:llvm<i32>, %9:state = g.load [align=1] %b, %0
 //     %10:llvm<ptr> = g.global [@llvm.bswap.i32]
-//     %11:llvm<i32>, %12:state = g.call [function_type=llvm<"i32 (i32)">] %10, %8, %1
+//     %11:llvm<i32>, %12:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %8, %1
 //     %13:llvm<i1> = g.icmp [pred=$g.eq] %6, %11
 //     %14:state = g.state_join %4:state, %9:state
 //     g.br %13
@@ -629,12 +629,12 @@ func @memcmp_7 {
 //     %17:llvm<ptr> = g.ptr_add %a, %16
 //     %18:llvm<i32>, %19:state = g.load [align=1] %17, %15
 //     %20:llvm<ptr> = g.global [@llvm.bswap.i32]
-//     %21:llvm<i32>, %22:state = g.call [function_type=llvm<"i32 (i32)">] %20, %18, %1
+//     %21:llvm<i32>, %22:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %18, %1
 //     %23:llvm<i64> = g.iconst [3]
 //     %24:llvm<ptr> = g.ptr_add %b, %23
 //     %25:llvm<i32>, %26:state = g.load [align=1] %24, %15
 //     %27:llvm<ptr> = g.global [@llvm.bswap.i32]
-//     %28:llvm<i32>, %29:state = g.call [function_type=llvm<"i32 (i32)">] %27, %25, %1
+//     %28:llvm<i32>, %29:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %25, %1
 //     %30:llvm<i1> = g.icmp [pred=$g.eq] %21, %28
 //     %31:state = g.state_join %19:state, %26:state
 //     %32:llvm<i32> = g.iconst [0]
@@ -675,9 +675,9 @@ func @memcmp_lt_8 {
 //     %3:llvm<i64> = g.iconst [8]
 //     %memcmp:llvm<ptr> = g.global [@memcmp]
 //     %4:llvm<i64>, %5:state = g.load [align=1] %a, %0
-//     %6:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (i64)">] %13, %4, %1
+//     %6:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %4, %1
 //     %8:llvm<i64>, %9:state = g.load [align=1] %b, %0
-//     %10:llvm<i64>, %11:state = g.call [function_type=llvm<"i64 (i64)">] %14, %8, %1
+//     %10:llvm<i64>, %11:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %8, %1
 //     %12:llvm<i1> = g.icmp [pred=$g.ult] %6, %10
 //     %13:llvm<ptr> = g.global [@llvm.bswap.i64]
 //     %14:llvm<ptr> = g.global [@llvm.bswap.i64]
@@ -708,9 +708,9 @@ func @memcmp_ge_4 {
 //     %3:llvm<i64> = g.iconst [4]
 //     %memcmp:llvm<ptr> = g.global [@memcmp]
 //     %4:llvm<i32>, %5:state = g.load [align=1] %a, %0
-//     %6:llvm<i32>, %7:state = g.call [function_type=llvm<"i32 (i32)">] %13, %4, %1
+//     %6:llvm<i32>, %7:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %4, %1
 //     %8:llvm<i32>, %9:state = g.load [align=1] %b, %0
-//     %10:llvm<i32>, %11:state = g.call [function_type=llvm<"i32 (i32)">] %14, %8, %1
+//     %10:llvm<i32>, %11:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %8, %1
 //     %12:llvm<i1> = g.icmp [pred=$g.uge] %6, %10
 //     %13:llvm<ptr> = g.global [@llvm.bswap.i32]
 //     %14:llvm<ptr> = g.global [@llvm.bswap.i32]
@@ -741,9 +741,9 @@ func @memcmp_sign_8 {
 //     %3:llvm<i64> = g.iconst [8]
 //     %memcmp:llvm<ptr> = g.global [@memcmp]
 //     %4:llvm<i64>, %5:state = g.load [align=1] %a, %0
-//     %6:llvm<i64>, %7:state = g.call [function_type=llvm<"i64 (i64)">] %14, %4, %1
+//     %6:llvm<i64>, %7:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %4, %1
 //     %8:llvm<i64>, %9:state = g.load [align=1] %b, %0
-//     %10:llvm<i64>, %11:state = g.call [function_type=llvm<"i64 (i64)">] %15, %8, %1
+//     %10:llvm<i64>, %11:state = g.builtin_call [callee_name="llvm.bswap.i64", function_type=llvm<"i64 (i64)">] %8, %1
 //     %12:llvm<i1> = g.icmp [pred=$g.ult] %6, %10
 //     %13:llvm<i32> = g.zext %12
 //     %14:llvm<ptr> = g.global [@llvm.bswap.i64]

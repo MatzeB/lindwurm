@@ -133,7 +133,7 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         parts = ctx.aggregate_parts[source_value]
     elif g.is_undef_or_poison(source_value):
         parts = tuple(_undef_value(ctx, member) for member in members)
-    elif g.matches(source_value, generic_ops.I_Call):
+    elif g.matches(source_value, *generic_ops.NONTERMINATING_CALLS):
         # An intrinsic returning a struct, such as `umul.with.overflow`.
         isel._isel_call(ctx, g.operation(source_value))
         parts = ctx.aggregate_parts[source_value]

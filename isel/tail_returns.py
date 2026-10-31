@@ -77,7 +77,7 @@ def _tail_call(edge: BlockEdge, kinds: tuple[TailCallKind, ...]) -> Operation | 
     if (
         not isinstance(state.type, StateType)
         or not isinstance(call, Operation)
-        or call.name is not ops.I_Call
+        or call.name not in ops.NONTERMINATING_CALLS
         or call.block is not source
         or g.attr(call, "tail_kind") not in kinds
     ):

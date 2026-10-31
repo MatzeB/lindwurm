@@ -67,7 +67,7 @@ _ORDERED_REDUCTIONS = {"fadd": ops.I_FAdd, "fmul": ops.I_FMul}
 
 
 def _call_name(operation: Operation) -> str:
-    return g.attr(operation.operands[0].value, "name", "") or ""
+    return g.callee_name(operation) or ""
 
 
 def _ordered_reduction(operation: Operation) -> Operation:
@@ -125,7 +125,7 @@ def _first_set_lane(operation: Operation) -> Operation:
     )
     maximum = emit_before(
         operation,
-        ops.I_Call,
+        ops.I_BuiltinCall,
         typ,
         (reduction, selected),
         function_type=reduction_type,
@@ -163,7 +163,7 @@ def _count_mask_bits(
     )
     count = emit_before(
         operation,
-        ops.I_Call,
+        ops.I_BuiltinCall,
         count_type,
         (function, bits, flag),
         function_type=function_type,
@@ -363,7 +363,7 @@ def _lane_products(
         index = ConstantInt(IntegerType(64), n)
         call = emit_before(
             anchor,
-            ops.I_Call,
+            ops.I_BuiltinCall,
             pair,
             (
                 function,
@@ -389,7 +389,7 @@ def expand_vector_intrinsics(function: MIFunction) -> bool:
     changed = False
     for block in function:
         for operation in list(block.operations):
-            if operation.name is not ops.I_Call:
+            if operation.name is not ops.I_BuiltinCall:
                 continue
             name = _call_name(operation)
             if name.startswith("llvm.vector.reduce.") and (

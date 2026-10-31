@@ -1,6 +1,6 @@
 """Calls: the rules of intrinsic calls, by the specification they are in.
 
-`simplify_call()` is the `I_Call` rule. It reads the intrinsic a call
+`simplify_call()` is the `I_BuiltinCall` rule. It reads the intrinsic a call
 calls and its data arguments, and leaves calls of other functions alone.
 `keeps_operation()` says whether a simplified call must stay for its
 effects, as wouldInstructionBeTriviallyDead does.
@@ -11,7 +11,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import Operation
-from isel.generic_ops import I_Call, I_Global, LLVMSource
+from isel.call_properties import builtin_name
+from isel.generic_ops import I_BuiltinCall, I_Global, LLVMSource
 from llvm_ir.constants import Constant
 from llvm_ir.function import Function
 from llvm_ir.types import Type as LLVMType
@@ -49,14 +50,13 @@ def simplify_call(
     typ: LLVMType,
     properties: object,
 ) -> Simplified | None:
-    if not operands or typ is None:
+    if typ is None:
         return None
-    name = called_intrinsic(operands[0])
-    if name is None:
-        return None
+
+    name = intrinsic_base(builtin_name(properties))
     arguments = [
         operand
-        for operand in operands[1:]
+        for operand in operands
         if isinstance(operand, Constant) or operand.type is not type_state
     ]
     if name in FP_INTRINSICS:
@@ -70,7 +70,7 @@ def simplify_call(
 def keeps_operation(operation: Operation) -> bool:
     """Whether a call is kept when its result is replaced: a constrained
     call with strict exceptions."""
-    if operation.name is not I_Call or not operation.results:
+    if operation.name is not I_BuiltinCall or not operation.results:
         return False
     found = intrinsic(operation.results[0])
     if found is None or not found[0].startswith("llvm.experimental.constrained."):

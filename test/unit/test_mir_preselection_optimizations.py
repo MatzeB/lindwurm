@@ -167,8 +167,8 @@ def test_negation_keeps_unrelated_uses_and_multiply_flags() -> None:
     assert product.operands[0].value is block.arguments[1]
     store = next(op for op in block if op.name is ops.I_Store)
     assert g.matches(store.operands[0].value, ops.I_FNeg)
-    call = next(op for op in block if op.name is ops.I_Call)
-    factor = call.operands[1].value
+    call = next(op for op in block if op.name is ops.I_BuiltinCall)
+    factor = call.operands[0].value
     assert g.matches(factor, ops.I_FNeg)
     assert g.input_value(factor, 0) is product.results[0]
     assert g.attr(factor, "flags") == 0

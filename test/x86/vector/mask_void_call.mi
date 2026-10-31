@@ -12,13 +12,12 @@ declare void @pure_observe_lane(ptr)
 g = import generic
 func @assume_lane {
   ^entry(%0:state, %source:llvm<ptr>):
-    %llvm.assume:llvm<ptr> = g.global [@llvm.assume]
     %1:llvm<i64> = g.iconst [0]
     %2:llvm<<4 x i64>> = g.constant [constant="<4 x i64> zeroinitializer"]
     %values:llvm<<4 x i64>>, %3:state = g.load [align=8] %source, %0
     %mask:llvm<<4 x i1>> = g.icmp [pred=$g.ne] %values, %2
     %lane:llvm<i1> = g.extract_element %mask, %1
-    g.call [function_type=llvm<"void (i1)">] %llvm.assume, %lane
+    g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %lane
     g.return
     > ^exit %3
   ^exit(%4:state):
@@ -26,7 +25,6 @@ func @assume_lane {
 // ```output
 // func @assume_lane {
 //   ^entry(%0:state, %source:llvm<ptr>):
-//     %llvm.assume:llvm<ptr> = g.global [@llvm.assume]
 //     %1:llvm<i64> = g.iconst [0]
 //     %2:llvm<i64> = g.iconst [0]
 //     %3:llvm<i64> = g.iconst [0]
@@ -45,7 +43,7 @@ func @assume_lane {
 //     %20:llvm<i1> = g.icmp [pred=$g.ne] %9, %2
 //     %21:llvm<i1> = g.icmp [pred=$g.ne] %13, %3
 //     %22:llvm<i1> = g.icmp [pred=$g.ne] %17, %4
-//     g.call [function_type=llvm<"void (i1)">] %llvm.assume, %19
+//     g.builtin_call [callee_name="llvm.assume", function_type=llvm<"void (i1)">] %19
 //     %23:state = g.state_join %6:state, %10:state, %14:state, %18:state
 //     g.return
 //     > ^exit %23

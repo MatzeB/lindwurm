@@ -1,0 +1,53 @@
+// RUN: --start-before=isel.rewriter.rewrite_calls
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @llvm.bswap.i32(i32)
+declare i32 @ordinary(i32)
+declare i32 @calls(i32, ptr)
+}
+g = import generic
+func @ordinary {
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %r:llvm<i32> = g.add %x, %1
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// ordinary:
+// 	.cfi_startproc
+// 	leal	1(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @calls {
+  ^entry(%0:state, %x:llvm<i32>, %fp:llvm<ptr>):
+    %ordinary:llvm<ptr> = g.global [@ordinary]
+    %a:llvm<i32>, %1:state = g.call [function_type=llvm<"i32 (i32)">] %ordinary, %x, %0
+    %b:llvm<i32>, %2:state = g.call [function_type=llvm<"i32 (i32)">] %fp, %a, %1
+    %c:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %b, %2
+    %d:llvm<i32>, %4:state = g.inline_asm_call [asm_string=bytes(""), constraints=bytes("3d722c30"), function_type=llvm<"i32 (i32)">, side_effects=true] %c, %3
+    g.return
+    > ^exit %4, %d
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// calls:
+// 	.cfi_startproc
+// 	pushq	%rax
+// 	.cfi_def_cfa_offset 16
+// 	movq	%rsi, (%rsp)
+// 	callq	ordinary@PLT
+// 	movq	%rax, %rdi
+// 	movq	(%rsp), %rax
+// 	callq	*%rax
+// 	bswapl	%eax
+// 	#APP
+// 	#NO_APP
+// 	popq	%rcx
+// 	.cfi_def_cfa_offset 8
+// 	retq
+// 	.cfi_endproc
+// ```

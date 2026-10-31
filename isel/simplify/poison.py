@@ -8,10 +8,12 @@ from isel import matchers as g
 from isel.generic_ops import (
     I_Alloca,
     I_AShr,
+    I_BuiltinCall,
     I_Call,
     I_ExtractValue,
     I_Freeze,
     I_ICmp,
+    I_InlineAsmCall,
     I_Load,
     I_LShr,
     I_SDiv,
@@ -91,7 +93,9 @@ def guaranteed_not_poison(term: Term, depth: int = 0) -> bool:
 
 _DEFINED = (ConstantInt, ConstantPointerNull, ConstantFP, GlobalValue)
 # What may hold poison without creating it: memory, calls, block arguments.
-_OPAQUE = frozenset((I_Call, I_Load, I_Alloca, I_ExtractValue))
+_OPAQUE = frozenset(
+    (I_Call, I_BuiltinCall, I_InlineAsmCall, I_Load, I_Alloca, I_ExtractValue)
+)
 
 
 def _propagating_operands(operation: Operation) -> list[Value]:
@@ -99,7 +103,7 @@ def _propagating_operands(operation: Operation) -> list[Value]:
     name = operation.name
     if name is I_Select:
         return [operation.operands[0].value]
-    if name is I_Call or name is I_Alloca:
+    if name in (I_Call, I_BuiltinCall, I_InlineAsmCall, I_Alloca):
         return []
     return [o.value for o in operation.operands if o.value.type is not type_state]
 
@@ -127,7 +131,9 @@ def can_create_poison(operation: Operation, *, consider_flags: bool = True) -> b
     flags = property_flags(operation)
     if name is I_ICmp:
         return bool(flags & FLAG_SAMESIGN)
-    if name is I_Call:
+    if name in (I_Call, I_InlineAsmCall):
+        return True
+    if name is I_BuiltinCall:
         return _call_can_create_poison(operation, consider_flags)
     if name in (I_Shl, I_LShr, I_AShr, I_UDiv, I_SDiv):
         return True

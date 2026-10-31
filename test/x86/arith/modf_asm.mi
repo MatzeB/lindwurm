@@ -16,8 +16,7 @@ g = import generic
 func @fraction_plus_twice_integral {
   ^entry(%0:state, %x:llvm<double>):
     %1:llvm<double> = g.fconst [0x1p+1]
-    %llvm.modf.f64:llvm<ptr> = g.global [@llvm.modf.f64]
-    %parts:llvm<{ double, double }>, %2:state = g.call [function_type=llvm<"{ double, double } (double)">] %llvm.modf.f64, %x, %0
+    %parts:llvm<{ double, double }>, %2:state = g.builtin_call [callee_name="llvm.modf.f64", function_type=llvm<"{ double, double } (double)">] %x, %0
     %fraction:llvm<double> = g.extract_value [indices=(0)] %parts
     %integral:llvm<double> = g.extract_value [indices=(1)] %parts
     %twice:llvm<double> = g.fmul %integral, %1
@@ -44,8 +43,7 @@ func @fraction_plus_twice_integral {
 // ```
 func @integral_f32 {
   ^entry(%0:state, %x:llvm<float>):
-    %llvm.modf.f32:llvm<ptr> = g.global [@llvm.modf.f32]
-    %parts:llvm<{ float, float }>, %1:state = g.call [function_type=llvm<"{ float, float } (float)">] %llvm.modf.f32, %x, %0
+    %parts:llvm<{ float, float }>, %1:state = g.builtin_call [callee_name="llvm.modf.f32", function_type=llvm<"{ float, float } (float)">] %x, %0
     %integral:llvm<float> = g.extract_value [indices=(1)] %parts
     g.return
     > ^exit %1, %integral

@@ -34,7 +34,6 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import as_value, emit_before, input_state, replace_pure
-from isel.simplify.context import callee
 from llvm_ir.constants import (
     Constant,
     ConstantExpr,
@@ -712,17 +711,13 @@ def _rewrite(
         return
     if name in (ops.I_JoinIntegers, ops.I_ExtractInteger):
         return
-    if name in (ops.I_Call, ops.I_Invoke, ops.I_Return):
+    if name in (*ops.NONTERMINATING_CALLS, ops.I_Invoke, ops.I_Return):
         # The target passes the limbs as its ABI says; an intrinsic of more
         # than two limbs has no expansion yet.
-        function = callee(operation)
-        if (
-            function is not None
-            and function.name.startswith("llvm.")
-            and _boundary_limbs(operation) > 2
-        ):
+        callee_name = g.callee_name(operation)
+        if callee_name.startswith("llvm.") and _boundary_limbs(operation) > 2:
             raise ValueError(
-                f"Unsupported intrinsic @{function.name}: intrinsics on "
+                f"Unsupported intrinsic @{callee_name}: intrinsics on "
                 "integers wider than 128 bits are not expanded (TODO.md, wide "
                 "integers)"
             )
@@ -834,7 +829,13 @@ def _rewrite(
 # What may still read or make a wide integer once lower_wide_integers() has
 # run: the boundaries a target selects as limbs, and the joins of limbs.
 _WIDE_BOUNDARIES = frozenset(
-    (ops.I_Call, ops.I_Invoke, ops.I_Return, ops.I_JoinIntegers, ops.I_ExtractInteger)
+    (
+        *ops.NONTERMINATING_CALLS,
+        ops.I_Invoke,
+        ops.I_Return,
+        ops.I_JoinIntegers,
+        ops.I_ExtractInteger,
+    )
 )
 
 

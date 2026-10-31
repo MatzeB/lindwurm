@@ -29,7 +29,7 @@ def expand_memory_intrinsic(
     spaces, or lengths wider than size_t; those require different lowering.
     The target must provide a C library implementing the named routine.
     """
-    if value.name is not generic_ops.I_Call:
+    if value.name is not generic_ops.I_BuiltinCall:
         return None
     routine = memory_intrinsic_routine(value, size_type.bits)
     if routine is None:

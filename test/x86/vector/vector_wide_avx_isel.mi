@@ -386,13 +386,12 @@ func @reduce_add_v16i32 {
     %4:i64<ptr> = g.ptr_add %in, %3
     %5:llvm<<8 x i32>>, %6:state = g.load [align=1] %4, %0
     %7:llvm<<8 x i32>> = g.add %1, %5
-    %8:i64<ptr> = g.global [@llvm.vector.reduce.add.v8i32]
-    %9:i32, %10:state = g.call [function_type=llvm<"i32 (<8 x i32>)">] %8, %7, %12
-    %11:state = g.store [align=1] %9, %out, %10
-    %12:state = g.state_join %2:state, %6:state
+    %8:i32, %9:state = g.builtin_call [callee_name="llvm.vector.reduce.add.v8i32", function_type=llvm<"i32 (<8 x i32>)">] %7, %11
+    %10:state = g.store [align=1] %8, %out, %9
+    %11:state = g.state_join %2:state, %6:state
     g.return
-    > ^exit %11
-  ^exit(%13:state):
+    > ^exit %10
+  ^exit(%12:state):
 }
 // ```output
 // func @reduce_add_v16i32 {
@@ -807,10 +806,9 @@ func @zext_v3i8_i64 {
 func @fmuladd_v8float {
   attributes "target-cpu"="haswell"
   ^entry(%0:state, %in:i64<ptr>[x.rdi], %in2:i64<ptr>[x.rsi], %out:i64<ptr>[x.rdx]):
-    %llvm.fmuladd.v8f32:i64<ptr> = g.global [@llvm.fmuladd.v8f32]
     %a:llvm<<8 x float>>, %1:state = g.load [align=1] %in, %0
     %b:llvm<<8 x float>>, %2:state = g.load [align=1] %in2, %0
-    %r:llvm<<8 x float>>, %3:state = g.call [function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %llvm.fmuladd.v8f32, %a, %b, %a, %5
+    %r:llvm<<8 x float>>, %3:state = g.builtin_call [callee_name="llvm.fmuladd.v8f32", function_type=llvm<"<8 x float> (<8 x float>, <8 x float>, <8 x float>)">] %a, %b, %a, %5
     %4:state = g.store [align=1] %r, %out, %3
     %5:state = g.state_join %1:state, %2:state
     g.return

@@ -21,7 +21,6 @@ from isel import matchers as g
 from isel.rewrite import emit_before, input_state, replace_pure
 from isel.store_merging import base_offset
 from llvm_ir.data_layout import DataLayout
-from llvm_ir.function import Function
 from llvm_ir.globals import GlobalValue
 from llvm_ir.types import IntegerType, typ_void
 from mir.mifunction import MIFunction
@@ -30,25 +29,23 @@ from mir.mistate import type_state
 
 def rewrite_bswap(call: Operation) -> bool:
     """Normalize scalar bswap intrinsics to the generic width-preserving op."""
-    if call.name is not ops.I_Call:
+    if call.name is not ops.I_BuiltinCall:
         return False
-    target = g.payload(call.operands[0].value)
-    if not isinstance(target, Function) or not (target.name or "").startswith(
-        "llvm.bswap."
-    ):
+    target_name = g.callee_name(call)
+    if not target_name.startswith("llvm.bswap."):
         return False
     typ = g.attr(call, "function_type").return_type
     if not isinstance(typ, IntegerType) or typ.bits not in (16, 32, 64):
         return False
     arguments = g.call_arguments(call)
     if (
-        target.name != f"llvm.bswap.i{typ.bits}"
+        target_name != f"llvm.bswap.i{typ.bits}"
         or len(arguments) != 1
         or g.value_type(arguments[0]) != typ
         or g.attr(call, "function_type").variable_arguments
         or g.attr(call, "bundles")
     ):
-        raise ValueError(f"Invalid byte-swap intrinsic {target.name}")
+        raise ValueError(f"Invalid byte-swap intrinsic {target_name}")
     replace_pure(call, emit_before(call, ops.I_BSwap, typ, arguments))
     return True
 

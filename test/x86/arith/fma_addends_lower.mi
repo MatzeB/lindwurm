@@ -10,7 +10,6 @@ g = import generic
 func @splat_product_addend {
   attributes "target-features"="+avx2,+fma"
   ^entry(%0:state, %pa:llvm<ptr>, %pb:llvm<ptr>, %c:llvm<double>, %pd:llvm<ptr>, %out:llvm<ptr>):
-    %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
     %2:llvm<<4 x double>> = g.poison
     %3:llvm<i32> = g.iconst [0]
@@ -22,7 +21,7 @@ func @splat_product_addend {
     %insert:llvm<<4 x double>> = g.insert_element %4, %negative, %3
     %splat:llvm<<4 x double>> = g.shuffle_vector %insert, %2, %1
     %product:llvm<<4 x double>> = g.fmul %splat, %d
-    %result:llvm<<4 x double>>, %8:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %a, %b, %product, %10
+    %result:llvm<<4 x double>>, %8:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %product, %10
     %9:state = g.store [align=1] %result, %out, %8
     %10:state = g.state_join %5:state, %6:state, %7:state
     g.return
@@ -33,7 +32,6 @@ func @splat_product_addend {
 // func @splat_product_addend {
 //   attributes "target-features"="+avx2,+fma"
 //   ^entry(%0:state, %pa:llvm<ptr>, %pb:llvm<ptr>, %c:llvm<double>, %pd:llvm<ptr>, %out:llvm<ptr>):
-//     %llvm.fmuladd.v4f64:llvm<ptr> = g.global [@llvm.fmuladd.v4f64]
 //     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> zeroinitializer"]
 //     %2:llvm<<4 x double>> = g.poison
 //     %3:llvm<i32> = g.iconst [0]
@@ -45,7 +43,7 @@ func @splat_product_addend {
 //     %splat:llvm<<4 x double>> = g.shuffle_vector %insert, %2, %1
 //     %8:llvm<<4 x double>> = g.fneg %product
 //     %product:llvm<<4 x double>> = g.fmul %splat, %d
-//     %result:llvm<<4 x double>>, %9:state = g.call [function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %llvm.fmuladd.v4f64, %a, %b, %8, %11
+//     %result:llvm<<4 x double>>, %9:state = g.builtin_call [callee_name="llvm.fmuladd.v4f64", function_type=llvm<"<4 x double> (<4 x double>, <4 x double>, <4 x double>)">] %a, %b, %8, %11
 //     %10:state = g.store [align=1] %result, %out, %9
 //     %11:state = g.state_join %5:state, %6:state, %7:state
 //     g.return

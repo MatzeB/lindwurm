@@ -57,7 +57,7 @@ func @two_arms {
 //     %8:llvm<<4 x i32>> = g.shuffle_vector %5, %6, %7
 //     %9:llvm<<4 x float>> = g.bitcast %8
 //     %10:llvm<ptr> = g.global [@llvm.x86.sse.movmsk.ps]
-//     %11:llvm<i32> = g.call [function_type=llvm<"i32 (<4 x float>)">] %10, %9
+//     %11:llvm<i32> = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %9
 //     %12:llvm<i8> = g.trunc %11
 //     %m:llvm<<4 x i1>> = g.icmp [pred=$g.eq] %a, %2
 //     %13:llvm<<4 x i32>> = g.and %5, %1
