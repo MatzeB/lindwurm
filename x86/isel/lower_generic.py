@@ -14,7 +14,7 @@ repeat those checks. Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import partial
 from math import gcd
 
@@ -62,7 +62,6 @@ from llvm_ir.constants import (
     PtrAddConstantExpr,
     UndefValue,
 )
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.gep import decompose_gep
 from llvm_ir.instructions import LandingPadClause, TailCallKind
@@ -109,11 +108,6 @@ _LIBM = frozenset(
 )
 
 
-@dataclass(slots=True)
-class X86LoweringContext(RewriteContext):
-    layout: DataLayout
-
-
 def _emit_runtime_call(
     anchor: Operation, name: str, typ: Type, arguments: tuple[Value | Operation, ...]
 ) -> Operation:
@@ -139,9 +133,7 @@ def _emit_runtime_call(
     )
 
 
-def _lower_call(
-    _ctx: X86LoweringContext, operation: Operation, policy: X86Policy
-) -> bool:
+def _lower_call(_ctx: RewriteContext, operation: Operation, policy: X86Policy) -> bool:
     name = callee_name(operation)
     if g.call_properties(operation).bundles:
         return False
@@ -259,8 +251,8 @@ def _zero(typ: Type) -> Constant:
     return ConstantAggregateZero(typ)
 
 
-def _lower_constant(ctx: X86LoweringContext, operation: Operation) -> bool:
-    layout = ctx.layout
+def _lower_constant(ctx: RewriteContext, operation: Operation) -> bool:
+    layout = ctx.function.data_layout
     constant = g.payload(operation.results[0])
     assert isinstance(constant, Constant)
     typ = constant.type
@@ -339,7 +331,7 @@ _I128_DIVISION: dict[OperationName, str] = {
 }
 
 
-def _lower_i128_runtime(ctx: X86LoweringContext, operation: Operation) -> bool:
+def _lower_i128_runtime(ctx: RewriteContext, operation: Operation) -> bool:
     """Use compiler runtime helpers for i128 division and float conversions.
 
     Divisions keep their input/output state, including unused results. Pure
@@ -381,7 +373,7 @@ def _lower_i128_runtime(ctx: X86LoweringContext, operation: Operation) -> bool:
     return True
 
 
-def _lower_float_helpers(_ctx: X86LoweringContext, operation: Operation) -> bool:
+def _lower_float_helpers(_ctx: RewriteContext, operation: Operation) -> bool:
     if operation.name is ops.I_BuiltinCall and g.call_properties(operation).bundles:
         return False
     typ = (
@@ -440,7 +432,7 @@ def _lower_float_helpers(_ctx: X86LoweringContext, operation: Operation) -> bool
     return True
 
 
-def _lower_resume(_ctx: X86LoweringContext, operation: Operation) -> bool:
+def _lower_resume(_ctx: RewriteContext, operation: Operation) -> bool:
     exception = emit_before(
         operation,
         ops.I_ExtractValue,
@@ -509,7 +501,7 @@ def exception_type_ids(function: MIFunction) -> dict[object, int]:
     return ids
 
 
-def _lower_type_id(ctx: X86LoweringContext, operation: Operation) -> bool:
+def _lower_type_id(ctx: RewriteContext, operation: Operation) -> bool:
     """`llvm.eh.typeid.for` is the constant type ID of its type info, the
     selector value a landing pad compares the unwinder's against."""
     function = ctx.function
@@ -525,7 +517,7 @@ def _lower_type_id(ctx: X86LoweringContext, operation: Operation) -> bool:
     return True
 
 
-def _lower_modf(ctx: X86LoweringContext, operation: Operation) -> bool:
+def _lower_modf(ctx: RewriteContext, operation: Operation) -> bool:
     """`llvm.modf` calls libm's `modf` (`modff` for float), which returns
     the fractional part and stores the integral one through its pointer
     argument: a slot of the frame, read back after the call. The pair is
@@ -580,7 +572,7 @@ def _lower_modf(ctx: X86LoweringContext, operation: Operation) -> bool:
     return True
 
 
-def _lower_frem(ctx: X86LoweringContext, operation: Operation) -> bool:
+def _lower_frem(ctx: RewriteContext, operation: Operation) -> bool:
     """A scalar `frem` calls libm's `fmod` (`fmodf` for float), which
     computes the same remainder, truncated toward zero with the sign of the
     dividend. Like LLVM's libcall from the entry chain, the call takes the
@@ -626,7 +618,7 @@ def _piece_address(anchor: Operation, address: Value, offset: int) -> Value:
     ).results[0]
 
 
-def _split_odd_memory(_ctx: X86LoweringContext, operation: Operation) -> bool:
+def _split_odd_memory(_ctx: RewriteContext, operation: Operation) -> bool:
     """A load or store of an integer of 17 to 63 bits other than 32, which
     no x86 instruction accesses, as power-of-two pieces of its store size in
     the state chain, little end first, as LLVM legalizes it: a load joins
@@ -709,7 +701,7 @@ def _split_odd_memory(_ctx: X86LoweringContext, operation: Operation) -> bool:
     return True
 
 
-def _split_struct_select(_ctx: X86LoweringContext, operation: Operation) -> bool:
+def _split_struct_select(_ctx: RewriteContext, operation: Operation) -> bool:
     """A `select` of structs selects member by member, as SelectionDAG
     splits it (Olden/mst picks one of two `{ ptr, i32 }` results): an
     extractvalue of each side and a select for each member, the struct
@@ -864,12 +856,12 @@ def _fold_subtracted_constant_divisions(function: MIFunction) -> bool:
 
 
 def _rewrite_round(
-    _ctx: X86LoweringContext, operation: Operation, policy: X86Policy
+    _ctx: RewriteContext, operation: Operation, policy: X86Policy
 ) -> bool:
     return expand_round(operation, policy)
 
 
-def x86_lowering_rewrites(policy: X86Policy) -> Rewrites[X86LoweringContext]:
+def x86_lowering_rewrites(policy: X86Policy) -> Rewrites[RewriteContext]:
     """The old lowering chain keyed by its audited opcode/callee domains.
 
     Keep overlapping rules in their original first-match order: round before
@@ -878,7 +870,7 @@ def x86_lowering_rewrites(policy: X86Policy) -> Rewrites[X86LoweringContext]:
     and callee domains; only eligibility and feature checks remain in them,
     including SSE4.1 rounding, native FMA/POPCNT and bundles.
     """
-    rewrites = Rewrites[X86LoweringContext]()
+    rewrites = Rewrites[RewriteContext]()
     rewrites.on_operation(ops.I_Constant, _lower_constant)
     intrinsic = partial(_lower_call, policy=policy)
     # This prefix needs both callbacks: round's SSE4.1 rewrite, then the
@@ -944,14 +936,13 @@ def x86_lowering_rewrites(policy: X86Policy) -> Rewrites[X86LoweringContext]:
 
 def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     """Expose all expansion-created operations before ABI/type legalization."""
-    layout = function.data_layout
     changed = lower_dynamic_allocas(function)
     changed |= _fold_subtracted_constant_divisions(function)
     if X86Feature.FeatureFMA in policy.features:
         changed |= push_negations(function)
     changed |= apply_rewrites(
         x86_lowering_rewrites(policy),
-        X86LoweringContext(function, layout),
+        RewriteContext(function),
         fixpoint=True,
     )
     # Expanded constant expressions may have exposed more of them.

@@ -1341,18 +1341,27 @@ key installs one at the head of the chains of `I_Call` and `I_BuiltinCall`,
 which looks up the call's `callee_name()` and runs the selected chain, so a
 call tries its callee chain before the other rules of its opcode. The
 runners therefore dispatch by operation name alone.
-Callbacks that return False must leave MIR unchanged. Registered callbacks
-rely on their opcode/callee keys and do not repeat those guards; they retain
-eligibility checks for types, target features, bundles and other semantics.
-Shared matchers used outside dispatch still check their own input domains.
+Callbacks that return False must leave MIR unchanged. A registered callback
+may rely on its opcode/callee keys; it keeps the eligibility checks for
+types, target features, bundles and other semantics. Many still test their
+own opcode as well, as `rewrite_generic_mir`'s rules do: redundant under
+their keys, but it keeps a rule correct where it is also called outside the
+registry. Shared matchers used outside dispatch check their own input
+domains.
 
 `apply_rewrites(rewrites, ctx, fixpoint=False)` runs over `ctx.function`; it
-snapshots each block's operations when it reaches that block. Emitted operations in that
-block wait for another scan; operations added to a later block can be visited
-in the current scan. An erased snapshot entry is named `INVALID`, which has no
-rules, so dispatch skips it without a further check. Fixpoint mode repeats
-complete function scans until none changes anything, preserving the old
-lowering loops' order rather than using a worklist. Callbacks must converge.
+snapshots the blocks at the start of each scan and each block's operations
+when it reaches that block. Emitted operations in that block wait for
+another scan, as do blocks a rule adds; operations added to a later block
+can be visited in the current scan. An erased snapshot entry is named
+`INVALID`, which has no rules, so dispatch skips it without a further check.
+Fixpoint mode repeats complete function scans until none changes anything,
+preserving the old lowering loops' order rather than using a worklist.
+Callbacks must converge: after a fixed number of scans the runner raises,
+naming the operations whose rules still changed something, rather than
+looping on rules that undo each other. `rewrite_calls()` refuses a registry
+with rules for operations other than calls, which it would never run; a
+builtin call that branches and an invoke get no callee rules.
 
 `RewriteContext` holds the function and lazy shared `BlockNames`. Passes can
 derive contexts with layout or policy state, and bind callback parameters

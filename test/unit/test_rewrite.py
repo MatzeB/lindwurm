@@ -460,3 +460,33 @@ def test_single_scan_snapshots_each_block_when_reached() -> None:
     assert ctx.seen == ["add", "sub", "sub"]
     assert not apply_rewrites(rewrites, ctx)
     _verify(function)
+
+
+def _add_to_sub(_ctx: RewriteContext, operation: Operation) -> bool:
+    replace_pure(
+        operation, emit_before(operation, ops.I_Sub, I64, g.data_inputs(operation))
+    )
+    return True
+
+
+def _sub_to_add(_ctx: RewriteContext, operation: Operation) -> bool:
+    replace_pure(
+        operation, emit_before(operation, ops.I_Add, I64, g.data_inputs(operation))
+    )
+    return True
+
+
+def test_fixpoint_of_rules_that_undo_each_other_raises() -> None:
+    function = _function(ARITHMETIC)
+    rewrites = Rewrites[RewriteContext]()
+    rewrites.on_operation(ops.I_Add, _add_to_sub)
+    rewrites.on_operation(ops.I_Sub, _sub_to_add)
+    with pytest.raises(RuntimeError, match="did not settle"):
+        apply_rewrites(rewrites, RewriteContext(function), fixpoint=True)
+
+
+def test_rewrite_calls_refuses_rules_of_other_operations() -> None:
+    rewrites = Rewrites[RewriteContext]()
+    rewrites.on_operation(ops.I_Add, _add_to_sub)
+    with pytest.raises(ValueError, match="only call rules"):
+        rewrite_calls(rewrites, RewriteContext(_function()))

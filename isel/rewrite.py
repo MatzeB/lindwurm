@@ -27,8 +27,13 @@ from isel.calls import callee_name
 from isel.split_block import BlockNames
 from mir.mifunction import MIFunction
 
-# The operations whose rules include those of their callee's name.
+# The operations whose rules include those of their callee's name. A
+# builtin call that branches and an invoke have no callee rules.
 _CALLS = (ops.I_Call, ops.I_BuiltinCall)
+# The fixpoint scans after which apply_rewrites() gives up: twenty times
+# the most that any function of the tests and a sample of llvm-test-suite
+# needed (5) on 2026-10-31.
+_MAX_SCANS = 100
 
 
 @dataclass(slots=True)
@@ -158,20 +163,28 @@ def apply_rewrites[C: RewriteContext](
 
     This retains the old lowering loop's order: each block is snapshotted as
     it is reached, rather than snapshotting the entire function up front.
-    New operations in the current block wait for a later scan. The first
-    successful rule wins for each operation.
+    New operations in the current block wait for a later scan, and so do
+    blocks a rule adds. The first successful rule wins for each operation.
+    A fixpoint that has not settled after `_MAX_SCANS` scans raises, naming
+    the operations whose rules still changed something: rules that undo
+    each other would otherwise run forever.
     """
     changed = False
-    while True:
-        again = False
-        for block in ctx.function:
+    for _ in range(_MAX_SCANS if fixpoint else 1):
+        rewritten: list[OperationName] = []
+        for block in tuple(ctx.function.blocks):
             for operation in tuple(block.operations):
-                rules = rewrites.rules(operation.name)
+                name = operation.name
+                rules = rewrites.rules(name)
                 if rules and _apply(ctx, operation, rules):
-                    again = True
-        changed |= again
-        if not fixpoint or not again:
+                    rewritten.append(name)
+        if not rewritten:
             return changed
+        changed = True
+        if not fixpoint:
+            return changed
+    names = ", ".join(sorted({name.name for name in rewritten}))
+    raise RuntimeError(f"Rewrites did not settle in {_MAX_SCANS} scans: {names}")
 
 
 def rewrite_calls[C: RewriteContext](rewrites: Rewrites[C], ctx: C) -> bool:
@@ -182,6 +195,10 @@ def rewrite_calls[C: RewriteContext](rewrites: Rewrites[C], ctx: C) -> bool:
     results run one registry after the other with the same context, which
     keeps sharing its block names.
     """
+    others = [name for name in rewrites._operations if name not in _CALLS]
+    if others:
+        names = ", ".join(sorted(name.name for name in others))
+        raise ValueError(f"rewrite_calls() runs only call rules, not {names}")
     calls = [
         operation
         for block in ctx.function
