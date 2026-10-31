@@ -44,6 +44,53 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+
+## 2026-10-31: restore tail-return ordering in call preparation
+
+Implementation `42834cd6`, against the last pushed compiler `0bd86409`.
+The frozen full-suite audit compares that baseline with the pre-fix compiler
+`222b1796`; this entry records the focused validation of the ordering fix.
+Compiler-source hash of the fix:
+`0c1b00d0a1b4b9cef7274098d6d70c07f586d4f1315898ce2b09ce82c102e685`.
+
+Inputs: llvm-test-suite `4eee8855ad0dcf5683cb11822314401ea7ea1617`,
+pinned LLVM/clang 23.1.0, the harness's `SUITE_FLAGS` and `-march=native`.
+Each revision compiles exactly the same saved LLVM IR with Python 3.14.2 and
+`PYTHONHASHSEED=0`, with no extra backend options. Comparison is byte-for-byte
+assembly, including labels and CFI. No linking, workload execution, profiling
+or timing is part of this check.
+
+The merged call-rewrite stage expanded tail-marked `llvm.memset` before
+`duplicate_returns_for_tail_calls` could copy its shared return. In Google
+Benchmark's `string_util.cc`, `StrSplit` consequently set up its frame even
+on the empty-string path. Splitting the registered rewrites around return
+duplication restores the order: scalar libcalls, memcmp, return duplication,
+memory intrinsics, masked memory. The full `string_util.cc` assembly matches
+the baseline exactly again, including the frame-free empty-string path.
+
+**Focused corpus:** all 192 translation units across 57 CMake targets produce
+identical assembly. The input selection covers tail memcpy, memset, memmove,
+masked operations, sqrt/sqrtf, and memcmp/bcmp shapes; categories overlap.
+It includes all nine counterexamples available when the sample was frozen:
+`string_util.cc`, JM `image.c`, Lua `lcode.c`, Ogg `oggenc.c`, SQLite
+`sqlite3.c`, AMGmk `hypre_error.c`, and Bullet `btSoftBody.cpp`,
+`btSoftBodyConcaveCollisionAlgorithm.cpp`, `btTetrahedronShape.cpp`.
+The subsequent PAQ8p counterexample matches too: 193 units across 58 targets
+checked in total, with no remaining assembly differences in this corpus.
+Further differences from the still-running frozen audit are checked
+separately against this same compiler snapshot.
+
+The MIR regressions in `test/x86/calls/tail_memory_returns.mi` cover tail
+memset and variable-mask stores before a shared return, plus memcmp expansion
+before return duplication. `tail_memory_returns_asm.mi` guards the frame-free
+memory paths. Existing MIR and assembly expectation bodies are unchanged;
+capture selectors and verbose stage indices name the two preparation stages.
+
+Manifests, compiler identities, scripts, paired assemblies, input hashes and
+logs: `~/bench_reports_keep/codex2_tail_order/`. The original full audit stays
+separate from this supplemental compiler and retains its pre-fix differences.
+
+
 ## 2026-10-30: keyed generic-MIR lowering dispatch (compiler CPU)
 
 Branch `codex_2_rewrite_ops`, implementation `c084d773`, against
