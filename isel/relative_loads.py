@@ -17,7 +17,7 @@ from mir.mistate import input_state, type_state
 
 from . import generic_ops as ops
 from . import matchers as g
-from .rewrite import emit_before
+from .rewrite_utils import emit_before
 
 
 def _index(anchor: Operation, value: Value, index_type: IntegerType) -> Value:

@@ -10,11 +10,11 @@ from ir.ir import Operation
 from isel import generic_ops
 from isel import matchers as g
 from isel.lower_memops import memory_intrinsic_routine
-from isel.rewrite import emit_before
+from isel.rewrite_utils import emit_before
 from llvm_ir.instructions import TailCallKind
 from llvm_ir.types import FunctionType, IntegerType, PointerType
 
-from .rewrite import declare_function
+from .rewrite_utils import declare_function
 
 
 def expand_memory_intrinsic(

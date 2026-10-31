@@ -136,14 +136,14 @@ the dominator tree, uses backwards), and each needs what the one before it
 left. Fusing their loops would change the order in which they create and
 name blocks, and the assembly with it. A merged pass therefore runs its
 passes one after the other, unchanged, and verifies once, after the last.
-The x86 call-preparation stages each use `isel.rewriter.rewrite_calls` to
+The x86 call-preparation stages each use `isel.rewrite.rewrite_calls` to
 collect calls and dispatch registered callbacks. `x86_rewrite_libcalls` runs
 scalar libcalls and memcmp; `duplicate_returns_for_tail_calls` follows it;
 `x86_rewrite_memory_calls` then expands memory intrinsics and masked accesses.
 This boundary lets return duplication see the cold sqrt calls and intact
 memory calls with tail markers. Family priorities preserve expansion and
 block-naming order within each snapshot (doc/isel.md, "Registered rewrites").
-The registry and its generic runners live in `isel/rewriter.py`; the x86
+The registry and its generic runners live in `isel/rewrite.py`; the x86
 stages and policy selection live in `x86/isel/call_rewrites.py`. The operation
 runner uses per-block snapshots and can repeat whole-function scans to a
 fixpoint; each call-preparation stage uses a single call snapshot.

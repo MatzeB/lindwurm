@@ -20,7 +20,7 @@ from isel.lower_memops import (
     MemoryLoweringPolicy,
     lower_memory_intrinsics,
 )
-from isel.rewrite import as_value
+from isel.rewrite_utils import as_value
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function

@@ -10,7 +10,7 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
-from isel.rewrite import set_attribute
+from isel.rewrite_utils import set_attribute
 from llvm_ir.instructions import LandingPadClause
 from llvm_parse.parser import parse
 from mir.mifunction import MIFunction, successor_probabilities

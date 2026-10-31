@@ -30,7 +30,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
-from isel.rewrite import emit_before
+from isel.rewrite_utils import emit_before
 from mir.mifunction import MIFunction
 
 

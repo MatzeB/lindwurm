@@ -31,7 +31,7 @@ from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType, type_state
 
 from . import generic_ops as ops
-from .rewrite import emit
+from .rewrite_utils import emit
 
 
 def end_infinite_loops(function: MIFunction) -> None:

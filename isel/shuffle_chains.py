@@ -34,7 +34,7 @@ from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite import as_value, emit_before, replace_pure
+from isel.rewrite_utils import as_value, emit_before, replace_pure
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     Constant,

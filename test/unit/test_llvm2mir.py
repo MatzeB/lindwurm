@@ -28,7 +28,7 @@ from isel.generic_ops import (
 )
 from isel.generic_rewrite import rewrite_generic_mir
 from isel.llvm2mir import LLVM_TO_GENERIC
-from isel.rewrite import as_value
+from isel.rewrite_utils import as_value
 from llvm_ir.basic_block import Instruction
 from llvm_ir.constants import (
     Constant,

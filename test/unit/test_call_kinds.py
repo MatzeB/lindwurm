@@ -17,7 +17,7 @@ from isel.generic_ops import (
     CallProperties,
     InlineAsmCallProperties,
 )
-from isel.rewrite import as_value, emit_before, set_attribute
+from isel.rewrite_utils import as_value, emit_before, set_attribute
 from isel.simplify.constant_range import ConstantRange, annotated_range
 from isel.simplify.context import SimplifyContext
 from isel.simplify.value_tracking import is_known_nonzero, is_noalias_call

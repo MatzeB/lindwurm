@@ -7,7 +7,7 @@ import pytest
 from ir.ir import Block
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite import emit
+from isel.rewrite_utils import emit
 from isel.split_block import BlockNames, split_after
 from llvm_ir.types import typ_void
 from mir.mifunction import (

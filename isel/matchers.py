@@ -3,7 +3,7 @@
 Patterns operate on Operation and Value directly. These
 helpers share opcode tests, logical types, and typed property queries;
 LLVM constants are inspected only as opaque operation payloads. Construction
-helpers, including wrapping LLVM constants, live in isel/rewrite.py.
+helpers, including wrapping LLVM constants, live in isel/rewrite_utils.py.
 Value queries accept SSA values only. data_inputs() takes an Operation and
 returns its non-state operands. Pass a specific result to value queries;
 void operations have no data result.

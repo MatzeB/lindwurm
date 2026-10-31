@@ -12,7 +12,7 @@ from ir.ir import Operation, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
-from isel.rewrite import declare_function, emit_before, set_attribute
+from isel.rewrite_utils import declare_function, emit_before, set_attribute
 from llvm_ir.constants import Constant, ConstantExpr, ConstantExprOpcode, ConstantInt
 from llvm_ir.instructions import FLAG_NSW, FLAG_NUW, Predicate
 from llvm_ir.types import (

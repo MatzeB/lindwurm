@@ -24,7 +24,7 @@ from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite import as_value, emit, emit_before
+from isel.rewrite_utils import as_value, emit, emit_before
 from isel.switch import (
     AffineResult,
     BitTests,

@@ -12,7 +12,7 @@ from isel import matchers as g
 from isel.cse import ConstantCSE, cse_constants
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.llvm2mir import llvm2mir
-from isel.rewrite import as_value
+from isel.rewrite_utils import as_value
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantPointerNull
 from llvm_ir.types import IntegerType, PointerType, typ_double
 from llvm_parse.parser import parse

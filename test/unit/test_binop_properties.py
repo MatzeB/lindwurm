@@ -12,7 +12,7 @@ from isel import generic_ops as ops
 from isel.generic_ops import BinOpProperties, CastProperties, LLVMValueType
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import LLVM_TO_GENERIC
-from isel.rewrite import emit_before, set_attribute
+from isel.rewrite_utils import emit_before, set_attribute
 from llvm_ir.instructions import (
     ALLOWED_FLAGS,
     FAST_MATH_FLAGS,

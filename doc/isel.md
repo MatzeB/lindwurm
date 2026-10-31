@@ -704,7 +704,7 @@ an operation result or a block argument. Payload, type, constant-bit, mask, and
 single-input queries take SSA values only. `data_inputs()` takes an operation
 and returns its non-state operands. Operation callers pass explicit data results
 to value queries; void calls use their function type for the return type.
-`isel/rewrite.py` owns construction and
+`isel/rewrite_utils.py` owns construction and
 mutation helpers. Its builders accept LLVM constants for convenience, wrapping
 them in MIR definitions before adding operands. Opaque LLVM constants/globals
 and retained non-SSA attributes remain frontend payloads; their instruction
@@ -1329,7 +1329,7 @@ inline-assembly callee-value operation.
 
 ## Registered rewrites
 
-`isel/rewriter.py:Rewrites` dispatches unscheduled generic MIR by operation
+`isel/rewrite.py:Rewrites` dispatches unscheduled generic MIR by operation
 name (`on_operation`), exact callee name (`on_call`) or longest callee-name
 prefix (`on_call_prefix`). Each key has an ordered callback chain; the first
 True wins. Callee keys are dispatched by an operation rule: the first callee
@@ -1358,7 +1358,7 @@ gets: `callee_name()` (the builtin's typed property or the direct callee's
 name), `direct_callee()`, and the library-call eligibility of
 `library_function()`, `call_writes_memory()` and `builtin_disabled()`, each
 read from the call itself rather than a cached lookup; value builders and
-replacements are in `isel/rewrite.py`, the state-edge queries in
+replacements are in `isel/rewrite_utils.py`, the state-edge queries in
 `mir/mistate.py`.
 
 The x86 `lower_x86_mir` pass uses operation and intrinsic keys with fixpoint
@@ -1369,8 +1369,8 @@ its `GenericRewriteContext` derives from the shared base.
 
 ### Call preparation
 
-`isel/rewriter.py:rewrite_calls(function, rewrites)` runs a call-preparation
-snapshot over unscheduled generic MIR, before vector and scalar legalization. Targets construct a `Rewrites` registry and choose which
+`isel/rewrite.py:rewrite_calls(function, rewrites)` runs a
+call-preparation snapshot over unscheduled generic MIR, before vector and scalar legalization. Targets construct a `Rewrites` registry and choose which
 families and policies to register. The registry has exact callee keys
 (`on_call`) and overloaded-intrinsic prefixes (`on_call_prefix`). An exact
 key wins; otherwise the longest matching prefix wins. Callbacks for that key
@@ -1399,8 +1399,8 @@ comparisons, ordinary/inline memory intrinsics and masked accesses. Their
 existing `FastSqrt`, `MemCmpPolicy`, `MemoryLoweringPolicy` and
 `MaskedMemoryLegality` hooks still decide eligibility and expansion. Targets
 can register a subset or their own callbacks. Common value construction,
-alignment and constant-source helpers live in `isel/rewrite.py` rather than a
-sibling pass.
+alignment and constant-source helpers live in `isel/rewrite_utils.py` rather
+than a sibling pass.
 
 The x86 pipeline uses two named stages in `x86/isel/call_rewrites.py`:
 `x86_rewrite_libcalls` registers scalar math libcalls followed by memcmp, then
@@ -1821,8 +1821,8 @@ The costs:
 ## Expression expansion before legalization
 
 `isel/expand.py` supplies pure expression builders; `isel/libcalls.py` supplies
-ordinary call builders. `isel/rewrite.py` inserts replacements in the anchor's
-real block and replaces data/state uses. There are no temporary blocks owned by
+ordinary call builders. `isel/rewrite_utils.py` inserts replacements in the
+anchor's real block and replaces data/state uses. There are no temporary blocks owned by
 instruction selection and no special state anchor for replacement calls.
 
 A target chooses expansions in a MIR pass before ABI planning and scalar

@@ -39,7 +39,8 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import library_function
 from isel.generic_ops import CompareProperties, LLVMValueType
-from isel.rewrite import (
+from isel.rewrite import RewriteContext, Rewrites
+from isel.rewrite_utils import (
     argument_alignment,
     as_value,
     constant_source,
@@ -47,7 +48,6 @@ from isel.rewrite import (
     emit,
     insert_before,
 )
-from isel.rewriter import RewriteContext, Rewrites
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import Constant, ConstantInt, ConstantVector

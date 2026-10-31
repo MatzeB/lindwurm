@@ -54,8 +54,8 @@ from isel import matchers as g
 from isel.calls import builtin_name, callee_properties
 from isel.gather import form_gather
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
-from isel.rewrite import as_value, declare_function, emit, memory_attributes
-from isel.rewriter import RewriteContext, Rewrites, rewrite_calls
+from isel.rewrite import RewriteContext, Rewrites, rewrite_calls
+from isel.rewrite_utils import as_value, declare_function, emit, memory_attributes
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import (
     Constant,

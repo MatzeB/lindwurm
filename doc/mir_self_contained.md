@@ -109,7 +109,7 @@ not supply them.
 Selected x86 operands carry decoded `SymbolName` references. The emitter
 uses module data to choose symbol spelling and relocations. Lowering can
 introduce declarations for runtime routines and intrinsics through
-`isel/rewrite.py:declare_function()`. A name without a declaration in data
+`isel/rewrite_utils.py:declare_function()`. A name without a declaration in data
 can be represented by a detached external declaration.
 
 Generic scalar constants use `IConstProperties` and `FConstProperties`;

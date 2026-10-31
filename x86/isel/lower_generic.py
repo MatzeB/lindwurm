@@ -37,7 +37,8 @@ from isel.expand import (
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.libcalls import expand_memory_intrinsic
 from isel.negation import push_negations
-from isel.rewrite import (
+from isel.rewrite import RewriteContext, Rewrites, apply_rewrites
+from isel.rewrite_utils import (
     as_value,
     declare_function,
     emit,
@@ -46,7 +47,6 @@ from isel.rewrite import (
     replace_call,
     replace_pure,
 )
-from isel.rewriter import RewriteContext, Rewrites, apply_rewrites
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     Constant,

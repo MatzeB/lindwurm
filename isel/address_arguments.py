@@ -15,7 +15,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.address_uses import only_addressed
 from isel.generic_ops import LLVMValueType
-from isel.rewrite import as_value, emit_before
+from isel.rewrite_utils import as_value, emit_before
 from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction

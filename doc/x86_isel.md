@@ -758,7 +758,7 @@ of structs selects member by member, as SelectionDAG splits it
 operations belong to the original MIR CFG.
 
 `x86_lowering_rewrites(policy)` registers the local rules with
-`isel/rewriter.py:Rewrites`. `lower_x86_mir` supplies `X86LoweringContext`
+`isel/rewrite.py:Rewrites`. `lower_x86_mir` supplies `X86LoweringContext`
 (function and module layout) and runs complete scans to a fixpoint. Dynamic
 allocas, subtracted constant divisions and FMA negation preparation precede
 that runner; TLS lowering follows it after constant expansion. Its public

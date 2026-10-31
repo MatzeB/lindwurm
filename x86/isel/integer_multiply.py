@@ -11,7 +11,7 @@ from ir.ir import OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite import declare_function, emit_before, replace_pure
+from isel.rewrite_utils import declare_function, emit_before, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType
 from mir.mifunction import MIFunction

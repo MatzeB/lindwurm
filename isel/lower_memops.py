@@ -22,7 +22,8 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name
-from isel.rewrite import (
+from isel.rewrite import RewriteContext, Rewrites, rewrite_calls
+from isel.rewrite_utils import (
     argument_alignment,
     as_value,
     constant_source,
@@ -30,7 +31,6 @@ from isel.rewrite import (
     insert_before,
     memory_attributes,
 )
-from isel.rewriter import RewriteContext, Rewrites, rewrite_calls
 from llvm_ir.constant_bytes import constant_global_bytes
 from llvm_ir.constants import (
     Constant,

@@ -12,7 +12,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.lower_switch import lower_switches
 from isel.mir_bounds import unsigned_upper_bound
-from isel.rewrite import as_value
+from isel.rewrite_utils import as_value
 from llvm_ir.constants import ConstantInt
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse

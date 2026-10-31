@@ -51,7 +51,7 @@ from isel.generic_ops import (
 )
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
-from isel.rewrite import as_value, emit_before, insert_before, replace_pure
+from isel.rewrite_utils import as_value, emit_before, insert_before, replace_pure
 from llvm_ir.constants import (
     BINARY_OPCODES,
     CAST_OPCODES,
@@ -88,7 +88,7 @@ from mir.mioperation import MIOperationName
 from mir.mistate import optional_input_state, state_result, type_state
 from mir.state_join import join_states
 
-from .rewrite import declare_function
+from .rewrite_utils import declare_function
 from .vector_saturation import (
     expand_saturating_arithmetic,
     form_saturating_arithmetic,

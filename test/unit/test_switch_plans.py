@@ -14,7 +14,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.cse import cse_constants
 from isel.llvm2mir import llvm2mir
-from isel.rewrite import as_value
+from isel.rewrite_utils import as_value
 from isel.switch import (
     AffineResult,
     BitTests,

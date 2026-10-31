@@ -55,7 +55,7 @@ from isel import generic_ops
 from isel import matchers as g
 from isel.generic_ops import AllocaProperties, BuiltinCallProperties
 from isel.isel import Forward, isel_map_value, isel_parent
-from isel.rewrite import as_value, emit, insert_before, set_operand
+from isel.rewrite_utils import as_value, emit, insert_before, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType

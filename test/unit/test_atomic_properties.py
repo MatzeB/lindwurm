@@ -12,7 +12,7 @@ from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.gather import form_gather
-from isel.rewrite import set_attribute
+from isel.rewrite_utils import set_attribute
 from llvm_ir.instructions import ATOMIC_RMW_OPERATIONS, AtomicOrdering
 from llvm_ir.types import VectorType
 from llvm_parse.parser import parse

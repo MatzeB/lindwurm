@@ -62,7 +62,7 @@ from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
-from isel.rewrite import as_value, insert_before
+from isel.rewrite_utils import as_value, insert_before
 from isel.vector_legalize import vector_components
 from llvm_ir.constants import (
     Constant,
@@ -88,7 +88,7 @@ from mir.mifunction import MIFunction
 from mir.mioperation import MIOperationName
 from mir.mistate import type_state
 
-from .rewrite import declare_function
+from .rewrite_utils import declare_function
 
 
 class MaskTarget:

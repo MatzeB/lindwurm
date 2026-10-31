@@ -38,7 +38,7 @@ from isel.generic_ops import (
     LLVMValueType,
     MemoryAccessProperties,
 )
-from isel.rewrite import as_value, emit, emit_before, replace_pure
+from isel.rewrite_utils import as_value, emit, emit_before, replace_pure
 from llvm_ir.constants import (
     Constant,
     ConstantExpr,

@@ -10,14 +10,14 @@ import pytest
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel import rewriter
+from isel import rewrite
 from isel.calls import callee_name, direct_callee, library_function
 from isel.lower_memops import register_memory_intrinsics
 from isel.masked_memory import register_masked_memory
 from isel.memcmp import register_memcmp
 from isel.partial_libcalls import register_partial_libcalls
-from isel.rewrite import as_value, emit_before, replace_call, replace_pure
-from isel.rewriter import RewriteContext, Rewrites, apply_rewrites, rewrite_calls
+from isel.rewrite import RewriteContext, Rewrites, apply_rewrites, rewrite_calls
+from isel.rewrite_utils import as_value, emit_before, replace_call, replace_pure
 from isel.split_block import BlockNames
 from llvm_ir.function import Function
 from llvm_ir.types import FunctionType, IntegerType
@@ -131,7 +131,7 @@ def _unexpected_names(_function: MIFunction) -> BlockNames:
 def test_no_match_or_indirect_call_does_not_create_block_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(rewriter, "BlockNames", _unexpected_names)
+    monkeypatch.setattr(rewrite, "BlockNames", _unexpected_names)
     function = _function()
     assert not rewrite_calls(function, Rewrites[RewriteContext]())
     rewrites = Rewrites[RewriteContext]()

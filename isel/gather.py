@@ -42,7 +42,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import GatherProperties, GetElementPtrProperties, LLVMValueType
-from isel.rewrite import as_value
+from isel.rewrite_utils import as_value
 from llvm_ir.constants import (
     Constant,
     ConstantInt,

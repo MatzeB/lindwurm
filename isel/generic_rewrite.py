@@ -63,7 +63,7 @@ from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .relative_loads import rewrite_relative_load
-from .rewriter import RewriteContext
+from .rewrite import RewriteContext
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores
 

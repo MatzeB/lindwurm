@@ -29,7 +29,7 @@ the task complete.
 | `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction, `branch_probability.py` LLVM's static branch probabilities |
 | `llvm_transform/` | Transformations of LLVM IR before transfer: loop strength reduction (`strength_reduction.py`, with `lsr_formula.py`'s formulas, costs and target policy interface and `lsr_expand.py`'s expander), LoopSimplify form and LCSSA (`loop_simplify.py`), and the fixed counter rewrites used without a policy (`induction.py`); the x86 policy is `x86/strength_reduction.py` |
 | `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions (`register.py`), symbol references (`symbol.py`), `verify.py`, `print.py` |
-| `isel/` | LLVM-to-MIR transfer, target-independent instruction selection and legalization, typed generic operation properties (`generic_ops.py`) and field verification (`generic_verify.py`), ordered operation/callee rewrites (`rewriter.py`), calling-convention model (`calling_convention.py`) |
+| `isel/` | LLVM-to-MIR transfer, target-independent instruction selection and legalization, typed generic operation properties (`generic_ops.py`) and field verification (`generic_verify.py`), ordered operation/callee rewrite rules and their runners (`rewrite.py`), the builders those rules use (`rewrite_utils.py`), calling-convention model (`calling_convention.py`) |
 | `scheduler/` | Target-independent scheduling, edge moves, tail duplication and block layout |
 | `regalloc/` | Target-independent register allocation, liveness and edge reconciliation; `regalloc.py` owns `CommutationInfo` |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
@@ -109,14 +109,16 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 
 `llvm2mir` separates ordinary, builtin and inline-assembly calls (including
 explicit builtin/assembly branch-call kinds), and normalizes infinite loops
-before returning; there is no separate normalization stage. The two stages in
-`x86/isel/call_rewrites.py` use `isel/rewriter.py:rewrite_calls` with separate
-registries: scalar libcalls then memcmp, followed by tail-return duplication,
+before returning; there is no separate normalization stage. The two stages
+in `x86/isel/call_rewrites.py` use `isel/rewrite.py:rewrite_calls` with
+separate registries: scalar libcalls then memcmp, followed by tail-return duplication,
 then memory intrinsics and masked accesses. Return duplication sees the cold
 sqrt calls and tail memory calls before expansion. Unread-load removal remains
-separate. `isel/rewriter.py` supplies
-ordered operation/callee rules and optional whole-function fixpoint scans;
-`lower_x86_mir` uses `x86_lowering_rewrites(policy)` with that runner.
+separate. `isel/rewrite.py` supplies ordered operation/callee rules
+and their runners, `apply_rewrites()` with optional whole-function fixpoint
+scans among them; `lower_x86_mir` uses it with
+`x86_lowering_rewrites(policy)`, and the rule bodies build with
+`isel/rewrite_utils.py`.
 See `cg_test.py:cg_function()`
 for the active usage.
 Each MIR pass result is checked by `check_function()` from `mir/verify.py`;

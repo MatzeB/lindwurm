@@ -10,7 +10,7 @@ import pytest
 
 from ir.ir import Block, Operation, OperationName
 from isel import generic_ops as ops
-from isel.rewrite import set_attribute
+from isel.rewrite_utils import set_attribute
 from llvm_ir.instructions import DbgRecord
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.parser import parse

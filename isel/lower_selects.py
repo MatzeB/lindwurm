@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
-from isel.rewrite import emit
+from isel.rewrite_utils import emit
 from llvm_ir.types import IntegerType, VectorType, typ_i1, typ_void
 from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import (

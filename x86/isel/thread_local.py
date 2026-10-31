@@ -17,7 +17,7 @@ from __future__ import annotations
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite import emit_before, replace_pure
+from isel.rewrite_utils import emit_before, replace_pure
 from llvm_ir.globals import GlobalValue
 from llvm_ir.target import ObjectFormat
 from llvm_ir.thread_local import ThreadLocalMode

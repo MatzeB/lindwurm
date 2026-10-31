@@ -14,7 +14,7 @@ from isel import matchers as g
 from isel.generic_ops import LoadProperties, MemoryAccessProperties, StoreProperties
 from isel.generic_simplify import simplify, simplify_context
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.rewrite import emit_before
+from isel.rewrite_utils import emit_before
 from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType

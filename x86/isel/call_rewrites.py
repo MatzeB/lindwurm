@@ -13,7 +13,7 @@ from isel.lower_memops import register_memory_intrinsics
 from isel.masked_memory import register_masked_memory
 from isel.memcmp import register_memcmp
 from isel.partial_libcalls import register_partial_libcalls
-from isel.rewriter import RewriteContext, Rewrites, rewrite_calls
+from isel.rewrite import RewriteContext, Rewrites, rewrite_calls
 from mir.mifunction import MIFunction
 from x86.isel.lower_generic import x86_fast_sqrt
 from x86.isel.memops import (

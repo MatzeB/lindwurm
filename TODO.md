@@ -1963,8 +1963,8 @@ share in general: each collects its own operations, iterates to a fixpoint, or w
 postorder, over the dominator tree or backwards, and each needs what the one
 before left. Merged passes (doc/passes.md) therefore run them as before and
 verify once. Each call-preparation boundary uses a snapshot and a
-target-selected registry in `isel.rewriter.rewrite_calls`; family priorities
-preserve block creation order within each boundary. Other merged passes keep their stages for `--run-pass`, `--start-*`,
+target-selected registry in `isel.rewrite.rewrite_calls`; family
+priorities preserve block creation order within each boundary. Other merged passes keep their stages for `--run-pass`, `--start-*`,
 `--stop-*` and `--print-*`, which most of their `.mi` tests use.
 
 Merged:
@@ -1997,7 +1997,7 @@ Left, and why:
   default at this stage of development. Make verification cheaper, not
   optional.
 - Call preparation now shares one call snapshot with family priorities.
-  `lower_x86_mir` also uses the shared `isel/rewriter.py` runner with
+  `lower_x86_mir` also uses the shared `isel/rewrite.py` runner with
   operation/callee keys and complete fixpoint rescans; every local rule has
   a key, with no unkeyed fallback. Optional follow-up: audit
   `rewrite_generic_mir`'s rule domains and register them per opcode,

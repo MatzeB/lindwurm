@@ -10,7 +10,7 @@ import pytest
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.rewrite import emit_before, set_attribute
+from isel.rewrite_utils import emit_before, set_attribute
 from llvm_ir.instructions import FAST_MATH_FLAGS, FLAG_NNAN, FLAG_NSW, FLAG_NSZ
 from llvm_ir.types import typ_double
 from llvm_parse.parser import parse

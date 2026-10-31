@@ -15,7 +15,7 @@ from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, CompareProperties, LLVMValueType
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.permuted_reductions import reduce_without_permutations
-from isel.rewrite import declare_function, emit_before, replace_pure
+from isel.rewrite_utils import declare_function, emit_before, replace_pure
 from isel.shuffle_chains import compose_shuffle_chains
 from isel.vector_intrinsics import expand_vector_intrinsics
 from isel.vector_legalize import (

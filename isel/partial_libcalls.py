@@ -55,8 +55,14 @@ from isel.calls import (
     specialize_call,
 )
 from isel.generic_ops import LLVMValueType
-from isel.rewrite import as_value, declare_function, emit, emit_before, insert_before
-from isel.rewriter import RewriteContext, Rewrites
+from isel.rewrite import RewriteContext, Rewrites
+from isel.rewrite_utils import (
+    as_value,
+    declare_function,
+    emit,
+    emit_before,
+    insert_before,
+)
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import ConstantFP
 from llvm_ir.instructions import Predicate
