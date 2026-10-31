@@ -209,7 +209,7 @@ def masked_signature(
     `pointer`; the other parameters keep theirs."""
     kind = masked_kind(call)
     assert kind is not None
-    old = g.attr(call, "function_type")
+    old = g.call_properties(call).function_type
     parameters = list(old.parameter_types)
     stored = kind in (MaskedKind.STORE, MaskedKind.SCATTER)
     if stored:
@@ -240,9 +240,9 @@ def set_masked_mask(call: Operation, mask: Value) -> None:
     call.operands[_mask_index(call)].set(mask)
     properties = call.properties
     assert isinstance(properties, BuiltinCallProperties)
-    properties.attributes["function_type"] = function_type
+    properties.function_type = function_type
     target = declare_function(call, name, function_type)
-    call.properties = callee_properties(target, properties, ops.I_BuiltinCall)
+    call.properties = callee_properties(target, properties)
 
 
 def _emit(
@@ -570,7 +570,7 @@ def rewrite_masked_memory(
     """Keep target-legal accesses; expand the rest without touching masked lanes."""
     layout = ctx.function.data_layout
     lanes = _Lanes(call, layout, callee_name=ctx.callee_name(call))
-    if g.attr(call, "bundles"):
+    if g.call_properties(call).bundles:
         raise ValueError("Masked memory with operand bundles is not supported")
     mask = _constant_mask(lanes.mask)
     plain = mask is not None and all(mask) and not lanes.scattered

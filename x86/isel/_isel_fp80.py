@@ -442,10 +442,10 @@ def intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     arguments = g.call_arguments(call)
     count = 2 if name == "llvm.copysign.f80" else 1
     if (
-        g.attr(call, "function_type").return_type is not typ_x86_fp80
+        g.call_properties(call).function_type.return_type is not typ_x86_fp80
         or len(arguments) != count
         or any(g.value_type(arg) is not typ_x86_fp80 for arg in arguments)
-        or g.attr(call, "function_type").variable_arguments
+        or g.call_properties(call).function_type.variable_arguments
     ):
         raise ValueError(f"Invalid extended-precision intrinsic {name}")
     if name == "llvm.sqrt.f80":

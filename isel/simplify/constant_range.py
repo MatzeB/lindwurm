@@ -403,9 +403,11 @@ def annotated_range(ctx: SimplifyContext, term: Term) -> ConstantRange | None:
         return None
     result = _metadata_range(operation, bits)
     if operation.name in (I_Call, I_BuiltinCall, I_InlineAsmCall):
-        attributes = tuple(g.attr(operation, "return_attributes") or ())
+        attributes = tuple(g.call_properties(operation).return_attributes or ())
         if operation.name is I_BuiltinCall:
-            attributes += tuple(g.attr(operation, "callee_return_attributes") or ())
+            attributes += tuple(
+                g.call_properties(operation).callee_return_attributes or ()
+            )
         else:
             function = callee(operation)
             if function is not None:

@@ -16,8 +16,9 @@ from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.abi_extensions import ABIExtension, ExtensionKind
+from isel.call_properties import CallProperties
 from isel.calling_convention import CallingConvention
-from isel.generic_ops import GenericAttributes, LegalizedScalarType, LLVMValueType
+from isel.generic_ops import LegalizedScalarType, LLVMValueType
 from isel.legalize import extend_before
 from isel.wide_integers import check_wide_integers_lowered
 from llvm_ir.attributes import Attribute
@@ -96,7 +97,7 @@ def _supported_attributes(attributes: tuple[Attribute, ...]) -> bool:
 
 
 def call_argument_attributes(call: Operation, index: int) -> tuple[Attribute, ...]:
-    all_attributes = g.attr(call, "argument_attributes", ())
+    all_attributes = g.call_properties(call).argument_attributes
     attributes = all_attributes[index] if index < len(all_attributes) else ()
     target = g.payload(call.operands[0].value)
     if isinstance(target, Function) and index < len(target.arguments):
@@ -106,7 +107,7 @@ def call_argument_attributes(call: Operation, index: int) -> tuple[Attribute, ..
 
 def _call_return_attributes(call: Operation) -> tuple[Attribute, ...]:
     target = g.payload(call.operands[0].value)
-    return g.attr(call, "return_attributes", ()) + (
+    return g.call_properties(call).return_attributes + (
         target.return_attributes if isinstance(target, Function) else ()
     )
 
@@ -199,9 +200,9 @@ def plan_x86_abi(function: MIFunction) -> None:
                 continue
             call = operation
             if (
-                g.attr(call, "bundles")
-                or g.attr(call, "forwards_variadic_arguments")
-                or g.attr(call, "function_type").variable_arguments
+                g.call_properties(call).bundles
+                or g.call_properties(call).forwards_variadic_arguments
+                or g.call_properties(call).function_type.variable_arguments
                 or not _supported_attributes(_call_return_attributes(call))
                 or any(
                     not _supported_attributes(call_argument_attributes(call, index))
@@ -209,9 +210,9 @@ def plan_x86_abi(function: MIFunction) -> None:
                 )
                 # `tail` and `notail` are hints; a musttail call needs its
                 # own lowering.
-                or g.attr(call, "tail_kind") is TailCallKind.MUSTTAIL
-                or g.attr(call, "calling_convention") not in _C_LIKE_CONVENTIONS
-                or not _scalar_type(g.attr(call, "function_type").return_type)
+                or g.call_properties(call).tail_kind is TailCallKind.MUSTTAIL
+                or g.call_properties(call).calling_convention not in _C_LIKE_CONVENTIONS
+                or not _scalar_type(g.call_properties(call).function_type.return_type)
                 or not all(
                     _scalar_type(g.value_type(arg)) for arg in g.call_arguments(call)
                 )
@@ -219,7 +220,7 @@ def plan_x86_abi(function: MIFunction) -> None:
                 continue
             plan.calls[operation] = ABICallPlan(
                 decide_calling_conv(
-                    g.attr(call, "function_type"),
+                    g.call_properties(call).function_type,
                     for_call=True,
                     argument_types=[
                         g.value_type(arg) for arg in g.call_arguments(call)
@@ -233,7 +234,7 @@ def plan_x86_abi(function: MIFunction) -> None:
                     for index, arg in enumerate(g.call_arguments(call))
                 ),
                 _return_extension(
-                    g.attr(call, "function_type").return_type,
+                    g.call_properties(call).function_type.return_type,
                     _call_return_attributes(call),
                     darwin=darwin,
                 ),
@@ -321,9 +322,7 @@ def _calls(plan: ABIPlan) -> None:
         ):
             continue
         properties = call.properties
-        if not isinstance(properties, GenericAttributes):
-            properties = GenericAttributes(source=properties)
-            call.properties = properties
+        assert isinstance(properties, CallProperties)
         constraints = properties.operand_constraints
         # Parsed generic MIR has explicit unconstrained operand entries.
         assert all(constraint is None for constraint in constraints)

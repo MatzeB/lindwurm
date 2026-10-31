@@ -285,7 +285,10 @@ def select_invoke(ctx: X86ISel, llvm_invoke: Operation) -> Value:
     assert isinstance(state, Value)
     # A struct result is one value per member, which `_isel_call` has put
     # into `aggregate_parts` already; they stand for it on the normal edge.
-    struct = scalar_parts(g.attr(llvm_invoke, "function_type").return_type) is not None
+    struct = (
+        scalar_parts(g.call_properties(llvm_invoke).function_type.return_type)
+        is not None
+    )
     results = (
         ctx.aggregate_parts[g.result_value(llvm_invoke)]
         if struct

@@ -221,7 +221,7 @@ def _selected(ctx: X86ISel, source: Value) -> Value:
 
 
 def _ctlz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
-    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
+    bits = _integer_bits(g.call_properties(llvm_call).function_type.return_type, name)
     block = isel_parent(ctx, llvm_call)
     source: Value = g.call_arguments(llvm_call)[0]
     if bits == 8:
@@ -263,7 +263,7 @@ def select_bit_scan_index(ctx: X86ISel, xor: Operation) -> Value | None:
         name = f"llvm.ctlz.i{bits}"
         if (
             g.callee_name(call) != name
-            or g.attr(call, "bundles")
+            or g.call_properties(call).bundles
             or not _zero_is_poison(call, name)
         ):
             continue
@@ -274,7 +274,7 @@ def select_bit_scan_index(ctx: X86ISel, xor: Operation) -> Value | None:
 
 
 def _cttz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
-    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
+    bits = _integer_bits(g.call_properties(llvm_call).function_type.return_type, name)
     zero_is_poison = _zero_is_poison(llvm_call, name)
     tzcnt = X86Feature.FeatureBMI in ctx.policy.features
     block = isel_parent(ctx, llvm_call)
@@ -295,7 +295,7 @@ def _cttz(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
 
 
 def _ctpop(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
-    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
+    bits = _integer_bits(g.call_properties(llvm_call).function_type.return_type, name)
     if X86Feature.FeaturePOPCNT not in ctx.policy.features:
         raise ValueError(f"{name} without POPCNT has not been expanded")
     source: Value = g.call_arguments(llvm_call)[0]
@@ -307,7 +307,7 @@ def _ctpop(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
 
 
 def _bswap(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
-    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
+    bits = _integer_bits(g.call_properties(llvm_call).function_type.return_type, name)
     (source_value,) = g.call_arguments(llvm_call)
     if bits == 8:
         raise ValueError(f"Invalid {name}")
@@ -324,7 +324,7 @@ def _combine(op: MIOperationName, block: Block, first: Value, second: Value) -> 
 
 
 def _bitreverse(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
-    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
+    bits = _integer_bits(g.call_properties(llvm_call).function_type.return_type, name)
     block = isel_parent(ctx, llvm_call)
     (source_value,) = g.call_arguments(llvm_call)
     if ctx.policy.features & (X86Feature.FeatureGFNI | X86Feature.FeatureSSSE3):
@@ -370,7 +370,7 @@ def _bitreverse(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
 def _with_overflow(
     ctx: X86ISel, llvm_call: Operation, name: str, kind: str
 ) -> tuple[Value, Value]:
-    source_type = g.attr(llvm_call, "function_type").return_type
+    source_type = g.call_properties(llvm_call).function_type.return_type
     if not isinstance(source_type, StructType) or len(source_type.contained_types) != 2:
         raise ValueError(f"Invalid {name}")
     bits = _integer_bits(source_type.contained_types[0], name)
@@ -434,7 +434,7 @@ def _prefetch(ctx: X86ISel, llvm_call: Operation, name: str) -> Value | Forward:
 def _bzhi(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     """`llvm.x86.bmi.bzhi.N(src, index)`: `src` with the bits from `index` up
     cleared."""
-    bits = _integer_bits(g.attr(llvm_call, "function_type").return_type, name)
+    bits = _integer_bits(g.call_properties(llvm_call).function_type.return_type, name)
     if bits not in _BZHI:
         raise ValueError(f"Invalid bzhi intrinsic {name}")
     source, index = (_selected(ctx, v) for v in g.call_arguments(llvm_call))

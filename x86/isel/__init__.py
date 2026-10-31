@@ -1491,8 +1491,8 @@ def _isel_va_builtin(ctx: X86ISel, call: Operation, name: str) -> tuple[Value, N
     arguments = g.call_arguments(call)
     if (
         name not in (stem, stem + ".p0")
-        or g.attr(call, "function_type").return_type is not llvm_typ_void
-        or g.attr(call, "function_type").variable_arguments
+        or g.call_properties(call).function_type.return_type is not llvm_typ_void
+        or g.call_properties(call).function_type.variable_arguments
         or (len(arguments) != (2 if copy else 1))
     ):
         raise ValueError(f"Invalid vararg intrinsic {name}")
@@ -1613,9 +1613,9 @@ def _isel_va_arg(ctx: X86ISel, instruction: Operation) -> tuple[Value, Value]:
 
 
 def _isel_fmuladd(ctx: X86ISel, call: Operation) -> Value:
-    assert g.attr(call, "function_type").return_type is not typ_x86_fp80
+    assert g.call_properties(call).function_type.return_type is not typ_x86_fp80
     assert X86Feature.FeatureFMA in ctx.policy.features
-    width = _float_bits(g.attr(call, "function_type").return_type)
+    width = _float_bits(g.call_properties(call).function_type.return_type)
     block = isel_parent(ctx, call)
     a, b, c, negative_product, negative_addend = fmuladd_operands(call)
     register_form, addend_form, factor_form = FMA_FORMS[
@@ -1727,12 +1727,12 @@ def _isel_builtin(
         # instruction, and lowering left neither without FMA3.
         expected = _MULTIPLY_ADDS[target_name]
         if (
-            g.attr(llvm_call, "function_type").return_type is not expected
+            g.call_properties(llvm_call).function_type.return_type is not expected
             or len(g.call_arguments(llvm_call)) != 3
             or any(
                 g.value_type(arg) is not expected for arg in g.call_arguments(llvm_call)
             )
-            or g.attr(llvm_call, "function_type").variable_arguments
+            or g.call_properties(llvm_call).function_type.variable_arguments
         ):
             raise ValueError(f"Invalid floating-point intrinsic {target_name}")
         result = _isel_fmuladd(ctx, llvm_call)
@@ -1744,10 +1744,10 @@ def _isel_builtin(
     ):
         expected = typ_float if target_name.endswith("f32") else typ_double
         if (
-            g.attr(llvm_call, "function_type").return_type is not expected
+            g.call_properties(llvm_call).function_type.return_type is not expected
             or len(g.call_arguments(llvm_call)) != 1
             or g.value_type(g.call_arguments(llvm_call)[0]) is not expected
-            or g.attr(llvm_call, "function_type").variable_arguments
+            or g.call_properties(llvm_call).function_type.variable_arguments
         ):
             raise ValueError(f"Invalid floating-point intrinsic {target_name}")
         value = g.call_arguments(llvm_call)[0]
@@ -1761,10 +1761,10 @@ def _isel_builtin(
     if (rounding := _rounding_intrinsic(ctx, target_name)) is not None:
         expected, immediate = rounding
         if (
-            g.attr(llvm_call, "function_type").return_type is not expected
+            g.call_properties(llvm_call).function_type.return_type is not expected
             or len(g.call_arguments(llvm_call)) != 1
             or g.value_type(g.call_arguments(llvm_call)[0]) is not expected
-            or g.attr(llvm_call, "function_type").variable_arguments
+            or g.call_properties(llvm_call).function_type.variable_arguments
         ):
             raise ValueError(f"Invalid floating-point intrinsic {target_name}")
         block = isel_parent(ctx, llvm_call)
@@ -1784,8 +1784,8 @@ def _isel_builtin(
     if target_name == "llvm.va_end" or target_name.startswith("llvm.va_end."):
         arguments = g.call_arguments(llvm_call)
         if (
-            g.attr(llvm_call, "function_type").return_type is not llvm_typ_void
-            or g.attr(llvm_call, "function_type").variable_arguments
+            g.call_properties(llvm_call).function_type.return_type is not llvm_typ_void
+            or g.call_properties(llvm_call).function_type.variable_arguments
             or len(arguments) != 1
             or g.pointer_address_space(arguments[0]) is None
         ):
@@ -1848,7 +1848,7 @@ def _isel_builtin(
         return _isel_builtin_state(ctx, llvm_call), None
 
     if _is_discarded_intrinsic(target_name):
-        if g.attr(llvm_call, "function_type").return_type is not llvm_typ_void:
+        if g.call_properties(llvm_call).function_type.return_type is not llvm_typ_void:
             raise ValueError(f"Invalid intrinsic {target_name}")
         # Facts for the optimizer and markers without code, as LLVM's
         # SelectionDAGBuilder discards them: pass the state on, and do not
@@ -1860,8 +1860,10 @@ def _isel_builtin(
             raise Exception(f"Invalid funnel shift intrinsic {target_name}")
         first, second, count = source_operands
         if (
-            g.value_type(first) != g.attr(llvm_call, "function_type").return_type
-            or g.value_type(second) != g.attr(llvm_call, "function_type").return_type
+            g.value_type(first)
+            != g.call_properties(llvm_call).function_type.return_type
+            or g.value_type(second)
+            != g.call_properties(llvm_call).function_type.return_type
         ):
             raise Exception(f"Invalid funnel shift intrinsic {target_name}")
         left = target_name.startswith("llvm.fshl.")
@@ -1894,7 +1896,7 @@ def _call_uses_got(ctx: X86ISel, call: Operation, target: LLVMGlobalValue) -> bo
     under RtLibUseGOT, bypass the PLT. Local callees keep direct branches."""
     if target.dso_local or ctx.policy.object_format is not ObjectFormat.ELF:
         return False
-    if ctx.policy.rtlib_use_got and g.attr(call, "runtime_call"):
+    if ctx.policy.rtlib_use_got and g.call_properties(call).runtime_call:
         return True
     return isinstance(target, LLVMFunction) and any(
         not attribute.is_string and attribute.name == "nonlazybind"
@@ -1923,7 +1925,7 @@ def _isel_call(
     """A call, a tail call, or with `invoke` the call as terminator of its
     block (`x86/isel/_isel_eh.py` adds the edges and maps the result)."""
     if llvm_call.name is generic_ops.I_BuiltinCall:
-        if g.attr(llvm_call, "bundles") and not _is_discarded_intrinsic(
+        if g.call_properties(llvm_call).bundles and not _is_discarded_intrinsic(
             g.callee_name(llvm_call)
         ):
             raise Exception("TODO: Call with operand bundles")
@@ -1936,7 +1938,7 @@ def _isel_call(
     source_operands = g.data_inputs(llvm_call)
     llvm_target = source_operands[0]
 
-    if g.attr(llvm_call, "bundles") and (
+    if g.call_properties(llvm_call).bundles and (
         not (
             isinstance(g.payload(llvm_target), LLVMGlobalValue)
             and _is_discarded_intrinsic(g.attr(llvm_target, "name"))
@@ -1951,7 +1953,7 @@ def _isel_call(
         if target_name.startswith("llvm."):
             raise Exception(f"TODO: invoke of the intrinsic {target_name}")
 
-    llvm_function_type = g.attr(llvm_call, "function_type")
+    llvm_function_type = g.call_properties(llvm_call).function_type
     # A variadic function type does not describe the variadic arguments, so the
     # actual operand types decide which registers they go in.
     abi_plan = ctx.source.abi_plan
@@ -2017,7 +2019,7 @@ def _isel_call(
         # A frame slot for the result, its address the hidden first argument.
         if tail or invoke:
             raise ValueError("A tail call or invoke returning in memory")
-        return_type = g.attr(llvm_call, "function_type").return_type
+        return_type = g.call_properties(llvm_call).function_type.return_type
         result_slot = StackObject(
             ctx.data_layout.alloc_size(return_type),
             ctx.data_layout.abi_alignment(return_type),
@@ -2228,7 +2230,7 @@ def _isel_call(
         parts = tuple(
             access.load(_member_moves(member)[0], result_slot, offset)
             for offset, member in _memory_result_members(
-                ctx, g.attr(llvm_call, "function_type").return_type
+                ctx, g.call_properties(llvm_call).function_type.return_type
             )
         )
         assert access.state is not None
@@ -2254,14 +2256,14 @@ def _isel_call(
         add_reg_res_direct(operation, constraint) for constraint in result_constraints
     )
     if (
-        _isel_eh.scalar_parts(g.attr(llvm_call, "function_type").return_type)
+        _isel_eh.scalar_parts(g.call_properties(llvm_call).function_type.return_type)
         is not None
     ):
         # One value per member; an invoke passes them on along its normal
         # edge (`x86/isel/_isel_eh.py`).
         ctx.aggregate_parts[g.result_value(llvm_call)] = _isel_eh.from_abi_parts(
             ctx,
-            g.attr(llvm_call, "function_type").return_type,
+            g.call_properties(llvm_call).function_type.return_type,
             results if result_slot is None else parts,
         )
         return result_state, None
@@ -3249,7 +3251,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         return None
     # A plain call is eligible too, but `notail` forbids a jump, and
     # `"disable-tail-calls"` leaves only `musttail` calls jumps, as in llc.
-    tail_kind = g.attr(call, "tail_kind")
+    tail_kind = g.call_properties(call).tail_kind
     if tail_kind is TailCallKind.NOTAIL or (
         not ctx.policy.tail_calls and tail_kind is not TailCallKind.MUSTTAIL
     ):
@@ -3272,11 +3274,11 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         return None
     if [operand.value for operand in g.value_block(llvm_return).outs[0].operands[1:]]:
         if (
-            g.attr(call, "function_type").return_type is llvm_typ_void
+            g.call_properties(call).function_type.return_type is llvm_typ_void
             or g.value_block(llvm_return).outs[0].operands[1].value
             is not g.result_value(call)
             or len(g.data_uses(call)) != 1
-            or g.attr(call, "function_type").return_type
+            or g.call_properties(call).function_type.return_type
             != cast(
                 LLVMFunctionType, g.function_declaration(function).value_type
             ).return_type
@@ -3301,7 +3303,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         ):
             # A tail jump cannot move the callee's result after it returns.
             return None
-    elif g.attr(call, "function_type").return_type is not llvm_typ_void:
+    elif g.call_properties(call).function_type.return_type is not llvm_typ_void:
         return None
     target = call.operands[0].value
     if not isinstance(g.payload(target), LLVMGlobalValue):
@@ -3310,7 +3312,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
         return None
     unsupported_attributes = {"byval", "inalloca", "preallocated"}
     attributes = [
-        *g.attr(call, "argument_attributes"),
+        *g.call_properties(call).argument_attributes,
         *(g.attr(arg, "attributes") for arg in function.entry().arguments[1:]),
     ]
     declaration = g.payload(target)
@@ -3349,7 +3351,7 @@ def _isel_return(ctx: X86ISel, llvm_return: Operation) -> None:
         # The callee produces the results after the jump. Forwarding an
         # operation's own result on its successor edge is an output use,
         # not a register that must be available before the instruction.
-        members = _isel_eh.abi_parts(g.attr(call, "function_type").return_type)
+        members = _isel_eh.abi_parts(g.call_properties(call).function_type.return_type)
         if members is not None:
             returned: tuple[Value, ...] = ctx.aggregate_parts[g.result_value(call)][
                 : len(members)

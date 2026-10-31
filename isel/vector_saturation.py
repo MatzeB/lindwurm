@@ -56,7 +56,7 @@ def saturating_kind(operation: Operation) -> str | None:
     intrinsic of that kind on integer vectors, else None."""
     if operation.name is not ops.I_BuiltinCall or not operation.results:
         return None
-    typ = g.attr(operation, "function_type").return_type
+    typ = g.call_properties(operation).function_type.return_type
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return None
     name = g.callee_name(operation) or ""

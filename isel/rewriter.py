@@ -67,7 +67,7 @@ def library_function(
     callee has external linkage and that prototype, the call is not
     `nobuiltin`, `strictfp` or `musttail` and has no operand bundles, and
     the calling function does not turn the builtin off."""
-    if call.name is not ops.I_Call or g.attr(call, "bundles"):
+    if call.name is not ops.I_Call or g.call_properties(call).bundles:
         return None
     if callee is None:
         target = g.payload(call.operands[0].value)
@@ -77,13 +77,13 @@ def library_function(
     if not isinstance(callee, Function) or callee.linkage in _LOCAL:
         return None
     if (
-        g.attr(call, "function_type") != function_type
+        g.call_properties(call).function_type != function_type
         or callee.value_type != function_type
     ):
         return None
-    if g.attr(call, "tail_kind") is TailCallKind.MUSTTAIL:
+    if g.call_properties(call).tail_kind is TailCallKind.MUSTTAIL:
         return None
-    attributes = _names(tuple(g.attr(call, "attributes") or ()))
+    attributes = _names(tuple(g.call_properties(call).attributes or ()))
     if "strictfp" in attributes:
         return None
     if "nobuiltin" in attributes or (
@@ -102,7 +102,7 @@ def call_writes_memory(call: Operation, *, callee: Function | None = None) -> bo
         assert isinstance(target, Function)
         callee = target
     assert isinstance(callee, Function)
-    attributes = _names(tuple(g.attr(call, "attributes") or ()))
+    attributes = _names(tuple(g.call_properties(call).attributes or ()))
     return not (
         _writes_no_memory(attributes) or _writes_no_memory(_callee_attributes(callee))
     )

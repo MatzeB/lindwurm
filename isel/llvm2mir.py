@@ -21,7 +21,8 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from ir.ir import Block, Operation, OperationName, Value
-from isel.calls import call_kind, callee_properties
+from isel.call_properties import CallProperties
+from isel.calls import build_call_properties, call_kind, callee_properties
 from isel.infinite_loops import end_infinite_loops
 from llvm_analysis.branch_probability import (
     llvm_branch_probabilities,
@@ -822,18 +823,22 @@ def llvm2mir(
     for instruction, operation in operations.items():
         source = operation.properties
         assert isinstance(source, LLVMSourceProperties)
-        properties = GenericAttributes(
-            attributes=instruction_attributes(operation, instruction),
-            kind=operation.name,
+        attributes = instruction_attributes(operation, instruction)
+        properties = (
+            build_call_properties(operation.name, attributes)
+            if operation.name in ops.CALL_OPERATIONS
+            else GenericAttributes(attributes=attributes, kind=operation.name)
         )
         if isinstance(instruction, Select):
             # For the branch a select may become, while its LLVM condition is
             # at hand.
+            assert isinstance(properties, GenericAttributes)
             properties.attributes["probabilities"] = select_probabilities(instruction)
         if operation.name in ops.SPECIAL_CALLS:
             target = instruction.operands[0]
             assert isinstance(target, (Function, InlineAsm))
-            properties = callee_properties(target, properties, operation.name)
+            assert isinstance(properties, CallProperties)
+            properties = callee_properties(target, properties)
         operation.properties = properties
     end_infinite_loops(function)
     return function

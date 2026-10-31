@@ -282,7 +282,7 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
 
 
 def _call_nonnull(operation: Operation) -> bool:
-    attributes = tuple(g.attr(operation, "return_attributes") or ())
+    attributes = tuple(g.call_properties(operation).return_attributes or ())
     return any(a.name == "nonnull" and not a.is_string for a in attributes)
 
 
@@ -553,8 +553,8 @@ def is_noalias_call(term: Term) -> bool:
     ):
         return False
     attributes = [
-        *(g.attr(operation, "return_attributes") or ()),
-        *(g.attr(operation, "callee_return_attributes") or ()),
+        *(g.call_properties(operation).return_attributes or ()),
+        *(g.call_properties(operation).callee_return_attributes or ()),
     ]
     if operation.name is I_Call:
         target = g.payload(operation.operands[0].value)

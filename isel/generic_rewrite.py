@@ -369,7 +369,7 @@ def _rewrite_abs(ctx: GenericRewriteContext, operation: Operation) -> bool:
     # its own, one per lane of `llvm.abs.v8i32`.
     if operation.name is not ops.I_BuiltinCall:
         return False
-    function_type = g.attr(operation, "function_type")
+    function_type = g.call_properties(operation).function_type
     typ = function_type.return_type
     if not isinstance(typ, IntegerType):
         return False
@@ -378,7 +378,7 @@ def _rewrite_abs(ctx: GenericRewriteContext, operation: Operation) -> bool:
     arguments = g.call_arguments(operation)
     poison = g.int_constant(arguments[1]) if len(arguments) == 2 else None
     if (
-        g.attr(operation, "bundles")
+        g.call_properties(operation).bundles
         or function_type.variable_arguments
         or len(arguments) != 2
         or g.value_type(arguments[0]) != typ
@@ -452,7 +452,7 @@ def _known_defined(operand: Value) -> bool:
             ),
         )
     if name in ops.NONTERMINATING_CALLS:
-        attributes = g.attr(producer, "return_attributes") or ()
+        attributes = g.call_properties(producer).return_attributes or ()
         if name is ops.I_Call:
             target = g.payload(producer.operands[0].value)
             if isinstance(target, Function):
@@ -460,7 +460,7 @@ def _known_defined(operand: Value) -> bool:
         else:
             attributes = (
                 *attributes,
-                *(g.attr(producer, "callee_return_attributes") or ()),
+                *(g.call_properties(producer).callee_return_attributes or ()),
             )
         return _noundef(attributes)
     return False

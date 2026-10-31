@@ -30,6 +30,11 @@ from mir.module_data import constant_globals
 from mir.symbol import SymbolName
 
 from .abi_extensions import ABIExtension
+from .call_properties import (
+    BuiltinCallProperties,
+    CallProperties,
+    InlineAsmCallProperties,
+)
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -122,12 +127,16 @@ I_AtomicCmpXchg = _name("atomic_cmp_xchg")
 I_AtomicRMW = _name("atomic_rmw")
 I_Fence = _name("fence")
 I_DbgRecord = _name("dbg_record")
-I_Call = _name("call")
-I_BuiltinCall = _name("builtin_call")
-I_InlineAsmCall = _name("inline_asm_call")
-I_BuiltinCallBr = _name("builtin_call_br", (TERMINATOR,))
-I_InlineAsmCallBr = _name("inline_asm_call_br", (TERMINATOR,))
-I_Invoke = _name("invoke", (TERMINATOR,))
+I_Call = _name("call", properties_type=CallProperties)
+I_BuiltinCall = _name("builtin_call", properties_type=BuiltinCallProperties)
+I_InlineAsmCall = _name("inline_asm_call", properties_type=InlineAsmCallProperties)
+I_BuiltinCallBr = _name(
+    "builtin_call_br", (TERMINATOR,), properties_type=BuiltinCallProperties
+)
+I_InlineAsmCallBr = _name(
+    "inline_asm_call_br", (TERMINATOR,), properties_type=InlineAsmCallProperties
+)
+I_Invoke = _name("invoke", (TERMINATOR,), properties_type=CallProperties)
 # The pads describe their block to the unwinder, read or not; they take no
 # state, so dead code removal (mir/dead_code.py) needs to be told.
 I_LandingPad = _name("landing_pad", (KEEP,))

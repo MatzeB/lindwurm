@@ -146,7 +146,7 @@ def _operand_constraint(
 
 
 def _output_types(call: Operation, count: int) -> list[Type]:
-    typ = g.attr(call, "function_type").return_type
+    typ = g.call_properties(call).function_type.return_type
     if count == 0:
         return []
     if count == 1:
@@ -249,7 +249,7 @@ def select_inline_asm(ctx: X86ISel, call: Operation) -> tuple[Value, Value | Non
 def _element_bits(call: Operation, position: int) -> int:
     """The width of the memory an indirect operand names, from its
     `elementtype`, which only matters to a modifier-less register print."""
-    attributes = g.attr(call, "argument_attributes") or ()
+    attributes = g.call_properties(call).argument_attributes or ()
     for attribute in attributes[position] if position < len(attributes) else ():
         if attribute.name == "elementtype" and isinstance(attribute.argument, Type):
             try:

@@ -7,7 +7,7 @@ x86/mir_context.py.
 
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import MISSING, fields
 from enum import Enum
 from io import StringIO
 from typing import Any, TextIO
@@ -15,6 +15,7 @@ from typing import Any, TextIO
 from ir.ir import Operation, Type, Value
 from ir.print import PrintContext
 from isel import generic_ops as ops
+from isel.call_properties import CallProperties
 from isel.generic_ops import (
     DEFAULT_ATTRIBUTES,
     DEFAULT_GLOBAL_ATTRIBUTES,
@@ -168,22 +169,19 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     result: dict[str, Any] = {}
     while isinstance(source, GenericAttributes):
         if source.kind is None or source.kind is operation.name:
-            for key in (
-                "callee_name",
-                "callee_return_attributes",
-                "callee_argument_attributes",
-                "asm_string",
-                "constraints",
-                "side_effects",
-                "align_stack",
-                "intel_dialect",
-                "can_unwind",
-            ):
-                if hasattr(source, key):
-                    result.setdefault(key, getattr(source, key))
             for key, value in source.attributes.items():
                 result.setdefault(key, value)
         source = source.source
+    if isinstance(operation.properties, CallProperties):
+        result = {
+            item.name: getattr(operation.properties, item.name)
+            for item in fields(operation.properties)
+            if item.init
+            and (
+                item.default is MISSING
+                or getattr(operation.properties, item.name) != item.default
+            )
+        }
     # The width only says something where the types do not; it prints as
     # `bits`, and parsing reads that back into `operation_bits`.
     bits = result.pop("operation_bits", None)

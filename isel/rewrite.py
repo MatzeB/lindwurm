@@ -16,8 +16,8 @@ from ir.ir import TERMINATOR, Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_properties import BuiltinCallProperties
-from isel.calls import specialize_call
+from isel.call_properties import CallProperties
+from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
     GenericAttributes,
     LLVMValueType,
@@ -101,30 +101,11 @@ def emit(
     source: object = None,
     **attributes: Any,
 ) -> Operation:
-    if name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr) and "callee_name" in attributes:
-        callee_name = attributes.pop("callee_name")
-        previous = (
-            source
-            if isinstance(source, BuiltinCallProperties)
-            and source.callee_name == callee_name
-            else None
-        )
-        properties = BuiltinCallProperties(
-            attributes,
-            source,
-            name,
-            callee_name=callee_name,
-            callee_return_attributes=attributes.pop(
-                "callee_return_attributes",
-                previous.callee_return_attributes if previous is not None else (),
-            ),
-            callee_argument_attributes=attributes.pop(
-                "callee_argument_attributes",
-                previous.callee_argument_attributes if previous is not None else (),
-            ),
-        )
-    else:
-        properties = GenericAttributes(attributes, source)
+    properties = (
+        build_call_properties(name, attributes, source)
+        if name in ops.CALL_OPERATIONS
+        else GenericAttributes(attributes, source)
+    )
     operation = Operation(name, block, properties)
     for value in operands:
         operation.add_operand(as_value(block, value))
@@ -171,6 +152,9 @@ def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
     operation = g.defining_op(value)
     assert operation is not None
     properties = operation.properties
+    if isinstance(properties, CallProperties):
+        setattr(properties, name, item)
+        return
     if not isinstance(properties, GenericAttributes):
         properties = GenericAttributes(source=properties)
         operation.properties = properties
@@ -242,7 +226,7 @@ def state_result(operation: Operation) -> Value:
 
 def argument_alignment(call: Operation, index: int) -> int:
     """The argument's explicit alignment, or one byte without a promise."""
-    attributes = g.attr(call, "argument_attributes", ())
+    attributes = g.call_properties(call).argument_attributes
     if index < len(attributes):
         for attribute in attributes[index]:
             if attribute.name == "align":

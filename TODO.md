@@ -1943,7 +1943,8 @@ follow-ups:
 Phase one now distinguishes ordinary calls, builtin calls, inline assembly,
 and explicit builtin/assembly branch calls in MIR. Builtin names and assembly
 text/constraints/flags are typed properties; special calls have no callee SSA
-operand. Invoke representation and existing backend support limits are retained.
+operand. Shared call metadata now lives in `CallProperties` fields rather than
+`GenericAttributes`. Invoke representation and existing backend support limits are retained.
 
 Phase two: rename callee-key parameters to `callee_name`, make the operation
 runner a freestanding `apply_rewrites`, install named dispatch as opcode rules,

@@ -996,16 +996,28 @@ Transfer distinguishes ordinary calls (`I_Call`), LLVM intrinsic calls
 functions such as `sqrt` and `memcmp` remain ordinary calls. LLVM's frontend
 still uses its original `Call`, `Invoke` and `CallBr` classes.
 
+`CallProperties` derives from `MIOperationProperties` and stores the shared
+call schema in fields: `function_type`, `num_arguments`, `calling_convention`,
+`tail_kind`, fast-math `flags`, call-site `attributes`, argument/return
+attributes, bundles, variadic forwarding and runtime-call status. Interpreted
+result metadata (`nonnull`, `range`) and the copied intrinsic declaration
+attributes are fields too. Attribute groups are flattened during transfer.
+There is no `GenericAttributes` dictionary, origin chain or `kind` tag on calls.
+Builders and parsing infer an omitted argument count once operands are present.
+
 `BuiltinCallProperties.callee_name` contains the full intrinsic name directly.
 `InlineAsmCallProperties` contains `asm_string` and `constraints` as bytes, and
-`side_effects`, `align_stack`, `intel_dialect` and `can_unwind` flags. These
-fields require neither an SSA callee definition nor an LLVM instruction.
-Both property types extend the existing generic attribute storage for shared
-call metadata: function type, argument/return attributes, bundles, calling
-convention and tail-call kind. Intrinsic declaration return/parameter attributes
-are copied as `callee_return_attributes` and `callee_argument_attributes`, so
-queries still work in standalone MIR without the declarations. The ordinary-call
-callee remains operand zero.
+`side_effects`, `align_stack`, `intel_dialect` and `can_unwind` flags. Both derive
+from `CallProperties`; their ordinary and branching opcodes declare the
+corresponding concrete property class. Ordinary calls and invokes declare
+`CallProperties`. The verifier checks these schemas.
+
+Intrinsic declaration return/parameter attributes are copied as
+`callee_return_attributes` and `callee_argument_attributes`, so queries still
+work in standalone MIR without declarations. The ordinary-call callee remains
+operand zero. Use `g.call_properties(call)` to obtain the typed shared fields;
+selectors and rewrites read the fields directly. Generic attribute queries
+still handle mixed operation kinds, but calls store no dynamic attributes.
 
 Use `g.call_arguments(call)` for arguments and `g.callee_name(call)` for an
 intrinsic or ordinary direct function's name. Special calls start arguments

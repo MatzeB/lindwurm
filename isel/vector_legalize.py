@@ -41,7 +41,7 @@ from ir.mutate import (
 )
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import specialize_call
+from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
@@ -525,7 +525,7 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
             typ = g.value_type(operation.results[0])
             if (
                 not isinstance(typ, VectorType)
-                or g.attr(operation, "function_type").variable_arguments
+                or g.call_properties(operation).function_type.variable_arguments
                 or any(
                     isinstance(t := g.value_type(arg), VectorType)
                     and t.num_elements != typ.num_elements
@@ -565,9 +565,12 @@ def _emit(
     attrs: dict[str, object] = dict(attributes or {})
     if align is not None:
         attrs.update(align=align, volatile=False, ordering=None, elementwise=False)
-    operation = Operation(
-        name, anchor.block, GenericAttributes(attrs, anchor.properties)
+    properties = (
+        build_call_properties(name, attrs, anchor.properties)
+        if name in ops.CALL_OPERATIONS
+        else GenericAttributes(attrs, anchor.properties)
     )
+    operation = Operation(name, anchor.block, properties)
     for value in inputs:
         operation.add_operand(value)
     if typ is not typ_void:

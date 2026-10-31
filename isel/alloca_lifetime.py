@@ -26,15 +26,18 @@ _ACCESS = "access"
 
 
 def _noncapturing(call: Operation, index: int) -> bool:
-    if not 0 <= index < g.attr(call, "num_arguments") or g.attr(call, "bundles"):
+    if (
+        not 0 <= index < g.call_properties(call).num_arguments
+        or g.call_properties(call).bundles
+    ):
         return False
-    groups = g.attr(call, "argument_attributes")
+    groups = g.call_properties(call).argument_attributes
     attributes = list(groups[index]) if index < len(groups) else []
     target = g.payload(call.operands[0].value) if call.name is ops.I_Call else None
     if isinstance(target, Function) and index < len(target.arguments):
         attributes.extend(target.arguments[index].attributes)
     elif call.name is ops.I_BuiltinCall:
-        declared = g.attr(call, "callee_argument_attributes") or ()
+        declared = g.call_properties(call).callee_argument_attributes or ()
         if index < len(declared):
             attributes.extend(declared[index])
     return any(
@@ -83,7 +86,7 @@ def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
                     value is not pointer
                     or len(arguments) not in (1, 2)
                     or arguments[-1] is not pointer
-                    or g.attr(operation, "bundles")
+                    or g.call_properties(operation).bundles
                     or (
                         len(arguments) == 2
                         and g.int_constant(arguments[0]) not in (-1, size)

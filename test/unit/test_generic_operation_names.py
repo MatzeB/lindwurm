@@ -69,6 +69,12 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
 
 def test_generic_operation_property_types() -> None:
     special = {
+        g.I_Call: g.CallProperties,
+        g.I_Invoke: g.CallProperties,
+        g.I_BuiltinCall: g.BuiltinCallProperties,
+        g.I_BuiltinCallBr: g.BuiltinCallProperties,
+        g.I_InlineAsmCall: g.InlineAsmCallProperties,
+        g.I_InlineAsmCallBr: g.InlineAsmCallProperties,
         g.I_IConst: g.IConstProperties,
         g.I_FConst: g.FConstProperties,
         g.I_Constant: g.LLVMSourceProperties,

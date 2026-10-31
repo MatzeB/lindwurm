@@ -17,7 +17,8 @@ from ir.names import format_name, format_string
 from ir.print import format_operation_name
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
-from isel.call_properties import BuiltinCallProperties, InlineAsmCallProperties
+from isel.call_properties import CallProperties
+from isel.calls import build_call_properties
 from isel.generic_ops import (
     DEFAULT_GLOBAL_ATTRIBUTES,
     GenericAttributes,
@@ -510,18 +511,17 @@ def _thread_local_variable(
     )
 
 
-def _fill_num_arguments(operation: Operation, attributes: dict[str, Any]) -> None:
-    attributes.setdefault("num_arguments", implied_num_arguments(operation))
+def _fill_num_arguments(operation: Operation, properties: CallProperties) -> None:
+    if properties.num_arguments < 0:
+        properties.num_arguments = implied_num_arguments(operation)
 
 
 def finish_operation(parse: Parser, operation: Operation) -> None:
     """Fill in what the printer left out because the operands imply it, once
     their values, and with them their types, are known."""
     properties = operation.properties
-    if operation.name in ops.CALL_OPERATIONS and isinstance(
-        properties, GenericAttributes
-    ):
-        parse.defer(partial(_fill_num_arguments, operation, properties.attributes))
+    if operation.name in ops.CALL_OPERATIONS and isinstance(properties, CallProperties):
+        parse.defer(partial(_fill_num_arguments, operation, properties))
 
 
 def parse_properties(parse: Parser, name: OperationName, block: Block) -> object:
@@ -622,44 +622,32 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
         # As llvm2mir makes them: nothing to say beyond the type.
         return MIOperationProperties()
     probabilities = values.pop("probabilities", None)
-    if name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
-        callee_name = values.pop("callee_name", None)
-        if not isinstance(callee_name, str) or not callee_name.startswith("llvm."):
-            raise parse.fail("builtin call requires an LLVM intrinsic callee_name")
-        properties = BuiltinCallProperties(
-            attributes=values,
-            kind=name,
-            callee_name=callee_name,
-            callee_return_attributes=values.pop("callee_return_attributes", ()),
-            callee_argument_attributes=values.pop("callee_argument_attributes", ()),
-        )
-    elif name in (ops.I_InlineAsmCall, ops.I_InlineAsmCallBr):
-        special = {
-            key: values.pop(key)
-            for key in (
-                "asm_string",
-                "constraints",
-                "side_effects",
-                "align_stack",
-                "intel_dialect",
-                "can_unwind",
-            )
-            if key in values
-        }
-        if not isinstance(special.get("asm_string"), bytes) or not isinstance(
-            special.get("constraints"), bytes
-        ):
-            raise parse.fail(
-                "inline assembly requires asm_string and constraints bytes"
-            )
-        for flag in ("side_effects", "align_stack", "intel_dialect", "can_unwind"):
-            if flag in special and not isinstance(special[flag], bool):
-                raise parse.fail(f"inline assembly flag {flag} must be boolean")
-        properties = InlineAsmCallProperties(attributes=values, kind=name, **special)
+    if name in ops.CALL_OPERATIONS:
+        if name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
+            callee_name = values.get("callee_name")
+            if not isinstance(callee_name, str) or not callee_name.startswith("llvm."):
+                raise parse.fail("builtin call requires an LLVM intrinsic callee_name")
+        elif name in (ops.I_InlineAsmCall, ops.I_InlineAsmCallBr):
+            if not isinstance(values.get("asm_string"), bytes) or not isinstance(
+                values.get("constraints"), bytes
+            ):
+                raise parse.fail(
+                    "inline assembly requires asm_string and constraints bytes"
+                )
+            for flag in ("side_effects", "align_stack", "intel_dialect", "can_unwind"):
+                if flag in values and not isinstance(values[flag], bool):
+                    raise parse.fail(f"inline assembly flag {flag} must be boolean")
+        if not isinstance(values.get("function_type"), lt.FunctionType):
+            raise parse.fail("call requires a function_type")
+        try:
+            properties = build_call_properties(name, values)
+        except TypeError as error:
+            raise parse.fail(str(error)) from error
     else:
         properties = GenericAttributes(attributes=values, kind=name)
     if probabilities is not None:
         if name is ops.I_Select:
+            assert isinstance(properties, GenericAttributes)
             properties.attributes["probabilities"] = probabilities
         elif name.has_trait(TERMINATOR):
             set_successor_probabilities(block, probabilities)

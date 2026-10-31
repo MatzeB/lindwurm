@@ -34,7 +34,7 @@ def rewrite_bswap(call: Operation) -> bool:
     target_name = g.callee_name(call)
     if not target_name.startswith("llvm.bswap."):
         return False
-    typ = g.attr(call, "function_type").return_type
+    typ = g.call_properties(call).function_type.return_type
     if not isinstance(typ, IntegerType) or typ.bits not in (16, 32, 64):
         return False
     arguments = g.call_arguments(call)
@@ -42,8 +42,8 @@ def rewrite_bswap(call: Operation) -> bool:
         target_name != f"llvm.bswap.i{typ.bits}"
         or len(arguments) != 1
         or g.value_type(arguments[0]) != typ
-        or g.attr(call, "function_type").variable_arguments
-        or g.attr(call, "bundles")
+        or g.call_properties(call).function_type.variable_arguments
+        or g.call_properties(call).bundles
     ):
         raise ValueError(f"Invalid byte-swap intrinsic {target_name}")
     replace_pure(call, emit_before(call, ops.I_BSwap, typ, arguments))

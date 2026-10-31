@@ -63,7 +63,6 @@ def expand_memory_intrinsic(
         argument_attributes=(),
         return_attributes=(),
         attributes=(),
-        attribute_groups=(),
         calling_convention=0,
         bundles=[],
         forwards_variadic_arguments=False,

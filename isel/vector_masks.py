@@ -59,7 +59,7 @@ from ir.ir import (
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import specialize_call
+from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import GenericAttributes, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
 from isel.rewrite import as_value, insert_before
@@ -433,9 +433,12 @@ def _emit(
 ) -> Value:
     attrs: dict[str, object] = {"flags": 0}
     attrs.update(attributes or {})
-    operation = Operation(
-        name, anchor.block, GenericAttributes(attrs, anchor.properties)
+    properties = (
+        build_call_properties(name, attrs, anchor.properties)
+        if name in ops.CALL_OPERATIONS
+        else GenericAttributes(attrs, anchor.properties)
     )
+    operation = Operation(name, anchor.block, properties)
     for value in inputs:
         operation.add_operand(value)
     result = operation.add_result(LLVMValueType(typ))

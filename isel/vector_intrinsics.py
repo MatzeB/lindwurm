@@ -187,7 +187,7 @@ def _last_active_lane(operation: Operation) -> Operation:
     if (
         g.value_type(mask) != VectorType(IntegerType(1), typ.num_elements)
         or g.value_type(fallback) != element
-        or g.attr(operation, "function_type").return_type != element
+        or g.call_properties(operation).function_type.return_type != element
     ):
         raise ValueError(f"Invalid {name}")
     result: Value | Operation = fallback
@@ -205,7 +205,7 @@ def _last_active_lane(operation: Operation) -> Operation:
 def _with_overflow(operation: Operation) -> None:
     name = _call_name(operation)
     arguments = g.call_arguments(operation)
-    typ = g.attr(operation, "function_type").return_type
+    typ = g.call_properties(operation).function_type.return_type
     if (
         not isinstance(typ, StructType)
         or len(typ.contained_types) != 2

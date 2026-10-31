@@ -62,7 +62,7 @@ _MXCSR_SHIFT = 3
 def select_rounding(
     ctx: X86ISel, llvm_call: Operation, name: str
 ) -> tuple[Value | Forward, Value | None]:
-    function_type = g.attr(llvm_call, "function_type")
+    function_type = g.call_properties(llvm_call).function_type
     arguments = g.call_arguments(llvm_call)
     access = isel._MemoryAccess(ctx, llvm_call)
     block = isel_parent(ctx, llvm_call)

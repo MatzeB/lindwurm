@@ -2262,7 +2262,7 @@ def _byte_shift(
 def _integer_reduce(ctx: X86ISel, call: Operation, name: str) -> Value:
     if (
         len(g.call_arguments(call)) != 1
-        or g.attr(call, "function_type").variable_arguments
+        or g.call_properties(call).function_type.variable_arguments
     ):
         raise ValueError(f"Invalid vector reduction: {name}")
     source = g.call_arguments(call)[0]
@@ -2275,7 +2275,7 @@ def _integer_reduce(ctx: X86ISel, call: Operation, name: str) -> Value:
         f".v{typ.num_elements}i{width}"
     )
     if (
-        g.attr(call, "function_type").return_type != typ.element_type
+        g.call_properties(call).function_type.return_type != typ.element_type
         or name != f"llvm.vector.reduce.{base}.v{typ.num_elements}i{width}"
     ):
         raise ValueError(f"Invalid vector reduction: {name}")
@@ -2637,7 +2637,7 @@ def _target_instruction(ctx: X86ISel, call: Operation, name: str) -> Value:
     in XMM0."""
     op_name, bits = TARGET_INSTRUCTIONS[name]
     arguments = g.call_arguments(call)
-    typ = g.attr(call, "function_type").return_type
+    typ = g.call_properties(call).function_type.return_type
     if (
         not isinstance(typ, VectorType)
         or vector_bits(typ) != bits
@@ -2906,11 +2906,11 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         arguments = g.call_arguments(call)
         typ = VectorType(IntegerType(16), lanes * 2)
         if (
-            g.attr(call, "function_type").return_type
+            g.call_properties(call).function_type.return_type
             != VectorType(IntegerType(32), lanes)
             or len(arguments) != 2
             or any(g.value_type(arg) != typ for arg in arguments)
-            or g.attr(call, "function_type").variable_arguments
+            or g.call_properties(call).function_type.variable_arguments
             or (lanes == 8 and X86Feature.FeatureAVX2 not in ctx.policy.features)
         ):
             raise ValueError(f"Invalid or unsupported vector intrinsic: {name}")
@@ -2938,7 +2938,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         for op in ("add", "xor", "and", "or")
     ):
         return _integer_reduce(ctx, call, name)
-    typ = g.attr(call, "function_type").return_type
+    typ = g.call_properties(call).function_type.return_type
     if not isinstance(typ, VectorType):
         return None
     vector_bits(typ)
@@ -2956,7 +2956,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             or width not in (8, 16, 32, 64)
             or len(arguments) != (1 if kind == "ctpop" else 2)
             or g.value_type(arguments[0]) != typ
-            or g.attr(call, "function_type").variable_arguments
+            or g.call_properties(call).function_type.variable_arguments
         ):
             raise ValueError(f"Invalid vector bit count {name}")
         return bit_count(ctx, isel_parent(ctx, call), kind, arguments[0], width)
@@ -2969,7 +2969,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             name != f"llvm.abs.v{typ.num_elements}i{width}"
             or len(arguments) != 2
             or g.value_type(arguments[0]) != typ
-            or g.attr(call, "function_type").variable_arguments
+            or g.call_properties(call).function_type.variable_arguments
         ):
             raise ValueError(f"Invalid vector intrinsic: {name}")
         if opcode is None:
@@ -2990,7 +2990,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
             name != f"llvm.{kind}.v{typ.num_elements}i{width}"
             or len(arguments) != 2
             or any(g.value_type(arg) != typ for arg in arguments)
-            or g.attr(call, "function_type").variable_arguments
+            or g.call_properties(call).function_type.variable_arguments
         ):
             raise ValueError(f"Invalid vector intrinsic: {name}")
         if saturating is not None:
@@ -3028,7 +3028,7 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     if (
         len(g.call_arguments(call)) != (3 if base in ("fmuladd", "fma") else 1)
         or any(g.value_type(arg) != typ for arg in g.call_arguments(call))
-        or g.attr(call, "function_type").variable_arguments
+        or g.call_properties(call).function_type.variable_arguments
     ):
         raise ValueError(f"Invalid vector intrinsic: {name}")
     block = isel_parent(ctx, call)

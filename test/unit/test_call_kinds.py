@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
 from io import StringIO
 from pathlib import Path
 
@@ -11,15 +12,20 @@ from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.alloca_lifetime import _events, _noncapturing
-from isel.call_properties import BuiltinCallProperties, InlineAsmCallProperties
-from isel.rewrite import as_value, emit_before
+from isel.call_properties import (
+    BuiltinCallProperties,
+    CallProperties,
+    InlineAsmCallProperties,
+)
+from isel.rewrite import as_value, emit_before, set_attribute
 from isel.simplify.constant_range import ConstantRange, annotated_range
 from isel.simplify.context import SimplifyContext
 from isel.simplify.value_tracking import is_known_nonzero, is_noalias_call
 from isel.wide_integers import lower_wide_integers
-from llvm_ir.instructions import CallBase
-from llvm_ir.types import IntegerType
+from llvm_ir.instructions import FLAG_NNAN, CallBase, TailCallKind
+from llvm_ir.types import FunctionType, IntegerType
 from llvm_parse.parser import parse
+from mir.mioperation import MIOperationName
 from mir.parse import ParseError
 from mir.print import print_file
 from mir.verify import MIVerifyContext, check_function
@@ -43,6 +49,14 @@ def test_call_kinds_properties_and_roundtrip() -> None:
         ops.I_InlineAsmCall,
     ]
     direct, indirect, builtin, assembly = calls
+    for call in calls:
+        assert isinstance(call.properties, CallProperties)
+        assert not isinstance(call.properties, ops.GenericAttributes)
+        assert not hasattr(call.properties, "source")
+        assert not hasattr(call.properties, "kind")
+        assert isinstance(call.name, MIOperationName)
+        assert call.name.properties_type is type(call.properties)
+        assert call.properties.num_arguments == len(g.call_arguments(call))
     assert g.callee_name(direct) == "ordinary"
     assert g.callee_name(indirect) == ""
     assert isinstance(builtin.properties, BuiltinCallProperties)
@@ -277,3 +291,108 @@ def test_assembly_callsite_guarantees_still_apply() -> None:
     assert annotated_range(ctx, g.result_value(call)) == ConstantRange.non_empty(
         8, 0, 9
     )
+
+
+def test_shared_call_metadata_is_typed_and_roundtrips() -> None:
+    module = parse(
+        StringIO("""
+        declare fastcc i32 @ordinary(i32)
+        define i32 @typed(i32 %x) {
+          %r = tail call fastcc noundef i32 @ordinary(i32 noundef %x) #0
+            [ "deopt"(i32 %x) ], !range !0
+          ret i32 %r
+        }
+        attributes #0 = { nounwind willreturn }
+        !0 = !{i32 0, i32 42}
+    """)
+    )
+    assert module is not None
+    function = transfer_to_mir(module.functions[-1])
+    call = next(op for block in function for op in block if op.name is ops.I_Call)
+    properties = g.call_properties(call)
+    assert type(properties) is CallProperties
+    assert isinstance(properties.function_type, FunctionType)
+    assert properties.num_arguments == 1
+    assert properties.calling_convention == 8
+    assert properties.tail_kind is TailCallKind.TAIL
+    assert [attribute.name for attribute in properties.attributes] == [
+        "nounwind",
+        "willreturn",
+    ]
+    assert properties.return_attributes[0].name == "noundef"
+    assert properties.argument_attributes[0][0].name == "noundef"
+    assert properties.bundles[0].tag == b"deopt"
+    assert (properties.bundles[0].start, properties.bundles[0].end) == (2, 3)
+    assert properties.range == (0, 42)
+    assert function.module is not None
+    out = StringIO()
+    print_file(print_context(out), function.module)
+    reparsed = parse_mir(StringIO(out.getvalue()))
+    reparsed_call = next(
+        op for block in reparsed.functions[0] for op in block if op.name is ops.I_Call
+    )
+    reparsed_properties = g.call_properties(reparsed_call)
+    for item in fields(CallProperties):
+        if item.init:
+            assert getattr(reparsed_properties, item.name) == getattr(
+                properties, item.name
+            )
+    repeated = StringIO()
+    print_file(print_context(repeated), reparsed)
+    assert repeated.getvalue() == out.getvalue()
+
+
+def test_call_field_updates_do_not_create_generic_attribute_overlays() -> None:
+    module = parse(StringIO(SOURCE))
+    assert module is not None
+    function = transfer_to_mir(module.functions[-1])
+    call = next(
+        op for block in function for op in block if op.name is ops.I_BuiltinCall
+    )
+    properties = g.call_properties(call)
+    set_attribute(call, "flags", FLAG_NNAN)
+    assert call.properties is properties
+    assert properties.flags == FLAG_NNAN
+    with pytest.raises(AttributeError):
+        set_attribute(call, "not_a_call_field", True)
+
+
+def test_builtin_schema_rejects_shared_base_without_identity() -> None:
+    module = parse(StringIO(SOURCE))
+    assert module is not None
+    function = transfer_to_mir(module.functions[-1])
+    call = next(
+        op for block in function for op in block if op.name is ops.I_BuiltinCall
+    )
+    old = g.call_properties(call)
+    call.properties = CallProperties(
+        function_type=old.function_type, num_arguments=old.num_arguments
+    )
+    ctx = MIVerifyContext()
+    check_function(ctx, function)
+    assert len(ctx.errors) == 1
+    assert "Wrong properties type" in ctx.errors[0]
+    assert "BuiltinCallProperties" in ctx.errors[0]
+
+
+@pytest.mark.parametrize(
+    "opcode, identity",
+    [
+        ("g.call", ""),
+        ("g.builtin_call", 'callee_name="llvm.sideeffect", '),
+        ("g.inline_asm_call", 'asm_string=bytes(""), constraints=bytes(""), '),
+    ],
+)
+def test_undeclared_call_metadata_is_rejected(opcode: str, identity: str) -> None:
+    source = f"""func @invalid {{
+  ^entry(%s:state):
+    {opcode} [{identity}function_type=llvm<"void ()">, not_a_call_field=1]
+    g.return
+    > ^exit %s
+  ^exit(%s1:state):
+}}
+"""
+    with pytest.raises(
+        ParseError, match="unexpected keyword argument 'not_a_call_field'"
+    ):
+        parse_mir_fragment(StringIO(source))

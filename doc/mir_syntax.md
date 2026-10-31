@@ -276,6 +276,8 @@ missing one reads the same: `null` and `false`, and the defaults that
 `DEFAULT_ATTRIBUTES` in `isel/generic_ops.py` lists, such as `align=0`
 (unknown), `calling_convention=0`, `tail_kind=$g.tail_call.none` and empty
 `bundles` or `argument_attributes`; the parser still accepts them written out.
+Calls use typed `CallProperties` fields (and the builtin/assembly subclasses),
+with the same named `name=value` spelling. Undeclared call fields are rejected.
 A call's `num_arguments` prints only when operand bundles follow its
 arguments; otherwise every operand but the callee and the state is one, and
 the parser counts them. An operation made from an LLVM instruction of another

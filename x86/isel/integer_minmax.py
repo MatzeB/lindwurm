@@ -95,7 +95,7 @@ def _clamp_operand(value: Value, kind: str) -> tuple[Value, int] | None:
     name = g.callee_name(operation)
     if name != f"llvm.{kind}.v{typ.num_elements}i{typ.element_type.bits}":
         return None
-    if g.attr(operation, "function_type").variable_arguments:
+    if g.call_properties(operation).function_type.variable_arguments:
         return None
     arguments = g.call_arguments(operation)
     if len(arguments) != 2 or any(g.value_type(arg) != typ for arg in arguments):

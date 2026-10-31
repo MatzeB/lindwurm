@@ -33,7 +33,7 @@ def expand_odd_bitreverse(value: Operation) -> Operation | None:
     high bits, so shift right by the added width before truncation. Keep the
     widened intrinsic intact for target-specific bitreverse selection.
     """
-    signature = g.attr(value, "function_type")
+    signature = g.call_properties(value).function_type
     typ = signature.return_type
     if not isinstance(typ, IntegerType) or typ.bits in (8, 16, 32, 64):
         return None
@@ -81,9 +81,9 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
     operand, the signed ones derive overflow from the signs, as LLVM's
     expandAddSubSat() does. Operands read twice are frozen.
     """
-    if not isinstance(g.attr(value, "function_type").return_type, IntegerType):
+    if not isinstance(g.call_properties(value).function_type.return_type, IntegerType):
         return None
-    typ = g.attr(value, "function_type").return_type
+    typ = g.call_properties(value).function_type.return_type
     assert isinstance(typ, IntegerType)
     name = g.callee_name(value)
     if name is None:
@@ -97,7 +97,7 @@ def expand_integer_intrinsic(value: Operation) -> Operation | None:
         not 1 <= typ.bits <= 64
         or len(arguments) != count
         or any(g.value_type(v) != typ for v in arguments)
-        or g.attr(value, "function_type").variable_arguments
+        or g.call_properties(value).function_type.variable_arguments
     ):
         raise ValueError(f"Unsupported integer intrinsic {name}")
     operands = [
@@ -261,12 +261,12 @@ def expand_fmuladd(value: Operation) -> Operation | None:
         "llvm.fmuladd.f80": typ_x86_fp80,
     }[name]
     if (
-        g.attr(value, "function_type").return_type is not typ
+        g.call_properties(value).function_type.return_type is not typ
         or len(g.call_arguments(value)) != 3
         or any(
             g.value_type(argument) is not typ for argument in g.call_arguments(value)
         )
-        or g.attr(value, "function_type").variable_arguments
+        or g.call_properties(value).function_type.variable_arguments
     ):
         raise ValueError(f"Invalid floating-point intrinsic {name}")
     a, b, c = g.call_arguments(value)
@@ -294,14 +294,14 @@ def expand_minmax(value: Operation) -> Operation | None:
     }
     if stem not in predicates:
         return None
-    typ = g.attr(value, "function_type").return_type
+    typ = g.call_properties(value).function_type.return_type
     arguments = g.call_arguments(value)
     if (
         not isinstance(typ, IntegerType)
         or name != f"{stem}.i{typ.bits}"
         or len(arguments) != 2
         or any(g.value_type(argument) != typ for argument in arguments)
-        or g.attr(value, "function_type").variable_arguments
+        or g.call_properties(value).function_type.variable_arguments
     ):
         raise ValueError(f"Invalid integer min/max intrinsic {name}")
     operands: list[Value | Operation] = []
@@ -349,7 +349,7 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
     if name is None or not name.startswith(("llvm.scmp.", "llvm.ucmp.")):
         return None
     signed = name.startswith("llvm.scmp.")
-    typ = g.attr(value, "function_type").return_type
+    typ = g.call_properties(value).function_type.return_type
     arguments = g.call_arguments(value)
     if not isinstance(typ, IntegerType) or len(arguments) != 2:
         raise ValueError(f"Invalid three-way comparison {name}")
@@ -359,7 +359,7 @@ def expand_three_way_compare(value: Operation) -> Operation | None:
         or typ.bits < 2
         or name != f"{name.rsplit('.', 2)[0]}.i{typ.bits}.i{operand_type.bits}"
         or g.value_type(arguments[1]) != operand_type
-        or g.attr(value, "function_type").variable_arguments
+        or g.call_properties(value).function_type.variable_arguments
     ):
         raise ValueError(f"Invalid three-way comparison {name}")
     operands: list[Value | Operation] = []
@@ -523,7 +523,7 @@ def expand_is_fpclass(value: Operation) -> Operation | None:
 
 def expand_abs_difference(value: Operation) -> Operation | None:
     """Expand abs(sub nsw a, b) into a signed absolute-difference expression."""
-    typ = g.attr(value, "function_type").return_type
+    typ = g.call_properties(value).function_type.return_type
     if not isinstance(typ, IntegerType):
         return None
     if g.callee_name(value) != f"llvm.abs.i{typ.bits}":

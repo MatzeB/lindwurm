@@ -40,11 +40,12 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     if (
         len(arguments) != 2
         or g.value_type(arguments[0]) != PointerType(0)
-        or g.attr(call, "function_type").return_type != g.value_type(arguments[0])
+        or g.call_properties(call).function_type.return_type
+        != g.value_type(arguments[0])
         or not isinstance(offset_type, IntegerType)
         or target_name != f"llvm.load.relative.i{offset_type.bits}"
-        or g.attr(call, "function_type").variable_arguments
-        or g.attr(call, "bundles")
+        or g.call_properties(call).function_type.variable_arguments
+        or g.call_properties(call).bundles
     ):
         raise ValueError(f"Invalid relative-load intrinsic {target_name}")
     base, offset = arguments

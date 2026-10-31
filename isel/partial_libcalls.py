@@ -162,7 +162,7 @@ def rewrite_sqrt_libcall(
     if ctx.library_function(call, FunctionType(typ, (typ,), False)) is None:
         return False
     if not call_writes_memory(call, callee=ctx.callee(call)):
-        function_type = g.attr(call, "function_type")
+        function_type = g.call_properties(call).function_type
         target = as_value(call.block, declare_function(call, intrinsic, function_type))
         insert_before(call, target)
         call.operands[0].set(target)

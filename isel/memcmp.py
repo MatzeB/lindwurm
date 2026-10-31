@@ -166,8 +166,8 @@ class _Builder:
     reads: list[Value] = field(default_factory=list, repr=False)
 
     def _place(self, operation: Operation) -> Operation:
-        assert isinstance(operation.properties, GenericAttributes)
-        operation.properties.source = self.call.properties
+        if isinstance(operation.properties, GenericAttributes):
+            operation.properties.source = self.call.properties
         if self.anchor is not None:
             insert_before(self.anchor, operation)
         return operation

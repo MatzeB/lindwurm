@@ -14,7 +14,7 @@ repeat those checks. Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from math import gcd
 
@@ -134,7 +134,6 @@ def _emit_runtime_call(
         argument_attributes=(),
         return_attributes=(),
         attributes=(),
-        attribute_groups=(),
         calling_convention=0,
         bundles=[],
         forwards_variadic_arguments=False,
@@ -145,7 +144,7 @@ def _lower_call(
     ctx: X86LoweringContext, operation: Operation, policy: X86Policy
 ) -> bool:
     name = ctx.callee_name(operation)
-    if g.attr(operation, "bundles"):
+    if g.call_properties(operation).bundles:
         return False
     if name.startswith(("llvm.memcpy.", "llvm.memmove.", "llvm.memset.")):
         call = expand_memory_intrinsic(
@@ -179,7 +178,7 @@ def _lower_call(
         typ = {"f32": typ_float, "f64": typ_double, "f80": typ_x86_fp80}[parts[2]]
         arguments = g.call_arguments(operation)
         if (
-            g.attr(operation, "function_type").return_type is not typ
+            g.call_properties(operation).function_type.return_type is not typ
             or len(arguments)
             != (3 if parts[1] == "fma" else 2 if parts[1] == "pow" else 1)
             or any(g.value_type(arg) is not typ for arg in arguments)
@@ -195,7 +194,7 @@ def _lower_call(
         replace_call(operation, call)
         return True
     if name in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80") and (
-        g.attr(operation, "function_type").return_type is typ_x86_fp80
+        g.call_properties(operation).function_type.return_type is typ_x86_fp80
         or X86Feature.FeatureFMA not in policy.features
     ):
         replacement = expand_fmuladd(operation)
@@ -203,7 +202,7 @@ def _lower_call(
         replace_pure(operation, replacement)
         return True
     if name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
-        typ = g.attr(operation, "function_type").return_type
+        typ = g.call_properties(operation).function_type.return_type
         # Vector legalization has already unrolled unsupported min/max;
         # supported forms survive to packed instruction selection.
         if isinstance(typ, VectorType):
@@ -211,13 +210,16 @@ def _lower_call(
             # state so a saturating pack can cover an otherwise unsupported
             # clamp without selection visiting its unused intermediate calls.
             if any(result.type is type_state for result in operation.results):
-                replacement = emit_before(
-                    operation,
+                replacement = Operation(
                     ops.I_BuiltinCall,
-                    typ,
-                    g.data_inputs(operation),
-                    callee_name=name,
+                    operation.block,
+                    replace(g.call_properties(operation)),
                 )
+                for argument in g.data_inputs(operation):
+                    replacement.add_operand(argument)
+                replacement.add_result(operation.results[0].type)
+                operations = operation.block.operations
+                operations.insert(operations.index(operation), replacement)
                 replace_pure(operation, replacement)
                 return True
             return False
@@ -227,7 +229,7 @@ def _lower_call(
         X86Feature.FeaturePOPCNT in policy.features
         and name
         in ("llvm.ctpop.i8", "llvm.ctpop.i16", "llvm.ctpop.i32", "llvm.ctpop.i64")
-        and g.attr(operation, "function_type").return_type
+        and g.call_properties(operation).function_type.return_type
         == IntegerType(int(parts[2][1:]))
     ):
         # `popcnt` (`_ctpop()` in x86/isel/_isel_intrinsics.py).
@@ -381,10 +383,10 @@ def _lower_i128_runtime(ctx: X86LoweringContext, operation: Operation) -> bool:
 
 
 def _lower_float_helpers(ctx: X86LoweringContext, operation: Operation) -> bool:
-    if operation.name is ops.I_BuiltinCall and g.attr(operation, "bundles"):
+    if operation.name is ops.I_BuiltinCall and g.call_properties(operation).bundles:
         return False
     typ = (
-        g.attr(operation, "function_type").return_type
+        g.call_properties(operation).function_type.return_type
         if operation.name is ops.I_BuiltinCall
         else g.value_type(operation.results[0])
     )
@@ -558,7 +560,7 @@ def _lower_modf(ctx: X86LoweringContext, operation: Operation) -> bool:
     )
     load.add_operand(state)
     after = load.add_result(type_state)
-    pair_type = g.attr(operation, "function_type").return_type
+    pair_type = g.call_properties(operation).function_type.return_type
     pair = emit_before(
         operation,
         ops.I_InsertValue,
@@ -759,7 +761,7 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
     parts = name.split(".")
     if len(parts) != 3 or parts[:2] != ["llvm", "round"]:
         return False
-    function_type = g.attr(operation, "function_type")
+    function_type = g.call_properties(operation).function_type
     typ = function_type.return_type
     element = typ.element_type if isinstance(typ, VectorType) else typ
     arguments = g.call_arguments(operation)
@@ -767,7 +769,7 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
         element not in (typ_float, typ_double)
         or len(arguments) != 1
         or g.value_type(arguments[0]) != typ
-        or g.attr(operation, "bundles")
+        or g.call_properties(operation).bundles
     ):
         return False
     (x,) = arguments
@@ -794,9 +796,7 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
     total = emit_before(operation, ops.I_FAdd, typ, (x, offset))
     assert isinstance(operation.properties, BuiltinCallProperties)
     target = declare_function(operation, f"llvm.trunc.{parts[2]}", function_type)
-    operation.properties = callee_properties(
-        target, operation.properties, ops.I_BuiltinCall
-    )
+    operation.properties = callee_properties(target, operation.properties)
     operation.operands[0].set(g.result_value(total))
     return True
 

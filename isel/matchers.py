@@ -22,6 +22,7 @@ from ir.ir import (
     value_block,
 )
 from isel import generic_ops as ops
+from isel.call_properties import BuiltinCallProperties, CallProperties
 from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
 from isel.generic_ops import (
     GenericAttributes,
@@ -149,22 +150,15 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
     # as those of the anchor a rewrite emitted an operation for, do not hold.
     kind = operation.name
     while isinstance(source, GenericAttributes):
-        if source.kind is None or source.kind is kind:
-            if name in source.attributes:
-                return source.attributes[name]
-            if name in (
-                "callee_name",
-                "callee_return_attributes",
-                "callee_argument_attributes",
-                "asm_string",
-                "constraints",
-                "side_effects",
-                "align_stack",
-                "intel_dialect",
-                "can_unwind",
-            ) and hasattr(source, name):
-                return getattr(source, name)
+        if (source.kind is None or source.kind is kind) and name in source.attributes:
+            return source.attributes[name]
         source = source.source
+    if isinstance(source, CallProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind in ops.CALL_OPERATIONS
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
     if isinstance(source, LLVMSourceProperties):
         # A payload: a constant, a global of the module's data, inline asm.
         source = source.value
@@ -187,6 +181,14 @@ def input_value(value: Value, index: int) -> Value:
 def data_uses(value: Value | Operation) -> list[Operand]:
     value = result_value(value)
     return value.uses
+
+
+def call_properties(call: Value | Operation) -> CallProperties:
+    properties = (
+        operation(call).properties if isinstance(call, Value) else call.properties
+    )
+    assert isinstance(properties, CallProperties)
+    return properties
 
 
 def call_arguments(value: Value | Operation) -> list[Value]:
@@ -305,8 +307,10 @@ def callee_name(value: Value | Operation) -> str:
     """A special call's stored name, or an ordinary direct function's name."""
     call = operation(value) if isinstance(value, Value) else value
     if call.name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
-        return attr(call, "callee_name")
-    if call.name not in (*ops.NONTERMINATING_CALLS, ops.I_Invoke):
+        properties = call.properties
+        assert isinstance(properties, BuiltinCallProperties)
+        return properties.callee_name
+    if call.name not in (ops.I_Call, ops.I_Invoke):
         return ""
     target = payload(call.operands[0].value)
     return target.name if isinstance(target, Function) else ""

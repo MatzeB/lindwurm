@@ -5,6 +5,8 @@ Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
+from typing import cast
+
 from ir.ir import TERMINATOR, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
@@ -125,7 +127,7 @@ def _expanded_minmax(operation: Operation, features: X86Feature) -> bool:
         return False
     # Mask users include void calls such as llvm.assume, which have no
     # data result (and may have no state result either).
-    typ = g.attr(operation, "function_type").return_type
+    typ = g.call_properties(operation).function_type.return_type
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return False
     width = typ.element_type.bits
@@ -145,8 +147,9 @@ def _expanded_saturation(operation: Operation, features: X86Feature) -> bool:
     kind = saturating_kind(operation)
     if kind is None:
         return False
-    typ = g.attr(operation, "function_type").return_type
-    width = typ.element_type.bits
+    # saturating_kind already established an integer vector signature.
+    typ = cast(VectorType, g.call_properties(operation).function_type.return_type)
+    width = element_bits(typ)
     return width * typ.num_elements >= 32 and expands_saturation(
         f"{kind}.sat", width, features
     )
@@ -157,7 +160,7 @@ def _expanded_abs(operation: Operation, features: X86Feature) -> bool:
     subtraction (`expands_abs()`)."""
     if operation.name is not ops.I_BuiltinCall:
         return False
-    typ = g.attr(operation, "function_type").return_type
+    typ = g.call_properties(operation).function_type.return_type
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return False
     width = typ.element_type.bits
@@ -179,7 +182,7 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
     min/max where the CPU has the lane width and signedness, and byte/word
     saturating addition and subtraction. Selection checks the rest.
     """
-    typ = g.attr(operation, "function_type").return_type
+    typ = g.call_properties(operation).function_type.return_type
     if (
         isinstance(typ, VectorType)
         and isinstance(typ.element_type, IntegerType)
@@ -1419,7 +1422,7 @@ def legalize_x86_vectors(
     for block in function:
         for operation in tuple(block.operations):
             if operation.name is ops.I_BuiltinCall and isinstance(
-                g.attr(operation, "function_type").return_type, VectorType
+                g.call_properties(operation).function_type.return_type, VectorType
             ):
                 expanded = expand_round(operation, policy) or expanded
     vectors = X86VectorLegalization(policy.features)

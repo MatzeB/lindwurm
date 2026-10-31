@@ -212,11 +212,11 @@ def _memory_intrinsic(
     arguments = g.call_arguments(value)
     types = [g.value_type(argument) for argument in arguments]
     volatile = g.int_constant(arguments[-1]) if arguments else None
-    typ = g.attr(value, "function_type").return_type
-    function_type = g.attr(value, "function_type")
-    bundles = g.attr(value, "bundles")
-    convention = g.attr(value, "calling_convention")
-    tail_kind = g.attr(value, "tail_kind")
+    typ = g.call_properties(value).function_type.return_type
+    function_type = g.call_properties(value).function_type
+    bundles = g.call_properties(value).bundles
+    convention = g.call_properties(value).calling_convention
+    tail_kind = g.call_properties(value).tail_kind
     name = callee_name or ""
     parts = name.split(".")
     if len(parts) < 3 or parts[0] != "llvm":
