@@ -32,7 +32,12 @@ from ir.ir import INVALID_BLOCK, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import CompareProperties, LLVMValueType, MemoryAccessProperties
+from isel.generic_ops import (
+    BuiltinCallProperties,
+    CompareProperties,
+    LLVMValueType,
+    MemoryAccessProperties,
+)
 from isel.rewrite import as_value, emit, emit_before, input_state, replace_pure
 from llvm_ir.constants import (
     Constant,
@@ -715,12 +720,8 @@ def _rewrite(
     if name in (*ops.NONTERMINATING_CALLS, ops.I_Invoke, ops.I_Return):
         # The target passes the limbs as its ABI says; an intrinsic of more
         # than two limbs has no expansion yet.
-        callee_name = (
-            operation.properties.callee_name
-            if isinstance(operation.properties, ops.BuiltinCallProperties)
-            else ""
-        )
-        if callee_name.startswith("llvm.") and _boundary_limbs(operation) > 2:
+        if name is ops.I_BuiltinCall and _boundary_limbs(operation) > 2:
+            callee_name = operation.props(BuiltinCallProperties).callee_name
             raise ValueError(
                 f"Unsupported intrinsic @{callee_name}: intrinsics on "
                 "integers wider than 128 bits are not expanded (TODO.md, wide "

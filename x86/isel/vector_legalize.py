@@ -12,7 +12,7 @@ from ir.ir import TERMINATOR, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import CompareProperties, LLVMValueType
+from isel.generic_ops import BuiltinCallProperties, CompareProperties, LLVMValueType
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.permuted_reductions import reduce_without_permutations
 from isel.rewrite import declare_function, emit_before, replace_pure
@@ -91,7 +91,7 @@ def _shuffle_reduction(operation: Operation, features: X86Feature) -> bool:
     """Whether a power-of-two integer reduction has a packed tree step."""
     if operation.name is not ops.I_BuiltinCall:
         return False
-    target = operation.props(ops.BuiltinCallProperties).callee_name
+    target = operation.props(BuiltinCallProperties).callee_name
     if not target.startswith("llvm.vector.reduce."):
         return False
     arguments = g.call_arguments(operation)
@@ -132,7 +132,7 @@ def _expanded_minmax(operation: Operation, features: X86Feature) -> bool:
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return False
     width = typ.element_type.bits
-    callee_name = operation.props(ops.BuiltinCallProperties).callee_name
+    callee_name = operation.props(BuiltinCallProperties).callee_name
     kind = callee_name.removeprefix("llvm.").split(".")[0]
     return (
         callee_name == f"llvm.{kind}.v{typ.num_elements}i{width}"
@@ -166,7 +166,7 @@ def _expanded_abs(operation: Operation, features: X86Feature) -> bool:
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return False
     width = typ.element_type.bits
-    callee_name = operation.props(ops.BuiltinCallProperties).callee_name
+    callee_name = operation.props(BuiltinCallProperties).callee_name
     return callee_name == f"llvm.abs.v{typ.num_elements}i{width}" and expands_abs(
         width, features
     )
@@ -390,7 +390,7 @@ def _movmsk_pair(low: Value, high: Value) -> tuple[Value, str, VectorType] | Non
         call = g.defining_op(value)
         if call is None or call.name is not ops.I_BuiltinCall or len(value.uses) != 1:
             return None
-        name = call.props(ops.BuiltinCallProperties).callee_name
+        name = call.props(BuiltinCallProperties).callee_name
         arguments = g.call_arguments(call)
         # Only a 128-bit movmsk, not another call with an `or` and a shift
         # around it.
@@ -595,7 +595,7 @@ def _ymm_operation(operation: Operation, features: X86Feature) -> bool:
         # `vmaskmovps` and the rest, kept by `masked_memory_legality()`.
         return True
     if name is ops.I_BuiltinCall:
-        target = operation.props(ops.BuiltinCallProperties).callee_name
+        target = operation.props(BuiltinCallProperties).callee_name
         if target in TARGET_INSTRUCTIONS:
             # An AVX2 intrinsic of 256 bits is its YMM instruction.
             return TARGET_INSTRUCTIONS[target][1] == 256
@@ -931,7 +931,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
                 return True
             vectors.append(shape)
         if operation.name is ops.I_BuiltinCall:
-            name = operation.props(ops.BuiltinCallProperties).callee_name
+            name = operation.props(BuiltinCallProperties).callee_name
             if name.startswith("llvm.vector.reduce."):
                 # Integer add/and/or/xor reduce in one register (selection's
                 # `_integer_reduce()`), split vectors after combining pieces.
@@ -1062,7 +1062,7 @@ class X86VectorLegalization(VectorLegalizationPolicy):
             or (
                 name is ops.I_BuiltinCall
                 and lane_intrinsic(
-                    target := operation.props(ops.BuiltinCallProperties).callee_name
+                    target := operation.props(BuiltinCallProperties).callee_name
                 )
                 is not None
                 and _native_intrinsic(operation, target, self.features)
@@ -1154,12 +1154,7 @@ def _wide_abi_vector(value: Value) -> bool:
 def _abi_boundary(operation: Operation) -> bool:
     """A call of a function that is no intrinsic, which passes its vectors
     as the calling convention says."""
-    if operation.name not in (*ops.NONTERMINATING_CALLS, ops.I_Invoke):
-        return False
-    properties = operation.properties
-    return not isinstance(
-        properties, ops.BuiltinCallProperties
-    ) or not properties.callee_name.startswith("llvm.")
+    return operation.name in (ops.I_Call, ops.I_InlineAsmCall, ops.I_Invoke)
 
 
 def _touches_wide_abi_vector(component: list[Operation]) -> bool:

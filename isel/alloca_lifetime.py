@@ -10,6 +10,7 @@ Selection may then preserve this proof while keeping the boundary state chain.
 from __future__ import annotations
 
 from ir.ir import Operation, OpOperand, Value
+from isel.generic_ops import BuiltinCallProperties
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
@@ -77,14 +78,9 @@ def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
             ):
                 events[operation] = _ACCESS
                 continue
-            if name not in ops.NONTERMINATING_CALLS:
-                return None
-            target_name = (
-                operation.properties.callee_name
-                if isinstance(operation.properties, ops.BuiltinCallProperties)
-                else ""
-            )
-            if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
+            if name is ops.I_BuiltinCall and (
+                target_name := operation.props(BuiltinCallProperties).callee_name
+            ).startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
                 arguments = g.call_arguments(operation)
                 if (
                     value is not pointer
@@ -100,7 +96,7 @@ def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
                 events[operation] = (
                     _START if target_name.startswith("llvm.lifetime.start") else _END
                 )
-            elif _noncapturing(
+            elif name in ops.NONTERMINATING_CALLS and _noncapturing(
                 operation, use.number - (1 if name is ops.I_Call else 0)
             ):
                 events[operation] = _ACCESS
