@@ -968,6 +968,39 @@ source element types into byte arrays
 always makes the scale arithmetic. LLVM's SelectionDAG and GlobalISel still
 take general GEPs; the explicit normal form is this project's choice.
 
+## Call kinds and properties
+
+Transfer distinguishes ordinary calls (`I_Call`), LLVM intrinsic calls
+(`I_BuiltinCall`) and inline assembly (`I_InlineAsmCall`). Recognized C library
+functions such as `sqrt` and `memcmp` remain ordinary calls. LLVM's frontend
+still uses its original `Call`, `Invoke` and `CallBr` classes.
+
+`BuiltinCallProperties.callee_name` contains the full intrinsic name directly.
+`InlineAsmCallProperties` contains `asm_string` and `constraints` as bytes, and
+`side_effects`, `align_stack`, `intel_dialect` and `can_unwind` flags. These
+fields require neither an SSA callee definition nor an LLVM instruction.
+Both property types extend the existing generic attribute storage for shared
+call metadata: function type, argument/return attributes, bundles, calling
+convention and tail-call kind. Intrinsic declaration return/parameter attributes
+are copied as `callee_return_attributes` and `callee_argument_attributes`, so
+queries still work in standalone MIR without the declarations. The ordinary-call
+callee remains operand zero.
+
+Use `g.call_arguments(call)` for arguments and `g.callee_name(call)` for an
+intrinsic or ordinary direct function's name. Special calls start arguments
+at operand zero; ordinary calls and invokes start them after their callee.
+Bundle ranges refer to the actual MIR operand list, including that difference;
+transfer copies and adjusts ranges without changing the LLVM source. State
+operands/results and CFG edges retain their existing roles.
+
+Branching special calls are `I_BuiltinCallBr` and `I_InlineAsmCallBr`.
+The generic MIR retains their fallthrough and additional edges. The x86
+backend diagnoses unsupported intrinsic branch calls and asm-goto explicitly;
+representing them does not add code generation support. `I_Invoke` retains its
+existing ordinary callee and normal/unwind edge representation. Inline assembly
+invokes remain unsupported. There is no generic `I_CallBr` or standalone
+inline-assembly callee-value operation.
+
 ## Registered rewrites
 
 `isel/rewriter.py:Rewrites` dispatches unscheduled generic MIR by operation

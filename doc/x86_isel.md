@@ -2789,3 +2789,13 @@ Tail calls with i128 arguments currently use ordinary calls; they need a
 separate eligibility check for outgoing stack placement. Wide atomic memory
 accesses, variadic retrieval of i128, and nested aggregate members remain
 unsupported.
+
+## Explicit special calls
+
+Generic MIR distinguishes ordinary, builtin and inline-assembly calls before
+selection. ABI planning considers ordinary calls; intrinsic selection reads
+`BuiltinCallProperties.callee_name`, and inline-assembly selection reads its
+text, constraints and flags from `InlineAsmCallProperties`. Argument readers
+use `g.call_arguments` rather than assuming a callee precedes the arguments.
+Aggregate-result handling recognizes all three nonterminating call kinds.
+Unsupported branching intrinsic and assembly forms receive explicit diagnostics.

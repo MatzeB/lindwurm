@@ -345,3 +345,20 @@ of the unsigned product at its operands' width; x86 currently selects i64.
 `%s:llvm<i64>, %c:llvm<i1> = g.add_carry %a, %b, %ci` returns `a + b + ci`
 and its carry out, `g.sub_borrow` `a - b - ci` and its borrow out.
 See [wide integer legalization](wide_integers.md).
+
+## Special calls
+
+LLVM intrinsic calls use `g.builtin_call` and a `callee_name` property:
+
+```text
+%result:llvm<i32> = g.builtin_call [callee_name="llvm.bswap.i32", function_type=llvm<"i32 (i32)">] %input
+```
+
+The operands are arguments followed by bundle inputs and optional state,
+without a callee operand. `g.inline_asm_call` similarly holds the assembly in
+`asm_string` and `constraints` byte properties (`bytes("...")` uses hexadecimal
+bytes), plus its boolean assembly flags. Default false flags are omitted.
+Both forms retain the shared call attributes. Their branching counterparts
+are `g.builtin_call_br` and `g.inline_asm_call_br`; destinations remain CFG
+edges. Ordinary `g.call` and `g.invoke` retain their callee as operand zero.
+See doc/isel.md, "Call kinds and properties", for the property interfaces.

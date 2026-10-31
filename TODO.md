@@ -1938,6 +1938,20 @@ follow-ups:
   them with real differences. More offsets would also help, such as eight
   steps of 8 bytes.
 
+## Call representation and rewrite API follow-up
+
+Phase one now distinguishes ordinary calls, builtin calls, inline assembly,
+and explicit builtin/assembly branch calls in MIR. Builtin names and assembly
+text/constraints/flags are typed properties; special calls have no callee SSA
+operand. Invoke representation and existing backend support limits are retained.
+
+Phase two: rename callee-key parameters to `callee_name`, make the operation
+runner a freestanding `apply_rewrites`, install named dispatch as opcode rules,
+and remove RewriteContext's per-callee cache in favor of direct property and
+ordinary-callee helpers. Opcode dispatch should naturally skip erased snapshot
+entries; do not use invalid-block checks as IR validation. Keep first-match,
+fixpoint, and family-priority semantics intact.
+
 ## Leads 2026-10-24 pass merging
 
 Which adjacent passes of `pipeline_stages()` can share their walks of the
