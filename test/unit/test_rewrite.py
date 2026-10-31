@@ -12,10 +12,10 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel import rewrite
 from isel.calls import callee_name, direct_callee, library_function
-from isel.lower_memops import register_memory_intrinsics
-from isel.masked_memory import register_masked_memory
-from isel.memcmp import register_memcmp
-from isel.partial_libcalls import register_partial_libcalls
+from isel.lower_memops import memory_intrinsic_rule
+from isel.masked_memory import masked_memory_rules
+from isel.memcmp import memcmp_rules
+from isel.partial_libcalls import partial_libcall_rule
 from isel.rewrite import (
     RewriteContext,
     RewriteRule,
@@ -286,16 +286,13 @@ def test_x86_stages_match_separate_family_runs_after_block_splits() -> None:
     module = parse(StringIO(MIXED))
     assert module is not None
     policy = x86_policy(next(f for f in module.functions if f))
-    scalar = Rewrites[RewriteContext]()
-    register_partial_libcalls(scalar, x86_fast_sqrt)
-    comparison = Rewrites[RewriteContext]()
-    register_memcmp(comparison, memcmp_policy(policy))
-    memory = Rewrites[RewriteContext]()
-    register_memory_intrinsics(memory, memory_lowering_policy(policy))
-    masked = Rewrites[RewriteContext]()
-    register_masked_memory(masked, masked_memory_legality(policy))
-    for rewrites in (scalar, comparison, memory, masked):
-        rewrite_calls(rewrites, RewriteContext(separate))
+    for rules in (
+        (partial_libcall_rule(x86_fast_sqrt),),
+        memcmp_rules(memcmp_policy(policy)),
+        (memory_intrinsic_rule(memory_lowering_policy(policy)),),
+        masked_memory_rules(masked_memory_legality(policy)),
+    ):
+        rewrite_calls(rewrites_of(*rules), RewriteContext(separate))
     assert x86_rewrite_libcalls(combined, policy)
     assert x86_rewrite_memory_calls(combined, policy)
     _verify(separate)

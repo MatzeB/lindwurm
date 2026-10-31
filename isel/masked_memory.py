@@ -54,7 +54,7 @@ from isel import matchers as g
 from isel.calls import builtin_name, callee_properties
 from isel.gather import form_gather
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
-from isel.rewrite import RewriteContext, Rewrites, rewrite_calls
+from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import as_value, declare_function, emit, memory_attributes
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import (
@@ -574,23 +574,27 @@ def rewrite_masked_memory(
     return True
 
 
-def register_masked_memory(
-    rewrites: Rewrites[RewriteContext],
+def masked_memory_rules(
     legal: MaskedMemoryLegality = _never,
-) -> None:
-    for prefix, kind in _KINDS.items():
-        rewrites.on_call_prefix(
-            prefix, partial(rewrite_masked_memory, legal=legal, kind=kind)
+) -> tuple[RewriteRule[RewriteContext], ...]:
+    """A rule per kind of masked memory intrinsic, keeping the accesses
+    `legal` accepts."""
+    return tuple(
+        RewriteRule(
+            partial(rewrite_masked_memory, legal=legal, kind=kind),
+            callee_prefixes=(prefix,),
         )
+        for prefix, kind in _KINDS.items()
+    )
 
 
 def expand_masked_memory(
     function: MIFunction, legal: MaskedMemoryLegality = _never
 ) -> bool:
     """Apply only the masked load/store/gather/scatter rewrite family."""
-    rewrites = Rewrites[RewriteContext]()
-    register_masked_memory(rewrites, legal)
-    return rewrite_calls(rewrites, RewriteContext(function))
+    return rewrite_calls(
+        rewrites_of(*masked_memory_rules(legal)), RewriteContext(function)
+    )
 
 
 def _lane_bits(typ: VectorType, layout: DataLayout) -> int:

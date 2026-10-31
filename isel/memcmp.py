@@ -39,7 +39,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import library_function
 from isel.generic_ops import CompareProperties, LLVMValueType
-from isel.rewrite import RewriteContext, Rewrites
+from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import (
     argument_alignment,
     as_value,
@@ -536,7 +536,11 @@ def rewrite_memcmp(ctx: RewriteContext, call: Operation, policy: MemCmpPolicy) -
     return True
 
 
-def register_memcmp(rewrites: Rewrites[RewriteContext], policy: MemCmpPolicy) -> None:
+def memcmp_rules(policy: MemCmpPolicy) -> tuple[RewriteRule[RewriteContext], ...]:
+    """The rule for `memcmp` and `bcmp` under `policy`, none where the
+    policy allows no loads."""
     if policy.max_loads == 0:
-        return
-    rewrites.on_call(("memcmp", "bcmp"), partial(rewrite_memcmp, policy=policy))
+        return ()
+    return (
+        RewriteRule(partial(rewrite_memcmp, policy=policy), callees=("memcmp", "bcmp")),
+    )

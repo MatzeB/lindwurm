@@ -22,7 +22,7 @@ from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import builtin_name
-from isel.rewrite import RewriteContext, Rewrites, rewrite_calls
+from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import (
     argument_alignment,
     as_value,
@@ -492,22 +492,19 @@ def rewrite_memory_intrinsic(
     return True
 
 
-def register_memory_intrinsics(
-    rewrites: Rewrites[RewriteContext],
-    policy: MemoryLoweringPolicy,
-    *,
-    parallel_loads: bool = True,
-) -> None:
-    callback = partial(
-        rewrite_memory_intrinsic, policy=policy, parallel_loads=parallel_loads
+def memory_intrinsic_rule(
+    policy: MemoryLoweringPolicy, *, parallel_loads: bool = True
+) -> RewriteRule[RewriteContext]:
+    """The rule for ordinary and inline memory intrinsics under `policy`."""
+    return RewriteRule(
+        partial(rewrite_memory_intrinsic, policy=policy, parallel_loads=parallel_loads),
+        callee_prefixes=("llvm.memcpy.", "llvm.memmove.", "llvm.memset."),
     )
-    rewrites.on_call_prefix(("llvm.memcpy.", "llvm.memmove.", "llvm.memset."), callback)
 
 
 def lower_memory_intrinsics(
     function: MIFunction, policy: MemoryLoweringPolicy, *, parallel_loads: bool = True
 ) -> bool:
     """Apply only the ordinary and inline memory-intrinsic rewrite family."""
-    rewrites = Rewrites[RewriteContext]()
-    register_memory_intrinsics(rewrites, policy, parallel_loads=parallel_loads)
+    rewrites = rewrites_of(memory_intrinsic_rule(policy, parallel_loads=parallel_loads))
     return rewrite_calls(rewrites, RewriteContext(function))

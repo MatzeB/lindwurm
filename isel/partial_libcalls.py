@@ -55,7 +55,7 @@ from isel.calls import (
     specialize_call,
 )
 from isel.generic_ops import LLVMValueType
-from isel.rewrite import RewriteContext, Rewrites
+from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import (
     as_value,
     declare_function,
@@ -173,9 +173,9 @@ def rewrite_sqrt_libcall(
     return True
 
 
-def register_partial_libcalls(
-    rewrites: Rewrites[RewriteContext], fast_sqrt: FastSqrt
-) -> None:
-    rewrites.on_call(
-        tuple(_INTRINSICS), partial(rewrite_sqrt_libcall, fast_sqrt=fast_sqrt)
+def partial_libcall_rule(fast_sqrt: FastSqrt) -> RewriteRule[RewriteContext]:
+    """The rule for the libm calls this module rewrites, with the target's
+    fast square root."""
+    return RewriteRule(
+        partial(rewrite_sqrt_libcall, fast_sqrt=fast_sqrt), callees=tuple(_INTRINSICS)
     )

@@ -9,11 +9,11 @@ context and so one block-name allocator.
 
 from __future__ import annotations
 
-from isel.lower_memops import register_memory_intrinsics
-from isel.masked_memory import register_masked_memory
-from isel.memcmp import register_memcmp
-from isel.partial_libcalls import register_partial_libcalls
-from isel.rewrite import RewriteContext, Rewrites, rewrite_calls
+from isel.lower_memops import memory_intrinsic_rule
+from isel.masked_memory import masked_memory_rules
+from isel.memcmp import memcmp_rules
+from isel.partial_libcalls import partial_libcall_rule
+from isel.rewrite import RewriteContext, Rewrites, rewrite_calls, rewrites_of
 from mir.mifunction import MIFunction
 from x86.isel.lower_generic import x86_fast_sqrt
 from x86.isel.memops import (
@@ -26,24 +26,26 @@ from x86.policy import X86Policy
 
 def x86_rewrite_libcalls(function: MIFunction, policy: X86Policy) -> bool:
     """Rewrite scalar libcalls, then memcmp, before duplicating tail returns."""
-    libcalls = Rewrites[RewriteContext]()
-    register_partial_libcalls(libcalls, x86_fast_sqrt)
-    memcmp = Rewrites[RewriteContext]()
-    register_memcmp(memcmp, memcmp_policy(policy))
-    return _rewrite_families(function, libcalls, memcmp)
+    return _rewrite_families(
+        function,
+        rewrites_of(partial_libcall_rule(x86_fast_sqrt)),
+        rewrites_of(*memcmp_rules(memcmp_policy(policy))),
+    )
 
 
 def x86_rewrite_memory_calls(
     function: MIFunction, policy: X86Policy, parallel_loads: bool = True
 ) -> bool:
     """Expand memory intrinsics, then masked accesses, after tail returns."""
-    memory = Rewrites[RewriteContext]()
-    register_memory_intrinsics(
-        memory, memory_lowering_policy(policy), parallel_loads=parallel_loads
+    return _rewrite_families(
+        function,
+        rewrites_of(
+            memory_intrinsic_rule(
+                memory_lowering_policy(policy), parallel_loads=parallel_loads
+            )
+        ),
+        rewrites_of(*masked_memory_rules(masked_memory_legality(policy))),
     )
-    masked = Rewrites[RewriteContext]()
-    register_masked_memory(masked, masked_memory_legality(policy))
-    return _rewrite_families(function, memory, masked)
 
 
 def _rewrite_families(

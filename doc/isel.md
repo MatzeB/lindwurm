@@ -1427,18 +1427,24 @@ the names already present in the function. The families' keys are
 disjoint, so a later family's snapshot sees the calls an earlier one
 emitted only to decline them.
 
-The supplied registration helpers cover scalar math libcalls, memory
-comparisons, ordinary/inline memory intrinsics and masked accesses. Their
-existing `FastSqrt`, `MemCmpPolicy`, `MemoryLoweringPolicy` and
-`MaskedMemoryLegality` hooks still decide eligibility and expansion. Targets
-can register a subset or their own callbacks. Common value construction,
+Each call family returns its rules for a client to combine:
+`partial_libcall_rule(fast_sqrt)` for scalar math libcalls,
+`memcmp_rules(policy)` for memory comparisons (none where the policy allows
+no loads), `memory_intrinsic_rule(policy, parallel_loads=...)` for
+ordinary/inline memory intrinsics and `masked_memory_rules(legal)` for
+masked accesses. They take the `FastSqrt`, `MemCmpPolicy`,
+`MemoryLoweringPolicy` and `MaskedMemoryLegality` hooks that decide
+eligibility and expansion, which is why they are functions and not `R_*`
+constants. Targets build each family's registry with `rewrites_of()` and
+may leave families out or add rules of their own. Common value construction,
 alignment and constant-source helpers live in `isel/rewrite_utils.py` rather
 than a sibling pass.
 
 The x86 pipeline uses two named stages in `x86/isel/call_rewrites.py`:
-`x86_rewrite_libcalls` registers scalar math libcalls followed by memcmp, then
-`duplicate_returns_for_tail_calls` runs, then `x86_rewrite_memory_calls`
-registers ordinary/inline memory intrinsics followed by masked accesses.
+`x86_rewrite_libcalls` runs the scalar math libcall family, then the memcmp
+family, then `duplicate_returns_for_tail_calls` runs, then
+`x86_rewrite_memory_calls` runs ordinary/inline memory intrinsics, then
+masked accesses, each family a registry of its own.
 Return duplication must see the cold sqrt calls created by libcall rewriting
 and tail-marked memory calls before their expansion erases those calls. Memcmp
 expansion precedes duplication, so its new blocks and results are already in
