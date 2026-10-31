@@ -202,9 +202,9 @@ func @smax_v8i32 {
 //     %15:llvm<<4 x i32>> = g.freeze %7
 //     %16:llvm<<4 x i32>> = g.freeze %11
 //     %17:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %13, %15
-//     %18:llvm<<4 x i32>> = g.sext [pred=$g.sgt] %17
+//     %18:llvm<<4 x i32>> = g.sext %17
 //     %19:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %14, %16
-//     %20:llvm<<4 x i32>> = g.sext [pred=$g.sgt] %19
+//     %20:llvm<<4 x i32>> = g.sext %19
 //     %21:llvm<<4 x i32>> = g.and %18, %13
 //     %22:llvm<<4 x i32>> = g.and %20, %14
 //     %23:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
@@ -255,9 +255,9 @@ func @umax_v8i32 {
 //     %15:llvm<<4 x i32>> = g.freeze %7
 //     %16:llvm<<4 x i32>> = g.freeze %11
 //     %17:llvm<<4 x i1>> = g.icmp [pred=$g.ugt] %13, %15
-//     %18:llvm<<4 x i32>> = g.sext [pred=$g.ugt] %17
+//     %18:llvm<<4 x i32>> = g.sext %17
 //     %19:llvm<<4 x i1>> = g.icmp [pred=$g.ugt] %14, %16
-//     %20:llvm<<4 x i32>> = g.sext [pred=$g.ugt] %19
+//     %20:llvm<<4 x i32>> = g.sext %19
 //     %21:llvm<<4 x i32>> = g.and %18, %13
 //     %22:llvm<<4 x i32>> = g.and %20, %14
 //     %23:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
@@ -363,7 +363,7 @@ func @smin_v4i32_constant {
 //     %1:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 0, i32 -5, i32 100, i32 7>"]
 //     %x:llvm<<4 x i32>>, %2:state = g.load [align=4] %a, %0
 //     %3:llvm<<4 x i32>> = g.freeze %x
-//     %4:llvm<<4 x i32>> = g.sext [pred=$g.slt] %5
+//     %4:llvm<<4 x i32>> = g.sext %5
 //     %5:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %3, %1
 //     %6:llvm<<4 x i32>> = g.and %4, %3
 //     %7:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
@@ -580,7 +580,7 @@ func @reduce_smax_v8i32 {
 //     %10:llvm<<4 x i32>> = g.shuffle_vector %5, %5, %9
 //     %11:llvm<<4 x i32>> = g.freeze %8
 //     %12:llvm<<4 x i32>> = g.freeze %10
-//     %13:llvm<<4 x i32>> = g.sext [pred=$g.sgt] %14
+//     %13:llvm<<4 x i32>> = g.sext %14
 //     %14:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %11, %12
 //     %15:llvm<<4 x i32>> = g.and %13, %11
 //     %16:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
@@ -590,7 +590,7 @@ func @reduce_smax_v8i32 {
 //     %20:llvm<<4 x i32>> = g.shuffle_vector %19, %42, %43
 //     %21:llvm<<4 x i32>> = g.freeze %19
 //     %22:llvm<<4 x i32>> = g.freeze %20
-//     %23:llvm<<4 x i32>> = g.sext [pred=$g.sgt] %24
+//     %23:llvm<<4 x i32>> = g.sext %24
 //     %24:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %21, %22
 //     %25:llvm<<4 x i32>> = g.and %23, %21
 //     %26:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
@@ -600,7 +600,7 @@ func @reduce_smax_v8i32 {
 //     %30:llvm<<4 x i32>> = g.shuffle_vector %29, %45, %46
 //     %31:llvm<<4 x i32>> = g.freeze %29
 //     %32:llvm<<4 x i32>> = g.freeze %30
-//     %33:llvm<<4 x i32>> = g.sext [pred=$g.sgt] %34
+//     %33:llvm<<4 x i32>> = g.sext %34
 //     %34:llvm<<4 x i1>> = g.icmp [pred=$g.sgt] %31, %32
 //     %35:llvm<<4 x i32>> = g.and %33, %31
 //     %36:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]

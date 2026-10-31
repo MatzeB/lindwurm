@@ -58,7 +58,6 @@ from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import GenericAttributes, LLVMSourceProperties, LLVMValueType
 from .relative_loads import rewrite_relative_load
-from .rewrite import set_attribute
 from .rewriter import RewriteContext
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores
@@ -105,7 +104,7 @@ class GenericRewriteContext(RewriteContext):
         if predicate is not None:
             attributes["pred"] = predicate
         operation = Operation(
-            name, anchor.block, GenericAttributes(attributes=attributes, kind=name)
+            name, anchor.block, ops.generic_properties(name, attributes)
         )
         self.made.add(operation)
         for value in operands:
@@ -1054,12 +1053,13 @@ def _extend_load_for_its_users(
     ):
         # Different extensions: leave the choice to selection.
         return False
-    flags = g.attr(operation, "flags") or 0
+    properties = operation.props(ops.CastProperties)
+    flags = properties.flags
     if flags & FLAG_NNEG and any(
-        not (g.attr(extension, "flags") or 0) & FLAG_NNEG for extension in equal
+        not extension.props(ops.CastProperties).flags & FLAG_NNEG for extension in equal
     ):
         # The merged extensions promise nothing about the sign.
-        set_attribute(operation, "flags", flags & ~FLAG_NNEG)
+        properties.flags = flags & ~FLAG_NNEG
     block = load.block
     if operation.block is not block:
         operation.block.operations.remove(operation)
@@ -1163,9 +1163,10 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     for use in loaded.uses:
         assert isinstance(use, OpOperand)
         if use.owner.name is ops.I_Trunc:
-            flags = g.attr(use.owner, "flags") or 0
+            properties = use.owner.props(ops.CastProperties)
+            flags = properties.flags
             if flags & (FLAG_NSW | FLAG_NUW):
-                set_attribute(use.owner, "flags", flags & ~(FLAG_NSW | FLAG_NUW))
+                properties.flags = flags & ~(FLAG_NSW | FLAG_NUW)
     narrow = Operation(
         ops.I_Load,
         operation.block,

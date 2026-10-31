@@ -644,7 +644,12 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
         except TypeError as error:
             raise parse.fail(str(error)) from error
     else:
-        properties = GenericAttributes(attributes=values, kind=name)
+        try:
+            properties = ops.generic_properties(name, values)
+        except TypeError as error:
+            raise parse.fail(str(error)) from error
+        if isinstance(properties, GenericAttributes):
+            properties.kind = name
     if probabilities is not None:
         if name is ops.I_Select:
             assert isinstance(properties, GenericAttributes)

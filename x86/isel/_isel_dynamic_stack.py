@@ -133,9 +133,11 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
         while (name := f"alloca.size.{serial}") in names:
             serial += 1
         names.add(name)
-        assert isinstance(new.properties, GenericAttributes)
-        new.properties.source = anchor.properties
-        set_attribute(new, "name", name)
+        # Casts have typed semantic fields, without cosmetic source/name
+        # attributes. Keep the existing names on dynamic-attribute operations.
+        if isinstance(new.properties, GenericAttributes):
+            new.properties.source = anchor.properties
+            set_attribute(new, "name", name)
         insert_before(anchor, new)
         return new.results[0]
 

@@ -42,7 +42,7 @@ from ir.mutate import (
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
-from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.generic_ops import LLVMValueType
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
 from isel.rewrite import as_value, emit_before, insert_before, replace_pure
@@ -568,7 +568,7 @@ def _emit(
     properties = (
         build_call_properties(name, attrs, anchor.properties)
         if name in ops.CALL_OPERATIONS
-        else GenericAttributes(attrs, anchor.properties)
+        else ops.generic_properties(name, attrs, anchor)
     )
     operation = Operation(name, anchor.block, properties)
     for value in inputs:

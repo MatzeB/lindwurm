@@ -224,7 +224,7 @@ def extend_before(
     extension = Operation(
         name,
         block,
-        GenericAttributes(attributes={"operation_bits": width}, kind=name),
+        ops.CastProperties(operation_bits=width),
     )
     extension.add_operand(value)
     # Legalization has run: the result is a carrier of its own width.

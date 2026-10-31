@@ -204,7 +204,7 @@ class _Emitter:
 
     def emit(self, name: object, typ: Type, inputs: list[Value]) -> Value:
         assert isinstance(name, OperationName)
-        operation = Operation(name, self.block, GenericAttributes({}, None))
+        operation = Operation(name, self.block, ops.generic_properties(name, {}))
         for value in inputs:
             operation.add_operand(value)
         result = operation.add_result(LLVMValueType(typ))

@@ -316,7 +316,7 @@ func @smin_4i32 {
 //     %b:llvm<<4 x i32>>, %2:state = g.load [align=1] %q, %0
 //     %3:llvm<<4 x i32>> = g.freeze %a
 //     %4:llvm<<4 x i32>> = g.freeze %b
-//     %5:llvm<<4 x i32>> = g.sext [pred=$g.slt] %6
+//     %5:llvm<<4 x i32>> = g.sext %6
 //     %6:llvm<<4 x i1>> = g.icmp [pred=$g.slt] %3, %4
 //     %7:llvm<<4 x i32>> = g.and %5, %3
 //     %8:llvm<<4 x i32>> = g.constant [constant="<4 x i32> <i32 -1, i32 -1, i32 -1, i32 -1>"]
@@ -350,7 +350,7 @@ func @umax_2i64 {
 //     %b:llvm<<2 x i64>>, %2:state = g.load [align=1] %q, %0
 //     %3:llvm<<2 x i64>> = g.freeze %a
 //     %4:llvm<<2 x i64>> = g.freeze %b
-//     %5:llvm<<2 x i64>> = g.sext [pred=$g.ugt] %6
+//     %5:llvm<<2 x i64>> = g.sext %6
 //     %6:llvm<<2 x i1>> = g.icmp [pred=$g.ugt] %3, %4
 //     %7:llvm<<2 x i64>> = g.and %5, %3
 //     %8:llvm<<2 x i64>> = g.constant [constant="<2 x i64> <i64 -1, i64 -1>"]

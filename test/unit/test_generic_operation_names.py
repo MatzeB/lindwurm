@@ -54,11 +54,13 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
     first = (
         g.IConstProperties(7),
         g.FConstProperties(0),
+        g.CastProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     second = (
         g.IConstProperties(7),
         g.FConstProperties(0),
+        g.CastProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     for left, right in zip(first, second, strict=True):
@@ -84,11 +86,12 @@ def test_generic_operation_property_types() -> None:
         g.I_UndefValue: MIOperationProperties,
         g.I_PoisonValue: MIOperationProperties,
     }
+    special.update((opcode, g.CastProperties) for opcode in g.CAST_OPERATIONS)
     for opcode in g.GENERIC_OPERATION_NAMES.values():
         assert opcode.properties_type is special.get(opcode, g.GenericAttributes)
 
 
-@pytest.mark.parametrize("instruction", ["g.iconst [7]", "g.add %a, %a"])
+@pytest.mark.parametrize("instruction", ["g.iconst [7]", "g.add %a, %a", "g.zext %a"])
 def test_verifier_rejects_wrong_generic_properties(instruction: str) -> None:
     function = parse_mir_fragment(
         StringIO(f"""func @example {{

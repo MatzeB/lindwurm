@@ -5,13 +5,14 @@ Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import cast
 
 from ir.ir import TERMINATOR, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.generic_ops import LLVMValueType
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.permuted_reductions import reduce_without_permutations
 from isel.rewrite import declare_function, emit_before, replace_pure
@@ -544,7 +545,9 @@ def _ymm_conversion(operation: Operation) -> bool:
     if name is ops.I_FPTrunc:
         return s is typ_double and r is typ_float
     if name in (ops.I_SIToFP, ops.I_UIToFP):
-        signed = name is ops.I_SIToFP or bool(g.attr(operation, "flags") & FLAG_NNEG)
+        signed = name is ops.I_SIToFP or bool(
+            operation.props(ops.CastProperties).flags & FLAG_NNEG
+        )
         return signed and s == IntegerType(32) and r is typ_double
     if name is ops.I_FPToSI:
         return s is typ_double and r == IntegerType(32)
@@ -1542,7 +1545,7 @@ def _step_casts(function: MIFunction, vectors: X86VectorLegalization) -> None:
         middle = Operation(
             operation.name,
             operation.block,
-            GenericAttributes({"flags": 0}, operation.properties),
+            replace(operation.props(ops.CastProperties), flags=0),
         )
         middle.add_operand(operation.operands[0].value)
         result = middle.add_result(LLVMValueType(middle_type))

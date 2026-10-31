@@ -26,6 +26,7 @@ from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
 from isel.generic_ops import (
     BuiltinCallProperties,
     CallProperties,
+    CastProperties,
     GenericAttributes,
     LegalizedScalarType,
     LLVMSourceProperties,
@@ -149,6 +150,12 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
         if (source.kind is None or source.kind is kind) and name in source.attributes:
             return source.attributes[name]
         source = source.source
+    if isinstance(source, CastProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind in ops.CAST_OPERATIONS
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
     if isinstance(source, CallProperties):
         return (
             getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))

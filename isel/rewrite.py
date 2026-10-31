@@ -19,10 +19,12 @@ from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
     CallProperties,
+    CastProperties,
     GenericAttributes,
     LLVMValueType,
     constant_operation_name,
     constant_properties,
+    generic_properties,
 )
 from llvm_ir.constant_bytes import constant_global_address
 from llvm_ir.constants import Constant
@@ -47,7 +49,7 @@ def emit_before(
         typ,
         operands,
         before=anchor,
-        source=anchor.properties,
+        source=anchor,
         **attributes,
     )
 
@@ -102,9 +104,13 @@ def emit(
     **attributes: Any,
 ) -> Operation:
     properties = (
-        build_call_properties(name, attributes, source)
+        build_call_properties(
+            name,
+            attributes,
+            source.properties if isinstance(source, Operation) else source,
+        )
         if name in ops.CALL_OPERATIONS
-        else GenericAttributes(attributes, source)
+        else generic_properties(name, attributes, source)
     )
     operation = Operation(name, block, properties)
     for value in operands:
@@ -152,7 +158,7 @@ def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
     operation = g.defining_op(value)
     assert operation is not None
     properties = operation.properties
-    if isinstance(properties, CallProperties):
+    if isinstance(properties, (CallProperties, CastProperties)):
         setattr(properties, name, item)
         return
     if not isinstance(properties, GenericAttributes):

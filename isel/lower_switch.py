@@ -24,7 +24,6 @@ from ir.ir import Block, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, remove_edge
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import GenericAttributes
 from isel.rewrite import as_value, emit, emit_before
 from isel.switch import (
     AffineResult,
@@ -141,10 +140,7 @@ def _emit(
     operands: tuple[Value, ...],
     **attributes: Any,
 ) -> Operation:
-    operation = emit(block, name, typ, operands, **attributes)
-    assert isinstance(operation.properties, GenericAttributes)
-    operation.properties.source = ctx.source
-    return operation
+    return emit(block, name, typ, operands, source=ctx.source, **attributes)
 
 
 def _constant(block: Block, bits: int, value: int) -> Value:

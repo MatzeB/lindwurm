@@ -9,10 +9,10 @@ SSA operands and control flow belong to MIR.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from ir.ir import KEEP, TERMINATOR, OperationName, Trait
+from ir.ir import KEEP, TERMINATOR, Operation, OperationName, Trait
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
@@ -89,6 +89,23 @@ class GenericAttributes(MIOperationProperties):
                     else:
                         yield from constant_globals(value)
             attributes = attributes.source
+
+
+@dataclass(slots=True)
+class CastProperties(MIOperationProperties):
+    """Cast promises and the optional width chosen during scalar legalization.
+
+    The SSA operand and result carry the source and destination types. Flags
+    use LLVM's instruction flag bits (fast math, nneg, nsw/nuw); value facts
+    retain the metadata already carried by generic MIR. No origin chain or
+    attribute dictionary is needed.
+    """
+
+    flags: int = 0
+    operation_bits: int | None = None
+    nonnull: bool = False
+    range: tuple[int, ...] | None = None
+    unpredictable: bool = False
 
 
 @dataclass(slots=True)
@@ -205,27 +222,48 @@ I_UMulHigh = _name("umul_high")
 # that selects them gets them (isel/wide_integers.py, WideIntegerPolicy).
 I_AddCarry = _name("add_carry")
 I_SubBorrow = _name("sub_borrow")
-I_Trunc = _name("trunc")
-I_SExt = _name("sext")
-I_ZExt = _name("zext")
+I_Trunc = _name("trunc", properties_type=CastProperties)
+I_SExt = _name("sext", properties_type=CastProperties)
+I_ZExt = _name("zext", properties_type=CastProperties)
 # The low lanes of an integer vector extended to as many lanes of the
 # result's wider type, where the source has more lanes than the result:
 # LLVM's ZERO_EXTEND_VECTOR_INREG and SIGN_EXTEND_VECTOR_INREG, which vector
 # legalization makes of an extension whose source chunk would be narrower
 # than a register (isel/vector_legalize.py).
-I_ZExtInReg = _name("zext_in_reg")
-I_SExtInReg = _name("sext_in_reg")
-I_FPTrunc = _name("fptrunc")
-I_FPExt = _name("fpext")
-I_UIToFP = _name("uitofp")
-I_SIToFP = _name("sitofp")
-I_FPToUI = _name("fptoui")
-I_FPToSI = _name("fptosi")
-I_IntToPtr = _name("inttoptr")
-I_PtrToInt = _name("ptrtoint")
-I_PtrToAddr = _name("ptrtoaddr")
-I_BitCast = _name("bitcast")
-I_AddrSpaceCast = _name("addr_space_cast")
+I_ZExtInReg = _name("zext_in_reg", properties_type=CastProperties)
+I_SExtInReg = _name("sext_in_reg", properties_type=CastProperties)
+I_FPTrunc = _name("fptrunc", properties_type=CastProperties)
+I_FPExt = _name("fpext", properties_type=CastProperties)
+I_UIToFP = _name("uitofp", properties_type=CastProperties)
+I_SIToFP = _name("sitofp", properties_type=CastProperties)
+I_FPToUI = _name("fptoui", properties_type=CastProperties)
+I_FPToSI = _name("fptosi", properties_type=CastProperties)
+I_IntToPtr = _name("inttoptr", properties_type=CastProperties)
+I_PtrToInt = _name("ptrtoint", properties_type=CastProperties)
+I_PtrToAddr = _name("ptrtoaddr", properties_type=CastProperties)
+I_BitCast = _name("bitcast", properties_type=CastProperties)
+I_AddrSpaceCast = _name("addr_space_cast", properties_type=CastProperties)
+CAST_OPERATIONS = frozenset(
+    (
+        I_Trunc,
+        I_SExt,
+        I_ZExt,
+        I_ZExtInReg,
+        I_SExtInReg,
+        I_FPTrunc,
+        I_FPExt,
+        I_UIToFP,
+        I_SIToFP,
+        I_FPToUI,
+        I_FPToSI,
+        I_IntToPtr,
+        I_PtrToInt,
+        I_PtrToAddr,
+        I_BitCast,
+        I_AddrSpaceCast,
+    )
+)
+
 I_Add = _name("add")
 I_Sub = _name("sub")
 I_FAdd = _name("fadd")
@@ -372,3 +410,24 @@ def constant_properties(value: Constant) -> MIOperationProperties:
     if isinstance(value, ConstantFP):
         return FConstProperties(value.bits)
     return LLVMSourceProperties(value)
+
+
+def generic_properties(
+    name: OperationName,
+    attributes: dict[str, Any],
+    source: object = None,
+) -> CastProperties | GenericAttributes:
+    """Build non-call instruction properties from builder/parser attributes.
+
+    An operation passed as source supplies provenance for dynamic properties.
+    Casts instead copy typed fields only when rebuilding the same opcode;
+    other new casts start from defaults, with explicit attributes overriding
+    either. No operation or source chain is retained by CastProperties.
+    """
+    origin = source if isinstance(source, Operation) else None
+    source = origin.properties if origin is not None else source
+    if name in CAST_OPERATIONS:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(CastProperties), **attributes)
+        return CastProperties(**attributes)
+    return GenericAttributes(attributes=attributes, source=source)

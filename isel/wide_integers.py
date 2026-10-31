@@ -106,7 +106,7 @@ def _emit(
         return folded
     operation = emit_before(anchor, name, typ, inputs, **attrs)
     # A word does not inherit the wide operation's flags or value facts.
-    operation.properties = ops.GenericAttributes(attributes=attrs, kind=name)
+    operation.properties = ops.generic_properties(name, attrs)
     return operation.results[0]
 
 

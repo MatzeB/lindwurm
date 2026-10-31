@@ -60,7 +60,7 @@ from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
-from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.generic_ops import LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
 from isel.rewrite import as_value, insert_before
 from isel.vector_legalize import vector_components
@@ -436,7 +436,7 @@ def _emit(
     properties = (
         build_call_properties(name, attrs, anchor.properties)
         if name in ops.CALL_OPERATIONS
-        else GenericAttributes(attrs, anchor.properties)
+        else ops.generic_properties(name, attrs, anchor)
     )
     operation = Operation(name, anchor.block, properties)
     for value in inputs:

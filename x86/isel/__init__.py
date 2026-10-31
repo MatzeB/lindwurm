@@ -3829,7 +3829,7 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         wide = source_type == LLVMIntegerType(64)
         if instruction.name is generic_ops.I_UIToFP and (
             not (
-                g.attr(instruction, "flags") & FLAG_NNEG
+                instruction.props(generic_ops.CastProperties).flags & FLAG_NNEG
                 or _already_extended(
                     ctx,
                     source,
@@ -5348,7 +5348,8 @@ def _zero_after_truncation(
     inner = truncation.operands[0].value
     inner_type = g.value_type(inner)
     if not isinstance(inner_type, LLVMIntegerType) or not (
-        (g.attr(truncation, "flags") or 0) & FLAG_NUW or _range_fits(inner, from_bits)
+        truncation.props(generic_ops.CastProperties).flags & FLAG_NUW
+        or _range_fits(inner, from_bits)
     ):
         return False
     if to_bits <= inner_type.bits or known_extended(

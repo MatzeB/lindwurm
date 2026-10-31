@@ -4,8 +4,9 @@ This phase copies blocks, values, operations, and phi inputs without selecting
 machine instructions. A leading state argument on every block and planned
 state dependencies preserve LLVM's observable order for later selection and
 scheduling. Optional policies detach provably independent loads and calls.
-The original LLVM value is retained as operation properties for flags,
-predicates, attributes, and other details that later lowering must interpret.
+Instruction fields are copied into MIR properties: typed records for casts
+and calls, attribute dictionaries for operations not yet given a schema.
+No property record retains the original LLVM instruction.
 Lifetime intrinsic signatures are checked before state policies can make
 their calls unobservable to later passes. Each block with several
 successors gets LLVM's static probabilities of its edges
@@ -827,8 +828,10 @@ def llvm2mir(
         properties = (
             build_call_properties(operation.name, attributes)
             if operation.name in ops.CALL_OPERATIONS
-            else GenericAttributes(attributes=attributes, kind=operation.name)
+            else ops.generic_properties(operation.name, attributes)
         )
+        if isinstance(properties, GenericAttributes):
+            properties.kind = operation.name
         if isinstance(instruction, Select):
             # For the branch a select may become, while its LLVM condition is
             # at hand.
