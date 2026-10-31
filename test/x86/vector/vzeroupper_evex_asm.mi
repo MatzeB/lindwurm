@@ -1,0 +1,48 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls
+// Keep: no vzeroupper in front of a return that hands back an EVEX YMM
+// result, which it would destroy; one in front of a call. vzeroupper_evex.ll
+// is the input.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare <4 x i64> @shift_returned(<4 x i64>, <4 x i64>) #0
+declare void @shift_then_call(ptr, <4 x i64>, <4 x i64>) #0
+declare void @external()
+attributes #0 = { "target-features"="+avx2,+avx512f,+avx512vl" "min-legal-vector-width"="256" }
+}
+g = import generic
+func @shift_returned {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %a:llvm<<4 x i64>>, %b:llvm<<4 x i64>>):
+    %r:llvm<<4 x i64>> = g.ashr %a, %b
+    g.return
+    > ^exit %0, %r
+  ^exit(%1:state, %2:llvm<<4 x i64>>):
+}
+// ```output
+// shift_returned:
+// 	.cfi_startproc
+// 	vpsravq	%ymm1, %ymm0, %ymm0
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shift_then_call {
+  attributes "target-features"="+avx2,+avx512f,+avx512vl"
+  ^entry(%0:state, %p:llvm<ptr>, %a:llvm<<4 x i64>>, %b:llvm<<4 x i64>>):
+    %external:llvm<ptr> = g.global [@external]
+    %r:llvm<<4 x i64>> = g.ashr %a, %b
+    %1:state = g.store %r, %p, %0
+    %2:state = g.call [function_type=llvm<"void ()">] %external, %1
+    g.return
+    > ^exit %2
+  ^exit(%3:state):
+}
+// ```output
+// shift_then_call:
+// 	.cfi_startproc
+// 	vpsravq	%ymm1, %ymm0, %ymm0
+// 	vmovups	%ymm0, (%rdi)
+// 	vzeroupper
+// 	jmp	external@PLT
+// 	.cfi_endproc
+// ```

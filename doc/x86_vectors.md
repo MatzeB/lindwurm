@@ -703,7 +703,7 @@ the upper halves on newer ones. As LLVM's VZeroUpperInserter, a late pass,
 of each call, return and tail call that some path reaches dirty
 (`_dirty_points()`): the function starts clean, unless it has a YMM
 argument, an instruction that writes a YMM register dirties (but the zero
-idiom), and a call, which returns clean, or a `vzeroupper` cleans. A call,
+idiom; an EVEX instruction writes the class of all 32, `x.vr256x`), and a call, which returns clean, or a `vzeroupper` cleans. A call,
 return or tail call that passes a vector of 256 bits in a YMM register
 (the calling convention does with AVX) gets none, as LLVM leaves an
 instruction that uses a YMM register alone; after a call that returns one

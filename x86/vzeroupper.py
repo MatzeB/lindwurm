@@ -46,7 +46,7 @@ from mir.mioperation import (
 from regalloc.liveness import LivenessInfo, compute_liveness
 
 from .gen.instructions import I_AVX_SET0, I_VZEROUPPER
-from .gen.registers import CLS_VR256
+from .gen.registers import CLS_VR256, CLS_VR256X
 from .mutate import insert_before
 
 
@@ -71,14 +71,19 @@ def x86_insert_vzeroupper(function: MIFunction) -> None:
 
 def _is_ymm(value: Value) -> bool:
     """Whether `value` may have a nonzero upper half: not a VEX instruction's
-    XMM result serving as a 256-bit value (`sub_xmm`), which zeroes it."""
+    XMM result serving as a 256-bit value (`sub_xmm`), which zeroes it. An
+    EVEX instruction's result has the class of all 32 YMM registers."""
     constraint = value.type
     return (
         isinstance(constraint, RegisterClassResult)
-        and constraint.register_class is CLS_VR256
+        and (
+            constraint.register_class is CLS_VR256
+            or constraint.register_class is CLS_VR256X
+        )
         and constraint.subregister_index is None
     ) or (
-        isinstance(constraint, FixedRegisterResult) and constraint.register in CLS_VR256
+        isinstance(constraint, FixedRegisterResult)
+        and constraint.register in CLS_VR256X
     )
 
 
