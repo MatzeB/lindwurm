@@ -1212,7 +1212,7 @@ lane-move reports after the half/YMM plan changes before classifying them as
 open gaps. See doc/x86_vectors.md and doc/x86_isel.md.
 
 **10. Fast-math contraction and reciprocal square roots.**
-`x86/isel/lower_generic.py:_lower_call()` handles explicit `llvm.fmuladd`,
+`x86/isel/lower_generic.py:_lower_fmuladd()` handles explicit `llvm.fmuladd`,
 but does not form it from eligible multiply/add graphs or introduce an
 approximate reciprocal-square-root sequence. Define the permitted fast-math
 flags and error contract before using HACC's reported opportunity. Coverage:

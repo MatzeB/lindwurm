@@ -778,7 +778,12 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 |---|---|---|
 | `_lower_constant` | `I_Constant` | constant expressions, pointer vectors and structs |
 | `expand_round` | `llvm.round.` | SSE4.1, scalar/vector float or double, one correctly typed argument, no bundles |
-| `_lower_call` | `llvm.memcpy.`, `llvm.memmove.`, `llvm.memset.`; libm and integer intrinsic families below | intrinsic declaration, no bundles, target features and prototype checks |
+| `_lower_libm_call` | libm prefixes below and `llvm.fma.` (after `expand_round` under `llvm.round.`) | scalar float, double or extended precision, SSE4.1 roundings and FMA3 `fma` stay native, prototype checks, no bundles |
+| `_lower_memory_call` | `llvm.memcpy.`, `llvm.memmove.`, `llvm.memset.` | the memory matcher's checks, no bundles |
+| `_lower_fmuladd` | exact `llvm.fmuladd.f32/f64/f80` | extended precision, or no FMA3; no bundles |
+| `_lower_minmax` | `llvm.smin.`, `llvm.smax.`, `llvm.umin.`, `llvm.umax.` | vectors shed call state; scalar widths 1-64; no bundles |
+| `_lower_ctpop` | `llvm.ctpop.` | POPCNT keeps native scalar counts; no bundles |
+| `_expand_intrinsic` | `llvm.bitreverse.`, the `.sat.` adds and subtracts, `llvm.abs.`, `llvm.scmp./ucmp.`, exact `llvm.fshl/fshr.i8`, exact `llvm.is.fpclass.f32/f64`, each with its expander | the expander's own matching, no bundles |
 | `_lower_i128_runtime` | `I_SDiv`, `I_UDiv`, `I_SRem`, `I_URem`, `I_SIToFP`, `I_UIToFP`, `I_FPToSI`, `I_FPToUI` | i128 result/source and supported float/double conversion |
 | `_lower_float_helpers` | `I_FNeg`, `I_FPToUI`; exact `llvm.fabs.f32/f64`, `llvm.copysign.f32/f64` | scalar float/double; conversion to unsigned i64; no call bundles |
 | `_lower_resume` | `I_Resume` | explicit exception/state replacement |
@@ -788,7 +793,7 @@ call; `expand_round`'s vector-legalization caller enforces the same precondition
 | `_split_odd_memory` | `I_Load`, `I_Store` | odd integer accesses; volatile/atomic forms rejected |
 | `_split_struct_select` | `I_Select` | struct result |
 
-`_lower_call` recognizes libm's ceil, cos, exp, exp2, floor, log, log10, log2,
+`_lower_libm_call` recognizes libm's ceil, cos, exp, exp2, floor, log, log10, log2,
 nearbyint, pow, rint, round, sin, tan and trunc intrinsics. The SSE4.1 rounding
 immediates stay native; strict `llvm.fma` uses libm without FMA3 and always for
 extended precision, while scalar `llvm.fmuladd` may split into multiply/add.
@@ -797,8 +802,8 @@ add/subtract `.sat.`, `llvm.smin/smax/umin/umax.`, `llvm.abs.`,
 `llvm.scmp/ucmp.`, exact byte `llvm.fshl.i8`/`llvm.fshr.i8`, and exact
 `llvm.is.fpclass.f32/f64`. POPCNT keeps supported native population counts;
 vector min/max sheds conservative call state before remaining native. Round's
-prefix chain tries `expand_round` before the ordinary intrinsic callback;
-an exact scalar registration must not shadow that chain. The
+prefix chain tries `expand_round` before the libm call; registration refuses
+an exact scalar key that would shadow that chain. The
 memory matcher retains its ordinary/inline, address-space, volatile and
 unsupported-overload checks. Unknown calls remain untouched.
 

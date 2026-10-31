@@ -14,6 +14,7 @@ repeat those checks. Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
 from math import gcd
@@ -133,112 +134,134 @@ def _emit_runtime_call(
     )
 
 
-def _lower_call(_ctx: RewriteContext, operation: Operation, policy: X86Policy) -> bool:
-    name = callee_name(operation)
+def _lower_memory_call(_ctx: RewriteContext, operation: Operation) -> bool:
+    """`llvm.memcpy`, `llvm.memmove` and `llvm.memset` as calls of the C
+    library's functions."""
     if g.call_properties(operation).bundles:
         return False
-    if name.startswith(("llvm.memcpy.", "llvm.memmove.", "llvm.memset.")):
-        call = expand_memory_intrinsic(
-            operation, size_type=IntegerType(64), int_type=IntegerType(32)
-        )
-        if call is None:
-            raise ValueError(f"Unsupported memory intrinsic {name}")
-        replace_call(operation, call)
-        return True
+    call = expand_memory_intrinsic(
+        operation, size_type=IntegerType(64), int_type=IntegerType(32)
+    )
+    if call is None:
+        raise ValueError(f"Unsupported memory intrinsic {callee_name(operation)}")
+    replace_call(operation, call)
+    return True
+
+
+def _lower_libm_call(
+    _ctx: RewriteContext, operation: Operation, policy: X86Policy
+) -> bool:
+    """A scalar floating-point intrinsic as a call of the C library's
+    function, except the roundings SSE4.1 selects and the `fma` FMA3 does."""
+    if g.call_properties(operation).bundles:
+        return False
+    name = callee_name(operation)
     parts = name.split(".")
-    if (
-        len(parts) == 3
-        and parts[1] in ROUNDING_IMMEDIATES
-        and X86Feature.FeatureSSE41 in policy.features
-    ):
+    if len(parts) != 3:
+        return False
+    if parts[1] in ROUNDING_IMMEDIATES and X86Feature.FeatureSSE41 in policy.features:
         # `roundss`/`roundsd` (`_rounding_intrinsic()` in x86/isel).
         return False
+    if not (
+        parts[1] in _LIBM
+        or (
+            # fma rounds once: without FMA3, fma(), fmaf() or fmal(),
+            # never a product and a sum.
+            parts[1] == "fma"
+            and (parts[2] == "f80" or X86Feature.FeatureFMA not in policy.features)
+        )
+    ) or parts[2] not in ("f32", "f64", "f80"):
+        return False
+    typ = {"f32": typ_float, "f64": typ_double, "f80": typ_x86_fp80}[parts[2]]
+    arguments = g.call_arguments(operation)
     if (
-        len(parts) == 3
-        and (
-            parts[1] in _LIBM
-            or (
-                # fma rounds once: without FMA3, fma(), fmaf() or fmal(),
-                # never a product and a sum.
-                parts[1] == "fma"
-                and (parts[2] == "f80" or X86Feature.FeatureFMA not in policy.features)
+        g.call_properties(operation).function_type.return_type is not typ
+        or len(arguments) != (3 if parts[1] == "fma" else 2 if parts[1] == "pow" else 1)
+        or any(g.value_type(arg) is not typ for arg in arguments)
+    ):
+        raise ValueError(f"Invalid floating-point intrinsic {name}")
+    call = _emit_runtime_call(
+        operation,
+        parts[1] + ("f" if typ is typ_float else "l" if typ is typ_x86_fp80 else ""),
+        typ,
+        tuple(arguments),
+    )
+    replace_call(operation, call)
+    return True
+
+
+def _lower_fmuladd(
+    _ctx: RewriteContext, operation: Operation, policy: X86Policy
+) -> bool:
+    """`llvm.fmuladd` as a product and a sum where no FMA3 instruction
+    computes it."""
+    if g.call_properties(operation).bundles or (
+        g.call_properties(operation).function_type.return_type is not typ_x86_fp80
+        and X86Feature.FeatureFMA in policy.features
+    ):
+        return False
+    replacement = expand_fmuladd(operation)
+    assert replacement is not None
+    replace_pure(operation, replacement)
+    return True
+
+
+def _lower_minmax(ctx: RewriteContext, operation: Operation) -> bool:
+    if g.call_properties(operation).bundles:
+        return False
+    typ = g.call_properties(operation).function_type.return_type
+    # Vector legalization has already unrolled unsupported min/max;
+    # supported forms survive to packed instruction selection.
+    if isinstance(typ, VectorType):
+        # These intrinsics are pure. Remove their conservative call
+        # state so a saturating pack can cover an otherwise unsupported
+        # clamp without selection visiting its unused intermediate calls.
+        if any(result.type is type_state for result in operation.results):
+            replacement = Operation(
+                ops.I_BuiltinCall,
+                operation.block,
+                replace(g.call_properties(operation)),
             )
-        )
-        and parts[2] in ("f32", "f64", "f80")
-    ):
-        typ = {"f32": typ_float, "f64": typ_double, "f80": typ_x86_fp80}[parts[2]]
-        arguments = g.call_arguments(operation)
-        if (
-            g.call_properties(operation).function_type.return_type is not typ
-            or len(arguments)
-            != (3 if parts[1] == "fma" else 2 if parts[1] == "pow" else 1)
-            or any(g.value_type(arg) is not typ for arg in arguments)
-        ):
-            raise ValueError(f"Invalid floating-point intrinsic {name}")
-        call = _emit_runtime_call(
-            operation,
-            parts[1]
-            + ("f" if typ is typ_float else "l" if typ is typ_x86_fp80 else ""),
-            typ,
-            tuple(arguments),
-        )
-        replace_call(operation, call)
-        return True
-    if name in ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80") and (
-        g.call_properties(operation).function_type.return_type is typ_x86_fp80
-        or X86Feature.FeatureFMA not in policy.features
-    ):
-        replacement = expand_fmuladd(operation)
-        assert replacement is not None
-        replace_pure(operation, replacement)
-        return True
-    if name.startswith(("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax.")):
-        typ = g.call_properties(operation).function_type.return_type
-        # Vector legalization has already unrolled unsupported min/max;
-        # supported forms survive to packed instruction selection.
-        if isinstance(typ, VectorType):
-            # These intrinsics are pure. Remove their conservative call
-            # state so a saturating pack can cover an otherwise unsupported
-            # clamp without selection visiting its unused intermediate calls.
-            if any(result.type is type_state for result in operation.results):
-                replacement = Operation(
-                    ops.I_BuiltinCall,
-                    operation.block,
-                    replace(g.call_properties(operation)),
-                )
-                for argument in g.data_inputs(operation):
-                    replacement.add_operand(argument)
-                replacement.add_result(operation.results[0].type)
-                operations = operation.block.operations
-                operations.insert(operations.index(operation), replacement)
-                replace_pure(operation, replacement)
-                return True
-            return False
-        if isinstance(typ, IntegerType) and not 1 <= typ.bits <= 64:
-            raise ValueError(f"Unsupported integer min/max width: {typ.bits}")
+            for argument in g.data_inputs(operation):
+                replacement.add_operand(argument)
+            replacement.add_result(operation.results[0].type)
+            operations = operation.block.operations
+            operations.insert(operations.index(operation), replacement)
+            replace_pure(operation, replacement)
+            return True
+        return False
+    if isinstance(typ, IntegerType) and not 1 <= typ.bits <= 64:
+        raise ValueError(f"Unsupported integer min/max width: {typ.bits}")
+    return _expand_intrinsic(ctx, operation, expand_minmax)
+
+
+def _lower_ctpop(ctx: RewriteContext, operation: Operation, policy: X86Policy) -> bool:
+    name = callee_name(operation)
     if (
         X86Feature.FeaturePOPCNT in policy.features
         and name
         in ("llvm.ctpop.i8", "llvm.ctpop.i16", "llvm.ctpop.i32", "llvm.ctpop.i64")
         and g.call_properties(operation).function_type.return_type
-        == IntegerType(int(parts[2][1:]))
+        == IntegerType(int(name.split(".")[2][1:]))
     ):
         # `popcnt` (`_ctpop()` in x86/isel/_isel_intrinsics.py).
         return False
-    for expand in (
-        expand_odd_bitreverse,
-        expand_integer_intrinsic,
-        expand_minmax,
-        expand_abs_difference,
-        expand_three_way_compare,
-        expand_byte_funnel_shift,
-        expand_is_fpclass,
-    ):
-        replacement = expand(operation)
-        if replacement is not None:
-            replace_pure(operation, replacement)
-            return True
-    return False
+    return _expand_intrinsic(ctx, operation, expand_integer_intrinsic)
+
+
+def _expand_intrinsic(
+    _ctx: RewriteContext,
+    operation: Operation,
+    expand: Callable[[Operation], Operation | None],
+) -> bool:
+    """An intrinsic `expand` replaces with ordinary operations, if it does."""
+    if g.call_properties(operation).bundles:
+        return False
+    replacement = expand(operation)
+    if replacement is None:
+        return False
+    replace_pure(operation, replacement)
+    return True
 
 
 def _zero(typ: Type) -> Constant:
@@ -864,56 +887,53 @@ def _rewrite_round(
 def x86_lowering_rewrites(policy: X86Policy) -> Rewrites[RewriteContext]:
     """The old lowering chain keyed by its audited opcode/callee domains.
 
-    Keep overlapping rules in their original first-match order: round before
-    the intrinsic fallback, i128 conversions before ordinary float helpers.
-    No unkeyed callback is needed. Callbacks rely on their registered opcode
-    and callee domains; only eligibility and feature checks remain in them,
-    including SSE4.1 rounding, native FMA/POPCNT and bundles.
+    Rules sharing a key keep their original first-match order: round before
+    the libm call, i128 conversions before ordinary float helpers. No
+    unkeyed callback is needed. Each intrinsic family has its own callback,
+    which relies on its keys; only eligibility and feature checks remain in
+    them, including SSE4.1 rounding, native FMA/POPCNT and bundles.
     """
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_operation(ops.I_Constant, _lower_constant)
-    intrinsic = partial(_lower_call, policy=policy)
     # This prefix needs both callbacks: round's SSE4.1 rewrite, then the
-    # intrinsic fallback. Callee keys cannot overlap, so no exact scalar key
-    # can hide the first.
+    # libm call. Callee keys cannot overlap, so no exact scalar key can hide
+    # the first.
     rewrites.on_call_prefix("llvm.round.", partial(_rewrite_round, policy=policy))
     rewrites.on_call_prefix(
-        tuple(f"llvm.{name}." for name in sorted(_LIBM | ROUNDING_IMMEDIATES.keys())),
-        intrinsic,
+        (
+            *(f"llvm.{name}." for name in sorted(_LIBM | ROUNDING_IMMEDIATES.keys())),
+            "llvm.fma.",
+        ),
+        partial(_lower_libm_call, policy=policy),
     )
     rewrites.on_call_prefix(
-        (
-            "llvm.memcpy.",
-            "llvm.memmove.",
-            "llvm.memset.",
-            "llvm.fma.",
-            "llvm.bitreverse.",
-            "llvm.ctpop.",
-            "llvm.uadd.sat.",
-            "llvm.usub.sat.",
-            "llvm.sadd.sat.",
-            "llvm.ssub.sat.",
-            "llvm.smin.",
-            "llvm.smax.",
-            "llvm.umin.",
-            "llvm.umax.",
-            "llvm.abs.",
-            "llvm.scmp.",
-            "llvm.ucmp.",
-        ),
-        intrinsic,
+        ("llvm.memcpy.", "llvm.memmove.", "llvm.memset."), _lower_memory_call
     )
     rewrites.on_call(
+        ("llvm.fmuladd.f32", "llvm.fmuladd.f64", "llvm.fmuladd.f80"),
+        partial(_lower_fmuladd, policy=policy),
+    )
+    rewrites.on_call_prefix(
+        ("llvm.smin.", "llvm.smax.", "llvm.umin.", "llvm.umax."), _lower_minmax
+    )
+    rewrites.on_call_prefix("llvm.ctpop.", partial(_lower_ctpop, policy=policy))
+    for keys, expand in (
+        (("llvm.bitreverse.",), expand_odd_bitreverse),
         (
-            "llvm.fmuladd.f32",
-            "llvm.fmuladd.f64",
-            "llvm.fmuladd.f80",
-            "llvm.fshl.i8",
-            "llvm.fshr.i8",
-            "llvm.is.fpclass.f32",
-            "llvm.is.fpclass.f64",
+            ("llvm.uadd.sat.", "llvm.usub.sat.", "llvm.sadd.sat.", "llvm.ssub.sat."),
+            expand_integer_intrinsic,
         ),
-        intrinsic,
+        (("llvm.abs.",), expand_abs_difference),
+        (("llvm.scmp.", "llvm.ucmp."), expand_three_way_compare),
+    ):
+        rewrites.on_call_prefix(keys, partial(_expand_intrinsic, expand=expand))
+    rewrites.on_call(
+        ("llvm.fshl.i8", "llvm.fshr.i8"),
+        partial(_expand_intrinsic, expand=expand_byte_funnel_shift),
+    )
+    rewrites.on_call(
+        ("llvm.is.fpclass.f32", "llvm.is.fpclass.f64"),
+        partial(_expand_intrinsic, expand=expand_is_fpclass),
     )
     rewrites.on_operation(
         (*_I128_DIVISION, ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI, ops.I_FPToUI),
