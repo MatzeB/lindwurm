@@ -6,6 +6,7 @@ import pytest
 
 from ir.ir import KEEP, TERMINATOR, Operation
 from isel import generic_ops as g
+from isel.generic_ops import BuiltinCallProperties
 from isel.llvm2mir import LLVM_TO_GENERIC
 from llvm_ir.instructions import (
     AtomicOrdering,
@@ -134,8 +135,8 @@ def test_generic_operation_property_types() -> None:
         g.I_DbgRecord: g.DbgRecordProperties,
         g.I_ICmp: g.CompareProperties,
         g.I_FCmp: g.CompareProperties,
-        g.I_BuiltinCall: g.BuiltinCallProperties,
-        g.I_BuiltinCallBr: g.BuiltinCallProperties,
+        g.I_BuiltinCall: BuiltinCallProperties,
+        g.I_BuiltinCallBr: BuiltinCallProperties,
         g.I_InlineAsmCall: g.InlineAsmCallProperties,
         g.I_InlineAsmCallBr: g.InlineAsmCallProperties,
         g.I_IConst: g.IConstProperties,

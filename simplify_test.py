@@ -34,6 +34,7 @@ from ir.ir import Block, Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel.cse import cse_constants
+from isel.generic_ops import BuiltinCallProperties
 from isel.generic_print import print_attributes, print_context
 from isel.generic_simplify import (
     SIMPLIFY_RULES,
@@ -171,7 +172,7 @@ def _removable(operation: Operation) -> bool:
             and getattr(load, "ordering", None) is None
         )
     if operation.name is ops.I_BuiltinCall:
-        return not operation.props(ops.BuiltinCallProperties).callee_name.startswith(
+        return not operation.props(BuiltinCallProperties).callee_name.startswith(
             EFFECTFUL_INTRINSICS
         )
     if operation.name is not ops.I_Call:

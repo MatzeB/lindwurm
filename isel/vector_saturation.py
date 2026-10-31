@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import CompareProperties
+from isel.generic_ops import BuiltinCallProperties, CompareProperties
 from isel.rewrite import declare_function, emit_before, replace_pure
 from llvm_ir.constants import (
     Constant,
@@ -60,7 +60,7 @@ def saturating_kind(operation: Operation) -> str | None:
     typ = g.call_properties(operation).function_type.return_type
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return None
-    name = operation.props(ops.BuiltinCallProperties).callee_name
+    name = operation.props(BuiltinCallProperties).callee_name
     kind = name.removeprefix("llvm.").split(".")[0]
     if kind not in SATURATING_KINDS or name != _intrinsic_name(f"{kind}.sat", typ):
         return None
@@ -190,7 +190,7 @@ def _saturating_difference(operation: Operation) -> tuple[str, Value, Value] | N
     maximum = _operation(lhs, ops.I_BuiltinCall)
     if (
         maximum is not None
-        and maximum.props(ops.BuiltinCallProperties).callee_name
+        and maximum.props(BuiltinCallProperties).callee_name
         == _intrinsic_name("umax", typ)
         and rhs in g.call_arguments(maximum)
     ):
@@ -199,7 +199,7 @@ def _saturating_difference(operation: Operation) -> tuple[str, Value, Value] | N
     minimum = _operation(rhs, ops.I_BuiltinCall)
     if (
         minimum is not None
-        and minimum.props(ops.BuiltinCallProperties).callee_name
+        and minimum.props(BuiltinCallProperties).callee_name
         == _intrinsic_name("umin", typ)
         and lhs in g.call_arguments(minimum)
     ):

@@ -44,7 +44,7 @@ from __future__ import annotations
 from ir.ir import Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_ops import MemoryAccessProperties
+from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.isel import (
     Forward,
     isel_map_state,
@@ -263,7 +263,7 @@ def select_bit_scan_index(ctx: X86ISel, xor: Operation) -> Value | None:
         call = g.operation(count)
         name = f"llvm.ctlz.i{bits}"
         if (
-            call.props(generic_ops.BuiltinCallProperties).callee_name != name
+            call.props(BuiltinCallProperties).callee_name != name
             or g.call_properties(call).bundles
             or not _zero_is_poison(call, name)
         ):

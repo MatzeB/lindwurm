@@ -18,7 +18,7 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import MemoryAccessProperties
+from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.rewrite import emit_before, input_state, replace_pure
 from isel.store_merging import base_offset
 from llvm_ir.data_layout import DataLayout
@@ -32,7 +32,7 @@ def rewrite_bswap(call: Operation) -> bool:
     """Normalize scalar bswap intrinsics to the generic width-preserving op."""
     if call.name is not ops.I_BuiltinCall:
         return False
-    target_name = call.props(ops.BuiltinCallProperties).callee_name
+    target_name = call.props(BuiltinCallProperties).callee_name
     if not target_name.startswith("llvm.bswap."):
         return False
     typ = g.call_properties(call).function_type.return_type

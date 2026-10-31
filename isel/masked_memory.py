@@ -122,7 +122,7 @@ def masked_kind(call: Operation) -> MaskedKind | None:
     """The kind of masked memory intrinsic `call` calls, if any."""
     if call.name is not ops.I_BuiltinCall:
         return None
-    target = call.props(ops.BuiltinCallProperties).callee_name
+    target = call.props(BuiltinCallProperties).callee_name
     for prefix, kind in _KINDS.items():
         if target.startswith(prefix):
             return kind
@@ -140,7 +140,7 @@ def masked_parts(
     gather's or scatter's pointer is a vector, one per lane."""
     arguments = g.call_arguments(call)
     name = (
-        call.props(ops.BuiltinCallProperties).callee_name
+        call.props(BuiltinCallProperties).callee_name
         if callee_name is None
         else callee_name
     )

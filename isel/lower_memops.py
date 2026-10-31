@@ -21,6 +21,7 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import BuiltinCallProperties
 from isel.rewrite import (
     argument_alignment,
     as_value,
@@ -208,7 +209,7 @@ def _memory_intrinsic(
     if value.name is not ops.I_BuiltinCall:
         return None
     if callee_name is None:
-        callee_name = value.props(ops.BuiltinCallProperties).callee_name
+        callee_name = value.props(BuiltinCallProperties).callee_name
     arguments = g.call_arguments(value)
     types = [g.value_type(argument) for argument in arguments]
     volatile = g.int_constant(arguments[-1]) if arguments else None

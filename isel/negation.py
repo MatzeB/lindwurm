@@ -29,6 +29,7 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import BuiltinCallProperties
 from isel.rewrite import emit_before
 from mir.mifunction import MIFunction
 
@@ -36,7 +37,7 @@ from mir.mifunction import MIFunction
 def _is_fmuladd_operand(user: Operation, index: int) -> bool:
     if user.name is not ops.I_BuiltinCall or index not in (0, 1, 2):
         return False
-    return user.props(ops.BuiltinCallProperties).callee_name.startswith(
+    return user.props(BuiltinCallProperties).callee_name.startswith(
         ("llvm.fmuladd.", "llvm.fma.")
     )
 

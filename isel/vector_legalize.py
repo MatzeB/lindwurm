@@ -43,6 +43,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
+    BuiltinCallProperties,
     CompareProperties,
     GetElementPtrProperties,
     LLVMValueType,
@@ -518,7 +519,7 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
         # Its lanes are the expansion's (`rewrite_masked_memory()`).
         return "Cannot unroll a gather"
     elif lanes and name is ops.I_BuiltinCall:
-        target = operation.props(ops.BuiltinCallProperties).callee_name
+        target = operation.props(BuiltinCallProperties).callee_name
         args = g.call_arguments(operation)
         if target.startswith("llvm.vector.reduce."):
             if (
@@ -792,9 +793,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         lanes
         and name is ops.I_BuiltinCall
         and (
-            lane_name := lane_intrinsic(
-                anchor.props(ops.BuiltinCallProperties).callee_name
-            )
+            lane_name := lane_intrinsic(anchor.props(BuiltinCallProperties).callee_name)
         )
     ):
         result = _lane_call(ctx, anchor, lane_name, part_type, number)
@@ -827,7 +826,7 @@ def _piece(ctx: Context, value: Value, number: int, lanes: bool) -> Value:
         or name is ops.I_Gather
         or (
             name is ops.I_BuiltinCall
-            and lane_intrinsic(anchor.props(ops.BuiltinCallProperties).callee_name)
+            and lane_intrinsic(anchor.props(BuiltinCallProperties).callee_name)
             is not None
         )
     ):
@@ -1332,7 +1331,7 @@ def _chunked(
             name = re.sub(
                 r"\.v\d+",
                 f".v{lanes}",
-                anchor.props(ops.BuiltinCallProperties).callee_name,
+                anchor.props(BuiltinCallProperties).callee_name,
             )
             chunks.append(
                 _scalar_call(ctx, anchor, name, chunk_type, operands, lanewise=True)
@@ -2173,7 +2172,7 @@ def _rewrite(ctx: Context, operation: Operation) -> None:
         vector = g.call_arguments(operation)[0]
         vector_type = g.value_type(vector)
         assert isinstance(vector_type, VectorType)
-        kind = operation.props(ops.BuiltinCallProperties).callee_name.split(".")[3]
+        kind = operation.props(BuiltinCallProperties).callee_name.split(".")[3]
         result = _get_lane(ctx, operation, vector, 0)
         for n in range(1, vector_type.num_elements):
             lane = _get_lane(ctx, operation, vector, n)
@@ -2391,7 +2390,7 @@ def _reduce_pieces(ctx: Context, operation: Operation) -> Value:
     vector = g.call_arguments(operation)[0]
     vector_type = g.value_type(vector)
     assert isinstance(vector_type, VectorType)
-    name = operation.props(ops.BuiltinCallProperties).callee_name
+    name = operation.props(BuiltinCallProperties).callee_name
     kind = name.split(".")[3]
     typ = g.value_type(operation.results[0])
     parts = _piece_types(ctx, vector_type)
@@ -2570,7 +2569,7 @@ def _check_target_intrinsics(ctx: Context, component: list[Operation]) -> None:
     for operation in component:
         if operation.name is not ops.I_BuiltinCall:
             continue
-        name = operation.props(ops.BuiltinCallProperties).callee_name
+        name = operation.props(BuiltinCallProperties).callee_name
         if not ctx.policy.target_intrinsic(name):
             continue
         for value in (*operation.results, *g.call_arguments(operation)):
@@ -2788,7 +2787,7 @@ def expand_vector_operations(
         for operation in list(block.operations):
             if (
                 operation.name is ops.I_BuiltinCall
-                and operation.props(ops.BuiltinCallProperties).callee_name.startswith(
+                and operation.props(BuiltinCallProperties).callee_name.startswith(
                     "llvm.vector.reduce."
                 )
                 and policy.operation_action(operation, layout) is OperationAction.EXPAND
@@ -2808,9 +2807,7 @@ def expand_vector_operations(
         for operation in list(block.operations):
             if (
                 operation.name is ops.I_BuiltinCall
-                and operation.props(ops.BuiltinCallProperties).callee_name.split(".")[
-                    1:2
-                ]
+                and operation.props(BuiltinCallProperties).callee_name.split(".")[1:2]
                 in (["smin"], ["smax"], ["umin"], ["umax"])
                 and isinstance(g.value_type(operation.results[0]), VectorType)
                 and policy.operation_action(operation, layout) is OperationAction.EXPAND
@@ -2819,7 +2816,7 @@ def expand_vector_operations(
                 changed = True
             elif (
                 operation.name is ops.I_BuiltinCall
-                and operation.props(ops.BuiltinCallProperties).callee_name.startswith(
+                and operation.props(BuiltinCallProperties).callee_name.startswith(
                     "llvm.abs."
                 )
                 and isinstance(g.value_type(operation.results[0]), VectorType)
@@ -2907,7 +2904,7 @@ def _compare_select_minmax(operation: Operation) -> Operation:
     operation nor a cheaper equivalent is legal. Non-constant inputs are
     frozen, so that the compare and the select see the same choice of an
     undefined lane, as in the scalar expansion (`expand_minmax()`)."""
-    kind = operation.props(ops.BuiltinCallProperties).callee_name.split(".")[1]
+    kind = operation.props(BuiltinCallProperties).callee_name.split(".")[1]
     typ = g.value_type(operation.results[0])
     assert isinstance(typ, VectorType)
     inputs: list[Value | Operation] = []
@@ -2937,7 +2934,7 @@ def _shuffle_reduction(
     apart into its halves, which the operation combines, as LLVM's type
     legalization splits the reduction (`SplitVecOp_VECREDUCE()`); the
     vectors of a legal type keep their width."""
-    kind = operation.props(ops.BuiltinCallProperties).callee_name.split(".")[3]
+    kind = operation.props(BuiltinCallProperties).callee_name.split(".")[3]
     (vector,) = g.call_arguments(operation)
     typ = g.value_type(vector)
     assert isinstance(typ, VectorType)
@@ -3139,7 +3136,7 @@ def _piece_rewritable(ctx: Context, op: Operation) -> bool:
         # Pieces of the target's sizes, which it keeps (`_masked_part()`).
         return True
     if op.name is ops.I_BuiltinCall:
-        name = op.props(ops.BuiltinCallProperties).callee_name
+        name = op.props(BuiltinCallProperties).callee_name
         if name.startswith("llvm.vector.reduce."):
             return name.split(".")[3] in (*_REDUCTIONS, *_MINMAX_REDUCTIONS)
         return lane_intrinsic(name) is not None

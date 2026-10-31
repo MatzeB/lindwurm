@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from ir.ir import Block, Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_ops import CompareProperties
+from isel.generic_ops import BuiltinCallProperties, CompareProperties
 from isel.isel import Forward, isel_parent
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_double, typ_float, typ_x86_fp80
@@ -398,8 +398,7 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
             return vectors._binary(ctx, block, ins.I_ORPSrr, yes, no)
         if (
             value.name is generic_ops.I_BuiltinCall
-            and value.props(generic_ops.BuiltinCallProperties).callee_name
-            == "Nativefmuladd.f80"
+            and value.props(BuiltinCallProperties).callee_name == "Nativefmuladd.f80"
         ):
             return None
         raise ValueError(f"Unsupported internal fp80 operation: {type(value).__name__}")

@@ -13,7 +13,12 @@ from collections.abc import Sequence
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_ops import CompareProperties, LLVMValueType, MemoryAccessProperties
+from isel.generic_ops import (
+    BuiltinCallProperties,
+    CompareProperties,
+    LLVMValueType,
+    MemoryAccessProperties,
+)
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.masked_memory import masked_parts
@@ -2685,9 +2690,9 @@ def zero_test_flags(ctx: X86ISel, block: Block, value: Value) -> Value | None:
     if (
         X86Feature.FeatureSSE41 not in ctx.policy.features
         or not g.matches(value, generic_ops.I_BuiltinCall)
-        or not (
-            g.operation(value).props(generic_ops.BuiltinCallProperties).callee_name
-        ).startswith("llvm.vector.reduce.or.")
+        or not g.operation(value)
+        .props(BuiltinCallProperties)
+        .callee_name.startswith("llvm.vector.reduce.or.")
     ):
         return None
     (vector,) = g.call_arguments(g.operation(value))

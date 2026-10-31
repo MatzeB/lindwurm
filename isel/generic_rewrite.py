@@ -26,7 +26,11 @@ from ir.ir import (
     value_block,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
-from isel.generic_ops import CompareProperties, MemoryAccessProperties
+from isel.generic_ops import (
+    BuiltinCallProperties,
+    CompareProperties,
+    MemoryAccessProperties,
+)
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -373,10 +377,7 @@ def _rewrite_abs(ctx: GenericRewriteContext, operation: Operation) -> bool:
     typ = function_type.return_type
     if not isinstance(typ, IntegerType):
         return False
-    if (
-        operation.props(ops.BuiltinCallProperties).callee_name
-        != f"llvm.abs.i{typ.bits}"
-    ):
+    if operation.props(BuiltinCallProperties).callee_name != f"llvm.abs.i{typ.bits}":
         return False
     arguments = g.call_arguments(operation)
     poison = g.int_constant(arguments[1]) if len(arguments) == 2 else None

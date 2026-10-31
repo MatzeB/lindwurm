@@ -42,7 +42,7 @@ from ir.ir import INVALID_BLOCK, Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import CompareProperties
+from isel.generic_ops import BuiltinCallProperties, CompareProperties
 from isel.rewrite import declare_function, emit_before, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.instructions import Predicate
@@ -136,7 +136,7 @@ def _reduction(value: Value) -> tuple[str, Value, bool] | None:
     lanes of `vector`, by `llvm.vector.reduce` or by a shuffle tree."""
     if g.matches(value, ops.I_BuiltinCall):
         call = g.operation(value)
-        name = call.props(ops.BuiltinCallProperties).callee_name
+        name = call.props(BuiltinCallProperties).callee_name
         for kind in ("or", "and"):
             if name.startswith(f"llvm.vector.reduce.{kind}."):
                 arguments = g.call_arguments(call)

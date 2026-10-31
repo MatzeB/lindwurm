@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
+from isel.generic_ops import BuiltinCallProperties
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType
 from mir.mistate import type_state
@@ -32,7 +33,7 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     """Replace a relative-load call with pointer adds and a stateful i32 load."""
     if call.name is not ops.I_BuiltinCall:
         return False
-    target_name = call.props(ops.BuiltinCallProperties).callee_name
+    target_name = call.props(BuiltinCallProperties).callee_name
     if not target_name.startswith("llvm.load.relative."):
         return False
     arguments = g.call_arguments(call)

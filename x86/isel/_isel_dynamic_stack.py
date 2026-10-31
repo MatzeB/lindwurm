@@ -53,7 +53,7 @@ from ir.ssa_construction import (
 )
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_ops import AllocaProperties
+from isel.generic_ops import AllocaProperties, BuiltinCallProperties
 from isel.isel import Forward, isel_map_value, isel_parent
 from isel.rewrite import as_value, emit, insert_before, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
@@ -274,7 +274,7 @@ def stack_intrinsic(instruction: Operation) -> str | None:
     """ "stacksave" or "stackrestore" for a call of that intrinsic."""
     if instruction.name is not generic_ops.I_BuiltinCall:
         return None
-    name = instruction.props(generic_ops.BuiltinCallProperties).callee_name
+    name = instruction.props(BuiltinCallProperties).callee_name
     for intrinsic in ("stacksave", "stackrestore"):
         if name in (f"llvm.{intrinsic}", f"llvm.{intrinsic}.p0"):
             return intrinsic

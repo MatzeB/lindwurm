@@ -42,6 +42,7 @@ from ir.ir import Operation, OpOperand, Value, ValueProducer
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import BuiltinCallProperties
 from isel.rewrite import emit_before, replace_pure
 from llvm_ir.constants import (
     Constant,
@@ -67,7 +68,7 @@ _ORDERED_REDUCTIONS = {"fadd": ops.I_FAdd, "fmul": ops.I_FMul}
 
 
 def _ordered_reduction(operation: Operation) -> Operation:
-    name = operation.props(ops.BuiltinCallProperties).callee_name
+    name = operation.props(BuiltinCallProperties).callee_name
     step = _ORDERED_REDUCTIONS[name.split(".")[3]]
     arguments = g.call_arguments(operation)
     vector_type = g.value_type(arguments[1]) if len(arguments) == 2 else None
@@ -91,7 +92,7 @@ def _ordered_reduction(operation: Operation) -> Operation:
 
 
 def _first_set_lane(operation: Operation) -> Operation:
-    name = operation.props(ops.BuiltinCallProperties).callee_name
+    name = operation.props(BuiltinCallProperties).callee_name
     arguments = g.call_arguments(operation)
     mask_type = g.value_type(arguments[0]) if len(arguments) == 2 else None
     typ = g.value_type(operation.results[0])
@@ -173,7 +174,7 @@ def _count_mask_bits(
 
 
 def _last_active_lane(operation: Operation) -> Operation:
-    name = operation.props(ops.BuiltinCallProperties).callee_name
+    name = operation.props(BuiltinCallProperties).callee_name
     arguments = g.call_arguments(operation)
     typ = g.value_type(arguments[0]) if len(arguments) == 3 else None
     if not isinstance(typ, VectorType) or typ.scalable:
@@ -199,7 +200,7 @@ def _last_active_lane(operation: Operation) -> Operation:
 
 
 def _with_overflow(operation: Operation) -> None:
-    name = operation.props(ops.BuiltinCallProperties).callee_name
+    name = operation.props(BuiltinCallProperties).callee_name
     arguments = g.call_arguments(operation)
     typ = g.call_properties(operation).function_type.return_type
     if (
@@ -387,7 +388,7 @@ def expand_vector_intrinsics(function: MIFunction) -> bool:
         for operation in list(block.operations):
             if operation.name is not ops.I_BuiltinCall:
                 continue
-            name = operation.props(ops.BuiltinCallProperties).callee_name
+            name = operation.props(BuiltinCallProperties).callee_name
             if name.startswith("llvm.vector.reduce.") and (
                 name.split(".")[3] in _ORDERED_REDUCTIONS
             ):

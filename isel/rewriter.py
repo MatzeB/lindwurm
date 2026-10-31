@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import BuiltinCallProperties
 from isel.split_block import BlockNames
 from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
@@ -145,7 +146,7 @@ class RewriteContext:
     def callee_name(self, operation: Operation) -> str:
         """The stored builtin or resolved ordinary direct name; empty otherwise."""
         if operation.name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
-            return operation.props(ops.BuiltinCallProperties).callee_name
+            return operation.props(BuiltinCallProperties).callee_name
         return self._callee_name if self.callee(operation) is not None else ""
 
     def library_function(self, call: Operation, prototype: FunctionType) -> str | None:
@@ -307,7 +308,7 @@ def rewrite_calls(function: MIFunction, rewrites: Rewrites[RewriteContext]) -> b
             )
             callee = payload if isinstance(payload, Function) else None
             name = (
-                operation.props(ops.BuiltinCallProperties).callee_name
+                operation.props(BuiltinCallProperties).callee_name
                 if operation.name is ops.I_BuiltinCall
                 else callee.name
                 if callee is not None

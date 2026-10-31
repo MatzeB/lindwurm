@@ -27,6 +27,7 @@ from ir.ir import Type as IRType
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
+    BuiltinCallProperties,
     FConstProperties,
     I_BuiltinCall,
     I_Constant,
@@ -555,7 +556,7 @@ def callee(operation: Operation) -> Function | None:
     if operation.name is ops.I_Call:
         target = g.payload(operation.operands[0].value)
         return target if isinstance(target, Function) else None
-    if not isinstance(operation.properties, ops.BuiltinCallProperties):
+    if not isinstance(operation.properties, BuiltinCallProperties):
         return None
     name = operation.properties.callee_name
     function = operation_function(operation)
@@ -574,7 +575,7 @@ def intrinsic(term: Term) -> tuple[str, list[Value], Function | None] | None:
     if call is None:
         return None
     return (
-        intrinsic_base(call.props(ops.BuiltinCallProperties).callee_name),
+        intrinsic_base(call.props(BuiltinCallProperties).callee_name),
         g.call_arguments(call),
         callee(call),
     )

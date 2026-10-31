@@ -60,7 +60,7 @@ from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
-from isel.generic_ops import LLVMValueType
+from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.masked_memory import masked_kind, masked_parts, set_masked_mask
 from isel.rewrite import as_value, insert_before
 from isel.vector_legalize import vector_components
@@ -238,7 +238,7 @@ def _reads_mask(ctx: _Context, operation: Operation, value: Value) -> bool:
             and _data_bits(ctx, typ) is not None
         )
     if name is ops.I_BuiltinCall:
-        target = operation.props(ops.BuiltinCallProperties).callee_name
+        target = operation.props(BuiltinCallProperties).callee_name
         args = g.call_arguments(operation)
         return (
             target.startswith("llvm.vector.reduce.")
@@ -781,7 +781,7 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
             replacement = _emit(user, ops.I_Trunc, typ, [replacement])
     else:
         assert name is ops.I_BuiltinCall
-        kind = user.props(ops.BuiltinCallProperties).callee_name.split(".")[3]
+        kind = user.props(BuiltinCallProperties).callee_name.split(".")[3]
         vector = g.value_type(value)
         assert isinstance(vector, VectorType)
         lanes = vector.num_elements

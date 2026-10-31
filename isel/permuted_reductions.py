@@ -31,6 +31,7 @@ from ir.ir import INVALID_BLOCK, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import BuiltinCallProperties
 from isel.rewrite import declare_function, emit_before, replace_pure
 from isel.vector_legalize import lane_intrinsic
 from llvm_ir.types import FunctionType, IntegerType, VectorType
@@ -86,9 +87,9 @@ def _same_vector(a: Value, b: Value) -> bool:
         or second is None
         or first.name is not ops.I_BuiltinCall
         or second.name is not ops.I_BuiltinCall
-        or first.props(ops.BuiltinCallProperties).callee_name
-        != second.props(ops.BuiltinCallProperties).callee_name
-        or lane_intrinsic(first.props(ops.BuiltinCallProperties).callee_name) is None
+        or first.props(BuiltinCallProperties).callee_name
+        != second.props(BuiltinCallProperties).callee_name
+        or lane_intrinsic(first.props(BuiltinCallProperties).callee_name) is None
     ):
         return False
     ours, theirs = g.call_arguments(first), g.call_arguments(second)
@@ -143,7 +144,7 @@ def _remove_unread(values: list[Value]) -> None:
         name = operation.name
         if name is ops.I_BuiltinCall:
             if (
-                lane_intrinsic(operation.props(ops.BuiltinCallProperties).callee_name)
+                lane_intrinsic(operation.props(BuiltinCallProperties).callee_name)
                 is None
             ):
                 continue
@@ -163,7 +164,7 @@ def reduce_without_permutations(function: MIFunction) -> bool:
         for operation in tuple(block.operations):
             if operation.name is not ops.I_BuiltinCall:
                 continue
-            name = operation.props(ops.BuiltinCallProperties).callee_name
+            name = operation.props(BuiltinCallProperties).callee_name
             if not name.startswith("llvm.vector.reduce."):
                 continue
             combine = _COMBINES.get(name.split(".")[3])
