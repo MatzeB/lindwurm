@@ -1,0 +1,53 @@
+// RUN: --run-pass=scheduler.edge_moves.hoist_edge_moves
+// The branch reads the flags of an ANDN whose register result nothing reads,
+// as a subset test (x & y) == y selects it. An edge's move into that
+// register goes in front of the branch, not in front of the ANDN, which
+// would overwrite it.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+x = import x86
+
+func @dead_producer_result scheduled registers_assigned {
+  attributes "target-features"="+bmi"
+  ^entry(%state:state, %x:x.rdi, %y:x.rsi):
+    %unread:x.gr64<sub_32bit>[x.rdx], %flags:x.eflags = x.ANDN32rr %x:x.gr64<sub_32bit>, %y:x.gr64<sub_32bit>
+    x.JCC_1 [$x.equal] %flags:x.eflags
+    > ^subset %state
+    > ^other %state
+  ^subset(%subset_state:state):
+    %one:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [1]
+    x.JMP_1
+    > ^done %subset_state, %one
+  ^other(%other_state:state):
+    %two:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [2]
+    x.JMP_1
+    > ^done %other_state, %two
+  ^done(%done_state:state, %value:x.gr64<sub_32bit>[x.rdx]):
+    %result:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %value:x.gr64<sub_32bit>
+    x.RET64
+    > ^exit %done_state, %result
+  ^exit(%exit_state:state, %return:x.rax):
+}
+// ```output
+// func @dead_producer_result scheduled registers_assigned {
+//   attributes "target-features"="+bmi"
+//   ^entry(%state:state, %x:x.rdi, %y:x.rsi):
+//     %unread:x.gr64<sub_32bit>[x.rdx], %flags:x.eflags = x.ANDN32rr %x:x.gr64<sub_32bit>, %y:x.gr64<sub_32bit>
+//     %one:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [1]
+//     x.JCC_1 [$x.equal] %flags:x.eflags
+//     > ^subset %state
+//     > ^other %state
+//   ^subset(%subset_state:state):
+//     x.JMP_1
+//     > ^done %subset_state, %one
+//   ^other(%other_state:state):
+//     %two:x.gr64<sub_32bit>[x.rdx] = x.MOV32ri [2]
+//     x.JMP_1
+//     > ^done %other_state, %two
+//   ^done(%done_state:state, %value:x.gr64<sub_32bit>[x.rdx]):
+//     %result:x.gr64<sub_32bit>[x.rax] = x.MOV32rr %value:x.gr64<sub_32bit>
+//     x.RET64
+//     > ^exit %done_state, %result
+//   ^exit(%exit_state:state, %return:x.rax):
+// }
+// ```

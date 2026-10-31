@@ -332,7 +332,10 @@ def _insertion_point(
 ) -> Operation:
     """In front of what sets the branch's flags, so that the two stay
     adjacent for macro-fusion, where the moves neither read its other
-    results nor write what it reads; in front of the branch otherwise."""
+    results nor write what it reads or writes; in front of the branch
+    otherwise. A producer may write a register nothing reads, as ANDN of a
+    subset test does: in front of it, a move into that register would be
+    overwritten."""
     flags = next(
         (
             operand.value
@@ -358,6 +361,9 @@ def _insertion_point(
         return branch
     for operand in producer.operands:
         if _units(operand.value) & written:
+            return branch
+    for result in producer.results:
+        if _units(result) & written:
             return branch
     return producer
 
