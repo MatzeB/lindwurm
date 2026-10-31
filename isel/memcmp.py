@@ -41,9 +41,7 @@ from isel.calls import library_function
 from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import (
-    argument_alignment,
     as_value,
-    constant_source,
     declare_function,
     emit,
     insert_before,
@@ -524,8 +522,8 @@ def rewrite_memcmp(ctx: RewriteContext, call: Operation, policy: MemCmpPolicy) -
     if not loads:
         return False
     sides = (
-        _Side(first, argument_alignment(call, 0), constant_source(first, layout)),
-        _Side(second, argument_alignment(call, 1), constant_source(second, layout)),
+        _Side(first, g.argument_alignment(call, 0), g.constant_source(first, layout)),
+        _Side(second, g.argument_alignment(call, 1), g.constant_source(second, layout)),
     )
     if equality:
         _expand_equality(call, sides, loads, layout)

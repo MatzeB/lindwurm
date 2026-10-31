@@ -1441,9 +1441,10 @@ masked accesses. They take the `FastSqrt`, `MemCmpPolicy`,
 `MemoryLoweringPolicy` and `MaskedMemoryLegality` hooks that decide
 eligibility and expansion, which is why they are functions and not `R_*`
 constants. Targets build each family's registry with `rewrites_of()` and
-may leave families out or add rules of their own. Common value construction,
-alignment and constant-source helpers live in `isel/rewrite_utils.py` rather
-than a sibling pass.
+may leave families out or add rules of their own. The families share no
+pass module: they build with `isel/rewrite_utils.py`, and read argument
+alignments and the constant globals a copy reads from with
+`isel/matchers.py`'s `argument_alignment()` and `constant_source()`.
 
 The x86 pipeline uses two named stages in `x86/isel/call_rewrites.py`:
 `x86_rewrite_libcalls` runs the scalar math libcall family, then the memcmp

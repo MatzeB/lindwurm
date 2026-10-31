@@ -1,12 +1,13 @@
 """Queries on generic MIR operations and values.
 
-Patterns operate on Operation and Value directly. These
-helpers share opcode tests, logical types, and typed property queries;
-LLVM constants are inspected only as opaque operation payloads. Construction
-helpers, including wrapping LLVM constants, live in isel/rewrite_utils.py.
-Value queries accept SSA values only. data_inputs() takes an Operation and
-returns its non-state operands. Pass a specific result to value queries;
-void operations have no data result.
+Patterns operate on Operation and Value directly. These helpers share opcode
+tests, logical types, and typed property queries; LLVM constants are
+inspected only as opaque operation payloads, except that `constant_source()`
+asks llvm_ir/constant_bytes.py which constant global an address points into.
+Construction helpers, including wrapping LLVM constants, live in
+isel/rewrite_utils.py. Value queries accept SSA values only. data_inputs()
+takes an Operation and returns its non-state operands. Pass a specific
+result to value queries; void operations have no data result.
 """
 
 from __future__ import annotations
@@ -30,9 +31,11 @@ from isel.generic_ops import (
     LLVMValueType,
     SelectProperties,
 )
+from llvm_ir.constant_bytes import constant_global_address
 from llvm_ir.constants import Constant, ConstantInt
+from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
-from llvm_ir.globals import GlobalValue
+from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import GetElementPtr, shuffle_mask
 from llvm_ir.types import IntegerType, PointerType, Type
 from llvm_ir.values import Value as LLVMValue
@@ -174,6 +177,17 @@ def call_arguments(value: Value | Operation) -> list[Value]:
     ]
 
 
+def argument_alignment(call: Operation, index: int) -> int:
+    """The argument's explicit alignment, or one byte without a promise."""
+    attributes = call_properties(call).argument_attributes
+    if index < len(attributes):
+        for attribute in attributes[index]:
+            if attribute.name == "align":
+                assert isinstance(attribute.argument, int)
+                return attribute.argument
+    return 1
+
+
 def incoming_value(argument: Value, predecessor: Block) -> Value:
     assert isinstance(argument.owner, Block)
     matches = [
@@ -183,6 +197,26 @@ def incoming_value(argument: Value, predecessor: Block) -> Value:
     ]
     assert matches and all(value is matches[0] for value in matches)
     return matches[0]
+
+
+def constant_source(
+    source: Value, layout: DataLayout, depth: int = 0
+) -> tuple[GlobalVariable, int] | None:
+    """The constant global and offset a copy reads from, if known."""
+    target = payload(source)
+    if isinstance(target, Constant):
+        return constant_global_address(target, layout)
+    if depth < 8 and matches(source, ops.I_PtrAdd):
+        operands = defining_op(source)
+        assert operands is not None
+        base, amount = (operand.value for operand in operands.operands[:2])
+        offset = int_constant(amount)
+        if offset is None:
+            return None
+        address = constant_source(base, layout, depth + 1)
+        if address is not None:
+            return address[0], address[1] + offset
+    return None
 
 
 def operation(value: Value) -> Operation:

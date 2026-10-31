@@ -24,9 +24,7 @@ from isel import matchers as g
 from isel.calls import builtin_name
 from isel.rewrite import RewriteContext, RewriteRule, rewrite_calls, rewrites_of
 from isel.rewrite_utils import (
-    argument_alignment,
     as_value,
-    constant_source,
     emit,
     insert_before,
     memory_attributes,
@@ -345,7 +343,7 @@ def _source_constants(
     from a constant pool instead, which is no better than reading the source,
     so only zeros replace a vector load, as in LLVM's getMemcpyLoadsAndStores.
     """
-    address = constant_source(source, layout)
+    address = g.constant_source(source, layout)
     if address is None:
         return {}
     variable, base = address
@@ -380,8 +378,8 @@ def _expand(
     state = incoming
     ctx = Context(call, index_type, {IntegerType(8): source})
     source_alignment, destination_alignment = (
-        argument_alignment(call, 1),
-        argument_alignment(call, 0),
+        g.argument_alignment(call, 1),
+        g.argument_alignment(call, 0),
     )
     values: list[Value] = []
     reads: list[Value] = []
@@ -474,9 +472,9 @@ def rewrite_memory_intrinsic(
         return False
     if layout.non_integral_address_spaces and routine != "memset":
         return False
-    destination_alignment = argument_alignment(call, 0)
+    destination_alignment = g.argument_alignment(call, 0)
     source_alignment = (
-        destination_alignment if routine == "memset" else argument_alignment(call, 1)
+        destination_alignment if routine == "memset" else g.argument_alignment(call, 1)
     )
     limit = (
         size

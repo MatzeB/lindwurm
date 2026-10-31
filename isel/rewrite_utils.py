@@ -28,11 +28,8 @@ from isel.generic_ops import (
     constant_properties,
     generic_properties,
 )
-from llvm_ir.constant_bytes import constant_global_address
 from llvm_ir.constants import Constant
-from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
-from llvm_ir.globals import GlobalVariable
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, PointerType, Type, typ_void
 from mir.mioperation import MIOperationName
@@ -189,37 +186,6 @@ def declare_function(
     if data is not None and existing is None:
         data.add_global(declaration)
     return declaration
-
-
-def constant_source(
-    source: Value, layout: DataLayout, depth: int = 0
-) -> tuple[GlobalVariable, int] | None:
-    """The constant global and offset a copy reads from, if known."""
-    target = g.payload(source)
-    if isinstance(target, Constant):
-        return constant_global_address(target, layout)
-    if depth < 8 and g.matches(source, ops.I_PtrAdd):
-        operands = g.defining_op(source)
-        assert operands is not None
-        base, amount = (operand.value for operand in operands.operands[:2])
-        offset = g.int_constant(amount)
-        if offset is None:
-            return None
-        address = constant_source(base, layout, depth + 1)
-        if address is not None:
-            return address[0], address[1] + offset
-    return None
-
-
-def argument_alignment(call: Operation, index: int) -> int:
-    """The argument's explicit alignment, or one byte without a promise."""
-    attributes = g.call_properties(call).argument_attributes
-    if index < len(attributes):
-        for attribute in attributes[index]:
-            if attribute.name == "align":
-                assert isinstance(attribute.argument, int)
-                return attribute.argument
-    return 1
 
 
 class MemoryAttributes(TypedDict, total=False):
