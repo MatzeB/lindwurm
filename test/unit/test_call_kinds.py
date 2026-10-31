@@ -12,7 +12,7 @@ from cg_test import CGContext, cg_function
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.alloca_lifetime import _events, _noncapturing
-from isel.call_properties import (
+from isel.generic_ops import (
     BuiltinCallProperties,
     CallProperties,
     InlineAsmCallProperties,

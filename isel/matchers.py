@@ -22,9 +22,10 @@ from ir.ir import (
     value_block,
 )
 from isel import generic_ops as ops
-from isel.call_properties import BuiltinCallProperties, CallProperties
 from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
 from isel.generic_ops import (
+    BuiltinCallProperties,
+    CallProperties,
     GenericAttributes,
     LegalizedScalarType,
     LLVMSourceProperties,

@@ -51,10 +51,9 @@ from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Val
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_properties import BuiltinCallProperties
 from isel.calls import callee_properties
 from isel.gather import form_gather
-from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.generic_ops import BuiltinCallProperties, GenericAttributes, LLVMValueType
 from isel.rewrite import (
     as_value,
     declare_function,

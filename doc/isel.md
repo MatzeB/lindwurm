@@ -996,8 +996,8 @@ Transfer distinguishes ordinary calls (`I_Call`), LLVM intrinsic calls
 functions such as `sqrt` and `memcmp` remain ordinary calls. LLVM's frontend
 still uses its original `Call`, `Invoke` and `CallBr` classes.
 
-`CallProperties` derives from `MIOperationProperties` and stores the shared
-call schema in fields: `function_type`, `num_arguments`, `calling_convention`,
+`CallProperties` in `isel/generic_ops.py` derives from `MIOperationProperties`
+and stores the shared call schema in fields: `function_type`, `num_arguments`, `calling_convention`,
 `tail_kind`, fast-math `flags`, call-site `attributes`, argument/return
 attributes, bundles, variadic forwarding and runtime-call status. Interpreted
 result metadata (`nonnull`, `range`) and the copied intrinsic declaration

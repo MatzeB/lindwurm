@@ -16,9 +16,9 @@ from ir.ir import TERMINATOR, Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_properties import CallProperties
 from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
+    CallProperties,
     GenericAttributes,
     LLVMValueType,
     constant_operation_name,

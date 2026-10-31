@@ -9,7 +9,7 @@ from ir.ir import Operation, OperationName
 from ir.mutate import remove_operands
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.call_properties import (
+from isel.generic_ops import (
     BuiltinCallProperties,
     CallProperties,
     InlineAsmCallProperties,

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from ir.ir import Operation, Value
 from isel import matchers as g
-from isel.call_properties import InlineAsmCallProperties
+from isel.generic_ops import InlineAsmCallProperties
 from isel.isel import isel_map_state, isel_map_value, isel_parent
 from llvm_ir.types import (
     IntegerType,

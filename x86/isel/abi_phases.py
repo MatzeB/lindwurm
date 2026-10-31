@@ -16,9 +16,8 @@ from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.abi_extensions import ABIExtension, ExtensionKind
-from isel.call_properties import CallProperties
 from isel.calling_convention import CallingConvention
-from isel.generic_ops import LegalizedScalarType, LLVMValueType
+from isel.generic_ops import CallProperties, LegalizedScalarType, LLVMValueType
 from isel.legalize import extend_before
 from isel.wide_integers import check_wide_integers_lowered
 from llvm_ir.attributes import Attribute

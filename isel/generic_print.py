@@ -15,10 +15,10 @@ from typing import Any, TextIO
 from ir.ir import Operation, Type, Value
 from ir.print import PrintContext
 from isel import generic_ops as ops
-from isel.call_properties import CallProperties
 from isel.generic_ops import (
     DEFAULT_ATTRIBUTES,
     DEFAULT_GLOBAL_ATTRIBUTES,
+    CallProperties,
     GenericAttributes,
     LegalizedScalarType,
     LLVMSourceProperties,

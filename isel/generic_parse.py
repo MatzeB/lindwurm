@@ -17,10 +17,10 @@ from ir.names import format_name, format_string
 from ir.print import format_operation_name
 from isel import generic_ops as ops
 from isel.abi_extensions import ABIExtension, ExtensionKind
-from isel.call_properties import CallProperties
 from isel.calls import build_call_properties
 from isel.generic_ops import (
     DEFAULT_GLOBAL_ATTRIBUTES,
+    CallProperties,
     GenericAttributes,
     LegalizedScalarType,
     LLVMSourceProperties,

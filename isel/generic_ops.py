@@ -13,12 +13,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ir.ir import KEEP, TERMINATOR, OperationName, Trait
+from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import TailCallKind
+from llvm_ir.instructions import OperandBundle, TailCallKind
 from llvm_ir.linkage import Linkage
-from llvm_ir.types import IntegerType, PointerType
+from llvm_ir.types import FunctionType, IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
 from llvm_ir.unnamed_addr import UnnamedAddr
 from llvm_ir.values import Value as LLVMValue
@@ -30,11 +31,6 @@ from mir.module_data import constant_globals
 from mir.symbol import SymbolName
 
 from .abi_extensions import ABIExtension
-from .call_properties import (
-    BuiltinCallProperties,
-    CallProperties,
-    InlineAsmCallProperties,
-)
 
 
 @dataclass(slots=True, unsafe_hash=True)
@@ -93,6 +89,44 @@ class GenericAttributes(MIOperationProperties):
                     else:
                         yield from constant_globals(value)
             attributes = attributes.source
+
+
+@dataclass(slots=True)
+class CallProperties(MIOperationProperties):
+    """Shared call metadata, materialized without a dictionary or origin chain."""
+
+    function_type: FunctionType = field(kw_only=True)
+    # Builders and parsing fill an omitted count once the operands exist.
+    num_arguments: int = -1
+    calling_convention: int = 0
+    tail_kind: TailCallKind = TailCallKind.NONE
+    flags: int = 0
+    attributes: tuple[Attribute, ...] = ()
+    argument_attributes: tuple[tuple[Attribute, ...], ...] = ()
+    return_attributes: tuple[Attribute, ...] = ()
+    callee_return_attributes: tuple[Attribute, ...] = ()
+    callee_argument_attributes: tuple[tuple[Attribute, ...], ...] = ()
+    bundles: tuple[OperandBundle, ...] = ()
+    forwards_variadic_arguments: bool = False
+    runtime_call: bool = False
+    nonnull: bool = False
+    range: tuple[int, ...] | None = None
+    unpredictable: bool = False
+
+
+@dataclass(slots=True)
+class BuiltinCallProperties(CallProperties):
+    callee_name: str = field(kw_only=True)
+
+
+@dataclass(slots=True)
+class InlineAsmCallProperties(CallProperties):
+    asm_string: bytes = field(kw_only=True)
+    constraints: bytes = field(kw_only=True)
+    side_effects: bool = False
+    align_stack: bool = False
+    intel_dialect: bool = False
+    can_unwind: bool = False
 
 
 def _name(
