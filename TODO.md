@@ -1962,9 +1962,10 @@ the verification after it (`verify_mir()`, on in `llpc` and
 share in general: each collects its own operations, iterates to a fixpoint, or walks in
 postorder, over the dominator tree or backwards, and each needs what the one
 before left. Merged passes (doc/passes.md) therefore run them as before and
-verify once. Each call-preparation boundary uses a snapshot and a
-target-selected registry in `isel.rewrite.rewrite_calls`; family
-priorities preserve block creation order within each boundary. Other merged passes keep their stages for `--run-pass`, `--start-*`,
+verify once. Each call-preparation boundary runs target-selected
+registries through `isel.rewrite.rewrite_calls`, one family after the
+other, which keeps block creation order within each boundary. Other merged
+passes keep their stages for `--run-pass`, `--start-*`,
 `--stop-*` and `--print-*`, which most of their `.mi` tests use.
 
 Merged:
@@ -1996,7 +1997,8 @@ Left, and why:
 - Decided 2026-10-25: `llpc` and `scripts/bench.py` keep verifying by
   default at this stage of development. Make verification cheaper, not
   optional.
-- Call preparation now shares one call snapshot with family priorities.
+- Call preparation runs its families one after the other, a call snapshot
+  each.
   `lower_x86_mir` also uses the shared `isel/rewrite.py` runner with
   operation/callee keys and complete fixpoint rescans; every local rule has
   a key, with no unkeyed fallback, and so does `rewrite_generic_mir`.

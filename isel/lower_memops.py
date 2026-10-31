@@ -497,13 +497,11 @@ def register_memory_intrinsics(
     policy: MemoryLoweringPolicy,
     *,
     parallel_loads: bool = True,
-    priority: int = 0,
 ) -> None:
     callback = partial(
         rewrite_memory_intrinsic, policy=policy, parallel_loads=parallel_loads
     )
-    for routine in ("memcpy", "memmove", "memset"):
-        rewrites.on_call_prefix(f"llvm.{routine}.", callback, priority=priority)
+    rewrites.on_call_prefix(("llvm.memcpy.", "llvm.memmove.", "llvm.memset."), callback)
 
 
 def lower_memory_intrinsics(
@@ -512,4 +510,4 @@ def lower_memory_intrinsics(
     """Apply only the ordinary and inline memory-intrinsic rewrite family."""
     rewrites = Rewrites[RewriteContext]()
     register_memory_intrinsics(rewrites, policy, parallel_loads=parallel_loads)
-    return rewrite_calls(function, rewrites)
+    return rewrite_calls(rewrites, RewriteContext(function))

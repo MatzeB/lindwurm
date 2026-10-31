@@ -536,11 +536,7 @@ def rewrite_memcmp(ctx: RewriteContext, call: Operation, policy: MemCmpPolicy) -
     return True
 
 
-def register_memcmp(
-    rewrites: Rewrites[RewriteContext], policy: MemCmpPolicy, *, priority: int = 0
-) -> None:
+def register_memcmp(rewrites: Rewrites[RewriteContext], policy: MemCmpPolicy) -> None:
     if policy.max_loads == 0:
         return
-    callback = partial(rewrite_memcmp, policy=policy)
-    for name in ("memcmp", "bcmp"):
-        rewrites.on_call(name, callback, priority=priority)
+    rewrites.on_call(("memcmp", "bcmp"), partial(rewrite_memcmp, policy=policy))

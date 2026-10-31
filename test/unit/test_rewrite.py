@@ -88,40 +88,66 @@ class Probe:
         return self.callback(context, call)
 
 
-def test_exact_then_longest_prefix_and_callback_chain() -> None:
+def test_exact_and_prefix_keys_with_callback_chain() -> None:
     function = _function()
     seen: list[tuple[str, str]] = []
-    general = Probe("general", seen, True)
-    short = Probe("short", seen, True)
     decline = Probe("decline", seen)
     specific = Probe("specific", seen, True)
     unused = Probe("unused", seen, True)
-    exact = Probe("exact", seen, True)
     rewrites = Rewrites[RewriteContext]()
-    rewrites.on_call_prefix("", general.callback)
-    rewrites.on_call_prefix("foo", short.callback)
+    rewrites.on_call_prefix("ba", Probe("prefix", seen, True).callback)
     rewrites.on_call_prefix("foo.", decline.callback)
     rewrites.on_call_prefix("foo.", specific.callback)
     rewrites.on_call_prefix("foo.", unused.callback)
-    rewrites.on_call("foo", exact.callback)
-    assert rewrite_calls(function, rewrites)
+    rewrites.on_call("foo", Probe("exact", seen, True).callback)
+    assert rewrite_calls(rewrites, RewriteContext(function))
     assert seen == [
         ("exact", "foo"),
         ("decline", "foo.vector"),
         ("specific", "foo.vector"),
-        ("general", "bar"),
+        ("prefix", "bar"),
     ]
     assert sum(op.name is ops.I_Call for block in function for op in block) == 1
     _verify(function)
 
 
-def test_declined_exact_key_does_not_try_less_specific_prefix() -> None:
-    seen: list[tuple[str, str]] = []
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (("call", "foo.vector"), ("prefix", "foo.")),
+        (("prefix", "foo."), ("call", "foo.vector")),
+        (("prefix", "foo"), ("prefix", "foo.")),
+        (("prefix", "foo."), ("prefix", "foo")),
+        (("call", "bar"), ("prefix", "")),
+    ],
+)
+def test_overlapping_callee_keys_are_refused(
+    first: tuple[str, str], second: tuple[str, str]
+) -> None:
     rewrites = Rewrites[RewriteContext]()
-    rewrites.on_call("foo", Probe("exact", seen).callback)
-    rewrites.on_call_prefix("foo", Probe("prefix", seen).callback)
-    assert not rewrite_calls(_function(), rewrites)
-    assert seen == [("exact", "foo"), ("prefix", "foo.vector")]
+    probe = Probe("probe", [])
+    _register(rewrites, *first, probe)
+    with pytest.raises(ValueError, match="overlaps"):
+        _register(rewrites, *second, probe)
+
+
+def _register(
+    rewrites: Rewrites[RewriteContext], kind: str, key: str, probe: Probe
+) -> None:
+    if kind == "call":
+        rewrites.on_call(key, probe.callback)
+    else:
+        rewrites.on_call_prefix(key, probe.callback)
+
+
+def test_repeated_and_disjoint_keys_are_accepted() -> None:
+    rewrites = Rewrites[RewriteContext]()
+    probe = Probe("probe", [])
+    rewrites.on_call(("foo", "foo"), probe.callback)
+    rewrites.on_call_prefix(("foo.", "bar"), probe.callback)
+    assert len(rewrites.lookup("foo")) == 2
+    assert len(rewrites.lookup("foo.vector")) == 1
+    assert rewrites.lookup("fo") == ()
 
 
 def _unexpected_names(_function: MIFunction) -> BlockNames:
@@ -133,10 +159,10 @@ def test_no_match_or_indirect_call_does_not_create_block_names(
 ) -> None:
     monkeypatch.setattr(rewrite, "BlockNames", _unexpected_names)
     function = _function()
-    assert not rewrite_calls(function, Rewrites[RewriteContext]())
+    assert not rewrite_calls(Rewrites[RewriteContext](), RewriteContext(function))
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_call("bar", Probe("decline", []).callback)
-    assert not rewrite_calls(function, rewrites)
+    assert not rewrite_calls(rewrites, RewriteContext(function))
     _verify(function)
 
 
@@ -144,32 +170,19 @@ def test_lazy_block_names_are_shared_across_calls() -> None:
     probe = Probe("names", [])
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_call_prefix("", probe.naming_callback)
-    assert not rewrite_calls(_function(), rewrites)
+    assert not rewrite_calls(rewrites, RewriteContext(_function()))
     assert len(probe.names) == 3
     assert all(names is probe.names[0] for names in probe.names)
 
 
-def test_family_priority_preserves_order_inside_each_family() -> None:
-    seen: list[tuple[str, str]] = []
-    rewrites = Rewrites[RewriteContext]()
-    rewrites.on_call_prefix("foo", Probe("foo", seen).callback, priority=2)
-    rewrites.on_call("bar", Probe("bar", seen).callback, priority=1)
-    assert not rewrite_calls(_function(), rewrites)
-    assert seen == [("bar", "bar"), ("foo", "foo"), ("foo", "foo.vector")]
-
-
-def test_registration_invalidates_cached_lookup_and_keeps_key_priority() -> None:
+def test_registration_invalidates_cached_lookup() -> None:
     probe = Probe("lookup", [])
     rewrites = Rewrites[RewriteContext]()
     assert rewrites.lookup("foo") == ()
     rewrites.on_call_prefix("f", probe.callback)
     assert len(rewrites.lookup("foo")) == 1
-    rewrites.on_call("foo", probe.callback, priority=3)
-    assert rewrites.lookup("foo")[0].priority == 3
-    rewrites.on_call("foo", probe.callback, priority=3)
+    rewrites.on_call_prefix("f", probe.callback)
     assert len(rewrites.lookup("foo")) == 2
-    with pytest.raises(ValueError, match="priorities differ"):
-        rewrites.on_call("foo", probe.callback, priority=4)
 
 
 @dataclass(slots=True)
@@ -191,7 +204,7 @@ def test_invalidated_snapshot_call_is_skipped() -> None:
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_call("foo", callback.callback)
     rewrites.on_call("bar", callback.callback)
-    assert rewrite_calls(function, rewrites)
+    assert rewrite_calls(rewrites, RewriteContext(function))
     assert callback.visited == ["foo"]
     _verify(function)
 
@@ -221,7 +234,7 @@ def test_new_calls_are_not_revisited() -> None:
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_call_prefix("foo", callback.callback)
     function = _function()
-    assert rewrite_calls(function, rewrites)
+    assert rewrite_calls(rewrites, RewriteContext(function))
     assert callback.visited == ["foo", "foo.vector"]
     assert sum(op.name is ops.I_Call for block in function for op in block) == 4
     _verify(function)
@@ -261,7 +274,7 @@ def _text(function: MIFunction) -> str:
     return output.getvalue()
 
 
-def test_family_priority_matches_separate_snapshots_after_block_splits() -> None:
+def test_x86_stages_match_separate_family_runs_after_block_splits() -> None:
     separate, combined = _function(MIXED), _function(MIXED)
     module = parse(StringIO(MIXED))
     assert module is not None
@@ -275,7 +288,7 @@ def test_family_priority_matches_separate_snapshots_after_block_splits() -> None
     masked = Rewrites[RewriteContext]()
     register_masked_memory(masked, masked_memory_legality(policy))
     for rewrites in (scalar, comparison, memory, masked):
-        rewrite_calls(separate, rewrites)
+        rewrite_calls(rewrites, RewriteContext(separate))
     assert x86_rewrite_libcalls(combined, policy)
     assert x86_rewrite_memory_calls(combined, policy)
     _verify(separate)
@@ -314,9 +327,9 @@ def test_operation_key_order_and_first_success() -> None:
     rewrites.on_operation(ops.I_Add, OperationProbe("decline", seen).callback)
     rewrites.on_operation(ops.I_Add, OperationProbe("accept", seen, True).callback)
     rewrites.on_operation(ops.I_Add, OperationProbe("unreachable", seen).callback)
-    assert apply_rewrites(function, rewrites, RewriteContext(function))
+    assert apply_rewrites(rewrites, RewriteContext(function))
     assert seen == ["decline", "accept"]
-    assert not apply_rewrites(function, rewrites, RewriteContext(function))
+    assert not apply_rewrites(rewrites, RewriteContext(function))
     _verify(function)
 
 
@@ -330,7 +343,7 @@ def test_named_calls_precede_operation_rules_including_indirect_calls(
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_operation(ops.I_Call, OperationProbe("call", generic_seen).callback)
     rewrites.on_call_prefix("", Probe("named", seen, accept_named).callback)
-    assert apply_rewrites(function, rewrites, RewriteContext(function)) is accept_named
+    assert apply_rewrites(rewrites, RewriteContext(function)) is accept_named
     assert seen == [("named", "foo"), ("named", "foo.vector"), ("named", "bar")]
     assert generic_seen == ["call"] * (1 if accept_named else 4)
     _verify(function)
@@ -363,11 +376,11 @@ def test_fixpoint_visits_new_operations_and_terminates(fixpoint: bool) -> None:
     rewrites = Rewrites[ArithmeticContext]()
     rewrites.on_operation(ops.I_Add, _expand_add)
     rewrites.on_operation(ops.I_Sub, _expand_sub)
-    assert apply_rewrites(function, rewrites, ctx, fixpoint=fixpoint)
+    assert apply_rewrites(rewrites, ctx, fixpoint=fixpoint)
     assert ctx.seen == (["add", "sub"] if fixpoint else ["add"])
-    assert apply_rewrites(function, rewrites, ctx) is not fixpoint
+    assert apply_rewrites(rewrites, ctx) is not fixpoint
     assert ctx.seen == ["add", "sub"]
-    assert not apply_rewrites(function, rewrites, ctx, fixpoint=True)
+    assert not apply_rewrites(rewrites, ctx, fixpoint=True)
     _verify(function)
 
 
@@ -390,7 +403,7 @@ def test_operation_snapshot_skips_invalidated_entries() -> None:
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_operation(ops.I_Add, DeleteOperation(later).callback)
     rewrites.on_operation(ops.I_Sub, OperationProbe("stale", seen).callback)
-    assert apply_rewrites(function, rewrites, RewriteContext(function))
+    assert apply_rewrites(rewrites, RewriteContext(function))
     assert seen == []
     _verify(function)
 
@@ -419,7 +432,7 @@ def test_fixpoint_refreshes_callee_after_in_place_retargeting() -> None:
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_call("foo", probe.callback)
     rewrites.on_call("bar", probe.callback)
-    assert apply_rewrites(function, rewrites, RewriteContext(function), fixpoint=True)
+    assert apply_rewrites(rewrites, RewriteContext(function), fixpoint=True)
     assert probe.visited == ["foo", "bar", "bar"]
     _verify(function)
 
@@ -443,7 +456,7 @@ def test_single_scan_snapshots_each_block_when_reached() -> None:
     rewrites = Rewrites[ArithmeticContext]()
     rewrites.on_operation(ops.I_Add, _expand_into_later_block)
     rewrites.on_operation(ops.I_Sub, _expand_sub)
-    assert apply_rewrites(function, rewrites, ctx)
+    assert apply_rewrites(rewrites, ctx)
     assert ctx.seen == ["add", "sub", "sub"]
-    assert not apply_rewrites(function, rewrites, ctx)
+    assert not apply_rewrites(rewrites, ctx)
     _verify(function)

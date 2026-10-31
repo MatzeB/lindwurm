@@ -766,8 +766,8 @@ stage name and position are unchanged. `expand_round(operation, policy)` also
 remains usable directly by vector legalization.
 
 The ordered local rules have the following dispatch domain. Registration
-preserves first-match order for overlapping keys, including FP-to-unsigned
-conversion and call families. Constant payload and result-type tests narrow
+preserves first-match order for rules sharing a key, including FP-to-unsigned
+conversion and call families; callee keys never overlap. Constant payload and result-type tests narrow
 these opcode domains; they do not require an unkeyed rule. Callbacks rely on
 the registered keys, without repeating opcode/name membership guards.
 Expansion helpers called only from the intrinsic callback also require a

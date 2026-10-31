@@ -1,16 +1,17 @@
 """Ordered generic MIR rewrites selected by operation or callee name.
 
 `Rewrites` keeps a chain of rules per operation name. Rules for a callee
-name, exact or by longest prefix, are dispatched by one rule that `on_call()`
-and `on_call_prefix()` install at the head of the call operations' chains,
-so a call tries its callee's chain before the other rules of its opcode.
-The first rule that returns True wins; a declining rule must not mutate MIR.
+name, exact or by prefix, are dispatched by one rule that `on_call()` and
+`on_call_prefix()` install at the head of the call operations' chains, so a
+call tries its callee's chain before the other rules of its opcode. Callee
+keys do not overlap: a name selects at most one of them. The first rule that
+returns True wins; a declining rule must not mutate MIR.
 
 `apply_rewrites()` follows per-block operation snapshots, optionally
 rescanning the whole function to a fixpoint. `rewrite_calls()` takes one
-snapshot of the calls and runs it by family priority: emitted calls are not
-revisited, even in new blocks. An erased operation is named INVALID and has
-no rules, so dispatch skips stale snapshot entries by itself.
+snapshot of the calls: emitted calls are not revisited, even in new blocks.
+An erased operation is named INVALID and has no rules, so dispatch skips
+stale snapshot entries by itself.
 
 Callee names and library-call eligibility are in isel/calls.py.
 """
@@ -20,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ir.ir import Block, Operation, OperationName
+from ir.ir import Operation, OperationName
 from isel import generic_ops as ops
 from isel.calls import callee_name
 from isel.split_block import BlockNames
@@ -48,96 +49,94 @@ class RewriteContext:
         return self._names
 
 
-@dataclass(slots=True, frozen=True)
-class Rewrite[C: RewriteContext]:
-    """True handles the operation and stops its chain; False must not mutate it."""
-
-    callback: Callable[[C, Operation], bool] = field(repr=False)
-    # Only rewrite_calls uses family priorities; apply_rewrites follows scan
-    # order.
-    priority: int = 0
+# True handles the operation and stops its chain; False must not mutate it.
+type Rule[C: RewriteContext] = Callable[[C, Operation], bool]
 
 
 @dataclass(slots=True)
 class Rewrites[C: RewriteContext]:
-    """Ordered operation rules and exact/longest-prefix callee rules.
+    """Ordered operation rules and non-overlapping callee rules.
 
-    A call's selected callee chain runs before the rest of its operation
-    chain. A declined exact key does not fall back to less specific prefixes.
-    Registration finishes before running.
+    A call's callee chain runs before the rest of its operation chain. Each
+    `on_*` method takes one key or a tuple of keys; repeating a key appends
+    to its chain. Registration finishes before running.
     """
 
-    _operations: dict[OperationName, tuple[Rewrite[C], ...]] = field(
+    _operations: dict[OperationName, tuple[Rule[C], ...]] = field(
         default_factory=dict, init=False, repr=False
     )
-    _exact: dict[str, list[Rewrite[C]]] = field(
+    _exact: dict[str, tuple[Rule[C], ...]] = field(
         default_factory=dict, init=False, repr=False
     )
-    _prefix: dict[str, list[Rewrite[C]]] = field(
+    _prefix: dict[str, tuple[Rule[C], ...]] = field(
         default_factory=dict, init=False, repr=False
     )
-    _prefixes: tuple[str, ...] = field(default=(), init=False)
-    _cache: dict[str, tuple[Rewrite[C], ...]] = field(
+    _cache: dict[str, tuple[Rule[C], ...]] = field(
         default_factory=dict, init=False, repr=False
     )
 
     def on_operation(
-        self, name: OperationName, callback: Callable[[C, Operation], bool]
-    ) -> None:
-        self._operations[name] = (*self.rules(name), Rewrite(callback))
-
-    def on_call(
         self,
-        callee_name: str,
-        callback: Callable[[C, Operation], bool],
-        *,
-        priority: int = 0,
+        names: OperationName | tuple[OperationName, ...],
+        callback: Rule[C],
     ) -> None:
-        self._register(self._exact, callee_name, callback, priority)
+        for name in names if isinstance(names, tuple) else (names,):
+            self._operations[name] = (*self.rules(name), callback)
+
+    def on_call(self, callee_names: str | tuple[str, ...], callback: Rule[C]) -> None:
+        for name in (callee_names,) if isinstance(callee_names, str) else callee_names:
+            self._register(self._exact, name, callback)
 
     def on_call_prefix(
-        self,
-        prefix: str,
-        callback: Callable[[C, Operation], bool],
-        *,
-        priority: int = 0,
+        self, prefixes: str | tuple[str, ...], callback: Rule[C]
     ) -> None:
-        self._register(self._prefix, prefix, callback, priority)
-        self._prefixes = tuple(sorted(self._prefix, key=len, reverse=True))
+        for prefix in (prefixes,) if isinstance(prefixes, str) else prefixes:
+            self._register(self._prefix, prefix, callback)
 
     def _register(
-        self,
-        table: dict[str, list[Rewrite[C]]],
-        key: str,
-        callback: Callable[[C, Operation], bool],
-        priority: int,
+        self, table: dict[str, tuple[Rule[C], ...]], key: str, callback: Rule[C]
     ) -> None:
+        if key not in table:
+            self._check_overlap(key, prefix=table is self._prefix)
         if not self._exact and not self._prefix:
-            dispatch = Rewrite[C](self._dispatch_callee)
             for name in _CALLS:
-                self._operations[name] = (dispatch, *self.rules(name))
-        callbacks = table.setdefault(key, [])
-        if callbacks and callbacks[0].priority != priority:
-            raise ValueError(f"Rewrite priorities differ for {key!r}")
-        callbacks.append(Rewrite(callback, priority))
+                self._operations[name] = (self._dispatch_callee, *self.rules(name))
+        table[key] = (*table.get(key, ()), callback)
         self._cache.clear()
 
-    def rules(self, name: OperationName) -> tuple[Rewrite[C], ...]:
+    def _check_overlap(self, key: str, *, prefix: bool) -> None:
+        """Refuse a key that would share a callee name with an existing one."""
+        if prefix:
+            clash = next((e for e in self._exact if e.startswith(key)), None)
+            if clash is None:
+                clash = next(
+                    (p for p in self._prefix if p.startswith(key) or key.startswith(p)),
+                    None,
+                )
+        else:
+            clash = next((p for p in self._prefix if key.startswith(p)), None)
+        if clash is not None:
+            raise ValueError(f"Callee key {key!r} overlaps {clash!r}")
+
+    def rules(self, name: OperationName) -> tuple[Rule[C], ...]:
         """The chain of an operation name, its callee dispatch first."""
         return self._operations.get(name, ())
 
-    def lookup(self, callee_name: str) -> tuple[Rewrite[C], ...]:
-        """The chain of the exact key, or else of the longest prefix."""
+    def lookup(self, callee_name: str) -> tuple[Rule[C], ...]:
+        """The chain of the one key that selects `callee_name`, if any."""
         cached = self._cache.get(callee_name)
         if cached is not None:
             return cached
-        callbacks = self._exact.get(callee_name)
-        if callbacks is None:
-            callbacks = next(
-                (self._prefix[p] for p in self._prefixes if callee_name.startswith(p)),
+        result = self._exact.get(callee_name)
+        if result is None:
+            result = next(
+                (
+                    rules
+                    for p, rules in self._prefix.items()
+                    if callee_name.startswith(p)
+                ),
                 (),
             )
-        result = tuple(callbacks)
         self._cache[callee_name] = result
         return result
 
@@ -147,13 +146,13 @@ class Rewrites[C: RewriteContext]:
 
 
 def _apply[C: RewriteContext](
-    ctx: C, operation: Operation, rules: tuple[Rewrite[C], ...]
+    ctx: C, operation: Operation, rules: tuple[Rule[C], ...]
 ) -> bool:
-    return any(rule.callback(ctx, operation) for rule in rules)
+    return any(rule(ctx, operation) for rule in rules)
 
 
 def apply_rewrites[C: RewriteContext](
-    function: MIFunction, rewrites: Rewrites[C], ctx: C, *, fixpoint: bool = False
+    rewrites: Rewrites[C], ctx: C, *, fixpoint: bool = False
 ) -> bool:
     """Use per-block snapshots; optionally rescan the whole function to stability.
 
@@ -162,51 +161,36 @@ def apply_rewrites[C: RewriteContext](
     New operations in the current block wait for a later scan. The first
     successful rule wins for each operation.
     """
-    assert ctx.function is function
     changed = False
     while True:
         again = False
-        for block in function:
+        for block in ctx.function:
             for operation in tuple(block.operations):
-                if _apply(ctx, operation, rewrites.rules(operation.name)):
+                rules = rewrites.rules(operation.name)
+                if rules and _apply(ctx, operation, rules):
                     again = True
         changed |= again
         if not fixpoint or not again:
             return changed
 
 
-def rewrite_calls(function: MIFunction, rewrites: Rewrites[RewriteContext]) -> bool:
-    """The call-preparation stage's one snapshot with family priority order.
+def rewrite_calls[C: RewriteContext](rewrites: Rewrites[C], ctx: C) -> bool:
+    """The call-preparation stage's one snapshot of the calls.
 
-    A call belongs to the family of its callee chain's priority, and to
-    family 0 without one. Unlike apply_rewrites, this never visits emitted
-    calls, even in blocks created by earlier callbacks. Block-only
-    rebucketing preserves family ordering after splits without another
-    operation walk.
+    Unlike apply_rewrites, this never visits emitted calls, even in blocks
+    created by earlier callbacks. Families that must see each other's
+    results run one registry after the other with the same context, which
+    keeps sharing its block names.
     """
-    families: dict[int, list[Operation]] = {}
-    for block in function:
-        for operation in block:
-            if operation.name not in _CALLS or not rewrites.rules(operation.name):
-                continue
-            name = callee_name(operation)
-            named = rewrites.lookup(name) if name else ()
-            families.setdefault(named[0].priority if named else 0, []).append(operation)
-    ctx = RewriteContext(function)
+    calls = [
+        operation
+        for block in ctx.function
+        for operation in block
+        if operation.name in _CALLS
+    ]
     changed = False
-    for priority in sorted(families):
-        calls = families[priority]
-        if len(families) > 1:
-            calls = _current_block_order(function, calls)
-        for operation in calls:
-            changed |= _apply(ctx, operation, rewrites.rules(operation.name))
+    for operation in calls:
+        rules = rewrites.rules(operation.name)
+        if rules and _apply(ctx, operation, rules):
+            changed = True
     return changed
-
-
-def _current_block_order(
-    function: MIFunction, calls: list[Operation]
-) -> list[Operation]:
-    blocks: dict[Block, list[Operation]] = {}
-    for call in calls:
-        blocks.setdefault(call.block, []).append(call)
-    return [call for block in function for call in blocks.get(block, ())]

@@ -174,8 +174,8 @@ def rewrite_sqrt_libcall(
 
 
 def register_partial_libcalls(
-    rewrites: Rewrites[RewriteContext], fast_sqrt: FastSqrt, *, priority: int = 0
+    rewrites: Rewrites[RewriteContext], fast_sqrt: FastSqrt
 ) -> None:
-    callback = partial(rewrite_sqrt_libcall, fast_sqrt=fast_sqrt)
-    for name in _INTRINSICS:
-        rewrites.on_call(name, callback, priority=priority)
+    rewrites.on_call(
+        tuple(_INTRINSICS), partial(rewrite_sqrt_libcall, fast_sqrt=fast_sqrt)
+    )

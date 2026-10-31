@@ -141,8 +141,9 @@ collect calls and dispatch registered callbacks. `x86_rewrite_libcalls` runs
 scalar libcalls and memcmp; `duplicate_returns_for_tail_calls` follows it;
 `x86_rewrite_memory_calls` then expands memory intrinsics and masked accesses.
 This boundary lets return duplication see the cold sqrt calls and intact
-memory calls with tail markers. Family priorities preserve expansion and
-block-naming order within each snapshot (doc/isel.md, "Registered rewrites").
+memory calls with tail markers. Each stage runs its families one after the
+other, a snapshot each, which keeps their expansion and block-naming order
+(doc/isel.md, "Registered rewrites").
 The registry and its generic runners live in `isel/rewrite.py`; the x86
 stages and policy selection live in `x86/isel/call_rewrites.py`. The operation
 runner uses per-block snapshots and can repeat whole-function scans to a

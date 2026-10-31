@@ -1330,21 +1330,24 @@ inline-assembly callee-value operation.
 ## Registered rewrites
 
 `isel/rewrite.py:Rewrites` dispatches unscheduled generic MIR by operation
-name (`on_operation`), exact callee name (`on_call`) or longest callee-name
-prefix (`on_call_prefix`). Each key has an ordered callback chain; the first
-True wins. Callee keys are dispatched by an operation rule: the first callee
+name (`on_operation`), exact callee name (`on_call`) or callee-name prefix
+(`on_call_prefix`); each takes one key or a tuple of them. Each key has an
+ordered callback chain, a repeated key appending to it; the first True wins.
+Callee keys do not overlap: registering an exact name that a prefix covers,
+or a prefix that covers or extends another key, raises, so a callee name
+selects at most one chain and no rule can hide another by being more
+specific. Callee keys are dispatched by an operation rule: the first callee
 key installs one at the head of the chains of `I_Call` and `I_BuiltinCall`,
 which looks up the call's `callee_name()` and runs the selected chain, so a
 call tries its callee chain before the other rules of its opcode. The
-runners therefore dispatch by operation name alone. Declining an exact or
-longer prefix key does not try less specific names.
+runners therefore dispatch by operation name alone.
 Callbacks that return False must leave MIR unchanged. Registered callbacks
 rely on their opcode/callee keys and do not repeat those guards; they retain
 eligibility checks for types, target features, bundles and other semantics.
 Shared matchers used outside dispatch still check their own input domains.
 
-`apply_rewrites(function, rewrites, ctx, fixpoint=False)` snapshots each
-block's operations when it reaches that block. Emitted operations in that
+`apply_rewrites(rewrites, ctx, fixpoint=False)` runs over `ctx.function`; it
+snapshots each block's operations when it reaches that block. Emitted operations in that
 block wait for another scan; operations added to a later block can be visited
 in the current scan. An erased snapshot entry is named `INVALID`, which has no
 rules, so dispatch skips it without a further check. Fixpoint mode repeats
@@ -1376,16 +1379,14 @@ and hand the old value's name to the replacement.
 
 ### Call preparation
 
-`isel/rewrite.py:rewrite_calls(function, rewrites)` runs a
-call-preparation snapshot over unscheduled generic MIR, before vector and scalar legalization. Targets construct a `Rewrites` registry and choose which
-families and policies to register. The registry has exact callee keys
-(`on_call`) and overloaded-intrinsic prefixes (`on_call_prefix`). An exact
-key wins; otherwise the longest matching prefix wins. Callbacks for that key
-run in registration order until one returns True. Declining the selected key
-does not fall back to a less specific key.
+`isel/rewrite.py:rewrite_calls(rewrites, ctx)` runs a call-preparation
+snapshot over unscheduled generic MIR, before vector and scalar legalization.
+Targets construct a `Rewrites` registry per family and choose which
+families and policies to register. A family's callee keys are exact names
+(`on_call`) and overloaded-intrinsic prefixes (`on_call_prefix`). Callbacks
+for the selected key run in registration order until one returns True.
 
-The runner snapshots ordinary direct calls and builtin calls, each in the
-family of its callee chain's priority, or family 0 without one.
+The runner snapshots ordinary direct calls and builtin calls.
 Indirect or unregistered calls remain untouched; erased snapshot entries
 are skipped, and newly emitted calls are not revisited. A callback receives
 `RewriteContext` with the function and lazy shared `BlockNames`;
@@ -1394,12 +1395,13 @@ strict-FP, bundle and musttail checks. Callbacks finish eligibility checks
 and planning before mutation, and return True when they remove, replace or
 rewrite a call.
 
-Callbacks normally follow snapshot program order. Optional ascending family
-priorities preserve the old expansion order where block splits and names
-matter. Between families, pending calls are bucketed by their current block:
-an earlier rewrite may have moved them, but another operation scan is not
-needed. Within a family, the snapshot order remains intact. Families in a snapshot share the lazy name allocator; the next stage's
-allocator includes the names already present in the function.
+Callbacks follow snapshot program order. Where block splits and names
+depend on which family expands first, a stage runs one family's registry
+after the other, each with its own snapshot, and passes them one context,
+whose lazy name allocator they share; the next stage's allocator includes
+the names already present in the function. The families' keys are
+disjoint, so a later family's snapshot sees the calls an earlier one
+emitted only to decline them.
 
 The supplied registration helpers cover scalar math libcalls, memory
 comparisons, ordinary/inline memory intrinsics and masked accesses. Their

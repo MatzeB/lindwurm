@@ -2,9 +2,9 @@
 
 Libcalls and memory comparisons run before tail-return duplication, which must
 see both their remaining cold calls and unexpanded tail memory intrinsics.
-Memory and masked-memory rewrites follow it. Each stage uses the shared call
-snapshot runner; family priorities preserve expansion and block-naming order
-within that boundary.
+Memory and masked-memory rewrites follow it. Each stage runs its families
+in that order, each with its own call snapshot and registry, sharing one
+context and so one block-name allocator.
 """
 
 from __future__ import annotations
@@ -26,22 +26,33 @@ from x86.policy import X86Policy
 
 def x86_rewrite_libcalls(function: MIFunction, policy: X86Policy) -> bool:
     """Rewrite scalar libcalls, then memcmp, before duplicating tail returns."""
-    rewrites = Rewrites[RewriteContext]()
-    register_partial_libcalls(rewrites, x86_fast_sqrt, priority=0)
-    register_memcmp(rewrites, memcmp_policy(policy), priority=1)
-    return rewrite_calls(function, rewrites)
+    libcalls = Rewrites[RewriteContext]()
+    register_partial_libcalls(libcalls, x86_fast_sqrt)
+    memcmp = Rewrites[RewriteContext]()
+    register_memcmp(memcmp, memcmp_policy(policy))
+    return _rewrite_families(function, libcalls, memcmp)
 
 
 def x86_rewrite_memory_calls(
     function: MIFunction, policy: X86Policy, parallel_loads: bool = True
 ) -> bool:
     """Expand memory intrinsics, then masked accesses, after tail returns."""
-    rewrites = Rewrites[RewriteContext]()
+    memory = Rewrites[RewriteContext]()
     register_memory_intrinsics(
-        rewrites,
-        memory_lowering_policy(policy),
-        parallel_loads=parallel_loads,
-        priority=0,
+        memory, memory_lowering_policy(policy), parallel_loads=parallel_loads
     )
-    register_masked_memory(rewrites, masked_memory_legality(policy), priority=1)
-    return rewrite_calls(function, rewrites)
+    masked = Rewrites[RewriteContext]()
+    register_masked_memory(masked, masked_memory_legality(policy))
+    return _rewrite_families(function, memory, masked)
+
+
+def _rewrite_families(
+    function: MIFunction, *families: Rewrites[RewriteContext]
+) -> bool:
+    """Each family's call snapshot after the one before has run; the context,
+    and with it the block names, is theirs together."""
+    ctx = RewriteContext(function)
+    changed = False
+    for rewrites in families:
+        changed |= rewrite_calls(rewrites, ctx)
+    return changed

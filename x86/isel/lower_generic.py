@@ -881,66 +881,63 @@ def x86_lowering_rewrites(policy: X86Policy) -> Rewrites[X86LoweringContext]:
     rewrites = Rewrites[X86LoweringContext]()
     rewrites.on_operation(ops.I_Constant, _lower_constant)
     intrinsic = partial(_lower_call, policy=policy)
-    # This prefix needs both callbacks; an exact scalar key would hide round's
-    # SSE4.1 rewrite and incorrectly take the later intrinsic fallback alone.
+    # This prefix needs both callbacks: round's SSE4.1 rewrite, then the
+    # intrinsic fallback. Callee keys cannot overlap, so no exact scalar key
+    # can hide the first.
     rewrites.on_call_prefix("llvm.round.", partial(_rewrite_round, policy=policy))
-    for name in sorted(_LIBM | ROUNDING_IMMEDIATES.keys()):
-        rewrites.on_call_prefix(f"llvm.{name}.", intrinsic)
-    for prefix in (
-        "llvm.memcpy.",
-        "llvm.memmove.",
-        "llvm.memset.",
-        "llvm.fma.",
-        "llvm.bitreverse.",
-        "llvm.ctpop.",
-        "llvm.uadd.sat.",
-        "llvm.usub.sat.",
-        "llvm.sadd.sat.",
-        "llvm.ssub.sat.",
-        "llvm.smin.",
-        "llvm.smax.",
-        "llvm.umin.",
-        "llvm.umax.",
-        "llvm.abs.",
-        "llvm.scmp.",
-        "llvm.ucmp.",
-    ):
-        rewrites.on_call_prefix(prefix, intrinsic)
-    for name in (
-        "llvm.fmuladd.f32",
-        "llvm.fmuladd.f64",
-        "llvm.fmuladd.f80",
-        "llvm.fshl.i8",
-        "llvm.fshr.i8",
-        "llvm.is.fpclass.f32",
-        "llvm.is.fpclass.f64",
-    ):
-        rewrites.on_call(name, intrinsic)
-    for name in (
-        *_I128_DIVISION,
-        ops.I_SIToFP,
-        ops.I_UIToFP,
-        ops.I_FPToSI,
-        ops.I_FPToUI,
-    ):
-        rewrites.on_operation(name, _lower_i128_runtime)
-    for name in (ops.I_FNeg, ops.I_FPToUI):
-        rewrites.on_operation(name, _lower_float_helpers)
-    for name in (
-        "llvm.fabs.f32",
-        "llvm.fabs.f64",
-        "llvm.copysign.f32",
-        "llvm.copysign.f64",
-    ):
-        rewrites.on_call(name, _lower_float_helpers)
+    rewrites.on_call_prefix(
+        tuple(f"llvm.{name}." for name in sorted(_LIBM | ROUNDING_IMMEDIATES.keys())),
+        intrinsic,
+    )
+    rewrites.on_call_prefix(
+        (
+            "llvm.memcpy.",
+            "llvm.memmove.",
+            "llvm.memset.",
+            "llvm.fma.",
+            "llvm.bitreverse.",
+            "llvm.ctpop.",
+            "llvm.uadd.sat.",
+            "llvm.usub.sat.",
+            "llvm.sadd.sat.",
+            "llvm.ssub.sat.",
+            "llvm.smin.",
+            "llvm.smax.",
+            "llvm.umin.",
+            "llvm.umax.",
+            "llvm.abs.",
+            "llvm.scmp.",
+            "llvm.ucmp.",
+        ),
+        intrinsic,
+    )
+    rewrites.on_call(
+        (
+            "llvm.fmuladd.f32",
+            "llvm.fmuladd.f64",
+            "llvm.fmuladd.f80",
+            "llvm.fshl.i8",
+            "llvm.fshr.i8",
+            "llvm.is.fpclass.f32",
+            "llvm.is.fpclass.f64",
+        ),
+        intrinsic,
+    )
+    rewrites.on_operation(
+        (*_I128_DIVISION, ops.I_SIToFP, ops.I_UIToFP, ops.I_FPToSI, ops.I_FPToUI),
+        _lower_i128_runtime,
+    )
+    rewrites.on_operation((ops.I_FNeg, ops.I_FPToUI), _lower_float_helpers)
+    rewrites.on_call(
+        ("llvm.fabs.f32", "llvm.fabs.f64", "llvm.copysign.f32", "llvm.copysign.f64"),
+        _lower_float_helpers,
+    )
     rewrites.on_operation(ops.I_Resume, _lower_resume)
     # Preserve the historical startswith check, including the unsuffixed name.
     rewrites.on_call_prefix("llvm.eh.typeid.for", _lower_type_id)
-    for name in ("llvm.modf.f32", "llvm.modf.f64"):
-        rewrites.on_call(name, _lower_modf)
+    rewrites.on_call(("llvm.modf.f32", "llvm.modf.f64"), _lower_modf)
     rewrites.on_operation(ops.I_FRem, _lower_frem)
-    for name in (ops.I_Load, ops.I_Store):
-        rewrites.on_operation(name, _split_odd_memory)
+    rewrites.on_operation((ops.I_Load, ops.I_Store), _split_odd_memory)
     rewrites.on_operation(ops.I_Select, _split_struct_select)
     return rewrites
 
@@ -953,7 +950,6 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     if X86Feature.FeatureFMA in policy.features:
         changed |= push_negations(function)
     changed |= apply_rewrites(
-        function,
         x86_lowering_rewrites(policy),
         X86LoweringContext(function, layout),
         fixpoint=True,

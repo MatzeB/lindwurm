@@ -577,14 +577,10 @@ def rewrite_masked_memory(
 def register_masked_memory(
     rewrites: Rewrites[RewriteContext],
     legal: MaskedMemoryLegality = _never,
-    *,
-    priority: int = 0,
 ) -> None:
     for prefix, kind in _KINDS.items():
         rewrites.on_call_prefix(
-            prefix,
-            partial(rewrite_masked_memory, legal=legal, kind=kind),
-            priority=priority,
+            prefix, partial(rewrite_masked_memory, legal=legal, kind=kind)
         )
 
 
@@ -594,7 +590,7 @@ def expand_masked_memory(
     """Apply only the masked load/store/gather/scatter rewrite family."""
     rewrites = Rewrites[RewriteContext]()
     register_masked_memory(rewrites, legal)
-    return rewrite_calls(function, rewrites)
+    return rewrite_calls(rewrites, RewriteContext(function))
 
 
 def _lane_bits(typ: VectorType, layout: DataLayout) -> int:

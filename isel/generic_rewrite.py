@@ -2060,34 +2060,27 @@ def _generic_rewrites() -> Rewrites[GenericRewriteContext]:
     on(ops.I_PtrAdd, _rewrite_narrow_ptradd)
     rewrites.on_call_prefix("llvm.abs.", _rewrite_abs)
     on(ops.I_Freeze, _rewrite_freeze)
-    for name in (ops.I_ZExt, ops.I_SExt, ops.I_Trunc):
-        on(name, _fold_constant_cast)
+    on((ops.I_ZExt, ops.I_SExt, ops.I_Trunc), _fold_constant_cast)
     on(ops.I_ZExt, _mask_odd_truncation)
-    for name in (ops.I_Shl, ops.I_Mul):
-        on(name, _fold_shifted_mask_scale)
+    on((ops.I_Shl, ops.I_Mul), _fold_shifted_mask_scale)
     on(ops.I_And, _narrow_masked_shift)
-    for name in (ops.I_And, ops.I_Or, ops.I_Select):
-        on(name, _merge_comparisons)
+    on((ops.I_And, ops.I_Or, ops.I_Select), _merge_comparisons)
     on(ops.I_Select, _fold_constant_select)
     on(ops.I_Mul, _narrow_demanded_multiply)
-    for name in (ops.I_Mul, ops.I_Sub, ops.I_Add):
-        on(name, _fold_negation)
+    on((ops.I_Mul, ops.I_Sub, ops.I_Add), _fold_negation)
     on(ops.I_AShr, _sign_extend_in_register)
     on(ops.I_Load, _narrow_loaded_bits)
     on(ops.I_LShr, _narrow_shifted_load)
     on(ops.I_And, _fold_masked_extension)
     on(ops.I_ICmp, _narrow_extended_comparison)
-    for name in (ops.I_SExt, ops.I_ZExt):
-        on(name, _extend_load_for_its_users)
+    on((ops.I_SExt, ops.I_ZExt), _extend_load_for_its_users)
     on(ops.I_SExt, _extend_through_add)
-    for name in (ops.I_SExt, ops.I_ZExt, ops.I_Trunc):
-        on(name, _fold_extension_chain)
+    on((ops.I_SExt, ops.I_ZExt, ops.I_Trunc), _fold_extension_chain)
     on(ops.I_Add, _combine_constant_adds)
     on(ops.I_Mul, _distribute_multiply)
     on(ops.I_Mul, _split_multiply)
     rewrites.on_call_prefix("llvm.load.relative.", _rewrite_relative_load)
-    for name in (ops.I_SExt, ops.I_ZExt):
-        on(name, _rewrite_widen_signed_byte_compose)
+    on((ops.I_SExt, ops.I_ZExt), _rewrite_widen_signed_byte_compose)
     rewrites.on_call_prefix("llvm.bswap.", _rewrite_bswap)
     return rewrites
 
@@ -2134,7 +2127,7 @@ def rewrite_generic_mir(
     )
     changed = _merge_offset_arguments(ctx)
     changed |= _merge_congruent_arguments(ctx)
-    changed |= apply_rewrites(function, _REWRITES, ctx, fixpoint=True)
+    changed |= apply_rewrites(_REWRITES, ctx, fixpoint=True)
     if fold_pointer_offsets:
         changed |= factor_address_arguments(function)
     changed |= _scale_vector_inductions(ctx)
