@@ -48,6 +48,54 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-31: VPMULLQ, VPROL/VPROR and constant funnel shifts
+
+`claude11_avx512_mulrot` (`0c7d67c5`, with the vzeroupper fix `f07ae536`
+that went to main as `d2724920`) against `dd3331c4`, llpc both, the setup
+of the BMI1 entry below with compilerbench `243e31d`. The branch was then
+rebased onto `d2724920`; its other new commit `ecb49364` leaves the
+assembly byte-identical (the entry after this one). Executed instructions
+by DynamoRIO, one position; every run matched its reference
+(`Shootout/methcall` again failed to build with clang on both sides).
+
+| Workload | base | new | change |
+|---|---:|---:|---:|
+| doom/demos | 14,580,516,952 | 14,023,822,295 | -3.82% |
+| doom/fullscreen | 15,855,555,249 | 15,298,860,498 | -3.51% |
+| quake2/demo | 13,448,143,777 | 13,280,690,971 | -1.25% |
+| quake2/demo-640 | 13,226,388,109 | 13,010,881,414 | -1.63% |
+| 445.gobmk/ref.nngs | 572,674,422,606 | 572,519,429,381 | -0.027% |
+| 403.gcc/test.cccp | 4,220,336,718 | 4,220,707,245 | +0.009% |
+| 403.gcc/train.integrate | 3,077,812,708 | 3,077,834,225 | +0.001% |
+| default selection, 125 programs | 1,169,361,799,124 | 1,168,586,447,404 | -0.066% |
+
+The other gobmk workloads shrink by 0.001% to 0.05%, and hmmer and
+libquantum by less than 100 instructions. In Doom and Quake 2, only the
+harness's frame checksum `xxh64` changes (-11.6% in each). Its 64-bit
+multiplies become VPMULLQ, and its rotates become VPROLQ instead of
+being split into lanes and rotated with RORX. Over the external suites,
+VPMULUDQ falls by 586M, VMOVQ and VPEXTRQ by 120M each, RORX and IMUL
+by 240M each, and VPMULLQ (353M) and VPROLQ (120M) take their place.
+`xxh64` spills more (+67M stack accesses in doom/demos), but the
+moves and vector instructions saved outweigh that. The rest of Quake 2's
+difference is in the C library and the loader, not in compiled code.
+gobmk's `owl_determine_life` (-2.3% to -4.0%), `join_dragons` (-9.3% to
+-9.7%) and `compute_aa_status` (-3.8% to -6.0%) multiply 64-bit vectors.
+The default selection changes in 19 functions, all shorter: Polybench's
+`main`s, whose vectorized index arithmetic multiplies 64-bit lanes
+(gramschmidt -7.1%, bicg -11.8%, gemver -10.8%, mvt -7.9%), and the
+multiply loops of Adobe-C++'s `simple_types_loop_invariant` and
+`simple_types_constant_folding` (-67.6% to -74.5%).
+
+Of 110 changed functions in the external suites, 24 are longer, all in
+403.gcc, by 431,546 instructions in all. All but `toe53` have the same
+code on both sides. They are hash table lookups such as
+`htab_find_slot_with_hash`, `rtx_equal_for_cselib_p` and `eq_pointer`,
+which hash pointers and probe more often when the program's addresses
+move. In `toe53` (+30 in each workload, one call), an SLP-vectorized
+16-bit funnel shift by a constant now becomes vector shifts (PSLLW, PSRLW,
+POR) instead of scalar SHLDs, with lane inserts and extracts around it.
+
 ## 2026-10-31: x86 lowering and generic rewrites in one fixpoint, rewrite scans
 
 `claude_2_fuse_lowering` against main `a1ce8d43`: `lower_x86_mir` runs its
