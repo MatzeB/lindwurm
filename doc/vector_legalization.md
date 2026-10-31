@@ -294,7 +294,14 @@ together (`_reassemble_for_others()`).
 ### Expansions before legalization
 
 As in LLVM, intrinsics the target has no instruction for become other
-vector operations before types are legalized, independent of them:
+vector operations before types are legalized, independent of them. Those
+local rewrites, and x86's combines before legalization (zero tests, word
+products, shuffle chains, permuted reductions, vector `llvm.round`, the
+narrowed truncations and the `movmsk` pairs after it), are rewrite rules
+(doc/isel.md, "Registered rewrites"): `R_*` constants, or functions that
+bind target features. `legalize_x86_vectors()` runs each in a scan of its
+own, in the order they ran in as separate passes, so each sees what the one
+before made:
 
 - `rewrite_masked_memory()` (`isel/masked_memory.py`): masked loads and
   stores, gathers and scatters, all-active gathers included (step 6): one
@@ -307,7 +314,7 @@ vector operations before types are legalized, independent of them:
   into calls on the pieces of its data and mask, each in the state chain
   after the one before (`_masked_part()`), and has no lane form: it never
   unrolls, and a neighbor that does hands it its lanes put together.
-- `expand_vector_intrinsics()` (`isel/vector_intrinsics.py`): ordered
+- `VECTOR_INTRINSIC_RULES` (`isel/vector_intrinsics.py`): ordered
   `llvm.vector.reduce.fadd`/`fmul`, `llvm.experimental.cttz.elts`, and
   `llvm.experimental.vector.extract.last.active`. Last-active extraction
   selects each lane over the previous result in increasing lane order,
@@ -364,11 +371,11 @@ so a target without it expands that too.
 ### Target intrinsics
 
 A target preparation step may form a packed idiom before type legalization
-splits its inputs. On x86, `combine_word_products()` recognizes adjacent
+splits its inputs. On x86, `word_product_rule()` recognizes adjacent
 signed word products from even/odd shuffles and represents their dword sum
 with the SSE2 or AVX2 PMADDWD intrinsic. This keeps the original packed
 inputs visible to selection; unsupported shapes retain generic arithmetic.
-After the intrinsics expand, `combine_word_high_products()` represents the
+After the intrinsics expand, `word_high_product_rule()` represents the
 high half of a product of extended words, `trunc(lshr(mul(ext, ext), 16))`,
 with PMULHW or PMULHUW, and the low halves of the same product with a word
 multiply, as LLVM's `combinePMULH()`; the overflow flag of word products
@@ -420,7 +427,7 @@ Some transposes need not be built at all. `HadamardSAD8x8` adds up the
 eight columns of a matrix and reduces the sum, which is the sum of the
 matrix: an integer reduction of a tree of its own operation over shuffles
 that take every lane of one vector exactly once reduces that vector, the
-shuffles gone (`reduce_without_permutations()`, isel/permuted_reductions.py,
+shuffles gone (`R_REDUCE_WITHOUT_PERMUTATIONS`, isel/permuted_reductions.py,
 before legalization). The vectorizer repeats the `abs` the columns read
 for each column, so calls of one element-wise intrinsic on the same
 arguments count as one vector. With its shuffles gone, the `abs` graph

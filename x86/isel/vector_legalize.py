@@ -6,6 +6,7 @@ Function-level layout queries require an owning MIR module.
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 from typing import cast
 
 from ir.ir import TERMINATOR, Operation, OpOperand, Value
@@ -14,10 +15,11 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, CompareProperties, LLVMValueType
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
-from isel.permuted_reductions import reduce_without_permutations
+from isel.permuted_reductions import R_REDUCE_WITHOUT_PERMUTATIONS
+from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
 from isel.rewrite_utils import declare_function, emit_before, replace_pure
-from isel.shuffle_chains import compose_shuffle_chains
-from isel.vector_intrinsics import expand_vector_intrinsics
+from isel.shuffle_chains import R_COMPOSE_SHUFFLE_CHAINS
+from isel.vector_intrinsics import VECTOR_INTRINSIC_RULES
 from isel.vector_legalize import (
     OperationAction,
     TypeAction,
@@ -65,8 +67,8 @@ from x86.isel.integer_minmax import (
 )
 from x86.isel.integer_multiply import (
     PMADD_INTRINSICS,
-    combine_word_high_products,
-    combine_word_products,
+    word_high_product_rule,
+    word_product_rule,
 )
 from x86.isel.integer_saturation import expands_saturation, saturation_opcode
 from x86.isel.lower_generic import expand_round
@@ -83,7 +85,7 @@ from x86.isel.vector_shifts import (
 )
 from x86.isel.ymm_shuffle import Plan, lane_splat, plan_shuffle
 from x86.isel.ymm_shuffle import cost as shuffle_cost
-from x86.isel.zero_tests import rewrite_zero_tests
+from x86.isel.zero_tests import zero_test_rules
 from x86.policy import X86Policy
 
 
@@ -344,38 +346,34 @@ _WIDE_MOVMSKS = {
 }
 
 
-def join_movmsk_pairs(function: MIFunction) -> bool:
+def _join_movmsk_pair(_ctx: RewriteContext, operation: Operation) -> bool:
     """Make `movmsk(lo) | movmsk(hi) << lanes` of the two halves of a vector
     that stayed 256 bits, as `_sign_bits()` in isel/vector_masks.py builds
     a mask's bits, one `vmovmskps` and the like of the whole YMM register,
-    as LLVM's `combineBitcastvXi1()` takes a 256-bit mask with AVX. Whether
-    there were any."""
-    changed = False
-    for block in function:
-        for operation in tuple(block.operations):
-            if operation.name is not ops.I_Or:
-                continue
-            joined = _movmsk_pair(*g.data_inputs(operation))
-            if joined is None:
-                continue
-            vector, name, typ = joined
-            if g.value_type(vector) != typ:
-                vector = emit_before(operation, ops.I_BitCast, typ, (vector,))
-            signature = FunctionType(IntegerType(32), (typ,), False)
-            replace_pure(
-                operation,
-                emit_before(
-                    operation,
-                    ops.I_BuiltinCall,
-                    IntegerType(32),
-                    (declare_function(operation, name, signature), vector),
-                    function_type=signature,
-                    num_arguments=1,
-                    argument_attributes=((),),
-                ),
-            )
-            changed = True
-    return changed
+    as LLVM's `combineBitcastvXi1()` takes a 256-bit mask with AVX."""
+    joined = _movmsk_pair(*g.data_inputs(operation))
+    if joined is None:
+        return False
+    vector, name, typ = joined
+    if g.value_type(vector) != typ:
+        vector = emit_before(operation, ops.I_BitCast, typ, (vector,))
+    signature = FunctionType(IntegerType(32), (typ,), False)
+    replace_pure(
+        operation,
+        emit_before(
+            operation,
+            ops.I_BuiltinCall,
+            IntegerType(32),
+            (declare_function(operation, name, signature), vector),
+            function_type=signature,
+            num_arguments=1,
+            argument_attributes=((),),
+        ),
+    )
+    return True
+
+
+R_JOIN_MOVMSK_PAIRS = RewriteRule(_join_movmsk_pair, operations=(ops.I_Or,))
 
 
 def _movmsk_pair(low: Value, high: Value) -> tuple[Value, str, VectorType] | None:
@@ -1268,7 +1266,7 @@ def _cost(
     each 256-bit piece it takes apart or puts together. A shuffle that has
     plans for YMM pieces costs their instructions, others by their result
     and the pieces their mask reads (`_shuffle_cost()`). With YMM pieces,
-    the `movmsk` of both halves of a vector that `join_movmsk_pairs()`
+    the `movmsk` of both halves of a vector that `R_JOIN_MOVMSK_PAIRS`
     makes one costs one instruction for both.
     Operations that unroll cost the same with either policy."""
     total = 0
@@ -1317,7 +1315,7 @@ def _cost(
 
 def _joined_movmsk_halves(component: list[Operation]) -> set[Operation]:
     """The operations of `component` that a 256-bit `movmsk` replaces in
-    `join_movmsk_pairs()`, once its vector stays 256 bits: the shuffles
+    `R_JOIN_MOVMSK_PAIRS`, once its vector stays 256 bits: the shuffles
     taking the halves, the bitcasts between them and the `movmsk` of each
     half but the low one's, which the new `movmsk` stands for."""
     members = set(component)
@@ -1417,25 +1415,22 @@ def legalize_x86_vectors(
     become integer lanes; the masked loads and stores the target keeps read
     them so (`lower_masked_memory_masks()`)."""
     require_vector_features(function, policy)
-    expanded = rewrite_zero_tests(function, policy.features)
+    ctx = RewriteContext(function)
+    features = policy.features
+    expanded = _run_rules(ctx, *zero_test_rules(features))
     expanded = lower_wide_integer_bitcasts(function) or expanded
-    expanded = compose_shuffle_chains(function) or expanded
-    expanded = combine_word_products(function, policy.features) or expanded
-    expanded = expand_vector_intrinsics(function) or expanded
-    expanded = combine_word_high_products(function, policy.features) or expanded
-    expanded = reduce_without_permutations(function) or expanded
-    for block in function:
-        for operation in tuple(block.operations):
-            if operation.name is ops.I_BuiltinCall and isinstance(
-                g.call_properties(operation).function_type.return_type, VectorType
-            ):
-                expanded = expand_round(operation, policy) or expanded
-    vectors = X86VectorLegalization(policy.features)
+    expanded = _run_rules(ctx, R_COMPOSE_SHUFFLE_CHAINS) or expanded
+    expanded = _run_rules(ctx, word_product_rule(features)) or expanded
+    expanded = _run_rules(ctx, *VECTOR_INTRINSIC_RULES) or expanded
+    expanded = _run_rules(ctx, word_high_product_rule(features)) or expanded
+    expanded = _run_rules(ctx, R_REDUCE_WITHOUT_PERMUTATIONS) or expanded
+    expanded = _run_rules(ctx, vector_round_rule(policy)) or expanded
+    vectors = X86VectorLegalization(features)
     expanded = expand_vector_operations(function, vectors) or expanded
     _convert_through_dwords(function)
     _step_casts(function, vectors)
-    _narrow_truncated_arithmetic(function)
-    _truncations_as_shuffles(function)
+    _run_rules(ctx, R_NARROW_TRUNCATED_ARITHMETIC)
+    _run_rules(ctx, R_TRUNCATIONS_AS_SHUFFLES)
     changed = lower_vector_masks(
         function,
         X86MaskTarget(policy.features),
@@ -1445,7 +1440,29 @@ def legalize_x86_vectors(
     changed = (
         legalize_vectors(function, vectors, parallel_loads=parallel_loads) or changed
     )
-    return join_movmsk_pairs(function) or changed or expanded
+    return _run_rules(ctx, R_JOIN_MOVMSK_PAIRS) or changed or expanded
+
+
+def _run_rules(ctx: RewriteContext, *rules: RewriteRule[RewriteContext]) -> bool:
+    """One scan of the function with `rules`, as each step above ran alone."""
+    return apply_rewrites(rewrites_of(*rules), ctx)
+
+
+def _rewrite_vector_round(
+    _ctx: RewriteContext, operation: Operation, policy: X86Policy
+) -> bool:
+    if not isinstance(
+        g.call_properties(operation).function_type.return_type, VectorType
+    ):
+        return False
+    return expand_round(operation, policy)
+
+
+def vector_round_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
+    """`llvm.round` of vectors as a packed truncation (`expand_round()`)."""
+    return RewriteRule(
+        partial(_rewrite_vector_round, policy=policy), callee_prefixes=("llvm.round.",)
+    )
 
 
 def _convert_through_dwords(function: MIFunction) -> None:
@@ -1579,7 +1596,7 @@ def _truncated_constant(value: Value, typ: VectorType) -> ConstantVector | None:
     return ConstantVector(typ, lanes)
 
 
-def _narrow_truncated_arithmetic(function: MIFunction) -> None:
+def _narrow_truncated_arithmetic(_ctx: RewriteContext, operation: Operation) -> bool:
     """Truncate before arithmetic with a constant, or a square, whose result is only
     truncated: `trunc (add <8 x i64> %x, C)` to `<8 x i32>` becomes `add
     (trunc %x), (trunc C)`, as LLVM's DAG combiner narrows a binary
@@ -1589,80 +1606,84 @@ def _narrow_truncated_arithmetic(function: MIFunction) -> None:
     takes one instruction where the qword one takes one per piece and the
     truncation follows it. A square also needs only one operand truncation;
     computing its discarded high product bits can otherwise be expensive."""
-    for block in function:
-        for operation in list(block.operations):
-            if operation.name not in _NARROWABLE or not operation.results:
-                continue
-            result = operation.results[0]
-            users = [use.owner for use in result.uses if isinstance(use, OpOperand)]
-            if (
-                not users
-                or len(users) != len(result.uses)
-                or any(user.name is not ops.I_Trunc for user in users)
-            ):
-                continue
-            typ = g.value_type(users[0].results[0])
-            if not isinstance(typ, VectorType) or any(
-                g.value_type(user.results[0]) != typ for user in users
-            ):
-                continue
-            inputs = [o.value for o in operation.operands[:2]]
-            constants = [_truncated_constant(v, typ) for v in inputs]
-            square = operation.name is ops.I_Mul and inputs[0] is inputs[1]
-            if constants[0] is None and constants[1] is None and not square:
-                continue
-            for user in users:
-                if square:
-                    operand = emit_before(user, ops.I_Trunc, typ, (inputs[0],), flags=0)
-                    narrowed = [operand, operand]
-                else:
-                    narrowed = [
-                        emit_before(user, ops.I_Trunc, typ, (value,), flags=0)
-                        if constant is None
-                        else constant
-                        for value, constant in zip(inputs, constants, strict=True)
-                    ]
-                replace_pure(
-                    user, emit_before(user, operation.name, typ, narrowed, flags=0)
-                )
-            invalidate_operation(operation)
+    if operation.name not in _NARROWABLE or not operation.results:
+        return False
+    result = operation.results[0]
+    users = [use.owner for use in result.uses if isinstance(use, OpOperand)]
+    if (
+        not users
+        or len(users) != len(result.uses)
+        or any(user.name is not ops.I_Trunc for user in users)
+    ):
+        return False
+    typ = g.value_type(users[0].results[0])
+    if not isinstance(typ, VectorType) or any(
+        g.value_type(user.results[0]) != typ for user in users
+    ):
+        return False
+    inputs = [o.value for o in operation.operands[:2]]
+    constants = [_truncated_constant(v, typ) for v in inputs]
+    square = operation.name is ops.I_Mul and inputs[0] is inputs[1]
+    if constants[0] is None and constants[1] is None and not square:
+        return False
+    for user in users:
+        if square:
+            operand = emit_before(user, ops.I_Trunc, typ, (inputs[0],), flags=0)
+            narrowed = [operand, operand]
+        else:
+            narrowed = [
+                emit_before(user, ops.I_Trunc, typ, (value,), flags=0)
+                if constant is None
+                else constant
+                for value, constant in zip(inputs, constants, strict=True)
+            ]
+        replace_pure(user, emit_before(user, operation.name, typ, narrowed, flags=0))
+    invalidate_operation(operation)
+    return True
 
 
-def _truncations_as_shuffles(function: MIFunction) -> None:
+R_NARROW_TRUNCATED_ARITHMETIC = RewriteRule(
+    _narrow_truncated_arithmetic, operations=_NARROWABLE
+)
+
+
+def _truncation_as_shuffle(_ctx: RewriteContext, operation: Operation) -> bool:
     """Truncate qword lanes to dwords by a shuffle of the low dwords, as
     LLVM's x86 lowering does (`combineVectorTruncation()`): `trunc <8 x
     i64>` to `<8 x i32>` is the even lanes of the vector as `<16 x i32>`,
     `vshufps` and `vpermq` in YMM registers (x86/isel/ymm_shuffle.py), a
     `shufps` per 128-bit result otherwise, where each piece of the source
     on its own would take a `pshufd` and the pieces then a join."""
-    for block in function:
-        for operation in list(block.operations):
-            if operation.name is not ops.I_Trunc:
-                continue
-            source = operation.operands[0].value
-            source_type = g.value_type(source)
-            typ = g.value_type(operation.results[0])
-            if not (
-                isinstance(source_type, VectorType)
-                and isinstance(typ, VectorType)
-                and source_type.element_type == IntegerType(64)
-                and typ.element_type == IntegerType(32)
-                and typ.num_elements >= 4
-                and typ.num_elements % 4 == 0
-            ):
-                continue
-            lanes = typ.num_elements
-            dwords = VectorType(IntegerType(32), 2 * lanes)
-            cast = emit_before(operation, ops.I_BitCast, dwords, (source,))
-            index = IntegerType(32)
-            mask = ConstantVector(
-                VectorType(index, lanes),
-                [ConstantInt(index, 2 * i) for i in range(lanes)],
-            )
-            shuffle = emit_before(
-                operation, ops.I_ShuffleVector, typ, (cast, PoisonValue(dwords), mask)
-            )
-            replace_pure(operation, shuffle)
+    source = operation.operands[0].value
+    source_type = g.value_type(source)
+    typ = g.value_type(operation.results[0])
+    if not (
+        isinstance(source_type, VectorType)
+        and isinstance(typ, VectorType)
+        and source_type.element_type == IntegerType(64)
+        and typ.element_type == IntegerType(32)
+        and typ.num_elements >= 4
+        and typ.num_elements % 4 == 0
+    ):
+        return False
+    lanes = typ.num_elements
+    dwords = VectorType(IntegerType(32), 2 * lanes)
+    cast = emit_before(operation, ops.I_BitCast, dwords, (source,))
+    index = IntegerType(32)
+    mask = ConstantVector(
+        VectorType(index, lanes),
+        [ConstantInt(index, 2 * i) for i in range(lanes)],
+    )
+    shuffle = emit_before(
+        operation, ops.I_ShuffleVector, typ, (cast, PoisonValue(dwords), mask)
+    )
+    replace_pure(operation, shuffle)
+    return True
+
+
+R_TRUNCATIONS_AS_SHUFFLES = RewriteRule(
+    _truncation_as_shuffle, operations=(ops.I_Trunc,)
+)
 
 
 def _is_mask_vector(value: Value) -> bool:

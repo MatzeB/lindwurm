@@ -3,7 +3,7 @@ Reductions of shuffles that together take every lane of one vector once.
 
 ## Interface
 
-`reduce_without_permutations(function)` replaces each integer
+`R_REDUCE_WITHOUT_PERMUTATIONS`, a rewrite rule, replaces each integer
 `llvm.vector.reduce.{add,mul,and,or,xor}` whose operand is a tree of the
 reduction's own lane-wise operation (`add` for `add`, and so on) over
 shuffles of one vector, which between them take each of its lanes exactly
@@ -11,7 +11,7 @@ once, by the reduction of that vector. The inner operations of the tree
 must have no other reader; the shuffles may, and stay for those. What
 nothing reads any more goes. Calls of the same element-wise intrinsic on
 the same arguments count as one vector, as vectorized code repeats them
-for each shuffle. The pass returns whether it changed the function.
+for each shuffle.
 
 The operations are associative and commutative on integers, so the
 reduction adds up the same lanes in another order: the shuffles only
@@ -27,15 +27,15 @@ from __future__ import annotations
 
 from collections import Counter
 
-from ir.ir import INVALID_BLOCK, Value
+from ir.ir import INVALID_BLOCK, Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
+from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, emit_before, replace_pure
 from isel.vector_legalize import lane_intrinsic
 from llvm_ir.types import FunctionType, IntegerType, VectorType
-from mir.mifunction import MIFunction
 from mir.mistate import type_state
 
 _COMBINES = {
@@ -158,43 +158,41 @@ def _remove_unread(values: list[Value]) -> None:
         pending.extend(inputs)
 
 
-def reduce_without_permutations(function: MIFunction) -> bool:
-    changed = False
-    for block in function:
-        for operation in tuple(block.operations):
-            if operation.name is not ops.I_BuiltinCall:
-                continue
-            name = operation.props(BuiltinCallProperties).callee_name
-            if not name.startswith("llvm.vector.reduce."):
-                continue
-            combine = _COMBINES.get(name.split(".")[3])
-            arguments = g.call_arguments(operation)
-            if combine is None or len(arguments) != 1:
-                continue
-            leaves: list[Value] = []
-            _leaves(arguments[0], combine, leaves)
-            source = _permuted_source(leaves)
-            if source is None:
-                continue
-            typ = g.value_type(source)
-            assert isinstance(typ, VectorType)
-            element = typ.element_type
-            assert isinstance(element, IntegerType)
-            kind = name.split(".")[3]
-            reduced = f"llvm.vector.reduce.{kind}.v{typ.num_elements}i{element.bits}"
-            signature = FunctionType(element, (typ,), False)
-            replace_pure(
-                operation,
-                emit_before(
-                    operation,
-                    ops.I_BuiltinCall,
-                    element,
-                    (declare_function(operation, reduced, signature), source),
-                    function_type=signature,
-                    num_arguments=1,
-                    argument_attributes=((),),
-                ),
-            )
-            _remove_unread([arguments[0]])
-            changed = True
-    return changed
+def _reduce_without_permutation(_ctx: RewriteContext, operation: Operation) -> bool:
+    name = operation.props(BuiltinCallProperties).callee_name
+    combine = _COMBINES[name.split(".")[3]]
+    arguments = g.call_arguments(operation)
+    if len(arguments) != 1:
+        return False
+    leaves: list[Value] = []
+    _leaves(arguments[0], combine, leaves)
+    source = _permuted_source(leaves)
+    if source is None:
+        return False
+    typ = g.value_type(source)
+    assert isinstance(typ, VectorType)
+    element = typ.element_type
+    assert isinstance(element, IntegerType)
+    kind = name.split(".")[3]
+    reduced = f"llvm.vector.reduce.{kind}.v{typ.num_elements}i{element.bits}"
+    signature = FunctionType(element, (typ,), False)
+    replace_pure(
+        operation,
+        emit_before(
+            operation,
+            ops.I_BuiltinCall,
+            element,
+            (declare_function(operation, reduced, signature), source),
+            function_type=signature,
+            num_arguments=1,
+            argument_attributes=((),),
+        ),
+    )
+    _remove_unread([arguments[0]])
+    return True
+
+
+R_REDUCE_WITHOUT_PERMUTATIONS = RewriteRule(
+    _reduce_without_permutation,
+    callee_prefixes=tuple(f"llvm.vector.reduce.{kind}." for kind in _COMBINES),
+)

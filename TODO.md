@@ -1196,7 +1196,7 @@ belong to 17 and register traffic to 13/15; do not redo the implemented
 common-base pointer joins or scalar word builds. See doc/x86_vectors.md.
 
 **8. General shuffle chains, constant blends and state-limited folding.**
-`isel/shuffle_chains.py:compose_shuffle_chains()` only composes constants
+`isel/shuffle_chains.py:R_COMPOSE_SHUFFLE_CHAINS` only composes constants
 and one scalar; chains of two non-splat vectors remain. In
 `x86/isel/_isel_vectors.py:_inplace_blend()`, commute a constant to a foldable
 memory operand where legal, and simplify SSE2 constant blends instead of

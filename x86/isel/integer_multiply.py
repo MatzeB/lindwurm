@@ -7,14 +7,16 @@ lanes before widening or splitting loses their common packed sources.
 
 from __future__ import annotations
 
-from ir.ir import OpOperand, Value
+from functools import partial
+
+from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, emit_before, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.types import FunctionType, IntegerType, VectorType
-from mir.mifunction import MIFunction
 from x86.gen.features import X86Feature
 
 PMADD_INTRINSICS = {
@@ -189,52 +191,46 @@ def _discard_dead_products(pending: list[Value]) -> None:
         invalidate_operation(operation)
 
 
-def combine_word_products(function: MIFunction, features: X86Feature) -> bool:
+def _combine_word_product(
+    _ctx: RewriteContext, operation: Operation, features: X86Feature
+) -> bool:
     """Replace complementary even/odd signed word products with PMADDWD.
 
     Only whole XMM/YMM shapes are matched. Unsupported shapes and zero
     extensions retain their original arithmetic and legalization.
     """
-    changed = False
-    for block in function:
-        for operation in tuple(block):
-            if operation.name is not ops.I_Add:
-                continue
-            typ = g.value_type(operation.results[0])
-            if (
-                not isinstance(typ, VectorType)
-                or typ.element_type != IntegerType(32)
-                or typ.num_elements not in (4, 8)
-                or (typ.num_elements == 8 and X86Feature.FeatureAVX2 not in features)
-            ):
-                continue
-            products = g.data_inputs(operation)
-            a, b = (_word_product(v, typ.num_elements) for v in products)
-            if a is None or b is None or a[2] == b[2]:
-                continue
-            if not ((a[0] is b[0] and a[1] is b[1]) or (a[0] is b[1] and a[1] is b[0])):
-                continue
-            source_type = VectorType(IntegerType(16), 2 * typ.num_elements)
-            function_type = FunctionType(typ, (source_type, source_type), False)
-            name = (
-                "llvm.x86.sse2.pmadd.wd"
-                if typ.num_elements == 4
-                else "llvm.x86.avx2.pmadd.wd"
-            )
-            target = declare_function(operation, name, function_type)
-            replacement = emit_before(
-                operation,
-                ops.I_Call,
-                typ,
-                (target, a[0], a[1]),
-                function_type=function_type,
-                num_arguments=2,
-                argument_attributes=(),
-            )
-            replace_pure(operation, replacement)
-            _discard_dead_products(list(products))
-            changed = True
-    return changed
+    typ = g.value_type(operation.results[0])
+    if (
+        not isinstance(typ, VectorType)
+        or typ.element_type != IntegerType(32)
+        or typ.num_elements not in (4, 8)
+        or (typ.num_elements == 8 and X86Feature.FeatureAVX2 not in features)
+    ):
+        return False
+    products = g.data_inputs(operation)
+    a, b = (_word_product(v, typ.num_elements) for v in products)
+    if a is None or b is None or a[2] == b[2]:
+        return False
+    if not ((a[0] is b[0] and a[1] is b[1]) or (a[0] is b[1] and a[1] is b[0])):
+        return False
+    source_type = VectorType(IntegerType(16), 2 * typ.num_elements)
+    function_type = FunctionType(typ, (source_type, source_type), False)
+    name = (
+        "llvm.x86.sse2.pmadd.wd" if typ.num_elements == 4 else "llvm.x86.avx2.pmadd.wd"
+    )
+    target = declare_function(operation, name, function_type)
+    replacement = emit_before(
+        operation,
+        ops.I_Call,
+        typ,
+        (target, a[0], a[1]),
+        function_type=function_type,
+        num_arguments=2,
+        argument_attributes=(),
+    )
+    replace_pure(operation, replacement)
+    _discard_dead_products(list(products))
+    return True
 
 
 PMULH_INTRINSICS = {
@@ -266,57 +262,53 @@ def _word_factors(product: Value, lanes: int) -> tuple[Value, Value, bool] | Non
     return a, b, first.name is ops.I_SExt
 
 
-def combine_word_high_products(function: MIFunction, features: X86Feature) -> bool:
+def _combine_word_high_product(
+    _ctx: RewriteContext, operation: Operation, features: X86Feature
+) -> bool:
     """Replace the high halves of word products, `trunc(lshr(mul(ext a,
     ext b), 16))` in dword lanes (or `ashr`), by PMULHW for sign extensions
     and PMULHUW for zero extensions, as LLVM's `combinePMULH()` does, and
     the low halves of the same products by a multiply of the words. Only
     whole XMM/YMM shapes are matched."""
-    changed = False
-    for block in function:
-        for operation in tuple(block):
-            if operation.name is not ops.I_Trunc:
-                continue
-            typ = g.value_type(operation.results[0])
-            if (
-                not isinstance(typ, VectorType)
-                or typ.element_type != IntegerType(16)
-                or typ.num_elements not in (8, 16)
-                or (typ.num_elements == 16 and X86Feature.FeatureAVX2 not in features)
-            ):
-                continue
-            shift = g.defining_op(operation.operands[0].value)
-            if (
-                shift is None
-                or shift.name not in (ops.I_LShr, ops.I_AShr)
-                or g.value_type(shift.results[0])
-                != VectorType(IntegerType(32), typ.num_elements)
-                or set(_lanes(shift.operands[1].value) or ()) != {16}
-            ):
-                continue
-            factors = _word_factors(shift.operands[0].value, typ.num_elements)
-            if factors is None:
-                continue
-            a, b, signed = factors
-            function_type = FunctionType(typ, (typ, typ), False)
-            target = declare_function(
-                operation,
-                PMULH_INTRINSICS[signed, typ.num_elements],
-                function_type,
-            )
-            replacement = emit_before(
-                operation,
-                ops.I_Call,
-                typ,
-                (target, a, b),
-                function_type=function_type,
-                num_arguments=2,
-                argument_attributes=(),
-            )
-            replace_pure(operation, replacement)
-            _narrow_low_halves(shift.operands[0].value, a, b, typ)
-            changed = True
-    return changed
+    typ = g.value_type(operation.results[0])
+    if (
+        not isinstance(typ, VectorType)
+        or typ.element_type != IntegerType(16)
+        or typ.num_elements not in (8, 16)
+        or (typ.num_elements == 16 and X86Feature.FeatureAVX2 not in features)
+    ):
+        return False
+    shift = g.defining_op(operation.operands[0].value)
+    if (
+        shift is None
+        or shift.name not in (ops.I_LShr, ops.I_AShr)
+        or g.value_type(shift.results[0])
+        != VectorType(IntegerType(32), typ.num_elements)
+        or set(_lanes(shift.operands[1].value) or ()) != {16}
+    ):
+        return False
+    factors = _word_factors(shift.operands[0].value, typ.num_elements)
+    if factors is None:
+        return False
+    a, b, signed = factors
+    function_type = FunctionType(typ, (typ, typ), False)
+    target = declare_function(
+        operation,
+        PMULH_INTRINSICS[signed, typ.num_elements],
+        function_type,
+    )
+    replacement = emit_before(
+        operation,
+        ops.I_Call,
+        typ,
+        (target, a, b),
+        function_type=function_type,
+        num_arguments=2,
+        argument_attributes=(),
+    )
+    replace_pure(operation, replacement)
+    _narrow_low_halves(shift.operands[0].value, a, b, typ)
+    return True
 
 
 def _narrow_low_halves(product: Value, a: Value, b: Value, typ: VectorType) -> None:
@@ -328,3 +320,18 @@ def _narrow_low_halves(product: Value, a: Value, b: Value, typ: VectorType) -> N
         user = use.owner
         if user.name is ops.I_Trunc and g.value_type(user.results[0]) == typ:
             replace_pure(user, emit_before(user, ops.I_Mul, typ, (a, b)))
+
+
+def word_product_rule(features: X86Feature) -> RewriteRule[RewriteContext]:
+    """PMADDWD for the sums of complementary word products."""
+    return RewriteRule(
+        partial(_combine_word_product, features=features), operations=(ops.I_Add,)
+    )
+
+
+def word_high_product_rule(features: X86Feature) -> RewriteRule[RewriteContext]:
+    """PMULHW and PMULHUW for the high halves of word products."""
+    return RewriteRule(
+        partial(_combine_word_high_product, features=features),
+        operations=(ops.I_Trunc,),
+    )

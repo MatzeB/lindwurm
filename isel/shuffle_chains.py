@@ -3,7 +3,7 @@ Shuffle chains of constants and one scalar, before vector legalization.
 
 ## Interface
 
-`compose_shuffle_chains(function)` replaces each `shufflevector` whose
+`R_COMPOSE_SHUFFLE_CHAINS`, a rewrite rule, replaces each `shufflevector` whose
 defined lanes all come, through other shuffles and `insertelement`s, from
 constant lanes or from one and the same scalar by one blend of a splat of
 that scalar with a constant vector of the shuffle's type:
@@ -13,7 +13,6 @@ of constant lanes alone becomes the constant, one of the scalar alone its
 splat. Only a chain is composed, a shuffle of at least one other
 shuffle: a single shuffle of an insert into a constant is already two
 instructions. The walk follows each lane through at most sixteen links.
-The pass returns whether it changed the function.
 
 Vectorized code builds such vectors in steps: ldecod's `ercReset` puts a
 zero vector and a splat together into 16 lanes and interleaves those with a
@@ -34,6 +33,7 @@ from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import as_value, emit_before, replace_pure
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
@@ -45,24 +45,12 @@ from llvm_ir.constants import (
     UndefValue,
 )
 from llvm_ir.types import IntegerType, VectorType
-from mir.mifunction import MIFunction
 
 # How many shuffles and inserts a lane is followed through.
 _DEPTH = 16
 
 
-def compose_shuffle_chains(function: MIFunction) -> bool:
-    """Compose the chains of constants and one scalar (module docstring);
-    whether there were any."""
-    changed = False
-    for block in function:
-        for operation in tuple(block.operations):
-            if operation.block is block and operation.name is ops.I_ShuffleVector:
-                changed = _compose(operation) or changed
-    return changed
-
-
-def _compose(shuffle: Operation) -> bool:
+def _compose(_ctx: RewriteContext, shuffle: Operation) -> bool:
     typ = g.value_type(shuffle.results[0])
     mask = g.vector_mask(shuffle.results[0])
     if not isinstance(typ, VectorType) or typ.scalable or mask is None:
@@ -136,6 +124,9 @@ def _compose(shuffle: Operation) -> bool:
     for value in inputs:
         _remove_if_dead(value)
     return True
+
+
+R_COMPOSE_SHUFFLE_CHAINS = RewriteRule(_compose, operations=(ops.I_ShuffleVector,))
 
 
 def _composed(shuffle: Operation, typ: VectorType) -> bool:

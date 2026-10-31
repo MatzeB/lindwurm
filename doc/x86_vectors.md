@@ -235,7 +235,7 @@ Implemented operations:
 
 - The high halves of products of sign- or zero-extended words in dword
   lanes become PMULHW or PMULHUW, their low halves PMULLW, for whole XMM
-  vectors and YMM ones with AVX2 (`combine_word_high_products()`).
+  vectors and YMM ones with AVX2 (`word_high_product_rule()`).
 - Adjacent signed word products added into dword lanes become PMADDWD
   (VPMADDWD for AVX2 YMM vectors). `integer_multiply.py` matches an add of
   two multiplies of sign-extended even/odd shuffles before legalization
@@ -573,11 +573,11 @@ place, or of the upper half after `vextracti128`, then one
 `vextracti128` and `vpshufd`. A source that is a load loads each of them on
 its own instead. So GSM's words multiplied as longs stay in YMM registers.
 Truncations of qword lanes to dwords are a shuffle of the low dwords before
-legalization (`_truncations_as_shuffles()`), as in LLVM's
+legalization (`R_TRUNCATIONS_AS_SHUFFLES`), as in LLVM's
 `combineVectorTruncation()`: the even lanes of `<16 x i32>` for
 `<8 x i64>`, `vshufps` and `vpermq` (below).
 Before that, arithmetic with a constant whose result is only truncated
-takes the truncated operands (`_narrow_truncated_arithmetic()`), as LLVM's
+takes the truncated operands (`R_NARROW_TRUNCATED_ARITHMETIC`), as LLVM's
 DAG combiner narrows binary operations under a truncation: the sums of an
 unrolled loop's steps and a qword induction variable truncate the variable
 once and add dwords.
@@ -682,7 +682,7 @@ registers where that is cheaper by an estimate of the instructions
 (`_cost()`): one per piece, a shuffle its plan's or, without one, what
 `_shuffle_cost()` counts, a narrowed operation one per half and one per
 256-bit vector it takes apart or puts together; the `movmsk` of both halves
-of a 256-bit mask, which `join_movmsk_pairs()` makes one, counts once.
+of a 256-bit mask, which `R_JOIN_MOVMSK_PAIRS` makes one, counts once.
 Lane inserts and extracts at a variable index go through a stack slot,
 whatever the width of the pieces stored there. Other reductions and
 conversions over a factor of two from a 256-bit vector keep a graph on
@@ -931,7 +931,7 @@ result type:
   `pmovmskb` for bytes and for 16-bit lanes truncated to bytes, on each
   128-bit chunk, put together with shifts and ors, each pair of chunks in
   32 bits first. Where the pair's vector stays whole in a YMM register,
-  `join_movmsk_pairs()` makes it one `vmovmskps`/`vmovmskpd`/`vpmovmskb`
+  `R_JOIN_MOVMSK_PAIRS` makes it one `vmovmskps`/`vmovmskpd`/`vpmovmskb`
   of that register after legalization, as LLVM's `combineBitcastvXi1()`
   does with AVX; the masks are made before legalization decides between
   YMM registers and halves. `or` tests for any bit,

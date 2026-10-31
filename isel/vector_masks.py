@@ -628,7 +628,7 @@ def _sign_bits(ctx: _Context, anchor: Operation, value: Value, bits: int) -> Val
     joins in 32 bits first, `movmsk(lo) | movmsk(hi) << lanes`, the result
     of one `movmsk` of both, which a target with such an instruction for
     256 bits makes of it once their vector stays whole (x86's
-    `join_movmsk_pairs()`)."""
+    `R_JOIN_MOVMSK_PAIRS`)."""
     typ = g.value_type(value)
     assert isinstance(typ, VectorType)
     lanes = typ.num_elements

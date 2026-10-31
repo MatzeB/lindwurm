@@ -32,17 +32,21 @@ LLVM expands them before type legalization:
   `mul` and `seto` on x86. The `{vector, mask}` result is put together with
   `insertvalue`, whose `extractvalue`s read the two vectors.
 
-The caller replaces nothing else; `expand_vector_intrinsics()` returns
-whether it changed the function.
+`VECTOR_INTRINSIC_RULES` holds a rewrite rule for each, keyed by the
+intrinsics it expands; the caller replaces nothing else.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
+from functools import partial
 
 from ir.ir import Operation, OpOperand, Value, ValueProducer
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties
+from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import emit_before, replace_pure
 from llvm_ir.constants import (
     Constant,
@@ -53,7 +57,6 @@ from llvm_ir.constants import (
 )
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, IntegerType, StructType, VectorType
-from mir.mifunction import MIFunction
 
 from .rewrite_utils import declare_function
 
@@ -381,27 +384,46 @@ def _lane_products(
     return result, overflow
 
 
-def expand_vector_intrinsics(function: MIFunction) -> bool:
-    """Expand the vector intrinsics the module documentation lists."""
-    changed = False
-    for block in function:
-        for operation in list(block.operations):
-            if operation.name is not ops.I_BuiltinCall:
-                continue
-            name = operation.props(BuiltinCallProperties).callee_name
-            if name.startswith("llvm.vector.reduce.") and (
-                name.split(".")[3] in _ORDERED_REDUCTIONS
-            ):
-                replace_pure(operation, _ordered_reduction(operation))
-            elif name.startswith("llvm.experimental.vector.extract.last.active."):
-                replace_pure(operation, _last_active_lane(operation))
-            elif name.startswith("llvm.experimental.cttz.elts."):
-                replace_pure(operation, _first_set_lane(operation))
-            elif name.split(".")[1:4] in _WITH_OVERFLOW and isinstance(
-                g.value_type(g.call_arguments(operation)[0]), VectorType
-            ):
-                _with_overflow(operation)
-            else:
-                continue
-            changed = True
-    return changed
+def _replace_by(
+    _ctx: RewriteContext,
+    operation: Operation,
+    expand: Callable[[Operation], Operation],
+) -> bool:
+    replace_pure(operation, expand(operation))
+    return True
+
+
+def _vector_with_overflow(_ctx: RewriteContext, operation: Operation) -> bool:
+    if not isinstance(g.value_type(g.call_arguments(operation)[0]), VectorType):
+        return False
+    _with_overflow(operation)
+    return True
+
+
+R_ORDERED_REDUCTIONS = RewriteRule(
+    partial(_replace_by, expand=_ordered_reduction),
+    callee_prefixes=tuple(
+        f"llvm.vector.reduce.{kind}." for kind in _ORDERED_REDUCTIONS
+    ),
+)
+R_LAST_ACTIVE_LANE = RewriteRule(
+    partial(_replace_by, expand=_last_active_lane),
+    callee_prefixes=("llvm.experimental.vector.extract.last.active.",),
+)
+R_FIRST_SET_LANE = RewriteRule(
+    partial(_replace_by, expand=_first_set_lane),
+    callee_prefixes=("llvm.experimental.cttz.elts.",),
+)
+R_VECTOR_WITH_OVERFLOW = RewriteRule(
+    _vector_with_overflow,
+    callee_prefixes=tuple(
+        f"llvm.{kind}.with.overflow." for kind, _, _ in _WITH_OVERFLOW
+    ),
+)
+# The expansions of this module, each under the intrinsics it expands.
+VECTOR_INTRINSIC_RULES = (
+    R_ORDERED_REDUCTIONS,
+    R_LAST_ACTIVE_LANE,
+    R_FIRST_SET_LANE,
+    R_VECTOR_WITH_OVERFLOW,
+)

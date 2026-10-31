@@ -2,12 +2,11 @@
 
 ## Interface
 
-`rewrite_zero_tests(function, features)` rewrites, with SSE4.1, every test
-whether all bits of a vector are zero into one form,
+The rewrite rules of `zero_test_rules(features)` rewrite, with SSE4.1,
+every test whether all bits of a vector are zero into one form,
 `icmp eq/ne (llvm.vector.reduce.or X), 0`, where X is an integer vector of
 a multiple of 128 bits; instruction selection makes that a `ptest` of X
-(`zero_test_flags()` in x86/isel/_isel_vectors.py). It returns whether it
-changed the function. The forms, as clang emits them:
+(`zero_test_flags()` in x86/isel/_isel_vectors.py). The forms, as clang emits them:
 
 - the or of all lanes, by `llvm.vector.reduce.or` or by a tree of shuffles
   that or the upper half of the lanes onto the lower one until lane 0 holds
@@ -43,11 +42,11 @@ from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import BuiltinCallProperties, CompareProperties
+from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import declare_function, emit_before, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import FunctionType, IntegerType, Type, VectorType
-from mir.mifunction import MIFunction
 from mir.mistate import type_state
 from x86.gen.features import X86Feature
 from x86.isel.vector import element_bits
@@ -440,24 +439,37 @@ def _remove_unused(pending: list[Value]) -> None:
         invalidate_operation(operation)
 
 
-def rewrite_zero_tests(function: MIFunction, features: X86Feature) -> bool:
-    """Rewrite the function's whole-vector zero tests into
-    `icmp eq/ne (llvm.vector.reduce.or X), 0` with SSE4.1, the bitcast
-    ones into equality masks with SSE2 alone."""
-    ptest = X86Feature.FeatureSSE41 in features
-    if not ptest and X86Feature.FeatureSSE2 not in features:
+def _rewrite_zero_test(_ctx: RewriteContext, operation: Operation) -> bool:
+    test = _zero_test(operation)
+    if test is None:
         return False
-    changed = False
-    for block in function:
-        for operation in tuple(block.operations):
-            if operation.block is not block:
-                continue  # Removed with an earlier test's inputs.
-            if ptest:
-                test = _zero_test(operation)
-                if test is not None:
-                    _rewrite(operation, *test)
-                    changed = True
-            elif (test := _bitcast_test(operation)) is not None:
-                _rewrite_as_mask(operation, *test)
-                changed = True
-    return changed
+    _rewrite(operation, *test)
+    return True
+
+
+def _rewrite_bitcast_test(_ctx: RewriteContext, operation: Operation) -> bool:
+    test = _bitcast_test(operation)
+    if test is None:
+        return False
+    _rewrite_as_mask(operation, *test)
+    return True
+
+
+# With SSE4.1, the zero tests in all their forms: compares, and the or/and
+# reductions of masks, as calls or as lanes extracted from shuffle trees.
+R_ZERO_TESTS = RewriteRule(
+    _rewrite_zero_test,
+    operations=(ops.I_ICmp, ops.I_BuiltinCall, ops.I_ExtractElement),
+)
+# With SSE2 alone, the compares of vectors bitcast to one integer.
+R_BITCAST_TESTS = RewriteRule(_rewrite_bitcast_test, operations=(ops.I_ICmp,))
+
+
+def zero_test_rules(features: X86Feature) -> tuple[RewriteRule[RewriteContext], ...]:
+    """The zero-test rule `features` allow: all forms with SSE4.1, bitcast
+    compares as equality masks with SSE2 alone, none without."""
+    if X86Feature.FeatureSSE41 in features:
+        return (R_ZERO_TESTS,)
+    if X86Feature.FeatureSSE2 in features:
+        return (R_BITCAST_TESTS,)
+    return ()
