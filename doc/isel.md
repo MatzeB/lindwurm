@@ -989,6 +989,30 @@ operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the
 Python opcode class.
 
+## Cast properties
+
+Integer, floating-point and pointer casts, including `sext_in_reg` and
+`zext_in_reg`, use `CastProperties` rather than `GenericAttributes`. Read their
+fields through `op.props(CastProperties)`. The source and destination types
+remain on the SSA operand and result; the properties do not duplicate them.
+
+`flags` holds the instruction flag bits, including the integer promises
+`nneg`/`nuw`/`nsw` and fast-math flags. `operation_bits` is the optional width
+chosen during scalar legalization and prints as `bits=` when the types do not
+imply it. The recognized `nonnull`, `range` and `unpredictable` value facts
+remain typed fields so transfer and standalone MIR retain the existing
+metadata behavior.
+
+Transfer, parsing and rewrite builders construct the same property class.
+When a builder reconstructs the same cast opcode, it copies typed fields and
+applies explicit overrides. A different opcode starts with its own defaults;
+it does not inherit the anchor's promises. No cast retains an attribute
+dictionary, LLVM instruction or provenance chain. Unknown cast fields are
+rejected by construction and parsing, and the verifier checks the opcode's
+property schema. Comparison predicates do not belong to casts; vector mask
+extensions no longer inherit them from their comparison. MIR spellings and
+flag lists remain unchanged.
+
 ## Call kinds and properties
 
 Transfer distinguishes ordinary calls (`I_Call`), LLVM intrinsic calls
