@@ -48,6 +48,41 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-31: BEXTR only in loop nests without calls
+
+`claude11_bextr_calls` (`61daf769`) against `a1ce8d43`, llpc both, the same
+setup as the BMI1 entry below; Doom and every workload of 403.gcc, the
+`ref` ones included. Executed instructions by DynamoRIO, one position;
+every run matched its reference.
+
+| Workload | base | new | change |
+|---|---:|---:|---:|
+| doom/demos | 14,580,483,938 | 14,580,516,958 | +33,020 |
+| doom/fullscreen | 15,855,522,234 | 15,855,555,254 | +33,020 |
+| 403.gcc/ref.166 | 61,880,383,398 | 61,834,386,281 | -0.074% |
+| 403.gcc/ref.200 | 136,770,869,717 | 136,708,859,919 | -0.045% |
+| 403.gcc/ref.c-typeck | 91,700,073,229 | 91,615,203,567 | -0.093% |
+| 403.gcc/ref.cp-decl | 72,776,732,373 | 72,619,805,218 | -0.216% |
+| 403.gcc/ref.expr | 79,642,228,356 | 79,573,024,485 | -0.087% |
+| 403.gcc/ref.expr2 | 108,332,516,923 | 108,254,324,890 | -0.072% |
+| 403.gcc/ref.g23 | 140,458,757,184 | 140,450,950,003 | -0.006% |
+| 403.gcc/ref.s04 | 114,027,911,491 | 113,913,167,702 | -0.101% |
+| 403.gcc/ref.scilab | 53,970,205,384 | 53,936,520,012 | -0.062% |
+| 403.gcc/test.cccp | 4,222,492,026 | 4,220,251,270 | -0.053% |
+| 403.gcc/train.integrate | 3,079,115,577 | 3,077,820,324 | -0.042% |
+
+Doom keeps its BEXTRs; only `G_Ticker`, whose loop calls, has 33,015
+more. In 403.gcc, 551 functions are shorter, most `find_base_term`,
+`memrefs_conflict_p` and `find_base_value` (-330M, -299M and -131M over
+the workloads; `find_base_value` -11.1% in ref.200), and 566 longer by
+401,039,441 in all, where BEXTR in a loop with calls had paid:
+`compute_transp` (+105M, up to +3.4%), `constrain_operands` (+96M),
+`record_reg_classes` (+69M), `nonzero_bits` (+63M, up to +3.5%),
+`make_compound_operation` (+17M), the rest below 9M each. Whether BEXTR
+pays depends on register pressure, not on calls alone; the allocation
+policy that would let it be selected everywhere is in TODO.md
+("Spilling under real pressure").
+
 ## 2026-10-31: BMI1 selections, executed instructions
 
 `claude11_bmi1` (`ddd97928`..`26b3240b`, now main) against its base
