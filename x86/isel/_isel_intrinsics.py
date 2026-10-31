@@ -35,6 +35,7 @@ have them, and the baseline ISA otherwise. The forms follow LLVM's:
   state chain like a load. An instruction prefetch passes the state on, as
   LLVM drops it without PREFETCHI.
 - `x86.bmi.bzhi.32`/`.64` is BZHI: only code compiled for BMI2 calls it.
+- `x86.bmi.bextr.32`/`.64` is BEXTR, for code compiled for BMI.
 
 Where zero is poison for `ctlz` or `cttz`, the fallback is an ARBITRARY value.
 """
@@ -93,6 +94,7 @@ _PREFETCH = {
     3: insn.I_PREFETCHT0,
 }
 _BZHI = {32: insn.I_BZHI32rr, 64: insn.I_BZHI64rr}
+_BEXTR = {32: insn.I_BEXTR32rr, 64: insn.I_BEXTR64rr}
 
 # The instruction and the condition of its overflow, by intrinsic and width.
 _OVERFLOW: dict[str, tuple[dict[int, MIOperationName], CCODE]] = {
@@ -442,6 +444,16 @@ def _bzhi(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
     return _combine(_BZHI[bits], isel_parent(ctx, llvm_call), source, index)
 
 
+def _bextr(ctx: X86ISel, llvm_call: Operation, name: str) -> Value:
+    """`llvm.x86.bmi.bextr.N(src, control)`: the field of `src` that
+    `control` places, its start in bits 0-7 and its length in bits 8-15."""
+    bits = _integer_bits(g.call_properties(llvm_call).function_type.return_type, name)
+    if bits not in _BEXTR:
+        raise ValueError(f"Invalid bextr intrinsic {name}")
+    source, control = (_selected(ctx, v) for v in g.call_arguments(llvm_call))
+    return _combine(_BEXTR[bits], isel_parent(ctx, llvm_call), source, control)
+
+
 def select_intrinsic(
     ctx: X86ISel, llvm_call: Operation, name: str
 ) -> tuple[Value | Forward, Value | None] | None:
@@ -480,6 +492,8 @@ def select_intrinsic(
         return _prefetch(ctx, llvm_call, name), None
     elif name in ("llvm.x86.bmi.bzhi.32", "llvm.x86.bmi.bzhi.64"):
         result = _bzhi(ctx, llvm_call, name)
+    elif name in ("llvm.x86.bmi.bextr.32", "llvm.x86.bmi.bextr.64"):
+        result = _bextr(ctx, llvm_call, name)
     else:
         return None
     isel_map_value(ctx, llvm_call, result)

@@ -1250,7 +1250,8 @@ for one variable, which it does, where llc calls again.
   node has a chain, and the pointer is an address use like a load's
   (`call_address_operand()` in isel/address_uses.py), so its sum folds into
   the memory operand. `llvm.x86.bmi.bzhi.32`/`.64`, which only code
-  compiled for BMI2 calls, is `bzhi`.
+  compiled for BMI2 calls, is `bzhi`, and `llvm.x86.bmi.bextr.32`/`.64`,
+  for BMI, is `bextr`.
 - **Clear-lowest-bit and highest-bit-index idioms**: for scalar i32/i64,
   `x & (x - 1)` selects BMI's BLSR when the decrement has one use. Both
   AND operand orders, `add x, -1` (either order) and `sub x, 1` match.
@@ -1302,6 +1303,24 @@ for one variable, which it does, where llc calls again.
   Its flags are not substituted for the original AND's flags. Narrow data,
   shared mask computations and targets without BMI2 keep ordinary selection.
   This matcher does not recognize `(1 << n) - 1` or other mask formulations.
+
+  On a CPU with BMI and a fast BEXTR (`TuningFastBEXTR`: AMD's Jaguar,
+  Piledriver to Excavator, every Zen, and Hygon's), `(x >> shift) & (2^n - 1)`
+  for scalar i32 and i64 inside a loop is BEXTR, as in LLVM's
+  `matchBEXTRFromAndImm()`: the control word `shift | n << 8` is a constant in
+  a register, which placement hoists out of loops, and BEXTR does not
+  overwrite `x`, so the copy and the AND of `shr; and` go. The shift may be
+  logical or arithmetic: the field ends at or below the top bit, which `shift
+  + n <= width` requires, so it holds no copies of the sign. A full-width load
+  of `x` folds into the memory form. Like LLVM, selection keeps `(x >> 8) &
+  255`, which `movzbl` of the high-byte register reads, a shift with other
+  users and CPUs whose BEXTR is slow; TBM's immediate form and BMI2's
+  `bzhi`/`shr` for fields wider than 32 bits are not done. BEXTR's SF is
+  undefined, so it is no flag producer. LLVM selects BEXTR outside loops too;
+  we keep `shr; and` there, since CSE shares the control words of a function,
+  which then hold registers across it, callee-saved ones across calls, where
+  LLVM's allocator rematerializes the constant at each use: 403.gcc's mode
+  fields, read all over in short functions, took pushes, pops and spills.
 - **Overflow intrinsics**: `llvm.{s,u}{add,sub,mul}.with.overflow` is the
   arithmetic instruction and `seto`, or `setb` for an unsigned sum or
   difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and

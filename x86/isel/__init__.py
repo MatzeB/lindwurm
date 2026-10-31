@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from typing import Never, cast
 
 from graph.dfs import postorder as postorder
-from graph.loops import compute_loopinfo
+from graph.loops import LoopInfo, compute_loopinfo
 from ir.ir import (
     INVALID_BLOCK,
     INVALID_VALUE,
@@ -3131,6 +3131,15 @@ def _isel_condition(
     return CCODE.NOT_EQUAL, add_reg_res(operation, I_TEST8rr.RES_EFLAGS)
 
 
+def _source_loops(ctx: X86ISel) -> LoopInfo[Block]:
+    """The loops of the source function, computed on first use."""
+    if ctx.source_loops is None:
+        ctx.source_loops = compute_loopinfo(
+            ctx.source.entry(), predecessor_blocks, successor_blocks
+        )
+    return ctx.source_loops
+
+
 def _flags_pin_into_loop(ctx: X86ISel, llvm_value: Value, block: Block) -> bool:
     """Whether a reader in `block` of the flags of the instruction computing
     `llvm_value` would pin that instruction into a loop it is computed in
@@ -3150,11 +3159,7 @@ def _flags_pin_into_loop(ctx: X86ISel, llvm_value: Value, block: Block) -> bool:
     )
     if reader is None:
         return False
-    if ctx.source_loops is None:
-        ctx.source_loops = compute_loopinfo(
-            ctx.source.entry(), predecessor_blocks, successor_blocks
-        )
-    loops = ctx.source_loops.node2loop
+    loops = _source_loops(ctx).node2loop
     reader_loop = loops.get(reader)
     loop = loops.get(source_block)
     # Unless some loop holds the reader and not the definition, the reader's
@@ -4660,6 +4665,96 @@ def _isel_low_bit_mask(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     return None
 
 
+def _isel_bit_extract(ctx: X86ISel, llvm_and: Operation) -> Value | None:
+    """`(x >> shift) & (2^n - 1)` as BMI's `bextr`, where the CPU has a fast
+    one (`TuningFastBEXTR`), after LLVM's matchBEXTRFromAndImm(). The
+    control word `shift | n << 8` is a constant in a register, which
+    placement hoists out of loops; `bextr` leaves `x` alone, so neither the
+    copy nor the `and` of `shr; and` remains. A full-width load of `x` folds
+    into the memory form.
+
+    The shift may be arithmetic: the field ends below the sign, which
+    `shift + n <= width` guarantees. Like LLVM, this keeps `(x >> 8) & 255`
+    for the high-byte register, and a shift with other users, which would
+    stay live beside the `bextr`. TBM's immediate form and BMI2's
+    `bzhi`/`shr` for wide fields on CPUs with a slow `bextr` are not done.
+
+    Unlike LLVM, only an AND inside a loop is BEXTR. CSE shares the control
+    words of a function, which then hold registers across it, callee-saved
+    ones across calls: outside loops that costs more than the copy and
+    the AND it saves (403.gcc's mode fields), where LLVM's allocator
+    rematerializes the constant at each use instead.
+    """
+    features = ctx.policy.features
+    if (
+        X86Feature.FeatureBMI not in features
+        or X86Feature.TuningFastBEXTR not in features
+    ):
+        return None
+    loop = _source_loops(ctx).node2loop.get(g.value_block(llvm_and))
+    if loop is None or loop.depth == 0:
+        return None
+    bits = _gpr_bits(llvm_and.results[0])
+    if bits not in (32, 64):
+        return None
+    lhs, rhs = g.data_inputs(llvm_and)
+    for mask_value, shifted in ((rhs, lhs), (lhs, rhs)):
+        mask = _match_immediate_simple(mask_value)
+        if (
+            mask is None
+            or not g.matches(shifted, generic_ops.I_LShr, generic_ops.I_AShr)
+            or _gpr_bits(shifted) != bits
+            or len(g.data_uses(shifted)) != 1
+        ):
+            continue
+        mask &= (1 << bits) - 1
+        if mask == 0 or mask & (mask + 1):
+            continue
+        source, count_value = g.data_inputs(g.operation(shifted))
+        shift = _match_immediate_simple(count_value)
+        width = mask.bit_length()
+        if (
+            shift is None
+            or not 0 < shift < bits
+            or shift + width > bits
+            or (shift == 8 and width == 8)
+        ):
+            continue
+        block = isel_parent(ctx, llvm_and)
+        control = _isel_int_constant(ctx, shift | width << 8, bits)
+        type = g.value_type(source)
+        match = (
+            _match_load_address_operand(ctx, source)
+            if isinstance(type, LLVMIntegerType) and type.bits == bits
+            else None
+        )
+        if match is not None:
+            llvm_load, address = match
+            op = (
+                x86_instructions.I_BEXTR64rm
+                if bits == 64
+                else x86_instructions.I_BEXTR32rm
+            )
+            operation = new_mi_operation(op, block)
+            _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
+            add_reg_op(operation, op.OP_src2, control)
+            _isel_address_op(ctx, operation, op.OP_src1, address)
+            isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
+        else:
+            op = (
+                x86_instructions.I_BEXTR64rr
+                if bits == 64
+                else x86_instructions.I_BEXTR32rr
+            )
+            operation = new_mi_operation(op, block)
+            _isel_reg_op(ctx, operation, op.OP_src1, source)
+            add_reg_op(operation, op.OP_src2, control)
+        result = add_reg_res(operation, op.RES_dst)
+        add_reg_res(operation, op.RES_EFLAGS)
+        return result
+    return None
+
+
 def _isel_clear_lowest_bit(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     """BMI's BLSR for full-width x & (x - 1), with a private decrement.
 
@@ -4703,6 +4798,8 @@ def _isel_and(ctx: X86ISel, llvm_and: Operation) -> Value:
         assert isinstance(result, Value)
         return result
     if (result := _isel_low_bit_mask(ctx, llvm_and)) is not None:
+        return result
+    if (result := _isel_bit_extract(ctx, llvm_and)) is not None:
         return result
     bits = llvm_and.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
         llvm_and.results[0]
