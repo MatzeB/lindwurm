@@ -48,14 +48,10 @@ from ir.ir import Operation
 from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import specialize_call
+from isel.calls import call_writes_memory, specialize_call
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import as_value, declare_function, emit, emit_before, insert_before
-from isel.rewriter import (
-    RewriteContext,
-    Rewrites,
-    call_writes_memory,
-)
+from isel.rewriter import RewriteContext, Rewrites
 from isel.split_block import BlockNames, split_after
 from llvm_ir.constants import ConstantFP
 from llvm_ir.instructions import Predicate

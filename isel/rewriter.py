@@ -7,106 +7,23 @@ Contexts share lazy block names and cache the current direct callee.
 
 rewrite_calls takes one whole-call snapshot per invocation and applies family
 priorities: emitted calls are not revisited, even in new blocks.
-Library eligibility helpers retain prototype, linkage and builtin restrictions.
+Library-call eligibility is in isel/calls.py.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.calls import library_function
 from isel.generic_ops import BuiltinCallProperties
 from isel.split_block import BlockNames
-from llvm_ir.attributes import Attribute
 from llvm_ir.function import Function
-from llvm_ir.instructions import TailCallKind
-from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType
-from mir.mifunction import MIFunction, operation_function
-
-_LOCAL = (Linkage.PRIVATE, Linkage.INTERNAL)
-
-
-def _names(attributes: tuple[Attribute, ...]) -> dict[str, object]:
-    return {a.name: a.argument for a in attributes if not a.is_string}
-
-
-def _callee_attributes(callee: Function) -> dict[str, object]:
-    return _names(
-        (
-            *callee.attributes,
-            *(a for group in callee.attribute_groups for a in group.attributes),
-        )
-    )
-
-
-def _writes_no_memory(attributes: dict[str, object]) -> bool:
-    return (
-        "readnone" in attributes
-        or "readonly" in attributes
-        or attributes.get("memory") in ("none", "read")
-    )
-
-
-def builtin_disabled(attributes: Iterable[Attribute], name: str) -> bool:
-    """Whether a function with `attributes` calls the C library's function
-    `name` as an ordinary function: `"no-builtins"` (clang's -fno-builtin)
-    says so for all of them, `"no-builtin-NAME"` (-fno-builtin-NAME) for
-    one, as LLVM's TargetLibraryInfo reads them."""
-    disabled = f"no-builtin-{name}"
-    return any(a.name in ("no-builtins", disabled) for a in attributes)
-
-
-def library_function(
-    call: Operation, function_type: FunctionType, *, callee: Function | None = None
-) -> str | None:
-    """The name of the C library function a call calls, if it calls one
-    of `function_type` as LLVM's TargetLibraryInfo would recognize it: the
-    callee has external linkage and that prototype, the call is not
-    `nobuiltin`, `strictfp` or `musttail` and has no operand bundles, and
-    the calling function does not turn the builtin off."""
-    if call.name is not ops.I_Call or g.call_properties(call).bundles:
-        return None
-    if callee is None:
-        target = g.payload(call.operands[0].value)
-        if not isinstance(target, Function):
-            return None
-        callee = target
-    if not isinstance(callee, Function) or callee.linkage in _LOCAL:
-        return None
-    if (
-        g.call_properties(call).function_type != function_type
-        or callee.value_type != function_type
-    ):
-        return None
-    if g.call_properties(call).tail_kind is TailCallKind.MUSTTAIL:
-        return None
-    attributes = _names(tuple(g.call_properties(call).attributes or ()))
-    if "strictfp" in attributes:
-        return None
-    if "nobuiltin" in attributes or (
-        "nobuiltin" in _callee_attributes(callee) and "builtin" not in attributes
-    ):
-        return None
-    caller = operation_function(call)
-    if caller is not None and builtin_disabled(caller.attributes, callee.name):
-        return None
-    return callee.name
-
-
-def call_writes_memory(call: Operation, *, callee: Function | None = None) -> bool:
-    if callee is None:
-        target = g.payload(call.operands[0].value)
-        assert isinstance(target, Function)
-        callee = target
-    assert isinstance(callee, Function)
-    attributes = _names(tuple(g.call_properties(call).attributes or ()))
-    return not (
-        _writes_no_memory(attributes) or _writes_no_memory(_callee_attributes(callee))
-    )
+from mir.mifunction import MIFunction
 
 
 @dataclass(slots=True)

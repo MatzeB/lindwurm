@@ -1349,9 +1349,11 @@ loops' order rather than using a worklist. Callbacks must converge.
 `RewriteContext` holds the function, lazy shared `BlockNames` and cached
 `callee(op)`/`callee_name(op)` lookups. Successful rewrites invalidate the
 callee cache. Passes can derive contexts with layout or policy state, and
-bind callback parameters with `functools.partial`. Library eligibility helpers
-live alongside the registry; value builders and replacements remain in
-`isel/rewrite.py`, the state-edge queries are in `mir/mistate.py`.
+bind callback parameters with `functools.partial`. Library-call eligibility
+(`library_function()`, `call_writes_memory()`, `builtin_disabled()`) is in
+`isel/calls.py` with the other questions about callees; value builders and
+replacements are in `isel/rewrite.py`, the state-edge queries in
+`mir/mistate.py`.
 
 The x86 `lower_x86_mir` pass uses operation and intrinsic keys with fixpoint
 mode, retaining its dynamic-stack/FMA preparation and TLS finishing steps.
