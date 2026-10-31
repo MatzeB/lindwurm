@@ -977,7 +977,8 @@ removed from the emitted stream. An empty assembly string is a valid empty
 template; it is not the sentinel for missing lowering.
 
 Generic opcodes retain semantic operands. Their property type defaults to
-`GenericAttributes`; integer and floating constants use `IConstProperties` and
+empty `MIOperationProperties`; opcodes that need semantic properties declare
+their schema explicitly. Integer and floating constants use `IConstProperties` and
 `FConstProperties`. Other constant/global/metadata payloads use
 `LLVMSourceProperties`. Undef/poison use empty `MIOperationProperties` with
 no semantic payload. All property classes derive from `MIOperationProperties`,
@@ -988,6 +989,34 @@ They do not acquire the `MI_OPERATION` trait, which marks operations whose
 operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the
 Python opcode class.
+
+## Operations without semantic properties
+
+Operations whose meaning is entirely in their operands, result types and CFG
+edges use plain `MIOperationProperties`. It holds only machine operand
+constraints, independently allocated for each operation; it has no attribute
+dictionary or origin chain. This covers:
+
+- `return`, `unreachable`, `jump_table`, and `indirect_br`;
+- `bit_test`, `bswap`, `ptr_add`, `join_integers`, `umul_high`, `add_carry`,
+  and `sub_borrow`;
+- `extract_element`, `insert_element`, and `shuffle_vector` (including its
+  mask operand);
+- `freeze` and `va_arg`;
+- `resume`, `catch_pad`, `cleanup_pad`, `catch_ret`, and `cleanup_ret`.
+
+Builders and the MIR parser reject semantic attributes for these operations.
+Rewriting a call or another operation into one of them drops the source's
+properties. In particular, `freeze` carries no call signature or instruction
+flags, and `ptr_add` is an unflagged byte offset rather than a GEP with wrap
+promises. Jump tables and successor probabilities remain block properties.
+
+Having no instruction flags does not always mean having no properties:
+aggregate extraction/insertion and `extract_integer` need indices, and
+exception handlers can need clause or unwind information. Branches retain
+`unpredictable` metadata. These operations, atomics, gathers, debug records,
+`select`, and `fneg` still explicitly use `GenericAttributes` until they get
+schemas of their own.
 
 ## GEP properties
 

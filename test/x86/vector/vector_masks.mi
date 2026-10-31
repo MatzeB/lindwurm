@@ -2452,7 +2452,7 @@ func @reduce_xor_v4i32 {
     %11:i32 = g.builtin_call [callee_name="llvm.x86.sse.movmsk.ps", function_type=llvm<"i32 (<4 x float>)">] %10
     %12:i32<i8> = g.trunc %11
     %13:i64<ptr> = g.global [@llvm.ctpop.i8]
-    %14:i32<i8> = g.freeze [function_type=llvm<"i8 (i8)">, num_arguments=1] %12
+    %14:i32<i8> = g.freeze %12
     %15:i32<i8> = g.lshr %14, %30
     %16:i32<i8> = g.and [bits=32] %14, %31
     %17:i32<i8> = g.and [bits=32] %15, %32
@@ -3110,7 +3110,7 @@ func @reduce_xor_v8i32 {
     %35:i32<i8> = g.shl %33, %34
     %36:i32<i8> = g.or [bits=32] %28, %35
     %37:i64<ptr> = g.global [@llvm.ctpop.i8]
-    %38:i32<i8> = g.freeze [function_type=llvm<"i8 (i8)">, num_arguments=1] %36
+    %38:i32<i8> = g.freeze %36
     %39:i32<i8> = g.lshr %38, %56
     %40:i32<i8> = g.and [bits=32] %38, %57
     %41:i32<i8> = g.and [bits=32] %39, %58
@@ -3734,7 +3734,7 @@ func @reduce_xor_v16i8 {
     %10:i32 = g.builtin_call [callee_name="llvm.x86.sse2.pmovmskb.128", function_type=llvm<"i32 (<16 x i8>)">] %9
     %11:i32<i16> = g.trunc %10
     %12:i64<ptr> = g.global [@llvm.ctpop.i16]
-    %13:i32<i16> = g.freeze [function_type=llvm<"i16 (i16)">, num_arguments=1] %11
+    %13:i32<i16> = g.freeze %11
     %14:i32<i16> = g.lshr %13, %33
     %15:i32<i16> = g.and [bits=32] %13, %34
     %16:i32<i16> = g.and [bits=32] %14, %35
@@ -4560,7 +4560,7 @@ func @reduce_xor_v32i8 {
     %31:i32 = g.shl %29, %30
     %32:i32 = g.or %26, %31
     %33:i64<ptr> = g.global [@llvm.ctpop.i32]
-    %34:i32 = g.freeze [function_type=llvm<"i32 (i32)">, num_arguments=1] %32
+    %34:i32 = g.freeze %32
     %35:i32 = g.lshr %34, %60
     %36:i32 = g.and %34, %61
     %37:i32 = g.and %35, %62
@@ -5154,7 +5154,7 @@ func @reduce_xor_v8i16 {
     %13:i32 = g.and %11, %12
     %14:i32<i8> = g.trunc %13
     %15:i64<ptr> = g.global [@llvm.ctpop.i8]
-    %16:i32<i8> = g.freeze [function_type=llvm<"i8 (i8)">, num_arguments=1] %14
+    %16:i32<i8> = g.freeze %14
     %17:i32<i8> = g.lshr %16, %32
     %18:i32<i8> = g.and [bits=32] %16, %33
     %19:i32<i8> = g.and [bits=32] %17, %34
@@ -6971,7 +6971,7 @@ func @reduce_xor_v16i32 {
     %77:i32<i16> = g.shl %75, %76
     %78:i32<i16> = g.or [bits=32] %70, %77
     %79:i64<ptr> = g.global [@llvm.ctpop.i16]
-    %80:i32<i16> = g.freeze [function_type=llvm<"i16 (i16)">, num_arguments=1] %78
+    %80:i32<i16> = g.freeze %78
     %81:i32<i16> = g.lshr %80, %102
     %82:i32<i16> = g.and [bits=32] %80, %103
     %83:i32<i16> = g.and [bits=32] %81, %104

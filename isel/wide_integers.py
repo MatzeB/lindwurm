@@ -358,7 +358,6 @@ def _carry_chain(
         if carry is None:
             carry = as_value(operation.block, ConstantInt(I1, 0))
         link = emit_before(operation, name, I64, (a, b, carry))
-        link.properties = ops.GenericAttributes(attributes={}, kind=name)
         carry = link.add_result(LLVMValueType(I1))
         words.append(link.results[0])
     return words

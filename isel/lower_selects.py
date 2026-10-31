@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with, set_edge_source
-from isel.generic_ops import GenericAttributes
 from isel.rewrite import emit
 from llvm_ir.types import IntegerType, VectorType, typ_i1, typ_void
 from mir.jump_table import block_jump_table, set_block_jump_table
@@ -94,10 +93,9 @@ def _emit(
 ) -> Operation:
     # The opcode determines which of the two shapes this pass emits.
     assert name is ops.I_Br or name is ops.I_Freeze
-    operation = emit(block, name, typ_void if name is ops.I_Br else typ_i1, values)
-    assert isinstance(operation.properties, GenericAttributes)
-    operation.properties.source = anchor.properties
-    return operation
+    return emit(
+        block, name, typ_void if name is ops.I_Br else typ_i1, values, source=anchor
+    )
 
 
 def _slice(select: Operation, arm: int, limit: int) -> tuple[Operation, ...]:

@@ -229,7 +229,7 @@ def _name(
     name: str,
     traits: Sequence[Trait] = (),
     *,
-    properties_type: type = GenericAttributes,
+    properties_type: type = MIOperationProperties,
 ) -> MIOperationName:
     # Generic operands use semantic types rather than fixed register specs.
     result = MIOperationName(name, None, properties_type, [], namespace="generic")
@@ -250,8 +250,8 @@ def _binop(name: str, llvm_kind: type[llvm_instructions.BinOp]) -> MIOperationNa
 I_Alloca = _name("alloca", properties_type=AllocaProperties)
 I_Return = _name("return", (TERMINATOR,))
 I_Unreachable = _name("unreachable", (TERMINATOR,))
-I_Br = _name("br", (TERMINATOR,))
-I_Switch = _name("switch", (TERMINATOR,))
+I_Br = _name("br", (TERMINATOR,), properties_type=GenericAttributes)
+I_Switch = _name("switch", (TERMINATOR,), properties_type=GenericAttributes)
 # The index is in range; entries in the block's MIJumpTable name successor slots.
 I_JumpTable = _name("jump_table", (TERMINATOR, JUMP_TABLE_DISPATCH))
 # Integer bit test, returning i1. The index is taken modulo the word width.
@@ -261,13 +261,13 @@ I_BSwap = _name("bswap")
 I_Load = _name("load", properties_type=LoadProperties)
 # A masked gather the target selects as it is (isel/gather.py): lane i loads
 # from `base + sext(index[i]) * scale` where the mask is set.
-I_Gather = _name("gather")
+I_Gather = _name("gather", properties_type=GenericAttributes)
 I_Store = _name("store", properties_type=StoreProperties)
 MEMORY_OPERATIONS = frozenset((I_Load, I_Store))
-I_AtomicCmpXchg = _name("atomic_cmp_xchg")
-I_AtomicRMW = _name("atomic_rmw")
-I_Fence = _name("fence")
-I_DbgRecord = _name("dbg_record")
+I_AtomicCmpXchg = _name("atomic_cmp_xchg", properties_type=GenericAttributes)
+I_AtomicRMW = _name("atomic_rmw", properties_type=GenericAttributes)
+I_Fence = _name("fence", properties_type=GenericAttributes)
+I_DbgRecord = _name("dbg_record", properties_type=GenericAttributes)
 I_Call = _name("call", properties_type=CallProperties)
 I_BuiltinCall = _name("builtin_call", properties_type=BuiltinCallProperties)
 I_InlineAsmCall = _name("inline_asm_call", properties_type=InlineAsmCallProperties)
@@ -280,10 +280,10 @@ I_InlineAsmCallBr = _name(
 I_Invoke = _name("invoke", (TERMINATOR,), properties_type=CallProperties)
 # The pads describe their block to the unwinder, read or not; they take no
 # state, so dead code removal (mir/dead_code.py) needs to be told.
-I_LandingPad = _name("landing_pad", (KEEP,))
+I_LandingPad = _name("landing_pad", (KEEP,), properties_type=GenericAttributes)
 I_Resume = _name("resume", (TERMINATOR,))
 I_IndirectBr = _name("indirect_br", (TERMINATOR, BLOCK_ADDRESS_BRANCH))
-I_CatchSwitch = _name("catch_switch", (TERMINATOR,))
+I_CatchSwitch = _name("catch_switch", (TERMINATOR,), properties_type=GenericAttributes)
 I_CatchPad = _name("catch_pad", (KEEP,))
 I_CleanupPad = _name("cleanup_pad", (KEEP,))
 I_CatchRet = _name("catch_ret", (TERMINATOR,))
@@ -293,7 +293,7 @@ I_PtrAdd = _name("ptr_add")
 I_ExtractElement = _name("extract_element")
 I_InsertElement = _name("insert_element")
 I_ShuffleVector = _name("shuffle_vector")
-I_Select = _name("select")
+I_Select = _name("select", properties_type=GenericAttributes)
 I_ICmp = _name("icmp", properties_type=CompareProperties)
 I_FCmp = _name("fcmp", properties_type=CompareProperties)
 COMPARE_PREDICATES: dict[OperationName, frozenset[Predicate]] = {
@@ -305,14 +305,14 @@ COMPARE_ALLOWED_FLAGS: dict[OperationName, int] = {
     I_FCmp: llvm_instructions.ALLOWED_FLAGS[llvm_instructions.FCmp],
 }
 COMPARE_OPERATIONS = frozenset(COMPARE_PREDICATES)
-I_FNeg = _name("fneg")
+I_FNeg = _name("fneg", properties_type=GenericAttributes)
 I_Freeze = _name("freeze")
 I_VAArg = _name("va_arg")
-I_ExtractValue = _name("extract_value")
-I_InsertValue = _name("insert_value")
+I_ExtractValue = _name("extract_value", properties_type=GenericAttributes)
+I_InsertValue = _name("insert_value", properties_type=GenericAttributes)
 # Little-endian integer parts, retained at CFG and calling-convention boundaries.
 I_JoinIntegers = _name("join_integers")
-I_ExtractInteger = _name("extract_integer")
+I_ExtractInteger = _name("extract_integer", properties_type=GenericAttributes)
 # Upper half of the unsigned product of two equal-width integer operands.
 I_UMulHigh = _name("umul_high")
 # A link of a carry chain, LLVM's UADDO_CARRY and USUBO_CARRY: `a + b +
@@ -517,24 +517,21 @@ def generic_properties(
     name: OperationName,
     attributes: dict[str, Any],
     source: object = None,
-) -> (
-    AllocaProperties
-    | BinOpProperties
-    | CastProperties
-    | CompareProperties
-    | GetElementPtrProperties
-    | LoadProperties
-    | StoreProperties
-    | GenericAttributes
-):
+) -> MIOperationProperties:
     """Build non-call instruction properties from builder/parser attributes.
 
     An operation passed as source supplies provenance for dynamic properties.
     Typed instruction records copy fields only when rebuilding the same
     opcode; other new operations require their own fields, with explicit
     attributes overriding defaults or copied values. No typed instruction
-    record retains an operation or source chain.
+    record retains an operation or source chain. Operations declared with
+    plain MIOperationProperties reject semantic attributes and drop origins.
     """
+    if (
+        isinstance(name, MIOperationName)
+        and name.properties_type is MIOperationProperties
+    ):
+        return MIOperationProperties(**attributes)
     origin = source if isinstance(source, Operation) else None
     source = origin.properties if origin is not None else source
     if name is I_GetElementPtr:

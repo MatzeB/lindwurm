@@ -20,8 +20,8 @@ from x86.print import print_context
 
 def _generic(symbol: str) -> str:
     return f"""func @f {{
-  ^entry(%x:llvm<i32>):
-    %result:llvm<i32> = g.freeze [symbol={symbol}] %x
+  ^entry(%condition:llvm<i1>, %x:llvm<i32>):
+    %result:llvm<i32> = g.select [symbol={symbol}] %condition, %x, %x
 }}
 """
 
@@ -102,8 +102,8 @@ def test_condition_code_requires_its_namespace() -> None:
 
 
 def test_legacy_operation_spelling_names_its_replacement() -> None:
-    source = _generic("1").replace("g.freeze", "I_Freeze")
-    with pytest.raises(ParseError, match=r"use 'g.freeze'"):
+    source = _generic("1").replace("g.select", "I_Select")
+    with pytest.raises(ParseError, match=r"use 'g.select'"):
         parse_mir_fragment(StringIO(source))
 
 

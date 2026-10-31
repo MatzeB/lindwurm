@@ -243,9 +243,11 @@ external declaration, as the parser does today.
 
 ### Instruction fields
 
-`llvm2mir` copies each instruction's fields into the operation's
+`llvm2mir` copies each instruction's fields into the operation's declared
+property schema; instructions with no semantic properties use plain
+`MIOperationProperties`. The remaining dynamic schemas explicitly use
 `GenericAttributes`, keeping only values that differ from the defaults.
-That is a snapshot, not a link. The fields are those the printer writes
+These are snapshots, not links. The fields are those the printer writes
 today: `flags`, `align`, `ordering`, `volatile`, call attributes, GEP flags,
 predicates. A derived operation gets what its builder gives it and nothing
 by fall-through: `expand_fmuladd` passes the flags on explicitly, and the

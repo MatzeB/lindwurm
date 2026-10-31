@@ -850,17 +850,17 @@ func @clamp_escape_4 {
     %9:i32, %10:state = g.load [align=1] %8, %0
     %11:i64<ptr> = g.ptr_add %p, %33
     %12:i32, %13:state = g.load [align=1] %11, %0
-    %14:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %3
+    %14:i32 = g.freeze %3
     %15:i32<i1> = g.icmp [pred=$g.sgt] %14, %2
     %16:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %15, %14, %2
-    %17:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %6
+    %17:i32 = g.freeze %6
     %18:i32<i1> = g.icmp [pred=$g.sgt] %17, %2
     %19:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %18, %17, %2
-    %20:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %9
+    %20:i32 = g.freeze %9
     %21:i32<i1> = g.icmp [pred=$g.sgt] %20, %2
     %22:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %21, %20, %2
     %23:i64<ptr> = g.global [@llvm.smax.i32]
-    %24:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %12
+    %24:i32 = g.freeze %12
     %25:i32<i1> = g.icmp [pred=$g.sgt] %24, %2
     %26:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %25, %24, %2
     %27:state = g.store [align=1] %16, %extra, %63
@@ -872,17 +872,17 @@ func @clamp_escape_4 {
     %33:i64 = g.iconst [12]
     %34:i64<ptr> = g.ptr_add %extra, %33
     %35:state = g.store [align=1] %26, %34, %32
-    %36:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %16
+    %36:i32 = g.freeze %16
     %37:i32<i1> = g.icmp [pred=$g.slt] %36, %1
     %38:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %37, %36, %1
-    %39:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %19
+    %39:i32 = g.freeze %19
     %40:i32<i1> = g.icmp [pred=$g.slt] %39, %1
     %41:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %40, %39, %1
-    %42:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %22
+    %42:i32 = g.freeze %22
     %43:i32<i1> = g.icmp [pred=$g.slt] %42, %1
     %44:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %43, %42, %1
     %45:i64<ptr> = g.global [@llvm.smin.i32]
-    %46:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %26
+    %46:i32 = g.freeze %26
     %47:i32<i1> = g.icmp [pred=$g.slt] %46, %1
     %48:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %47, %46, %1
     %49:i32<i16> = g.trunc %38
@@ -953,11 +953,11 @@ func @clamp_sse2_1 {
     %llvm.smax.v1i32:i64<ptr> = g.global [@llvm.smax.v1i32]
     %3:i32, %4:state = g.load [align=1] %p, %0
     %5:i64<ptr> = g.global [@llvm.smax.i32]
-    %6:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %3
+    %6:i32 = g.freeze %3
     %7:i32<i1> = g.icmp [pred=$g.sgt] %6, %2
     %8:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %7, %6, %2
     %9:i64<ptr> = g.global [@llvm.smin.i32]
-    %10:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %8
+    %10:i32 = g.freeze %8
     %11:i32<i1> = g.icmp [pred=$g.slt] %1, %10
     %12:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %11, %1, %10
     %13:i32<i16> = g.trunc %12
@@ -1022,24 +1022,24 @@ func @clamp_sse2_3 {
     %8:i64 = g.iconst [8]
     %9:i64<ptr> = g.ptr_add %p, %8
     %10:i32, %11:state = g.load [align=1] %9, %0
-    %12:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %3
+    %12:i32 = g.freeze %3
     %13:i32<i1> = g.icmp [pred=$g.sgt] %12, %2
     %14:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %13, %12, %2
-    %15:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %6
+    %15:i32 = g.freeze %6
     %16:i32<i1> = g.icmp [pred=$g.sgt] %15, %2
     %17:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %16, %15, %2
     %18:i64<ptr> = g.global [@llvm.smax.i32]
-    %19:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %10
+    %19:i32 = g.freeze %10
     %20:i32<i1> = g.icmp [pred=$g.sgt] %19, %2
     %21:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %20, %19, %2
-    %22:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %14
+    %22:i32 = g.freeze %14
     %23:i32<i1> = g.icmp [pred=$g.slt] %1, %22
     %24:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %23, %1, %22
-    %25:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %17
+    %25:i32 = g.freeze %17
     %26:i32<i1> = g.icmp [pred=$g.slt] %1, %25
     %27:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %26, %1, %25
     %28:i64<ptr> = g.global [@llvm.smin.i32]
-    %29:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %21
+    %29:i32 = g.freeze %21
     %30:i32<i1> = g.icmp [pred=$g.slt] %1, %29
     %31:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %30, %1, %29
     %32:i32<i16> = g.trunc %24
@@ -1105,36 +1105,36 @@ func @clamp_sse2_5 {
     %15:i64 = g.iconst [16]
     %16:i64<ptr> = g.ptr_add %p, %15
     %17:i32, %18:state = g.load [align=1] %16, %0
-    %19:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %3
+    %19:i32 = g.freeze %3
     %20:i32<i1> = g.icmp [pred=$g.sgt] %19, %2
     %21:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %20, %19, %2
-    %22:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %6
+    %22:i32 = g.freeze %6
     %23:i32<i1> = g.icmp [pred=$g.sgt] %22, %2
     %24:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %23, %22, %2
-    %25:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %9
+    %25:i32 = g.freeze %9
     %26:i32<i1> = g.icmp [pred=$g.sgt] %25, %2
     %27:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %26, %25, %2
-    %28:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %13
+    %28:i32 = g.freeze %13
     %29:i32<i1> = g.icmp [pred=$g.sgt] %28, %2
     %30:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %29, %28, %2
     %31:i64<ptr> = g.global [@llvm.smax.i32]
-    %32:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %17
+    %32:i32 = g.freeze %17
     %33:i32<i1> = g.icmp [pred=$g.sgt] %32, %2
     %34:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %33, %32, %2
-    %35:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %21
+    %35:i32 = g.freeze %21
     %36:i32<i1> = g.icmp [pred=$g.slt] %1, %35
     %37:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %36, %1, %35
-    %38:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %24
+    %38:i32 = g.freeze %24
     %39:i32<i1> = g.icmp [pred=$g.slt] %1, %38
     %40:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %39, %1, %38
-    %41:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %27
+    %41:i32 = g.freeze %27
     %42:i32<i1> = g.icmp [pred=$g.slt] %1, %41
     %43:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %42, %1, %41
-    %44:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %30
+    %44:i32 = g.freeze %30
     %45:i32<i1> = g.icmp [pred=$g.slt] %1, %44
     %46:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %45, %1, %44
     %47:i64<ptr> = g.global [@llvm.smin.i32]
-    %48:i32 = g.freeze [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %34
+    %48:i32 = g.freeze %34
     %49:i32<i1> = g.icmp [pred=$g.slt] %1, %48
     %50:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %49, %1, %48
     %51:i32<i16> = g.trunc %37

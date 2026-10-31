@@ -372,6 +372,9 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   LLVM `Predicate` enum. Generic binops use `BinOpProperties`, casts use
   `CastProperties`, and calls use their
   corresponding `CallProperties` classes in `isel/generic_ops.py`.
+  Operations fully described by operands, result types and edges use plain
+  `MIOperationProperties`; they reject semantic attributes and retain no origin
+  chain. `GenericAttributes` is explicit on the remaining dynamic schemas.
   `op.props(PropertiesType)` checks `isinstance` and
   returns the existing properties with the requested static type. Use it
   instead of repeating a property read and a narrowing assertion. When opcode

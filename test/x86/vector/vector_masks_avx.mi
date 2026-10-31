@@ -1544,7 +1544,7 @@ func @reduce_xor_v32i8 {
     %31:i32 = g.shl %29, %30
     %32:i32 = g.or %26, %31
     %33:i64<ptr> = g.global [@llvm.ctpop.i32]
-    %34:i32 = g.freeze [function_type=llvm<"i32 (i32)">, num_arguments=1] %32
+    %34:i32 = g.freeze %32
     %35:i32 = g.lshr %34, %60
     %36:i32 = g.and %34, %61
     %37:i32 = g.and %35, %62

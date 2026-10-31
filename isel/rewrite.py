@@ -38,6 +38,7 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, PointerType, Type, typ_void
+from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType, type_state
 
 
@@ -163,6 +164,9 @@ def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
     operation = g.defining_op(value)
     assert operation is not None
     properties = operation.properties
+    if type(properties) is MIOperationProperties:
+        setattr(properties, name, item)
+        return
     if isinstance(
         properties,
         (

@@ -104,6 +104,30 @@ def test_generic_operation_property_types() -> None:
         g.I_UndefValue: MIOperationProperties,
         g.I_PoisonValue: MIOperationProperties,
     }
+    for opcode in (
+        g.I_Return,
+        g.I_Unreachable,
+        g.I_JumpTable,
+        g.I_IndirectBr,
+        g.I_BitTest,
+        g.I_BSwap,
+        g.I_PtrAdd,
+        g.I_JoinIntegers,
+        g.I_UMulHigh,
+        g.I_AddCarry,
+        g.I_SubBorrow,
+        g.I_ExtractElement,
+        g.I_InsertElement,
+        g.I_ShuffleVector,
+        g.I_Freeze,
+        g.I_VAArg,
+        g.I_Resume,
+        g.I_CatchPad,
+        g.I_CleanupPad,
+        g.I_CatchRet,
+        g.I_CleanupRet,
+    ):
+        special[opcode] = MIOperationProperties
     special.update((opcode, g.CastProperties) for opcode in g.CAST_OPERATIONS)
     special.update((opcode, g.BinOpProperties) for opcode in g.BINOP_OPERATIONS)
     for opcode in g.GENERIC_OPERATION_NAMES.values():
