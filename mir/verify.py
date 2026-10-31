@@ -53,6 +53,7 @@ from .mifunction import (
     FRAME_LOWERED,
     REGISTERS_ASSIGNED,
     SCHEDULED,
+    MIBlockProperties,
     MIFunction,
     block_address,
     get_value_name,
@@ -701,13 +702,13 @@ def _check_never_taken(ctx: MIVerifyContext, block: Block) -> None:
 
 
 def _check_successor_probabilities(ctx: MIVerifyContext, block: Block) -> None:
-    """The terminator's edge probabilities: a pass that adds or removes
-    edges has to update them; each is rounded, so they sum to 1 within one numerator
-    per edge."""
-    if not block.operations:
-        return
-    probabilities = getattr(
-        block.operations[-1].properties, "successor_probabilities", None
+    """CFG edits preserve outgoing slots or update their probabilities.
+    Rounding permits one numerator of error per edge in their sum."""
+    properties = block.properties
+    probabilities = (
+        properties.successor_probabilities
+        if isinstance(properties, MIBlockProperties)
+        else None
     )
     if probabilities is None:
         return
@@ -743,6 +744,13 @@ def _check_block(
     ctx: MIVerifyContext, function: MIFunction, block: Block, is_end: bool
 ) -> None:
     with context_block(ctx, block):
+        if block.properties is not None and not isinstance(
+            block.properties, MIBlockProperties
+        ):
+            ctx.error(
+                f"Wrong block properties type: got {type(block.properties)} "
+                f"expected {MIBlockProperties} or None"
+            )
         for index, edge in enumerate(block.ins):
             check_block_in_edge(ctx, block, edge, index)
         for index, edge in enumerate(block.outs):

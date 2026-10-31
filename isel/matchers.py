@@ -232,17 +232,9 @@ def noundef_argument(value: object) -> bool:
     )
 
 
-def successor_probabilities(operation: Operation) -> tuple[int, ...] | None:
-    """The probabilities kept with an operation's own attributes: of its
-    edges for a terminator, of a branch on its condition for a select."""
-    source = operation.properties
-    while isinstance(source, GenericAttributes):
-        if source.kind in (None, operation.name) and (
-            source.successor_probabilities is not None
-        ):
-            return source.successor_probabilities
-        source = source.source
-    return getattr(source, "successor_probabilities", None)
+def select_probabilities(operation: Operation) -> tuple[int, ...] | None:
+    """Probabilities of a future branch on this select's condition."""
+    return attr(operation, "probabilities")
 
 
 def gep_of(operation: Operation) -> GetElementPtr:

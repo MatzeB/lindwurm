@@ -92,7 +92,7 @@ def _no_constraint(_parse: Parser, _for_result: bool) -> Type | None:
     return None
 
 
-def _no_properties(_parse: Parser, _name: OperationName) -> Any:
+def _no_properties(_parse: Parser, _name: OperationName, _block: Block) -> Any:
     return None
 
 
@@ -122,7 +122,7 @@ class ParseContext:
 
     lookup_operation_name: Callable[[str], OperationName | None] = _no_operation_name
     parse_constraint: Callable[[Parser, bool], Type | None] = _no_constraint
-    parse_properties: Callable[[Parser, OperationName], Any] = _no_properties
+    parse_properties: Callable[[Parser, OperationName, Block], Any] = _no_properties
     finish_operation: Callable[[Parser, Operation], None] = _no_finish
     lookup_register: Callable[[str], Register | None] = _no_register
     # Reads the text of a `data { ... }` block, which starts on the given
@@ -843,7 +843,7 @@ class Parser:
         assert name is not None
 
         self.result_types = [result[1] for result in results]
-        properties = self.context.parse_properties(self, name)
+        properties = self.context.parse_properties(self, name, block)
         operation = Operation(name=name, block=block, properties=properties)
         block.operations.append(operation)
 

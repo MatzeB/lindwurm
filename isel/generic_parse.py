@@ -12,7 +12,7 @@ from functools import partial
 from io import StringIO
 from typing import Any
 
-from ir.ir import Operation, OperationName, Type
+from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from ir.names import format_name, format_string
 from ir.print import format_operation_name
 from isel import generic_ops as ops
@@ -46,6 +46,7 @@ from llvm_ir.instructions import (
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.fragments import Fragments, continue_module, module_fragments
 from llvm_parse.parser import parse as parse_llvm_module
+from mir.mifunction import set_successor_probabilities
 from mir.mioperation import FixedRegisterResult, MIOperationProperties
 from mir.parse import Parser
 from mir.scan import (
@@ -523,7 +524,7 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
         parse.defer(partial(_fill_num_arguments, operation, properties.attributes))
 
 
-def parse_properties(parse: Parser, name: OperationName) -> object:
+def parse_properties(parse: Parser, name: OperationName, block: Block) -> object:
     if name in (ops.I_IConst, ops.I_FConst):
         return _parse_constant(parse, name)
     if name in (ops.I_Global, ops.I_ThreadLocal):
@@ -658,5 +659,10 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
     else:
         properties = GenericAttributes(attributes=values, kind=name)
     if probabilities is not None:
-        properties.successor_probabilities = probabilities
+        if name is ops.I_Select:
+            properties.attributes["probabilities"] = probabilities
+        elif name.has_trait(TERMINATOR):
+            set_successor_probabilities(block, probabilities)
+        else:
+            raise parse.fail("probabilities require a terminator or g.select")
     return properties

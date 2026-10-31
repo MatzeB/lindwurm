@@ -64,9 +64,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
     for left, right in zip(first, second, strict=True):
         assert isinstance(left, MIOperationProperties)
         left.operand_constraints.append(None)
-        left.successor_probabilities = (1,)
         assert not right.operand_constraints
-        assert right.successor_probabilities is None
 
 
 def test_generic_operation_property_types() -> None:

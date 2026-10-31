@@ -4,12 +4,13 @@ from collections.abc import Iterator, Mapping
 from dataclasses import Field, dataclass, fields, replace
 from typing import Any, TextIO
 
-from ir.ir import Operation, OperationName, Type
+from ir.ir import TERMINATOR, Block, Operation, OperationName, Type
 from ir.print import format_operation_name
 from isel import generic_parse
 from isel.generic_symbols import SYMBOL_NAMESPACES
 from mir.arbitrary import ARBITRARY
 from mir.infinite_loops import LOOP_INFINITE
+from mir.mifunction import set_successor_probabilities
 from mir.mimodule import MIModule
 from mir.mioperation import (
     MI_OPERATION,
@@ -428,12 +429,14 @@ def _parse_property(parse: Parser, field: Field[Any]) -> Any:
 
 
 def _parse_successor_probabilities(
-    parse: Parser, properties: MIOperationProperties
+    parse: Parser, name: OperationName, block: Block
 ) -> None:
+    if not name.has_trait(TERMINATOR):
+        raise parse.fail("successor probabilities require a terminator")
     if not parse.maybe_name("probabilities"):
         raise parse.fail("expected 'probabilities=(...)' after the properties")
     parse.expect(EQUAL)
-    properties.successor_probabilities = parse.successor_probabilities()
+    set_successor_probabilities(block, parse.successor_probabilities())
 
 
 def _parse_trap(parse: Parser) -> TrapProperties:
@@ -509,11 +512,11 @@ def _parse_inline_asm(parse: Parser) -> InlineAsmProperties:
     )
 
 
-def parse_properties(parse: Parser, name: OperationName) -> Any:
+def parse_properties(parse: Parser, name: OperationName, block: Block) -> Any:
     """The `print_attributes` hook read backwards: `[value, ...]` in field
     order, for an opcode with properties."""
     if not name.has_trait(MI_OPERATION):
-        return generic_parse.parse_properties(parse, name)
+        return generic_parse.parse_properties(parse, name, block)
     assert isinstance(name, MIOperationName)
     if name is I_TRAP_KEEP:
         return _parse_trap(parse)
@@ -528,12 +531,12 @@ def parse_properties(parse: Parser, name: OperationName) -> Any:
     printed = [
         field
         for field in fields(properties_type)
-        if field.name not in ("operand_constraints", "successor_probabilities")
+        if field.name != "operand_constraints"
     ]
     if not printed:
         properties = properties_type()
         if parse.maybe(LBRACKET):
-            _parse_successor_probabilities(parse, properties)
+            _parse_successor_probabilities(parse, name, block)
             parse.expect(RBRACKET)
         return properties
 
@@ -558,7 +561,7 @@ def parse_properties(parse: Parser, name: OperationName) -> Any:
         if not field.init:
             setattr(properties, field.name, values[field.name])
     if parse.maybe(COMMA):
-        _parse_successor_probabilities(parse, properties)
+        _parse_successor_probabilities(parse, name, block)
 
     parse.expect(RBRACKET)
     if parse.token is PIPE:

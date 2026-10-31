@@ -86,6 +86,8 @@ class MIBlockProperties:
     # the label as LLVM writes it after `%` (mir/block_address.py). The
     # block's only in-edge comes from that branch; it is never bypassed.
     block_address: str | None = None
+    # One numerator over 2^31 per outgoing edge slot; None if unknown.
+    successor_probabilities: tuple[int, ...] | None = None
 
 
 def has_no_edge_hoist(block: Block) -> bool:
@@ -133,26 +135,31 @@ def landing_pad_actions(block: Block) -> LandingPadActions | None:
 
 
 def successor_probabilities(block: Block) -> tuple[int, ...] | None:
-    """The probabilities of the block's outgoing edges, which its
-    terminator's properties hold, if it has one for every edge."""
-    if not block.operations:
+    """The block's outgoing-edge probabilities, or None if unknown."""
+    properties = block.properties
+    if not isinstance(properties, MIBlockProperties):
         return None
-    probabilities = getattr(
-        block.operations[-1].properties, "successor_probabilities", None
-    )
-    if probabilities is None or len(probabilities) != len(block.outs):
-        return None
-    return probabilities
+    return properties.successor_probabilities
 
 
 def set_successor_probabilities(
     block: Block, probabilities: tuple[int, ...] | None
 ) -> None:
-    """Give the block's terminator one probability per outgoing edge, or
-    forget them with None."""
-    properties = block.operations[-1].properties
-    assert hasattr(properties, "successor_probabilities"), block.operations[-1]
+    """Record one probability per outgoing edge, or forget them with None."""
+    properties = block.properties
+    if properties is None:
+        if probabilities is None:
+            return
+        properties = MIBlockProperties()
+        block.properties = properties
+    assert isinstance(properties, MIBlockProperties)
     properties.successor_probabilities = probabilities
+
+
+def move_successor_probabilities(source: Block, destination: Block) -> None:
+    """Move edge metadata along with all of a block's outgoing edges."""
+    set_successor_probabilities(destination, successor_probabilities(source))
+    set_successor_probabilities(source, None)
 
 
 def block_address(block: Block) -> str | None:

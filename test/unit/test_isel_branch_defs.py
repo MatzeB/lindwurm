@@ -60,7 +60,6 @@ def test_generated_branch_definitions(width: int, size: int) -> None:
     assert jump.properties_type is MIOperationProperties
     assert {field.name for field in fields(conditional.properties_type)} == {
         "operand_constraints",
-        "successor_probabilities",
         "cond",
     }
     for opcode in (jump, conditional):

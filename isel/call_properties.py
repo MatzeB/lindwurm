@@ -83,7 +83,6 @@ def callee_properties(
             intel_dialect=target.intel_dialect,
             can_unwind=target.can_unwind,
         )
-    properties.successor_probabilities = old.successor_probabilities
     return properties
 
 

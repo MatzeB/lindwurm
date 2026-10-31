@@ -16,6 +16,12 @@ The verifier reads only the current function's operations, operands, arguments,
 register assignments, and clobber masks. It neither imports the allocator nor
 uses its liveness, flow events, spill records, or original-value maps.
 
+A block's properties must be `None` or an instance of `MIBlockProperties`
+(including subclasses). That object owns alignment, landing-pad information
+and successor probabilities. The verifier checks explicit probability tuples
+against the outgoing edge count and their normalized sum; replacing a
+terminator's operation properties does not replace the block's metadata.
+
 Each operand is checked once to be in its value's use list: the generic
 `check_op_operand()` does it, and MIR's own operand check adds only the
 register constraint and tie. Scanning a use list for every one of its n uses

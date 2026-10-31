@@ -65,7 +65,7 @@ shaped the way they are, and what is left:
 | `doc/induction.md` | The fixed loop counter rewrites that strength reduction replaced for x86: rotating updates, counting down to the exit |
 | `doc/strength_reduction.md` | LLVM's loop strength reduction and our port of it: analysis, uses, formulas, the x86 policy, checking decisions against LLVM, what is left |
 | `doc/placement.md` | Code placement: hoisting, sinking, what is pinned |
-| `doc/branch_probability.md` | Static branch probabilities: LLVM's BranchProbabilityInfo ported, carried on MIR terminators, consumers, what is left, timing risks |
+| `doc/branch_probability.md` | Static branch probabilities: LLVM's BranchProbabilityInfo ported, stored on MIR blocks, consumers, what is left, timing risks |
 | `doc/demand_placement.md` | Shared demand placement: convex hulls, SCCs, budgets, and frequency costs |
 | `doc/x86_placement.md` | x86 property copying for demand placement |
 | `doc/ssa_construction.md` | Lazy SSA construction: variable maps, sealing predecessors, edge inputs, and trivial argument removal |

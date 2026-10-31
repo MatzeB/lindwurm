@@ -258,8 +258,9 @@ becomes an attribute:
 - `!unpredictable` becomes `unpredictable=true` on `g.br` and `g.select`;
 - `!nonnull` becomes `nonnull=true`, and `!range` its bounds, `range=(...)`;
 - `!prof` and the static heuristics on a select become
-  `successor_probabilities` on `g.select`, computed in `llvm2mir` while the
-  LLVM condition is at hand, as for terminators.
+  a `probabilities` attribute on `g.select`, computed in `llvm2mir` while
+  the LLVM condition is at hand. Actual edge probabilities belong to the
+  block's `MIBlockProperties`.
 
 `!dbg` copies are dropped until debug information is emitted.
 

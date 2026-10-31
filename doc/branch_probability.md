@@ -158,21 +158,24 @@ prices every rotation. (There is no `CompleteLoopWeight` in LLVM.)
   graph (`analysis/branch_probability.py`, like `block_frequency.py`); the
   facts about blocks and conditions come from an adapter for LLVM IR
   (`llvm_analysis/branch_probability.py`). No x86 policy is involved.
-- **Where they live.** On the terminator, as a property of the operation:
-  `MIOperationProperties.successor_probabilities`, one numerator out of
-  2^31 per outgoing edge slot. `llvm2mir` also gives a `g.select` the
-  probabilities of a branch on its condition, from its `!prof` or the
-  heuristics, for the branch select lowering may turn it into. MIR text prints them
-  last in the operation's brackets,
+- **Where they live.** On the block, in
+  `MIBlockProperties.successor_probabilities`, one numerator out of 2^31 per
+  outgoing edge slot. Replacing a terminator or its operation properties leaves
+  them intact. `llvm2mir` also gives a `g.select` a `probabilities` attribute for
+  a future branch on its condition, from its `!prof` or the heuristics. That
+  stays select metadata until lowering creates edges and assigns their block
+  probabilities. MIR text retains the existing spelling last in the
+  terminator's brackets,
   `x.JCC_1 [$x.equal, probabilities=(0x30000000, 0x50000000)]`
   (doc/mir_syntax.md). `successor_probabilities(block)` in
-  `mir/mifunction.py` reads them, and only if there is one per edge. Edge
-  slots are what CFG edits preserve: critical edge splitting keeps the slot
+  `mir/mifunction.py` reads them directly; the verifier diagnoses a tuple
+  that does not match its outgoing edges. Edge slots are what CFG edits
+  preserve: critical edge splitting keeps the slot
   of the split edge, block layout retargets edges in place, and a pass that
   splits a block (select lowering, masked memory, cmov conversion, branch
-  condition splitting) moves the terminator with its edges, probabilities
-  included. Late combining rewrites arithmetic without replacing branch
-  terminators. Return duplication replaces unconditional jumps with copies
+  condition splitting) moves the probabilities explicitly with the outgoing
+  edges. Shared suffix splits use `move_successor_probabilities()`. Late
+  combining rewrites arithmetic without replacing branch terminators. Return duplication replaces unconditional jumps with copies
   of single-successor returns or tail calls; conditional predecessor
   branches retain their terminators and ordered probability slots. Such
   single-successor terminators need no explicit tuple: their probability

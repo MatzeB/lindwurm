@@ -82,6 +82,8 @@ from mir.mifunction import (
     MIFunction,
     block_address,
     is_landing_pad,
+    set_successor_probabilities,
+    successor_probabilities,
 )
 from mir.mioperation import (
     IS_CALL,
@@ -226,6 +228,7 @@ def _copy_into(
             add_mi_operand(
                 clone, copy(constraint), mapping.get(operand.value, operand.value)
             )
+    set_successor_probabilities(predecessor, successor_probabilities(block))
     for edge in block.outs:
         predecessor.add_successor(
             edge.dest,

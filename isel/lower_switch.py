@@ -600,6 +600,7 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
             names,
             masses=masses,
         )
+        set_successor_probabilities(block, None)
         for edge in tuple(block.outs):
             remove_edge(edge)
         invalidate_operation(switch)

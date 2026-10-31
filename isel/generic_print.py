@@ -40,7 +40,11 @@ from llvm_print.print import print_type as llvm_print_type
 from llvm_print.print import print_type_and_value
 from mir.mifunction import MIFunction
 from mir.mistate import StateType
-from mir.print import format_register_type, format_successor_probabilities
+from mir.print import (
+    format_probabilities,
+    format_register_type,
+    format_successor_probabilities,
+)
 from mir.print import print_context as mir_print_context
 from mir.print import print_type as mir_print_type
 from mir.scan import (
@@ -227,6 +231,7 @@ def in_module_data(operation: Operation, symbol: GlobalValue) -> bool:
 
 
 def print_attributes(out: PrintContext, operation: Operation) -> None:
+    details: dict[str, Any]
     source = operation.properties
     # A constant's value or encoding is its only property, so it has no key.
     if isinstance(source, ops.IConstProperties):
@@ -268,8 +273,13 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
             details["flags"] = tuple(
                 name for flag, name in FLAG_KEYWORDS.items() if flags & flag
             )
+    select_probabilities = details.pop("probabilities", None)
     parts = [f"{key}={_format_value(value)}" for key, value in details.items()]
-    probabilities = format_successor_probabilities(operation)
+    probabilities = (
+        format_probabilities(select_probabilities)
+        if select_probabilities is not None
+        else format_successor_probabilities(operation)
+    )
     if probabilities is not None:
         parts.append(probabilities)
     if parts:

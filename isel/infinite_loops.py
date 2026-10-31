@@ -21,7 +21,12 @@ from ir.mutate import invalidate_operation
 from llvm_ir.types import typ_void
 from mir.critical_edges import split_edge
 from mir.infinite_loops import LOOP_INFINITE, NEVER_PROBABILITY
-from mir.mifunction import MIFunction, get_value_name, set_value_name
+from mir.mifunction import (
+    MIFunction,
+    get_value_name,
+    set_successor_probabilities,
+    set_value_name,
+)
 from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType, type_state
 
@@ -117,7 +122,6 @@ def _never_taken_exit(function: MIFunction, block: Block) -> None:
     never_state = never.add_argument(type_state)
     block.add_successor(never).add_operand(state)
     emit(never, ops.I_Unreachable, typ_void, (never_state,))
-    branch.properties.successor_probabilities = (
-        (1 << 31) - NEVER_PROBABILITY,
-        NEVER_PROBABILITY,
+    set_successor_probabilities(
+        block, ((1 << 31) - NEVER_PROBABILITY, NEVER_PROBABILITY)
     )

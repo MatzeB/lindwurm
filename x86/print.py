@@ -172,7 +172,7 @@ def print_attributes(out: PrintContext, operation: Operation) -> None:
     for field in fields(properties):
         name = field.name
         # The parallel operand constraints already print next to the operands.
-        if name in ("operand_constraints", "successor_probabilities"):
+        if name == "operand_constraints":
             continue
         parts.append(_property_str(field, getattr(properties, name), function))
     probabilities = format_successor_probabilities(operation)

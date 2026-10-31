@@ -14,7 +14,7 @@ from enum import IntEnum
 from io import StringIO
 from typing import TextIO
 
-from ir.ir import Block, Operation, Type, Value, value_block
+from ir.ir import TERMINATOR, Block, Operation, Type, Value, value_block
 from ir.names import format_name
 from ir.print import PrintContext, print_block, print_operation
 from llvm_ir.globals import GlobalVariable
@@ -27,6 +27,7 @@ from .exceptions import ClauseKind, LandingPadActions
 from .jump_table import jump_tables
 from .mifunction import (
     FUNCTION_PROPERTY_KEYWORDS,
+    MIBlockProperties,
     MIFunction,
     block_address,
     block_alignment,
@@ -176,14 +177,20 @@ def print_type(out: PrintContext, type: Type) -> None:
         _print_contents_type(out, type)
 
 
-def format_successor_probabilities(operation: Operation) -> str | None:
-    """`probabilities=(0x7c000000, 0x04000000)`, which goes last in a
-    terminator's brackets, or None if it has none."""
-    probabilities = getattr(operation.properties, "successor_probabilities", None)
-    if probabilities is None:
-        return None
+def format_probabilities(probabilities: tuple[int, ...]) -> str:
     numerators = ", ".join(f"0x{numerator:08x}" for numerator in probabilities)
     return f"probabilities=({numerators})"
+
+
+def format_successor_probabilities(operation: Operation) -> str | None:
+    """Print block edge metadata in its existing terminator-bracket spelling."""
+    properties = operation.block.properties
+    if not operation.has_trait(TERMINATOR) or not isinstance(
+        properties, MIBlockProperties
+    ):
+        return None
+    probabilities = properties.successor_probabilities
+    return format_probabilities(probabilities) if probabilities is not None else None
 
 
 def _type_info(name: str | None) -> str:

@@ -99,6 +99,7 @@ from mir.mifunction import (
     DYNAMIC_STACK,
     FRAME_ADDRESS_TAKEN,
     MIFunction,
+    set_successor_probabilities,
     successor_probabilities,
 )
 from mir.mifunction import (
@@ -2141,8 +2142,8 @@ def _isel_call(
         )
     if invoke:
         # Normal destination, then landing pad: the generic invoke's order.
-        properties.successor_probabilities = successor_probabilities(
-            g.value_block(llvm_call)
+        set_successor_probabilities(
+            block, successor_probabilities(g.value_block(llvm_call))
         )
     returned_types = _isel_eh.abi_parts(llvm_function_type.return_type) or (
         llvm_function_type.return_type,
@@ -3181,7 +3182,7 @@ def _isel_loop_infinite(ctx: X86ISel, source: Operation) -> None:
     for edge in source_block.outs:
         _isel_jumptarget(ctx, source_block, edge.dest)
     properties = MIOperationProperties()
-    properties.successor_probabilities = successor_probabilities(source_block)
+    set_successor_probabilities(block, successor_probabilities(source_block))
     new_mi_operation(LOOP_INFINITE, block, properties)
 
 
@@ -3206,7 +3207,7 @@ def _isel_br(ctx: X86ISel, llvm_br: Operation) -> None:
         _isel_jumptarget(ctx, source_block, llvm_false_block)
         properties = I_JCC_1.properties_type(cond=ccode)
         # The edges are in the generic branch's order.
-        properties.successor_probabilities = successor_probabilities(source_block)
+        set_successor_probabilities(block, successor_probabilities(source_block))
         operation = new_mi_operation(I_JCC_1, block, properties)
         add_reg_op(operation, I_JCC_1.OP_EFLAGS, eflags)
 
@@ -3221,7 +3222,7 @@ def _isel_indirect_br(ctx: X86ISel, llvm_indirect_br: Operation) -> None:
     for edge in source_block.outs:
         _isel_jumptarget(ctx, source_block, edge.dest)
     properties = I_JMP64r.properties_type()
-    properties.successor_probabilities = successor_probabilities(source_block)
+    set_successor_probabilities(block, successor_probabilities(source_block))
     jump = new_mi_operation(I_JMP64r, block, properties)
     _isel_reg_op(ctx, jump, I_JMP64r.OP_dst, llvm_indirect_br.operands[0].value)
 

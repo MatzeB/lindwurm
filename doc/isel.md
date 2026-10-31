@@ -981,8 +981,9 @@ Generic opcodes retain semantic operands. Their property type defaults to
 `FConstProperties`. Other constant/global/metadata payloads use
 `LLVMSourceProperties`. Undef/poison use empty `MIOperationProperties` with
 no semantic payload. All property classes derive from `MIOperationProperties`,
-which owns operand constraints and successor probabilities; opcode construction
-checks that inheritance, and the verifier checks each operation's property type.
+which owns operand constraints. Successor probabilities belong to
+`MIBlockProperties` instead. Opcode construction checks property-class
+inheritance, and the verifier checks each operation's property type.
 They do not acquire the `MI_OPERATION` trait, which marks operations whose
 operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the

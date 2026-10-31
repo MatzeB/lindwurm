@@ -22,6 +22,7 @@ from mir.jump_table import block_jump_table, set_block_jump_table
 from mir.mifunction import (
     MIFunction,
     has_no_edge_hoist,
+    move_successor_probabilities,
     set_no_edge_hoist,
     set_successor_probabilities,
     set_value_name,
@@ -197,6 +198,7 @@ def _lower(
     for operation in tuple(block.operations):
         if operation in moved:
             _move(operation, merge)
+    move_successor_probabilities(block, merge)
     for edge in tuple(block.outs):
         set_edge_source(edge, merge)
     if (table := block_jump_table(block)) is not None:
@@ -245,7 +247,7 @@ def _lower(
             destination, (state, value) if destination is merge else (state,)
         )
     # What llvm2mir found for a branch on the select's condition.
-    set_successor_probabilities(block, g.successor_probabilities(select))
+    set_successor_probabilities(block, g.select_probabilities(select))
     replace_uses_with(select.results[0], result)
     name = ctx.function.value_names.pop(select.results[0], None)
     if name is not None:

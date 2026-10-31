@@ -17,7 +17,7 @@ from ir.mutate import set_edge_source
 from isel.rewrite import state_operand, state_result
 from mir.arbitrary import is_arbitrary
 from mir.jump_table import block_jump_table, set_block_jump_table
-from mir.mifunction import MIFunction, set_value_name
+from mir.mifunction import MIFunction, move_successor_probabilities, set_value_name
 from mir.mistate import StateType, type_state
 from mir.state_join import join_states
 
@@ -84,6 +84,7 @@ def split_after(
             block.operations.remove(current)
             current.block = final
             final.operations.append(current)
+    move_successor_probabilities(block, final)
     for edge in tuple(block.outs):
         set_edge_source(edge, final)
     if (table := block_jump_table(block)) is not None:

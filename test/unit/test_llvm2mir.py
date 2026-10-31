@@ -663,7 +663,7 @@ def test_instruction_snapshot_keeps_interpreted_metadata() -> None:
     assert g.attr(value, "range") == (0, 10) and g.attr(value, "align") == 4
     assert g.attr(pointer, "nonnull")
     assert g.attr(select, "unpredictable")
-    assert g.successor_probabilities(select) == (1 << 29, 3 << 29)
+    assert g.select_probabilities(select) == (1 << 29, 3 << 29)
     out = StringIO()
     print_function(print_context(out), function)
     text = out.getvalue()
