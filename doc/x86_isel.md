@@ -904,7 +904,14 @@ the linker rewrites it in place into initial or local exec when it can.
 
 `lower_x86_mir()` ends with `lower_thread_locals()`, which replaces each
 `I_ThreadLocal` by operations of `x86/generic_ops.py`, all without operands
-and pure:
+and pure. They declare `MIOperationName` schemas just like generic MIR:
+`ThreadPointerProperties` holds the segment-folding hint,
+`TLSSymbolProperties` holds the referenced symbol, and `TLSOffsetProperties`
+adds the existing LLVM `ThreadLocalMode`. Symbol-bearing records expose their
+references to module-data capture; they retain no attribute dictionary or
+source chain. Their MIR spellings stay unchanged. Floating-point preparation
+operations in the same module use empty `MIOperationProperties`, with their
+mask constants carried in SSA operands.
 
 - local and initial exec: `I_PtrAdd(I_X86ThreadPointer, I_X86TLSOffset)`;
 - local dynamic: `I_PtrAdd(I_X86TLSModuleBase, I_X86TLSOffset)`;

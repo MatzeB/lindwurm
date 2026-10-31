@@ -155,12 +155,6 @@ def test_builders_copy_only_same_opcode_and_reject_unknown_fields(
     with pytest.raises(AttributeError, match="unexpected_field"):
         set_attribute(anchor, "unexpected_field", True)
     assert ops.generic_properties(ops.I_Freeze, {}, anchor) == MIOperationProperties()
-    # A shared record class does not make fields meaningful on other opcodes.
-    foreign = Operation(
-        ops.I_FNeg, anchor.block, ops.GenericAttributes(source=properties)
-    )
-    for key in ("indices", "cleanup", "clauses", "unwinds_to_caller", "unpredictable"):
-        assert g.attr(foreign, key) is None
 
 
 def test_different_indexed_opcode_requires_its_own_path() -> None:

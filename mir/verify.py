@@ -53,6 +53,7 @@ from isel.generic_ops import (
     BranchProperties,
     CatchSwitchProperties,
     CompareProperties,
+    DbgRecordProperties,
     FenceProperties,
     FNegProperties,
     GatherProperties,
@@ -61,6 +62,7 @@ from isel.generic_ops import (
     I_AtomicCmpXchg,
     I_AtomicRMW,
     I_CatchSwitch,
+    I_DbgRecord,
     I_ExtractInteger,
     I_Fence,
     I_FNeg,
@@ -595,22 +597,6 @@ _LLVM_FUNCTION_PARTS = (Instruction, BasicBlock, Argument)
 _NATIVE_CONSTANTS = (ConstantInt, ConstantFP, UndefValue)
 
 
-def _check_no_llvm_function_parts(ctx: MIVerifyContext, properties: object) -> None:
-    """Payloads are constants, globals of the module's data or inline asm,
-    and attributes are values; neither is an instruction, a block or an
-    argument of an LLVM function, along any chain of properties."""
-    while properties is not None:
-        found = [getattr(properties, "value", None)]
-        attributes = getattr(properties, "attributes", None)
-        if isinstance(attributes, dict):
-            found.extend(attributes.values())
-        for value in found:
-            if isinstance(value, _LLVM_FUNCTION_PARTS):
-                ctx.error(f"MIR refers to part of an LLVM function: {type(value)}")
-                return
-        properties = getattr(properties, "source", None)
-
-
 def _check_atomic_access(
     ctx: MIVerifyContext, properties: AtomicAccessProperties
 ) -> None:
@@ -631,8 +617,9 @@ def _check_operation(
         check_operation_structure(ctx, block, operation, is_last)
 
         properties = operation.properties
-        _check_no_llvm_function_parts(ctx, properties)
         payload = getattr(properties, "value", None)
+        if isinstance(payload, _LLVM_FUNCTION_PARTS):
+            ctx.error(f"MIR refers to part of an LLVM function: {type(payload)}")
         if isinstance(payload, _NATIVE_CONSTANTS):
             ctx.error(
                 f"{type(payload).__name__} payload: integer, floating-point, "
@@ -647,6 +634,11 @@ def _check_operation(
                 f"expected {name.properties_type}"
             )
             return
+
+        if name is I_DbgRecord:
+            kind = operation.props(DbgRecordProperties).kind
+            if not isinstance(kind, str) or not kind:
+                ctx.error("Debug record kind must be a nonempty string")
 
         if name is I_Gather:
             properties = operation.props(GatherProperties)

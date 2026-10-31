@@ -52,9 +52,9 @@ below).
   them, and constants whose operands are such globals. Integers,
   floating-point values, undef and poison have no payload: `g.iconst`,
   `g.fconst`, `g.undef` and `g.poison` define them.
-- Origin chains. `GenericAttributes.source`, `LLVMSourceProperties.value` and
-  `GeneratedSource.origin` lead to the LLVM instruction an operation came
-  from. `g.attr()` falls through to its fields.
+- Historical origin chains led to the LLVM instruction an operation came
+  from, and attribute queries fell through to its fields. These chains have
+  since been removed in favor of declared typed property records.
 - Driver arguments. `state.layout` is a `DataLayout` from the LLVM module
   and `state.policy` is computed from the LLVM function. Both are passed
   beside the MIR function. `MIFunction.target` is not set until capture.
@@ -97,8 +97,8 @@ symbols are missing.
 These are all places where `g.attr()` or a payload read sees more than the
 printer writes, so a capture compiles differently from the pipeline:
 
-- `g.attr()` ignores `GenericAttributes.kind` and falls through to the
-  anchor instruction. The I_FMul and I_FAdd that `expand_fmuladd` makes
+- The former dynamic attribute reader ignored its opcode tag and fell
+  through to the anchor instruction. The I_FMul and I_FAdd that `expand_fmuladd` makes
   read the fast-math flags of the `llvm.fmuladd` call, and a `g.ptr_add`
   split off a GEP reads the GEP's `inbounds`/`nuw`. The printer drops both.
 - `generic_rewrite._known_defined` reads `return_attributes` only from a
@@ -245,9 +245,9 @@ external declaration, as the parser does today.
 
 `llvm2mir` copies each instruction's fields into the operation's declared
 property schema; instructions with no semantic properties use plain
-`MIOperationProperties`. The remaining dynamic schemas explicitly use
-`GenericAttributes`, keeping only values that differ from the defaults.
-These are snapshots, not links. The fields are those the printer writes
+`MIOperationProperties`. All schemas are typed records, including the debug
+record name. These are snapshots, not links; no dictionary or provenance
+chain remains. The fields are those the printer writes
 today: `flags`, `align`, `ordering`, `volatile`, call attributes, GEP flags,
 predicates. A derived operation gets what its builder gives it and nothing
 by fall-through: `expand_fmuladd` passes the flags on explicitly, and the

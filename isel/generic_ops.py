@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, cast
 
 from ir.ir import KEEP, TERMINATOR, Operation, OperationName, Trait
 from llvm_ir import instructions as llvm_instructions
@@ -73,29 +73,10 @@ class LLVMSourceProperties(MIOperationProperties):
 
 
 @dataclass(slots=True)
-class GenericAttributes(MIOperationProperties):
-    attributes: dict[str, Any] = field(default_factory=dict)
-    source: object = field(default=None, repr=False)
-    #: The operation the attributes were parsed for. Like an LLVM
-    #: instruction's fields, they say nothing about an operation of another
-    #: kind that a pass builds on them.
-    kind: OperationName | None = field(default=None, repr=False)
+class DbgRecordProperties(MIOperationProperties):
+    """The frontend debug-record name; metadata arguments remain SSA operands."""
 
-    def symbol_references(
-        self, kind: OperationName
-    ) -> Iterable[GlobalValue | SymbolName]:
-        """The globals that the attributes of an operation of `kind` name,
-        as the printer writes them: those kept for that kind or for any,
-        objects in constants and names in `symbol`."""
-        attributes: GenericAttributes | object = self
-        while isinstance(attributes, GenericAttributes):
-            if attributes.kind is None or attributes.kind is kind:
-                for key, value in attributes.attributes.items():
-                    if key == "symbol" and isinstance(value, str):
-                        yield SymbolName(value)
-                    else:
-                        yield from constant_globals(value)
-            attributes = attributes.source
+    kind: str
 
 
 @dataclass(slots=True)
@@ -365,7 +346,7 @@ I_AtomicCmpXchg = _name("atomic_cmp_xchg", properties_type=AtomicCmpXchgProperti
 I_AtomicRMW = _name("atomic_rmw", properties_type=AtomicRMWProperties)
 I_Fence = _name("fence", properties_type=FenceProperties)
 ATOMIC_ACCESS_OPERATIONS = frozenset((I_AtomicCmpXchg, I_AtomicRMW))
-I_DbgRecord = _name("dbg_record", properties_type=GenericAttributes)
+I_DbgRecord = _name("dbg_record", properties_type=DbgRecordProperties)
 I_Call = _name("call", properties_type=CallProperties)
 I_BuiltinCall = _name("builtin_call", properties_type=BuiltinCallProperties)
 I_InlineAsmCall = _name("inline_asm_call", properties_type=InlineAsmCallProperties)
@@ -622,88 +603,17 @@ def generic_properties(
     attributes: dict[str, Any],
     source: object = None,
 ) -> MIOperationProperties:
-    """Build non-call instruction properties from builder/parser attributes.
+    """Build an opcode's declared record from builder/parser fields.
 
-    An operation passed as source supplies provenance for dynamic properties.
-    Typed instruction records copy fields only when rebuilding the same
-    opcode; other new operations require their own fields, with explicit
-    attributes overriding defaults or copied values. No typed instruction
-    record retains an operation or source chain. Operations declared with
-    plain MIOperationProperties reject semantic attributes and drop origins.
+    Rebuilding the same opcode copies semantic fields into a fresh record.
+    Another opcode starts from its own constructor defaults and requires
+    explicit mandatory fields. No provenance, dictionary or opcode tag is
+    stored. Constant and call helpers supply their specialized construction.
     """
-    if (
-        isinstance(name, MIOperationName)
-        and name.properties_type is MIOperationProperties
-    ):
-        return MIOperationProperties(**attributes)
-    origin = source if isinstance(source, Operation) else None
-    source = origin.properties if origin is not None else source
-    if name is I_Gather:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(GatherProperties), **attributes)
-        return GatherProperties(**attributes)
-    if name is I_AtomicCmpXchg:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(AtomicCmpXchgProperties), **attributes)
-        return AtomicCmpXchgProperties(**attributes)
-    if name is I_AtomicRMW:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(AtomicRMWProperties), **attributes)
-        return AtomicRMWProperties(**attributes)
-    if name is I_Fence:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(FenceProperties), **attributes)
-        return FenceProperties(**attributes)
-    if name is I_Select:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(SelectProperties), **attributes)
-        return SelectProperties(**attributes)
-    if name is I_FNeg:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(FNegProperties), **attributes)
-        return FNegProperties(**attributes)
-    if name in BRANCH_OPERATIONS:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(BranchProperties), **attributes)
-        return BranchProperties(**attributes)
-    if name in INDICES_OPERATIONS:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(IndicesProperties), **attributes)
-        return IndicesProperties(**attributes)
-    if name is I_LandingPad:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(LandingPadProperties), **attributes)
-        return LandingPadProperties(**attributes)
-    if name is I_CatchSwitch:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(CatchSwitchProperties), **attributes)
-        return CatchSwitchProperties(**attributes)
-    if name is I_GetElementPtr:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(GetElementPtrProperties), **attributes)
-        return GetElementPtrProperties(**attributes)
-    if name is I_Alloca:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(AllocaProperties), **attributes)
-        return AllocaProperties(**attributes)
-    if name is I_Load:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(LoadProperties), **attributes)
-        return LoadProperties(**attributes)
-    if name is I_Store:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(StoreProperties), **attributes)
-        return StoreProperties(**attributes)
-    if name in COMPARE_OPERATIONS:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(CompareProperties), **attributes)
-        return CompareProperties(**attributes)
-    if name in BINOP_OPERATIONS:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(BinOpProperties), **attributes)
-        return BinOpProperties(**attributes)
-    if name in CAST_OPERATIONS:
-        if origin is not None and origin.name is name:
-            return replace(origin.props(CastProperties), **attributes)
-        return CastProperties(**attributes)
-    return GenericAttributes(attributes=attributes, source=source)
+    if not isinstance(name, MIOperationName):
+        raise TypeError(f"No property schema for {name.name}")
+    if isinstance(source, Operation) and source.name is name:
+        return replace(source.props(MIOperationProperties), **attributes)
+    # Opcode construction validates the class; its constructor signatures
+    # vary, so properties_type is deliberately a bare type on the descriptor.
+    return cast(MIOperationProperties, name.properties_type(**attributes))

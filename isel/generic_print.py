@@ -18,26 +18,9 @@ from isel import generic_ops as ops
 from isel.generic_ops import (
     DEFAULT_ATTRIBUTES,
     DEFAULT_GLOBAL_ATTRIBUTES,
-    AllocaProperties,
-    AtomicAccessProperties,
-    BinOpProperties,
-    BranchProperties,
-    CallProperties,
-    CastProperties,
-    CatchSwitchProperties,
-    CompareProperties,
-    FenceProperties,
-    FNegProperties,
-    GatherProperties,
-    GenericAttributes,
-    GetElementPtrProperties,
-    IndicesProperties,
-    LandingPadProperties,
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
-    MemoryAccessProperties,
-    SelectProperties,
 )
 from isel.generic_symbols import SYMBOL_PREFIXES
 from llvm_ir import types as lt
@@ -55,6 +38,7 @@ from llvm_print.print import print_context as llvm_context
 from llvm_print.print import print_type as llvm_print_type
 from llvm_print.print import print_type_and_value
 from mir.mifunction import MIFunction
+from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType
 from mir.print import (
     format_probabilities,
@@ -180,41 +164,19 @@ def is_default_attribute(key: str, value: Any) -> bool:
 
 
 def _attributes(operation: Operation) -> dict[str, Any]:
-    source = operation.properties
+    properties = operation.properties
     result: dict[str, Any] = {}
-    while isinstance(source, GenericAttributes):
-        if source.kind is None or source.kind is operation.name:
-            for key, value in source.attributes.items():
-                result.setdefault(key, value)
-        source = source.source
-    if isinstance(
-        operation.properties,
-        (
-            GetElementPtrProperties,
-            IndicesProperties,
-            LandingPadProperties,
-            AllocaProperties,
-            AtomicAccessProperties,
-            FenceProperties,
-            GatherProperties,
-            CallProperties,
-            CastProperties,
-            BinOpProperties,
-            BranchProperties,
-            CatchSwitchProperties,
-            CompareProperties,
-            FNegProperties,
-            SelectProperties,
-            MemoryAccessProperties,
-        ),
-    ):
+    if not isinstance(properties, LLVMSourceProperties):
+        # Native payloads print separately; every other opcode declares a
+        # dataclass schema, whose init fields are its semantic properties.
+        assert isinstance(properties, MIOperationProperties)
         result = {
-            item.name: getattr(operation.properties, item.name)
-            for item in fields(operation.properties)
+            item.name: getattr(properties, item.name)
+            for item in fields(properties)
             if item.init
             and (
                 item.default is MISSING
-                or getattr(operation.properties, item.name) != item.default
+                or getattr(properties, item.name) != item.default
             )
         }
     # The width only says something where the types do not; it prints as

@@ -382,7 +382,8 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   corresponding `CallProperties` classes in `isel/generic_ops.py`.
   Operations fully described by operands, result types and edges use plain
   `MIOperationProperties`; they reject semantic attributes and retain no origin
-  chain. `GenericAttributes` is explicit on the remaining dynamic schemas.
+  chain. Debug records use `DbgRecordProperties`; all generic opcodes have
+  declared schemas, with no dynamic property dictionaries or origin chains.
   `op.props(PropertiesType)` checks `isinstance` and
   returns the existing properties with the requested static type. Use it
   instead of repeating a property read and a narrowing assertion. When opcode

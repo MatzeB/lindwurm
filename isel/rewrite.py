@@ -18,24 +18,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
-    AllocaProperties,
-    AtomicAccessProperties,
-    BinOpProperties,
-    BranchProperties,
-    CallProperties,
-    CastProperties,
-    CatchSwitchProperties,
-    CompareProperties,
-    FenceProperties,
-    FNegProperties,
-    GatherProperties,
-    GenericAttributes,
-    GetElementPtrProperties,
-    IndicesProperties,
-    LandingPadProperties,
     LLVMValueType,
-    MemoryAccessProperties,
-    SelectProperties,
     constant_operation_name,
     constant_properties,
     generic_properties,
@@ -47,7 +30,6 @@ from llvm_ir.function import Function
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, PointerType, Type, typ_void
-from mir.mioperation import MIOperationProperties
 from mir.mistate import StateType, type_state
 
 
@@ -172,37 +154,7 @@ def _append_operation(block: Block, operation: Operation) -> None:
 def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
     operation = g.defining_op(value)
     assert operation is not None
-    properties = operation.properties
-    if type(properties) is MIOperationProperties:
-        setattr(properties, name, item)
-        return
-    if isinstance(
-        properties,
-        (
-            GetElementPtrProperties,
-            IndicesProperties,
-            LandingPadProperties,
-            AllocaProperties,
-            AtomicAccessProperties,
-            FenceProperties,
-            GatherProperties,
-            CallProperties,
-            CastProperties,
-            BinOpProperties,
-            BranchProperties,
-            CatchSwitchProperties,
-            CompareProperties,
-            FNegProperties,
-            SelectProperties,
-            MemoryAccessProperties,
-        ),
-    ):
-        setattr(properties, name, item)
-        return
-    if not isinstance(properties, GenericAttributes):
-        properties = GenericAttributes(source=properties)
-        operation.properties = properties
-    properties.attributes[name] = item
+    setattr(operation.properties, name, item)
 
 
 def declare_function(

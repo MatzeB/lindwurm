@@ -71,7 +71,7 @@ from mir.mistate import type_state
 from mir.state_join import join_states
 
 from . import generic_ops as ops
-from .generic_ops import GenericAttributes, LLVMSourceProperties, LLVMValueType
+from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .generic_print import OMIT_FIELDS, is_default_attribute
 from .state import (
     StateJoinRef,
@@ -831,8 +831,6 @@ def llvm2mir(
             if operation.name in ops.CALL_OPERATIONS
             else ops.generic_properties(operation.name, attributes)
         )
-        if isinstance(properties, GenericAttributes):
-            properties.kind = operation.name
         if isinstance(instruction, Select):
             # For the branch a select may become, while its LLVM condition is
             # at hand.

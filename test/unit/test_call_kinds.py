@@ -51,7 +51,6 @@ def test_call_kinds_properties_and_roundtrip() -> None:
     direct, indirect, builtin, assembly = calls
     for call in calls:
         assert isinstance(call.properties, CallProperties)
-        assert not isinstance(call.properties, ops.GenericAttributes)
         assert not hasattr(call.properties, "source")
         assert not hasattr(call.properties, "kind")
         assert isinstance(call.name, MIOperationName)

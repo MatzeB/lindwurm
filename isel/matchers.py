@@ -24,27 +24,12 @@ from ir.ir import (
 from isel import generic_ops as ops
 from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
 from isel.generic_ops import (
-    AllocaProperties,
-    AtomicCmpXchgProperties,
-    AtomicRMWProperties,
-    BinOpProperties,
-    BranchProperties,
     BuiltinCallProperties,
     CallProperties,
-    CastProperties,
-    CatchSwitchProperties,
-    CompareProperties,
-    FenceProperties,
-    FNegProperties,
-    GatherProperties,
-    GenericAttributes,
     GetElementPtrProperties,
-    IndicesProperties,
-    LandingPadProperties,
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
-    MemoryAccessProperties,
     SelectProperties,
 )
 from llvm_ir.constants import Constant, ConstantInt
@@ -157,120 +142,11 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
         return getattr(value, name, default)
     operation = defining_op(value)
     assert operation is not None
-    source = operation.properties
-    # As the printer: attributes kept for an operation of another kind, such
-    # as those of the anchor a rewrite emitted an operation for, do not hold.
-    kind = operation.name
-    while isinstance(source, GenericAttributes):
-        if (source.kind is None or source.kind is kind) and name in source.attributes:
-            return source.attributes[name]
-        source = source.source
-    if isinstance(source, GatherProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_Gather
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, AtomicCmpXchgProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_AtomicCmpXchg
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, AtomicRMWProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_AtomicRMW
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, FenceProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_Fence
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, SelectProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_Select
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, FNegProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_FNeg
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, BranchProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind in ops.BRANCH_OPERATIONS
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, IndicesProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind in ops.INDICES_OPERATIONS
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, LandingPadProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_LandingPad
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, CatchSwitchProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_CatchSwitch
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, GetElementPtrProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_GetElementPtr
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, AllocaProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind is ops.I_Alloca
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, MemoryAccessProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind in ops.MEMORY_OPERATIONS
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, CompareProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind in ops.COMPARE_OPERATIONS
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, BinOpProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind in ops.BINOP_OPERATIONS
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, CastProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind in ops.CAST_OPERATIONS
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, CallProperties):
-        return (
-            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
-            if kind in ops.CALL_OPERATIONS
-            else _DEFAULT_ATTRIBUTES.get(name, default)
-        )
-    if isinstance(source, LLVMSourceProperties):
-        # A payload: a constant, a global of the module's data, inline asm.
-        source = source.value
-    return getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+    properties = operation.properties
+    if isinstance(properties, LLVMSourceProperties):
+        # A payload: a constant or a global of the module's data.
+        properties = properties.value
+    return getattr(properties, name, _DEFAULT_ATTRIBUTES.get(name, default))
 
 
 def data_inputs(operation: Operation) -> list[Value]:

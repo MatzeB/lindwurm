@@ -132,7 +132,7 @@ below lists their canonical spellings. It includes generic helpers defined in
 | `g.cleanup_pad` |
 | `g.cleanup_ret` |
 | `g.constant` |
-| `g.dbg_record` |
+| `g.dbg_record [kind="dbg_value"]` |
 | `g.extract_element` |
 | `g.extract_integer` |
 | `g.extract_value` |

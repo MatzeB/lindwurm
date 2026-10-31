@@ -71,6 +71,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.AtomicCmpXchgProperties(AtomicOrdering.MONOTONIC, AtomicOrdering.MONOTONIC),
         g.AtomicRMWProperties("add", AtomicOrdering.MONOTONIC),
         g.FenceProperties(AtomicOrdering.ACQUIRE),
+        g.DbgRecordProperties("dbg_value"),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     second = (
@@ -93,6 +94,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.AtomicCmpXchgProperties(AtomicOrdering.MONOTONIC, AtomicOrdering.MONOTONIC),
         g.AtomicRMWProperties("add", AtomicOrdering.MONOTONIC),
         g.FenceProperties(AtomicOrdering.ACQUIRE),
+        g.DbgRecordProperties("dbg_value"),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     for left, right in zip(first, second, strict=True):
@@ -122,6 +124,7 @@ def test_generic_operation_property_types() -> None:
         g.I_AtomicCmpXchg: g.AtomicCmpXchgProperties,
         g.I_AtomicRMW: g.AtomicRMWProperties,
         g.I_Fence: g.FenceProperties,
+        g.I_DbgRecord: g.DbgRecordProperties,
         g.I_ICmp: g.CompareProperties,
         g.I_FCmp: g.CompareProperties,
         g.I_BuiltinCall: g.BuiltinCallProperties,
@@ -164,7 +167,7 @@ def test_generic_operation_property_types() -> None:
     special.update((opcode, g.CastProperties) for opcode in g.CAST_OPERATIONS)
     special.update((opcode, g.BinOpProperties) for opcode in g.BINOP_OPERATIONS)
     for opcode in g.GENERIC_OPERATION_NAMES.values():
-        assert opcode.properties_type is special.get(opcode, g.GenericAttributes)
+        assert opcode.properties_type is special[opcode]
 
 
 @pytest.mark.parametrize(
@@ -221,7 +224,7 @@ def test_emitter_rejects_unlowered_pseudo(generic: bool) -> None:
         else mioperation_name("unlowered", None, MIOperationProperties, ())
     )
     with pytest.raises(AssertionError, match=f"Unlowered operation: {opcode.name}"):
-        _emit_with(opcode)
+        _emit_with(opcode, g.DbgRecordProperties("dbg_value") if generic else None)
 
 
 def test_empty_assembly_template_is_not_an_unlowered_pseudo() -> None:
@@ -234,7 +237,9 @@ def test_no_code_pseudo_needs_no_assembly_template() -> None:
     assert "retq" in _emit_with(opcode)
 
 
-def _emit_with(opcode: MIOperationName) -> str:
+def _emit_with(
+    opcode: MIOperationName, properties: MIOperationProperties | None = None
+) -> str:
     function = parse_mir_fragment(
         StringIO("""func @example scheduled registers_assigned {
   ^entry(%s:state):
@@ -246,7 +251,14 @@ def _emit_with(opcode: MIOperationName) -> str:
     )[0]
     layout_blocks(function)
     block = function.entry()
-    block.operations.insert(0, Operation(opcode, block, opcode.properties_type()))
+    block.operations.insert(
+        0,
+        Operation(
+            opcode,
+            block,
+            properties if properties is not None else opcode.properties_type(),
+        ),
+    )
     out = StringIO()
     x86_emit_function(out, function.name, function)
     return out.getvalue()

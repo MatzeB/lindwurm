@@ -1014,8 +1014,26 @@ promises. Jump tables and successor probabilities remain block properties.
 Having no instruction flags does not always mean having no properties:
 aggregate extraction/insertion and `extract_integer` need indices, and
 exception handlers can need clause or unwind information. Their typed schemas
-are described below. Debug records are the remaining operations that explicitly
-use `GenericAttributes` until they get a schema of their own.
+are described below. Every generic opcode now declares either a typed semantic
+record or the empty common machine record.
+
+## Debug record properties
+
+`dbg_record` uses `DbgRecordProperties`, with a required nonempty `kind` string
+such as `dbg_value`, `dbg_declare`, `dbg_label` or `dbg_assign`. This is the
+frontend record name, including names added by newer LLVM versions. Metadata
+arguments stay in SSA operands, represented by `metadata_as_value` definitions.
+Their existing opaque payload and MIR-placeholder behavior is unchanged.
+The record kind prints as `kind="..."` and is checked by the MIR verifier.
+
+All generic operations now have declared property schemas. Builders use each
+opcode's constructor directly, reject unknown fields and opcodes with no
+declared schema, and typed records contain no
+attribute dictionary, source link or opcode provenance tag. Rebuilding the same
+opcode copies its semantic fields into a fresh record; other operations require
+their own fields. The generic field reader and setter read or update those
+records directly, and the verifier checks that their type matches the opcode.
+Opaque constant/global/metadata payloads remain in `LLVMSourceProperties`.
 
 ## Branch, aggregate and exception properties
 
@@ -1044,9 +1062,10 @@ existing MIR default; the edges retain their current order and meaning.
 Transfer, parsing and builders all construct these records. The verifier
 checks the booleans, index tuples and LLVM clause enums, including the number
 of clause operands. None of the records retains an attribute dictionary,
-LLVM instruction or origin chain. Matching and simplification queries expose
-the fields only for the corresponding opcode family; indices or exception
-markers cannot become attributes of another instruction through provenance.
+LLVM instruction or origin chain. Opcode declarations and verification establish
+which record applies. Builders copy fields only for the same opcode, so indices
+or exception markers cannot become attributes of another instruction through
+provenance.
 
 ## Select and floating negation properties
 
@@ -1156,7 +1175,7 @@ records scalar legalization widths.
 
 Transfer, builders and MIR text construct the same records. The verifier checks
 ordering enums, RMW names, booleans, scopes, alignment and gather scales. Opcode
-matching exposes only that opcode's fields; cloning another kind cannot inherit
+declarations establish which fields apply; cloning another kind cannot inherit
 its weak marker, operation or addressing scale. The records have no attribute
 dictionary or provenance chain. Scalarized masked accesses and memcmp expansion
 also build their typed child operations without preserving a source chain.
@@ -1232,7 +1251,7 @@ as `function_type`.
 ## Cast properties
 
 Integer, floating-point and pointer casts, including `sext_in_reg` and
-`zext_in_reg`, use `CastProperties` rather than `GenericAttributes`. Read their
+`zext_in_reg`, use `CastProperties`. Read their
 fields through `op.props(CastProperties)`. The source and destination types
 remain on the SSA operand and result; the properties do not duplicate them.
 
@@ -1266,7 +1285,7 @@ and stores the shared call schema in fields: `function_type`, `num_arguments`, `
 attributes, bundles, variadic forwarding and runtime-call status. Interpreted
 result metadata (`nonnull`, `range`) and the copied intrinsic declaration
 attributes are fields too. Attribute groups are flattened during transfer.
-There is no `GenericAttributes` dictionary, origin chain or `kind` tag on calls.
+Calls retain no dynamic dictionary, origin chain or provenance tag.
 Builders and parsing infer an omitted argument count once operands are present.
 
 `BuiltinCallProperties.callee_name` contains the full intrinsic name directly.

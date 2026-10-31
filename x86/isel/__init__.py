@@ -3656,12 +3656,13 @@ def _isel_fp_binary(ctx: X86ISel, instruction: Operation) -> Value:
 
 def _isel_fp_sign(ctx: X86ISel, instruction: Operation) -> Value:
     value, mask = g.data_inputs(instruction)
-    op = {
+    opcodes: dict[OperationName, MIOperationName] = {
         I_FloatAbs: I_ANDPSrr,
         I_FloatSign: I_ANDPSrr,
         I_FloatNeg: I_XORPSrr,
         I_FloatOr: I_ORPSrr,
-    }[instruction.name]
+    }
+    op = opcodes[instruction.name]
     operation = new_mi_operation(op, isel_parent(ctx, instruction))
     _isel_reg_op(ctx, operation, op.OP_src1, value)
     _isel_reg_op(ctx, operation, op.OP_src2, mask)

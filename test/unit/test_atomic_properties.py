@@ -141,14 +141,6 @@ def test_builders_copy_records_without_accepting_other_fields(
         set_attribute(anchor, "callee_name", "llvm.example")
     assert ops.generic_properties(ops.I_Load, {}, anchor) == ops.LoadProperties()
     assert ops.generic_properties(ops.I_Freeze, {}, anchor) == MIOperationProperties()
-    # Sharing common atomic fields does not transfer another opcode's meaning.
-    foreign = Operation(
-        ops.I_DbgRecord, anchor.block, ops.GenericAttributes(source=properties)
-    )
-    assert g.attr(foreign, "sync_scope") is None
-    assert g.attr(foreign, "weak") is None
-    assert g.attr(foreign, "operation") is None
-    assert g.attr(foreign, "scale") is None
 
 
 @pytest.mark.parametrize("operation", sorted(ATOMIC_RMW_OPERATIONS))

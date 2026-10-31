@@ -21,7 +21,6 @@ from isel.calls import build_call_properties
 from isel.generic_ops import (
     DEFAULT_GLOBAL_ATTRIBUTES,
     CallProperties,
-    GenericAttributes,
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
@@ -661,8 +660,6 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
             properties = ops.generic_properties(name, values)
         except TypeError as error:
             raise parse.fail(str(error)) from error
-        if isinstance(properties, GenericAttributes):
-            properties.kind = name
     if probabilities is not None:
         if name is ops.I_Select:
             assert isinstance(properties, ops.SelectProperties)
