@@ -10,7 +10,8 @@ from __future__ import annotations
 from ir.ir import OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
-from llvm_ir.types import VectorType
+from llvm_ir.constants import ConstantInt, ConstantVector
+from llvm_ir.types import IntegerType, VectorType
 from mir.mioperation import MIOperationName
 from x86.gen import instructions as ins
 from x86.gen.features import X86Feature
@@ -118,3 +119,78 @@ def variable_shift_opcode(
     if width == 16 and X86Feature.FeatureBWI in features:
         return _AVX512_WORD.get(name)
     return None
+
+
+# Rotates of dword and qword lanes, AVX-512F with VL: by an immediate and by
+# each lane's own count, left for `fshl`, right for `fshr`.
+_ROTATES = {
+    ("fshl", 32, True): ins.I_VPROLDZ128ri,
+    ("fshl", 64, True): ins.I_VPROLQZ128ri,
+    ("fshr", 32, True): ins.I_VPRORDZ128ri,
+    ("fshr", 64, True): ins.I_VPRORQZ128ri,
+    ("fshl", 32, False): ins.I_VPROLVDZ128rr,
+    ("fshl", 64, False): ins.I_VPROLVQZ128rr,
+    ("fshr", 32, False): ins.I_VPRORVDZ128rr,
+    ("fshr", 64, False): ins.I_VPRORVQZ128rr,
+}
+
+# Shifts by an immediate of word, dword and qword lanes, SSE2: left, then
+# logical right.
+_IMMEDIATE_SHIFTS = {
+    16: (ins.I_PSLLWri, ins.I_PSRLWri),
+    32: (ins.I_PSLLDri, ins.I_PSRLDri),
+    64: (ins.I_PSLLQri, ins.I_PSRLQri),
+}
+
+
+def splat_count(value: Value) -> int | None:
+    """The integer every lane of a constant vector holds, if one does."""
+    constant = g.payload(value) if g.matches(value, ops.I_Constant) else None
+    if not isinstance(constant, ConstantVector):
+        return None
+    lanes = {
+        lane.value if isinstance(lane, ConstantInt) else None
+        for lane in constant.operands
+    }
+    return lanes.pop() if len(lanes) == 1 and None not in lanes else None
+
+
+def funnel_shift_form(
+    kind: str,
+    typ: VectorType,
+    first: Value,
+    second: Value,
+    count: Value,
+    features: X86Feature,
+) -> tuple[MIOperationName, int | None] | tuple[str, int] | None:
+    """How a vector `llvm.fshl`/`llvm.fshr` is selected, as LLVM's x86
+    lowering does, or None to take it apart lane by lane:
+
+    - a rotate (both data inputs the same) of dword or qword lanes with
+      AVX-512F and VL: VPROL/VPROR with the count modulo the width as an
+      immediate where all lanes have the same constant one, VPROLV/VPRORV
+      with each lane's count otherwise; the instruction and the immediate;
+    - a constant count the same in all lanes, of word, dword or qword
+      lanes: "shifts" and that count modulo the width, for two shifts by
+      an immediate and an OR.
+    """
+    if kind not in ("fshl", "fshr") or not isinstance(typ.element_type, IntegerType):
+        return None
+    width = typ.element_type.bits
+    constant = splat_count(count)
+    amount = None if constant is None else constant % width
+    if (
+        first is second
+        and width in (32, 64)
+        and X86Feature.FeatureAVX512 in features
+        and X86Feature.FeatureVLX in features
+    ):
+        return _ROTATES[kind, width, amount is not None], amount
+    if amount is not None and width in _IMMEDIATE_SHIFTS:
+        return "shifts", amount
+    return None
+
+
+def immediate_shifts(width: int) -> tuple[MIOperationName, MIOperationName]:
+    """SSE2's left and logical right shift by an immediate of `width` lanes."""
+    return _IMMEDIATE_SHIFTS[width]

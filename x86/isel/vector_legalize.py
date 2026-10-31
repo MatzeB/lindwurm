@@ -79,6 +79,7 @@ from x86.isel.vector import (
     require_vector_features,
 )
 from x86.isel.vector_shifts import (
+    funnel_shift_form,
     scalar_splat,
     uniform_shift_opcode,
     variable_shift_opcode,
@@ -180,10 +181,16 @@ def _native_intrinsic(operation: Operation, name: str, features: X86Feature) -> 
     FMA3 (without, its lanes call `fma()` or `fmaf()`), with SSE4.1
     the floating roundings of `ROUNDING_IMMEDIATES`, integer bitreverse
     with GFNI or SSSE3, integer ctpop, ctlz and cttz, integer abs and
-    min/max where the CPU has the lane width and signedness, and byte/word
-    saturating addition and subtraction. Selection checks the rest.
+    min/max where the CPU has the lane width and signedness, byte/word
+    saturating addition and subtraction, and funnel shifts that are
+    rotates with AVX-512VL or have a constant count (`funnel_shift_form()`).
+    Selection checks the rest.
     """
     typ = g.call_properties(operation).function_type.return_type
+    kind = name.removeprefix("llvm.").split(".")[0]
+    if isinstance(typ, VectorType) and kind in ("fshl", "fshr"):
+        first, second, count = g.call_arguments(operation)
+        return funnel_shift_form(kind, typ, first, second, count, features) is not None
     if (
         isinstance(typ, VectorType)
         and isinstance(typ.element_type, IntegerType)

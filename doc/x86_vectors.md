@@ -255,7 +255,11 @@ Implemented operations:
   extensions, shifts by constants, masks, other logic and sums, a few
   operations deep. The factors' low dwords then hold their whole values,
   so this removes cross-product arithmetic without changing their meaning.
-  A power-of-two constant factor stays a shift. Factors without a proven
+  A power-of-two constant factor stays a shift. Other factors are
+  AVX-512DQ's VPMULLQ where the CPU has it with VL, as LLVM selects it
+  wherever it is legal, reading a whole-register load or constant from
+  memory; LLVM's IFMA alternative on CPUs with a slow VPMULLQ
+  (`TuningSlowPMULLQ`) is not done. Without it, factors without a proven
   common dword interpretation retain modulo-i64 multiplication; the bounds
   do not follow broadcasts of scalars yet, whose bits LLVM's analysis
   reads. Native dword multiplication tries its memory form before
@@ -305,6 +309,16 @@ Implemented operations:
   `132`/`231` forms retie the dying factor or addend, and memory `213`
   forms can swap their register factors. Both-live inputs retain the
   required copy (see `doc/x86_isel.md`).
+- Funnel shifts (`llvm.fshl`/`llvm.fshr`) as LLVM's x86 lowering selects
+  them (`funnel_shift_form()` in x86/isel/vector_shifts.py): a rotate of
+  dword or qword lanes, both data inputs the same, is AVX-512F's VPROL or
+  VPROR with an immediate where every lane has the same constant count,
+  VPROLV or VPRORV with each lane's count otherwise, given VL; other
+  funnels with such a constant count, of word, dword or qword lanes, are
+  two shifts by an immediate and an OR with SSE2, a count that is a
+  multiple of the width one input. The rest go lane by lane. A rotate's
+  lane counts from a load fold into its memory form; constant counts do
+  not yet, the call being in the state chain.
 - Packed integer add/subtract, and/or/xor, and 16-bit multiply. Bytes
   multiply as words: each half unpacked, PMULLW, the low bytes masked and
   packed back with PACKUSWB, as LLVM does. Low-32-bit

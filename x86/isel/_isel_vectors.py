@@ -77,7 +77,13 @@ from .integer_minmax import abs_opcode, clamp_bounds, minmax_opcode, unsigned_bo
 from .integer_multiply import PMADD_INTRINSICS, qword_product_opcode
 from .integer_saturation import saturation_opcode
 from .legalize import vector_pool_entry
-from .vector_shifts import scalar_splat, uniform_shift_opcode, variable_shift_opcode
+from .vector_shifts import (
+    funnel_shift_form,
+    immediate_shifts,
+    scalar_splat,
+    uniform_shift_opcode,
+    variable_shift_opcode,
+)
 from .ymm_shuffle import (
     Halves,
     InLane,
@@ -122,6 +128,20 @@ _YMM_FORMS = {
     ins.I_VPSLLVWZ128rr: ins.I_VPSLLVWZ256rr,
     ins.I_VPSRLVWZ128rr: ins.I_VPSRLVWZ256rr,
     ins.I_VPSRAVWZ128rr: ins.I_VPSRAVWZ256rr,
+    ins.I_VPMULLQZ128rr: ins.I_VPMULLQZ256rr,
+    ins.I_VPMULLQZ128rm: ins.I_VPMULLQZ256rm,
+    ins.I_VPROLDZ128ri: ins.I_VPROLDZ256ri,
+    ins.I_VPROLQZ128ri: ins.I_VPROLQZ256ri,
+    ins.I_VPRORDZ128ri: ins.I_VPRORDZ256ri,
+    ins.I_VPRORQZ128ri: ins.I_VPRORQZ256ri,
+    ins.I_VPROLVDZ128rr: ins.I_VPROLVDZ256rr,
+    ins.I_VPROLVQZ128rr: ins.I_VPROLVQZ256rr,
+    ins.I_VPRORVDZ128rr: ins.I_VPRORVDZ256rr,
+    ins.I_VPRORVQZ128rr: ins.I_VPRORVQZ256rr,
+    ins.I_VPROLVDZ128rm: ins.I_VPROLVDZ256rm,
+    ins.I_VPROLVQZ128rm: ins.I_VPROLVQZ256rm,
+    ins.I_VPRORVDZ128rm: ins.I_VPRORVDZ256rm,
+    ins.I_VPRORVQZ128rm: ins.I_VPRORVQZ256rm,
 }
 
 
@@ -2105,6 +2125,17 @@ def _multiply(ctx: X86ISel, instruction: Operation) -> Value:
     narrowed = qword_product_opcode(a, b, ctx.policy.features)
     if narrowed is not None:
         return _binary(ctx, block, getattr(ins, f"I_{narrowed}rr"), a, b)
+    features = ctx.policy.features
+    if (
+        X86Feature.FeatureDQI in features
+        and X86Feature.FeatureVLX in features
+        and X86Feature.FeatureAVX512 in features
+    ):
+        # AVX-512DQ's VPMULLQ, which LLVM selects wherever it has it.
+        folded = _fold_load(ctx, instruction, ins.I_VPMULLQZ128rr)
+        if folded is not None:
+            return folded
+        return _binary(ctx, block, ins.I_VPMULLQZ128rr, a, b)
     if factor is not None and 0 < factor < 1 << 32:
         # No high half: the low product and one cross product, as LLVM
         # multiplies by such a constant.
@@ -2909,6 +2940,45 @@ def bit_count(
 BIT_COUNTS = ("ctpop", "ctlz", "cttz")
 
 
+def _funnel_shift(
+    ctx: X86ISel,
+    call: Operation,
+    kind: str,
+    typ: VectorType,
+    first: Value,
+    second: Value,
+    count: Value,
+) -> Value | None:
+    """A vector `llvm.fshl` or `llvm.fshr` in the form `funnel_shift_form()`
+    chooses: a rotate instruction, or two shifts by an immediate and an OR.
+    A count that is a multiple of the width leaves one input whole. Lane
+    counts from memory or the constant pool are read by the rotate itself."""
+    block = isel_parent(ctx, call)
+    form = funnel_shift_form(kind, typ, first, second, count, ctx.policy.features)
+    if form is None:
+        return None
+    op, amount = form
+    if isinstance(op, MIOperationName):
+        if amount is not None:
+            return _unary(ctx, block, op, first, amount)
+        folded = _fold_binary_load(ctx, call, op, first, count, commutative=False)
+        if folded is not None:
+            return folded
+        return _binary(ctx, block, op, first, count)
+    assert amount is not None
+    if amount == 0:
+        # A whole lane of one input: the first's for fshl, the second's for fshr.
+        return isel._isel_value_now(ctx, first if kind == "fshl" else second)
+    width = element_bits(typ)
+    left, right = immediate_shifts(width)
+    left_count, right_count = (
+        (amount, width - amount) if kind == "fshl" else (width - amount, amount)
+    )
+    low = _unary(ctx, block, right, second, right_count)
+    high = _unary(ctx, block, left, first, left_count)
+    return _binary(ctx, block, ins.I_PORrr, high, low)
+
+
 def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
     if name in PMADD_INTRINSICS:
         lanes = PMADD_INTRINSICS[name]
@@ -2969,6 +3039,16 @@ def select_intrinsic(ctx: X86ISel, call: Operation, name: str) -> Value | None:
         ):
             raise ValueError(f"Invalid vector bit count {name}")
         return bit_count(ctx, isel_parent(ctx, call), kind, arguments[0], width)
+    if isinstance(typ.element_type, IntegerType) and kind in ("fshl", "fshr"):
+        arguments = g.call_arguments(call)
+        if (
+            name != f"llvm.{kind}.v{typ.num_elements}i{width}"
+            or len(arguments) != 3
+            or any(g.value_type(arg) != typ for arg in arguments)
+            or g.call_properties(call).function_type.variable_arguments
+        ):
+            raise ValueError(f"Invalid vector funnel shift {name}")
+        return _funnel_shift(ctx, call, kind, typ, *arguments)
     if isinstance(typ.element_type, IntegerType) and kind == "abs":
         # The second argument says whether the minimum is poison; pabs maps
         # it to itself, which is right either way.
