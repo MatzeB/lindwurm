@@ -1393,20 +1393,21 @@ read from the call itself rather than a cached lookup; value builders and
 replacements are in `isel/rewrite_utils.py`, the state-edge queries in
 `mir/mistate.py`.
 
-The x86 `lower_x86_mir` pass uses operation and intrinsic keys with fixpoint
-mode, retaining its dynamic-stack/FMA preparation and TLS finishing steps.
-Its opcode/callee audit is in doc/x86_isel.md, "Generic expansion boundary".
-The later `rewrite_generic_mir` runs a registry of `RewriteRule`s in
-fixpoint mode with a `GenericRewriteContext`, which derives from the shared
-base. isel/generic_rewrite.py exports each rule as an `R_*` constant beside
+`rewrite_generic_mir` runs a registry of `RewriteRule`s in fixpoint mode
+with a `GenericRewriteContext`, which derives from the shared base. x86's
+`lower_x86_mir` calls it after its dynamic-stack/FMA preparation with one
+registry, its lowering rules (operation and intrinsic keys), thread-local
+addresses and the generic rules; their opcode/callee audit is in
+doc/x86_isel.md, "Generic expansion boundary". isel/generic_rewrite.py exports each rule as an `R_*` constant beside
 its function, keyed by the operations its guard accepts, `llvm.abs.`,
 `llvm.load.relative.` and `llvm.bswap.` by callee prefix. `GENERIC_RULES`
 lists the rules every target can use, in the order of the single list they
 were once all tried in, so the first match among rules sharing a key is the
 same; `GENERIC_REWRITES` is their registry and the default. A target builds
-its own with `rewrites_of()`: x86's `X86_GENERIC_REWRITES`
-(x86/isel/legalize.py) adds `R_FOLD_CONSTANT_SELECT`, after
-`R_MERGE_COMPARISONS`, the other rule of `I_Select`. A rule a target may
+its own with `rewrites_of()`: x86's `x86_rewrites(policy)`
+(x86/isel/lower_generic.py) puts its lowering rules first and adds
+`R_FOLD_CONSTANT_SELECT`, after `R_MERGE_COMPARISONS`, the other generic
+rule of `I_Select`. A rule a target may
 leave out needs no flag in the context; numbers the rules compute with,
 such as `free_narrow_bits` and `cheap_factors`, and target facts such as
 `free_load_extensions`, stay there. The context's own `emit()` and

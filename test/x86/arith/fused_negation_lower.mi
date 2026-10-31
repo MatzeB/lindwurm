@@ -80,18 +80,19 @@ func @negated_splat {
 //     %splat:llvm<<2 x double>> = g.shuffle_vector %i, %3, %2
 //     %8:llvm<<2 x double>> = g.fneg %p
 //     %p:llvm<<2 x double>> = g.fmul %x, %splat
-//     %r:llvm<<2 x double>>, %9:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %8, %dt, %x, %14
+//     %r:llvm<<2 x double>>, %9:state = g.builtin_call [callee_name="llvm.fmuladd.v2f64", function_type=llvm<"<2 x double> (<2 x double>, <2 x double>, <2 x double>)">] %8, %dt, %x, %15
 //     %10:state = g.store [align=8] %r, %out, %9
-//     %11:llvm<double> = x.float_neg %q, %15
+//     %11:llvm<double> = x.float_neg %q, %16
 //     %q:llvm<double> = g.fmul %s, %m
 //     %t:llvm<double>, %12:state = g.builtin_call [callee_name="llvm.fmuladd.f64", function_type=llvm<"double (double, double, double)">] %11, %s, %m, %10
-//     %slot:llvm<ptr> = g.gep [source_element_type=llvm<i8>] %out, %1
-//     %13:state = g.store [align=8] %t, %slot, %12
-//     %14:state = g.state_join %6:state, %7:state
-//     %15:llvm<double> = g.fconst [-0x0p+0]
+//     %13:llvm<i64> = g.iconst [16]
+//     %slot:llvm<ptr> = g.ptr_add %out, %13
+//     %14:state = g.store [align=8] %t, %slot, %12
+//     %15:state = g.state_join %6:state, %7:state
+//     %16:llvm<double> = g.fconst [-0x0p+0]
 //     g.return
-//     > ^exit %13
-//   ^exit(%16:state):
+//     > ^exit %14
+//   ^exit(%17:state):
 // }
 // ```
 // A negation that also goes elsewhere stays for that use; the product still

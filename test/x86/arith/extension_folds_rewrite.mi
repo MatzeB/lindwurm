@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Extensions of extensions fold into one, a truncated extension shrinks, and a
 // value that is both extended and used narrow is read through the extension's
 // low half, so that the extension can take the load (isel/generic_rewrite.py).

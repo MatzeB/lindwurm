@@ -1,28 +1,30 @@
 """Expand thread-local addresses into the x86-64 access sequences.
 
-`lower_thread_locals()` replaces every I_ThreadLocal of generic MIR by the
-operations of x86/generic_ops.py that compute it in its TLS model: the
-thread pointer plus an offset (local and initial exec), __tls_get_addr
-(general dynamic), the module's block from __tls_get_addr plus an offset
-(local dynamic), with TLS descriptors the thread pointer plus the offset a
-descriptor call returns (general and local dynamic), or on Darwin a call
-through the variable's descriptor. Run
-it in lower_x86_mir(), after constant expressions are expanded and before
-ABI planning. The design, and why the calls take no state, are in
-doc/x86_isel.md.
+`thread_local_rule()` makes the rewrite rule that replaces every I_ThreadLocal
+of generic MIR by the operations of x86/generic_ops.py that compute it in its
+TLS model: the thread pointer plus an offset (local and initial exec),
+__tls_get_addr (general dynamic), the module's block from __tls_get_addr
+plus an offset (local dynamic), with TLS descriptors the thread pointer plus
+the offset a descriptor call returns (general and local dynamic), or on
+Darwin a call through the variable's descriptor. lower_x86_mir() runs it
+among the lowering rules, which also expand the constant expressions that
+may hold such addresses, before ABI planning. The design, and why the calls
+take no state, are in doc/x86_isel.md.
 """
 
 from __future__ import annotations
 
+from functools import partial
+
 from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import emit_before, replace_pure
 from llvm_ir.globals import GlobalValue
 from llvm_ir.target import ObjectFormat
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_ir.types import IntegerType, PointerType
-from mir.mifunction import MIFunction
 from x86.generic_ops import (
     I_ThreadPointer,
     I_TLSAddress,
@@ -111,13 +113,21 @@ def _expand(
     return emit_before(operation, ops.I_PtrAdd, typ, (base, offset))
 
 
-def lower_thread_locals(function: MIFunction, policy: X86Policy) -> bool:
-    """Replace each thread-local address by its access sequence."""
-    changed = False
-    module_base: list[str] = []
-    for block in function:
-        for operation in tuple(block.operations):
-            if operation.name is ops.I_ThreadLocal:
-                replace_pure(operation, _expand(operation, policy, module_base))
-                changed = True
-    return changed
+def _lower_thread_local(
+    _ctx: RewriteContext,
+    operation: Operation,
+    policy: X86Policy,
+    module_base: list[str],
+) -> bool:
+    replace_pure(operation, _expand(operation, policy, module_base))
+    return True
+
+
+def thread_local_rule(policy: X86Policy) -> RewriteRule[RewriteContext]:
+    """The rule replacing each thread-local address by its access sequence,
+    for one function: it keeps the symbol that names the function's
+    local-dynamic module base."""
+    return RewriteRule(
+        partial(_lower_thread_local, policy=policy, module_base=[]),
+        operations=(ops.I_ThreadLocal,),
+    )

@@ -2009,9 +2009,9 @@ Left, and why:
   optional.
 - Call preparation runs its families one after the other, a call snapshot
   each.
-  `lower_x86_mir` also uses the shared `isel/rewrite.py` runner with
-  operation/callee keys and complete fixpoint rescans; every local rule has
-  a key, with no unkeyed fallback, and so does `rewrite_generic_mir`.
+  `lower_x86_mir` runs its lowering rules and the generic ones in one
+  registry and one fixpoint of the shared `isel/rewrite.py` runner; every
+  rule has a key, with no unkeyed fallback.
   Tail-return duplication and unread-load removal stay separate.
 
 ## Leads 2026-10-22 SPEC (claude_2)

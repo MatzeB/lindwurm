@@ -95,7 +95,7 @@ The active `cg_test.py` path starts with `parse` → `x86_strength_reduce` (LLVM
 [`x86_rewrite_libcalls` → `duplicate_returns_for_tail_calls` →
 `x86_rewrite_memory_calls`] → `legalize_x86_vectors` →
 [`remove_unread_loads` → `cse_constants`] → `lower_x86_switches` → [`lower_x86_mir` →
-`rewrite_generic_mir` → `lower_wide_integers` → `lower_x86_selects` → `split_x86_conditions`] →
+`lower_wide_integers` → `lower_x86_selects` → `split_x86_conditions`] →
 [`plan_x86_abi` → `legalize_scalar_types` → `materialize_x86_abi` → `legalize_scalar_operations`], then:
 
 `x86_select_instructions` (generic MIR to x86 MIR) → `x86_combine` →
@@ -116,9 +116,9 @@ then memory intrinsics and masked accesses. Return duplication sees the cold
 sqrt calls and tail memory calls before expansion. Unread-load removal remains
 separate. `isel/rewrite.py` supplies ordered operation/callee rules
 and their runners, `apply_rewrites()` with optional whole-function fixpoint
-scans among them; `lower_x86_mir` uses it with
-`x86_lowering_rules(policy)` and `rewrite_generic_mir` with the `R_*`
-rules a target picks (`rewrites_of()`), and the rule bodies build with
+scans among them; `lower_x86_mir` runs `rewrite_generic_mir` with
+`x86_rewrites(policy)`, x86's lowering rules and the generic `R_*` rules
+in one registry (`rewrites_of()`), and the rule bodies build with
 `isel/rewrite_utils.py`.
 See `cg_test.py:cg_function()`
 for the active usage.

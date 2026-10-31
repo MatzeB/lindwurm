@@ -16,7 +16,6 @@ import cg_test
 import x86.passes as x86_passes
 from cg_test import CGContext, cg_function, cg_mir
 from isel.cse import cse_constants
-from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.tail_returns import duplicate_returns_for_tail_calls
@@ -195,7 +194,7 @@ def test_rewrite_stop_after_prints_expanded_gep() -> None:
     ctx = CGContext(
         output,
         {},
-        pass_context=PassRunContext(stop_after=pass_name(rewrite_generic_mir)),
+        pass_context=PassRunContext(stop_after=pass_name(lower_x86_mir)),
     )
     cg_function(ctx, module.functions[0], 0)
     assert "g.ptr_add" in output.getvalue()
@@ -302,7 +301,6 @@ def test_transfer_reuses_pass_hooks_across_functions() -> None:
         cse_constants,
         lower_x86_switches,
         lower_x86_mir,
-        rewrite_generic_mir,
         lower_wide_integers,
         lower_x86_selects,
         split_x86_conditions,

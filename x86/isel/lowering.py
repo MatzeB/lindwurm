@@ -6,7 +6,6 @@ selection itself accepts only MIR; this driver owns the LLVM frontend.
 
 from __future__ import annotations
 
-from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.tail_returns import duplicate_returns_for_tail_calls
@@ -20,7 +19,6 @@ from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.call_rewrites import x86_rewrite_libcalls, x86_rewrite_memory_calls
 from x86.isel.legalize import (
-    X86_GENERIC_REWRITES,
     X86_SCALAR_LEGALIZATION,
     X86_WIDE_INTEGERS,
 )
@@ -59,16 +57,6 @@ def lower_to_x86(
         remove_unread_loads(function)
     lower_x86_switches(function, policy)
     lower_x86_mir(function, policy)
-    rewrite_generic_mir(
-        function,
-        merge_store_bytes=8,
-        combine_access_bytes=8,
-        free_narrow_bits=32,
-        cheap_factors=(3, 5, 9),
-        free_load_extensions=True,
-        fold_pointer_offsets=True,
-        rewrites=X86_GENERIC_REWRITES,
-    )
     lower_wide_integers(function, X86_WIDE_INTEGERS, parallel_loads=parallel_loads)
     lower_x86_selects(function, policy)
     split_x86_conditions(function)

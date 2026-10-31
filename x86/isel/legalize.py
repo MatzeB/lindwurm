@@ -12,13 +12,12 @@ from isel.generic_ops import (
     LegalizedScalarType,
     LLVMSourceProperties,
 )
-from isel.generic_rewrite import GENERIC_RULES, R_FOLD_CONSTANT_SELECT
 from isel.legalize import (
     SCALAR_LEGALIZATION_RULES,
     ScalarLegalizationContext,
     ScalarLegalizationPolicy,
 )
-from isel.rewrite import RewriteRule, rewrites_of
+from isel.rewrite import RewriteRule
 from isel.wide_integers import WideIntegerPolicy
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
@@ -209,9 +208,6 @@ class X86ScalarLegalization(ScalarLegalizationPolicy):
 X86_SCALAR_LEGALIZATION = X86ScalarLegalization()
 # Carry chains of wide integers are `adc` and `sbb` (x86/isel/_isel_carry.py).
 X86_WIDE_INTEGERS = WideIntegerPolicy(carry_operations=True)
-# The generic rules, and selects of two constants as arithmetic on the
-# condition, which x86 computes with SETcc, LEA and shifts.
-X86_GENERIC_REWRITES = rewrites_of(*GENERIC_RULES, R_FOLD_CONSTANT_SELECT)
 
 
 def prune_constant_pool(function: MIFunction) -> None:

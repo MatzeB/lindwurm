@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Two comparisons with the same constant, joined by `and` or `or`, as one
 // comparison of the values joined bitwise (isel/generic_rewrite.py).
 target triple = "x86_64-unknown-linux-gnu"

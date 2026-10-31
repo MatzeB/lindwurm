@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Short sparse rows (AMGmk, HPCCG): bounds loaded where they are compared
 // and extended only once the row is entered, an extended `a[i] + 1`, a
 // vector loop's trip count expanded through an odd-width truncation, and an

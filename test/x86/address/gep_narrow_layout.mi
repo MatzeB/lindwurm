@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 target triple = "x86_64-unknown-linux-gnu"
 target datalayout = "e-p:64:64:64:32-p256:64:64:64:24-p257:64:64:64:8-p258:64:64:64:48-i64:64"
 data {

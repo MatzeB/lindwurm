@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Each constant-select formula preserves the comparison, polarity, base and
 // difference. Cheap differences become arithmetic on a 0/1 condition. big,
 // no_form and loaded_kept retain selects; float_less retains unordered inputs

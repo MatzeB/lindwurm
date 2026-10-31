@@ -149,9 +149,11 @@ stages and policy selection live in `x86/isel/call_rewrites.py`. The operation
 runner uses per-block snapshots and can repeat whole-function scans to a
 fixpoint; each call-preparation stage uses a single call snapshot.
 Captures name the appropriate x86 stage.
-`lower_x86_mir` uses the general runner in fixpoint mode between its existing
-pre/post steps; its stage name and position stay unchanged. Opcode keys
-preserve the old first-match order for overlapping rules (doc/x86_isel.md).
+`lower_x86_mir` runs its preparation steps, then `rewrite_generic_mir` with
+one registry of the x86 lowering rules, thread-local addresses and the
+generic rules, to one fixpoint; there is no separate generic rewrite stage.
+Where both sets have rules for a key, the lowering rules come first, as
+when they ran to their own fixpoint before (doc/x86_isel.md).
 
 `merged(*stages)` from `passes/pipeline.py` builds one: every stage but the
 last has `Stage.verified` False. While such a stage runs, `verify_mir()`
@@ -208,8 +210,7 @@ removed, and by the checks in the last column.
 | `legalize_x86_vectors` | the above; within it: `lower_wide_integer_bitcasts()` first (the generic legalizer cannot scalarize a cast that changes lane count), then the mask pass, then `lower_masked_memory_masks()`, then `legalize_vectors()` | i128-vector bitcasts as `<2 x i64>` with integer pairs; masks as integer lanes; every vector a legal piece, except at function and call boundaries | order within `legalize_x86_vectors()`; `lower_wide_integers` names a leftover wide bitcast |
 | `cse_constants` | — | shared constants and globals, which switch lowering compares by SSA identity | order (a missed sharing costs code, not correctness) |
 | `lower_x86_switches` | integer selectors of 1 to 64 bits | no `switch` left | raises on wider selectors |
-| `lower_x86_mir` | vectors legalized | constant expressions exposed (typed GEPs included); i128 division and conversions as runtime calls; odd-sized accesses split; dynamic allocas rounded | order |
-| `rewrite_generic_mir` | constant expressions exposed | scalar GEPs as `PtrAdd` chains with indices truncated to the index width; byte combining and store merging done | order |
+| `lower_x86_mir` | vectors legalized | constant expressions exposed; i128 division and conversions as runtime calls; odd-sized accesses split; dynamic allocas rounded; thread-local addresses expanded; scalar GEPs as `PtrAdd` chains with indices truncated to the index width; byte combining and store merging done | order |
 | `lower_wide_integers` | GEPs lowered, wide bitcasts bridged, constant expressions exposed (doc/wide_integers.md) | no i65..i128 computation and no equality of wider loads; only `join_integers`/`extract_integer` pairs at calls, returns and edges | raises on a leftover GEP, wide bitcast or constant expression, naming the pass that removes it |
 | `lower_x86_selects` | before ABI materialization and scalar legalization | profitable FP selects as branch diamonds | order |
 | `split_x86_conditions` | before ABI materialization and legalization | branches and selects on `and`/`or` split | order |

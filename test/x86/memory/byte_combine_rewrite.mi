@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Bytes loaded or stored one by one and shifted into place combine into one
 // access of the whole word, with a byte swap where the order is big-endian
 // (isel/byte_combine.py, run by the generic rewrite).

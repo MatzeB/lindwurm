@@ -88,14 +88,16 @@ func @ld_sum {
 //     %12:llvm<ptr> = g.ptr_add %8, %11
 //     %a:llvm<i64>, %13:state = g.load %12, %0
 //     %j:llvm<i64> = g.and %i, %7
-//     %slot:llvm<ptr> = g.gep [source_element_type=llvm<[4 x i32]>] %6, %1, %j
-//     %b:llvm<i32>, %14:state = g.load %slot, %0
+//     %14:llvm<i64> = g.iconst [4]
+//     %15:llvm<i64> = g.mul %j, %14
+//     %slot:llvm<ptr> = g.ptr_add %6, %15
+//     %b:llvm<i32>, %16:state = g.load %slot, %0
 //     %b.64:llvm<i64> = g.sext %b
 //     %s:llvm<i64> = g.add %a, %b.64
-//     %15:state = g.state_join %13:state, %14:state
+//     %17:state = g.state_join %13:state, %16:state
 //     g.return
-//     > ^exit %15, %s
-//   ^exit(%16:state, %17:llvm<i64>):
+//     > ^exit %17, %s
+//   ^exit(%18:state, %19:llvm<i64>):
 // }
 // ```
 func @ie_load {

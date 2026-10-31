@@ -739,7 +739,8 @@ their flags only for a `Cmp` of the same operands as a `Sub`
 ## Generic expansion boundary
 
 `x86/isel/lower_generic.py:lower_x86_mir()` runs after vector and switch lowering and before
-`rewrite_generic_mir`, ABI planning and scalar legalization. It expands integer
+ABI planning and scalar legalization, and with the lowering it does the
+generic rewrites (doc/isel.md). It expands integer
 min/max, three-way comparisons, saturating arithmetic, population count,
 absolute differences, byte funnel shifts, `is.fpclass` and unfused fmuladd.
 It also lowers memory/libm calls, `modf`, `eh.typeid.for` and unwind resume,
@@ -760,11 +761,19 @@ operations belong to the original MIR CFG.
 `x86_lowering_rules(policy)` returns the local rules in first-match order:
 the `R_*` constants of x86/isel/lower_generic.py, and the rules for round,
 libm calls, `fmuladd` and `ctpop`, which it binds to the policy.
-`lower_x86_mir` builds their registry with `rewrites_of()` and runs it with
-a plain `RewriteContext`, the layout coming from its function, in complete
-scans to a fixpoint. Dynamic allocas, subtracted constant divisions and FMA
-negation preparation precede that runner; TLS lowering follows it after constant expansion. Its public
-stage name and position are unchanged. `expand_round(operation, policy)` also
+`x86_rewrites(policy)` builds one registry of them, the thread-local rule
+and the generic rules, which `lower_x86_mir` runs through
+`rewrite_generic_mir` with x86's limits, in complete scans to one
+fixpoint. The lowering rules take a plain `RewriteContext`, the layout
+coming from the function, so they run with the generic context as well.
+They come first where both sets have rules for a key: `llvm.abs.` (the
+absolute difference of an `nsw` subtraction before the generic expansion
+of the others), loads (odd sizes split before the generic narrowing) and
+selects (structs split before the generic select rules); in that order
+they ran when the lowering had its own fixpoint, before the generic one. The thread-local rule follows the
+lowering rules, as constant expressions they expand may hold the addresses
+it replaces. Dynamic allocas, subtracted constant divisions and FMA
+negation preparation precede that runner. `expand_round(operation, policy)` also
 remains usable directly by vector legalization.
 
 The ordered local rules have the following dispatch domain. Registration
@@ -909,7 +918,7 @@ the linker rewrites it in place into initial or local exec when it can.
 
 ### Expanding before ABI planning
 
-`lower_x86_mir()` ends with `lower_thread_locals()`, which replaces each
+`thread_local_rule()`, among `lower_x86_mir()`'s rules, replaces each
 `I_ThreadLocal` by operations of `x86/generic_ops.py`, all without operands
 and pure. They declare `MIOperationName` schemas just like generic MIR:
 `ThreadPointerProperties` holds the segment-folding hint,

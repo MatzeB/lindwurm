@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // A right shift of a load by whole bytes loads just the bytes it brings down,
 // at their offset (isel/generic_rewrite.py, _narrow_shifted_load()); inputs
 // from load_narrowing_shifted.ll, whose comments say which stay.

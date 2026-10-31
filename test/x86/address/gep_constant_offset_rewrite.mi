@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Generic rewriting of GEP arithmetic: a constant added to an index joins the
 // constant offset, so upper_left's -320-8 becomes one -328, and the multiply
 // by the 320-byte row stride becomes (x*5)<<6. A narrow signed index is

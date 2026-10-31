@@ -4,9 +4,11 @@ Target choices (FMA availability and runtime calls) live here. Replacements
 belong to real blocks with explicit state. Constant-expression and aggregate
 children are exposed before legalization, including typed GEPs with symbolic
 indices for the generic GEP rewrite; selection never builds scratch MIR.
-Run after vector legalization and before rewrite_generic_mir.
-The keyed registry preserves first-match ordering and complete fixpoint rescans;
-dynamic-stack/division/FMA preparation and TLS finishing remain separate steps.
+Run after vector legalization. `lower_x86_mir()` runs the lowering rules,
+thread-local addresses and the generic rewrites in one registry and one
+fixpoint (`rewrite_generic_mir()` with x86's limits), the lowering rules
+first where both have rules for a key; dynamic-stack/division/FMA
+preparation remain separate steps before it.
 
 Registered callbacks require their opcode/callee keys to match; they do not
 repeat those checks. Function-level layout queries require an owning MIR module.
@@ -36,9 +38,15 @@ from isel.expand import (
     expand_three_way_compare,
 )
 from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
+from isel.generic_rewrite import (
+    GENERIC_RULES,
+    R_FOLD_CONSTANT_SELECT,
+    GenericRewriteContext,
+    rewrite_generic_mir,
+)
 from isel.libcalls import expand_memory_intrinsic
 from isel.negation import push_negations
-from isel.rewrite import RewriteContext, RewriteRule, apply_rewrites, rewrites_of
+from isel.rewrite import RewriteContext, RewriteRule, Rewrites, rewrites_of
 from isel.rewrite_utils import (
     as_value,
     declare_function,
@@ -85,7 +93,7 @@ from x86.gen.features import X86Feature
 from x86.generic_ops import I_FloatAbs, I_FloatNeg, I_FloatOr, I_FloatSign, I_FPToUI64
 from x86.instruction_lists import ROUNDING_IMMEDIATES
 from x86.isel._isel_dynamic_stack import lower_dynamic_allocas
-from x86.isel.thread_local import lower_thread_locals
+from x86.isel.thread_local import thread_local_rule
 from x86.policy import X86Policy
 
 _LIBM = frozenset(
@@ -1029,19 +1037,40 @@ def x86_lowering_rules(policy: X86Policy) -> tuple[RewriteRule[RewriteContext], 
     )
 
 
+def x86_rewrites(policy: X86Policy) -> Rewrites[GenericRewriteContext]:
+    """The registry of one function's lowering and generic rewrites: the
+    lowering rules first where both have rules for a key (`llvm.abs.`,
+    loads and selects), as when the lowering rules ran to their own
+    fixpoint before, then thread-local addresses, which constant
+    expressions the lowering rules expand may hold, the generic rules and
+    selects of two constants as arithmetic on the condition, which x86
+    computes with SETcc, LEA and shifts."""
+    return rewrites_of(
+        *x86_lowering_rules(policy),
+        thread_local_rule(policy),
+        *GENERIC_RULES,
+        R_FOLD_CONSTANT_SELECT,
+    )
+
+
 def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
-    """Expose all expansion-created operations before ABI/type legalization."""
+    """Expose all expansion-created operations before ABI/type legalization:
+    the preparation steps, then the lowering and the generic rewrites in one
+    fixpoint, with x86's limits for the generic ones."""
     changed = lower_dynamic_allocas(function)
     changed |= _fold_subtracted_constant_divisions(function)
     if X86Feature.FeatureFMA in policy.features:
         changed |= push_negations(function)
-    changed |= apply_rewrites(
-        rewrites_of(*x86_lowering_rules(policy)),
-        RewriteContext(function),
-        fixpoint=True,
+    changed |= rewrite_generic_mir(
+        function,
+        merge_store_bytes=8,
+        combine_access_bytes=8,
+        free_narrow_bits=32,
+        cheap_factors=(3, 5, 9),
+        free_load_extensions=True,
+        fold_pointer_offsets=True,
+        rewrites=x86_rewrites(policy),
     )
-    # Expanded constant expressions may have exposed more of them.
-    changed |= lower_thread_locals(function, policy)
     return changed
 
 

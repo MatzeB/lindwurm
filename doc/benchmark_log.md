@@ -48,6 +48,27 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-31: x86 lowering and generic rewrites in one fixpoint, rewrite scans
+
+`claude_2_fuse_lowering` against main `a1ce8d43`: `lower_x86_mir` runs its
+lowering rules, the thread-local rule and the generic rules in one
+registry and fixpoint, where before the lowering rules and the generic
+rules each ran to their own. The assembly of the 226-file sample (168
+llvm-test-suite files, 13 test inputs, 45 vector-heavy files, raptorlake
+IR) is byte-identical. Counted by the runner over those files' 1,828
+functions, the fixpoint scans and the operations they visit:
+
+| Fixpoint | scans | operation visits |
+|---|---:|---:|
+| main: `lower_x86_mir` | 2,308 | 499,592 |
+| main: `rewrite_generic_mir` | 3,078 | 651,292 |
+| main: both | 5,386 | 1,150,884 |
+| fused | 3,288 | 713,642 |
+
+39% fewer scans and 38% fewer visits; the thread-local pass's own walk of
+each function goes as well. These are the runner's visits, not the
+compile time, which was not measured.
+
 ## 2026-10-31: BEXTR only in loop nests without calls
 
 `claude11_bextr_calls` (`61daf769`) against `a1ce8d43`, llpc both, the same
@@ -83,6 +104,7 @@ pays depends on register pressure, not on calls alone; the allocation
 policy that would let it be selected everywhere is in TODO.md
 ("Spilling under real pressure").
 
+||||||| parent of 3d2146cd (x86: lowering rules and generic rewrites in one fixpoint)
 ## 2026-10-31: BMI1 selections, executed instructions
 
 `claude11_bmi1` (`ddd97928`..`26b3240b`, now main) against its base

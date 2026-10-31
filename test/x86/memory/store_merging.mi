@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Stores of constants to adjacent addresses, one right after the other in
 // memory order, become one store of both constants' bytes
 // (isel/store_merging.py, run by the generic rewrite). The last five functions

@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Products read only as bytes multiply by the constant's 8-bit value
 // (isel/demanded_bits.py): times 255 is minus the factor, times 254 a shift
 // and a subtraction, before instruction selection sees a multiply.

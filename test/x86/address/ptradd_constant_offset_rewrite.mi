@@ -1,4 +1,4 @@
-// RUN: --run-pass=isel.generic_rewrite.rewrite_generic_mir
+// RUN: --run-pass=x86.isel.lower_generic.lower_x86_mir
 // Generic rewriting of the byte additions that lower_geps() makes of GEPs
 // before strength reduction: a constant added to a sign-extended index
 // leaves it for an offset of its own, as with GEPs. neighbours reads one

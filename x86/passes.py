@@ -17,7 +17,6 @@ from typing import Literal, cast
 from ir.ir import Operation
 from ir_transform.placement import place_operations
 from isel.cse import cse_constants
-from isel.generic_rewrite import rewrite_generic_mir
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import llvm2mir
 from isel.tail_returns import duplicate_returns_for_tail_calls
@@ -63,7 +62,6 @@ from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.call_rewrites import x86_rewrite_libcalls, x86_rewrite_memory_calls
 from x86.isel.legalize import (
-    X86_GENERIC_REWRITES,
     X86_SCALAR_LEGALIZATION,
     X86_WIDE_INTEGERS,
 )
@@ -369,18 +367,6 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
         _mir_stage(lower_x86_switches, arguments=lambda state: (state.policy,)),
         *merged(
             _mir_stage(lower_x86_mir, arguments=lambda state: (state.policy,)),
-            _mir_stage(
-                rewrite_generic_mir,
-                keywords=lambda _state: {
-                    "merge_store_bytes": 8,
-                    "combine_access_bytes": 8,
-                    "free_narrow_bits": 32,
-                    "cheap_factors": (3, 5, 9),
-                    "free_load_extensions": True,
-                    "fold_pointer_offsets": True,
-                    "rewrites": X86_GENERIC_REWRITES,
-                },
-            ),
             _mir_stage(
                 lower_wide_integers,
                 arguments=lambda _state: (X86_WIDE_INTEGERS,),
