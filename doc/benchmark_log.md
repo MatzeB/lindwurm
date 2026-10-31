@@ -48,6 +48,57 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-31: Doom and Quake 2 against llc, executed instructions
+
+llparse `f45682d0` (the backend; later commits on the branch change only
+documents) against llc of the flake's LLVM 23.1.0, both from the same
+`clang -O3 -march=native` IR, on an AMD EPYC Genoa (Zen 4) VM. Suites
+`noncommercial/doom` and `noncommercial/quake2` of compilerbench
+`f4245f7`. Executed instructions by DynamoRIO (`-e '' --profile-summary`),
+one position; every run matched its reference.
+
+| Workload | llpc | llc | llc/llpc |
+|---|---:|---:|---:|
+| doom/demos | 15,428,955,555 | 11,256,706,946 | 0.730 |
+| doom/fullscreen | 16,930,177,376 | 12,537,566,981 | 0.741 |
+| quake2/demo | 13,328,924,737 | 12,139,530,518 | 0.911 |
+| quake2/demo-640 | 13,147,898,784 | 11,783,084,368 | 0.896 |
+
+Most of the difference is the suites' own frame hash, `xxh64` in their
+drivers: 4.79G against 1.47G instructions in doom/demos, 1.45G against
+0.45G in quake2/demo. Its byte-wise little-endian reads become byte
+shuffles under clang's SLP vectorizer, which llc lowers in a third of
+llpc's instructions. Without `xxh64`, doom/demos is 10.67G against 9.83G
+(llpc +8.5%) and quake2/demo 11.90G against 11.72G (+1.5%).
+
+The game code's largest differences, llpc against llc in doom/demos and
+quake2/demo:
+
+| Function | llpc | llc | Cause |
+|---|---:|---:|---|
+| R_DrawColumn | 4,078,795,563 | 3,592,172,003 | no `bextr` |
+| R_DrawSpan | 3,189,452,121 | 2,777,042,025 | no `bextr` |
+| R_RenderSegLoop | 935,735,900 | 857,580,192 | moves |
+| R_DrawPlanes | 327,314,988 | 411,899,151 | llpc shorter |
+| D_DrawSpans16 | 4,139,604,386 | 4,221,718,624 | llpc shorter |
+| R_PolysetScanLeftEdge_C | 426,526,845 | 358,743,432 | unfolded reloads |
+| R_DrawParticle | 130,603,861 | 98,806,146 | no xmm16-31 |
+| R_AliasTransformFinalVerts | 249,042,036 | 220,673,084 | no xmm16-31 |
+| R_AddDynamicLights | 63,295,843 | 40,252,192 | no xmm16-31 |
+
+- **`bextr`**: llc extracts bit fields (a shift, then a mask of the low
+  bits) with BMI1 `bextr` and a hoisted control word on CPUs with
+  `TuningFastBEXTR` (Zen); llpc needs a copy, `shr` and `and`. Two
+  instructions per pixel in R_DrawSpan, one in R_DrawColumn; llc selects
+  `bextr` 101 times in the two programs, llpc never.
+- **xmm16-31**: llc selects EVEX forms with AVX-512 and uses the upper 16
+  vector registers in 998 instructions; llpc selects VEX forms only, and
+  spills the floating-point loop invariants of the model code.
+- **Unfolded reloads**: in R_PolysetScanLeftEdge_C llc reads 15 spilled
+  invariants as memory operands of their `add`s, llpc reloads 19 into a
+  scratch register first. Statically llpc has 11,717 stack-to-register
+  moves and 9,473 spill stores against llc's 2,609 and 3,420.
+
 ## 2026-10-31: restore tail-return ordering in call preparation
 
 Implementation `42834cd6`, against the last pushed compiler `0bd86409`.
