@@ -1,6 +1,7 @@
-; Bit fields (x >> shift) & (2^n - 1) in loops as BMI's bextr where the CPU
-; has a fast one (fast-bextr), as llc selects them, and llvm.x86.bmi.bextr,
-; which only code compiled for BMI calls. bextr_asm.mi holds the assembly.
+; Bit fields (x >> shift) & (2^n - 1) in loop nests without calls as BMI's
+; bextr where the CPU has a fast one (fast-bextr), as llc selects them, and
+; llvm.x86.bmi.bextr, which only code compiled for BMI calls. bextr_asm.mi
+; holds the assembly.
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 
@@ -188,6 +189,67 @@ loop:
 done:
   ret i32 %sum.next
 }
+
+; A loop that calls a function keeps shr and and: the control word would
+; need a callee-saved register across the call.
+define i32 @fields_calling(ptr %p, i64 %n) #0 {
+entry:
+  br label %loop
+
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i.next, %loop ]
+  %sum = phi i32 [ 0, %entry ], [ %sum.next, %loop ]
+  %slot = getelementptr inbounds i32, ptr %p, i64 %i
+  %x = load i32, ptr %slot
+  %s = lshr i32 %x, 5
+  %f = and i32 %s, 63
+  call void @visit(i32 %f)
+  %sum.next = add i32 %sum, %f
+  %i.next = add nuw i64 %i, 1
+  %more = icmp ult i64 %i.next, %n
+  br i1 %more, label %loop, label %done
+
+done:
+  ret i32 %sum.next
+}
+
+; So does an inner loop without calls in an outer loop with one: the
+; control word would be set in front of the outer loop.
+define i32 @fields_nested(ptr %p, i64 %rows, i64 %n) #0 {
+entry:
+  br label %outer
+
+outer:
+  %r = phi i64 [ 0, %entry ], [ %r.next, %row_done ]
+  %total = phi i32 [ 0, %entry ], [ %total.next, %row_done ]
+  %row = mul i64 %r, %n
+  br label %inner
+
+inner:
+  %i = phi i64 [ 0, %outer ], [ %i.next, %inner ]
+  %sum = phi i32 [ 0, %outer ], [ %sum.next, %inner ]
+  %index = add i64 %row, %i
+  %slot = getelementptr inbounds i32, ptr %p, i64 %index
+  %x = load i32, ptr %slot
+  %s = lshr i32 %x, 5
+  %f = and i32 %s, 63
+  %sum.next = add i32 %sum, %f
+  %i.next = add nuw i64 %i, 1
+  %more = icmp ult i64 %i.next, %n
+  br i1 %more, label %inner, label %row_done
+
+row_done:
+  call void @visit(i32 %sum.next)
+  %total.next = add i32 %total, %sum.next
+  %r.next = add nuw i64 %r, 1
+  %again = icmp ult i64 %r.next, %rows
+  br i1 %again, label %outer, label %done
+
+done:
+  ret i32 %total.next
+}
+
+declare void @visit(i32)
 
 ; The intrinsic takes the control word in a register, whatever the CPU.
 define i32 @intrinsic32(i32 %x, i32 %control) #1 {

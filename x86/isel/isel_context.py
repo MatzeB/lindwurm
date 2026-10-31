@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from graph.loops import LoopInfo
+from graph.loops import Loop, LoopInfo
+from identity import IdentityKey
 from ir.ir import Block, Operation, Value
 from isel.isel import ISelContext
 from mir.mistack import StackObject
@@ -81,3 +82,8 @@ class X86ISel(ISelContext):
     # The loops of the source function, computed when a selection first
     # asks (`_flags_pin_into_loop()`).
     source_loops: LoopInfo[Block] | None = field(default=None, repr=False)
+    # Whether each of those loops, with the loops inside it, calls a
+    # function (`_loop_calls()`).
+    loop_calls: dict[IdentityKey[Loop[Block]], bool] = field(
+        default_factory=dict, repr=False
+    )

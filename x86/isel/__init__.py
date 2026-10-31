@@ -5,7 +5,8 @@ from dataclasses import dataclass, field, replace
 from typing import Never, cast
 
 from graph.dfs import postorder as postorder
-from graph.loops import LoopInfo, compute_loopinfo
+from graph.loops import Loop, LoopInfo, compute_loopinfo
+from identity import identity_key
 from ir.ir import (
     INVALID_BLOCK,
     INVALID_VALUE,
@@ -3205,6 +3206,26 @@ def _source_loops(ctx: X86ISel) -> LoopInfo[Block]:
     return ctx.source_loops
 
 
+def _loop_calls(ctx: X86ISel, loop: Loop[Block]) -> bool:
+    """Whether `loop` or a loop inside it calls a function: a value live
+    across it then needs a callee-saved register or a stack slot."""
+    key = identity_key(loop)
+    calls = ctx.loop_calls.get(key)
+    if calls is None:
+        calls = any(
+            _loop_calls(ctx, member)
+            if isinstance(member, Loop)
+            else any(
+                operation.name is generic_ops.I_Call
+                or operation.name is generic_ops.I_Invoke
+                for operation in member.operations
+            )
+            for member in loop.members
+        )
+        ctx.loop_calls[key] = calls
+    return calls
+
+
 def _flags_pin_into_loop(ctx: X86ISel, llvm_value: Value, block: Block) -> bool:
     """Whether a reader in `block` of the flags of the instruction computing
     `llvm_value` would pin that instruction into a loop it is computed in
@@ -4775,11 +4796,13 @@ def _isel_bit_extract(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     stay live beside the `bextr`. TBM's immediate form and BMI2's
     `bzhi`/`shr` for wide fields on CPUs with a slow `bextr` are not done.
 
-    Unlike LLVM, only an AND inside a loop is BEXTR. CSE shares the control
-    words of a function, which then hold registers across it, callee-saved
-    ones across calls: outside loops that costs more than the copy and
-    the AND it saves (403.gcc's mode fields), where LLVM's allocator
-    rematerializes the constant at each use instead.
+    Unlike LLVM, only an AND inside a loop nest that calls no function is
+    BEXTR.
+    BMI's BEXTR takes its control word in a register, which pays where
+    placement hoists it out of a loop; CSE shares it further, and across a
+    call it needs a callee-saved register, pushed and popped on every entry
+    (403.gcc's mode fields), where LLVM's allocator rematerializes the
+    constant at each use instead.
     """
     features = ctx.policy.features
     if (
@@ -4789,6 +4812,12 @@ def _isel_bit_extract(ctx: X86ISel, llvm_and: Operation) -> Value | None:
         return None
     loop = _source_loops(ctx).node2loop.get(g.value_block(llvm_and))
     if loop is None or loop.depth == 0:
+        return None
+    # Placement hoists the constant in front of the outermost loop: no call
+    # may come between it and the BEXTRs.
+    while loop.parent is not None and loop.parent.depth > 0:
+        loop = loop.parent
+    if _loop_calls(ctx, loop):
         return None
     bits = _gpr_bits(llvm_and.results[0])
     if bits not in (32, 64):

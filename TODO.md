@@ -395,6 +395,16 @@ look at with `-d regalloc.regalloc` and `-d regalloc.flow`:
   cheapest block dominating several eviction points is not considered.
 - Whether rematerialisation could cover more of the pressure: constants and
   address computations that we spill today.
+- A constant live across calls takes a callee-saved register, pushed and
+  popped on every entry, where LLVM's allocator rematerializes it at each
+  use (MOV32ri is trivially rematerializable). BEXTR's control word is the
+  case that showed it: selected wherever LLVM selects it, it lengthened
+  403.gcc's short functions reading mode fields by up to 12%
+  (doc/benchmark_log.md, 2026-10-31). `_isel_bit_extract()` therefore
+  selects BEXTR only in loop nests without calls, an instruction selection
+  rule standing in for an allocation policy; with rematerialization across
+  calls it could select BEXTR as LLVM does, and other constants CSE shares
+  across a function would gain too.
 - Extend free-register preservation to values live across block boundaries.
   Local fixed-register displacement, call clobbers and input permutations now
   try a compatible free register before spilling (see `doc/regalloc.md`).

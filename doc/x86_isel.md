@@ -1328,21 +1328,24 @@ for one variable, which it does, where llc calls again.
 
   On a CPU with BMI and a fast BEXTR (`TuningFastBEXTR`: AMD's Jaguar,
   Piledriver to Excavator, every Zen, and Hygon's), `(x >> shift) & (2^n - 1)`
-  for scalar i32 and i64 inside a loop is BEXTR, as in LLVM's
-  `matchBEXTRFromAndImm()`: the control word `shift | n << 8` is a constant in
-  a register, which placement hoists out of loops, and BEXTR does not
-  overwrite `x`, so the copy and the AND of `shr; and` go. The shift may be
-  logical or arithmetic: the field ends at or below the top bit, which `shift
-  + n <= width` requires, so it holds no copies of the sign. A full-width load
-  of `x` folds into the memory form. Like LLVM, selection keeps `(x >> 8) &
-  255`, which `movzbl` of the high-byte register reads, a shift with other
-  users and CPUs whose BEXTR is slow; TBM's immediate form and BMI2's
-  `bzhi`/`shr` for fields wider than 32 bits are not done. BEXTR's SF is
-  undefined, so it is no flag producer. LLVM selects BEXTR outside loops too;
-  we keep `shr; and` there, since CSE shares the control words of a function,
-  which then hold registers across it, callee-saved ones across calls, where
-  LLVM's allocator rematerializes the constant at each use: 403.gcc's mode
-  fields, read all over in short functions, took pushes, pops and spills.
+  for scalar i32 and i64 inside a loop nest without calls is BEXTR, as in
+  LLVM's `matchBEXTRFromAndImm()`: the control word `shift | n << 8` is a
+  constant in a register, which placement hoists out of loops, and BEXTR does
+  not overwrite `x`, so the copy and the AND of `shr; and` go. The shift may
+  be logical or arithmetic: the field ends at or below the top bit, which
+  `shift + n <= width` requires, so it holds no copies of the sign. A
+  full-width load of `x` folds into the memory form. Like LLVM, selection
+  keeps `(x >> 8) & 255`, which `movzbl` of the high-byte register reads, a
+  shift with other users and CPUs whose BEXTR is slow; TBM's immediate form
+  and BMI2's `bzhi`/`shr` for fields wider than 32 bits are not done. BEXTR's
+  SF is undefined, so it is no flag producer. LLVM selects BEXTR everywhere;
+  we keep `shr; and` outside such loop nests: their control word is a constant
+  that placement puts in front of the outermost loop, and across a call it
+  holds a callee-saved register, pushed and popped on every entry, where
+  LLVM's allocator rematerializes it at each use. Selected wherever LLVM
+  selects it, BEXTR lengthened 403.gcc's short functions reading mode fields
+  by up to 12%; the allocation policy behind it is in TODO.md ("Spilling under
+  real pressure").
 - **Overflow intrinsics**: `llvm.{s,u}{add,sub,mul}.with.overflow` is the
   arithmetic instruction and `seto`, or `setb` for an unsigned sum or
   difference. Unsigned products are `mul` with its fixed `rax`/`rdx` (32 and
