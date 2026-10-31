@@ -162,6 +162,7 @@ from llvm_ir.instructions import (
     indexed_member_type,
     shuffle_mask,
 )
+from llvm_ir.intrinsics import assign_intrinsic_attributes
 from llvm_ir.linkage import Linkage
 from llvm_ir.metadata import (
     MDFieldString,
@@ -4368,13 +4369,22 @@ class Parser:
         return self._module
 
 
-def parse(fp: TextIO, *, resolve_target: TargetResolver | None = None) -> Module | None:
+def parse(
+    fp: TextIO,
+    *,
+    resolve_target: TargetResolver | None = None,
+    llvm_intrinsic_attributes: bool = False,
+) -> Module | None:
     """Read LLVM IR, optionally resolving target headers before definitions.
 
     The resolver receives the input triple and layout bytes and returns the
     effective triple and parsed layout. Without one, the original headers are
     preserved and an omitted layout uses LLVM defaults. Invalid layout text
     follows the same diagnostic/None convention as other parse errors.
+
+    With `llvm_intrinsic_attributes`, every intrinsic declaration gets the
+    function attributes LLVM gives it by its name in place of those it was
+    written with, as LLVM's reader does (llvm_ir/intrinsics.py).
     """
     scanner = Scanner(fp)
     scanner.begin()
@@ -4385,4 +4395,6 @@ def parse(fp: TextIO, *, resolve_target: TargetResolver | None = None) -> Module
         # A lexical error the parser managed to step over still means the
         # module is not what the file said.
         return None
+    if module is not None and llvm_intrinsic_attributes:
+        assign_intrinsic_attributes(module)
     return module

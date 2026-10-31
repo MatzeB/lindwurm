@@ -23,7 +23,7 @@ the task complete.
 | `ir/` | Generic MLIR-inspired IR: `Value`, `ValueProducer`, `Operation`, `Block`, `Region`, `OperationName`, `Trait`, plus `mutate.py`, `critical_edges.py`, `verify.py` and `print.py` |
 | `ir_transform/` | Passes over that IR: code placement, with function-wide CSE and target policies (`cse.py`) |
 | `graph/` | CFG utilities (postorder traversal, dominator tree, loops) |
-| `llvm_ir/` | LLVM-level data model: module, function, basic blocks, instructions, types, constants (`float_format.py` holds the bit-exact floating point encodings), globals, comdats, attribute groups, metadata, linkage; `intrinsics.py` gives the attributes LLVM assigns an intrinsic by its name |
+| `llvm_ir/` | LLVM-level data model: module, function, basic blocks, instructions, types, constants (`float_format.py` holds the bit-exact floating point encodings), globals, comdats, attribute groups, metadata, linkage; `intrinsics.py` gives an intrinsic declared without attributes those LLVM assigns it by its name |
 | `llvm_parse/` | `.ll` frontend: `scanner.py` → `tokens.py` → `parser.py` |
 | `llvm_print/` | Prints `llvm_ir` back out as `.ll` |
 | `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction, `branch_probability.py` LLVM's static branch probabilities |

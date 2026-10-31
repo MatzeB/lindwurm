@@ -8,6 +8,7 @@ from isel.llvm2mir import _parallel_read_call, _state_free_call
 from llvm_ir.basic_block import Instruction
 from llvm_ir.intrinsics import function_attributes, lookup_intrinsic
 from llvm_parse.parser import parse
+from llvm_print.print import print_context, print_module
 
 _MODULE = """
 declare i32 @llvm.cttz.i32(i32, i1)
@@ -15,6 +16,7 @@ declare <4 x i32> @llvm.masked.load.v4i32.p0(ptr, <4 x i1>, <4 x i32>)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare i32 @plain(i32) nounwind speculatable willreturn memory(none)
 declare i32 @llvm.x86.bmi.bzhi.32(i32, i32)
+declare i32 @llvm.ctpop.i32(i32) nounwind
 
 define i32 @f(i32 %x, ptr %p, <4 x i1> %m) {
   %c = call i32 @llvm.cttz.i32(i32 %x, i1 false)
@@ -23,7 +25,8 @@ define i32 @f(i32 %x, ptr %p, <4 x i1> %m) {
   call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %p, i64 4, i1 false)
   %q = call i32 @plain(i32 %c)
   %z = call i32 @llvm.x86.bmi.bzhi.32(i32 %q, i32 3)
-  ret i32 %z
+  %n = call i32 @llvm.ctpop.i32(i32 %z)
+  ret i32 %n
 }
 """
 
@@ -71,6 +74,38 @@ def test_bare_declaration_gets_the_intrinsic_attributes() -> None:
     }
 
 
+def test_declared_attributes_are_kept() -> None:
+    module = parse(StringIO(_MODULE))
+    assert module is not None
+    ctpop = next(f for f in module.functions if f.name == "llvm.ctpop.i32")
+    assert [a.name for a in function_attributes(ctpop)] == ["nounwind"]
+
+
+def test_parser_assigns_llvm_attributes_on_request() -> None:
+    module = parse(StringIO(_MODULE), llvm_intrinsic_attributes=True)
+    assert module is not None
+    functions = {f.name: f for f in module.functions}
+    ctpop = functions["llvm.ctpop.i32"]
+    assert {a.name for a in ctpop.attributes} >= {"speculatable", "willreturn"}
+    assert ctpop.attribute_groups == []
+    calls = {i.name: i for i in functions["f"].basic_blocks[0] if i.name}
+    assert _state_free_call(calls["n"])
+    # Other functions keep theirs, and the printer writes what was assigned.
+    assert [a.name for a in functions["plain"].attributes] == [
+        "nounwind",
+        "speculatable",
+        "willreturn",
+        "memory",
+    ]
+    text = StringIO()
+    print_module(print_context(text, module), module)
+    memcpy = next(
+        line for line in text.getvalue().splitlines() if "@llvm.memcpy" in line
+    )
+    assert memcpy.startswith("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)")
+    assert memcpy.endswith(" willreturn memory(argmem: readwrite)")
+
+
 def test_state_planning_reads_intrinsic_attributes() -> None:
     calls = _calls()
     assert _state_free_call(calls["c"])
@@ -80,3 +115,5 @@ def test_state_planning_reads_intrinsic_attributes() -> None:
     assert not _state_free_call(calls["l"])
     assert not _parallel_read_call(calls["l"])
     assert not _state_free_call(calls["z"])
+    # Declared attributes win, as clang writes those LLVM assigned.
+    assert not _state_free_call(calls["n"])

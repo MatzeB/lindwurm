@@ -1067,6 +1067,14 @@ def main(argv: list[str] | None = None) -> None:
         help="omit state dependencies from selected no-code intrinsics",
     )
     parser.add_argument(
+        "--llvm-intrinsic-attributes",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="replace the function attributes of intrinsic declarations "
+        "with those LLVM gives them, as LLVM's reader does; by default only "
+        "an intrinsic declared without attributes takes them",
+    )
+    parser.add_argument(
         "--parallel-read-calls",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -1217,7 +1225,11 @@ def main(argv: list[str] | None = None) -> None:
             else Module("mir", target_triple=mir_module.target.triple.encode())
         )
     else:
-        llvm_module = parse(StringIO(text), resolve_target=resolve_target)
+        llvm_module = parse(
+            StringIO(text),
+            resolve_target=resolve_target,
+            llvm_intrinsic_attributes=args.llvm_intrinsic_attributes,
+        )
         if llvm_module is None:
             sys.exit(1)
     if args.run_pass is not None and (args.start_before or args.start_after):

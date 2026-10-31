@@ -230,8 +230,8 @@ def _attribute_names(
 
 def _direct_call_attributes(instruction: Instruction) -> set[tuple[str, object]] | None:
     """The attributes of a direct call without operand bundles, its own and
-    its callee's, an intrinsic's those LLVM gives it by its name
-    (llvm_ir/intrinsics.py); None for other instructions."""
+    its callee's, for an intrinsic declared without any those LLVM gives it
+    by its name (llvm_ir/intrinsics.py); None for other instructions."""
     if not isinstance(instruction, llvm_instructions.Call) or instruction.bundles:
         return None
     target = instruction.operands[CallBase.OP_target]

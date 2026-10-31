@@ -193,7 +193,8 @@ def _count_value(
     A call in the state chain, one with operand bundles for instance, is
     left to its register form: the fold would have to move it to the load's
     state. llvm2mir takes the others off the chain by the attributes LLVM
-    gives these intrinsics, declared with them or not (llvm_ir/intrinsics.py)."""
+    gives these intrinsics, also where a declaration omits them
+    (llvm_ir/intrinsics.py)."""
     block = isel_parent(ctx, llvm_call)
     memory = _COUNT_MEMORY_FORMS[op]
     match = None

@@ -6,7 +6,8 @@ This writes the modules of x86/gen/ (registers.py, instructions.py, and
 features.py with the subtarget features, what they imply, and each CPU's
 features and tuning flags), asm2mir/gen/table.json and
 llvm_ir/gen/intrinsics.py, the function attributes LLVM gives each
-target-independent and x86 intrinsic (llvm_ir/intrinsics.py). These
+target-independent and x86 intrinsic, for those declared without them
+(llvm_ir/intrinsics.py). These
 directories are generated entirely and gitignored; x86/gen and llvm_ir/gen
 have no __init__.py, so Python imports them as namespace packages. Make rebuilds a table only
 when its input or its generator changed.

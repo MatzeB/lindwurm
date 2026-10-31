@@ -1687,16 +1687,35 @@ are gone. This parser reads the IR of a current LLVM and does not follow. It
 is what `Assembler/autoupgrade-lifetime-intrinsics.ll` on that list is about,
 and most of what the inventory script still reports.
 
-**For later: a table of the intrinsics.** A function called `llvm.*` without
-a declaration is declared by the parser, as the assembler does. Without
-knowing the intrinsics, the parser guesses: called with one signature the name
-stays as written, called with several each gets the name and the type it is
-most likely overloaded on (`llvm.umax.i32`), and nothing checks a signature.
-LLVM corrects such names where its own rules differ, as far as it can: six
-files on the list above end up with names it rejects. A list of the intrinsics
-with their overloaded positions would give the exact names, tell an overloaded
-intrinsic from a plain one, and let the parser reject a wrong signature.
+**For later: the signatures of the intrinsics.** `make generated` writes a
+table of the target-independent and x86 intrinsics, their names, whether
+they are overloaded and their function attributes (llvm_ir/intrinsics.py),
+which state planning reads for a declaration without attributes. It does
+not hold
+their types. A function called `llvm.*` without a declaration is declared by
+the parser, as the assembler does. Without knowing the intrinsics, the
+parser guesses: called with one signature the name stays as written, called
+with several each gets the name and the type it is most likely overloaded on
+(`llvm.umax.i32`), and nothing checks a signature. LLVM corrects such names
+where its own rules differ, as far as it can: six files on the list above
+end up with names it rejects. The type descriptors of `Intrinsics.td`
+(RetTypes, ParamTypes, the overloaded positions) in the same table would give
+the exact names, let the parser reject a wrong signature, and let the
+attributes apply only to a valid one, as `Intrinsic::isSignatureValid()`
+does before LLVM assigns them. Argument attributes (`immarg`, `nocapture`)
+are not in the table either; nothing reads them of an intrinsic yet.
 Instruction selection could match its builtins against the same list.
+
+**For later: pure intrinsics that are not speculatable.** Every x86
+intrinsic that is `memory(none)` lacks `speculatable` (`bzhi`, `bextr`,
+`pdep`, `crc32`), as do a few target-independent ones, so state planning
+keeps them on the chain, where they order against loads and stores and
+fold no load. SelectionDAG gives a `memory(none)` intrinsic no chain at all;
+only moving it to another path needs `speculatable`. A state class for calls
+that are free of memory but pinned to their block would match that. Until
+then a builtin of this kind that folds a load takes the load's place in the
+chain with `contract_load_state()`, as division does, rather than a check of
+its own.
 
 **Not to do, for now: use-list order.** `uselistorder` and `uselistorder_bb`
 say in which order the uses of a value are kept, which a pass walking a use
