@@ -11,12 +11,13 @@ from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel import rewriter
+from isel.calls import callee_name, direct_callee, library_function
 from isel.lower_memops import register_memory_intrinsics
 from isel.masked_memory import register_masked_memory
 from isel.memcmp import register_memcmp
 from isel.partial_libcalls import register_partial_libcalls
 from isel.rewrite import as_value, emit_before, replace_call, replace_pure
-from isel.rewriter import RewriteContext, Rewrites, rewrite_calls
+from isel.rewriter import RewriteContext, Rewrites, apply_rewrites, rewrite_calls
 from isel.split_block import BlockNames
 from llvm_ir.function import Function
 from llvm_ir.types import FunctionType, IntegerType
@@ -73,11 +74,11 @@ class Probe:
     names: list[BlockNames] = field(default_factory=list, repr=False)
 
     def callback(self, context: RewriteContext, call: Operation) -> bool:
-        self.seen.append((self.label, context.callee_name(call)))
+        self.seen.append((self.label, callee_name(call)))
         assert call.block.parent is context.function
-        assert context.library_function(
-            call, FunctionType(I64, (I64,), False)
-        ) == context.callee_name(call)
+        assert library_function(call, FunctionType(I64, (I64,), False)) == callee_name(
+            call
+        )
         if self.replace:
             replace_pure(call, g.call_arguments(call)[0])
         return self.replace
@@ -177,7 +178,7 @@ class DeleteLater:
     visited: list[str] = field(default_factory=list)
 
     def callback(self, context: RewriteContext, call: Operation) -> bool:
-        self.visited.append(context.callee_name(call))
+        self.visited.append(callee_name(call))
         replace_pure(self.later, g.call_arguments(self.later)[0])
         replace_pure(call, g.call_arguments(call)[0])
         return True
@@ -200,8 +201,8 @@ class Recreate:
     visited: list[str] = field(default_factory=list)
 
     def callback(self, context: RewriteContext, call: Operation) -> bool:
-        self.visited.append(context.callee_name(call))
-        callee = context.callee(call)
+        self.visited.append(callee_name(call))
+        callee = direct_callee(call)
         assert callee is not None
         replacement = emit_before(
             call,
@@ -313,9 +314,9 @@ def test_operation_key_order_and_first_success() -> None:
     rewrites.on_operation(ops.I_Add, OperationProbe("decline", seen).callback)
     rewrites.on_operation(ops.I_Add, OperationProbe("accept", seen, True).callback)
     rewrites.on_operation(ops.I_Add, OperationProbe("unreachable", seen).callback)
-    assert rewrites.run(function, RewriteContext(function))
+    assert apply_rewrites(function, rewrites, RewriteContext(function))
     assert seen == ["decline", "accept"]
-    assert not rewrites.run(function, RewriteContext(function))
+    assert not apply_rewrites(function, rewrites, RewriteContext(function))
     _verify(function)
 
 
@@ -329,7 +330,7 @@ def test_named_calls_precede_operation_rules_including_indirect_calls(
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_operation(ops.I_Call, OperationProbe("call", generic_seen).callback)
     rewrites.on_call_prefix("", Probe("named", seen, accept_named).callback)
-    assert rewrites.run(function, RewriteContext(function)) is accept_named
+    assert apply_rewrites(function, rewrites, RewriteContext(function)) is accept_named
     assert seen == [("named", "foo"), ("named", "foo.vector"), ("named", "bar")]
     assert generic_seen == ["call"] * (1 if accept_named else 4)
     _verify(function)
@@ -362,11 +363,11 @@ def test_fixpoint_visits_new_operations_and_terminates(fixpoint: bool) -> None:
     rewrites = Rewrites[ArithmeticContext]()
     rewrites.on_operation(ops.I_Add, _expand_add)
     rewrites.on_operation(ops.I_Sub, _expand_sub)
-    assert rewrites.run(function, ctx, fixpoint=fixpoint)
+    assert apply_rewrites(function, rewrites, ctx, fixpoint=fixpoint)
     assert ctx.seen == (["add", "sub"] if fixpoint else ["add"])
-    assert rewrites.run(function, ctx) is not fixpoint
+    assert apply_rewrites(function, rewrites, ctx) is not fixpoint
     assert ctx.seen == ["add", "sub"]
-    assert not rewrites.run(function, ctx, fixpoint=True)
+    assert not apply_rewrites(function, rewrites, ctx, fixpoint=True)
     _verify(function)
 
 
@@ -389,7 +390,7 @@ def test_operation_snapshot_skips_invalidated_entries() -> None:
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_operation(ops.I_Add, DeleteOperation(later).callback)
     rewrites.on_operation(ops.I_Sub, OperationProbe("stale", seen).callback)
-    assert rewrites.run(function, RewriteContext(function))
+    assert apply_rewrites(function, rewrites, RewriteContext(function))
     assert seen == []
     _verify(function)
 
@@ -400,7 +401,7 @@ class Retarget:
     visited: list[str] = field(default_factory=list)
 
     def callback(self, ctx: RewriteContext, call: Operation) -> bool:
-        name = ctx.callee_name(call)
+        name = callee_name(call)
         self.visited.append(name)
         if name == "foo":
             call.operands[0].set(as_value(call.block, self.target))
@@ -418,7 +419,7 @@ def test_fixpoint_refreshes_callee_after_in_place_retargeting() -> None:
     rewrites = Rewrites[RewriteContext]()
     rewrites.on_call("foo", probe.callback)
     rewrites.on_call("bar", probe.callback)
-    assert rewrites.run(function, RewriteContext(function), fixpoint=True)
+    assert apply_rewrites(function, rewrites, RewriteContext(function), fixpoint=True)
     assert probe.visited == ["foo", "bar", "bar"]
     _verify(function)
 
@@ -442,7 +443,7 @@ def test_single_scan_snapshots_each_block_when_reached() -> None:
     rewrites = Rewrites[ArithmeticContext]()
     rewrites.on_operation(ops.I_Add, _expand_into_later_block)
     rewrites.on_operation(ops.I_Sub, _expand_sub)
-    assert rewrites.run(function, ctx)
+    assert apply_rewrites(function, rewrites, ctx)
     assert ctx.seen == ["add", "sub", "sub"]
-    assert not rewrites.run(function, ctx)
+    assert not apply_rewrites(function, rewrites, ctx)
     _verify(function)

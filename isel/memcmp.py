@@ -37,6 +37,7 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.calls import library_function
 from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.rewrite import (
     argument_alignment,
@@ -510,7 +511,7 @@ def rewrite_memcmp(ctx: RewriteContext, call: Operation, policy: MemCmpPolicy) -
     index = IntegerType(layout.index_size_bits())
     pointer = PointerType(0)
     prototype = FunctionType(I32, (pointer, pointer, index), False)
-    name = ctx.library_function(call, prototype)
+    name = library_function(call, prototype)
     if name is None:
         return False
     first, second, length = g.call_arguments(call)

@@ -182,22 +182,34 @@ def builtin_disabled(attributes: Iterable[Attribute], name: str) -> bool:
     return any(a.name in ("no-builtins", disabled) for a in attributes)
 
 
-def library_function(
-    call: Operation, function_type: FunctionType, *, callee: Function | None = None
-) -> str | None:
+def direct_callee(operation: Operation) -> Function | None:
+    """The function an ordinary direct call calls; None for any other
+    operation, an indirect call among them."""
+    if operation.name is not ops.I_Call:
+        return None
+    target = g.payload(operation.operands[0].value)
+    return target if isinstance(target, Function) else None
+
+
+def callee_name(operation: Operation) -> str:
+    """The name of the intrinsic a builtin call calls, or of the function a
+    direct call calls; empty for any other operation."""
+    if operation.name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
+        return builtin_name(operation)
+    callee = direct_callee(operation)
+    return callee.name if callee is not None else ""
+
+
+def library_function(call: Operation, function_type: FunctionType) -> str | None:
     """The name of the C library function a call calls, if it calls one
     of `function_type` as LLVM's TargetLibraryInfo would recognize it: the
     callee has external linkage and that prototype, the call is not
     `nobuiltin`, `strictfp` or `musttail` and has no operand bundles, and
     the calling function does not turn the builtin off."""
-    if call.name is not ops.I_Call or g.call_properties(call).bundles:
+    callee = direct_callee(call)
+    if callee is None or g.call_properties(call).bundles:
         return None
-    if callee is None:
-        target = g.payload(call.operands[0].value)
-        if not isinstance(target, Function):
-            return None
-        callee = target
-    if not isinstance(callee, Function) or callee.linkage in _LOCAL:
+    if callee.linkage in _LOCAL:
         return None
     if (
         g.call_properties(call).function_type != function_type
@@ -219,12 +231,11 @@ def library_function(
     return callee.name
 
 
-def call_writes_memory(call: Operation, *, callee: Function | None = None) -> bool:
-    if callee is None:
-        target = g.payload(call.operands[0].value)
-        assert isinstance(target, Function)
-        callee = target
-    assert isinstance(callee, Function)
+def call_writes_memory(call: Operation) -> bool:
+    """Whether a direct call may write memory, by its attributes and its
+    callee's."""
+    callee = direct_callee(call)
+    assert callee is not None
     attributes = _names(tuple(g.call_properties(call).attributes or ()))
     return not (
         _writes_no_memory(attributes) or _writes_no_memory(_callee_attributes(callee))

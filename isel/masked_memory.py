@@ -51,7 +51,7 @@ from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, OpOperand, Val
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import callee_properties
+from isel.calls import builtin_name, callee_properties
 from isel.gather import form_gather
 from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.rewrite import as_value, declare_function, emit, memory_attributes
@@ -125,19 +125,13 @@ def masked_kind(call: Operation) -> MaskedKind | None:
 
 def masked_parts(
     call: Operation,
-    *,
-    callee_name: str | None = None,
 ) -> tuple[Value | None, Value, int | None, Value, Value | None, VectorType]:
     """`(stored value, pointer, alignment, mask, pass-through, vector type)`
     of a masked load or store, the alignment None where the call gives none.
     LLVM 21 passes it as an argument; later versions as an attribute. A
     gather's or scatter's pointer is a vector, one per lane."""
     arguments = g.call_arguments(call)
-    name = (
-        call.props(BuiltinCallProperties).callee_name
-        if callee_name is None
-        else callee_name
-    )
+    name = builtin_name(call)
     if name.startswith(("llvm.masked.store.", "llvm.masked.scatter.")):
         stored, pointer, *rest = arguments
         passthru = None
@@ -280,14 +274,10 @@ def _constant(block: Block, constant: object, before: Operation | None = None) -
 class _Lanes:
     """Emits the accesses of one masked call's lanes, each where it is put."""
 
-    def __init__(
-        self, call: Operation, layout: DataLayout, *, callee_name: str | None = None
-    ) -> None:
+    def __init__(self, call: Operation, layout: DataLayout) -> None:
         self.call = call
         self.layout = layout
-        stored, pointer, align, mask, passthru, typ = masked_parts(
-            call, callee_name=callee_name
-        )
+        stored, pointer, align, mask, passthru, typ = masked_parts(call)
         self.stored = stored
         self.pointer = pointer
         # A gather or scatter: each lane has its own address.
@@ -557,7 +547,7 @@ def rewrite_masked_memory(
 ) -> bool:
     """Keep target-legal accesses; expand the rest without touching masked lanes."""
     layout = ctx.function.data_layout
-    lanes = _Lanes(call, layout, callee_name=ctx.callee_name(call))
+    lanes = _Lanes(call, layout)
     if g.call_properties(call).bundles:
         raise ValueError("Masked memory with operand bundles is not supported")
     mask = _constant_mask(lanes.mask)

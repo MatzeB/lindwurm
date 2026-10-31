@@ -1,13 +1,18 @@
-"""Ordered generic MIR rewrites selected by operation or direct callee name.
+"""Ordered generic MIR rewrites selected by operation or callee name.
 
-Rewrites.run follows per-block operation snapshots, optionally rescanning the
-whole function to a fixpoint. First match wins; a call's exact/longest-prefix
-chain precedes its operation chain. Declining callbacks must not mutate MIR.
-Contexts share lazy block names and cache the current direct callee.
+`Rewrites` keeps a chain of rules per operation name. Rules for a callee
+name, exact or by longest prefix, are dispatched by one rule that `on_call()`
+and `on_call_prefix()` install at the head of the call operations' chains,
+so a call tries its callee's chain before the other rules of its opcode.
+The first rule that returns True wins; a declining rule must not mutate MIR.
 
-rewrite_calls takes one whole-call snapshot per invocation and applies family
-priorities: emitted calls are not revisited, even in new blocks.
-Library-call eligibility is in isel/calls.py.
+`apply_rewrites()` follows per-block operation snapshots, optionally
+rescanning the whole function to a fixpoint. `rewrite_calls()` takes one
+snapshot of the calls and runs it by family priority: emitted calls are not
+revisited, even in new blocks. An erased operation is named INVALID and has
+no rules, so dispatch skips stale snapshot entries by itself.
+
+Callee names and library-call eligibility are in isel/calls.py.
 """
 
 from __future__ import annotations
@@ -15,31 +20,26 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from ir.ir import INVALID_BLOCK, Block, Operation, OperationName, Value
+from ir.ir import Block, Operation, OperationName
 from isel import generic_ops as ops
-from isel import matchers as g
-from isel.calls import library_function
-from isel.generic_ops import BuiltinCallProperties
+from isel.calls import callee_name
 from isel.split_block import BlockNames
-from llvm_ir.function import Function
-from llvm_ir.types import FunctionType
 from mir.mifunction import MIFunction
+
+# The operations whose rules include those of their callee's name.
+_CALLS = (ops.I_Call, ops.I_BuiltinCall)
 
 
 @dataclass(slots=True)
 class RewriteContext:
-    """Function-local state shared by operation and callee rules.
+    """Function-local state shared by the rules of one run.
 
-    Targets may derive a context with their own fields. Callee lookup is lazy
-    and cached for the current operand; successful rewrites invalidate it.
+    Targets may derive a context with their own fields. The block names are
+    made when a rule first asks for them.
     """
 
     function: MIFunction = field(repr=False)
     _names: BlockNames | None = field(default=None, init=False, repr=False)
-    _call: Operation | None = field(default=None, init=False, repr=False)
-    _target: Value | None = field(default=None, init=False, repr=False)
-    _callee: Function | None = field(default=None, init=False, repr=False)
-    _callee_name: str = field(default="", init=False, repr=False)
 
     @property
     def names(self) -> BlockNames:
@@ -47,48 +47,14 @@ class RewriteContext:
             self._names = BlockNames(self.function)
         return self._names
 
-    def callee(self, operation: Operation) -> Function | None:
-        """Resolve a direct generic call's function, or None for other values."""
-        if operation.block is INVALID_BLOCK or operation.name is not ops.I_Call:
-            return None
-        target = operation.operands[0].value
-        if self._call is not operation or self._target is not target:
-            payload = g.payload(target)
-            callee = payload if isinstance(payload, Function) else None
-            self._bind_callee(
-                operation, callee, callee.name if callee is not None else ""
-            )
-        return self._callee
-
-    def callee_name(self, operation: Operation) -> str:
-        """The stored builtin or resolved ordinary direct name; empty otherwise."""
-        if operation.name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
-            return operation.props(BuiltinCallProperties).callee_name
-        return self._callee_name if self.callee(operation) is not None else ""
-
-    def library_function(self, call: Operation, prototype: FunctionType) -> str | None:
-        callee = self.callee(call)
-        if callee is None:
-            return None
-        return library_function(call, prototype, callee=callee)
-
-    def invalidate_callee(self) -> None:
-        self._call = None
-
-    def _bind_callee(self, call: Operation, callee: Function | None, name: str) -> None:
-        self._call, self._target = (
-            call,
-            call.operands[0].value if call.name is ops.I_Call else None,
-        )
-        self._callee, self._callee_name = callee, name
-
 
 @dataclass(slots=True, frozen=True)
 class Rewrite[C: RewriteContext]:
     """True handles the operation and stops its chain; False must not mutate it."""
 
     callback: Callable[[C, Operation], bool] = field(repr=False)
-    # Only rewrite_calls uses family priorities. run always follows scan order.
+    # Only rewrite_calls uses family priorities; apply_rewrites follows scan
+    # order.
     priority: int = 0
 
 
@@ -96,9 +62,9 @@ class Rewrite[C: RewriteContext]:
 class Rewrites[C: RewriteContext]:
     """Ordered operation rules and exact/longest-prefix callee rules.
 
-    A call's selected name chain runs before its operation-name chain. A
-    declined exact key does not fall back to less specific prefixes. Registration
-    finishes before running. No unkeyed fallback is needed by the current ports.
+    A call's selected callee chain runs before the rest of its operation
+    chain. A declined exact key does not fall back to less specific prefixes.
+    Registration finishes before running.
     """
 
     _operations: dict[OperationName, tuple[Rewrite[C], ...]] = field(
@@ -118,12 +84,16 @@ class Rewrites[C: RewriteContext]:
     def on_operation(
         self, name: OperationName, callback: Callable[[C, Operation], bool]
     ) -> None:
-        self._operations[name] = (*self._operations.get(name, ()), Rewrite(callback))
+        self._operations[name] = (*self.rules(name), Rewrite(callback))
 
     def on_call(
-        self, name: str, callback: Callable[[C, Operation], bool], *, priority: int = 0
+        self,
+        callee_name: str,
+        callback: Callable[[C, Operation], bool],
+        *,
+        priority: int = 0,
     ) -> None:
-        self._register(self._exact, name, callback, priority)
+        self._register(self._exact, callee_name, callback, priority)
 
     def on_call_prefix(
         self,
@@ -138,134 +108,105 @@ class Rewrites[C: RewriteContext]:
     def _register(
         self,
         table: dict[str, list[Rewrite[C]]],
-        name: str,
+        key: str,
         callback: Callable[[C, Operation], bool],
         priority: int,
     ) -> None:
-        callbacks = table.setdefault(name, [])
+        if not self._exact and not self._prefix:
+            dispatch = Rewrite[C](self._dispatch_callee)
+            for name in _CALLS:
+                self._operations[name] = (dispatch, *self.rules(name))
+        callbacks = table.setdefault(key, [])
         if callbacks and callbacks[0].priority != priority:
-            raise ValueError(f"Rewrite priorities differ for {name!r}")
+            raise ValueError(f"Rewrite priorities differ for {key!r}")
         callbacks.append(Rewrite(callback, priority))
         self._cache.clear()
 
-    def lookup(self, name: str) -> tuple[Rewrite[C], ...]:
-        cached = self._cache.get(name)
+    def rules(self, name: OperationName) -> tuple[Rewrite[C], ...]:
+        """The chain of an operation name, its callee dispatch first."""
+        return self._operations.get(name, ())
+
+    def lookup(self, callee_name: str) -> tuple[Rewrite[C], ...]:
+        """The chain of the exact key, or else of the longest prefix."""
+        cached = self._cache.get(callee_name)
         if cached is not None:
             return cached
-        callbacks = self._exact.get(name)
+        callbacks = self._exact.get(callee_name)
         if callbacks is None:
             callbacks = next(
-                (self._prefix[p] for p in self._prefixes if name.startswith(p)), ()
+                (self._prefix[p] for p in self._prefixes if callee_name.startswith(p)),
+                (),
             )
         result = tuple(callbacks)
-        self._cache[name] = result
+        self._cache[callee_name] = result
         return result
 
-    def _apply(
-        self, ctx: C, operation: Operation, callbacks: tuple[Rewrite[C], ...]
-    ) -> bool:
-        for rewrite in callbacks:
-            if rewrite.callback(ctx, operation):
-                ctx.invalidate_callee()
-                return True
-        return False
+    def _dispatch_callee(self, ctx: C, operation: Operation) -> bool:
+        name = callee_name(operation)
+        return bool(name) and _apply(ctx, operation, self.lookup(name))
 
-    def run(self, function: MIFunction, ctx: C, *, fixpoint: bool = False) -> bool:
-        """Use per-block snapshots; optionally rescan the whole function to stability.
 
-        This retains the old lowering loop's order: each block is snapshotted as
-        it is reached, rather than snapshotting the entire function up front.
-        New operations in the current block wait for a later scan. Stale entries
-        are skipped. The first successful callback wins for each operation.
-        """
-        assert ctx.function is function
-        changed = False
-        while True:
-            again = False
-            for block in function:
-                for operation in tuple(block.operations):
-                    if operation.block is INVALID_BLOCK:
-                        continue
-                    if (
-                        operation.name in (ops.I_Call, ops.I_BuiltinCall)
-                        and (self._exact or self._prefix)
-                        and ctx.callee_name(operation)
-                        and self._apply(
-                            ctx, operation, self.lookup(ctx.callee_name(operation))
-                        )
-                    ):
-                        again = True
-                        continue
-                    if self._apply(
-                        ctx, operation, self._operations.get(operation.name, ())
-                    ):
-                        again = True
-            changed |= again
-            if not fixpoint or not again:
-                return changed
+def _apply[C: RewriteContext](
+    ctx: C, operation: Operation, rules: tuple[Rewrite[C], ...]
+) -> bool:
+    return any(rule.callback(ctx, operation) for rule in rules)
+
+
+def apply_rewrites[C: RewriteContext](
+    function: MIFunction, rewrites: Rewrites[C], ctx: C, *, fixpoint: bool = False
+) -> bool:
+    """Use per-block snapshots; optionally rescan the whole function to stability.
+
+    This retains the old lowering loop's order: each block is snapshotted as
+    it is reached, rather than snapshotting the entire function up front.
+    New operations in the current block wait for a later scan. The first
+    successful rule wins for each operation.
+    """
+    assert ctx.function is function
+    changed = False
+    while True:
+        again = False
+        for block in function:
+            for operation in tuple(block.operations):
+                if _apply(ctx, operation, rewrites.rules(operation.name)):
+                    again = True
+        changed |= again
+        if not fixpoint or not again:
+            return changed
 
 
 def rewrite_calls(function: MIFunction, rewrites: Rewrites[RewriteContext]) -> bool:
     """The call-preparation stage's one snapshot with family priority order.
 
-    Unlike run's lowering scans, this never visits emitted calls, even in
-    blocks created by earlier callbacks. Block-only rebucketing preserves
-    family ordering after splits without another operation walk.
+    A call belongs to the family of its callee chain's priority, and to
+    family 0 without one. Unlike apply_rewrites, this never visits emitted
+    calls, even in blocks created by earlier callbacks. Block-only
+    rebucketing preserves family ordering after splits without another
+    operation walk.
     """
-    ctx = RewriteContext(function)
-    families: dict[int, list[_Call[RewriteContext]]] = {}
+    families: dict[int, list[Operation]] = {}
     for block in function:
         for operation in block:
-            if operation.name not in (ops.I_Call, ops.I_BuiltinCall):
+            if operation.name not in _CALLS or not rewrites.rules(operation.name):
                 continue
-            payload = (
-                g.payload(operation.operands[0].value)
-                if operation.name is ops.I_Call
-                else None
-            )
-            callee = payload if isinstance(payload, Function) else None
-            name = (
-                operation.props(BuiltinCallProperties).callee_name
-                if operation.name is ops.I_BuiltinCall
-                else callee.name
-                if callee is not None
-                else ""
-            )
+            name = callee_name(operation)
             named = rewrites.lookup(name) if name else ()
-            callbacks = (*named, *rewrites._operations.get(operation.name, ()))
-            if callbacks:
-                families.setdefault(callbacks[0].priority, []).append(
-                    _Call(operation, callee, name, callbacks)
-                )
+            families.setdefault(named[0].priority if named else 0, []).append(operation)
+    ctx = RewriteContext(function)
     changed = False
     for priority in sorted(families):
         calls = families[priority]
         if len(families) > 1:
             calls = _current_block_order(function, calls)
-        for candidate in calls:
-            operation = candidate.operation
-            if operation.block is INVALID_BLOCK or operation.name not in (
-                ops.I_Call,
-                ops.I_BuiltinCall,
-            ):
-                continue
-            ctx._bind_callee(operation, candidate.callee, candidate.name)
-            changed |= rewrites._apply(ctx, operation, candidate.callbacks)
+        for operation in calls:
+            changed |= _apply(ctx, operation, rewrites.rules(operation.name))
     return changed
 
 
-@dataclass(slots=True)
-class _Call[C: RewriteContext]:
-    operation: Operation = field(repr=False)
-    callee: Function | None = field(repr=False)
-    name: str
-    callbacks: tuple[Rewrite[C], ...] = field(repr=False)
-
-
-def _current_block_order[C: RewriteContext](
-    function: MIFunction, calls: list[_Call[C]]
-) -> list[_Call[C]]:
-    blocks: dict[Block, list[_Call[C]]] = {}
+def _current_block_order(
+    function: MIFunction, calls: list[Operation]
+) -> list[Operation]:
+    blocks: dict[Block, list[Operation]] = {}
     for call in calls:
-        blocks.setdefault(call.operation.block, []).append(call)
+        blocks.setdefault(call.block, []).append(call)
     return [call for block in function for call in blocks.get(block, ())]

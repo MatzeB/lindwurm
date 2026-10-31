@@ -1947,12 +1947,10 @@ operand. Shared call metadata now lives in `CallProperties` fields. Generic
 property dictionaries have been removed for every opcode. Invoke representation
 and existing backend support limits are retained.
 
-Phase two: rename callee-key parameters to `callee_name`, make the operation
-runner a freestanding `apply_rewrites`, install named dispatch as opcode rules,
-and remove RewriteContext's per-callee cache in favor of direct property and
-ordinary-callee helpers. Opcode dispatch should naturally skip erased snapshot
-entries; do not use invalid-block checks as IR validation. Keep first-match,
-fixpoint, and family-priority semantics intact.
+Phase two is done: callee keys are `callee_name`s, `apply_rewrites` is the
+freestanding operation runner, callee dispatch is an opcode rule, and
+callbacks read callees through `isel/calls.py` instead of a cached context
+(doc/isel.md, "Registered rewrites").
 
 ## Leads 2026-10-24 pass merging
 

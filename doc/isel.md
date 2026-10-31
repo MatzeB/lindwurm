@@ -1330,28 +1330,34 @@ inline-assembly callee-value operation.
 ## Registered rewrites
 
 `isel/rewriter.py:Rewrites` dispatches unscheduled generic MIR by operation
-name (`on_operation`), exact callee (`on_call`) or longest callee prefix
-(`on_call_prefix`). Each key has an ordered callback chain; the first True
-wins. A call tries its selected callee chain before its operation chain.
-Declining an exact or longer prefix key does not try less specific names.
+name (`on_operation`), exact callee name (`on_call`) or longest callee-name
+prefix (`on_call_prefix`). Each key has an ordered callback chain; the first
+True wins. Callee keys are dispatched by an operation rule: the first callee
+key installs one at the head of the chains of `I_Call` and `I_BuiltinCall`,
+which looks up the call's `callee_name()` and runs the selected chain, so a
+call tries its callee chain before the other rules of its opcode. The
+runners therefore dispatch by operation name alone. Declining an exact or
+longer prefix key does not try less specific names.
 Callbacks that return False must leave MIR unchanged. Registered callbacks
 rely on their opcode/callee keys and do not repeat those guards; they retain
 eligibility checks for types, target features, bundles and other semantics.
 Shared matchers used outside dispatch still check their own input domains.
 
-`run(function, ctx, fixpoint=False)` snapshots each block's operations when
-it reaches that block. Emitted operations in that block wait for another scan;
-operations added to a later block can be visited in the current scan.
-Invalidated snapshot entries are skipped. Fixpoint mode repeats complete
-function scans until none changes anything, preserving the old lowering
-loops' order rather than using a worklist. Callbacks must converge.
+`apply_rewrites(function, rewrites, ctx, fixpoint=False)` snapshots each
+block's operations when it reaches that block. Emitted operations in that
+block wait for another scan; operations added to a later block can be visited
+in the current scan. An erased snapshot entry is named `INVALID`, which has no
+rules, so dispatch skips it without a further check. Fixpoint mode repeats
+complete function scans until none changes anything, preserving the old
+lowering loops' order rather than using a worklist. Callbacks must converge.
 
-`RewriteContext` holds the function, lazy shared `BlockNames` and cached
-`callee(op)`/`callee_name(op)` lookups. Successful rewrites invalidate the
-callee cache. Passes can derive contexts with layout or policy state, and
-bind callback parameters with `functools.partial`. Library-call eligibility
-(`library_function()`, `call_writes_memory()`, `builtin_disabled()`) is in
-`isel/calls.py` with the other questions about callees; value builders and
+`RewriteContext` holds the function and lazy shared `BlockNames`. Passes can
+derive contexts with layout or policy state, and bind callback parameters
+with `functools.partial`. A callback asks `isel/calls.py` about the call it
+gets: `callee_name()` (the builtin's typed property or the direct callee's
+name), `direct_callee()`, and the library-call eligibility of
+`library_function()`, `call_writes_memory()` and `builtin_disabled()`, each
+read from the call itself rather than a cached lookup; value builders and
 replacements are in `isel/rewrite.py`, the state-edge queries in
 `mir/mistate.py`.
 
@@ -1371,15 +1377,15 @@ key wins; otherwise the longest matching prefix wins. Callbacks for that key
 run in registration order until one returns True. Declining the selected key
 does not fall back to a less specific key.
 
-The runner snapshots ordinary direct calls and builtin calls and resolves
-each callee once.
-Indirect or unregistered calls remain untouched; invalidated snapshot entries
+The runner snapshots ordinary direct calls and builtin calls, each in the
+family of its callee chain's priority, or family 0 without one.
+Indirect or unregistered calls remain untouched; erased snapshot entries
 are skipped, and newly emitted calls are not revisited. A callback receives
-`RewriteContext` with the function, cached callee lookups and lazy shared
-`BlockNames`. Its `library_function` helper applies prototype, linkage,
-builtin-disabling, strict-FP, bundle and musttail checks without resolving the
-callee again. Callbacks finish eligibility checks and planning before mutation,
-and return True when they remove, replace or rewrite a call.
+`RewriteContext` with the function and lazy shared `BlockNames`;
+`library_function()` applies prototype, linkage, builtin-disabling,
+strict-FP, bundle and musttail checks. Callbacks finish eligibility checks
+and planning before mutation, and return True when they remove, replace or
+rewrite a call.
 
 Callbacks normally follow snapshot program order. Optional ascending family
 priorities preserve the old expansion order where block splits and names
@@ -1392,7 +1398,7 @@ The supplied registration helpers cover scalar math libcalls, memory
 comparisons, ordinary/inline memory intrinsics and masked accesses. Their
 existing `FastSqrt`, `MemCmpPolicy`, `MemoryLoweringPolicy` and
 `MaskedMemoryLegality` hooks still decide eligibility and expansion. Targets
-can register a subset or their own callbacks. Common value/state construction,
+can register a subset or their own callbacks. Common value construction,
 alignment and constant-source helpers live in `isel/rewrite.py` rather than a
 sibling pass.
 
@@ -1514,7 +1520,7 @@ constant sizes into loads and comparisons, as LLVM's
 pass does before LLVM's instruction selection. It runs on unscheduled
 generic MIR as a registered callback. Its family follows scalar libcalls
 and precedes memory intrinsics. Tail returns are duplicated after the whole
-call-rewrite pass. A call qualifies through `RewriteContext.library_function`
+call-rewrite pass. A call qualifies through `library_function()`
 (TargetLibraryInfo's checks): it calls the
 external C function with its prototype, is not `nobuiltin` and has no
 bundles, the calling function has neither `"no-builtins"` nor

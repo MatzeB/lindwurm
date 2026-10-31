@@ -21,7 +21,7 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import BuiltinCallProperties
+from isel.calls import builtin_name
 from isel.rewrite import (
     argument_alignment,
     as_value,
@@ -180,9 +180,7 @@ def _chunks(
     return chunks
 
 
-def memory_intrinsic_routine(
-    value: Operation, size_bits: int, *, callee_name: str | None = None
-) -> str | None:
+def memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
     """Match nonvolatile address-space-zero calls with lengths <= size_bits.
 
     Shared by MIR expansion and the libcall fallback. Unsupported overloads,
@@ -191,24 +189,18 @@ def memory_intrinsic_routine(
     The `.inline` variants, which must not call the library, are
     `inline_memory_intrinsic_routine()`'s.
     """
-    return _memory_intrinsic(value, size_bits, inline=False, callee_name=callee_name)
+    return _memory_intrinsic(value, size_bits, inline=False)
 
 
-def inline_memory_intrinsic_routine(
-    value: Operation, size_bits: int, *, callee_name: str | None = None
-) -> str | None:
+def inline_memory_intrinsic_routine(value: Operation, size_bits: int) -> str | None:
     """`memory_intrinsic_routine()` for `llvm.memcpy.inline` and
     `llvm.memset.inline`, which expand at every constant size."""
-    return _memory_intrinsic(value, size_bits, inline=True, callee_name=callee_name)
+    return _memory_intrinsic(value, size_bits, inline=True)
 
 
-def _memory_intrinsic(
-    value: Operation, size_bits: int, *, inline: bool, callee_name: str | None = None
-) -> str | None:
+def _memory_intrinsic(value: Operation, size_bits: int, *, inline: bool) -> str | None:
     if value.name is not ops.I_BuiltinCall:
         return None
-    if callee_name is None:
-        callee_name = value.props(BuiltinCallProperties).callee_name
     arguments = g.call_arguments(value)
     types = [g.value_type(argument) for argument in arguments]
     volatile = g.int_constant(arguments[-1]) if arguments else None
@@ -217,7 +209,7 @@ def _memory_intrinsic(
     bundles = g.call_properties(value).bundles
     convention = g.call_properties(value).calling_convention
     tail_kind = g.call_properties(value).tail_kind
-    name = callee_name or ""
+    name = builtin_name(value)
     parts = name.split(".")
     if len(parts) < 3 or parts[0] != "llvm":
         return None
@@ -463,14 +455,10 @@ def rewrite_memory_intrinsic(
     """
     layout = ctx.function.data_layout
     pointer_bits = layout.pointer_size_bits()
-    routine = memory_intrinsic_routine(
-        call, pointer_bits, callee_name=ctx.callee_name(call)
-    )
+    routine = memory_intrinsic_routine(call, pointer_bits)
     inline = routine is None
     if inline:
-        routine = inline_memory_intrinsic_routine(
-            call, pointer_bits, callee_name=ctx.callee_name(call)
-        )
+        routine = inline_memory_intrinsic_routine(call, pointer_bits)
     if routine is None:
         return False
     length = g.call_arguments(call)[2]

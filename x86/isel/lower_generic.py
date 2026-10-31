@@ -22,7 +22,7 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import callee_properties
+from isel.calls import callee_name, callee_properties
 from isel.expand import (
     expand_abs_difference,
     expand_byte_funnel_shift,
@@ -46,7 +46,7 @@ from isel.rewrite import (
     replace_call,
     replace_pure,
 )
-from isel.rewriter import RewriteContext, Rewrites
+from isel.rewriter import RewriteContext, Rewrites, apply_rewrites
 from isel.vector_legalize import constant_lane
 from llvm_ir.constants import (
     Constant,
@@ -140,9 +140,9 @@ def _emit_runtime_call(
 
 
 def _lower_call(
-    ctx: X86LoweringContext, operation: Operation, policy: X86Policy
+    _ctx: X86LoweringContext, operation: Operation, policy: X86Policy
 ) -> bool:
-    name = ctx.callee_name(operation)
+    name = callee_name(operation)
     if g.call_properties(operation).bundles:
         return False
     if name.startswith(("llvm.memcpy.", "llvm.memmove.", "llvm.memset.")):
@@ -381,7 +381,7 @@ def _lower_i128_runtime(ctx: X86LoweringContext, operation: Operation) -> bool:
     return True
 
 
-def _lower_float_helpers(ctx: X86LoweringContext, operation: Operation) -> bool:
+def _lower_float_helpers(_ctx: X86LoweringContext, operation: Operation) -> bool:
     if operation.name is ops.I_BuiltinCall and g.call_properties(operation).bundles:
         return False
     typ = (
@@ -395,7 +395,7 @@ def _lower_float_helpers(ctx: X86LoweringContext, operation: Operation) -> bool:
         result = emit_before(
             operation, I_FloatNeg, typ, (operand, ConstantFP(typ, bits))
         )
-    elif ctx.callee_name(operation) in ("llvm.fabs.f32", "llvm.fabs.f64"):
+    elif callee_name(operation) in ("llvm.fabs.f32", "llvm.fabs.f64"):
         arguments = g.call_arguments(operation)
         if (
             typ not in (typ_float, typ_double)
@@ -407,7 +407,7 @@ def _lower_float_helpers(ctx: X86LoweringContext, operation: Operation) -> bool:
         result = emit_before(
             operation, I_FloatAbs, typ, (arguments[0], ConstantFP(typ, bits))
         )
-    elif ctx.callee_name(operation) in ("llvm.copysign.f32", "llvm.copysign.f64"):
+    elif callee_name(operation) in ("llvm.copysign.f32", "llvm.copysign.f64"):
         arguments = g.call_arguments(operation)
         if (
             typ not in (typ_float, typ_double)
@@ -532,7 +532,7 @@ def _lower_modf(ctx: X86LoweringContext, operation: Operation) -> bool:
     built with insertvalue, which simplification folds into the
     extractvalues that read it."""
     function = ctx.function
-    typ = typ_double if ctx.callee_name(operation) == "llvm.modf.f64" else typ_float
+    typ = typ_double if callee_name(operation) == "llvm.modf.f64" else typ_float
     (argument,) = g.call_arguments(operation)
     entry = function.entry()
     slot = emit(
@@ -952,8 +952,11 @@ def lower_x86_mir(function: MIFunction, policy: X86Policy) -> bool:
     changed |= _fold_subtracted_constant_divisions(function)
     if X86Feature.FeatureFMA in policy.features:
         changed |= push_negations(function)
-    changed |= x86_lowering_rewrites(policy).run(
-        function, X86LoweringContext(function, layout), fixpoint=True
+    changed |= apply_rewrites(
+        function,
+        x86_lowering_rewrites(policy),
+        X86LoweringContext(function, layout),
+        fixpoint=True,
     )
     # Expanded constant expressions may have exposed more of them.
     changed |= lower_thread_locals(function, policy)

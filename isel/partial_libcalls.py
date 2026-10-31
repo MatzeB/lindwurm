@@ -25,7 +25,7 @@ roundings `floor`, `ceil`, `trunc`, `rint`, `nearbyint` and `roundeven`
 with their `f` forms, which never set `errno`.
 
 A call qualifies as LLVM's TargetLibraryInfo would recognize it
-(`RewriteContext.library_function()`): the callee has
+(`library_function()` in isel/calls.py): the callee has
 external linkage and the prototype of the C function, the call is not
 `nobuiltin`, `strictfp` or `musttail` and has no operand bundles, and the
 calling function has neither `"no-builtins"` nor `"no-builtin-NAME"` for
@@ -48,7 +48,12 @@ from ir.ir import Operation
 from ir.mutate import replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.calls import call_writes_memory, specialize_call
+from isel.calls import (
+    call_writes_memory,
+    callee_name,
+    library_function,
+    specialize_call,
+)
 from isel.generic_ops import LLVMValueType
 from isel.rewrite import as_value, declare_function, emit, emit_before, insert_before
 from isel.rewriter import RewriteContext, Rewrites
@@ -146,10 +151,10 @@ def rewrite_sqrt_libcall(
     ctx: RewriteContext, call: Operation, fast_sqrt: FastSqrt
 ) -> bool:
     """Use the intrinsic, retaining a cold library call where errno needs it."""
-    typ, intrinsic = _INTRINSICS[ctx.callee_name(call)]
-    if ctx.library_function(call, FunctionType(typ, (typ,), False)) is None:
+    typ, intrinsic = _INTRINSICS[callee_name(call)]
+    if library_function(call, FunctionType(typ, (typ,), False)) is None:
         return False
-    if not call_writes_memory(call, callee=ctx.callee(call)):
+    if not call_writes_memory(call):
         function_type = g.call_properties(call).function_type
         target = as_value(call.block, declare_function(call, intrinsic, function_type))
         insert_before(call, target)
