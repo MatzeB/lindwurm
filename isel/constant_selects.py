@@ -31,6 +31,7 @@ from typing import Protocol
 
 from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation
+from isel.generic_ops import CompareProperties
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_i1
 
@@ -127,7 +128,7 @@ def _inverse(condition: Value) -> tuple[Operation, Predicate] | None:
     comparison = g.defining_op(condition)
     assert comparison is not None
     inverses = INVERSE_ICMP if comparison.name is ops.I_ICmp else INVERSE_FCMP
-    inverse = inverses.get(g.attr(comparison, "pred"))
+    inverse = inverses.get(comparison.props(CompareProperties).pred)
     return None if inverse is None else (comparison, inverse)
 
 
@@ -142,7 +143,7 @@ def _fold_bound(ctx: RewriteEmitter, operation: Operation) -> bool:
     comparison = g.defining_op(condition)
     assert comparison is not None
     lhs, rhs = g.data_inputs(comparison)
-    predicate = g.attr(comparison, "pred")
+    predicate = comparison.props(CompareProperties).pred
     bound = g.int_constant(rhs)
     # Constants are not uniqued: compare the bounds by value.
     if lhs is not if_true or bound is None or g.int_constant(if_false) != bound:
@@ -222,7 +223,7 @@ def fold_constant_select(
             inverted.name,
             tuple(g.data_inputs(inverted)),
             LLVMValueType(typ_i1),
-            flags=g.attr(inverted, "flags") or 0,
+            flags=inverted.props(CompareProperties).flags,
             predicate=predicate,
         )
         base, difference = true_value, -difference

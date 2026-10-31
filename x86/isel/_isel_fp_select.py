@@ -11,6 +11,7 @@ from __future__ import annotations
 from ir.ir import Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.generic_ops import CompareProperties
 from isel.isel import isel_parent
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import typ_double, typ_float
@@ -74,7 +75,7 @@ def _minmax(
 ) -> Value | None:
     _, true, false = g.data_inputs(select)
     lhs, rhs = g.data_inputs(compare)
-    pred = g.attr(compare, "pred")
+    pred = compare.props(CompareProperties).pred
     if pred not in _SWAPPED_MINMAX:
         return None
     if lhs is false and rhs is true:
@@ -103,15 +104,21 @@ def select_fp(ctx: X86ISel, select: Operation) -> Value | None:
         g.input_value(compare, 0)
     ) is not g.value_type(select.results[0]):
         return None
-    if g.attr(compare, "pred") in (Predicate.FCMP_TRUE, Predicate.FCMP_FALSE):
+    if g.operation(compare).props(CompareProperties).pred in (
+        Predicate.FCMP_TRUE,
+        Predicate.FCMP_FALSE,
+    ):
         return _value(
-            ctx, true if g.attr(compare, "pred") is Predicate.FCMP_TRUE else false
+            ctx,
+            true
+            if g.operation(compare).props(CompareProperties).pred is Predicate.FCMP_TRUE
+            else false,
         )
     block = isel_parent(ctx, select)
     if (result := _minmax(ctx, select, g.operation(compare), block)) is not None:
         return result
     avx = X86Feature.FeatureAVX in ctx.policy.features
-    cc, swap = _MASK_PREDICATES[g.attr(compare, "pred")]
+    cc, swap = _MASK_PREDICATES[g.operation(compare).props(CompareProperties).pred]
     if cc >= 8 and not avx:
         return None
     lhs, rhs = g.data_inputs(g.operation(compare))

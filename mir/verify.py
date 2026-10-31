@@ -34,10 +34,18 @@ from ir.verify import (
     context_str,
     describe_operation,
 )
-from isel.generic_ops import BINOP_ALLOWED_FLAGS, BinOpProperties
+from isel.generic_ops import (
+    BINOP_ALLOWED_FLAGS,
+    COMPARE_ALLOWED_FLAGS,
+    COMPARE_OPERATIONS,
+    COMPARE_PREDICATES,
+    BinOpProperties,
+    CompareProperties,
+)
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Argument
+from llvm_ir.instructions import Predicate
 from mir.protocols import implements
 from mir.register import (
     Register,
@@ -589,6 +597,22 @@ def _check_operation(
                 f"expected {name.properties_type}"
             )
             return
+
+        if name in COMPARE_OPERATIONS:
+            properties = operation.props(CompareProperties)
+            if (
+                not isinstance(properties.pred, Predicate)
+                or properties.pred not in COMPARE_PREDICATES[name]
+            ):
+                ctx.error("Comparison predicate does not apply to this opcode")
+            if (
+                type(properties.flags) is not int
+                or properties.flags & ~COMPARE_ALLOWED_FLAGS[name]
+            ):
+                ctx.error("Comparison flags do not apply to this opcode")
+            width = properties.operation_bits
+            if width is not None and (type(width) is not int or width <= 0):
+                ctx.error("Comparison width must be a positive integer")
 
         if name in BINOP_ALLOWED_FLAGS:
             properties = operation.props(BinOpProperties)

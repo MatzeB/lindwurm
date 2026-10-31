@@ -42,6 +42,7 @@ from ir.ir import INVALID_BLOCK, Operation, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import CompareProperties
 from isel.rewrite import declare_function, emit_before, replace_pure
 from llvm_ir.constants import ConstantAggregateZero, ConstantInt, ConstantVector
 from llvm_ir.instructions import Predicate
@@ -161,7 +162,7 @@ def _compare(mask: Value) -> tuple[Value, Value, bool] | None:
         mask = g.input_value(mask, 0)
     if not g.matches(mask, ops.I_ICmp):
         return None
-    predicate = g.attr(mask, "pred")
+    predicate = g.operation(mask).props(CompareProperties).pred
     if predicate not in (Predicate.EQ, Predicate.NE):
         return None
     a, b = g.data_inputs(g.operation(mask))
@@ -237,7 +238,7 @@ def _zero_test(operation: Operation) -> tuple[Value, Value | None, bool] | None:
     `b` is None) is all zero bits (`zero`) or not, and is not in the
     canonical form already."""
     if operation.name is ops.I_ICmp:
-        predicate = g.attr(operation, "pred")
+        predicate = operation.props(CompareProperties).pred
         if predicate not in (Predicate.EQ, Predicate.NE):
             return None
         equal = predicate is Predicate.EQ
@@ -286,7 +287,7 @@ def _bitcast_test(operation: Operation) -> tuple[Value, Value | None, bool] | No
     vector of its type bitcast alike."""
     if operation.name is not ops.I_ICmp:
         return None
-    predicate = g.attr(operation, "pred")
+    predicate = operation.props(CompareProperties).pred
     if predicate not in (Predicate.EQ, Predicate.NE):
         return None
     lhs, rhs = g.data_inputs(operation)

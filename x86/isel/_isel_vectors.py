@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_ops import LLVMValueType
+from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.masked_memory import masked_parts
@@ -1690,7 +1690,7 @@ def select_mask(ctx: X86ISel, compare: Operation) -> Value:
     vector_bits(typ)
     width = element_bits(typ)
     block = isel_parent(ctx, compare)
-    predicate = g.attr(compare, "pred")
+    predicate = compare.props(CompareProperties).pred
     if compare.name is generic_ops.I_FCmp:
         return _float_compare(ctx, block, predicate, a, b, width)
     equal = {

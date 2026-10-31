@@ -232,8 +232,8 @@ def property_attribute(subject: object, name: str, default: object = None) -> ob
 
 def property_predicate(subject: object) -> Predicate | None:
     """The comparison predicate of an operation, or of a query."""
-    if isinstance(subject, Operation):
-        return g.attr(subject, "pred")
+    if isinstance(subject, Operation) and subject.name in ops.COMPARE_OPERATIONS:
+        return subject.props(ops.CompareProperties).pred
     if isinstance(subject, QueryProperties):
         return subject.predicate
     return None

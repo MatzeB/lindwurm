@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from ir.ir import Operation, OpOperand, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import CompareProperties
 from isel.rewrite import declare_function, emit_before, replace_pure
 from llvm_ir.constants import (
     Constant,
@@ -129,7 +130,7 @@ def _compare(value: Value) -> tuple[Predicate, Value, Value] | None:
     if compare is None:
         return None
     lhs, rhs = g.data_inputs(compare)
-    return g.attr(compare, "pred"), lhs, rhs
+    return compare.props(CompareProperties).pred, lhs, rhs
 
 
 def _is_compare(

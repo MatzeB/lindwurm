@@ -267,9 +267,10 @@ def _legalize_compare(
 ) -> bool:
     assert len(operation.operands) == 2
     assert len(operation.results) == 1
-    predicate = g.attr(operation, "pred")
-    if _flags(operation) is None or not isinstance(predicate, Predicate):
+    properties = operation.props(ops.CompareProperties)
+    if properties.operation_bits is not None:
         return False
+    predicate = properties.pred
     bits = _logical_bits(operation.operands[0].value)
     if bits is None or bits != _logical_bits(operation.operands[1].value):
         return False
@@ -284,7 +285,7 @@ def _legalize_compare(
         )
         for operand in operation.operands:
             operand.set(extend_before(operation, operand.value, kind, width))
-    _set_attributes(operation, pred=predicate, operation_bits=width)
+    operation.properties = replace(properties, operation_bits=width)
     return True
 
 

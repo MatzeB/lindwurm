@@ -32,7 +32,7 @@ from ir.ir import INVALID_BLOCK, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import LLVMValueType
+from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.rewrite import as_value, emit_before, input_state, replace_pure
 from llvm_ir.constants import (
     Constant,
@@ -514,7 +514,7 @@ def _compare(operation: Operation, lhs: Value, rhs: Value) -> Value:
     # sign once restored, and decide nothing.
     used = -(-typ.bits // 64)
     left, right = _parts(operation, lhs)[:used], _parts(operation, rhs)[:used]
-    pred = g.attr(operation, "pred")
+    pred = operation.props(CompareProperties).pred
     if pred in (Predicate.EQ, Predicate.NE):
         # As LLVM: the differences of the limbs or-ed together, compared
         # with zero once (in a chain, where LLVM's halves make a tree:

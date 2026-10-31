@@ -6,7 +6,7 @@ import pytest
 
 from ir.ir import KEEP, TERMINATOR, Operation
 from isel import generic_ops as g
-from llvm_ir.instructions import MetadataAsValue
+from llvm_ir.instructions import MetadataAsValue, Predicate
 from llvm_ir.types import typ_metadata
 from mir.block_address import BLOCK_ADDRESS_BRANCH
 from mir.jump_table import JUMP_TABLE_DISPATCH
@@ -56,6 +56,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.FConstProperties(0),
         g.CastProperties(),
         g.BinOpProperties(),
+        g.CompareProperties(Predicate.EQ),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     second = (
@@ -63,6 +64,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.FConstProperties(0),
         g.CastProperties(),
         g.BinOpProperties(),
+        g.CompareProperties(Predicate.EQ),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     for left, right in zip(first, second, strict=True):
@@ -75,6 +77,8 @@ def test_generic_operation_property_types() -> None:
     special = {
         g.I_Call: g.CallProperties,
         g.I_Invoke: g.CallProperties,
+        g.I_ICmp: g.CompareProperties,
+        g.I_FCmp: g.CompareProperties,
         g.I_BuiltinCall: g.BuiltinCallProperties,
         g.I_BuiltinCallBr: g.BuiltinCallProperties,
         g.I_InlineAsmCall: g.InlineAsmCallProperties,
@@ -94,7 +98,10 @@ def test_generic_operation_property_types() -> None:
         assert opcode.properties_type is special.get(opcode, g.GenericAttributes)
 
 
-@pytest.mark.parametrize("instruction", ["g.iconst [7]", "g.add %a, %a", "g.zext %a"])
+@pytest.mark.parametrize(
+    "instruction",
+    ["g.iconst [7]", "g.add %a, %a", "g.zext %a", "g.icmp [pred=$g.eq] %a, %a"],
+)
 def test_verifier_rejects_wrong_generic_properties(instruction: str) -> None:
     function = parse_mir_fragment(
         StringIO(f"""func @example {{

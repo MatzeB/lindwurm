@@ -21,6 +21,7 @@ from isel.generic_ops import (
     BinOpProperties,
     CallProperties,
     CastProperties,
+    CompareProperties,
     GenericAttributes,
     LegalizedScalarType,
     LLVMSourceProperties,
@@ -175,7 +176,8 @@ def _attributes(operation: Operation) -> dict[str, Any]:
                 result.setdefault(key, value)
         source = source.source
     if isinstance(
-        operation.properties, (CallProperties, CastProperties, BinOpProperties)
+        operation.properties,
+        (CallProperties, CastProperties, BinOpProperties, CompareProperties),
     ):
         result = {
             item.name: getattr(operation.properties, item.name)

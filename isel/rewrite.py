@@ -21,6 +21,7 @@ from isel.generic_ops import (
     BinOpProperties,
     CallProperties,
     CastProperties,
+    CompareProperties,
     GenericAttributes,
     LLVMValueType,
     constant_operation_name,
@@ -159,7 +160,9 @@ def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
     operation = g.defining_op(value)
     assert operation is not None
     properties = operation.properties
-    if isinstance(properties, (CallProperties, CastProperties, BinOpProperties)):
+    if isinstance(
+        properties, (CallProperties, CastProperties, BinOpProperties, CompareProperties)
+    ):
         setattr(properties, name, item)
         return
     if not isinstance(properties, GenericAttributes):

@@ -43,6 +43,7 @@ from llvm_ir.instructions import (
     FLAG_KEYWORDS,
     MetadataAsValue,
     OperandBundle,
+    Predicate,
 )
 from llvm_ir.thread_local import ThreadLocalMode
 from llvm_parse.fragments import Fragments, continue_module, module_fragments
@@ -644,6 +645,10 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
         except TypeError as error:
             raise parse.fail(str(error)) from error
     else:
+        if name in ops.COMPARE_OPERATIONS and not isinstance(
+            values.get("pred"), Predicate
+        ):
+            raise parse.fail("comparison requires an LLVM Predicate in 'pred='")
         try:
             properties = ops.generic_properties(name, values)
         except TypeError as error:

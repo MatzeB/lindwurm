@@ -26,6 +26,7 @@ from ir.ir import (
     value_block,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
+from isel.generic_ops import CompareProperties
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -801,7 +802,7 @@ def _compared_with_constant(value: Value) -> tuple[Value, Predicate, int] | None
     if not g.matches(value, ops.I_ICmp) or len(value.uses) != 1:
         return None
     first, second = g.data_inputs(g.operation(value))
-    predicate = g.attr(value, "pred")
+    predicate = g.operation(value).props(CompareProperties).pred
     constant = _constant_or_null(second)
     if constant is None:
         constant = _constant_or_null(first)
@@ -1305,7 +1306,7 @@ def _narrow_extended_comparison(
         or not 0 <= number < 1 << narrow.bits
     ):
         return False
-    predicate = g.attr(operation, "pred")
+    predicate = operation.props(CompareProperties).pred
     predicate = {
         Predicate.SLT: Predicate.ULT,
         Predicate.SLE: Predicate.ULE,

@@ -12,7 +12,7 @@ from ir.ir import TERMINATOR, Operation, OpOperand, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import LLVMValueType
+from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.masked_memory import MaskedKind, lower_masked_memory_masks, masked_kind
 from isel.permuted_reductions import reduce_without_permutations
 from isel.rewrite import declare_function, emit_before, replace_pure
@@ -304,7 +304,10 @@ def compare_width(operation: Operation, features: X86Feature) -> int | None:
     if bits * operand.num_elements < 32:
         return None
     if operation.name is ops.I_ICmp and bits == 64:
-        equality = g.attr(operation, "pred") in (Predicate.EQ, Predicate.NE)
+        equality = operation.props(CompareProperties).pred in (
+            Predicate.EQ,
+            Predicate.NE,
+        )
         needed = X86Feature.FeatureSSE41 if equality else X86Feature.FeatureSSE42
         if needed not in features:
             return None

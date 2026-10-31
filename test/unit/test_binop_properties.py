@@ -22,6 +22,7 @@ from llvm_ir.instructions import (
     FLAG_NSW,
     FLAG_NUW,
     BinOp,
+    Predicate,
 )
 from llvm_ir.types import IntegerType
 from llvm_parse.parser import parse
@@ -118,7 +119,9 @@ def test_builder_fields_are_independent_and_do_not_cross_opcodes() -> None:
     assert other.props(BinOpProperties) == BinOpProperties()
     cast = emit_before(anchor, ops.I_Trunc, IntegerType(8), (left,))
     assert cast.props(CastProperties) == CastProperties()
-    comparison = emit_before(anchor, ops.I_ICmp, IntegerType(1), (left, right))
+    comparison = emit_before(
+        anchor, ops.I_ICmp, IntegerType(1), (left, right), pred=Predicate.EQ
+    )
     assert g.attr(comparison, "flags") == 0
     assert g.attr(comparison, "operation_bits") is None
     assert g.attr(comparison, "range") is None

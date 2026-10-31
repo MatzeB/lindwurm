@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from ir.ir import Block, Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.generic_ops import CompareProperties
 from isel.isel import Forward, isel_parent
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import IntegerType, typ_double, typ_float, typ_x86_fp80
@@ -249,7 +250,7 @@ def _select_expression(ctx: X86ISel, operation: Operation) -> Value | None:
     elif (
         name is generic_ops.I_FCmp
         and g.value_type(operation.operands[0].value) is typ_x86_fp80
-        and (predicate := g.attr(operation, "pred")) in opcodes.COMPARE
+        and (predicate := operation.props(CompareProperties).pred) in opcodes.COMPARE
     ):
         lhs, rhs = g.data_inputs(operation)
         if predicate in isel._FCMP_SWAPPED:
@@ -295,10 +296,13 @@ def _select_expression(ctx: X86ISel, operation: Operation) -> Value | None:
 
 def compare(ctx: X86ISel, instruction: Operation) -> Value:
     lhs, rhs = g.data_inputs(instruction)
-    if g.attr(instruction, "pred") in isel._FCMP_SWAPPED:
+    if instruction.props(CompareProperties).pred in isel._FCMP_SWAPPED:
         lhs, rhs = rhs, lhs
     return _select(
-        ctx, instruction, opcodes.COMPARE[g.attr(instruction, "pred")], [lhs, rhs]
+        ctx,
+        instruction,
+        opcodes.COMPARE[instruction.props(CompareProperties).pred],
+        [lhs, rhs],
     )
 
 
@@ -309,12 +313,14 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
         value.name is generic_ops.I_FCmp
         and g.value_type(value.operands[0].value) is typ_x86_fp80
     ):
-        if g.attr(value, "pred") in (
+        if value.props(CompareProperties).pred in (
             Predicate.FCMP_FALSE,
             Predicate.FCMP_TRUE,
         ):
             return isel._isel_int_constant(
-                ctx, int(g.attr(value, "pred") is Predicate.FCMP_TRUE), 32
+                ctx,
+                int(value.props(CompareProperties).pred is Predicate.FCMP_TRUE),
+                32,
             )
         return compare(ctx, value)
     if g.value_type(value.results[0]) is typ_x86_fp80:

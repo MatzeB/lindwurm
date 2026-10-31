@@ -34,7 +34,7 @@ from isel.branch_conditions import logical_parts
 from isel.calling_convention import StackBlock
 from isel.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.extension import ExtensionKind, KnownExtensions
-from isel.generic_ops import LegalizedScalarType, LLVMValueType
+from isel.generic_ops import CompareProperties, LegalizedScalarType, LLVMValueType
 from isel.isel import (
     Forward,
     WorklistSSAValue,
@@ -2882,7 +2882,7 @@ def _select_icmp_flags(
     that reach another block would have the scheduler repeat the comparison
     there, which it cannot do for one that reads memory.
     """
-    pred = g.attr(llvm_icmp, "pred")
+    pred = llvm_icmp.props(CompareProperties).pred
     lhs, rhs = g.data_inputs(llvm_icmp)
     bits = _gpr_bits(lhs)
     if not 1 <= bits <= 64:
@@ -3080,14 +3080,14 @@ def _isel_condition(
         return _isel_icmp_flags(ctx, g.operation(llvm_conv))
     if (
         g.matches(llvm_conv, generic_ops.I_FCmp)
-        and g.attr(llvm_conv, "pred") in _FCMP_CONDITIONS
+        and g.operation(llvm_conv).props(CompareProperties).pred in _FCMP_CONDITIONS
         and (g.value_type(g.input_value(llvm_conv, 0)) is not typ_x86_fp80)
     ):
         # Branch or move on the flags rather than on a byte made of them; a
         # condition that also needs the parity flag becomes two instructions
         # (_emit_conditional() in x86/emit.py, _isel_select()).
         return (
-            _FCMP_CONDITIONS[g.attr(llvm_conv, "pred")],
+            _FCMP_CONDITIONS[g.operation(llvm_conv).props(CompareProperties).pred],
             _isel_fcmp_flags(ctx, g.operation(llvm_conv)),
         )
     if g.value_type(llvm_conv) != LLVMIntegerType(1):
@@ -3475,7 +3475,7 @@ def _returned_condition_byte(
     if g.matches(condition, generic_ops.I_FCmp):
         # One `setcc` for the conditions a single test decides, not those
         # that also look at the parity flag, nor x87 comparisons.
-        predicate = g.attr(condition, "pred")
+        predicate = g.operation(condition).props(CompareProperties).pred
         if (
             predicate not in _FCMP_CONDITIONS
             or ccode_needs_parity(_FCMP_CONDITIONS[predicate])
@@ -3970,7 +3970,10 @@ def _select_fcmp_flags(ctx: X86ISel, instruction: Operation) -> Value:
     width = _float_bits(g.value_type(instruction.operands[0].value))
     block = isel_parent(ctx, instruction)
     lhs, rhs = g.data_inputs(instruction)
-    if g.attr(instruction, "pred") in (LLVMPredicate.ORD, LLVMPredicate.UNO):
+    if instruction.props(CompareProperties).pred in (
+        LLVMPredicate.ORD,
+        LLVMPredicate.UNO,
+    ):
         # Parity only tests whether either input is NaN. A known non-NaN
         # constant contributes nothing: compare the other input with itself
         # rather than materializing the constant (including either infinity).
@@ -3983,7 +3986,7 @@ def _select_fcmp_flags(ctx: X86ISel, instruction: Operation) -> Value:
             ):
                 lhs = rhs = other
                 break
-    if g.attr(instruction, "pred") in _FCMP_SWAPPED:
+    if instruction.props(CompareProperties).pred in _FCMP_SWAPPED:
         lhs, rhs = rhs, lhs
     # A self-compare needs one register value, never a second memory access.
     memory = None if lhs is rhs else _match_load_address_operand(ctx, rhs)
@@ -4009,7 +4012,7 @@ def _isel_fcmp(ctx: X86ISel, instruction: Operation) -> Value:
     if (result := _isel_specialized_value(ctx, instruction)) is not None:
         assert isinstance(result, Value)
         return result
-    pred = g.attr(instruction, "pred")
+    pred = instruction.props(CompareProperties).pred
     if pred in (LLVMPredicate.FCMP_FALSE, LLVMPredicate.FCMP_TRUE):
         return _isel_int_constant(ctx, int(pred is LLVMPredicate.FCMP_TRUE), 32)
     block = isel_parent(ctx, instruction)
@@ -4029,7 +4032,7 @@ def _carry_flags(ctx: X86ISel, llvm_icmp: Operation) -> tuple[Value, bool] | Non
     or against a constant compare with the next one, as LLVM does:
     `a >u c` is `a >=u c + 1`. Equality with zero is `a <u 1`.
     """
-    pred = g.attr(llvm_icmp, "pred")
+    pred = llvm_icmp.props(CompareProperties).pred
     if llvm_icmp.name is generic_ops.I_FCmp:
         return _fcmp_carry_flags(ctx, llvm_icmp)
     lhs, rhs = g.data_inputs(llvm_icmp)
@@ -4093,7 +4096,7 @@ def _fcmp_carry_flags(ctx: X86ISel, fcmp: Operation) -> tuple[Value, bool] | Non
     it is set (FLOAT_UNORDERED_BELOW). Misc/pi counts `x <= 1.0` this way.
     The other predicates read ZF or PF as well.
     """
-    condition = _FCMP_CONDITIONS.get(g.attr(fcmp, "pred"))
+    condition = _FCMP_CONDITIONS.get(fcmp.props(CompareProperties).pred)
     if condition is CCODE.FLOAT_ABOVE_EQUAL:
         carry = False
     elif condition is CCODE.FLOAT_UNORDERED_BELOW:
@@ -4150,7 +4153,7 @@ def _carry_sum(icmp: Operation) -> Value | None:
     if icmp.name is not generic_ops.I_ICmp:
         return None
     lhs, rhs = g.data_inputs(icmp)
-    pred = g.attr(icmp, "pred")
+    pred = icmp.props(CompareProperties).pred
     if pred in (LLVMPredicate.ULT, LLVMPredicate.UGE):
         total, operand = lhs, rhs
     elif pred in (LLVMPredicate.UGT, LLVMPredicate.ULE):
@@ -4323,7 +4326,7 @@ def _carry_compared(llvm_add: Operation) -> bool:
         if user.name is not generic_ops.I_ICmp:
             continue
         lhs, rhs = g.data_inputs(user)
-        pred = g.attr(user, "pred")
+        pred = user.props(CompareProperties).pred
         if pred in (LLVMPredicate.ULT, LLVMPredicate.UGE):
             other = rhs if lhs is total else None
         elif pred in (LLVMPredicate.UGT, LLVMPredicate.ULE):
@@ -6224,7 +6227,7 @@ def _zero_comparison(llvm_icmp: Operation, value: Value) -> CCODE | None:
     """The condition `llvm_icmp` tests on the flags of `value` against zero,
     as `_isel_icmp_flags()` turns it; None where it compares something else."""
     lhs, rhs = g.data_inputs(llvm_icmp)
-    ccode = LLVM_PREDICATE_TO_CCODE[g.attr(llvm_icmp, "pred")]
+    ccode = LLVM_PREDICATE_TO_CCODE[llvm_icmp.props(CompareProperties).pred]
     if rhs is value and lhs is not value:
         lhs, rhs = rhs, lhs
         ccode = CCODE_INVERTED[ccode]

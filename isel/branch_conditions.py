@@ -34,7 +34,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, set_edge_source
-from isel.generic_ops import GenericAttributes
+from isel.generic_ops import CompareProperties, GenericAttributes
 from isel.rewrite import emit, emit_before
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
@@ -153,7 +153,10 @@ class BranchSplitPolicy:
 
 
 def _is_equality(value: Value) -> bool:
-    return g.matches(value, ops.I_ICmp) and g.attr(value, "pred") is Predicate.EQ
+    return (
+        g.matches(value, ops.I_ICmp)
+        and g.operation(value).props(CompareProperties).pred is Predicate.EQ
+    )
 
 
 class _Edges:
@@ -398,8 +401,11 @@ def _folds(is_and: bool, first: Value, second: Value) -> bool:
         return False
     if (a[0] is b[0] and a[1] is b[1]) or (a[0] is b[1] and a[1] is b[0]):
         return True
-    predicate = g.attr(first, "pred")
-    if predicate is not g.attr(second, "pred") or a[1] is not b[1]:
+    predicate = g.operation(first).props(CompareProperties).pred
+    if (
+        predicate is not g.operation(second).props(CompareProperties).pred
+        or a[1] is not b[1]
+    ):
         return False
     zero = a[1]
     if g.int_constant(zero) != 0 and not isinstance(

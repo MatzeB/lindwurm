@@ -42,7 +42,7 @@ from ir.mutate import (
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
-from isel.generic_ops import LLVMValueType
+from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
 from isel.rewrite import as_value, emit_before, insert_before, replace_pure
@@ -1200,7 +1200,7 @@ def _subvector(
                     _subvector(ctx, anchor, a, start, lanes),
                     _subvector(ctx, anchor, b, start, lanes),
                 ],
-                attributes={"pred": g.attr(owner, "pred")},
+                attributes={"pred": owner.props(CompareProperties).pred},
             ).results[0]
         return ctx.cache[key]
     piece, index = _lane(ctx, anchor, value, start)

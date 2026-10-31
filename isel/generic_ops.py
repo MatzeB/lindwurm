@@ -18,7 +18,7 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import OperandBundle, TailCallKind
+from llvm_ir.instructions import OperandBundle, Predicate, TailCallKind
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
@@ -118,6 +118,23 @@ class BinOpProperties(MIOperationProperties):
     carry the semantic types. Properties contain no provenance or dictionary.
     """
 
+    flags: int = 0
+    operation_bits: int | None = None
+    nonnull: bool = False
+    range: tuple[int, ...] | None = None
+    unpredictable: bool = False
+
+
+@dataclass(slots=True)
+class CompareProperties(MIOperationProperties):
+    """A required LLVM predicate with comparison flags and an optional width.
+
+    Integer and floating-point comparisons share the existing Predicate enum;
+    their opcodes determine which predicates and flags apply. SSA operands
+    carry the compared types. No dictionary or origin chain is retained.
+    """
+
+    pred: Predicate
     flags: int = 0
     operation_bits: int | None = None
     nonnull: bool = False
@@ -231,8 +248,17 @@ I_ExtractElement = _name("extract_element")
 I_InsertElement = _name("insert_element")
 I_ShuffleVector = _name("shuffle_vector")
 I_Select = _name("select")
-I_ICmp = _name("icmp")
-I_FCmp = _name("fcmp")
+I_ICmp = _name("icmp", properties_type=CompareProperties)
+I_FCmp = _name("fcmp", properties_type=CompareProperties)
+COMPARE_PREDICATES: dict[OperationName, frozenset[Predicate]] = {
+    I_ICmp: llvm_instructions.ICMP_PREDICATES,
+    I_FCmp: llvm_instructions.FCMP_PREDICATES,
+}
+COMPARE_ALLOWED_FLAGS: dict[OperationName, int] = {
+    I_ICmp: llvm_instructions.ALLOWED_FLAGS[llvm_instructions.ICmp],
+    I_FCmp: llvm_instructions.ALLOWED_FLAGS[llvm_instructions.FCmp],
+}
+COMPARE_OPERATIONS = frozenset(COMPARE_PREDICATES)
 I_FNeg = _name("fneg")
 I_Freeze = _name("freeze")
 I_VAArg = _name("va_arg")
@@ -445,16 +471,21 @@ def generic_properties(
     name: OperationName,
     attributes: dict[str, Any],
     source: object = None,
-) -> BinOpProperties | CastProperties | GenericAttributes:
+) -> BinOpProperties | CastProperties | CompareProperties | GenericAttributes:
     """Build non-call instruction properties from builder/parser attributes.
 
     An operation passed as source supplies provenance for dynamic properties.
-    Casts and binops copy typed fields only when rebuilding the same opcode;
-    other new operations start from defaults, with explicit attributes
-    overriding either. Neither record retains an operation or source chain.
+    Typed instruction records copy fields only when rebuilding the same
+    opcode; other new operations require their own fields, with explicit
+    attributes overriding defaults or copied values. No typed instruction
+    record retains an operation or source chain.
     """
     origin = source if isinstance(source, Operation) else None
     source = origin.properties if origin is not None else source
+    if name in COMPARE_OPERATIONS:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(CompareProperties), **attributes)
+        return CompareProperties(**attributes)
     if name in BINOP_OPERATIONS:
         if origin is not None and origin.name is name:
             return replace(origin.props(BinOpProperties), **attributes)

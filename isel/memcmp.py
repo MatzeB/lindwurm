@@ -37,7 +37,7 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.generic_ops import CompareProperties, GenericAttributes, LLVMValueType
 from isel.rewrite import (
     argument_alignment,
     as_value,
@@ -317,7 +317,7 @@ def _zero_comparison(operand: OpOperand) -> Predicate | None:
     user = operand.owner
     if user.name is not ops.I_ICmp or len(user.operands) != 2:
         return None
-    predicate = g.attr(user, "pred")
+    predicate = user.props(CompareProperties).pred
     other = user.operands[1 - operand.number].value
     if predicate in (Predicate.EQ, Predicate.NE) and g.int_constant(other) == 0:
         return predicate
@@ -399,7 +399,7 @@ def _user_predicate(result: Value) -> tuple[Operation, Predicate] | None:
     if user.name is ops.I_LShr and constant == 31:
         return user, Predicate.ULT
     if user.name is ops.I_ICmp and constant is not None:
-        predicate = _USER_PREDICATES.get((g.attr(user, "pred"), constant))
+        predicate = _USER_PREDICATES.get((user.props(CompareProperties).pred, constant))
         if predicate is not None:
             return user, predicate
     return None
