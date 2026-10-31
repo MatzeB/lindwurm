@@ -4702,9 +4702,9 @@ def _isel_or(ctx: X86ISel, llvm_or: Operation) -> Value:
     if (match := _match_or_funnel_shift(llvm_or)) is not None:
         left, first, second, count = match
         return _isel_funnel_shift(ctx, llvm_or, first, second, count, left=left)
-    if g.attr(llvm_or, "flags") & FLAG_DISJOINT and not _byte_boolean(
-        llvm_or.results[0]
-    ):
+    if llvm_or.props(
+        generic_ops.BinOpProperties
+    ).flags & FLAG_DISJOINT and not _byte_boolean(llvm_or.results[0]):
         # Without common bits it adds, which an address can do untied, with
         # a shifted operand scaled; late combining makes it ADD again. The
         # flags agree with OR's: no carry, no overflow.
@@ -5954,7 +5954,9 @@ def _isel_divrem(
             largest=None
             if signed
             else min(unsigned_upper_bound(instruction.operands[0].value), mask),
-            exact=bool(g.attr(instruction, "flags") & FLAG_EXACT),
+            exact=bool(
+                instruction.props(generic_ops.BinOpProperties).flags & FLAG_EXACT
+            ),
         )
         # Nothing traps any more: the division leaves the state as it was.
         constant_state = _isel_builtin_state(ctx, instruction)

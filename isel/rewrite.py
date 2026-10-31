@@ -18,6 +18,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
+    BinOpProperties,
     CallProperties,
     CastProperties,
     GenericAttributes,
@@ -158,7 +159,7 @@ def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
     operation = g.defining_op(value)
     assert operation is not None
     properties = operation.properties
-    if isinstance(properties, (CallProperties, CastProperties)):
+    if isinstance(properties, (CallProperties, CastProperties, BinOpProperties)):
         setattr(properties, name, item)
         return
     if not isinstance(properties, GenericAttributes):

@@ -354,7 +354,7 @@ def _peel_constant(
     constant = g.int_constant(rhs)
     if not constant:
         return value, 0
-    if narrow and not g.attr(source, "flags") & FLAG_NSW:
+    if narrow and not g.operation(source).props(ops.BinOpProperties).flags & FLAG_NSW:
         return value, 0
     if g.matches(source, ops.I_Sub):
         constant = -constant
@@ -565,7 +565,7 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
             ops.I_Shl,
             (value, ctx.constant(operation, typ, scale - shift)),
             LLVMValueType(typ),
-            flags=g.attr(operation, "flags") or 0,
+            flags=operation.props(ops.BinOpProperties).flags,
         )
     ctx.replace(operation, value)
     invalidate_operation(mask_operation)
@@ -1402,7 +1402,7 @@ def _extend_through_add(ctx: GenericRewriteContext, operation: Operation) -> boo
     if (
         add is None
         or add.name is not ops.I_Add
-        or not (g.attr(add, "flags") or 0) & FLAG_NSW
+        or not add.props(ops.BinOpProperties).flags & FLAG_NSW
         or not isinstance(wide, IntegerType)
     ):
         return False
@@ -1756,7 +1756,7 @@ def _rewrite_double_fmul(ctx: GenericRewriteContext, operation: Operation) -> bo
         ops.I_FAdd,
         (left, left),
         typ,
-        flags=g.attr(operation, "flags") or 0,
+        flags=operation.props(ops.BinOpProperties).flags,
     )
     ctx.replace(operation, result)
     return True

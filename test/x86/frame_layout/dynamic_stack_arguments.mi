@@ -31,9 +31,9 @@ func @vla_args {
     %11:i64 = g.iconst [1]
     %many:i64<ptr> = g.global [@many]
     %12:i64 = g.iconst [100]
-    %13:i64 = g.mul [name="alloca.size.0"] %n, %20
-    %14:i64 = g.add [name="alloca.size.1"] %13, %21
-    %15:i64 = g.and [name="alloca.size.2"] %14, %22
+    %13:i64 = g.mul %n, %20
+    %14:i64 = g.add %13, %21
+    %15:i64 = g.and %14, %22
     %a:i64<ptr>, %16:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %15, %0
     %17:state = g.store %12, %a, %16
     %r:i64, %18:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, ptr, double)">] %many, %11, %10, %9, %8, %7, %6, %5, %a, %3, %17
@@ -110,7 +110,7 @@ func @loop_args {
     %20:i64 = g.iconst [8]
     %21:i64 = g.iconst [23]
     %22:i64 = g.add %19, %21
-    %23:i64 = g.and [name="alloca.size.2"] %22, %31
+    %23:i64 = g.and %22, %31
     %a:i64<ptr>, %24:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %23, %17
     %25:state = g.store %i, %a, %24
     %r:i64, %26:state = g.call [function_type=llvm<"i64 (i64, i64, i64, i64, i64, i64, i64, ptr, double)">] %many, %i, %11, %10, %9, %8, %7, %6, %a, %4, %25

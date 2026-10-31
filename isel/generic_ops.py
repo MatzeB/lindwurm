@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ir.ir import KEEP, TERMINATOR, Operation, OperationName, Trait
+from llvm_ir import instructions as llvm_instructions
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
@@ -109,6 +110,22 @@ class CastProperties(MIOperationProperties):
 
 
 @dataclass(slots=True)
+class BinOpProperties(MIOperationProperties):
+    """Arithmetic, bitwise and shift flags, width and retained value facts.
+
+    The opcode determines which LLVM flag bits are valid. Integer operations
+    may also record their legalized computation width; operand/result types
+    carry the semantic types. Properties contain no provenance or dictionary.
+    """
+
+    flags: int = 0
+    operation_bits: int | None = None
+    nonnull: bool = False
+    range: tuple[int, ...] | None = None
+    unpredictable: bool = False
+
+
+@dataclass(slots=True)
 class CallProperties(MIOperationProperties):
     """Shared call metadata, materialized without a dictionary or origin chain."""
 
@@ -156,6 +173,16 @@ def _name(
     result = MIOperationName(name, None, properties_type, [], namespace="generic")
     result.traits.update(traits)
     return result
+
+
+# Use the frontend's flag table as the single definition of legal promises.
+BINOP_ALLOWED_FLAGS: dict[OperationName, int] = {}
+
+
+def _binop(name: str, llvm_kind: type[llvm_instructions.BinOp]) -> MIOperationName:
+    opcode = _name(name, properties_type=BinOpProperties)
+    BINOP_ALLOWED_FLAGS[opcode] = llvm_instructions.ALLOWED_FLAGS.get(llvm_kind, 0)
+    return opcode
 
 
 I_Alloca = _name("alloca")
@@ -264,24 +291,26 @@ CAST_OPERATIONS = frozenset(
     )
 )
 
-I_Add = _name("add")
-I_Sub = _name("sub")
-I_FAdd = _name("fadd")
-I_FSub = _name("fsub")
-I_Mul = _name("mul")
-I_FMul = _name("fmul")
-I_UDiv = _name("udiv")
-I_SDiv = _name("sdiv")
-I_FDiv = _name("fdiv")
-I_URem = _name("urem")
-I_SRem = _name("srem")
-I_FRem = _name("frem")
-I_Shl = _name("shl")
-I_LShr = _name("lshr")
-I_AShr = _name("ashr")
-I_And = _name("and")
-I_Or = _name("or")
-I_Xor = _name("xor")
+I_Add = _binop("add", llvm_instructions.Add)
+I_Sub = _binop("sub", llvm_instructions.Sub)
+I_FAdd = _binop("fadd", llvm_instructions.FAdd)
+I_FSub = _binop("fsub", llvm_instructions.FSub)
+I_Mul = _binop("mul", llvm_instructions.Mul)
+I_FMul = _binop("fmul", llvm_instructions.FMul)
+I_UDiv = _binop("udiv", llvm_instructions.UDiv)
+I_SDiv = _binop("sdiv", llvm_instructions.SDiv)
+I_FDiv = _binop("fdiv", llvm_instructions.FDiv)
+I_URem = _binop("urem", llvm_instructions.URem)
+I_SRem = _binop("srem", llvm_instructions.SRem)
+I_FRem = _binop("frem", llvm_instructions.FRem)
+I_Shl = _binop("shl", llvm_instructions.Shl)
+I_LShr = _binop("lshr", llvm_instructions.LShr)
+I_AShr = _binop("ashr", llvm_instructions.AShr)
+I_And = _binop("and", llvm_instructions.And)
+I_Or = _binop("or", llvm_instructions.Or)
+I_Xor = _binop("xor", llvm_instructions.Xor)
+
+BINOP_OPERATIONS = frozenset(BINOP_ALLOWED_FLAGS)
 
 # Undef and poison have no payload; their result carries their type.
 I_UndefValue = _name("undef", properties_type=MIOperationProperties)
@@ -416,16 +445,20 @@ def generic_properties(
     name: OperationName,
     attributes: dict[str, Any],
     source: object = None,
-) -> CastProperties | GenericAttributes:
+) -> BinOpProperties | CastProperties | GenericAttributes:
     """Build non-call instruction properties from builder/parser attributes.
 
     An operation passed as source supplies provenance for dynamic properties.
-    Casts instead copy typed fields only when rebuilding the same opcode;
-    other new casts start from defaults, with explicit attributes overriding
-    either. No operation or source chain is retained by CastProperties.
+    Casts and binops copy typed fields only when rebuilding the same opcode;
+    other new operations start from defaults, with explicit attributes
+    overriding either. Neither record retains an operation or source chain.
     """
     origin = source if isinstance(source, Operation) else None
     source = origin.properties if origin is not None else source
+    if name in BINOP_OPERATIONS:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(BinOpProperties), **attributes)
+        return BinOpProperties(**attributes)
     if name in CAST_OPERATIONS:
         if origin is not None and origin.name is name:
             return replace(origin.props(CastProperties), **attributes)

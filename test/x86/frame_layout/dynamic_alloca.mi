@@ -15,9 +15,9 @@ func @vla {
   ^entry(%0:state, %n:i32[x.rdi]):
     %use:i64<ptr> = g.global [@use]
     %z:i64 = g.zext %n
-    %1:i64 = g.mul [name="alloca.size.0"] %z, %6
-    %2:i64 = g.add [name="alloca.size.1"] %1, %7
-    %3:i64 = g.and [name="alloca.size.2"] %2, %8
+    %1:i64 = g.mul %z, %6
+    %2:i64 = g.add %1, %7
+    %3:i64 = g.and %2, %8
     %a:i64<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %3, %0
     %5:state = g.call [function_type=llvm<"void (ptr)">] %use, %a:x.rdi, %4
     %6:i64 = g.iconst [8]
@@ -58,9 +58,9 @@ func @branches {
     g.br
     > ^join %3, %a
   ^small(%5:state):
-    %6:i64 = g.mul [name="alloca.size.0"] %n, %10
-    %7:i64 = g.add [name="alloca.size.1"] %6, %11
-    %8:i64 = g.and [name="alloca.size.2"] %7, %12
+    %6:i64 = g.mul %n, %10
+    %7:i64 = g.add %6, %11
+    %8:i64 = g.and %7, %12
     %b:i64<ptr>, %9:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %8, %5
     %10:i64 = g.iconst [8]
     %11:i64 = g.iconst [15]
@@ -108,13 +108,13 @@ func @branches {
 func @two {
   ^entry(%0:state, %n:i64[x.rdi]):
     %use2:i64<ptr> = g.global [@use2]
-    %1:i64 = g.mul [name="alloca.size.0"] %n, %10
-    %2:i64 = g.add [name="alloca.size.1"] %1, %11
-    %3:i64 = g.and [name="alloca.size.2"] %2, %12
+    %1:i64 = g.mul %n, %10
+    %2:i64 = g.add %1, %11
+    %3:i64 = g.and %2, %12
     %a:i64<ptr>, %4:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %3, %0
-    %5:i64 = g.mul [name="alloca.size.3"] %n, %13
-    %6:i64 = g.add [name="alloca.size.4"] %5, %14
-    %7:i64 = g.and [name="alloca.size.5"] %6, %15
+    %5:i64 = g.mul %n, %13
+    %6:i64 = g.add %5, %14
+    %7:i64 = g.and %6, %15
     %b:i64<ptr>, %8:state = g.alloca [align=16, allocated_type=llvm<i8>, dynamic_size_lowered=true] %7, %4
     %9:state = g.call [function_type=llvm<"void (ptr, ptr)">] %use2, %a:x.rdi, %b:x.rsi, %8
     %10:i64 = g.iconst [4]

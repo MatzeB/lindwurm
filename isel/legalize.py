@@ -203,9 +203,7 @@ def _masked_value(anchor: Operation, value: Value, typ: LegalizedScalarType) -> 
     truncate = Operation(
         ops.I_And,
         block,
-        GenericAttributes(
-            attributes={"operation_bits": typ.carrier_bits}, kind=ops.I_And
-        ),
+        ops.BinOpProperties(operation_bits=typ.carrier_bits),
     )
     truncate.add_operand(value)
     truncate.add_operand(mask_result)
@@ -239,8 +237,8 @@ def _legalize_binary(
     assert len(operation.results) == 1
     assert len(operation.operands) == 2
     bits = _logical_bits(operation.results[0])
-    source_flags = _flags(operation)
-    if bits is None or source_flags is None:
+    properties = operation.props(ops.BinOpProperties)
+    if bits is None or properties.operation_bits is not None:
         return False
     assert all(_logical_bits(operand.value) == bits for operand in operation.operands)
     width = policy.binary_bits(operation.name, bits)
@@ -250,7 +248,9 @@ def _legalize_binary(
     # Dropping poison-producing nsw/nuw flags is a valid refinement; they
     # would not hold above the logical width. `disjoint` still does where it
     # counts: carries only move up, so adding gives the same low bits.
-    _set_attributes(operation, flags=source_flags & FLAG_DISJOINT, operation_bits=width)
+    operation.properties = replace(
+        properties, flags=properties.flags & FLAG_DISJOINT, operation_bits=width
+    )
     return True
 
 

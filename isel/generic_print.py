@@ -18,6 +18,7 @@ from isel import generic_ops as ops
 from isel.generic_ops import (
     DEFAULT_ATTRIBUTES,
     DEFAULT_GLOBAL_ATTRIBUTES,
+    BinOpProperties,
     CallProperties,
     CastProperties,
     GenericAttributes,
@@ -173,7 +174,9 @@ def _attributes(operation: Operation) -> dict[str, Any]:
             for key, value in source.attributes.items():
                 result.setdefault(key, value)
         source = source.source
-    if isinstance(operation.properties, (CallProperties, CastProperties)):
+    if isinstance(
+        operation.properties, (CallProperties, CastProperties, BinOpProperties)
+    ):
         result = {
             item.name: getattr(operation.properties, item.name)
             for item in fields(operation.properties)

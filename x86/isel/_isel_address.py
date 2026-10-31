@@ -245,7 +245,7 @@ def _expand_multiple(
 def _disjoint_or(operation: Operation) -> bool:
     """An `or disjoint` adds: its operands have no set bit in common."""
     return operation.name is generic_ops.I_Or and bool(
-        (g.attr(operation, "flags") or 0) & FLAG_DISJOINT
+        operation.props(generic_ops.BinOpProperties).flags & FLAG_DISJOINT
     )
 
 

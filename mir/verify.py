@@ -34,6 +34,7 @@ from ir.verify import (
     context_str,
     describe_operation,
 )
+from isel.generic_ops import BINOP_ALLOWED_FLAGS, BinOpProperties
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Argument
@@ -588,6 +589,15 @@ def _check_operation(
                 f"expected {name.properties_type}"
             )
             return
+
+        if name in BINOP_ALLOWED_FLAGS:
+            properties = operation.props(BinOpProperties)
+            allowed_flags = BINOP_ALLOWED_FLAGS[name]
+            if type(properties.flags) is not int or properties.flags & ~allowed_flags:
+                ctx.error("Binary operation flags do not apply to this opcode")
+            width = properties.operation_bits
+            if width is not None and (type(width) is not int or width <= 0):
+                ctx.error("Binary operation width must be a positive integer")
 
         constraints = operand_constraints(operation)
         num_constraints = len(constraints)

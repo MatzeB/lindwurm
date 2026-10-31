@@ -534,7 +534,8 @@ def expand_abs_difference(value: Operation) -> Operation | None:
     difference = arguments[0]
     if (
         not g.matches(difference, generic_ops.I_Sub)
-        or not g.attr(difference, "flags") & FLAG_NSW
+        or not g.operation(difference).props(generic_ops.BinOpProperties).flags
+        & FLAG_NSW
     ):
         return None
     lhs, rhs = g.data_inputs(g.operation(difference))

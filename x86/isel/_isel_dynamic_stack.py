@@ -51,7 +51,6 @@ from ir.ssa_construction import (
 )
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_ops import GenericAttributes
 from isel.isel import Forward, isel_map_value, isel_parent
 from isel.rewrite import as_value, emit, insert_before, set_attribute, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
@@ -98,6 +97,11 @@ def _alignment(alloca: Operation, layout: DataLayout) -> int:
     )
 
 
+def _size_value(anchor: Operation, new: Operation) -> Value:
+    insert_before(anchor, new)
+    return new.results[0]
+
+
 def lower_dynamic_allocas(function: MIFunction) -> bool:
     """Rewrite each dynamic alloca, and each aligned beyond 16 bytes, into an
     `alloca i8` of its size in bytes, a multiple of 16, keeping an alignment
@@ -116,31 +120,6 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
     ]
     if not allocas:
         return False
-    names = (
-        function.names
-        | function.block_names
-        | {
-            g.attr(instruction, "name")
-            for block in function
-            for instruction in block
-            if g.attr(instruction, "name")
-        }
-    )
-    serial = 0
-
-    def name_result(anchor: Operation, new: Operation) -> Value:
-        nonlocal serial
-        while (name := f"alloca.size.{serial}") in names:
-            serial += 1
-        names.add(name)
-        # Casts have typed semantic fields, without cosmetic source/name
-        # attributes. Keep the existing names on dynamic-attribute operations.
-        if isinstance(new.properties, GenericAttributes):
-            new.properties.source = anchor.properties
-            set_attribute(new, "name", name)
-        insert_before(anchor, new)
-        return new.results[0]
-
     for alloca in allocas:
         if g.attr(alloca, "inalloca") or g.attr(alloca, "swifterror"):
             raise ValueError("inalloca and swifterror allocations are not supported")
@@ -162,17 +141,17 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             if count_type.bits < 64:
-                count = name_result(
+                count = _size_value(
                     alloca,
                     emit(alloca.block, generic_ops.I_ZExt, _I64, (count,)),
                 )
             elif count_type.bits > 64:
-                count = name_result(
+                count = _size_value(
                     alloca,
                     emit(alloca.block, generic_ops.I_Trunc, _I64, (count,)),
                 )
             if element_size != 1:
-                count = name_result(
+                count = _size_value(
                     alloca,
                     emit(
                         alloca.block,
@@ -184,7 +163,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
                         ),
                     ),
                 )
-            rounded = name_result(
+            rounded = _size_value(
                 alloca,
                 emit(
                     alloca.block,
@@ -196,7 +175,7 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
                     ),
                 ),
             )
-            size = name_result(
+            size = _size_value(
                 alloca,
                 emit(
                     alloca.block,

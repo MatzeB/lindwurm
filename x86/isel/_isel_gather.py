@@ -111,7 +111,10 @@ def _splat_addend(value: Value, lane_bits: int) -> tuple[Value, int] | None:
     the gather sign-extends the lane first."""
     if not g.matches(value, ops.I_Add):
         return None
-    if lane_bits == 32 and not (g.attr(value, "flags") or 0) & FLAG_NSW:
+    if (
+        lane_bits == 32
+        and not g.operation(value).props(ops.BinOpProperties).flags & FLAG_NSW
+    ):
         return None
     left, right = g.data_inputs(g.operation(value))
     for x, c in ((left, right), (right, left)):

@@ -71,8 +71,8 @@ func @aligned_array {
     %a:i64<ptr>, %2:state = g.alloca [align=4096, allocated_type=llvm<i8>, dynamic_size_lowered=true] %12, %0
     %3:state = g.store [volatile=true] %x, %a, %2
     %sp:i64<ptr>, %4:state = g.builtin_call [callee_name="llvm.stacksave.p0", function_type=llvm<"ptr ()">] %3
-    %5:i64 = g.add [name="alloca.size.0"] %n, %13
-    %6:i64 = g.and [name="alloca.size.1"] %5, %14
+    %5:i64 = g.add %n, %13
+    %6:i64 = g.and %5, %14
     %d:i64<ptr>, %7:state = g.alloca [align=2048, allocated_type=llvm<i8>, dynamic_size_lowered=true] %6, %4
     %8:state = g.call [function_type=llvm<"void (ptr)">] %use, %d:x.rdi, %7
     %9:state = g.builtin_call [callee_name="llvm.stackrestore.p0", function_type=llvm<"void (ptr)">] %sp, %8

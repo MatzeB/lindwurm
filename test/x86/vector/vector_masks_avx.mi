@@ -1545,23 +1545,23 @@ func @reduce_xor_v32i8 {
     %32:i32 = g.or %26, %31
     %33:i64<ptr> = g.global [@llvm.ctpop.i32]
     %34:i32 = g.freeze [function_type=llvm<"i32 (i32)">, num_arguments=1] %32
-    %35:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %34, %60
+    %35:i32 = g.lshr %34, %60
     %36:i32 = g.and %34, %61
     %37:i32 = g.and %35, %62
     %38:i32 = g.add %36, %37
-    %39:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %38, %63
+    %39:i32 = g.lshr %38, %63
     %40:i32 = g.and %38, %64
     %41:i32 = g.and %39, %65
     %42:i32 = g.add %40, %41
-    %43:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %42, %66
+    %43:i32 = g.lshr %42, %66
     %44:i32 = g.and %42, %67
     %45:i32 = g.and %43, %68
     %46:i32 = g.add %44, %45
-    %47:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %46, %69
+    %47:i32 = g.lshr %46, %69
     %48:i32 = g.and %46, %70
     %49:i32 = g.and %47, %71
     %50:i32 = g.add %48, %49
-    %51:i32 = g.lshr [function_type=llvm<"i32 (i32)">, num_arguments=1] %50, %72
+    %51:i32 = g.lshr %50, %72
     %52:i32 = g.and %50, %73
     %53:i32 = g.and %51, %74
     %54:i32 = g.add %52, %53
