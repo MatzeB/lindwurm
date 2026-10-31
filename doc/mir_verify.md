@@ -32,6 +32,11 @@ volatility, LLVM `AtomicOrdering` values for explicit ordering, byte-valued
 synchronization scopes, and positive explicit memory widths. Target atomic
 lowering retains its ordering-support diagnostics.
 
+Alloca records require an LLVM allocated type, nonnegative integer alignment
+and boolean allocation promises and lowering state. Parsing requires the
+allocated type explicitly, and target lowering keeps its unsupported-promise
+diagnostics.
+
 A block's properties must be `None` or an instance of `MIBlockProperties`
 (including subclasses). That object owns alignment, landing-pad information
 and successor probabilities. The verifier checks explicit probability tuples

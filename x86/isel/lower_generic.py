@@ -540,7 +540,7 @@ def _lower_modf(ctx: X86LoweringContext, operation: Operation) -> bool:
         PointerType(0),
         (ConstantInt(IntegerType(32), 1),),
         allocated_type=typ,
-        align=None,
+        align=0,
     )
     insert_before(entry.operations[0], slot)
     call = _emit_runtime_call(

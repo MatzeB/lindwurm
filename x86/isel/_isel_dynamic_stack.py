@@ -40,6 +40,8 @@ Function-level layout queries require an owning MIR module.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ir.ir import Block, Operation, Value
 from ir.mutate import remove_block_argument
 from ir.ssa_construction import (
@@ -51,8 +53,9 @@ from ir.ssa_construction import (
 )
 from isel import generic_ops
 from isel import matchers as g
+from isel.generic_ops import AllocaProperties
 from isel.isel import Forward, isel_map_value, isel_parent
-from isel.rewrite import as_value, emit, insert_before, set_attribute, set_operand
+from isel.rewrite import as_value, emit, insert_before, set_operand
 from llvm_ir.constants import ConstantInt as LLVMConstantInt
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType
@@ -87,13 +90,13 @@ def is_dynamic_alloca(alloca: Operation, function: MIFunction) -> bool:
     return (
         alloca.block is not function.entry()
         or g.int_constant(alloca.operands[0].value) is None
-        or g.attr(alloca, "dynamic_size_lowered", False)
+        or alloca.props(AllocaProperties).dynamic_size_lowered
     )
 
 
 def _alignment(alloca: Operation, layout: DataLayout) -> int:
-    return g.attr(alloca, "align") or layout.abi_alignment(
-        g.attr(alloca, "allocated_type")
+    return alloca.props(AllocaProperties).align or layout.abi_alignment(
+        alloca.props(AllocaProperties).allocated_type
     )
 
 
@@ -116,15 +119,18 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
             is_dynamic_alloca(instruction, function)
             or _alignment(instruction, layout) > STACK_ALIGNMENT
         )
-        and not g.attr(instruction, "dynamic_size_lowered", False)
+        and not instruction.props(AllocaProperties).dynamic_size_lowered
     ]
     if not allocas:
         return False
     for alloca in allocas:
-        if g.attr(alloca, "inalloca") or g.attr(alloca, "swifterror"):
+        if (
+            alloca.props(AllocaProperties).inalloca
+            or alloca.props(AllocaProperties).swifterror
+        ):
             raise ValueError("inalloca and swifterror allocations are not supported")
         alignment = _alignment(alloca, layout)
-        element_size = layout.alloc_size(g.attr(alloca, "allocated_type"))
+        element_size = layout.alloc_size(alloca.props(AllocaProperties).allocated_type)
         count = alloca.operands[0].value
         size: Value
         if g.int_constant(count) is not None:
@@ -188,9 +194,12 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
                 ),
             )
         set_operand(alloca, 0, size)
-        set_attribute(alloca, "allocated_type", IntegerType(8))
-        set_attribute(alloca, "align", max(alignment, STACK_ALIGNMENT))
-        set_attribute(alloca, "dynamic_size_lowered", True)
+        alloca.properties = replace(
+            alloca.props(AllocaProperties),
+            allocated_type=IntegerType(8),
+            align=max(alignment, STACK_ALIGNMENT),
+            dynamic_size_lowered=True,
+        )
     return True
 
 
@@ -232,7 +241,7 @@ def select_dynamic_alloca(
         isel._isel_reg_op(ctx, operation, op.OP_src2, size)
     difference = add_reg_res(operation, op.RES_dst)
     add_reg_res(operation, op.RES_EFLAGS)
-    alignment = g.attr(alloca, "align") or STACK_ALIGNMENT
+    alignment = alloca.props(AllocaProperties).align or STACK_ALIGNMENT
     if alignment > STACK_ALIGNMENT:
         op = insn.I_AND64ri32
         operation = new_mi_operation(op, block, op.properties_type(src2=-alignment))

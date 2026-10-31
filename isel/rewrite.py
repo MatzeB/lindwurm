@@ -18,6 +18,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
 from isel.generic_ops import (
+    AllocaProperties,
     BinOpProperties,
     CallProperties,
     CastProperties,
@@ -164,6 +165,7 @@ def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
     if isinstance(
         properties,
         (
+            AllocaProperties,
             CallProperties,
             CastProperties,
             BinOpProperties,

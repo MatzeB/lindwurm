@@ -18,6 +18,7 @@ from isel import generic_ops as ops
 from isel.generic_ops import (
     DEFAULT_ATTRIBUTES,
     DEFAULT_GLOBAL_ATTRIBUTES,
+    AllocaProperties,
     BinOpProperties,
     CallProperties,
     CastProperties,
@@ -179,6 +180,7 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     if isinstance(
         operation.properties,
         (
+            AllocaProperties,
             CallProperties,
             CastProperties,
             BinOpProperties,

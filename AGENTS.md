@@ -365,7 +365,8 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   use `INVALID_BLOCK`. Compare these sentinels by identity; they are not valid
   IR definitions, and `INVALID_VALUE` never collects uses.
 - **Typed properties**: `Operation.properties` is `object`, so narrow it
-  before reading fields. Loads/stores use `LoadProperties`/`StoreProperties`,
+  before reading fields. Allocations use `AllocaProperties` with a required
+  LLVM allocated type. Loads/stores use `LoadProperties`/`StoreProperties`,
   sharing `MemoryAccessProperties` and LLVM's `AtomicOrdering`. Comparisons use `CompareProperties` with the existing
   LLVM `Predicate` enum. Generic binops use `BinOpProperties`, casts use
   `CastProperties`, and calls use their

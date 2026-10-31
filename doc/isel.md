@@ -989,6 +989,21 @@ operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the
 Python opcode class.
 
+## Allocation properties
+
+`alloca` uses `AllocaProperties` with a required LLVM `allocated_type`, integer
+`align`, and boolean `inalloca`, `swifterror` and `dynamic_size_lowered` fields.
+The count remains an SSA operand, and the result type retains the address
+space. These fields use the frontend's existing LLVM type model; no type
+string or original LLVM instruction is stored.
+
+Builders and standalone MIR require the allocated type unless rebuilding the
+same alloca. Dynamic stack preparation copies the record when converting an
+allocation to byte sizing, preserving the old record and marking the new one
+with its lowered type, alignment and state. The stack selector reads those
+fields directly; unsupported allocation promises retain their diagnostics.
+The MIR keys and SSA numbering are unchanged.
+
 ## Memory access properties
 
 `load` and `store` use distinct `LoadProperties` and `StoreProperties` records,

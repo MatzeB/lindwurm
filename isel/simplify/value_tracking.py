@@ -13,6 +13,7 @@ from __future__ import annotations
 from ir.ir import Operation, OperationName, Value
 from isel import matchers as g
 from isel.generic_ops import (
+    AllocaProperties,
     I_Add,
     I_AddrSpaceCast,
     I_Alloca,
@@ -616,7 +617,9 @@ def object_size(ctx: SimplifyContext, term: Term) -> int | None:
             count = as_constant(operation.operands[0].value)
             if not isinstance(count, ConstantInt):
                 return None
-            return count.value * layout.alloc_size(g.attr(alloca, "allocated_type"))
+            return count.value * layout.alloc_size(
+                alloca.props(AllocaProperties).allocated_type
+            )
         variable = global_variable(term)
         if variable is not None:
             if variable.linkage is Linkage.EXTERNAL_WEAK:

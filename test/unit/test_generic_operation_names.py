@@ -7,7 +7,7 @@ import pytest
 from ir.ir import KEEP, TERMINATOR, Operation
 from isel import generic_ops as g
 from llvm_ir.instructions import MetadataAsValue, Predicate
-from llvm_ir.types import typ_metadata
+from llvm_ir.types import IntegerType, typ_metadata
 from mir.block_address import BLOCK_ADDRESS_BRANCH
 from mir.jump_table import JUMP_TABLE_DISPATCH
 from mir.mioperation import (
@@ -58,6 +58,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.BinOpProperties(),
         g.CompareProperties(Predicate.EQ),
         g.LoadProperties(),
+        g.AllocaProperties(IntegerType(8)),
         g.StoreProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
@@ -68,6 +69,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.BinOpProperties(),
         g.CompareProperties(Predicate.EQ),
         g.LoadProperties(),
+        g.AllocaProperties(IntegerType(8)),
         g.StoreProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
@@ -81,6 +83,7 @@ def test_generic_operation_property_types() -> None:
     special = {
         g.I_Call: g.CallProperties,
         g.I_Invoke: g.CallProperties,
+        g.I_Alloca: g.AllocaProperties,
         g.I_Load: g.LoadProperties,
         g.I_Store: g.StoreProperties,
         g.I_ICmp: g.CompareProperties,

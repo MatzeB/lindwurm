@@ -35,6 +35,7 @@ from isel.calling_convention import StackBlock
 from isel.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.extension import ExtensionKind, KnownExtensions
 from isel.generic_ops import (
+    AllocaProperties,
     CompareProperties,
     LegalizedScalarType,
     LLVMValueType,
@@ -5458,7 +5459,10 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
     slot = ctx.alloca_slots.get(llvm_alloca)
     if slot is not None:
         return slot
-    if g.attr(llvm_alloca, "inalloca") or g.attr(llvm_alloca, "swifterror"):
+    if (
+        llvm_alloca.props(AllocaProperties).inalloca
+        or llvm_alloca.props(AllocaProperties).swifterror
+    ):
         raise ValueError("inalloca and swifterror allocations are not supported")
     address_space = g.pointer_address_space(llvm_alloca.results[0])
     assert address_space is not None
@@ -5471,9 +5475,12 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
     # ConstantInt is signed-normalized; alloca interprets its count as unsigned.
     num_elements = g.attr(count, "value") & (1 << count_type.bits) - 1
     layout = ctx.data_layout
-    size = layout.alloc_size(g.attr(llvm_alloca, "allocated_type")) * num_elements
-    alignment = g.attr(llvm_alloca, "align") or layout.abi_alignment(
-        g.attr(llvm_alloca, "allocated_type")
+    size = (
+        layout.alloc_size(llvm_alloca.props(AllocaProperties).allocated_type)
+        * num_elements
+    )
+    alignment = llvm_alloca.props(AllocaProperties).align or layout.abi_alignment(
+        llvm_alloca.props(AllocaProperties).allocated_type
     )
     if alignment > STACK_ALIGNMENT:
         raise ValueError("Alloca alignment above 16 bytes requires stack realignment")

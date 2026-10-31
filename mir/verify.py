@@ -40,14 +40,17 @@ from isel.generic_ops import (
     COMPARE_OPERATIONS,
     COMPARE_PREDICATES,
     MEMORY_OPERATIONS,
+    AllocaProperties,
     BinOpProperties,
     CompareProperties,
+    I_Alloca,
     MemoryAccessProperties,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Argument
 from llvm_ir.instructions import AtomicOrdering, Predicate
+from llvm_ir.types import Type as LLVMType
 from mir.protocols import implements
 from mir.register import (
     Register,
@@ -599,6 +602,22 @@ def _check_operation(
                 f"expected {name.properties_type}"
             )
             return
+
+        if name is I_Alloca:
+            properties = operation.props(AllocaProperties)
+            if not isinstance(properties.allocated_type, LLVMType):
+                ctx.error("Alloca allocated type must be an LLVM type")
+            if type(properties.align) is not int or properties.align < 0:
+                ctx.error("Alloca alignment must be a nonnegative integer")
+            if any(
+                type(flag) is not bool
+                for flag in (
+                    properties.inalloca,
+                    properties.swifterror,
+                    properties.dynamic_size_lowered,
+                )
+            ):
+                ctx.error("Alloca promises and lowering state must be boolean")
 
         if name in MEMORY_OPERATIONS:
             properties = operation.props(MemoryAccessProperties)

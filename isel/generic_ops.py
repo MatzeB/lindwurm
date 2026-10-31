@@ -143,6 +143,17 @@ class CompareProperties(MIOperationProperties):
 
 
 @dataclass(slots=True)
+class AllocaProperties(MIOperationProperties):
+    """Allocated element type, alignment and stack-allocation promises."""
+
+    allocated_type: LLVMType
+    align: int = 0
+    inalloca: bool = False
+    swifterror: bool = False
+    dynamic_size_lowered: bool = False
+
+
+@dataclass(slots=True)
 class MemoryAccessProperties(MIOperationProperties):
     """Load/store access attributes and an optional legalized memory width."""
 
@@ -226,7 +237,7 @@ def _binop(name: str, llvm_kind: type[llvm_instructions.BinOp]) -> MIOperationNa
     return opcode
 
 
-I_Alloca = _name("alloca")
+I_Alloca = _name("alloca", properties_type=AllocaProperties)
 I_Return = _name("return", (TERMINATOR,))
 I_Unreachable = _name("unreachable", (TERMINATOR,))
 I_Br = _name("br", (TERMINATOR,))
@@ -497,7 +508,8 @@ def generic_properties(
     attributes: dict[str, Any],
     source: object = None,
 ) -> (
-    BinOpProperties
+    AllocaProperties
+    | BinOpProperties
     | CastProperties
     | CompareProperties
     | LoadProperties
@@ -514,6 +526,10 @@ def generic_properties(
     """
     origin = source if isinstance(source, Operation) else None
     source = origin.properties if origin is not None else source
+    if name is I_Alloca:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(AllocaProperties), **attributes)
+        return AllocaProperties(**attributes)
     if name is I_Load:
         if origin is not None and origin.name is name:
             return replace(origin.props(LoadProperties), **attributes)
