@@ -989,6 +989,40 @@ operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the
 Python opcode class.
 
+## Binary operation properties
+
+Arithmetic, bitwise operations and shifts use one `BinOpProperties` class.
+Read the fields through `op.props(BinOpProperties)`. Integer and floating-point
+operations share a record shape; their opcodes determine the valid promises.
+Comparisons, multi-result carry/borrow operations and flagless helpers are
+not included in the binary-operation family.
+
+`flags` stores the instruction flag bits. The MIR verifier checks the allowed
+bits for each opcode, using the same `ALLOWED_FLAGS` table as the LLVM parser:
+
+| Operations | Allowed flags |
+| --- | --- |
+| `add`, `sub`, `mul`, `shl` | `nuw`, `nsw` |
+| `udiv`, `sdiv`, `lshr`, `ashr` | `exact` |
+| `or` | `disjoint` |
+| Floating-point arithmetic | Fast-math flags |
+| `and`, `xor`, integer remainders | None |
+
+The optional `operation_bits` records the legalized computation width and
+prints as `bits=` when the types do not imply it. Operand/result types still
+carry the semantic types. Scalar legalization builds a fresh record, preserves
+`disjoint` where it applies, and drops wrap promises that would not hold above
+the logical width. An explicit width makes repeated legalization a no-op.
+
+The recognized `nonnull`, `range` and `unpredictable` value facts remain typed
+fields. Transfer, parsing and builders materialize records directly, without
+an attribute dictionary or provenance chain. Reconstructing the same opcode
+copies its fields with explicit overrides; a different opcode starts with its
+own defaults. Unrelated attributes are rejected. Dynamic-allocation sizing no
+longer attaches unused cosmetic `name=` properties to arithmetic intermediates.
+Binary operations in old capture inputs must also omit call-only fields such
+as `function_type`.
+
 ## Cast properties
 
 Integer, floating-point and pointer casts, including `sext_in_reg` and

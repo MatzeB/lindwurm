@@ -16,6 +16,13 @@ The verifier reads only the current function's operations, operands, arguments,
 register assignments, and clobber masks. It neither imports the allocator nor
 uses its liveness, flow events, spill records, or original-value maps.
 
+Each operation's properties must match its opcode's declared machine property
+class. Generic arithmetic, bitwise operations and shifts additionally check
+`BinOpProperties.flags` against the opcode's allowed mask from the LLVM parser's
+flag table. An explicit `operation_bits` width must be a positive integer.
+These checks run before register allocation too; the record shape is shared,
+while the opcode decides which promises it may carry.
+
 A block's properties must be `None` or an instance of `MIBlockProperties`
 (including subclasses). That object owns alignment, landing-pad information
 and successor probabilities. The verifier checks explicit probability tuples
