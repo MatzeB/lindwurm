@@ -65,15 +65,17 @@ def test_memory_flags_gep_and_constant_payloads() -> None:
     assert module is not None
     function = _roundtrip(llvm2mir(module.functions[0]))
     (load,) = _ops(function, ops.I_Load)
-    assert g.attr(load, "volatile") is True
-    assert g.attr(load, "align") == 4
-    assert g.attr(load, "ordering") is AtomicOrdering.ACQUIRE
-    assert g.attr(_ops(function, ops.I_Store)[0], "align") == 8
-    assert g.attr(_ops(function, ops.I_ICmp)[0], "pred") is Predicate.SLT
-    assert g.attr(_ops(function, ops.I_Add)[0], "flags") == FLAG_NSW
+    assert load.props(ops.MemoryAccessProperties).volatile is True
+    assert load.props(ops.MemoryAccessProperties).align == 4
+    assert load.props(ops.MemoryAccessProperties).ordering is AtomicOrdering.ACQUIRE
+    assert _ops(function, ops.I_Store)[0].props(ops.MemoryAccessProperties).align == 8
+    assert (
+        _ops(function, ops.I_ICmp)[0].props(ops.CompareProperties).pred is Predicate.SLT
+    )
+    assert _ops(function, ops.I_Add)[0].props(ops.BinOpProperties).flags == FLAG_NSW
     gep = _ops(function, ops.I_GetElementPtr)[0]
-    assert g.attr(gep, "inbounds") is True
-    assert g.attr(gep, "source_element_type") == IntegerType(32)
+    assert gep.props(ops.GetElementPtrProperties).inbounds is True
+    assert gep.props(ops.GetElementPtrProperties).source_element_type == IntegerType(32)
     constants = [op.properties for op in _ops(function, ops.I_IConst)]
     assert sorted(
         c.value for c in constants if isinstance(c, ops.IConstProperties)
@@ -108,10 +110,10 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert typ.register_constraint.register is R_RDI
     assert typ.abi_extension is not None and typ.abi_extension.extent_bits == 32
     call = _ops(parsed, ops.I_Call)[0]
-    assert g.attr(call, "function_type").return_type == IntegerType(5)
-    assert g.attr(call, "calling_convention") == 0
-    assert not g.attr(call, "forwards_variadic_arguments")
-    assert g.attr(call, "argument_attributes")[0][0].name == "signext"
+    assert call.props(ops.CallProperties).function_type.return_type == IntegerType(5)
+    assert call.props(ops.CallProperties).calling_convention == 0
+    assert not call.props(ops.CallProperties).forwards_variadic_arguments
+    assert call.props(ops.CallProperties).argument_attributes[0][0].name == "signext"
     # No width suffix was previously printed when the two widths matched.
     plain = parse_mir_fragment(
         StringIO("func @f {\n^entry(%x:llvm<i32>, %y:i32):\n}\n")
@@ -260,10 +262,10 @@ def test_operation_width_prints_only_where_the_types_do_not_imply_it() -> None:
     )
     (function,) = parse_mir_fragment(StringIO(text))
     wide, narrow, same, lt = function.entry().operations
-    assert g.attr(wide, "operation_bits") == 32
-    assert g.attr(narrow, "operation_bits") is None
-    assert g.attr(same, "operation_bits") == 32
-    assert g.attr(lt, "operation_bits") == 8
+    assert wide.props(ops.BinOpProperties).operation_bits == 32
+    assert narrow.props(ops.BinOpProperties).operation_bits is None
+    assert same.props(ops.BinOpProperties).operation_bits == 32
+    assert lt.props(ops.CompareProperties).operation_bits == 8
     printed = _text(function)
     assert "%wide:i32<i8> = g.add [bits=32] %a, %b" in printed
     assert "%narrow:i32<i8> = g.add %a, %b" in printed
@@ -286,13 +288,13 @@ def test_defaults_and_implied_attributes_are_left_out() -> None:
     call, plain, wide = function.entry().operations
     # What the call does not spell out reads as LLVM's defaults, and the
     # argument count follows from the operands.
-    assert g.attr(call, "num_arguments") == 1
-    assert g.attr(call, "bundles") == ()
-    assert g.attr(call, "calling_convention") == 0
-    assert g.attr(call, "tail_kind") is TailCallKind.NONE
-    assert g.attr(plain, "align") == 0
-    assert g.attr(plain, "memory_bits") is None
-    assert g.attr(wide, "memory_bits") == 32
+    assert call.props(ops.CallProperties).num_arguments == 1
+    assert call.props(ops.CallProperties).bundles == ()
+    assert call.props(ops.CallProperties).calling_convention == 0
+    assert call.props(ops.CallProperties).tail_kind is TailCallKind.NONE
+    assert plain.props(ops.MemoryAccessProperties).align == 0
+    assert plain.props(ops.MemoryAccessProperties).memory_bits is None
+    assert wide.props(ops.MemoryAccessProperties).memory_bits == 32
     assert _text(function) == text
 
 

@@ -208,7 +208,7 @@ class Recreate:
             ops.I_Call,
             I64,
             (callee, *g.call_arguments(call)),
-            function_type=g.attr(call, "function_type"),
+            function_type=call.props(ops.CallProperties).function_type,
             num_arguments=1,
         )
         replace_call(call, replacement)

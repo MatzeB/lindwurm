@@ -111,8 +111,11 @@ def test_gather_formation_has_only_address_attributes() -> None:
         assert replace(gather.props(ops.GatherProperties)) == ops.GatherProperties(
             4, align=4
         )
-        assert g.attr(gather, "scale") == 4 and g.attr(gather, "align") == 4
-        assert g.attr(gather, "callee_name") is None
+        assert (
+            gather.props(ops.GatherProperties).scale == 4
+            and gather.props(ops.GatherProperties).align == 4
+        )
+        assert not hasattr(gather.properties, "callee_name")
         assert not hasattr(gather.properties, "source")
         function = _roundtrip(function)
 

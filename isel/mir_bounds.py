@@ -28,7 +28,10 @@ def _unsigned_constant(value: Value) -> int | None:
         return None
     typ = g.value_type(value)
     assert isinstance(typ, IntegerType)
-    return g.attr(value, "value") & (1 << typ.bits) - 1
+    return (
+        g.operation(value).props(generic_ops.IConstProperties).value
+        & (1 << typ.bits) - 1
+    )
 
 
 def unsigned_upper_bound(value: Value) -> int:

@@ -136,7 +136,7 @@ def _zero_is_poison(llvm_call: Operation, name: str) -> bool:
     flag = g.call_arguments(llvm_call)[1]
     if g.int_constant(flag) is None:
         raise ValueError(f"Invalid {name}: the zero flag is not a constant")
-    return g.attr(flag, "value") != 0
+    return g.operation(flag).props(generic_ops.IConstProperties).value != 0
 
 
 def _binary_immediate(

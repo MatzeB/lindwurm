@@ -10,7 +10,6 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
-from isel import matchers as g
 from isel.rewrite import set_attribute
 from llvm_ir.instructions import LandingPadClause
 from llvm_parse.parser import parse
@@ -72,7 +71,7 @@ def test_branch_transfer_preserves_hints_and_block_probabilities(
     branch = function.entry().terminator()
     assert branch.name is opcode
     assert branch.props(ops.BranchProperties).unpredictable is True
-    assert g.attr(branch, "unpredictable") is True
+    assert branch.props(ops.BranchProperties).unpredictable is True
     assert successor_probabilities(function.entry()) is not None
     assert not hasattr(branch.properties, "successor_probabilities")
     assert not hasattr(branch.properties, "attributes")
@@ -99,7 +98,7 @@ def test_aggregate_index_paths_survive_transfer_and_text() -> None:
     assert len(indexed) == 2
     for operation in indexed:
         assert operation.props(ops.IndicesProperties).indices == (1, 0)
-        assert g.attr(operation, "indices") == (1, 0)
+        assert operation.props(ops.IndicesProperties).indices == (1, 0)
         assert not hasattr(operation.properties, "source")
 
 

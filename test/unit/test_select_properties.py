@@ -58,7 +58,7 @@ def test_transfer_preserves_flags_hints_and_roundtrip(typ: str) -> None:
             unpredictable=True,
         )
         assert g.select_probabilities(select) == PROBABILITIES
-        assert g.attr(select, "flags") == FLAG_NNAN | FLAG_NSZ
+        assert select.props(ops.SelectProperties).flags == FLAG_NNAN | FLAG_NSZ
         for operation in (negative, select):
             assert not hasattr(operation.properties, "source")
             assert not hasattr(operation.properties, "attributes")
@@ -89,8 +89,8 @@ def test_builders_copy_same_opcode_and_drop_other_sources() -> None:
     assert properties.unpredictable is True
     negative = emit_before(select, ops.I_FNeg, typ_double, (value,))
     assert negative.props(ops.FNegProperties) == ops.FNegProperties()
-    assert g.attr(negative, "probabilities") is None
-    assert g.attr(negative, "unpredictable") is None
+    assert not hasattr(negative.properties, "probabilities")
+    assert not hasattr(negative.properties, "unpredictable")
     set_attribute(negative, "flags", FLAG_NSZ)
     same = ops.generic_properties(ops.I_FNeg, {}, negative)
     assert same == ops.FNegProperties(FLAG_NSZ) and same is not negative.properties

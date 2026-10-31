@@ -259,7 +259,9 @@ def _index(instruction: Operation) -> int | None:
         raise ValueError("X86 vector lane indices must be constant")
     typ = g.value_type(instruction.operands[0].value)
     assert isinstance(typ, VectorType)
-    number = g.attr(index, "value") & ((1 << g.integer_bits(index)) - 1)
+    number = g.operation(index).props(generic_ops.IConstProperties).value & (
+        (1 << g.integer_bits(index)) - 1
+    )
     return number if number < typ.num_elements else None
 
 
@@ -3198,7 +3200,7 @@ def _fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         convert = _form(ctx, ins.I_CVTDQ2PSrr if dst is typ_float else ins.I_CVTDQ2PDrr)
         if (
             instruction.name is generic_ops.I_SIToFP
-            or g.attr(instruction, "flags") & FLAG_NNEG
+            or instruction.props(generic_ops.CastProperties).flags & FLAG_NNEG
         ):
             return isel._register_move(ctx, block, convert, source)
         if dst is typ_double:
@@ -3283,7 +3285,7 @@ def _foldable_load(
         return None
     if (
         X86Feature.FeatureAVX not in ctx.policy.features
-        and g.attr(match[0], "align") < 16
+        and match[0].props(generic_ops.MemoryAccessProperties).align < 16
     ):
         return None
     return match

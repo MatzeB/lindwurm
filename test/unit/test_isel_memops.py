@@ -116,7 +116,7 @@ def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) 
         assert isinstance(typ, IntegerType)
         width = typ.bits // 8
         assert width in (1, 2, 4, 8)
-        assert g.attr(store, "align") == (
+        assert store.props(ops.MemoryAccessProperties).align == (
             16 if offset == 0 else min(16, offset & -offset)
         )
         if offset:
@@ -127,7 +127,7 @@ def test_exact_chunks_alignment_and_state(kind: str, size: int, parallel: bool) 
             assert pointer is destination
         if loads:
             assert value is loads[index].results[0]
-            assert g.attr(loads[index], "align") == 1
+            assert loads[index].props(ops.MemoryAccessProperties).align == 1
         offset += width
     assert offset == size
     if kind == "memmove" and stores:
@@ -297,8 +297,12 @@ def test_metadata_alignment_and_name_collisions() -> None:
         if op.name in (ops.I_Load, ops.I_Store, ops.I_PtrAdd)
     ]
     # Metadata stays behind in LLVM: MIR keeps what passes interpret.
-    assert not any(g.attr(i, "metadata") for i in instructions)
-    assert [g.attr(i, "align") for i in instructions if i.name is ops.I_Load] == [
+    assert not any(hasattr(i.properties, "metadata") for i in instructions)
+    assert [
+        i.props(ops.MemoryAccessProperties).align
+        for i in instructions
+        if i.name is ops.I_Load
+    ] == [
         4,
         4,
         4,
@@ -445,7 +449,7 @@ def test_slow_unaligned_vectors_and_tail_alignment(
     loads = [i for block in function for i in block if i.name is ops.I_Load]
     vectors = [i for i in loads if isinstance(g.value_type(i.results[0]), VectorType)]
     assert len(vectors) == vector_count
-    assert all(g.attr(i, "align") >= 16 for i in vectors)
+    assert all(i.props(ops.MemoryAccessProperties).align >= 16 for i in vectors)
 
 
 def test_disabled_sse2_uses_scalar_accesses() -> None:

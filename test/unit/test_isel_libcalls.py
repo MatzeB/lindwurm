@@ -126,8 +126,11 @@ def test_replacement_call_is_planned_in_generic_mir() -> None:
     mir = llvm2mir(function)
     assert lower_x86_mir(mir, x86_policy(function))
     call = next(op for block in mir for op in block if op.name is ops.I_Call)
-    assert g.attr(call.operands[0].value, "name") == "memset"
-    assert g.attr(call, "function_type").return_type == PointerType(0)
+    assert (
+        g.operation(call.operands[0].value).props(ops.LLVMSourceProperties).value.name
+        == "memset"
+    )
+    assert call.props(ops.CallProperties).function_type.return_type == PointerType(0)
     assert [g.value_type(v) for v in g.call_arguments(call)] == [
         PointerType(0),
         IntegerType(32),

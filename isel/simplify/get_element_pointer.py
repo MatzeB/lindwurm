@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from ir.ir import Operation
+from isel import generic_ops as ops
 from isel.generic_ops import (
     GetElementPtrProperties,
     I_Add,
@@ -60,7 +62,6 @@ from .context import (
     is_poison,
     is_zero,
     producer,
-    property_attribute,
     property_flags,
     same,
     scalar,
@@ -422,11 +423,12 @@ def simplify_gep(
     properties: object,
 ) -> Simplified | None:
     """get_element_pointer.md for GEPs."""
-    source = property_attribute(properties, "source_element_type")
-    if not isinstance(source, Type):
+    if not isinstance(properties, Operation):
         return None
-    inbounds = bool(property_attribute(properties, "inbounds", False))
-    nuw = bool(property_attribute(properties, "nuw", False))
+    record = properties.props(ops.GetElementPtrProperties)
+    source = record.source_element_type
+    inbounds = record.inbounds
+    nuw = record.nuw
     return _simplify(ctx, operands[0], operands[1:], source, typ, inbounds, nuw)
 
 

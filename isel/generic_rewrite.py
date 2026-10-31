@@ -1095,7 +1095,7 @@ def _same_extension(operation: Operation, other: Operation, wide: Type) -> bool:
     if other.name is not operation.name and not (
         operation.name is ops.I_SExt
         and other.name is ops.I_ZExt
-        and (g.attr(other, "flags") or 0) & FLAG_NNEG
+        and (other.props(ops.CastProperties).flags or 0) & FLAG_NNEG
     ):
         return False
     return g.value_type(other.results[0]) == wide

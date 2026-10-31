@@ -59,7 +59,6 @@ from .context import (
     not_operand,
     phi_block,
     producer,
-    property_attribute,
     property_flags,
     property_predicate,
     same,
@@ -286,16 +285,11 @@ def _select_shuffle(term: Term, y: Term) -> Term | None:
     shuffle = producer(term, I_ShuffleVector)
     if shuffle is None:
         return None
-    mask = property_attribute(shuffle, "mask")
     first, second = shuffle.operands[0].value, shuffle.operands[1].value
-    mask_constant = (
-        as_constant(shuffle.operands[2].value) if len(shuffle.operands) > 2 else None
-    )
+    mask_constant = as_constant(shuffle.operands[2].value)
     lanes = None
     if mask_constant is not None:
         lanes = int_lanes(mask_constant)
-    elif isinstance(mask, tuple):
-        lanes = list(mask)
     typ = term_type(first)
     if lanes is None or not isinstance(typ, VectorType):
         return None

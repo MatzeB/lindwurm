@@ -1031,8 +1031,10 @@ opcode's constructor directly, reject unknown fields and opcodes with no
 declared schema, and typed records contain no
 attribute dictionary, source link or opcode provenance tag. Rebuilding the same
 opcode copies its semantic fields into a fresh record; other operations require
-their own fields. The generic field reader and setter read or update those
-records directly, and the verifier checks that their type matches the opcode.
+their own fields. Read fields through `op.props(PropertiesType)`; the verifier
+checks that each record matches its opcode. Semantic cross-record queries such
+as `g.range_bounds(operation)` have explicit result types and inspect the
+record classes carrying that fact. There is no arbitrary string-key reader.
 Opaque constant/global/metadata payloads remain in `LLVMSourceProperties`.
 
 ## Branch, aggregate and exception properties

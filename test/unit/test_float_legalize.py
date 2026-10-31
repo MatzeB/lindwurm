@@ -82,7 +82,7 @@ def test_exact_bits_and_load_state(typ: Type, width: int, kind: str) -> None:
         assert is_arbitrary(state)
         assert operation.results[1].type is type_state
         assert not operation.results[1].uses
-        assert g.attr(operation, "align") == width // 8
+        assert operation.props(ops.MemoryAccessProperties).align == width // 8
         (entry,) = function.constant_pool
         assert isinstance(entry, GlobalVariable)
         assert entry.constant and entry.dso_local

@@ -662,9 +662,12 @@ def test_instruction_snapshot_keeps_interpreted_metadata() -> None:
     entry = function.entry()
     value, pointer = (op for op in entry if op.name is I_Load)
     select = next(op for op in entry if op.name is I_Select)
-    assert g.attr(value, "range") == (0, 10) and g.attr(value, "align") == 4
-    assert g.attr(pointer, "nonnull")
-    assert g.attr(select, "unpredictable")
+    assert (
+        value.props(ops.LoadProperties).range == (0, 10)
+        and value.props(ops.MemoryAccessProperties).align == 4
+    )
+    assert pointer.props(ops.LoadProperties).nonnull
+    assert select.props(ops.SelectProperties).unpredictable
     assert g.select_probabilities(select) == (1 << 29, 3 << 29)
     out = StringIO()
     print_function(print_context(out), function)

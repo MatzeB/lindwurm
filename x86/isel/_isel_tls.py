@@ -17,6 +17,7 @@ from mir.mistack import frame_setup
 from mir.mistate import type_state
 from mir.register import RegisterUnits
 from mir.symbol import SymbolName
+from x86 import generic_ops as xg
 
 from .. import isel
 from ..calling_convention import CALL_CLOBBERS
@@ -76,8 +77,8 @@ def select_thread_pointer(ctx: X86ISel, operation: Operation) -> Value:
 
 
 def select_tls_offset(ctx: X86ISel, operation: Operation) -> Value:
-    symbol = SymbolName(g.attr(operation, "symbol"))
-    model = g.attr(operation, "model")
+    symbol = SymbolName(operation.props(xg.TLSSymbolProperties).symbol)
+    model = operation.props(xg.TLSOffsetProperties).model
     if model is ThreadLocalMode.INITIAL_EXEC:
         # The dynamic linker writes the offset into the GOT.
         return _load(
@@ -122,16 +123,19 @@ def select_tls_add(ctx: X86ISel, operation: Operation) -> Value | None:
     base, offset = g.data_inputs(operation)
     if (
         g.matches(offset, I_TLSOffset)
-        and g.attr(offset, "model") is ThreadLocalMode.INITIAL_EXEC
+        and g.operation(offset).props(xg.TLSOffsetProperties).model
+        is ThreadLocalMode.INITIAL_EXEC
         and len(offset.uses) == 1
     ):
         address = ConstantAddress(
-            0, RelocationType.GOTTPOFF, SymbolName(g.attr(offset, "symbol"))
+            0,
+            RelocationType.GOTTPOFF,
+            SymbolName(g.operation(offset).props(xg.TLSSymbolProperties).symbol),
         )
         return _add_memory(ctx, operation, base, address, None)
     if (
         g.matches(base, I_ThreadPointer)
-        and g.attr(base, "segment")
+        and g.operation(base).props(xg.ThreadPointerProperties).segment
         and g.matches(offset, I_TLSDescriptor)
     ):
         return _add_memory(ctx, operation, offset, ConstantAddress(0), Segment.FS)
@@ -158,7 +162,7 @@ def _call(
 
 
 def select_tls_address(ctx: X86ISel, operation: Operation) -> Value:
-    symbol = SymbolName(g.attr(operation, "symbol"))
+    symbol = SymbolName(operation.props(xg.TLSSymbolProperties).symbol)
     return _call(
         ctx,
         operation,
@@ -169,7 +173,7 @@ def select_tls_address(ctx: X86ISel, operation: Operation) -> Value:
 
 
 def select_tls_module_base(ctx: X86ISel, operation: Operation) -> Value:
-    symbol = SymbolName(g.attr(operation, "symbol"))
+    symbol = SymbolName(operation.props(xg.TLSSymbolProperties).symbol)
     return _call(
         ctx,
         operation,
@@ -180,7 +184,7 @@ def select_tls_module_base(ctx: X86ISel, operation: Operation) -> Value:
 
 
 def select_tls_descriptor(ctx: X86ISel, operation: Operation) -> Value:
-    symbol = SymbolName(g.attr(operation, "symbol"))
+    symbol = SymbolName(operation.props(xg.TLSSymbolProperties).symbol)
     return _call(
         ctx,
         operation,
@@ -191,7 +195,7 @@ def select_tls_descriptor(ctx: X86ISel, operation: Operation) -> Value:
 
 
 def select_tlv_address(ctx: X86ISel, operation: Operation) -> Value:
-    symbol = SymbolName(g.attr(operation, "symbol"))
+    symbol = SymbolName(operation.props(xg.TLSSymbolProperties).symbol)
     return _call(
         ctx,
         operation,

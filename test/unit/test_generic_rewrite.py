@@ -46,7 +46,7 @@ def test_gep_rewrites_to_scaled_pointer_add() -> None:
     assert not any(op.name is ops.I_GetElementPtr for op in block)
     multiply = next(op for op in block if op.name is ops.I_Mul)
     ptr_add = next(op for op in block if op.name is ops.I_PtrAdd)
-    assert g.attr(multiply, "flags") & FLAG_NSW
+    assert multiply.props(ops.BinOpProperties).flags & FLAG_NSW
     assert ptr_add.operands[1].value is multiply.results[0]
     assert block.outs[0].operands[1].value is ptr_add.results[0]
     assert not rewrite_generic_mir(function)
@@ -75,11 +75,11 @@ def test_abs_rewrites_and_forwards_original_call_state() -> None:
     assert len([op for op in block if op.name is ops.I_Freeze]) == 2
     compares = [op for op in block if op.name is ops.I_ICmp]
     assert len(compares) == 2
-    assert all(g.attr(op, "pred") is Predicate.SLT for op in compares)
+    assert all(op.props(ops.CompareProperties).pred is Predicate.SLT for op in compares)
     subtractions = [op for op in block if op.name is ops.I_Sub]
     assert len(subtractions) == 2
-    assert g.attr(subtractions[0], "flags") == 0
-    assert g.attr(subtractions[1], "flags") == FLAG_NSW
+    assert subtractions[0].props(ops.BinOpProperties).flags == 0
+    assert subtractions[1].props(ops.BinOpProperties).flags == FLAG_NSW
     selects = [op for op in block if op.name is ops.I_Select]
     assert block.outs[0].operands[1].value is selects[-1].results[0]
     store = next(op for op in block if op.name is ops.I_Store)
@@ -223,9 +223,9 @@ def test_relative_load_uses_current_operands_and_preserves_state(
     assert g.value_type(offset) == IntegerType(pointer_index_bits)
     assert load.operands[0].value is addresses[0]
     assert g.value_type(load.results[0]) == IntegerType(32)
-    assert g.attr(load, "align") == 4
+    assert load.props(ops.MemoryAccessProperties).align == 4
     # Metadata stays behind in LLVM: MIR keeps what passes interpret.
-    assert not g.attr(load, "metadata")
+    assert not hasattr(load.properties, "metadata")
     assert load.operands[-1].value is first_store.results[-1]
     assert last_store.operands[-1].value is load.results[-1]
     assert last_store.operands[0].value is addresses[1]
@@ -302,7 +302,11 @@ def _rewritten(
     assert not ctx.errors
     return [
         op.name.name
-        + (f" {g.attr(op, 'pred').name}" if op.name in (ops.I_ICmp, ops.I_FCmp) else "")
+        + (
+            f" {op.props(ops.CompareProperties).pred.name}"
+            if op.name in (ops.I_ICmp, ops.I_FCmp)
+            else ""
+        )
         + "".join(
             f" {g.int_constant(o.value)}"
             for o in op.operands

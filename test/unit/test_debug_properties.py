@@ -10,7 +10,6 @@ import pytest
 
 from ir.ir import Block, Operation, OperationName
 from isel import generic_ops as ops
-from isel import matchers as g
 from isel.rewrite import set_attribute
 from llvm_ir.instructions import DbgRecord
 from llvm_ir.thread_local import ThreadLocalMode
@@ -48,7 +47,7 @@ def test_debug_record_transfer_preserves_kind_and_metadata_operands() -> None:
         ] == expected
         for operation in actual:
             assert (
-                g.attr(operation, "kind")
+                operation.props(ops.DbgRecordProperties).kind
                 == operation.props(ops.DbgRecordProperties).kind
             )
             assert all(

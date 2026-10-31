@@ -132,8 +132,8 @@ entirely in operands, result types and CFG edges use plain
 
 The records contain flags, predicates, alignment, ordering, call information
 or other fields appropriate to the opcode. Builders copy semantic fields
-only when rebuilding the same opcode. The generic field reader and setter
-access the record directly. `mir/verify.py` delegates property checks to
+only when rebuilding the same opcode. Readers use `op.props(PropertiesType)`
+for checked, typed field access; updates use the declared record fields. `mir/verify.py` delegates property checks to
 `isel/generic_verify.py`, which checks the declared type and dispatches field
 checks through `isinstance` on property classes.
 Opcode-specific tables supply predicate and flag restrictions where their

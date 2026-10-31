@@ -25,6 +25,7 @@ from __future__ import annotations
 from typing import cast
 
 from ir.ir import Block, Operation, Value
+from isel import generic_ops as ops
 from isel import matchers as g
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from llvm_ir.types import IntegerType
@@ -96,7 +97,7 @@ def _set_rounding(
     constant = g.int_constant(mode_value)
     control: int | Value
     if constant is not None:
-        mode = g.attr(mode_value, "value")
+        mode = g.operation(mode_value).props(ops.IConstProperties).value
         if not 0 <= mode <= 3:
             raise ValueError(f"llvm.set.rounding to the unknown mode {mode}")
         control = (_ROUNDING_CONTROL << (2 * mode + 4)) & _CONTROL_MASK

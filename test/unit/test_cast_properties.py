@@ -9,7 +9,6 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
-from isel import matchers as g
 from isel.generic_ops import CastProperties, LLVMValueType
 from isel.rewrite import emit_before, set_attribute
 from llvm_ir.instructions import FLAG_NNAN, FLAG_NNEG, FLAG_NSW, FLAG_NUW
@@ -98,8 +97,8 @@ def test_builders_copy_only_same_opcode_fields_and_allow_overrides() -> None:
     different = emit_before(anchor, ops.I_SExt, IntegerType(32), (value,))
     assert different.props(CastProperties) == CastProperties()
     arithmetic = emit_before(anchor, ops.I_Add, IntegerType(8), (value, value))
-    assert g.attr(arithmetic, "flags") == 0
-    assert g.attr(arithmetic, "operation_bits") is None
+    assert arithmetic.props(ops.BinOpProperties).flags == 0
+    assert arithmetic.props(ops.BinOpProperties).operation_bits is None
     assert properties.flags == FLAG_NNEG
     set_attribute(same, "flags", 0)
     assert same.props(CastProperties).flags == 0

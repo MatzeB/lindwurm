@@ -591,7 +591,7 @@ def lower_switches(function: MIFunction, policy: SwitchLoweringPolicy) -> bool:
             switch.properties,
             block,
             state,
-            g.checked_value(plan.selector),
+            plan.selector,
             32 if plan.bits <= 32 else 64,
             names,
             masses=masses,

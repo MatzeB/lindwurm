@@ -10,7 +10,6 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
-from isel import matchers as g
 from isel.generic_ops import BinOpProperties, CompareProperties, LLVMValueType
 from isel.generic_print import implied_operation_bits
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
@@ -80,7 +79,7 @@ def test_transfer_reuses_enum_and_preserves_text(
     assert properties.pred is predicate
     assert type(properties.pred) is Predicate
     assert properties.flags == flags and properties.operation_bits is None
-    assert g.attr(operation, "pred") is predicate
+    assert operation.props(ops.CompareProperties).pred is predicate
     assert not hasattr(properties, "source") and not hasattr(properties, "attributes")
     context = MIVerifyContext()
     check_function(context, function)
@@ -123,8 +122,8 @@ def test_builders_copy_same_comparison_and_require_new_predicates() -> None:
     binary = emit_before(anchor, ops.I_Add, IntegerType(32), (lhs, rhs))
     assert binary.props(BinOpProperties) == BinOpProperties()
     freeze = emit_before(anchor, ops.I_Freeze, IntegerType(32), (lhs,))
-    assert g.attr(freeze, "pred") is None
-    assert g.attr(freeze, "flags") == 0
+    assert not hasattr(freeze.properties, "pred")
+    assert not hasattr(freeze.properties, "flags")
 
 
 def test_integer_legalization_keeps_predicate_and_copies_record() -> None:

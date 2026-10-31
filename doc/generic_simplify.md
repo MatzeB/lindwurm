@@ -129,7 +129,7 @@ test every operand for being state and are avoided in rules.
 The casts other than bitcast share `_simplify_cast()`, which takes the
 operation name; the table holds one small function per cast that passes it.
 Flags come from `property_flags()`, which reads them from the operation
-being simplified or a matched one (`g.attr()`), or from the
+being simplified or a matched one through typed property records, or from the
 `QueryProperties` of an operation a query asks about.
 
 ### Order: constant folding first

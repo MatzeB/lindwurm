@@ -377,7 +377,7 @@ def _attribute_range(attributes: tuple, bits: int) -> ConstantRange | None:
 def _metadata_range(operation: Operation, bits: int) -> ConstantRange | None:
     """`!range !{iN lower, iN upper, ...}`, which llvm2mir keeps as the
     attribute `range`: the union of the pairs."""
-    values = g.attr(operation, "range")
+    values = g.range_bounds(operation)
     if not values:
         return None
     result = ConstantRange.empty(bits)

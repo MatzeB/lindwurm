@@ -216,18 +216,21 @@ def producer(term: Term, name: OperationName) -> Operation | None:
 def property_flags(subject: object) -> int:
     """The instruction flags (`FLAG_NUW`, ...) of an operation, or of the
     properties a query asks about."""
-    if isinstance(subject, Operation):
-        return g.attr(subject, "flags", 0) or 0
+    if isinstance(subject, Operation) and isinstance(
+        subject.properties,
+        (
+            ops.BinOpProperties,
+            ops.CastProperties,
+            ops.CompareProperties,
+            ops.CallProperties,
+            ops.FNegProperties,
+            ops.SelectProperties,
+        ),
+    ):
+        return subject.properties.flags
     if isinstance(subject, QueryProperties):
         return subject.flags
     return 0
-
-
-def property_attribute(subject: object, name: str, default: object = None) -> object:
-    """An attribute of an operation (g.attr()); a query has none."""
-    if isinstance(subject, Operation):
-        return g.attr(subject, name, default)
-    return default
 
 
 def property_predicate(subject: object) -> Predicate | None:

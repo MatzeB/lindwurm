@@ -11,7 +11,7 @@ void operations have no data result.
 
 from __future__ import annotations
 
-from typing import Any, TypeGuard
+from typing import TypeGuard
 
 from ir.ir import (
     Block,
@@ -22,7 +22,6 @@ from ir.ir import (
     value_block,
 )
 from isel import generic_ops as ops
-from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
 from isel.generic_ops import (
     BuiltinCallProperties,
     CallProperties,
@@ -125,28 +124,21 @@ def value_type(value: Value) -> Type:
     return source.value.type
 
 
-def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
-    """Read non-SSA properties only; operands and control flow live in MIR."""
-    assert name not in ("operands", "uses", "parent", "arguments")
-    if isinstance(value, Value) and isinstance(value.owner, Block):
-        if name == "attributes":
-            function = value.owner.parent
-            assert isinstance(function, MIFunction)
-            if value.owner is function.entry():
-                return (
-                    function_declaration(function)
-                    .arguments[value.number - 1]
-                    .attributes
-                )
-            return ()
-        return getattr(value, name, default)
-    operation = defining_op(value)
-    assert operation is not None
+def range_bounds(operation: Operation) -> tuple[int, ...] | None:
+    """Optional range-metadata bounds on the record families carrying value facts."""
     properties = operation.properties
-    if isinstance(properties, LLVMSourceProperties):
-        # A payload: a constant or a global of the module's data.
-        properties = properties.value
-    return getattr(properties, name, _DEFAULT_ATTRIBUTES.get(name, default))
+    if isinstance(
+        properties,
+        (
+            ops.BinOpProperties,
+            ops.CastProperties,
+            ops.CompareProperties,
+            ops.LoadProperties,
+            CallProperties,
+        ),
+    ):
+        return properties.range
+    return None
 
 
 def data_inputs(operation: Operation) -> list[Value]:
@@ -177,7 +169,9 @@ def call_arguments(value: Value | Operation) -> list[Value]:
     offset = 0 if call.name in ops.SPECIAL_CALLS else 1
     return [
         operand.value
-        for operand in call.operands[offset : offset + attr(call, "num_arguments")]
+        for operand in call.operands[
+            offset : offset + call.props(CallProperties).num_arguments
+        ]
     ]
 
 
@@ -272,11 +266,6 @@ def pointer_address_space(value: Value) -> int | None:
     """The logical pointer address space, or None for a non-pointer value."""
     typ = value_type(value)
     return typ.address_space_id if isinstance(typ, PointerType) else None
-
-
-def checked_value(value: object) -> Value:
-    assert isinstance(value, Value)
-    return value
 
 
 def vector_mask(value: Value) -> tuple[int | None, ...] | None:

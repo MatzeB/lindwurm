@@ -33,7 +33,10 @@ def test_resume_lowers_to_an_ordinary_call_and_unreachable() -> None:
     incoming = input_state(original)
     assert lower_x86_mir(function, x86_policy(source))
     call = next(op for op in function.entry() if op.name is ops.I_Call)
-    assert g.attr(call.operands[0].value, "name") == "_Unwind_Resume"
+    assert (
+        g.operation(call.operands[0].value).props(ops.LLVMSourceProperties).value.name
+        == "_Unwind_Resume"
+    )
     assert input_state(call) is incoming
     assert function.entry().terminator().name is ops.I_Unreachable
     assert input_state(function.entry().terminator()) is call.results[-1]

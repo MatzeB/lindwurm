@@ -8,7 +8,6 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
-from isel import matchers as g
 from isel.rewrite import emit_before, set_attribute
 from llvm_ir.instructions import FLAG_NNAN, FLAG_NUW
 from llvm_ir.types import FunctionType, IntegerType
@@ -34,7 +33,7 @@ def test_empty_properties_drop_origins_and_reject_attributes(
     first = ops.generic_properties(opcode, {}, anchor)
     second = ops.generic_properties(opcode, {}, anchor)
     assert type(first) is MIOperationProperties
-    assert g.attr(Operation(opcode, anchor.block, first), "flags") == 0
+    assert not hasattr(Operation(opcode, anchor.block, first).properties, "flags")
     assert not hasattr(first, "source") and not hasattr(first, "attributes")
     first.operand_constraints.append(None)
     assert not second.operand_constraints
@@ -56,7 +55,7 @@ def test_rewrite_freeze_does_not_inherit_call_properties() -> None:
     block.operations.append(anchor)
     frozen = emit_before(anchor, ops.I_Freeze, typ, (value,))
     assert type(frozen.properties) is MIOperationProperties
-    assert g.attr(frozen, "num_arguments") is None
+    assert not hasattr(frozen.properties, "num_arguments")
     with pytest.raises(AttributeError, match="flags"):
         set_attribute(frozen, "flags", FLAG_NUW)
     assert type(frozen.properties) is MIOperationProperties

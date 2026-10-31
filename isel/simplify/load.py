@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from ir.ir import Operation
+from isel import generic_ops as ops
 from llvm_ir.constant_bytes import (
     constant_global_address,
     has_definitive_constant_initializer,
@@ -56,7 +58,6 @@ from .context import (
     as_constant,
     constant_elements,
     null_of,
-    property_attribute,
     scalar,
     signed,
 )
@@ -322,7 +323,10 @@ def simplify_load(
     properties: object,
 ) -> Simplified | None:
     """load.constant, load.uniform and load.constant-offset."""
-    if property_attribute(properties, "volatile", False):
+    if (
+        isinstance(properties, Operation)
+        and properties.props(ops.LoadProperties).volatile
+    ):
         return None
     pointer = operands[0]
     layout = ctx.layout

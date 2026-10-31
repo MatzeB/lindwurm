@@ -66,8 +66,8 @@ def test_wide_memory_state_and_exact_tail(parallel: bool) -> None:
         VectorType(typ_double, 2),
         VectorType(typ_double, 1),
     ]
-    assert [g.attr(op, "align") for op in loads] == [32, 16]
-    assert [g.attr(op, "align") for op in stores[:2]] == [32, 16]
+    assert [op.props(ops.MemoryAccessProperties).align for op in loads] == [32, 16]
+    assert [op.props(ops.MemoryAccessProperties).align for op in stores[:2]] == [32, 16]
     assert _state(loads[0]) is function.entry().arguments[0]
     assert _state(loads[1]) is (_state(loads[0]) if parallel else loads[0].results[-1])
     if parallel:
@@ -164,7 +164,10 @@ def test_loop_arguments_and_current_mir_opcode() -> None:
     )
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
-    assert all(g.attr(op, "operation_bits") == 32 for op in _ops(function, ops.I_Sub))
+    assert all(
+        op.props(ops.BinOpProperties).operation_bits == 32
+        for op in _ops(function, ops.I_Sub)
+    )
 
 
 def test_widened_memory_touches_only_the_vectors_bytes() -> None:
@@ -180,7 +183,10 @@ def test_widened_memory_touches_only_the_vectors_bytes() -> None:
     # <3 x i16> widens to <4 x i16>; its six bytes are a <2 x i16> and an i16.
     for name, value in ((ops.I_Load, 0), (ops.I_Store, 1)):
         operations = _ops(function, name)
-        assert [g.attr(op, "align") for op in operations] == [8, 4]
+        assert [op.props(ops.MemoryAccessProperties).align for op in operations] == [
+            8,
+            4,
+        ]
         assert [
             g.value_type(op.results[0] if value == 0 else g.data_inputs(op)[0])
             for op in operations
@@ -237,7 +243,7 @@ def test_packed_lanes_are_accessed_as_an_integer() -> None:
     (load,) = _ops(function, ops.I_Load)
     (store,) = _ops(function, ops.I_Store)
     assert g.value_type(load.results[0]) == IntegerType(15)
-    assert g.attr(load, "volatile")
+    assert load.props(ops.MemoryAccessProperties).volatile
     assert g.value_type(store.operands[0].value) == IntegerType(15)
     assert len(_ops(function, ops.I_Add)) == 3
 

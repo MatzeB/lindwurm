@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import Operation
+from isel import generic_ops as ops
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -66,7 +67,6 @@ from .context import (
     is_zero,
     null_of,
     producer,
-    property_attribute,
     same,
     term_type,
     undef,
@@ -674,7 +674,7 @@ def _interleave(
         extract = producer(argument, I_ExtractValue)
         if extract is None:
             return None
-        indices = property_attribute(extract, "indices")
+        indices = extract.props(ops.IndicesProperties).indices
         if not isinstance(indices, tuple | list) or list(indices) != [position]:
             return None
         source = extract.operands[0].value

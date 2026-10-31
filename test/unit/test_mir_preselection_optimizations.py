@@ -59,7 +59,7 @@ def test_merge_store_state_order_independent_of_operation_order(reverse: bool) -
     assert len(stores) == 1
     store = stores[0]
     assert g.int_constant(store.operands[0].value) == -257
-    assert g.attr(store, "align") == 8
+    assert store.props(ops.MemoryAccessProperties).align == 8
     assert input_state(store) is original_state
     assert block.outs[0].operands[0].value is store.results[0]
     assert not merge_constant_stores(function, 8)
@@ -160,10 +160,10 @@ def test_negation_keeps_unrelated_uses_and_multiply_flags() -> None:
     """)
     block = function.entry()
     product = next(op for op in block if op.name is ops.I_FMul)
-    flags = g.attr(product, "flags")
+    flags = product.props(ops.BinOpProperties).flags
     assert flags
     assert push_negations(function)
-    assert g.attr(product, "flags") == flags
+    assert product.props(ops.BinOpProperties).flags == flags
     assert product.operands[0].value is block.arguments[1]
     store = next(op for op in block if op.name is ops.I_Store)
     assert g.matches(store.operands[0].value, ops.I_FNeg)
@@ -171,7 +171,7 @@ def test_negation_keeps_unrelated_uses_and_multiply_flags() -> None:
     factor = call.operands[0].value
     assert g.matches(factor, ops.I_FNeg)
     assert g.input_value(factor, 0) is product.results[0]
-    assert g.attr(factor, "flags") == 0
+    assert g.operation(factor).props(ops.FNegProperties).flags == 0
     assert not push_negations(function)
     _check(function)
 

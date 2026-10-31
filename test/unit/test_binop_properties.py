@@ -9,7 +9,6 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
-from isel import matchers as g
 from isel.generic_ops import BinOpProperties, CastProperties, LLVMValueType
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.llvm2mir import LLVM_TO_GENERIC
@@ -121,9 +120,9 @@ def test_builder_fields_are_independent_and_do_not_cross_opcodes() -> None:
     comparison = emit_before(
         anchor, ops.I_ICmp, IntegerType(1), (left, right), pred=Predicate.EQ
     )
-    assert g.attr(comparison, "flags") == 0
-    assert g.attr(comparison, "operation_bits") is None
-    assert g.attr(comparison, "range") is None
+    assert comparison.props(ops.CompareProperties).flags == 0
+    assert comparison.props(ops.CompareProperties).operation_bits is None
+    assert comparison.props(ops.CompareProperties).range is None
 
 
 @pytest.mark.parametrize(

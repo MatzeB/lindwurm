@@ -1948,18 +1948,19 @@ def _isel_call(
     source_operands = g.data_inputs(llvm_call)
     llvm_target = source_operands[0]
 
+    target_payload = g.payload(llvm_target)
     if g.call_properties(llvm_call).bundles and (
         not (
-            isinstance(g.payload(llvm_target), LLVMGlobalValue)
-            and _is_discarded_intrinsic(g.attr(llvm_target, "name"))
+            isinstance(target_payload, LLVMGlobalValue)
+            and _is_discarded_intrinsic(target_payload.name)
         )
     ):
         # Their inputs are operands behind the arguments; taking them for
         # arguments would pass them to the callee.
         raise Exception("TODO: Call with operand bundles")
 
-    if invoke and isinstance(g.payload(llvm_target), LLVMGlobalValue):
-        target_name = g.attr(llvm_target, "name")
+    if invoke and isinstance(target_payload, LLVMGlobalValue):
+        target_name = target_payload.name
         if target_name.startswith("llvm."):
             raise Exception(f"TODO: invoke of the intrinsic {target_name}")
 
@@ -3323,7 +3324,7 @@ def _match_tail_call(ctx: X86ISel, llvm_return: Operation) -> Operation | None:
     unsupported_attributes = {"byval", "inalloca", "preallocated"}
     attributes = [
         *g.call_properties(call).argument_attributes,
-        *(g.attr(arg, "attributes") for arg in function.entry().arguments[1:]),
+        *(arg.attributes for arg in g.function_declaration(function).arguments),
     ]
     declaration = g.payload(target)
     if isinstance(declaration, LLVMFunction):
@@ -4218,7 +4219,12 @@ def _isel_carry_arithmetic(
     reads, the `adc` (`sbb`) computes it: `adc y, x`, as LLVM's DAG combiner
     folds an addition into the ADDCARRY of its carry.
     """
-    bits = g.attr(operation, "operation_bits") or _gpr_bits(operation.results[0])
+    properties = operation.properties
+    bits = (
+        properties.operation_bits
+        if isinstance(properties, generic_ops.BinOpProperties)
+        else None
+    ) or _gpr_bits(operation.results[0])
     if bits not in (32, 64):
         return None
     lhs, rhs = g.data_inputs(operation)
@@ -4300,7 +4306,8 @@ def _fused_carry_operands(
     inner = g.operation(value)
     if (
         value in ctx.value_map
-        or (g.attr(inner, "operation_bits") or _gpr_bits(value)) != bits
+        or (inner.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(value))
+        != bits
     ):
         return None
     x, y = g.data_inputs(inner)
@@ -4364,7 +4371,9 @@ def _isel_sub(ctx: X86ISel, llvm_sub: Operation) -> Value:
 def _isel_negation(ctx: X86ISel, llvm_sub: Operation) -> Value | None:
     """`0 - x` is `neg`, rather than a zeroed register and `sub`."""
     lhs, rhs = g.data_inputs(llvm_sub)
-    bits = g.attr(llvm_sub, "operation_bits") or _gpr_bits(llvm_sub.results[0])
+    bits = llvm_sub.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        llvm_sub.results[0]
+    )
     if g.int_constant(lhs) != 0 or bits not in (32, 64):
         return None
     op = I_NEG64r if bits == 64 else I_NEG32r
@@ -4509,7 +4518,9 @@ def _isel_bitwise(
         return result
     lhs, rhs = g.data_inputs(llvm_binop)
     block = isel_parent(ctx, llvm_binop)
-    bits = g.attr(llvm_binop, "operation_bits") or _gpr_bits(llvm_binop.results[0])
+    bits = llvm_binop.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        llvm_binop.results[0]
+    )
     if bits <= 32:
         # Narrower values use the 32-bit forms: the low bits of the result
         # depend only on the low bits of the operands (doc/x86_isel.md).
@@ -4570,7 +4581,9 @@ def _isel_and_not(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     be a load of the full width, which folds into the memory form."""
     if X86Feature.FeatureBMI not in ctx.policy.features:
         return None
-    bits = g.attr(llvm_and, "operation_bits") or _gpr_bits(llvm_and.results[0])
+    bits = llvm_and.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        llvm_and.results[0]
+    )
     if bits not in (32, 64):
         return None
     lhs, rhs = g.data_inputs(llvm_and)
@@ -4687,7 +4700,9 @@ def _isel_and(ctx: X86ISel, llvm_and: Operation) -> Value:
         return result
     if (result := _isel_low_bit_mask(ctx, llvm_and)) is not None:
         return result
-    bits = g.attr(llvm_and, "operation_bits") or _gpr_bits(llvm_and.results[0])
+    bits = llvm_and.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        llvm_and.results[0]
+    )
     lhs, rhs = g.data_inputs(llvm_and)
     for mask, source in ((rhs, lhs), (lhs, rhs)):
         if bits == 64 and _match_immediate_simple(mask) == 0xFFFFFFFF:
@@ -4742,7 +4757,9 @@ def _isel_xor(ctx: X86ISel, llvm_xor: Operation) -> Value:
         return result
     if (result := _isel_intrinsics.select_bit_scan_index(ctx, llvm_xor)) is not None:
         return result
-    bits = g.attr(llvm_xor, "operation_bits") or _gpr_bits(llvm_xor.results[0])
+    bits = llvm_xor.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        llvm_xor.results[0]
+    )
     lhs, rhs = g.data_inputs(llvm_xor)
     constant = _match_immediate_simple(rhs)
     if (
@@ -4821,7 +4838,9 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
     if _match_immediate_simple(lhs) is not None:
         lhs, rhs = rhs, lhs
     block = isel_parent(ctx, llvm_mul)
-    bits = g.attr(llvm_mul, "operation_bits") or _gpr_bits(llvm_mul.results[0])
+    bits = llvm_mul.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        llvm_mul.results[0]
+    )
     if bits > 64:
         raise Exception("Multiply width not supported")
     wide = bits > 32
@@ -4891,7 +4910,9 @@ def _isel_mul(ctx: X86ISel, llvm_mul: Operation) -> Value:
 
 
 def _isel_arithmetic_lea(ctx: X86ISel, llvm_binop: Operation) -> Value | None:
-    bits = g.attr(llvm_binop, "operation_bits") or _gpr_bits(llvm_binop.results[0])
+    bits = llvm_binop.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        llvm_binop.results[0]
+    )
     source_value = g.result_value(llvm_binop)
     address = match_address(
         source_value,
@@ -4921,7 +4942,9 @@ def _isel_add_sub(
         return result
     lhs, rhs = g.data_inputs(llvm_binop)
     block = isel_parent(ctx, llvm_binop)
-    bits = g.attr(llvm_binop, "operation_bits") or _gpr_bits(llvm_binop.results[0])
+    bits = llvm_binop.props(generic_ops.BinOpProperties).operation_bits or _gpr_bits(
+        llvm_binop.results[0]
+    )
     if bits > 64 or 32 < bits < 64:
         raise Exception("Add/subtract width not supported")
     # Widened arithmetic preserves the low logical bits. Folding its source
@@ -5340,7 +5363,7 @@ def _range_fits(value: Value, bits: int) -> bool:
     of its width: a pair that wraps or reaches the sign bit has a negative
     one and fails."""
     owner = value.owner
-    pairs = g.attr(owner, "range") if isinstance(owner, Operation) else None
+    pairs = g.range_bounds(owner) if isinstance(owner, Operation) else None
     if not pairs or len(pairs) % 2:
         return False
     return all(
@@ -5474,7 +5497,10 @@ def _alloca_slot(ctx: X86ISel, llvm_alloca: Operation) -> StackObject:
     count_type = g.value_type(count)
     assert isinstance(count_type, LLVMIntegerType)
     # ConstantInt is signed-normalized; alloca interprets its count as unsigned.
-    num_elements = g.attr(count, "value") & (1 << count_type.bits) - 1
+    num_elements = (
+        g.operation(count).props(generic_ops.IConstProperties).value
+        & (1 << count_type.bits) - 1
+    )
     layout = ctx.data_layout
     size = (
         layout.alloc_size(llvm_alloca.props(AllocaProperties).allocated_type)
@@ -6112,8 +6138,9 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
         return state, value
 
     if isinstance(source_type, LLVMVectorType):
-        if llvm_load.props(MemoryAccessProperties).ordering is not None or g.attr(
-            llvm_load, "elementwise"
+        if (
+            llvm_load.props(MemoryAccessProperties).ordering is not None
+            or llvm_load.props(generic_ops.LoadProperties).elementwise
         ):
             raise ValueError("Atomic vector loads are not implemented")
         bits = vector_bits(source_type)

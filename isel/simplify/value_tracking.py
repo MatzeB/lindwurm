@@ -11,6 +11,7 @@ function.
 from __future__ import annotations
 
 from ir.ir import Operation, OperationName, Value
+from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
     AllocaProperties,
@@ -262,7 +263,7 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
         return nonzero(ctx, operands[1], depth) and nonzero(ctx, operands[2], depth)
     if name is I_Load:
         # `!nonnull`, which llvm2mir keeps as an attribute.
-        return bool(g.attr(operation, "nonnull"))
+        return bool(operation.props(ops.LoadProperties).nonnull)
     if name in (I_Call, I_BuiltinCall, I_InlineAsmCall):
         found = intrinsic(operation.results[0])
         if found is None:

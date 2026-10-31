@@ -137,7 +137,10 @@ def lower_dynamic_allocas(function: MIFunction) -> bool:
             count_type = g.value_type(count)
             assert isinstance(count_type, IntegerType)
             # Unsigned, like any alloca count.
-            elements = g.attr(count, "value") & (1 << count_type.bits) - 1
+            elements = (
+                g.operation(count).props(generic_ops.IConstProperties).value
+                & (1 << count_type.bits) - 1
+            )
             total = element_size * elements
             total = (total + STACK_ALIGNMENT - 1) & -STACK_ALIGNMENT
             if total >= 1 << 31:
@@ -231,7 +234,11 @@ def select_dynamic_alloca(
     if g.int_constant(size) is not None:
         op = insn.I_SUB64ri32
         operation = new_mi_operation(
-            op, block, op.properties_type(src2=g.attr(size, "value"))
+            op,
+            block,
+            op.properties_type(
+                src2=g.operation(size).props(generic_ops.IConstProperties).value
+            ),
         )
         add_reg_op(operation, op.OP_src1, base)
     else:

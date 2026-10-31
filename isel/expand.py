@@ -218,31 +218,30 @@ def expand_constant_expression(value: Operation) -> Operation | None:
         ConstantExprOpcode.SUB: generic_ops.I_Sub,
         ConstantExprOpcode.XOR: generic_ops.I_Xor,
     }
-    if g.attr(value, "opcode") not in casts and g.attr(value, "opcode") not in binary:
+    if constant.opcode not in casts and constant.opcode not in binary:
         return None
     operands: list[Constant] = []
     for operand in constant.operands:
         assert isinstance(operand, Constant)
         operands.append(operand)
-    if g.attr(value, "opcode") in casts:
+    if constant.opcode in casts:
         result = emit_before(
             value,
-            casts[g.attr(value, "opcode")],
+            casts[constant.opcode],
             g.value_type(value.results[0]),
             (operands[0],),
         )
     else:
         result = emit_before(
             value,
-            binary[g.attr(value, "opcode")],
+            binary[constant.opcode],
             g.value_type(value.results[0]),
             operands,
         )
     set_attribute(
         result,
         "flags",
-        (FLAG_NSW if g.attr(value, "nsw") else 0)
-        | (FLAG_NUW if g.attr(value, "nuw") else 0),
+        (FLAG_NSW if constant.nsw else 0) | (FLAG_NUW if constant.nuw else 0),
     )
 
     return result
@@ -271,7 +270,7 @@ def expand_fmuladd(value: Operation) -> Operation | None:
         raise ValueError(f"Invalid floating-point intrinsic {name}")
     a, b, c = g.call_arguments(value)
     # The call's fast-math flags hold for both halves, as LLVM's expansion.
-    flags = g.attr(value, "flags", 0) or 0
+    flags = value.props(generic_ops.CallProperties).flags or 0
     product = emit_before(value, generic_ops.I_FMul, typ, (a, b), flags=flags)
     return emit_before(value, generic_ops.I_FAdd, typ, (product, c), flags=flags)
 

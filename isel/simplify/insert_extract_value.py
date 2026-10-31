@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from ir.ir import Operation
+from isel import generic_ops as ops
 from isel.generic_ops import I_ExtractValue, I_InsertValue
 from llvm_ir.constants import (
     Constant,
@@ -39,7 +41,6 @@ from .context import (
     is_poison,
     null_of,
     producer,
-    property_attribute,
     splat,
     term_type,
     undef,
@@ -49,15 +50,9 @@ from .poison import guaranteed_not_poison
 
 
 def _indices(properties: object) -> tuple[int, ...] | None:
-    indices = property_attribute(properties, "indices")
-    if not isinstance(indices, tuple | list):
-        return None
-    result: list[int] = []
-    for index in indices:
-        if not isinstance(index, int):
-            return None
-        result.append(index)
-    return tuple(result)
+    if isinstance(properties, Operation):
+        return properties.props(ops.IndicesProperties).indices
+    return None
 
 
 def _field_types(typ: LLVMType) -> list[LLVMType] | None:

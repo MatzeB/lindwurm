@@ -9,7 +9,7 @@ both data and state dependencies before excluding its output from a join.
 from __future__ import annotations
 
 from ir.ir import Operation, Value
-from isel import generic_ops, matchers
+from isel import generic_ops
 from mir.arbitrary import ARBITRARY
 from mir.mifunction import MIFunction
 from mir.mistate import type_state
@@ -50,8 +50,8 @@ def load_fold_crosses_barrier(
         if (
             previous is None
             or previous.name is not generic_ops.I_Load
-            or matchers.attr(previous, "ordering") is not None
-            or matchers.attr(previous, "volatile")
+            or previous.props(generic_ops.MemoryAccessProperties).ordering is not None
+            or previous.props(generic_ops.MemoryAccessProperties).volatile
             or input_state(previous) is not incoming
         ):
             return True

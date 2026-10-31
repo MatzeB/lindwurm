@@ -138,8 +138,8 @@ def test_combine(
     access = accesses[0]
     value = access.operands[0].value if store else access.results[0]
     assert g.value_type(value) == IntegerType(count * 8)
-    assert g.attr(access, "align") == 1
-    assert not g.attr(access, "metadata")
+    assert access.props(ops.MemoryAccessProperties).align == 1
+    assert not hasattr(access.properties, "metadata")
     swaps = [op for block in function for op in block if op.name is ops.I_BSwap]
     assert len(swaps) == int(big != target_big)
     _check(function)

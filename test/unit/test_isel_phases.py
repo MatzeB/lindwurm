@@ -119,7 +119,7 @@ def test_pointer_carriers_preserve_logical_types_and_edge_values() -> None:
         assert not known_extended(value, ExtensionKind.ZERO, 64)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     compare = next(op for block in function for op in block if op.name is ops.I_ICmp)
-    assert g.attr(compare, "operation_bits") is None
+    assert compare.props(ops.CompareProperties).operation_bits is None
     for block in function:
         for edge in block.outs:
             for argument, operand in zip(
@@ -349,10 +349,10 @@ def test_i5_memory_accesses_use_bytes_and_normalize_store() -> None:
     load = next(op for op in block if op.name is ops.I_Load)
     store = next(op for op in block if op.name is ops.I_Store)
     compare = next(op for op in block if op.name is ops.I_ICmp)
-    assert g.attr(load, "memory_bits") == 8
-    assert g.attr(store, "memory_bits") == 8
+    assert load.props(ops.MemoryAccessProperties).memory_bits == 8
+    assert store.props(ops.MemoryAccessProperties).memory_bits == 8
     assert _owner(store.operands[0].value).name is ops.I_And
-    assert g.attr(compare, "operation_bits") == 32
+    assert compare.props(ops.CompareProperties).operation_bits == 32
     assert _owner(compare.operands[0].value).name is ops.I_SExt
     assert _owner(compare.operands[1].value).name is ops.I_IConst
     _check(function)
@@ -469,7 +469,7 @@ def test_native_i8_comparison_uses_byte_width_without_extension() -> None:
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)
-    assert g.attr(compare, "operation_bits") == 8
+    assert compare.props(ops.CompareProperties).operation_bits == 8
     assert not any(op.name is ops.I_ZExt for op in function.entry())
     _check(function)
 
@@ -512,8 +512,8 @@ def test_target_can_override_one_legalizer() -> None:
     legalize_scalar_operations(function, policy)
     add = next(op for op in function.entry() if op.name is ops.I_Add)
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)
-    assert g.attr(add, "operation_bits") is None
-    assert g.attr(compare, "operation_bits") is not None
+    assert add.props(ops.BinOpProperties).operation_bits is None
+    assert compare.props(ops.CompareProperties).operation_bits is not None
     _check(function)
 
 
@@ -540,7 +540,7 @@ def test_unsupported_memory_access_stays_generic(bits: int) -> None:
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
     assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     load = next(op for op in function.entry() if op.name is ops.I_Load)
-    assert g.attr(load, "memory_bits") is None
+    assert load.props(ops.MemoryAccessProperties).memory_bits is None
     _check(function)
 
 
@@ -744,8 +744,10 @@ def test_binary_legalization_records_width_and_drops_poison_flags(bits: int) -> 
     assert legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     for operation in function.entry():
         if operation.name in (ops.I_Add, ops.I_Xor):
-            assert g.attr(operation, "operation_bits") == (32 if bits <= 32 else 64)
-            assert g.attr(operation, "flags") == 0
+            assert operation.props(ops.BinOpProperties).operation_bits == (
+                32 if bits <= 32 else 64
+            )
+            assert operation.props(ops.BinOpProperties).flags == 0
     assert not any(op.name is ops.I_And for op in function.entry())
     assert not legalize_scalar_operations(function, X86_SCALAR_LEGALIZATION)
     _check(function)

@@ -103,7 +103,7 @@ def test_builtin_bundle_offsets_are_arguments_relative() -> None:
     call = next(
         op for block in function for op in block if op.name is ops.I_BuiltinCall
     )
-    (bundle,) = g.attr(call, "bundles")
+    (bundle,) = call.props(ops.CallProperties).bundles
     assert (bundle.start, bundle.end) == (original[0][0] - 1, original[0][1] - 1)
     assert tuple((b.start, b.end) for b in instruction.bundles) == original
     assert call.operands[bundle.start].value is function.entry().arguments[2]

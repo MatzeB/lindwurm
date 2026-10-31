@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import OperationName
+from isel import generic_ops as ops
 from isel.demanded_bits import signed_low_bits
 from isel.generic_ops import (
     I_Add,
@@ -57,7 +58,6 @@ from .context import (
     not_operand,
     phi_block,
     producer,
-    property_attribute,
     property_flags,
     same,
     scalar,
@@ -207,7 +207,7 @@ def _overflow_check(left: Term, right: Term, conjunction: bool) -> bool:
             return False
         flag = negated
     extract = producer(flag, I_ExtractValue)
-    if extract is None or property_attribute(extract, "indices") != (1,):
+    if extract is None or extract.props(ops.IndicesProperties).indices != (1,):
         return False
     found_call = intrinsic(extract.operands[0].value)
     if found_call is None or found_call[0] not in (

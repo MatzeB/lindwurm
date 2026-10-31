@@ -22,6 +22,7 @@ from llvm_ir.instructions import FLAG_DISJOINT
 from llvm_ir.types import IntegerType, PointerType
 from mir.mifunction import MIFunction
 from mir.symbol import SymbolName
+from x86 import generic_ops as xg
 
 from ..generic_ops import I_ThreadPointer, I_TLSOffset
 from ..operands import (
@@ -149,8 +150,12 @@ def sub_has_comparison(sub: Operation) -> bool:
             return True
         if g.int_constant(rhs) is not None and g.int_constant(compare_rhs) is not None:
             assert isinstance(g.value_type(rhs), IntegerType)
-            if _signed(g.attr(rhs, "value"), g.integer_bits(rhs)) == _signed(
-                g.attr(compare_rhs, "value"), g.integer_bits(rhs)
+            if _signed(
+                g.operation(rhs).props(generic_ops.IConstProperties).value,
+                g.integer_bits(rhs),
+            ) == _signed(
+                g.operation(compare_rhs).props(generic_ops.IConstProperties).value,
+                g.integer_bits(rhs),
             ):
                 return True
     return False
@@ -337,19 +342,39 @@ def _expand(
         if operation.name is not generic_ops.I_Sub:
             return [(lhs, scale), (rhs, scale)], 0
         if g.int_constant(rhs) is not None and (not sub_has_comparison(operation)):
-            return ([(lhs, scale)], -_signed(g.attr(rhs, "value"), bits) * (1 << scale))
+            return (
+                [(lhs, scale)],
+                -_signed(
+                    g.operation(rhs).props(generic_ops.IConstProperties).value, bits
+                )
+                * (1 << scale),
+            )
     elif not (force or _single_local_use(value) or _scales_addresses(operation)):
         return None
     elif operation.name is generic_ops.I_Shl:
         lhs, rhs = g.data_inputs(operation)
-        if g.int_constant(rhs) is not None and 0 <= g.attr(rhs, "value") < bits:
-            return ([(lhs, scale + g.attr(rhs, "value"))], 0)
+        if (
+            g.int_constant(rhs) is not None
+            and 0 <= g.operation(rhs).props(generic_ops.IConstProperties).value < bits
+        ):
+            return (
+                [
+                    (
+                        lhs,
+                        scale
+                        + g.operation(rhs).props(generic_ops.IConstProperties).value,
+                    )
+                ],
+                0,
+            )
     elif operation.name is generic_ops.I_Mul:
         lhs, rhs = g.data_inputs(operation)
         if g.int_constant(lhs) is not None:
             lhs, rhs = rhs, lhs
         if g.int_constant(rhs) is not None and (g.int_constant(lhs) is None):
-            return _expand_multiple(lhs, g.attr(rhs, "value"), scale)
+            return _expand_multiple(
+                lhs, g.operation(rhs).props(generic_ops.IConstProperties).value, scale
+            )
     return None
 
 
@@ -376,11 +401,16 @@ def _tls_displacement(value: Value) -> tuple[SymbolName, RelocationType] | None:
     the thread pointer (local exec) or in its module's block (local dynamic)."""
     if not g.matches(value, I_TLSOffset):
         return None
-    relocation = OFFSET_RELOCATIONS.get(g.attr(value, "model"))
+    relocation = OFFSET_RELOCATIONS.get(
+        g.operation(value).props(xg.TLSOffsetProperties).model
+    )
     return (
         None
         if relocation is None
-        else (SymbolName(g.attr(value, "symbol")), relocation)
+        else (
+            SymbolName(g.operation(value).props(xg.TLSSymbolProperties).symbol),
+            relocation,
+        )
     )
 
 
@@ -409,7 +439,7 @@ def _encode_terms(
             and segment is None
             and segment_allowed
             and g.matches(value, I_ThreadPointer)
-            and g.attr(value, "segment")
+            and g.operation(value).props(xg.ThreadPointerProperties).segment
         ):
             segment = Segment.FS
             continue
@@ -432,6 +462,7 @@ def _encode_terms(
         # x*2 as x+x: an index without a base needs a four byte displacement.
         base, scale = index, 0
 
+    base_global = g.payload(base) if base is not None else None
     address = ConstantAddress(offset=offset) if offset else None
     if tls is not None:
         symbol, relocation = tls
@@ -439,15 +470,15 @@ def _encode_terms(
     elif (
         (segment is None or segment is space_segment)
         and base is not None
-        and isinstance(g.payload(base), GlobalValue)
-        and g.attr(base, "dso_local")
+        and isinstance(base_global, GlobalValue)
+        and base_global.dso_local
         and (index is None)
     ):
         # RIP-relative addressing cannot have an index. With an index (or a
         # preemptable symbol), leave the symbol to be materialized separately.
         address = ConstantAddress(
             offset=offset,
-            symbol_or_stackaddress=SymbolName(g.attr(base, "name")),
+            symbol_or_stackaddress=SymbolName(base_global.name),
             relocation=RelocationType.RIPREL,
         )
         base = None

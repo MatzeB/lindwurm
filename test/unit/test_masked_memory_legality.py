@@ -5,7 +5,6 @@ from __future__ import annotations
 from io import StringIO
 
 from isel import generic_ops as ops
-from isel import matchers as g
 from isel.masked_memory import (
     MaskedAccess,
     MaskedKind,
@@ -73,7 +72,7 @@ def test_hook_keeps_accepted_calls_and_sees_each_access() -> None:
     ]
     assert _kinds(function) == [MaskedKind.LOAD]
     loads = [op for block in function for op in block if op.name is ops.I_Load]
-    assert [g.attr(op, "align") for op in loads] == [32]
+    assert [op.props(ops.MemoryAccessProperties).align for op in loads] == [32]
 
 
 def test_without_a_hook_every_call_expands() -> None:
