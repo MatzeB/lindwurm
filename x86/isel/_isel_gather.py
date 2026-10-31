@@ -195,7 +195,7 @@ def select_gather(ctx: X86ISel, gather: Operation) -> tuple[Value, Value]:
     data_bits = _data_bits(lane_bits, index_bits, ymm)
     active = _mask_lanes(mask, lanes)
 
-    scale = g.attr(gather, "scale")
+    scale = gather.props(ops.GatherProperties).scale
     assert scale in (1, 2, 4, 8)
     displacement = 0
     while (peeled := _splat_addend(index, index_bits)) is not None:

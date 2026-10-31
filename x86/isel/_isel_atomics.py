@@ -24,7 +24,11 @@ from __future__ import annotations
 
 from ir.ir import Block, Operation, Value
 from isel import matchers as g
-from isel.generic_ops import MemoryAccessProperties
+from isel.generic_ops import (
+    AtomicRMWProperties,
+    FenceProperties,
+    MemoryAccessProperties,
+)
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import IntegerType, PointerType, StructType, Type
@@ -85,9 +89,10 @@ def _old_value_read(instruction: Operation) -> bool:
 
 
 def select_fence(ctx: X86ISel, fence: Operation) -> Value | Forward:
+    properties = fence.props(FenceProperties)
     if (
-        g.attr(fence, "ordering") is not AtomicOrdering.SEQUENTIALLY_CONSISTENT
-        or g.attr(fence, "sync_scope") == b"singlethread"
+        properties.ordering is not AtomicOrdering.SEQUENTIALLY_CONSISTENT
+        or properties.sync_scope == b"singlethread"
     ):
         return isel._isel_builtin_state(ctx, fence)
     operation = new_mi_operation(insn.I_MFENCE, isel_parent(ctx, fence))
@@ -135,7 +140,7 @@ def select_atomic_rmw(ctx: X86ISel, rmw: Operation) -> tuple[Value, Value]:
         old = ctx.value_map.get(rmw.results[0])
         assert isinstance(old, Value)
         return known, old
-    kind = g.attr(rmw, "operation")
+    kind = rmw.props(AtomicRMWProperties).operation
     bits = atomic_bits(g.value_type(rmw.results[0]), f"atomicrmw {kind}")
     if kind not in NATIVE_OPERATIONS:
         raise NotImplementedError(f"atomicrmw {kind} needs a compare-exchange loop")

@@ -37,7 +37,7 @@ from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import CompareProperties, GenericAttributes, LLVMValueType
+from isel.generic_ops import CompareProperties, LLVMValueType
 from isel.rewrite import (
     argument_alignment,
     as_value,
@@ -166,8 +166,6 @@ class _Builder:
     reads: list[Value] = field(default_factory=list, repr=False)
 
     def _place(self, operation: Operation) -> Operation:
-        if isinstance(operation.properties, GenericAttributes):
-            operation.properties.source = self.call.properties
         if self.anchor is not None:
             insert_before(self.anchor, operation)
         return operation

@@ -53,7 +53,7 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import callee_properties
 from isel.gather import form_gather
-from isel.generic_ops import BuiltinCallProperties, GenericAttributes, LLVMValueType
+from isel.generic_ops import BuiltinCallProperties, LLVMValueType
 from isel.rewrite import (
     as_value,
     declare_function,
@@ -254,10 +254,6 @@ def _emit(
     align: int | None = None,
     before: Operation | None = None,
 ) -> Operation:
-    # Preserve the LLVM source without inheriting call-only attributes.
-    source = anchor.properties
-    while isinstance(source, GenericAttributes):
-        source = source.source
     return emit(
         block,
         name,
@@ -265,7 +261,7 @@ def _emit(
         inputs,
         state=state,
         before=before,
-        source=source,
+        source=anchor,
         **memory_attributes(align),
     )
 

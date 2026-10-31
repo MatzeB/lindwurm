@@ -6,7 +6,7 @@ import pytest
 
 from ir.ir import KEEP, TERMINATOR, Operation
 from isel import generic_ops as g
-from llvm_ir.instructions import MetadataAsValue, Predicate
+from llvm_ir.instructions import AtomicOrdering, MetadataAsValue, Predicate
 from llvm_ir.types import IntegerType, typ_metadata
 from mir.block_address import BLOCK_ADDRESS_BRANCH
 from mir.jump_table import JUMP_TABLE_DISPATCH
@@ -67,6 +67,10 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.CatchSwitchProperties(),
         g.SelectProperties(),
         g.FNegProperties(),
+        g.GatherProperties(1),
+        g.AtomicCmpXchgProperties(AtomicOrdering.MONOTONIC, AtomicOrdering.MONOTONIC),
+        g.AtomicRMWProperties("add", AtomicOrdering.MONOTONIC),
+        g.FenceProperties(AtomicOrdering.ACQUIRE),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     second = (
@@ -85,6 +89,10 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.CatchSwitchProperties(),
         g.SelectProperties(),
         g.FNegProperties(),
+        g.GatherProperties(1),
+        g.AtomicCmpXchgProperties(AtomicOrdering.MONOTONIC, AtomicOrdering.MONOTONIC),
+        g.AtomicRMWProperties("add", AtomicOrdering.MONOTONIC),
+        g.FenceProperties(AtomicOrdering.ACQUIRE),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     for left, right in zip(first, second, strict=True):
@@ -110,6 +118,10 @@ def test_generic_operation_property_types() -> None:
         g.I_CatchSwitch: g.CatchSwitchProperties,
         g.I_Select: g.SelectProperties,
         g.I_FNeg: g.FNegProperties,
+        g.I_Gather: g.GatherProperties,
+        g.I_AtomicCmpXchg: g.AtomicCmpXchgProperties,
+        g.I_AtomicRMW: g.AtomicRMWProperties,
+        g.I_Fence: g.FenceProperties,
         g.I_ICmp: g.CompareProperties,
         g.I_FCmp: g.CompareProperties,
         g.I_BuiltinCall: g.BuiltinCallProperties,

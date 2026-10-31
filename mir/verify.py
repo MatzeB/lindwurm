@@ -35,6 +35,7 @@ from ir.verify import (
     describe_operation,
 )
 from isel.generic_ops import (
+    ATOMIC_ACCESS_OPERATIONS,
     BINOP_ALLOWED_FLAGS,
     BRANCH_OPERATIONS,
     COMPARE_ALLOWED_FLAGS,
@@ -45,16 +46,25 @@ from isel.generic_ops import (
     MEMORY_OPERATIONS,
     SELECT_ALLOWED_FLAGS,
     AllocaProperties,
+    AtomicAccessProperties,
+    AtomicCmpXchgProperties,
+    AtomicRMWProperties,
     BinOpProperties,
     BranchProperties,
     CatchSwitchProperties,
     CompareProperties,
+    FenceProperties,
     FNegProperties,
+    GatherProperties,
     GetElementPtrProperties,
     I_Alloca,
+    I_AtomicCmpXchg,
+    I_AtomicRMW,
     I_CatchSwitch,
     I_ExtractInteger,
+    I_Fence,
     I_FNeg,
+    I_Gather,
     I_GetElementPtr,
     I_LandingPad,
     I_Select,
@@ -66,7 +76,12 @@ from isel.generic_ops import (
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Argument
-from llvm_ir.instructions import AtomicOrdering, LandingPadClause, Predicate
+from llvm_ir.instructions import (
+    ATOMIC_RMW_OPERATIONS,
+    AtomicOrdering,
+    LandingPadClause,
+    Predicate,
+)
 from llvm_ir.types import Type as LLVMType
 from mir.protocols import implements
 from mir.register import (
@@ -596,6 +611,19 @@ def _check_no_llvm_function_parts(ctx: MIVerifyContext, properties: object) -> N
         properties = getattr(properties, "source", None)
 
 
+def _check_atomic_access(
+    ctx: MIVerifyContext, properties: AtomicAccessProperties
+) -> None:
+    if type(properties.align) is not int or properties.align < 0:
+        ctx.error("Atomic alignment must be a nonnegative integer")
+    if type(properties.volatile) is not bool:
+        ctx.error("Atomic volatility must be boolean")
+    if properties.sync_scope is not None and not isinstance(
+        properties.sync_scope, bytes
+    ):
+        ctx.error("Atomic synchronization scope must be bytes")
+
+
 def _check_operation(
     ctx: MIVerifyContext, block: Block, operation: Operation, is_last: bool
 ) -> None:
@@ -619,6 +647,53 @@ def _check_operation(
                 f"expected {name.properties_type}"
             )
             return
+
+        if name is I_Gather:
+            properties = operation.props(GatherProperties)
+            if type(properties.align) is not int or properties.align < 0:
+                ctx.error("Gather alignment must be a nonnegative integer")
+            if type(properties.scale) is not int or properties.scale not in (
+                1,
+                2,
+                4,
+                8,
+            ):
+                ctx.error("Gather scale must be 1, 2, 4 or 8")
+
+        if name in ATOMIC_ACCESS_OPERATIONS:
+            _check_atomic_access(ctx, operation.props(AtomicAccessProperties))
+
+        if name is I_AtomicCmpXchg:
+            properties = operation.props(AtomicCmpXchgProperties)
+            if not isinstance(
+                properties.success_ordering, AtomicOrdering
+            ) or not isinstance(properties.failure_ordering, AtomicOrdering):
+                ctx.error(
+                    "Compare-exchange orderings must be LLVM AtomicOrdering values"
+                )
+            if type(properties.weak) is not bool:
+                ctx.error("Compare-exchange weak marker must be boolean")
+
+        if name is I_AtomicRMW:
+            properties = operation.props(AtomicRMWProperties)
+            if (
+                not isinstance(properties.operation, str)
+                or properties.operation not in ATOMIC_RMW_OPERATIONS
+            ):
+                ctx.error("Atomic RMW operation must be an LLVM atomicrmw name")
+            if not isinstance(properties.ordering, AtomicOrdering):
+                ctx.error("Atomic RMW ordering must be an LLVM AtomicOrdering")
+            if type(properties.elementwise) is not bool:
+                ctx.error("Atomic elementwise marker must be boolean")
+
+        if name is I_Fence:
+            properties = operation.props(FenceProperties)
+            if not isinstance(properties.ordering, AtomicOrdering):
+                ctx.error("Fence ordering must be an LLVM AtomicOrdering")
+            if properties.sync_scope is not None and not isinstance(
+                properties.sync_scope, bytes
+            ):
+                ctx.error("Fence synchronization scope must be bytes")
 
         if name is I_Select:
             properties = operation.props(SelectProperties)

@@ -368,7 +368,9 @@ Generated arithmetic and FP constants pass through ordinary scalar legalization.
 ## Atomics
 
 `x86/isel/_isel_atomics.py` selects atomic memory operations as LLVM's X86
-lowering does. x86's ordinary loads and stores are acquire and release, so
+lowering does. It reads ordering and scope from the generic typed atomic
+records (`doc/isel.md`), and RMW names from `AtomicRMWProperties`, without a
+dynamic attribute dictionary. x86's ordinary loads and stores are acquire and release, so
 atomic loads and non-`seq_cst` stores are plain moves; locked instructions
 are full barriers.
 

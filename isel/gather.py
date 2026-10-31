@@ -41,7 +41,7 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import GenericAttributes, GetElementPtrProperties, LLVMValueType
+from isel.generic_ops import GatherProperties, GetElementPtrProperties, LLVMValueType
 from isel.rewrite import as_value
 from llvm_ir.constants import (
     Constant,
@@ -384,14 +384,10 @@ def form_gather(
     base = _base(emitter, address, bits)
     index, scale = _index(emitter, address, typ.num_elements, bits)
     (state,) = (o.value for o in call.operands if isinstance(o.value.type, StateType))
-    # Below the call's own attributes: the LLVM call it came from.
-    source = call.properties
-    while isinstance(source, GenericAttributes):
-        source = source.source
     gather = Operation(
         ops.I_Gather,
         call.block,
-        GenericAttributes({"align": align, "scale": scale}, source, ops.I_Gather),
+        GatherProperties(scale=scale, align=align),
     )
     for value in (base, index, mask, passthru, state):
         gather.add_operand(value)

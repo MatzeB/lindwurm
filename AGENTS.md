@@ -368,7 +368,10 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   before reading fields. GEP uses `GetElementPtrProperties` with the LLVM source
   element type and wrap promises. Allocations use `AllocaProperties` with a required
   LLVM allocated type. Loads/stores use `LoadProperties`/`StoreProperties`,
-  sharing `MemoryAccessProperties` and LLVM's `AtomicOrdering`. Comparisons use `CompareProperties` with the existing
+  sharing `MemoryAccessProperties` and LLVM's `AtomicOrdering`. Gathers use
+  `GatherProperties`; compare/exchange and RMW use typed subclasses of
+  `AtomicAccessProperties`, while fences use `FenceProperties`. Atomic
+  orderings and RMW names reuse the LLVM model. Comparisons use `CompareProperties` with the existing
   LLVM `Predicate` enum. Branch hints use `BranchProperties`, aggregate/limb
   paths use `IndicesProperties`, and exception markers use
   `LandingPadProperties`/`CatchSwitchProperties` (with LLVM clause enums).

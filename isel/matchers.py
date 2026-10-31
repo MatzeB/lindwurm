@@ -25,6 +25,8 @@ from isel import generic_ops as ops
 from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
 from isel.generic_ops import (
     AllocaProperties,
+    AtomicCmpXchgProperties,
+    AtomicRMWProperties,
     BinOpProperties,
     BranchProperties,
     BuiltinCallProperties,
@@ -32,7 +34,9 @@ from isel.generic_ops import (
     CastProperties,
     CatchSwitchProperties,
     CompareProperties,
+    FenceProperties,
     FNegProperties,
+    GatherProperties,
     GenericAttributes,
     GetElementPtrProperties,
     IndicesProperties,
@@ -161,6 +165,30 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
         if (source.kind is None or source.kind is kind) and name in source.attributes:
             return source.attributes[name]
         source = source.source
+    if isinstance(source, GatherProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind is ops.I_Gather
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
+    if isinstance(source, AtomicCmpXchgProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind is ops.I_AtomicCmpXchg
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
+    if isinstance(source, AtomicRMWProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind is ops.I_AtomicRMW
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
+    if isinstance(source, FenceProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind is ops.I_Fence
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
     if isinstance(source, SelectProperties):
         return (
             getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))

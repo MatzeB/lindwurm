@@ -1014,8 +1014,8 @@ promises. Jump tables and successor probabilities remain block properties.
 Having no instruction flags does not always mean having no properties:
 aggregate extraction/insertion and `extract_integer` need indices, and
 exception handlers can need clause or unwind information. Their typed schemas
-are described below. Atomics, gathers and debug records still explicitly use
-`GenericAttributes` until they get schemas of their own.
+are described below. Debug records are the remaining operations that explicitly
+use `GenericAttributes` until they get a schema of their own.
 
 ## Branch, aggregate and exception properties
 
@@ -1128,6 +1128,42 @@ records. Explicit widths make repeated legalization a no-op. Wide-integer
 pieces are fresh accesses with only their explicitly supplied attributes,
 matching the splitter's existing rule that whole-load value facts do not
 implicitly describe a piece. MIR spelling remains unchanged.
+
+## Gather and atomic properties
+
+`gather` uses `GatherProperties`: a required address `scale` of 1, 2, 4 or 8
+and `align` (zero if unspecified). Its base, vector indices, mask, pass-through
+value and state are SSA operands. Gather formation constructs the record
+directly and retains no intrinsic call signature or source chain. The existing
+`align=..., scale=...` MIR spelling is unchanged, including explicit scale 1.
+
+Atomic accesses share `AtomicAccessProperties`: alignment, volatility and an
+optional byte-string synchronization scope. These common fields are keyword
+arguments; the subclasses require their own semantic fields:
+
+- `AtomicCmpXchgProperties` requires LLVM `AtomicOrdering` values for
+  `success_ordering` and `failure_ordering`, and adds the boolean `weak` marker.
+- `AtomicRMWProperties` requires `operation` and `ordering`, and adds the
+  boolean `elementwise` marker. The operation is the frontend's existing LLVM
+  spelling, validated against `ATOMIC_RMW_OPERATIONS`; the ordering reuses the
+  LLVM enum.
+
+`fence` has its own `FenceProperties`, containing only a required LLVM ordering
+and an optional byte-string scope. It does not acquire access-specific fields
+such as alignment or volatility. Loads and stores keep their existing
+`MemoryAccessProperties` hierarchy, which permits non-atomic accesses and
+records scalar legalization widths.
+
+Transfer, builders and MIR text construct the same records. The verifier checks
+ordering enums, RMW names, booleans, scopes, alignment and gather scales. Opcode
+matching exposes only that opcode's fields; cloning another kind cannot inherit
+its weak marker, operation or addressing scale. The records have no attribute
+dictionary or provenance chain. Scalarized masked accesses and memcmp expansion
+also build their typed child operations without preserving a source chain.
+
+These schemas describe the LLVM operations independently of which ones a target
+selects. x86 keeps its existing atomic-width and RMW-operation restrictions and
+its masked-gather policy; unsupported forms retain their current diagnostics.
 
 ## Comparison properties
 

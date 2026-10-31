@@ -242,6 +242,49 @@ class StoreProperties(MemoryAccessProperties):
 
 
 @dataclass(slots=True)
+class GatherProperties(MIOperationProperties):
+    """Lane address scale and alignment of the selected masked accesses."""
+
+    scale: int
+    align: int = 0
+
+
+@dataclass(slots=True, kw_only=True)
+class AtomicAccessProperties(MIOperationProperties):
+    """The alignment, volatility and synchronization scope of an atomic access."""
+
+    align: int = 0
+    volatile: bool = False
+    sync_scope: bytes | None = None
+
+
+@dataclass(slots=True)
+class AtomicCmpXchgProperties(AtomicAccessProperties):
+    """Required LLVM success/failure orderings and the weak-exchange marker."""
+
+    success_ordering: AtomicOrdering
+    failure_ordering: AtomicOrdering
+    weak: bool = False
+
+
+@dataclass(slots=True)
+class AtomicRMWProperties(AtomicAccessProperties):
+    """An LLVM RMW operation spelling, ordering, and per-element atomicity."""
+
+    operation: str
+    ordering: AtomicOrdering
+    elementwise: bool = False
+
+
+@dataclass(slots=True)
+class FenceProperties(MIOperationProperties):
+    """The LLVM ordering and synchronization scope of a memory barrier."""
+
+    ordering: AtomicOrdering
+    sync_scope: bytes | None = None
+
+
+@dataclass(slots=True)
 class CallProperties(MIOperationProperties):
     """Shared call metadata, materialized without a dictionary or origin chain."""
 
@@ -315,12 +358,13 @@ I_BSwap = _name("bswap")
 I_Load = _name("load", properties_type=LoadProperties)
 # A masked gather the target selects as it is (isel/gather.py): lane i loads
 # from `base + sext(index[i]) * scale` where the mask is set.
-I_Gather = _name("gather", properties_type=GenericAttributes)
+I_Gather = _name("gather", properties_type=GatherProperties)
 I_Store = _name("store", properties_type=StoreProperties)
 MEMORY_OPERATIONS = frozenset((I_Load, I_Store))
-I_AtomicCmpXchg = _name("atomic_cmp_xchg", properties_type=GenericAttributes)
-I_AtomicRMW = _name("atomic_rmw", properties_type=GenericAttributes)
-I_Fence = _name("fence", properties_type=GenericAttributes)
+I_AtomicCmpXchg = _name("atomic_cmp_xchg", properties_type=AtomicCmpXchgProperties)
+I_AtomicRMW = _name("atomic_rmw", properties_type=AtomicRMWProperties)
+I_Fence = _name("fence", properties_type=FenceProperties)
+ATOMIC_ACCESS_OPERATIONS = frozenset((I_AtomicCmpXchg, I_AtomicRMW))
 I_DbgRecord = _name("dbg_record", properties_type=GenericAttributes)
 I_Call = _name("call", properties_type=CallProperties)
 I_BuiltinCall = _name("builtin_call", properties_type=BuiltinCallProperties)
@@ -594,6 +638,22 @@ def generic_properties(
         return MIOperationProperties(**attributes)
     origin = source if isinstance(source, Operation) else None
     source = origin.properties if origin is not None else source
+    if name is I_Gather:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(GatherProperties), **attributes)
+        return GatherProperties(**attributes)
+    if name is I_AtomicCmpXchg:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(AtomicCmpXchgProperties), **attributes)
+        return AtomicCmpXchgProperties(**attributes)
+    if name is I_AtomicRMW:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(AtomicRMWProperties), **attributes)
+        return AtomicRMWProperties(**attributes)
+    if name is I_Fence:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(FenceProperties), **attributes)
+        return FenceProperties(**attributes)
     if name is I_Select:
         if origin is not None and origin.name is name:
             return replace(origin.props(SelectProperties), **attributes)
