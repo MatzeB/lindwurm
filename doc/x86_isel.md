@@ -121,7 +121,7 @@ unrestricted unsigned inputs, zero-extension, and a masked source.
   shapes, handled in this order:
   1. a load with an extension and other users loads unextended and then
      extends: the generic rewrite lets the extension take it
-     (`extend_loads`, doc/isel.md);
+     (`free_load_extensions`, doc/isel.md);
   2. signed `i8`/`i16` division by a constant extended, widened to 64 bits
      and multiplied by a 32-bit magic number: the dividend's extension now
      loads, and the magic number of the value's width goes into a 32-bit

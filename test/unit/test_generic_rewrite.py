@@ -295,7 +295,7 @@ def _rewritten(
     source: str,
     free_narrow_bits: int = 0,
     cheap_factors: tuple[int, ...] = (),
-    extend_loads: bool = False,
+    free_load_extensions: bool = False,
     rewrites: Rewrites[GenericRewriteContext] = GENERIC_REWRITES,
 ) -> list[str]:
     module = parse(StringIO(source))
@@ -305,7 +305,7 @@ def _rewritten(
         function,
         free_narrow_bits=free_narrow_bits,
         cheap_factors=cheap_factors,
-        extend_loads=extend_loads,
+        free_load_extensions=free_load_extensions,
         rewrites=rewrites,
     )
     ctx = MIVerifyContext()
@@ -555,8 +555,8 @@ def test_negations_fold_into_their_sum() -> None:
     """) == ["sub", "sub 0"]
 
 
-@pytest.mark.parametrize("extend_loads", [False, True])
-def test_extension_takes_a_load_with_other_users(extend_loads: bool) -> None:
+@pytest.mark.parametrize("free_load_extensions", [False, True])
+def test_extension_takes_a_load_with_other_users(free_load_extensions: bool) -> None:
     operations = _rewritten(
         """
         define i32 @f(ptr %p, i32 %k) {
@@ -568,9 +568,9 @@ def test_extension_takes_a_load_with_other_users(extend_loads: bool) -> None:
           ret i32 %r
         }
     """,
-        extend_loads=extend_loads,
+        free_load_extensions=free_load_extensions,
     )
-    if extend_loads:
+    if free_load_extensions:
         # The add reads the extension truncated; trunc(sext) stays, since
         # the extension has another user.
         assert operations[:3] == ["load", "sext", "trunc"]

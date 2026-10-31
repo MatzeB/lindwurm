@@ -78,7 +78,7 @@ class GenericRewriteContext(RewriteContext):
     cheap_factors: tuple[int, ...] = ()
     # Whether a load with an extension among its users becomes the
     # extension's alone, the other users truncating it, which is free.
-    extend_loads: bool = False
+    free_load_extensions: bool = False
     # The operations emit() made, whose results take the names of those
     # they replace.
     made: set[Operation] = field(default_factory=set)
@@ -1071,7 +1071,7 @@ def _extend_load_for_its_users(
     `sext`'s width: a count indexing memory and, where it is positive,
     zero-extended for a loop is one `movslq (mem)`, not a `movl` and a
     `movslq`."""
-    if not ctx.extend_loads or operation.name not in (ops.I_SExt, ops.I_ZExt):
+    if not ctx.free_load_extensions or operation.name not in (ops.I_SExt, ops.I_ZExt):
         return False
     loaded = operation.operands[0].value
     load = g.defining_op(loaded)
@@ -1537,7 +1537,7 @@ def _extends_for_free(
     load = g.defining_op(value)
     narrow = g.value_type(value)
     if (
-        ctx.extend_loads
+        ctx.free_load_extensions
         and load is not None
         and load.name is ops.I_Load
         and isinstance(narrow, IntegerType)
@@ -2190,7 +2190,7 @@ def rewrite_generic_mir(
     combine_access_bytes: int = 0,
     free_narrow_bits: int = 0,
     cheap_factors: tuple[int, ...] = (),
-    extend_loads: bool = False,
+    free_load_extensions: bool = False,
     fold_pointer_offsets: bool = False,
     rewrites: Rewrites[GenericRewriteContext] = GENERIC_REWRITES,
 ) -> bool:
@@ -2201,9 +2201,9 @@ def rewrite_generic_mir(
     zero disables the rewrites that need it. `cheap_factors` are constants
     the target multiplies by in one cheap instruction (x86: 3, 5 and 9, by
     LEA); larger products of them and powers of two split into those.
-    `extend_loads` says that the target folds an extension into a load: an
-    extension then takes a load its other users read truncated, and an
-    extended load costs nothing more. `rewrites` are the local rules, by
+    `free_load_extensions` says that the target folds an extension into a
+    load: an extension then takes a load its other users read truncated, and
+    an extended load costs nothing more. `rewrites` are the local rules, by
     default `GENERIC_REWRITES`; a target that wants more or fewer builds its
     own from the `R_*` rules with `rewrites_of()`, such as
     `R_FOLD_CONSTANT_SELECT`, which turns selects of two constants into
@@ -2221,7 +2221,7 @@ def rewrite_generic_mir(
         layout,
         free_narrow_bits,
         cheap_factors,
-        extend_loads,
+        free_load_extensions,
     )
     changed = _merge_offset_arguments(ctx)
     changed |= _merge_congruent_arguments(ctx)

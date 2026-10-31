@@ -376,7 +376,7 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                     "combine_access_bytes": 8,
                     "free_narrow_bits": 32,
                     "cheap_factors": (3, 5, 9),
-                    "extend_loads": True,
+                    "free_load_extensions": True,
                     "fold_pointer_offsets": True,
                     "rewrites": X86_GENERIC_REWRITES,
                 },

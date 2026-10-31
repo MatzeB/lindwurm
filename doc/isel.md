@@ -193,9 +193,9 @@ since they spoke of the bits above. `x * -1` then becomes `0 - x` and
 `x * -2**k` `0 - (x << k)`, and `a - (0 - b)` and `a + (0 - b)` fold into
 `a + b` and `a - b`, so `x - q * 255` read as a byte is `x + q`.
 
-Two rules remove extensions, as DAGCombiner does. With `extend_loads` (on
-for x86), a `sext` or `zext` of a plain load with other users takes the
-load for itself, and those users read it truncated, which is free (LLVM's
+Two rules remove extensions, as DAGCombiner does. With
+`free_load_extensions` (on for x86), a `sext` or `zext` of a plain load
+with other users takes the load for itself, and those users read it truncated, which is free (LLVM's
 ExtendUsesToFormExtLoad): the target folds the load into the extension,
 `movslq (mem)` rather than `movl` and `movslq`. An extension in another
 block than the load's moves into the load's block first, as LLVM's
@@ -1402,9 +1402,10 @@ its own with `rewrites_of()`: x86's `X86_GENERIC_REWRITES`
 `R_MERGE_COMPARISONS`, the other rule of `I_Select`. A rule a target may
 leave out needs no flag in the context; numbers the rules compute with,
 such as `free_narrow_bits` and `cheap_factors`, and target facts such as
-`extend_loads`, stay there. The context's own `emit()` and `replace()` stay:
-unlike `isel/rewrite_utils.py`'s builders they take no provenance from the anchor
-and hand the old value's name to the replacement.
+`free_load_extensions`, stay there. The context's own `emit()` and
+`replace()` stay: unlike `isel/rewrite_utils.py`'s builders they take no
+provenance from the anchor and hand the old value's name to the
+replacement.
 
 ### Call preparation
 
