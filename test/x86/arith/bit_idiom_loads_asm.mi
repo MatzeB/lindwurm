@@ -1,0 +1,340 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: loads folded into BLSR, BLSI, BLSMSK, TZCNT, LZCNT and POPCNT as llc
+// folds them, and those that stay apart. bit_idiom_loads.ll is the input;
+// cg.bit_idiom_loads.t runs bit_idiom_loads_check.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @blsr_load32(ptr) #0
+declare i64 @blsr_load64(ptr) #0
+declare i32 @blsi_load32(ptr) #0
+declare i64 @blsi_load64(ptr) #0
+declare i32 @blsmsk_load32(ptr) #0
+declare i64 @blsmsk_load64(ptr) #0
+declare i32 @tzcnt_load32(ptr) #0
+declare i64 @tzcnt_load64(ptr) #0
+declare i32 @lzcnt_load32(ptr) #1
+declare i64 @popcnt_load64(ptr) #2
+declare i32 @blsr_store_between(ptr) #0
+declare i32 @tzcnt_store_between(ptr) #0
+declare i32 @blsi_shared_load(ptr, ptr) #0
+declare i32 @blsmsk_volatile(ptr) #0
+declare i32 @blsr_other_block(ptr, i1) #0
+declare i32 @tzcnt_narrow_load(ptr) #0
+declare i32 @llvm.cttz.i32(i32, i1)
+declare i64 @llvm.cttz.i64(i64, i1)
+declare i32 @llvm.ctlz.i32(i32, i1)
+declare i64 @llvm.ctpop.i64(i64)
+attributes #0 = { "target-features"="+bmi" }
+attributes #1 = { "target-features"="+lzcnt" }
+attributes #2 = { "target-features"="+popcnt" }
+}
+g = import generic
+func @blsr_load32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-1]
+    %x:llvm<i32>, %2:state = g.load %p, %0
+    %d:llvm<i32> = g.add %x, %1
+    %r:llvm<i32> = g.and %x, %d
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// blsr_load32:
+// 	.cfi_startproc
+// 	blsrl	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blsr_load64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [-1]
+    %x:llvm<i64>, %2:state = g.load %p, %0
+    %d:llvm<i64> = g.add %x, %1
+    %r:llvm<i64> = g.and %d, %x
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// blsr_load64:
+// 	.cfi_startproc
+// 	blsrq	(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blsi_load32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %x:llvm<i32>, %2:state = g.load %p, %0
+    %n:llvm<i32> = g.sub %1, %x
+    %r:llvm<i32> = g.and %x, %n
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// blsi_load32:
+// 	.cfi_startproc
+// 	blsil	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blsi_load64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %x:llvm<i64>, %2:state = g.load %p, %0
+    %n:llvm<i64> = g.sub %1, %x
+    %r:llvm<i64> = g.and %n, %x
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// blsi_load64:
+// 	.cfi_startproc
+// 	blsiq	(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blsmsk_load32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-1]
+    %x:llvm<i32>, %2:state = g.load %p, %0
+    %d:llvm<i32> = g.add %x, %1
+    %r:llvm<i32> = g.xor %x, %d
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// blsmsk_load32:
+// 	.cfi_startproc
+// 	blsmskl	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blsmsk_load64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [1]
+    %x:llvm<i64>, %2:state = g.load %p, %0
+    %d:llvm<i64> = g.sub %x, %1
+    %r:llvm<i64> = g.xor %d, %x
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// blsmsk_load64:
+// 	.cfi_startproc
+// 	blsmskq	(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tzcnt_load32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<i32>, %2:state = g.load %p, %0
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// tzcnt_load32:
+// 	.cfi_startproc
+// 	tzcntl	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tzcnt_load64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<i64>, %2:state = g.load %p, %0
+    %r:llvm<i64>, %3:state = g.builtin_call [callee_name="llvm.cttz.i64", function_type=llvm<"i64 (i64, i1)">] %x, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i64>):
+}
+// ```output
+// tzcnt_load64:
+// 	.cfi_startproc
+// 	tzcntq	(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lzcnt_load32 {
+  attributes "target-features"="+lzcnt"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %x:llvm<i32>, %2:state = g.load %p, %0
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.ctlz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// lzcnt_load32:
+// 	.cfi_startproc
+// 	lzcntl	(%rdi), %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @popcnt_load64 {
+  attributes "target-features"="+popcnt"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %x:llvm<i64>, %1:state = g.load %p, %0
+    %r:llvm<i64>, %2:state = g.builtin_call [callee_name="llvm.ctpop.i64", function_type=llvm<"i64 (i64)">] %x, %1
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// popcnt_load64:
+// 	.cfi_startproc
+// 	popcntq	(%rdi), %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blsr_store_between {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-1]
+    %2:llvm<i32> = g.iconst [0]
+    %x:llvm<i32>, %3:state = g.load %p, %0
+    %4:state = g.store %2, %p, %3
+    %d:llvm<i32> = g.add %x, %1
+    %r:llvm<i32> = g.and %x, %d
+    g.return
+    > ^exit %4, %r
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// blsr_store_between:
+// 	.cfi_startproc
+// 	blsrl	(%rdi), %eax
+// 	movl	$0, (%rdi)
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tzcnt_store_between {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %x:llvm<i32>, %3:state = g.load %p, %0
+    %4:state = g.store %2, %p, %3
+    %r:llvm<i32>, %5:state = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %1, %4
+    g.return
+    > ^exit %5, %r
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// tzcnt_store_between:
+// 	.cfi_startproc
+// 	movl	(%rdi), %eax
+// 	movl	$0, (%rdi)
+// 	tzcntl	%eax, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blsi_shared_load {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %x:llvm<i32>, %2:state = g.load %p, %0
+    %3:state = g.store %x, %out, %2
+    %n:llvm<i32> = g.sub %1, %x
+    %r:llvm<i32> = g.and %x, %n
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// blsi_shared_load:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	movl	%edi, (%rsi)
+// 	blsil	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blsmsk_volatile {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-1]
+    %x:llvm<i32>, %2:state = g.load [volatile=true] %p, %0
+    %d:llvm<i32> = g.add %x, %1
+    %r:llvm<i32> = g.xor %x, %d
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// blsmsk_volatile:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	blsmskl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @blsr_other_block {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>, %c:llvm<i1>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %x:llvm<i32>, %3:state = g.load %p, %0
+    g.br [probabilities=(0x40000000, 0x40000000)] %c
+    > ^then %3
+    > ^else %3
+  ^then(%4:state):
+    %d:llvm<i32> = g.add %x, %2
+    %r:llvm<i32> = g.and %x, %d
+    g.return
+    > ^exit %4, %r
+  ^else(%5:state):
+    g.return
+    > ^exit %5, %1
+  ^exit(%6:state, %7:llvm<i32>):
+}
+// ```output
+// blsr_other_block:
+// 	.cfi_startproc
+// 	movl	(%rdi), %edi
+// 	testb	$1, %sil
+// 	jne	.LBB14_2
+// 	xorl	%eax, %eax
+// 	retq
+// .LBB14_2:
+// 	blsrl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @tzcnt_narrow_load {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %p:llvm<ptr>):
+    %1:llvm<i1> = g.iconst [0]
+    %b:llvm<i16>, %2:state = g.load %p, %0
+    %x:llvm<i32> = g.zext %b
+    %r:llvm<i32>, %3:state = g.builtin_call [callee_name="llvm.cttz.i32", function_type=llvm<"i32 (i32, i1)">] %x, %1, %2
+    g.return
+    > ^exit %3, %r
+  ^exit(%4:state, %5:llvm<i32>):
+}
+// ```output
+// tzcnt_narrow_load:
+// 	.cfi_startproc
+// 	movzwl	(%rdi), %edi
+// 	tzcntl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

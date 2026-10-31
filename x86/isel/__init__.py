@@ -750,6 +750,7 @@ def _match_load_address_operand(
     hoist_consumer: Operation | None = None,
     hoist_inputs: tuple[Value, ...] | None = None,
     preserve_volatile: bool = False,
+    absorbed: tuple[Operation, ...] = (),
 ) -> tuple[Operation, AddressMatch] | None:
     """Match a load, optionally moving its sole pure user to the load's state.
 
@@ -761,6 +762,11 @@ def _match_load_address_operand(
     absorbs an intermediate operation, such as a negated FMA operand.
     `preserve_volatile` permits a volatile read only with this pure-consumer
     hoist: its width, address and input/output state must all be retained.
+
+    An idiom reading the load more than once, such as BLSR's `x & (x - 1)`,
+    names its outer operation as `hoist_consumer` and the operations it
+    absorbs as `absorbed`: every use of the load must be one of theirs. Its
+    `hoist_inputs` are then the folded instruction's, the load alone.
     """
     if not isinstance(source_value.owner, Operation):
         return None
@@ -780,7 +786,15 @@ def _match_load_address_operand(
         and (not preserve_volatile or hoist_consumer is None)
     ):
         return None
-    if len(source_value.uses) != 1:
+    if absorbed:
+        readers = (hoist_consumer, *absorbed)
+        if frozen is not None or any(
+            not isinstance(use, OpOperand)
+            or not any(use.owner is reader for reader in readers)
+            for use in source_value.uses
+        ):
+            return None
+    elif len(source_value.uses) != 1:
         return None
     if not load.props(MemoryAccessProperties).volatile and _is_independent_load(
         ctx, load
@@ -794,7 +808,7 @@ def _match_load_address_operand(
     use = (frozen or source_value).uses[0]
     if not isinstance(use, OpOperand):
         return None
-    user = use.owner
+    user = hoist_consumer if absorbed and hoist_consumer is not None else use.owner
     # FMA selection can absorb a negation between the load and its consumer.
     # Check the instruction actually receiving the memory operand: its other
     # inputs can depend on effects that the intermediate negation never sees.
@@ -4755,6 +4769,48 @@ def _isel_bit_extract(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     return None
 
 
+def _isel_lowest_bit_idiom(
+    ctx: X86ISel,
+    outer: Operation,
+    inner: Operation,
+    source: Value,
+    bits: int,
+    forms: tuple[MIOperationName, MIOperationName, MIOperationName, MIOperationName],
+) -> Value:
+    """BLSR, BLSI or BLSMSK of `source` for `outer`, which absorbs `inner`,
+    the decrement or negation of `source`. `forms` are the 32- and 64-bit
+    register forms, then the memory forms; a full-width load of `source`
+    that only these two read folds into the memory form, as llc folds it."""
+    register32, register64, memory32, memory64 = forms
+    block = isel_parent(ctx, outer)
+    type = g.value_type(source)
+    match = (
+        _match_load_address_operand(
+            ctx,
+            source,
+            hoist_consumer=outer,
+            hoist_inputs=(source,),
+            absorbed=(inner,),
+        )
+        if isinstance(type, LLVMIntegerType) and type.bits == bits
+        else None
+    )
+    if match is not None:
+        llvm_load, address = match
+        op = memory64 if bits == 64 else memory32
+        operation = new_mi_operation(op, block)
+        _isel_state_op(ctx, operation, op.OP_state, _state_input(ctx, llvm_load))
+        _isel_address_op(ctx, operation, op.OP_src1, address)
+        isel_map_state(ctx, llvm_load, add_state_res(operation, op.RES_state))
+    else:
+        op = register64 if bits == 64 else register32
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, source)
+    result = add_reg_res(operation, op.RES_dst)
+    add_reg_res(operation, op.RES_EFLAGS)
+    return result
+
+
 def _isel_clear_lowest_bit(ctx: X86ISel, llvm_and: Operation) -> Value | None:
     """BMI's BLSR for full-width x & (x - 1), with a private decrement.
 
@@ -4784,12 +4840,19 @@ def _isel_clear_lowest_bit(ctx: X86ISel, llvm_and: Operation) -> Value | None:
             matches = first is source and _match_immediate_simple(second) == 1
         if not matches:
             continue
-        op = x86_instructions.I_BLSR64rr if bits == 64 else x86_instructions.I_BLSR32rr
-        operation = new_mi_operation(op, isel_parent(ctx, llvm_and))
-        _isel_reg_op(ctx, operation, op.OP_src1, source)
-        result = add_reg_res(operation, op.RES_dst)
-        add_reg_res(operation, op.RES_EFLAGS)
-        return result
+        return _isel_lowest_bit_idiom(
+            ctx,
+            llvm_and,
+            g.operation(decremented),
+            source,
+            bits,
+            (
+                x86_instructions.I_BLSR32rr,
+                x86_instructions.I_BLSR64rr,
+                x86_instructions.I_BLSR32rm,
+                x86_instructions.I_BLSR64rm,
+            ),
+        )
     return None
 
 
@@ -4816,12 +4879,19 @@ def _isel_lowest_bit(ctx: X86ISel, llvm_and: Operation) -> Value | None:
         zero, subtrahend = g.data_inputs(g.operation(negated))
         if subtrahend is not source or _match_immediate_simple(zero) != 0:
             continue
-        op = x86_instructions.I_BLSI64rr if bits == 64 else x86_instructions.I_BLSI32rr
-        operation = new_mi_operation(op, isel_parent(ctx, llvm_and))
-        _isel_reg_op(ctx, operation, op.OP_src1, source)
-        result = add_reg_res(operation, op.RES_dst)
-        add_reg_res(operation, op.RES_EFLAGS)
-        return result
+        return _isel_lowest_bit_idiom(
+            ctx,
+            llvm_and,
+            g.operation(negated),
+            source,
+            bits,
+            (
+                x86_instructions.I_BLSI32rr,
+                x86_instructions.I_BLSI64rr,
+                x86_instructions.I_BLSI32rm,
+                x86_instructions.I_BLSI64rm,
+            ),
+        )
     return None
 
 
@@ -4855,16 +4925,19 @@ def _isel_mask_to_lowest_bit(ctx: X86ISel, llvm_xor: Operation) -> Value | None:
             matches = first is source and _match_immediate_simple(second) == 1
         if not matches:
             continue
-        op = (
-            x86_instructions.I_BLSMSK64rr
-            if bits == 64
-            else x86_instructions.I_BLSMSK32rr
+        return _isel_lowest_bit_idiom(
+            ctx,
+            llvm_xor,
+            g.operation(decremented),
+            source,
+            bits,
+            (
+                x86_instructions.I_BLSMSK32rr,
+                x86_instructions.I_BLSMSK64rr,
+                x86_instructions.I_BLSMSK32rm,
+                x86_instructions.I_BLSMSK64rm,
+            ),
         )
-        operation = new_mi_operation(op, isel_parent(ctx, llvm_xor))
-        _isel_reg_op(ctx, operation, op.OP_src1, source)
-        result = add_reg_res(operation, op.RES_dst)
-        add_reg_res(operation, op.RES_EFLAGS)
-        return result
     return None
 
 

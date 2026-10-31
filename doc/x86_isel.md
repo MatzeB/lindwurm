@@ -1196,7 +1196,8 @@ for one variable, which it does, where llc calls again.
   `i16` in 32 bits with the bit above the width set unless zero is poison;
   `llvm.ctpop` is `popcnt`, of `i8` and `i16` zero-extended to 32 bits. A
   load of the instruction's width that only the count reads folds into it,
-  where the call is off the state chain as LLVM declares these intrinsics
+  where the call is off the state chain as LLVM declares these intrinsics,
+  or follows the load directly in it, taking the load's state
   (`_count_value()`). On processors with TuningPOPCNTFalseDeps or
   TuningLZCNTFalseDeps the destination gets a zeroing `xor` where it was
   written recently (doc/false_dependencies.md). Without those features,
@@ -1262,7 +1263,12 @@ for one variable, which it does, where llc calls again.
 
   `x & -x` selects BLSI, the lowest set bit, when the negation (`sub 0, x`)
   has one use, and `x ^ (x - 1)` BLSMSK, the bits up to and including it,
-  when the decrement does, in the same forms and widths as BLSR.
+  when the decrement does, in the same forms and widths as BLSR. A load of
+  the full width that only the idiom reads, though twice, folds into the
+  memory form (`_isel_lowest_bit_idiom()`): the AND or XOR moves to the
+  load's state, which keeps it before later stores, as other pure users of
+  a folded load do. Volatile and atomic loads, loads with other users and
+  loads in other blocks stay apart.
 
   BLSR's ZF and SF describe the result, so zero/sign consumers may reuse
   them and the scheduler may reconstruct them with TEST. CF instead tests

@@ -190,12 +190,20 @@ def _count_value(
 ) -> Value:
     """LZCNT, TZCNT or POPCNT of the call's argument `source_value`, which
     has the instruction's width, reading a load it alone uses from memory.
-    A call in the state chain is left to its register form: the fold would
-    have to move it to the load's state."""
+    A call in the state chain folds only the load right before it, whose
+    state it takes: a fold across other effects would have to move it to
+    the load's state."""
     block = isel_parent(ctx, llvm_call)
     memory = _COUNT_MEMORY_FORMS[op]
     match = None
-    if is_arbitrary(isel._state_input(ctx, llvm_call)):
+    state = isel._state_input(ctx, llvm_call)
+    owner = source_value.owner
+    follows_load = (
+        isinstance(owner, Operation)
+        and owner.name is generic_ops.I_Load
+        and state is owner.results[-1]
+    )
+    if is_arbitrary(state) or follows_load:
         match = isel._match_load_address_operand(
             ctx, source_value, hoist_consumer=llvm_call
         )
