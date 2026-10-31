@@ -63,6 +63,7 @@ from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.call_rewrites import x86_rewrite_libcalls, x86_rewrite_memory_calls
 from x86.isel.legalize import (
+    X86_GENERIC_REWRITES,
     X86_SCALAR_LEGALIZATION,
     X86_WIDE_INTEGERS,
 )
@@ -375,9 +376,9 @@ _PIPELINE: tuple[Stage[StageContext], ...] = number_stages(
                     "combine_access_bytes": 8,
                     "free_narrow_bits": 32,
                     "cheap_factors": (3, 5, 9),
-                    "fold_constant_selects": True,
                     "extend_loads": True,
                     "fold_pointer_offsets": True,
+                    "rewrites": X86_GENERIC_REWRITES,
                 },
             ),
             _mir_stage(

@@ -16,7 +16,14 @@ from isel.lower_memops import register_memory_intrinsics
 from isel.masked_memory import register_masked_memory
 from isel.memcmp import register_memcmp
 from isel.partial_libcalls import register_partial_libcalls
-from isel.rewrite import RewriteContext, Rewrites, apply_rewrites, rewrite_calls
+from isel.rewrite import (
+    RewriteContext,
+    RewriteRule,
+    Rewrites,
+    apply_rewrites,
+    rewrite_calls,
+    rewrites_of,
+)
 from isel.rewrite_utils import as_value, emit_before, replace_call, replace_pure
 from isel.split_block import BlockNames
 from llvm_ir.function import Function
@@ -490,3 +497,23 @@ def test_rewrite_calls_refuses_rules_of_other_operations() -> None:
     rewrites.on_operation(ops.I_Add, _add_to_sub)
     with pytest.raises(ValueError, match="only call rules"):
         rewrite_calls(rewrites, RewriteContext(_function()))
+
+
+R_ADD_PROBE = RewriteRule(_add_to_sub, operations=(ops.I_Add,))
+R_FOO_PROBE = RewriteRule(Probe("foo", []).callback, callees=("foo",))
+R_BAR_PROBE = RewriteRule(Probe("bar", []).callback, callee_prefixes=("ba",))
+
+
+def test_rewrites_of_registers_each_rule_under_its_keys() -> None:
+    rewrites = rewrites_of(R_ADD_PROBE, R_FOO_PROBE, R_BAR_PROBE)
+    assert rewrites.rules(ops.I_Add) == (_add_to_sub,)
+    assert rewrites.lookup("foo") == (R_FOO_PROBE.callback,)
+    assert rewrites.lookup("bar") == (R_BAR_PROBE.callback,)
+    assert rewrites.lookup("foo.vector") == ()
+
+
+def test_rewrites_of_keeps_the_order_of_rules_sharing_a_key() -> None:
+    first = RewriteRule(_add_to_sub, operations=(ops.I_Add, ops.I_Sub))
+    second = RewriteRule(_sub_to_add, operations=(ops.I_Sub,))
+    assert rewrites_of(first, second).rules(ops.I_Sub) == (_add_to_sub, _sub_to_add)
+    assert rewrites_of(second, first).rules(ops.I_Sub) == (_sub_to_add, _add_to_sub)

@@ -63,7 +63,7 @@ from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
 from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .relative_loads import rewrite_relative_load
-from .rewrite import RewriteContext, Rewrites, apply_rewrites
+from .rewrite import RewriteContext, RewriteRule, Rewrites, apply_rewrites, rewrites_of
 from .simplify.floating import is_fp_two
 from .store_merging import merge_constant_stores
 
@@ -76,8 +76,6 @@ class GenericRewriteContext(RewriteContext):
     free_narrow_bits: int = 0
     # Constant factors the target multiplies by in one cheap instruction.
     cheap_factors: tuple[int, ...] = ()
-    # Whether selects of two constants become arithmetic on the condition.
-    fold_constant_selects: bool = False
     # Whether a load with an extension among its users becomes the
     # extension's alone, the other users truncating it, which is free.
     extend_loads: bool = False
@@ -221,6 +219,9 @@ def _rewrite_gep(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return True
 
 
+R_GEP = RewriteRule(_rewrite_gep, operations=(ops.I_GetElementPtr,))
+
+
 def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`p + sext(x +nsw c) * s` is `(p + sext(x) * s) + c * s`, the peeling
     of `_rewrite_gep` for the GEPs that `lower_geps()` expanded before
@@ -284,6 +285,9 @@ def _peel_ptradd_offset(ctx: GenericRewriteContext, operation: Operation) -> boo
     return True
 
 
+R_PEEL_PTRADD_OFFSET = RewriteRule(_peel_ptradd_offset, operations=(ops.I_PtrAdd,))
+
+
 def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """Wrap the low index-width bits without carrying into higher pointer bits.
 
@@ -322,6 +326,9 @@ def _rewrite_narrow_ptradd(ctx: GenericRewriteContext, operation: Operation) -> 
     )
     ctx.replace(operation, result)
     return True
+
+
+R_NARROW_PTRADD = RewriteRule(_rewrite_narrow_ptradd, operations=(ops.I_PtrAdd,))
 
 
 def _remove_unread(value: Value) -> None:
@@ -422,6 +429,9 @@ def _rewrite_abs(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return True
 
 
+R_ABS = RewriteRule(_rewrite_abs, callee_prefixes=("llvm.abs.",))
+
+
 def _noundef(attributes: tuple[Attribute, ...]) -> bool:
     return any(
         attribute.name == "noundef" and not attribute.is_string
@@ -480,6 +490,9 @@ def _rewrite_freeze(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return True
 
 
+R_FREEZE = RewriteRule(_rewrite_freeze, operations=(ops.I_Freeze,))
+
+
 def _fold_constant_cast(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """An extension or truncation of an integer constant, which lowering
     creates for call arguments, is a constant of the new width."""
@@ -505,6 +518,11 @@ def _fold_constant_cast(ctx: GenericRewriteContext, operation: Operation) -> boo
         value -= 1 << bits
     ctx.replace(operation, ctx.constant(operation, result_type, value))
     return True
+
+
+R_FOLD_CONSTANT_CAST = RewriteRule(
+    _fold_constant_cast, operations=(ops.I_ZExt, ops.I_SExt, ops.I_Trunc)
+)
 
 
 def _single_use_of(value: Value, name: OperationName) -> Operation | None:
@@ -578,6 +596,11 @@ def _fold_shifted_mask_scale(ctx: GenericRewriteContext, operation: Operation) -
     return True
 
 
+R_FOLD_SHIFTED_MASK_SCALE = RewriteRule(
+    _fold_shifted_mask_scale, operations=(ops.I_Shl, ops.I_Mul)
+)
+
+
 def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`(x >> c) & (2**n - 1)` of a wide x, with c + n the free narrow width,
     is that narrow shift extended: it leaves n bits, so it needs no mask.
@@ -614,6 +637,9 @@ def _narrow_masked_shift(ctx: GenericRewriteContext, operation: Operation) -> bo
     )
     invalidate_operation(shift_operation)
     return True
+
+
+R_NARROW_MASKED_SHIFT = RewriteRule(_narrow_masked_shift, operations=(ops.I_And,))
 
 
 def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -661,6 +687,9 @@ def _split_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return True
 
 
+R_SPLIT_MULTIPLY = RewriteRule(_split_multiply, operations=(ops.I_Mul,))
+
+
 def _combine_constant_adds(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """`(x + c1) + c2` is `x + (c1 + c2)`, as InstCombine reassociates
     constants: the inner sum then has one reader fewer, often none, and the
@@ -694,6 +723,9 @@ def _combine_constant_adds(ctx: GenericRewriteContext, operation: Operation) -> 
     if not inner_add.results[0].uses:
         invalidate_operation(inner_add)
     return True
+
+
+R_COMBINE_CONSTANT_ADDS = RewriteRule(_combine_constant_adds, operations=(ops.I_Add,))
 
 
 def _integer_lanes(typ: object) -> IntegerType | None:
@@ -770,6 +802,9 @@ def _distribute_multiply(ctx: GenericRewriteContext, operation: Operation) -> bo
     ctx.replace(operation, result)
     invalidate_operation(add)
     return True
+
+
+R_DISTRIBUTE_MULTIPLY = RewriteRule(_distribute_multiply, operations=(ops.I_Mul,))
 
 
 # Two comparisons of values with the same constant, joined by `and` or `or`,
@@ -920,10 +955,16 @@ def _merge_comparisons(ctx: GenericRewriteContext, operation: Operation) -> bool
     return True
 
 
+R_MERGE_COMPARISONS = RewriteRule(
+    _merge_comparisons, operations=(ops.I_And, ops.I_Or, ops.I_Select)
+)
+
+
 def _fold_constant_select(ctx: GenericRewriteContext, operation: Operation) -> bool:
-    return ctx.fold_constant_selects and fold_constant_select(
-        ctx, operation, ctx.cheap_factors
-    )
+    return fold_constant_select(ctx, operation, ctx.cheap_factors)
+
+
+R_FOLD_CONSTANT_SELECT = RewriteRule(_fold_constant_select, operations=(ops.I_Select,))
 
 
 def _narrow_demanded_multiply(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -958,6 +999,11 @@ def _narrow_demanded_multiply(ctx: GenericRewriteContext, operation: Operation) 
     )
     ctx.replace(operation, product)
     return True
+
+
+R_NARROW_DEMANDED_MULTIPLY = RewriteRule(
+    _narrow_demanded_multiply, operations=(ops.I_Mul,)
+)
 
 
 def _negation_operand(value: Value) -> Value | None:
@@ -1004,6 +1050,11 @@ def _fold_negation(ctx: GenericRewriteContext, operation: Operation) -> bool:
     if not rhs.uses:
         invalidate_operation(g.operation(rhs))
     return True
+
+
+R_FOLD_NEGATION = RewriteRule(
+    _fold_negation, operations=(ops.I_Mul, ops.I_Sub, ops.I_Add)
+)
 
 
 def _extend_load_for_its_users(
@@ -1092,6 +1143,11 @@ def _extend_load_for_its_users(
     return True
 
 
+R_EXTEND_LOAD_FOR_ITS_USERS = RewriteRule(
+    _extend_load_for_its_users, operations=(ops.I_SExt, ops.I_ZExt)
+)
+
+
 def _same_extension(operation: Operation, other: Operation, wide: Type) -> bool:
     """Whether `other` extends the same value to the same result as
     `operation`: the same extension to `wide`, or a `zext nneg` where
@@ -1133,6 +1189,11 @@ def _sign_extend_in_register(ctx: GenericRewriteContext, operation: Operation) -
     if not shifted.uses:
         invalidate_operation(shift)
     return True
+
+
+R_SIGN_EXTEND_IN_REGISTER = RewriteRule(
+    _sign_extend_in_register, operations=(ops.I_AShr,)
+)
 
 
 def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -1193,6 +1254,9 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
         replace_uses_with(result, replacement)
     invalidate_operation(operation)
     return True
+
+
+R_NARROW_LOADED_BITS = RewriteRule(_narrow_loaded_bits, operations=(ops.I_Load,))
 
 
 def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -1258,6 +1322,9 @@ def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bo
     return True
 
 
+R_NARROW_SHIFTED_LOAD = RewriteRule(_narrow_shifted_load, operations=(ops.I_LShr,))
+
+
 def _fold_masked_extension(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """A low mask covering all bits of a zero-extended value is redundant."""
     if operation.name is not ops.I_And:
@@ -1276,6 +1343,9 @@ def _fold_masked_extension(ctx: GenericRewriteContext, operation: Operation) -> 
         return False
     ctx.replace(operation, source)
     return True
+
+
+R_FOLD_MASKED_EXTENSION = RewriteRule(_fold_masked_extension, operations=(ops.I_And,))
 
 
 def _narrow_extended_comparison(
@@ -1328,6 +1398,11 @@ def _narrow_extended_comparison(
     return True
 
 
+R_NARROW_EXTENDED_COMPARISON = RewriteRule(
+    _narrow_extended_comparison, operations=(ops.I_ICmp,)
+)
+
+
 def _fold_extension_chain(ctx: GenericRewriteContext, operation: Operation) -> bool:
     """An extension of an extension is one extension: `sext(sext x)` and
     `zext(zext x)` of the inner kind, `sext(zext x)` a `zext`; `trunc(ext x)`
@@ -1372,6 +1447,11 @@ def _fold_extension_chain(ctx: GenericRewriteContext, operation: Operation) -> b
     if not inner.uses:
         invalidate_operation(inner_operation)
     return True
+
+
+R_FOLD_EXTENSION_CHAIN = RewriteRule(
+    _fold_extension_chain, operations=(ops.I_SExt, ops.I_ZExt, ops.I_Trunc)
+)
 
 
 def _extend_through_add(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -1439,6 +1519,9 @@ def _extend_through_add(ctx: GenericRewriteContext, operation: Operation) -> boo
     invalidate_operation(operation)
     ctx.replace(add, truncated)
     return True
+
+
+R_EXTEND_THROUGH_ADD = RewriteRule(_extend_through_add, operations=(ops.I_SExt,))
 
 
 def _extends_for_free(
@@ -1577,8 +1660,16 @@ def _mask_odd_truncation(ctx: GenericRewriteContext, operation: Operation) -> bo
     return True
 
 
+R_MASK_ODD_TRUNCATION = RewriteRule(_mask_odd_truncation, operations=(ops.I_ZExt,))
+
+
 def _rewrite_relative_load(ctx: GenericRewriteContext, operation: Operation) -> bool:
     return rewrite_relative_load(operation, ctx.layout)
+
+
+R_RELATIVE_LOAD = RewriteRule(
+    _rewrite_relative_load, callee_prefixes=("llvm.load.relative.",)
+)
 
 
 @dataclass(slots=True, frozen=True)
@@ -1735,8 +1826,16 @@ def _rewrite_widen_signed_byte_compose(
     return True
 
 
+R_WIDEN_SIGNED_BYTE_COMPOSE = RewriteRule(
+    _rewrite_widen_signed_byte_compose, operations=(ops.I_SExt, ops.I_ZExt)
+)
+
+
 def _rewrite_bswap(_ctx: GenericRewriteContext, operation: Operation) -> bool:
     return rewrite_bswap(operation)
+
+
+R_BSWAP = RewriteRule(_rewrite_bswap, callee_prefixes=("llvm.bswap.",))
 
 
 def _rewrite_double_fmul(ctx: GenericRewriteContext, operation: Operation) -> bool:
@@ -1759,6 +1858,9 @@ def _rewrite_double_fmul(ctx: GenericRewriteContext, operation: Operation) -> bo
     )
     ctx.replace(operation, result)
     return True
+
+
+R_DOUBLE_FMUL = RewriteRule(_rewrite_double_fmul, operations=(ops.I_FMul,))
 
 
 # An edge that passes both arguments on with the same constant added.
@@ -2045,47 +2147,40 @@ def _covers(block: Block, kept: Value, replaced: Value) -> bool:
     )
 
 
-def _generic_rewrites() -> Rewrites[GenericRewriteContext]:
-    """The rules keyed by the operations, or the intrinsics, each rewrites.
+# The rules every target can use, in the order rules sharing a key are
+# tried. R_FOLD_CONSTANT_SELECT is a target's choice: it follows them
+# (after R_MERGE_COMPARISONS, the other Select rule) where wanted.
+GENERIC_RULES: tuple[RewriteRule[GenericRewriteContext], ...] = (
+    R_DOUBLE_FMUL,
+    R_GEP,
+    R_PEEL_PTRADD_OFFSET,
+    R_NARROW_PTRADD,
+    R_ABS,
+    R_FREEZE,
+    R_FOLD_CONSTANT_CAST,
+    R_MASK_ODD_TRUNCATION,
+    R_FOLD_SHIFTED_MASK_SCALE,
+    R_NARROW_MASKED_SHIFT,
+    R_MERGE_COMPARISONS,
+    R_NARROW_DEMANDED_MULTIPLY,
+    R_FOLD_NEGATION,
+    R_SIGN_EXTEND_IN_REGISTER,
+    R_NARROW_LOADED_BITS,
+    R_NARROW_SHIFTED_LOAD,
+    R_FOLD_MASKED_EXTENSION,
+    R_NARROW_EXTENDED_COMPARISON,
+    R_EXTEND_LOAD_FOR_ITS_USERS,
+    R_EXTEND_THROUGH_ADD,
+    R_FOLD_EXTENSION_CHAIN,
+    R_COMBINE_CONSTANT_ADDS,
+    R_DISTRIBUTE_MULTIPLY,
+    R_SPLIT_MULTIPLY,
+    R_RELATIVE_LOAD,
+    R_WIDEN_SIGNED_BYTE_COMPOSE,
+    R_BSWAP,
+)
 
-    Rules of one key keep the order in which they are tried; a rule declines
-    every operation outside its keys, so the chains choose as one ordered
-    list of all of them would.
-    """
-    rewrites = Rewrites[GenericRewriteContext]()
-    on = rewrites.on_operation
-    on(ops.I_FMul, _rewrite_double_fmul)
-    on(ops.I_GetElementPtr, _rewrite_gep)
-    on(ops.I_PtrAdd, _peel_ptradd_offset)
-    on(ops.I_PtrAdd, _rewrite_narrow_ptradd)
-    rewrites.on_call_prefix("llvm.abs.", _rewrite_abs)
-    on(ops.I_Freeze, _rewrite_freeze)
-    on((ops.I_ZExt, ops.I_SExt, ops.I_Trunc), _fold_constant_cast)
-    on(ops.I_ZExt, _mask_odd_truncation)
-    on((ops.I_Shl, ops.I_Mul), _fold_shifted_mask_scale)
-    on(ops.I_And, _narrow_masked_shift)
-    on((ops.I_And, ops.I_Or, ops.I_Select), _merge_comparisons)
-    on(ops.I_Select, _fold_constant_select)
-    on(ops.I_Mul, _narrow_demanded_multiply)
-    on((ops.I_Mul, ops.I_Sub, ops.I_Add), _fold_negation)
-    on(ops.I_AShr, _sign_extend_in_register)
-    on(ops.I_Load, _narrow_loaded_bits)
-    on(ops.I_LShr, _narrow_shifted_load)
-    on(ops.I_And, _fold_masked_extension)
-    on(ops.I_ICmp, _narrow_extended_comparison)
-    on((ops.I_SExt, ops.I_ZExt), _extend_load_for_its_users)
-    on(ops.I_SExt, _extend_through_add)
-    on((ops.I_SExt, ops.I_ZExt, ops.I_Trunc), _fold_extension_chain)
-    on(ops.I_Add, _combine_constant_adds)
-    on(ops.I_Mul, _distribute_multiply)
-    on(ops.I_Mul, _split_multiply)
-    rewrites.on_call_prefix("llvm.load.relative.", _rewrite_relative_load)
-    on((ops.I_SExt, ops.I_ZExt), _rewrite_widen_signed_byte_compose)
-    rewrites.on_call_prefix("llvm.bswap.", _rewrite_bswap)
-    return rewrites
-
-
-_REWRITES = _generic_rewrites()
+GENERIC_REWRITES = rewrites_of(*GENERIC_RULES)
 
 
 def rewrite_generic_mir(
@@ -2095,9 +2190,9 @@ def rewrite_generic_mir(
     combine_access_bytes: int = 0,
     free_narrow_bits: int = 0,
     cheap_factors: tuple[int, ...] = (),
-    fold_constant_selects: bool = False,
     extend_loads: bool = False,
     fold_pointer_offsets: bool = False,
+    rewrites: Rewrites[GenericRewriteContext] = GENERIC_REWRITES,
 ) -> bool:
     """Rewrite supported generic operations in place; return whether changed.
 
@@ -2106,9 +2201,13 @@ def rewrite_generic_mir(
     zero disables the rewrites that need it. `cheap_factors` are constants
     the target multiplies by in one cheap instruction (x86: 3, 5 and 9, by
     LEA); larger products of them and powers of two split into those.
-    `fold_constant_selects` turns selects of two constants into arithmetic
-    on the condition (isel/constant_selects.py). `extend_loads` lets an
-    extension take a load its other users then read truncated.
+    `extend_loads` says that the target folds an extension into a load: an
+    extension then takes a load its other users read truncated, and an
+    extended load costs nothing more. `rewrites` are the local rules, by
+    default `GENERIC_REWRITES`; a target that wants more or fewer builds its
+    own from the `R_*` rules with `rewrites_of()`, such as
+    `R_FOLD_CONSTANT_SELECT`, which turns selects of two constants into
+    arithmetic on the condition (isel/constant_selects.py).
     `fold_pointer_offsets` factors address-only joins of one common pointer
     plus constant displacements into a join of offsets, for 64-bit targets
     that can address memory with a base and an index register.
@@ -2122,12 +2221,11 @@ def rewrite_generic_mir(
         layout,
         free_narrow_bits,
         cheap_factors,
-        fold_constant_selects,
         extend_loads,
     )
     changed = _merge_offset_arguments(ctx)
     changed |= _merge_congruent_arguments(ctx)
-    changed |= apply_rewrites(_REWRITES, ctx, fixpoint=True)
+    changed |= apply_rewrites(rewrites, ctx, fixpoint=True)
     if fold_pointer_offsets:
         changed |= factor_address_arguments(function)
     changed |= _scale_vector_inductions(ctx)

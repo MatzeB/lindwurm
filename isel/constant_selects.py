@@ -1,7 +1,7 @@
 """Turn selects between two integer constants into arithmetic on the condition.
 
 `fold_constant_select()` is a rule of `rewrite_generic_mir()` that a target
-enables. With `d = A - B`, `select c, A, B` becomes
+includes (`R_FOLD_CONSTANT_SELECT`). With `d = A - B`, `select c, A, B` becomes
 
 - `B + zext(c)` for d = 1, `B - zext(c)` for d = -1;
 - `B + (zext(c) << k)` for d = 2**k, with `-` for d = -2**k;

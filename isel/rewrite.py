@@ -7,6 +7,10 @@ call tries its callee's chain before the other rules of its opcode. Callee
 keys do not overlap: a name selects at most one of them. The first rule that
 returns True wins; a declining rule must not mutate MIR.
 
+Modules export rules as `RewriteRule` constants named `R_*`, each with its
+keys; a client builds its registry from the ones it wants with
+`rewrites_of()`, which also makes their order explicit.
+
 `apply_rewrites()` follows per-block operation snapshots, optionally
 rescanning the whole function to a fixpoint. `rewrite_calls()` takes one
 snapshot of the calls: emitted calls are not revisited, even in new blocks.
@@ -56,6 +60,32 @@ class RewriteContext:
 
 # True handles the operation and stops its chain; False must not mutate it.
 type Rule[C: RewriteContext] = Callable[[C, Operation], bool]
+
+
+@dataclass(slots=True, frozen=True)
+class RewriteRule[C: RewriteContext]:
+    """A rule with the keys it applies under: operation names, exact callee
+    names and callee-name prefixes. Modules export their rules as `R_*`
+    constants, and a client picks the ones its situation wants and passes
+    them to `rewrites_of()` in the order rules sharing a key are tried."""
+
+    callback: Rule[C] = field(repr=False)
+    operations: tuple[OperationName, ...] = ()
+    callees: tuple[str, ...] = ()
+    callee_prefixes: tuple[str, ...] = ()
+
+
+def rewrites_of[C: RewriteContext](*rules: RewriteRule[C]) -> Rewrites[C]:
+    """A registry of `rules`, tried in this order where they share a key."""
+    rewrites = Rewrites[C]()
+    for rule in rules:
+        if rule.operations:
+            rewrites.on_operation(rule.operations, rule.callback)
+        if rule.callees:
+            rewrites.on_call(rule.callees, rule.callback)
+        if rule.callee_prefixes:
+            rewrites.on_call_prefix(rule.callee_prefixes, rule.callback)
+    return rewrites
 
 
 @dataclass(slots=True)

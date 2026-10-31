@@ -117,8 +117,8 @@ sqrt calls and tail memory calls before expansion. Unread-load removal remains
 separate. `isel/rewrite.py` supplies ordered operation/callee rules
 and their runners, `apply_rewrites()` with optional whole-function fixpoint
 scans among them; `lower_x86_mir` uses it with
-`x86_lowering_rewrites(policy)` and `rewrite_generic_mir` with its keyed
-rules, and the rule bodies build with
+`x86_lowering_rewrites(policy)` and `rewrite_generic_mir` with the `R_*`
+rules a target picks (`rewrites_of()`), and the rule bodies build with
 `isel/rewrite_utils.py`.
 See `cg_test.py:cg_function()`
 for the active usage.

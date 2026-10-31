@@ -19,7 +19,11 @@ from x86.isel import x86_select_instructions
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
 from x86.isel.branch_conditions import split_x86_conditions
 from x86.isel.call_rewrites import x86_rewrite_libcalls, x86_rewrite_memory_calls
-from x86.isel.legalize import X86_SCALAR_LEGALIZATION, X86_WIDE_INTEGERS
+from x86.isel.legalize import (
+    X86_GENERIC_REWRITES,
+    X86_SCALAR_LEGALIZATION,
+    X86_WIDE_INTEGERS,
+)
 from x86.isel.lower_generic import lower_x86_mir
 from x86.isel.lower_selects import lower_x86_selects
 from x86.isel.lower_switch import lower_x86_switches
@@ -61,9 +65,9 @@ def lower_to_x86(
         combine_access_bytes=8,
         free_narrow_bits=32,
         cheap_factors=(3, 5, 9),
-        fold_constant_selects=True,
         extend_loads=True,
         fold_pointer_offsets=True,
+        rewrites=X86_GENERIC_REWRITES,
     )
     lower_wide_integers(function, X86_WIDE_INTEGERS, parallel_loads=parallel_loads)
     lower_x86_selects(function, policy)

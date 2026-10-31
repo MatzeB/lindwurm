@@ -339,10 +339,10 @@ LLVM's x86 `combineMul`. Two one-cycle instructions beat a three-cycle
 scale: GEP strides of 24 for three-pointer structs are everywhere in
 SQLite. A cheap factor or a power of two alone stays whole.
 
-With `fold_constant_selects`, a select between two integer constants becomes
-arithmetic on its condition (`isel/constant_selects.py`), as LLVM's
-`DAGCombiner::foldSelectOfConstants` and x86 `combineSelectOfTwoConstants`
-do. With `d` the true constant less the false one, `c ? A : B` becomes
+With `R_FOLD_CONSTANT_SELECT` among its rules, a select between two integer
+constants becomes arithmetic on its condition (`isel/constant_selects.py`), as
+LLVM's `DAGCombiner::foldSelectOfConstants` and x86
+`combineSelectOfTwoConstants` do. With `d` the true constant less the false one, `c ? A : B` becomes
 `B + zext(c)` for `d = 1`, `B + (zext(c) << k)` for `d = 2**k` and
 `B + zext(c) * d` where `d` is a cheap factor or splits into them, the last
 then split by the multiplication rule; a zero base is left out. A negative
@@ -1341,6 +1341,14 @@ key installs one at the head of the chains of `I_Call` and `I_BuiltinCall`,
 which looks up the call's `callee_name()` and runs the selected chain, so a
 call tries its callee chain before the other rules of its opcode. The
 runners therefore dispatch by operation name alone.
+
+A module exports its rules as `RewriteRule` constants named `R_*`, each the
+callback with its keys (`operations`, `callees`, `callee_prefixes`), and a
+client builds the registry its situation wants with `rewrites_of(*rules)`,
+whose order is the order in which rules sharing a key are tried. Rules that
+need configuration take it from the context, which is per function anyway;
+a factory returning a `RewriteRule` is for the rest.
+
 Callbacks that return False must leave MIR unchanged. A registered callback
 may rely on its opcode/callee keys; it keeps the eligibility checks for
 types, target features, bundles and other semantics. Many still test their
@@ -1376,14 +1384,21 @@ replacements are in `isel/rewrite_utils.py`, the state-edge queries in
 The x86 `lower_x86_mir` pass uses operation and intrinsic keys with fixpoint
 mode, retaining its dynamic-stack/FMA preparation and TLS finishing steps.
 Its opcode/callee audit is in doc/x86_isel.md, "Generic expansion boundary".
-The later `rewrite_generic_mir` registers its rules the same way
-(`_generic_rewrites()` in isel/generic_rewrite.py) and runs them in fixpoint
-mode with a `GenericRewriteContext`, which derives from the shared base.
-Each rule is keyed by the operations its guard accepts, and `llvm.abs.`,
-`llvm.load.relative.` and `llvm.bswap.` by callee prefix; rules sharing a key
-keep the order of the single list they were tried in before, so the first
-match is the same. The context's own `emit()` and `replace()` stay: unlike
-`isel/rewrite_utils.py`'s builders they take no provenance from the anchor
+The later `rewrite_generic_mir` runs a registry of `RewriteRule`s in
+fixpoint mode with a `GenericRewriteContext`, which derives from the shared
+base. isel/generic_rewrite.py exports each rule as an `R_*` constant beside
+its function, keyed by the operations its guard accepts, `llvm.abs.`,
+`llvm.load.relative.` and `llvm.bswap.` by callee prefix. `GENERIC_RULES`
+lists the rules every target can use, in the order of the single list they
+were once all tried in, so the first match among rules sharing a key is the
+same; `GENERIC_REWRITES` is their registry and the default. A target builds
+its own with `rewrites_of()`: x86's `X86_GENERIC_REWRITES`
+(x86/isel/legalize.py) adds `R_FOLD_CONSTANT_SELECT`, after
+`R_MERGE_COMPARISONS`, the other rule of `I_Select`. A rule a target may
+leave out needs no flag in the context; numbers the rules compute with,
+such as `free_narrow_bits` and `cheap_factors`, and target facts such as
+`extend_loads`, stay there. The context's own `emit()` and `replace()` stay:
+unlike `isel/rewrite_utils.py`'s builders they take no provenance from the anchor
 and hand the old value's name to the replacement.
 
 ### Call preparation

@@ -9,7 +9,14 @@ import pytest
 from ir.ir import BLOCK, Block, Operation, OperationName, Type
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_rewrite import rewrite_generic_mir
+from isel.generic_rewrite import (
+    GENERIC_REWRITES,
+    GENERIC_RULES,
+    R_FOLD_CONSTANT_SELECT,
+    GenericRewriteContext,
+    rewrite_generic_mir,
+)
+from isel.rewrite import Rewrites, rewrites_of
 from llvm_ir.instructions import FLAG_NSW, Predicate
 from llvm_ir.metadata import MDTuple
 from llvm_ir.types import IntegerType
@@ -280,12 +287,16 @@ def test_casts_of_constants_fold(
     assert not ctx.errors
 
 
+# The generic rules with selects of two constants folded, as on x86.
+_CONSTANT_SELECTS = rewrites_of(*GENERIC_RULES, R_FOLD_CONSTANT_SELECT)
+
+
 def _rewritten(
     source: str,
     free_narrow_bits: int = 0,
     cheap_factors: tuple[int, ...] = (),
-    fold_constant_selects: bool = False,
     extend_loads: bool = False,
+    rewrites: Rewrites[GenericRewriteContext] = GENERIC_REWRITES,
 ) -> list[str]:
     module = parse(StringIO(source))
     assert module is not None
@@ -294,8 +305,8 @@ def _rewritten(
         function,
         free_narrow_bits=free_narrow_bits,
         cheap_factors=cheap_factors,
-        fold_constant_selects=fold_constant_selects,
         extend_loads=extend_loads,
+        rewrites=rewrites,
     )
     ctx = MIVerifyContext()
     check_function(ctx, function)
@@ -439,7 +450,7 @@ def test_select_of_constants_becomes_arithmetic(
         }}
     """
     assert (
-        _rewritten(source, cheap_factors=(3, 5, 9), fold_constant_selects=True)
+        _rewritten(source, cheap_factors=(3, 5, 9), rewrites=_CONSTANT_SELECTS)
         == expected
     )
 
@@ -454,7 +465,7 @@ def test_select_of_constants_keeps_a_shared_comparison() -> None:
           ret i64 %r
         }
     """,
-        fold_constant_selects=True,
+        rewrites=_CONSTANT_SELECTS,
     )
     assert operations[:2] == ["icmp SLT", "icmp SGE"]
     assert "select" not in " ".join(operations)
@@ -471,7 +482,7 @@ def test_select_of_constants_on_other_conditions(
           ret i64 %r
         }}
     """,
-        fold_constant_selects=True,
+        rewrites=_CONSTANT_SELECTS,
     )
     if true_value == -1:
         assert operations == ["zext", expected]
@@ -500,7 +511,7 @@ def test_bounds_by_zero_or_one_lose_their_select(
           ret i64 %r
         }}
     """,
-        fold_constant_selects=True,
+        rewrites=_CONSTANT_SELECTS,
     )
     assert operations == expected
 
