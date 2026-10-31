@@ -29,7 +29,7 @@ the task complete.
 | `llvm_analysis/` | Analyses of LLVM IR: `recurrence.py` describes loop values as add recurrences for strength reduction, `branch_probability.py` LLVM's static branch probabilities |
 | `llvm_transform/` | Transformations of LLVM IR before transfer: loop strength reduction (`strength_reduction.py`, with `lsr_formula.py`'s formulas, costs and target policy interface and `lsr_expand.py`'s expander), LoopSimplify form and LCSSA (`loop_simplify.py`), and the fixed counter rewrites used without a policy (`induction.py`); the x86 policy is `x86/strength_reduction.py` |
 | `mir/` | Machine IR built on `ir/`: `MIModule` (a compilation unit), `MIFunction`, `MIOperation`, stack and state modeling, register descriptions (`register.py`), symbol references (`symbol.py`), `verify.py`, `print.py` |
-| `isel/` | LLVM-to-MIR transfer, target-independent instruction selection and legalization, typed generic operation properties (`generic_ops.py`), ordered operation/callee rewrites (`rewriter.py`), calling-convention model (`calling_convention.py`) |
+| `isel/` | LLVM-to-MIR transfer, target-independent instruction selection and legalization, typed generic operation properties (`generic_ops.py`) and field verification (`generic_verify.py`), ordered operation/callee rewrites (`rewriter.py`), calling-convention model (`calling_convention.py`) |
 | `scheduler/` | Target-independent scheduling, edge moves, tail duplication and block layout |
 | `regalloc/` | Target-independent register allocation, liveness and edge reconciliation; `regalloc.py` owns `CommutationInfo` |
 | `passes/` | Pass execution with printing, before/after hooks, and stop points |
@@ -47,7 +47,7 @@ shaped the way they are, and what is left:
 | `doc/passes.md` | Pass execution, hooks, printing, and stop-boundary ordering |
 | `doc/mir_tests.md` | Standalone MIR captures, unified pass driver, literal output tests and updates |
 | `doc/mir_syntax.md` | Complete MIR text grammar, dialect imports, and operation spellings |
-| `doc/mir_self_contained.md` | MIR without LLVM function definitions after `llvm2mir`: what still reads LLVM, `MIModule` with the module's data in LLVM syntax, function properties, enforcement, the migration |
+| `doc/mir_self_contained.md` | MIR after `llvm2mir`: compilation-unit data, function and operation properties, symbol references, captures and enforcement |
 | `doc/mir_verify.md` | MIR register constraints, lifetimes, and final SSA verification |
 | `doc/stack_coloring.md` | Stack-object coverage guarantees, contents SSA reconstruction, and interference-based coloring |
 | `doc/x86_stack_coloring.md` | Stack access modeling, frame offset sharing, callee-save exclusions, and coloring switches |
