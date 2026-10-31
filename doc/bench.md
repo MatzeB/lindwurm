@@ -260,8 +260,9 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 
 ## External suites
 
-The external suites `zstd`, `zlib`, `bzip2`, `xz`, `openssl` and `cpython`,
-directories of the one repository `~/dev/compilerbench`, are
+The external suites `zstd`, `zlib`, `bzip2`, `xz`, `openssl`, `cpython`,
+`noncommercial/doom` and `noncommercial/quake2`, directories of the one
+repository `~/dev/compilerbench`, are
 **not part of default or full benchmark rounds**. Run them only when the user
 explicitly asks for that suite. The examples below describe opt-in commands, not an
 automatic extension of the default selection.
@@ -718,6 +719,52 @@ This suite is **explicit opt-in only**, outside default and full rounds.
 Compiler-coverage failures, reduced LLVM inputs and unavailable comparisons
 are reported explicitly; failed units must not be replaced to obtain counts.
 Frozen compiler identities and results belong in `doc/benchmark_log.md`.
+
+### Doom playing the shareware demos
+
+`~/dev/compilerbench/noncommercial/doom` is a separate split-flake suite for
+Headless Doom, id Software's linuxdoom with its undefined behavior and
+non-determinism fixed, playing the three demos of the shareware `doom1.wad`
+1.9. **It may only be used non-commercially**, as everything below
+`noncommercial/`: the shareware data carries no license text, and the
+engine's files carry the DOOM Source Code License. Its README records the
+source commit, the idgames download of the shareware release and its hash,
+and the licenses. The engine sources are unmodified; the suite's
+driver replaces only upstream's platform layer, clock and frame CRC. The code
+is C throughout, with no assembly; the renderer's column and span loops take
+about half of the instructions.
+
+`--external-flake doom=~/dev/compilerbench/noncommercial/doom` exposes
+`demos` (upstream's view above the status bar) and `fullscreen` (the full
+320x200 view). Both
+hash every frame's screen and palette and record each demo's final player
+state, so a wrong picture or a game out of sync fails. There is no
+`bench.toml`; both workloads use timed defaults. References are regenerated
+only by `nix develop -c scripts/regen-references`, with clang/GCC agreement
+and checks against the demo lumps, other view sizes and replays. For
+instruction counts without timing, use
+`-c llpc -c llc -e '' --code-bytes --profile-summary`.
+
+### Quake 2 playing the demo's attract demo
+
+`~/dev/compilerbench/noncommercial/quake2` is a separate split-flake suite for
+Headless Quake 2, id Software's Quake 2 3.19 with its game, software renderer
+and openlibm statically linked, playing the attract demo of the Quake 2 demo
+release. **It may only be used non-commercially**: the demo's data is under
+id's Limited Use Software Demo License. Its README records the source commit,
+the idgames download and its hash, and the licenses. The engine sources are
+unmodified; the suite's driver replaces only upstream's headless video layer.
+The code is C without assembly, mostly floating point in the renderer, and
+compiles with `-ffp-contract=off`: with FMA under `-march=native`, contracted
+multiply-adds would change the pictures.
+
+`--external-flake quake2=~/dev/compilerbench/noncommercial/quake2` exposes
+`demo` (the demo twice at 400x300) and `demo-640` (once at 640x480). Both hash
+every frame's screen and palette. There is no `bench.toml`; both workloads use
+timed defaults. References are regenerated only by
+`nix develop -c scripts/regen-references`, with clang/GCC agreement and
+checks of repeated runs and other resolutions. For instruction counts without
+timing, use `-c llpc -c llc -e '' --code-bytes --profile-summary`.
 
 ### SPEC CPU2006 (redistributable sources)
 
