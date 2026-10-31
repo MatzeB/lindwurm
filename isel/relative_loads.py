@@ -32,7 +32,7 @@ def rewrite_relative_load(call: Operation, layout: DataLayout) -> bool:
     """Replace a relative-load call with pointer adds and a stateful i32 load."""
     if call.name is not ops.I_BuiltinCall:
         return False
-    target_name = g.callee_name(call)
+    target_name = call.props(ops.BuiltinCallProperties).callee_name
     if not target_name.startswith("llvm.load.relative."):
         return False
     arguments = g.call_arguments(call)

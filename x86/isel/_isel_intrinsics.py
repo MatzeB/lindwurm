@@ -263,7 +263,7 @@ def select_bit_scan_index(ctx: X86ISel, xor: Operation) -> Value | None:
         call = g.operation(count)
         name = f"llvm.ctlz.i{bits}"
         if (
-            g.callee_name(call) != name
+            call.props(generic_ops.BuiltinCallProperties).callee_name != name
             or g.call_properties(call).bundles
             or not _zero_is_poison(call, name)
         ):

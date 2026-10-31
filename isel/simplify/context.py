@@ -555,7 +555,9 @@ def callee(operation: Operation) -> Function | None:
     if operation.name is ops.I_Call:
         target = g.payload(operation.operands[0].value)
         return target if isinstance(target, Function) else None
-    name = g.callee_name(operation)
+    if not isinstance(operation.properties, ops.BuiltinCallProperties):
+        return None
+    name = operation.properties.callee_name
     function = operation_function(operation)
     data = (
         function.module.data
@@ -571,7 +573,11 @@ def intrinsic(term: Term) -> tuple[str, list[Value], Function | None] | None:
     call = producer(term, I_BuiltinCall)
     if call is None:
         return None
-    return intrinsic_base(g.callee_name(call)), g.call_arguments(call), callee(call)
+    return (
+        intrinsic_base(call.props(ops.BuiltinCallProperties).callee_name),
+        g.call_arguments(call),
+        callee(call),
+    )
 
 
 def entry_argument(ctx: SimplifyContext, term: Term) -> Argument | None:

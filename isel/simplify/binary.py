@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ir.ir import Operation, OperationName, Value
-from isel import matchers as g
+from isel import generic_ops as ops
 from isel.demanded_bits import signed_low_bits
 from isel.generic_ops import (
     I_Add,
@@ -535,7 +535,7 @@ def _non_refining_intrinsic(
 ) -> Simplified | None:
     """`scmp`/`ucmp` of equal operands is 0, a min/max with its identity
     the other operand, if the call has no poison-generating attributes."""
-    base = intrinsic_base(g.callee_name(operation))
+    base = intrinsic_base(operation.props(ops.BuiltinCallProperties).callee_name)
     arguments = [
         operand
         for operand in operands

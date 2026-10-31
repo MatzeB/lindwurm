@@ -118,15 +118,11 @@ _KINDS = {
 }
 
 
-def _target(call: Operation) -> str:
-    return g.callee_name(call) or ""
-
-
 def masked_kind(call: Operation) -> MaskedKind | None:
     """The kind of masked memory intrinsic `call` calls, if any."""
     if call.name is not ops.I_BuiltinCall:
         return None
-    target = _target(call)
+    target = call.props(ops.BuiltinCallProperties).callee_name
     for prefix, kind in _KINDS.items():
         if target.startswith(prefix):
             return kind
@@ -143,7 +139,11 @@ def masked_parts(
     LLVM 21 passes it as an argument; later versions as an attribute. A
     gather's or scatter's pointer is a vector, one per lane."""
     arguments = g.call_arguments(call)
-    name = _target(call) if callee_name is None else callee_name
+    name = (
+        call.props(ops.BuiltinCallProperties).callee_name
+        if callee_name is None
+        else callee_name
+    )
     if name.startswith(("llvm.masked.store.", "llvm.masked.scatter.")):
         stored, pointer, *rest = arguments
         passthru = None

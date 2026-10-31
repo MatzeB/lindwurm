@@ -1279,7 +1279,10 @@ def _setup_function_arguments(ctx: X86ISel) -> None:
         for block in ctx.source
         for inst in block
         if inst.name is generic_ops.I_BuiltinCall
-        and ((g.callee_name(inst) or "").split(".")[:2] == ["llvm", "va_start"])
+        and (
+            inst.props(generic_ops.BuiltinCallProperties).callee_name.split(".")[:2]
+            == ["llvm", "va_start"]
+        )
     ]
     if not starts:
         return
@@ -1717,7 +1720,7 @@ def _isel_builtin(
     ctx: X86ISel, llvm_call: Operation
 ) -> tuple[Value | Forward, Value | None]:
     source_operands = g.data_inputs(llvm_call)
-    target_name = g.callee_name(llvm_call)
+    target_name = llvm_call.props(generic_ops.BuiltinCallProperties).callee_name
     if masked_kind(llvm_call) in (MaskedKind.LOAD, MaskedKind.STORE):
         state, loaded = _isel_vectors.select_masked_memory(ctx, llvm_call)
         if loaded is not None:
@@ -1919,9 +1922,8 @@ def _call_uses_got(ctx: X86ISel, call: Operation, target: LLVMGlobalValue) -> bo
 
 def _unsupported_branch_call(_ctx: X86ISel, call: Operation) -> Never:
     if call.name is generic_ops.I_BuiltinCallBr:
-        raise NotImplementedError(
-            f"Unsupported intrinsic branch call {g.callee_name(call)}"
-        )
+        name = call.props(generic_ops.BuiltinCallProperties).callee_name
+        raise NotImplementedError(f"Unsupported intrinsic branch call {name}")
     raise _isel_inline_asm.InlineAsmError("asm-goto is not supported")
 
 
@@ -1936,7 +1938,7 @@ def _isel_call(
     block (`x86/isel/_isel_eh.py` adds the edges and maps the result)."""
     if llvm_call.name is generic_ops.I_BuiltinCall:
         if g.call_properties(llvm_call).bundles and not _is_discarded_intrinsic(
-            g.callee_name(llvm_call)
+            llvm_call.props(generic_ops.BuiltinCallProperties).callee_name
         ):
             raise Exception("TODO: Call with operand bundles")
         return _isel_builtin(ctx, llvm_call)
@@ -7048,7 +7050,9 @@ def _select_function(ctx: X86ISel) -> MIFunction:
         for instruction in block:
             if (
                 instruction.name is generic_ops.I_BuiltinCall
-                and _is_discarded_intrinsic(g.callee_name(instruction))
+                and _is_discarded_intrinsic(
+                    instruction.props(generic_ops.BuiltinCallProperties).callee_name
+                )
             ):
                 _isel_builtin(ctx, instruction)
             if instruction.name in (

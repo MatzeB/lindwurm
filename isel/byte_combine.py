@@ -32,7 +32,7 @@ def rewrite_bswap(call: Operation) -> bool:
     """Normalize scalar bswap intrinsics to the generic width-preserving op."""
     if call.name is not ops.I_BuiltinCall:
         return False
-    target_name = g.callee_name(call)
+    target_name = call.props(ops.BuiltinCallProperties).callee_name
     if not target_name.startswith("llvm.bswap."):
         return False
     typ = g.call_properties(call).function_type.return_type

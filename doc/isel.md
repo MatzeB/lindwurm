@@ -1305,12 +1305,14 @@ consumers must narrow it before reading fields. Every operation exposes
 `op.props(PropertiesType)`, which checks `isinstance` and returns that static
 type without copying the properties.
 `g.call_properties(call)` delegates to it to obtain the typed shared fields;
-selectors and rewrites read the fields directly. Generic attribute queries
-still handle mixed operation kinds, but calls store no dynamic attributes.
+selectors and rewrites read the fields directly. Queries over multiple
+operation kinds narrow the properties to their concrete classes.
 
-Use `g.call_arguments(call)` for arguments and `g.callee_name(call)` for an
-intrinsic or ordinary direct function's name. Special calls start arguments
-at operand zero; ordinary calls and invokes start them after their callee.
+Use `g.call_arguments(call)` for arguments and
+`call.props(BuiltinCallProperties).callee_name` for an intrinsic's name.
+Ordinary direct calls resolve their callee operand to a function payload.
+Special calls start arguments at operand zero; ordinary calls and invokes
+start them after their callee.
 Bundle ranges refer to the actual MIR operand list, including that difference;
 transfer copies and adjusts ranges without changing the LLVM source. State
 operands/results and CFG edges retain their existing roles.

@@ -79,7 +79,11 @@ def _events(pointer: Value, size: int) -> dict[Operation, str] | None:
                 continue
             if name not in ops.NONTERMINATING_CALLS:
                 return None
-            target_name = g.callee_name(operation)
+            target_name = (
+                operation.properties.callee_name
+                if isinstance(operation.properties, ops.BuiltinCallProperties)
+                else ""
+            )
             if target_name.startswith(("llvm.lifetime.start", "llvm.lifetime.end")):
                 arguments = g.call_arguments(operation)
                 if (

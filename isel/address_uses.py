@@ -16,7 +16,8 @@ def call_address_operand(operation: Operation) -> int | None:
     if (
         number is None
         and operation.name is generic_ops.I_BuiltinCall
-        and g.callee_name(operation) == "llvm.prefetch.p0"
+        and operation.props(generic_ops.BuiltinCallProperties).callee_name
+        == "llvm.prefetch.p0"
     ):
         return 0
     return number

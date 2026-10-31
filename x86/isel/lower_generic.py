@@ -761,7 +761,7 @@ def expand_round(operation: Operation, policy: X86Policy) -> bool:
     legalization keeps packed."""
     if X86Feature.FeatureSSE41 not in policy.features:
         return False
-    name = g.callee_name(operation) or ""
+    name = operation.props(ops.BuiltinCallProperties).callee_name
     parts = name.split(".")
     if len(parts) != 3 or parts[:2] != ["llvm", "round"]:
         return False

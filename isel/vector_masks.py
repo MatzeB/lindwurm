@@ -164,10 +164,6 @@ class _Context:
     bits: dict[Value, Value] = field(default_factory=dict, repr=False)
 
 
-def _call_name(operation: Operation) -> str:
-    return g.callee_name(operation) or ""
-
-
 def _element_bits(typ: Type) -> int | None:
     if isinstance(typ, IntegerType) and typ.bits in (8, 16, 32, 64):
         return typ.bits
@@ -242,7 +238,7 @@ def _reads_mask(ctx: _Context, operation: Operation, value: Value) -> bool:
             and _data_bits(ctx, typ) is not None
         )
     if name is ops.I_BuiltinCall:
-        target = _call_name(operation)
+        target = operation.props(ops.BuiltinCallProperties).callee_name
         args = g.call_arguments(operation)
         return (
             target.startswith("llvm.vector.reduce.")
@@ -785,7 +781,7 @@ def _read(ctx: _Context, user: Operation, value: Value) -> None:
             replacement = _emit(user, ops.I_Trunc, typ, [replacement])
     else:
         assert name is ops.I_BuiltinCall
-        kind = _call_name(user).split(".")[3]
+        kind = user.props(ops.BuiltinCallProperties).callee_name.split(".")[3]
         vector = g.value_type(value)
         assert isinstance(vector, VectorType)
         lanes = vector.num_elements

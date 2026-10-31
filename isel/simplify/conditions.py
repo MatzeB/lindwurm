@@ -13,7 +13,7 @@ None if neither. `dominating_condition()` is getDomPredecessorCondition,
 from __future__ import annotations
 
 from ir.ir import Operation, OperationName, Value
-from isel import matchers as g
+from isel import generic_ops as ops
 from isel.generic_ops import (
     I_Add,
     I_And,
@@ -386,7 +386,7 @@ def intrinsic_call(operation: Operation) -> str | None:
     """The base name of an intrinsic a call without results calls."""
     if operation.name is not I_BuiltinCall:
         return None
-    return intrinsic_base(g.callee_name(operation))
+    return intrinsic_base(operation.props(ops.BuiltinCallProperties).callee_name)
 
 
 def _valid_for_context(ctx: SimplifyContext, assumption: Operation) -> bool:

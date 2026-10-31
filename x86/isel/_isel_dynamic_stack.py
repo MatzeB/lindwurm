@@ -274,7 +274,7 @@ def stack_intrinsic(instruction: Operation) -> str | None:
     """ "stacksave" or "stackrestore" for a call of that intrinsic."""
     if instruction.name is not generic_ops.I_BuiltinCall:
         return None
-    name = g.callee_name(instruction)
+    name = instruction.props(generic_ops.BuiltinCallProperties).callee_name
     for intrinsic in ("stacksave", "stackrestore"):
         if name in (f"llvm.{intrinsic}", f"llvm.{intrinsic}.p0"):
             return intrinsic

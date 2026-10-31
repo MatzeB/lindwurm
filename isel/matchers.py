@@ -1,7 +1,7 @@
 """Queries on generic MIR operations and values.
 
 Patterns operate on Operation and Value directly. These
-helpers share opcode tests, logical types, and retained non-SSA attributes;
+helpers share opcode tests, logical types, and typed property queries;
 LLVM constants are inspected only as opaque operation payloads. Construction
 helpers, including wrapping LLVM constants, live in isel/rewrite.py.
 Value queries accept SSA values only. data_inputs() takes an Operation and
@@ -23,7 +23,6 @@ from ir.ir import (
 )
 from isel import generic_ops as ops
 from isel.generic_ops import (
-    BuiltinCallProperties,
     CallProperties,
     GetElementPtrProperties,
     LegalizedScalarType,
@@ -272,14 +271,3 @@ def vector_mask(value: Value) -> tuple[int | None, ...] | None:
     mask = payload(input_value(value, 2))
     assert isinstance(mask, Constant)
     return shuffle_mask(mask)
-
-
-def callee_name(value: Value | Operation) -> str:
-    """A special call's stored name, or an ordinary direct function's name."""
-    call = operation(value) if isinstance(value, Value) else value
-    if call.name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
-        return call.props(BuiltinCallProperties).callee_name
-    if call.name not in (ops.I_Call, ops.I_Invoke):
-        return ""
-    target = payload(call.operands[0].value)
-    return target.name if isinstance(target, Function) else ""

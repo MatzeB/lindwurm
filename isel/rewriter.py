@@ -145,7 +145,7 @@ class RewriteContext:
     def callee_name(self, operation: Operation) -> str:
         """The stored builtin or resolved ordinary direct name; empty otherwise."""
         if operation.name in (ops.I_BuiltinCall, ops.I_BuiltinCallBr):
-            return g.callee_name(operation)
+            return operation.props(ops.BuiltinCallProperties).callee_name
         return self._callee_name if self.callee(operation) is not None else ""
 
     def library_function(self, call: Operation, prototype: FunctionType) -> str | None:
@@ -306,7 +306,13 @@ def rewrite_calls(function: MIFunction, rewrites: Rewrites[RewriteContext]) -> b
                 else None
             )
             callee = payload if isinstance(payload, Function) else None
-            name = g.callee_name(operation)
+            name = (
+                operation.props(ops.BuiltinCallProperties).callee_name
+                if operation.name is ops.I_BuiltinCall
+                else callee.name
+                if callee is not None
+                else ""
+            )
             named = rewrites.lookup(name) if name else ()
             callbacks = (*named, *rewrites._operations.get(operation.name, ()))
             if callbacks:

@@ -398,7 +398,8 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
             return vectors._binary(ctx, block, ins.I_ORPSrr, yes, no)
         if (
             value.name is generic_ops.I_BuiltinCall
-            and g.callee_name(value) == "Nativefmuladd.f80"
+            and value.props(generic_ops.BuiltinCallProperties).callee_name
+            == "Nativefmuladd.f80"
         ):
             return None
         raise ValueError(f"Unsupported internal fp80 operation: {type(value).__name__}")

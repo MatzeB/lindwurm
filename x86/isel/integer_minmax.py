@@ -92,7 +92,7 @@ def _clamp_operand(value: Value, kind: str) -> tuple[Value, int] | None:
         return None
     if not isinstance(typ, VectorType) or not isinstance(typ.element_type, IntegerType):
         return None
-    name = g.callee_name(operation)
+    name = operation.props(ops.BuiltinCallProperties).callee_name
     if name != f"llvm.{kind}.v{typ.num_elements}i{typ.element_type.bits}":
         return None
     if g.call_properties(operation).function_type.variable_arguments:
@@ -156,7 +156,7 @@ def folded_saturation_only(operation: Operation, depth: int = 0) -> bool:
     lanes = typ.num_elements
     if lanes < 2 or lanes & (lanes - 1):
         return False
-    target = g.callee_name(operation) or ""
+    target = operation.props(ops.BuiltinCallProperties).callee_name
     if target not in (
         f"llvm.smin.v{typ.num_elements}i32",
         f"llvm.smax.v{typ.num_elements}i32",

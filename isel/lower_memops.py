@@ -208,7 +208,7 @@ def _memory_intrinsic(
     if value.name is not ops.I_BuiltinCall:
         return None
     if callee_name is None:
-        callee_name = g.callee_name(value)
+        callee_name = value.props(ops.BuiltinCallProperties).callee_name
     arguments = g.call_arguments(value)
     types = [g.value_type(argument) for argument in arguments]
     volatile = g.int_constant(arguments[-1]) if arguments else None

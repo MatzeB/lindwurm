@@ -715,7 +715,11 @@ def _rewrite(
     if name in (*ops.NONTERMINATING_CALLS, ops.I_Invoke, ops.I_Return):
         # The target passes the limbs as its ABI says; an intrinsic of more
         # than two limbs has no expansion yet.
-        callee_name = g.callee_name(operation)
+        callee_name = (
+            operation.properties.callee_name
+            if isinstance(operation.properties, ops.BuiltinCallProperties)
+            else ""
+        )
         if callee_name.startswith("llvm.") and _boundary_limbs(operation) > 2:
             raise ValueError(
                 f"Unsupported intrinsic @{callee_name}: intrinsics on "

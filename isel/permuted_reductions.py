@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from ir.ir import INVALID_BLOCK, Operation, Value
+from ir.ir import INVALID_BLOCK, Value
 from ir.mutate import invalidate_operation
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -44,10 +44,6 @@ _COMBINES = {
     "or": ops.I_Or,
     "xor": ops.I_Xor,
 }
-
-
-def _call_name(operation: Operation) -> str:
-    return g.callee_name(operation) or ""
 
 
 def _leaves(value: Value, combine: object, leaves: list[Value]) -> None:
@@ -90,8 +86,9 @@ def _same_vector(a: Value, b: Value) -> bool:
         or second is None
         or first.name is not ops.I_BuiltinCall
         or second.name is not ops.I_BuiltinCall
-        or g.callee_name(first) != g.callee_name(second)
-        or lane_intrinsic(_call_name(first)) is None
+        or first.props(ops.BuiltinCallProperties).callee_name
+        != second.props(ops.BuiltinCallProperties).callee_name
+        or lane_intrinsic(first.props(ops.BuiltinCallProperties).callee_name) is None
     ):
         return False
     ours, theirs = g.call_arguments(first), g.call_arguments(second)
@@ -145,7 +142,10 @@ def _remove_unread(values: list[Value]) -> None:
             continue
         name = operation.name
         if name is ops.I_BuiltinCall:
-            if lane_intrinsic(_call_name(operation)) is None:
+            if (
+                lane_intrinsic(operation.props(ops.BuiltinCallProperties).callee_name)
+                is None
+            ):
                 continue
             arguments = g.call_arguments(operation)
             replace_pure(operation, arguments[0])
@@ -163,7 +163,7 @@ def reduce_without_permutations(function: MIFunction) -> bool:
         for operation in tuple(block.operations):
             if operation.name is not ops.I_BuiltinCall:
                 continue
-            name = _call_name(operation)
+            name = operation.props(ops.BuiltinCallProperties).callee_name
             if not name.startswith("llvm.vector.reduce."):
                 continue
             combine = _COMBINES.get(name.split(".")[3])

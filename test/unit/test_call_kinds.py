@@ -22,6 +22,7 @@ from isel.simplify.constant_range import ConstantRange, annotated_range
 from isel.simplify.context import SimplifyContext
 from isel.simplify.value_tracking import is_known_nonzero, is_noalias_call
 from isel.wide_integers import lower_wide_integers
+from llvm_ir.function import Function
 from llvm_ir.instructions import FLAG_NNAN, CallBase, TailCallKind
 from llvm_ir.types import FunctionType, IntegerType
 from llvm_parse.parser import parse
@@ -61,8 +62,9 @@ def test_call_kinds_properties_and_roundtrip() -> None:
         assert isinstance(call.name, MIOperationName)
         assert call.name.properties_type is type(call.properties)
         assert call.properties.num_arguments == len(g.call_arguments(call))
-    assert g.callee_name(direct) == "ordinary"
-    assert g.callee_name(indirect) == ""
+    direct_target = g.payload(direct.operands[0].value)
+    assert isinstance(direct_target, Function) and direct_target.name == "ordinary"
+    assert not isinstance(g.payload(indirect.operands[0].value), Function)
     assert isinstance(builtin.properties, BuiltinCallProperties)
     assert builtin.properties.callee_name == "llvm.bswap.i32"
     assert isinstance(assembly.properties, InlineAsmCallProperties)

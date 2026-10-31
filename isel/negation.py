@@ -36,7 +36,9 @@ from mir.mifunction import MIFunction
 def _is_fmuladd_operand(user: Operation, index: int) -> bool:
     if user.name is not ops.I_BuiltinCall or index not in (0, 1, 2):
         return False
-    return g.callee_name(user).startswith(("llvm.fmuladd.", "llvm.fma."))
+    return user.props(ops.BuiltinCallProperties).callee_name.startswith(
+        ("llvm.fmuladd.", "llvm.fma.")
+    )
 
 
 def _splat_of(insert: Operation, index: int) -> Operation | None:

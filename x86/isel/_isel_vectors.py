@@ -2685,7 +2685,9 @@ def zero_test_flags(ctx: X86ISel, block: Block, value: Value) -> Value | None:
     if (
         X86Feature.FeatureSSE41 not in ctx.policy.features
         or not g.matches(value, generic_ops.I_BuiltinCall)
-        or not (g.callee_name(value) or "").startswith("llvm.vector.reduce.or.")
+        or not (
+            g.operation(value).props(generic_ops.BuiltinCallProperties).callee_name
+        ).startswith("llvm.vector.reduce.or.")
     ):
         return None
     (vector,) = g.call_arguments(g.operation(value))

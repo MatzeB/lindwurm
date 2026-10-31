@@ -66,10 +66,6 @@ _PURE = frozenset(
 )
 
 
-def _call_name(operation: Operation) -> str:
-    return g.callee_name(operation) or ""
-
-
 def _whole(typ: Type, *, integer: bool = True) -> bool:
     """Whether a vector of `typ` fills whole XMM registers, with lanes of
     integers (or any element `element_bits()` takes, unless `integer`)."""
@@ -140,7 +136,7 @@ def _reduction(value: Value) -> tuple[str, Value, bool] | None:
     lanes of `vector`, by `llvm.vector.reduce` or by a shuffle tree."""
     if g.matches(value, ops.I_BuiltinCall):
         call = g.operation(value)
-        name = _call_name(call)
+        name = call.props(ops.BuiltinCallProperties).callee_name
         for kind in ("or", "and"):
             if name.startswith(f"llvm.vector.reduce.{kind}."):
                 arguments = g.call_arguments(call)
