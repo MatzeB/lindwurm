@@ -427,10 +427,7 @@ func @low_mask_zero {
 // ```output
 // low_mask_zero:
 // 	.cfi_startproc
-// 	movq	$-1, %rax
-// 	shlxq	%rsi, %rax, %rax
-// 	notq	%rax
-// 	testq	%rax, %rdi
+// 	bzhiq	%rsi, %rdi, %rdi
 // 	sete	%al
 // 	retq
 // 	.cfi_endproc

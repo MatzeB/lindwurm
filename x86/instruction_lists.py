@@ -133,11 +133,28 @@ FLAG_PRODUCERS: dict[MIOperationName, tuple[bool, int]] = {
     # BLSR's, BLSI's and BLSMSK's CF tests the input, and PF is undefined.
     # Only ZF/SF match TEST; BLSMSK clears ZF, its result never being zero.
     ins.I_BLSR32rr: (False, 32),
+    ins.I_BLSR32rm: (False, 32),
     ins.I_BLSR64rr: (False, 64),
+    ins.I_BLSR64rm: (False, 64),
     ins.I_BLSI32rr: (False, 32),
+    ins.I_BLSI32rm: (False, 32),
     ins.I_BLSI64rr: (False, 64),
+    ins.I_BLSI64rm: (False, 64),
     ins.I_BLSMSK32rr: (False, 32),
+    ins.I_BLSMSK32rm: (False, 32),
     ins.I_BLSMSK64rr: (False, 64),
+    ins.I_BLSMSK64rm: (False, 64),
+    # BZHI's CF says whether its index was beyond the width, and PF is
+    # undefined.
+    ins.I_BZHI32rr: (False, 32),
+    ins.I_BZHI32rm: (False, 32),
+    ins.I_BZHI64rr: (False, 64),
+    ins.I_BZHI64rm: (False, 64),
+    # ANDN clears OF and CF as AND does, but its PF is undefined.
+    ins.I_ANDN32rr: (False, 32),
+    ins.I_ANDN32rm: (False, 32),
+    ins.I_ANDN64rr: (False, 64),
+    ins.I_ANDN64rm: (False, 64),
     ins.I_ADD32rr: (False, 32),
     ins.I_ADD32rm: (False, 32),
     ins.I_ADD32ri: (False, 32),

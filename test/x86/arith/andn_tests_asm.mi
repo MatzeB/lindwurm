@@ -1,0 +1,243 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: zero and subset tests from ANDN's flags, as llc selects them, and
+// those that keep and, test or cmp. andn_tests.ll is the input;
+// cg.andn_tests.t runs andn_tests_check.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i1 @clear_of32(i32, i32) #0
+declare i1 @some_of64(i64, i64) #0
+declare i1 @sign_of32(i32, i32) #0
+declare i32 @branch32(i32, i32, i32, i32) #0
+declare i1 @shared_not32(i32, i32, ptr) #0
+declare i1 @subset32(i32, i32) #0
+declare i1 @not_subset64(i64, i64) #0
+declare i1 @subset_commuted32(i32, i32) #0
+declare i1 @subset_shared32(i32, i32, ptr) #0
+declare i1 @subset_ordered32(i32, i32) #0
+declare i1 @subset_base32(i32, i32) #1
+attributes #0 = { "target-features"="+bmi" }
+attributes #1 = { "target-features"="-bmi" }
+}
+g = import generic
+func @clear_of32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %n:llvm<i32> = g.xor %y, %2
+    %a:llvm<i32> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// clear_of32:
+// 	.cfi_startproc
+// 	andnl	%edi, %esi, %esi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @some_of64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %n:llvm<i64> = g.xor %y, %2
+    %a:llvm<i64> = g.and %n, %x
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %a, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// some_of64:
+// 	.cfi_startproc
+// 	andnq	%rdi, %rsi, %rsi
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @sign_of32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %n:llvm<i32> = g.xor %y, %2
+    %a:llvm<i32> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %a, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// sign_of32:
+// 	.cfi_startproc
+// 	andnl	%edi, %esi, %esi
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @branch32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %a:llvm<i32>, %b:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %n:llvm<i32> = g.xor %y, %2
+    %m:llvm<i32> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %m, %1
+    g.br [probabilities=(0x50000000, 0x30000000)] %c
+    > ^t %0
+    > ^f %0
+  ^t(%3:state):
+    g.return
+    > ^exit %3, %a
+  ^f(%4:state):
+    g.return
+    > ^exit %4, %b
+  ^exit(%5:state, %6:llvm<i32>):
+}
+// ```output
+// branch32:
+// 	.cfi_startproc
+// 	andnl	%edi, %esi, %esi
+// 	je	.LBB3_2
+// 	movq	%rdx, %rax
+// 	retq
+// .LBB3_2:
+// 	movq	%rcx, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @shared_not32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %n:llvm<i32> = g.xor %y, %2
+    %3:state = g.store %n, %out, %0
+    %a:llvm<i32> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %1
+    g.return
+    > ^exit %3, %c
+  ^exit(%4:state, %5:llvm<i1>):
+}
+// ```output
+// shared_not32:
+// 	.cfi_startproc
+// 	notl	%esi
+// 	movl	%esi, (%rdx)
+// 	testl	%esi, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @subset32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %a:llvm<i32> = g.and %x, %y
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %y
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// subset32:
+// 	.cfi_startproc
+// 	andnl	%esi, %edi, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @not_subset64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %a:llvm<i64> = g.and %y, %x
+    %c:llvm<i1> = g.icmp [pred=$g.ne] %a, %y
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// not_subset64:
+// 	.cfi_startproc
+// 	andnq	%rsi, %rdi, %rdi
+// 	setne	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @subset_commuted32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %a:llvm<i32> = g.and %x, %y
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %y, %a
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// subset_commuted32:
+// 	.cfi_startproc
+// 	andnl	%esi, %edi, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @subset_shared32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>, %out:llvm<ptr>):
+    %a:llvm<i32> = g.and %x, %y
+    %1:state = g.store %a, %out, %0
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %y
+    g.return
+    > ^exit %1, %c
+  ^exit(%2:state, %3:llvm<i1>):
+}
+// ```output
+// subset_shared32:
+// 	.cfi_startproc
+// 	andl	%esi, %edi
+// 	movl	%edi, (%rdx)
+// 	cmpl	%esi, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @subset_ordered32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %a:llvm<i32> = g.and %x, %y
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %a, %y
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// subset_ordered32:
+// 	.cfi_startproc
+// 	andl	%esi, %edi
+// 	cmpl	%esi, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @subset_base32 {
+  attributes "target-features"="-bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %a:llvm<i32> = g.and %x, %y
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %a, %y
+    g.return
+    > ^exit %0, %c
+  ^exit(%1:state, %2:llvm<i1>):
+}
+// ```output
+// subset_base32:
+// 	.cfi_startproc
+// 	andl	%esi, %edi
+// 	cmpl	%esi, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```

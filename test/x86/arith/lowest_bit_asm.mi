@@ -90,9 +90,7 @@ func @lowest_zero32 {
 // ```output
 // lowest_zero32:
 // 	.cfi_startproc
-// 	movl	%edi, %eax
-// 	negl	%eax
-// 	testl	%eax, %edi
+// 	blsil	%edi, %edi
 // 	sete	%al
 // 	retq
 // 	.cfi_endproc
@@ -112,9 +110,7 @@ func @lowest_sign32 {
 // ```output
 // lowest_sign32:
 // 	.cfi_startproc
-// 	movl	%edi, %eax
-// 	negl	%eax
-// 	testl	%eax, %edi
+// 	blsil	%edi, %edi
 // 	sets	%al
 // 	retq
 // 	.cfi_endproc
@@ -381,9 +377,7 @@ func @lowest_zero64 {
 // ```output
 // lowest_zero64:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	negq	%rax
-// 	testq	%rax, %rdi
+// 	blsiq	%rdi, %rdi
 // 	sete	%al
 // 	retq
 // 	.cfi_endproc
@@ -403,9 +397,7 @@ func @lowest_sign64 {
 // ```output
 // lowest_sign64:
 // 	.cfi_startproc
-// 	movq	%rdi, %rax
-// 	negq	%rax
-// 	testq	%rax, %rdi
+// 	blsiq	%rdi, %rdi
 // 	sets	%al
 // 	retq
 // 	.cfi_endproc

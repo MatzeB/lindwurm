@@ -1258,8 +1258,7 @@ for one variable, which it does, where llc calls again.
   AND operand orders, `add x, -1` (either order) and `sub x, 1` match.
   Zero still produces zero; overflow flags on the source decrement only
   make additional inputs poison. Narrow logical widths, a shared decrement
-  and targets without BMI keep ordinary selection. A compare-only AND can
-  still select TEST through the earlier comparison folding path.
+  and targets without BMI keep ordinary selection.
 
   `x & -x` selects BLSI, the lowest set bit, when the negation (`sub 0, x`)
   has one use, and `x ^ (x - 1)` BLSMSK, the bits up to and including it,
@@ -1276,9 +1275,16 @@ for one variable, which it does, where llc calls again.
   classified as a partial flag producer. BLSI and BLSMSK are too: BLSI's
   CF says whether its input was nonzero, and BLSMSK clears ZF, which is
   right for its result, never zero. Other conditions retain their own
-  comparison, including signed-greater even though these clear OF. LLVM
-  also selects the three for 8- and 16-bit values in 32-bit registers;
-  we do not yet.
+  comparison, including signed-greater even though these clear OF.
+
+  An AND that only a zero or sign test of its block reads is selected for
+  its flags where it is BLSR, BLSI, ANDN (`x & ~y`) or BZHI, instead of the TEST
+  of its operands, which takes a second instruction for the decrement,
+  negation or complement (`_bmi_and_idiom()`). ANDN clears OF and CF, but
+  its PF is undefined: it is a partial flag producer as well. LLVM's subset
+  test `(x & y) == y`, and `!=`, is ANDN of `~x & y` and its ZF when the AND
+  has no other user (`_isel_subset_test()`). LLVM also selects BLSR, BLSI
+  and BLSMSK for 8- and 16-bit values in 32-bit registers; we do not yet.
   See the [Intel instruction reference](https://cdrdv2-public.intel.com/835757/325383-sdm-vol-2abcd.pdf).
 
   `ctlz(x, true) xor (width - 1)` selects BSR directly for i32/i64 when
@@ -1314,7 +1320,9 @@ for one variable, which it does, where llc calls again.
   BZHI uses the low byte of its index and saturates rather than wrapping at
   the data width ([Intel instruction reference](https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf)).
   Consequently its original count, including any explicit mask, is retained.
-  Its flags are not substituted for the original AND's flags. Narrow data,
+  Its ZF and SF describe the result, as the AND's would; CF says whether the
+  index reached the width, and PF is undefined, so a zero or sign test reads
+  them as it does BLSR's (`FLAG_PRODUCERS`). Narrow data,
   shared mask computations and targets without BMI2 keep ordinary selection.
   This matcher does not recognize `(1 << n) - 1` or other mask formulations.
 

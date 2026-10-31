@@ -125,8 +125,7 @@ func @clear_zero32 {
 // ```output
 // clear_zero32:
 // 	.cfi_startproc
-// 	leal	-1(%rdi), %eax
-// 	testl	%eax, %edi
+// 	blsrl	%edi, %edi
 // 	sete	%al
 // 	retq
 // 	.cfi_endproc
@@ -146,8 +145,7 @@ func @clear_nonzero32 {
 // ```output
 // clear_nonzero32:
 // 	.cfi_startproc
-// 	leal	-1(%rdi), %eax
-// 	testl	%eax, %edi
+// 	blsrl	%edi, %edi
 // 	setne	%al
 // 	retq
 // 	.cfi_endproc
@@ -167,8 +165,7 @@ func @clear_sign32 {
 // ```output
 // clear_sign32:
 // 	.cfi_startproc
-// 	leal	-1(%rdi), %eax
-// 	testl	%eax, %edi
+// 	blsrl	%edi, %edi
 // 	sets	%al
 // 	retq
 // 	.cfi_endproc
@@ -484,8 +481,7 @@ func @clear_zero64 {
 // ```output
 // clear_zero64:
 // 	.cfi_startproc
-// 	leaq	-1(%rdi), %rax
-// 	testq	%rax, %rdi
+// 	blsrq	%rdi, %rdi
 // 	sete	%al
 // 	retq
 // 	.cfi_endproc
@@ -505,8 +501,7 @@ func @clear_nonzero64 {
 // ```output
 // clear_nonzero64:
 // 	.cfi_startproc
-// 	leaq	-1(%rdi), %rax
-// 	testq	%rax, %rdi
+// 	blsrq	%rdi, %rdi
 // 	setne	%al
 // 	retq
 // 	.cfi_endproc
@@ -526,8 +521,7 @@ func @clear_sign64 {
 // ```output
 // clear_sign64:
 // 	.cfi_startproc
-// 	leaq	-1(%rdi), %rax
-// 	testq	%rax, %rdi
+// 	blsrq	%rdi, %rdi
 // 	sets	%al
 // 	retq
 // 	.cfi_endproc

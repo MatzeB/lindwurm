@@ -2974,6 +2974,19 @@ def _select_icmp_flags(
         if (flags := _read_modify_write_flags(ctx, lhs)) is not None:
             return ccode, flags
         if (
+            REUSE_FLAGS
+            and ccode in ZERO_SIGN_CONDITIONS
+            and g.matches(lhs, generic_ops.I_And)
+            and len(g.data_uses(lhs)) == 1
+            and g.value_block(lhs) is g.value_block(llvm_icmp)
+            and g.result_value(lhs) not in ctx.value_map
+            and _bmi_and_idiom(ctx, g.operation(lhs), bits)
+            and (flags := _reuse_flags(ctx, lhs, bits, ccode)) is not None
+        ):
+            # ANDN, BLSR or BLSI sets ZF and SF as the TEST of the AND's
+            # operands would, in one instruction instead of two.
+            return ccode, flags
+        if (
             g.matches(lhs, generic_ops.I_And)
             and len(g.data_uses(lhs)) == 1
             and (g.value_block(lhs) is g.value_block(llvm_icmp))
@@ -3036,10 +3049,48 @@ def _select_icmp_flags(
         and (carried := _add_carry_flags(ctx, lhs, rhs, ccode, bits)) is not None
     ):
         return carried
+    if ccode in (CCODE.EQUAL, CCODE.NOT_EQUAL) and (
+        flags := _isel_subset_test(ctx, block, llvm_icmp, lhs, rhs, bits)
+    ):
+        return ccode, flags
     operands = _match_flag_operands(
         ctx, lhs, rhs, bits, fold_loads=fold_loads, commutative=False
     )
     return ccode, _emit_flag_operation(ctx, block, _CMP_FORMS, bits, operands)
+
+
+def _isel_subset_test(
+    ctx: X86ISel, block: Block, llvm_icmp: Operation, lhs: Value, rhs: Value, bits: int
+) -> Value | None:
+    """The flags of `(x & y) == y`, whether `y` has no bit outside `x`, as
+    BMI's ANDN of `~x & y`, which is zero then: LLVM's combine of this
+    comparison. The AND must have this comparison as its only user, in its
+    block, as for a TEST of its operands."""
+    if X86Feature.FeatureBMI not in ctx.policy.features or bits not in (32, 64):
+        return None
+    for masked, subset in ((lhs, rhs), (rhs, lhs)):
+        if (
+            not g.matches(masked, generic_ops.I_And)
+            or len(g.data_uses(masked)) != 1
+            or g.value_block(masked) is not g.value_block(llvm_icmp)
+            or g.result_value(masked) in ctx.value_map
+            or _gpr_bits(masked) != bits
+        ):
+            continue
+        first, second = g.data_inputs(g.operation(masked))
+        if second is subset:
+            other = first
+        elif first is subset:
+            other = second
+        else:
+            continue
+        op = I_ANDN64rr if bits == 64 else I_ANDN32rr
+        operation = new_mi_operation(op, block)
+        _isel_reg_op(ctx, operation, op.OP_src1, other)
+        _isel_reg_op(ctx, operation, op.OP_src2, subset)
+        add_reg_res(operation, op.RES_dst)
+        return add_reg_res(operation, op.RES_EFLAGS)
+    return None
 
 
 def _isel_promoted_compare(
@@ -4639,6 +4690,37 @@ def _isel_and_not(ctx: X86ISel, llvm_and: Operation) -> Value | None:
         add_reg_res(operation, op.RES_EFLAGS)
         return result
     return None
+
+
+def _bmi_and_idiom(ctx: X86ISel, llvm_and: Operation, bits: int) -> bool:
+    """Whether `_isel_and()` selects `llvm_and` as BMI's ANDN, BLSR or BLSI,
+    or BMI2's BZHI, whose flags a zero or sign test can read instead of a
+    TEST of the AND's operands: `x & ~y` (BZHI where `y` is `-1 << n`),
+    `x & (x - 1)` or `x & -x` of a full width. Should selection choose
+    another instruction, the test reads the AND's result."""
+    if X86Feature.FeatureBMI not in ctx.policy.features or bits not in (32, 64):
+        return False
+    if _gpr_bits(llvm_and.results[0]) != bits:
+        return False
+    lhs, rhs = g.data_inputs(llvm_and)
+    for inner, source in ((rhs, lhs), (lhs, rhs)):
+        if _complement(inner, bits) is not None:
+            return True
+        if len(g.data_uses(inner)) != 1 or not g.matches(
+            inner, generic_ops.I_Add, generic_ops.I_Sub
+        ):
+            continue
+        first, second = g.data_inputs(g.operation(inner))
+        if g.matches(inner, generic_ops.I_Add):
+            if (first is source and _is_all_ones(second, bits)) or (
+                second is source and _is_all_ones(first, bits)
+            ):
+                return True
+        elif (first is source and _match_immediate_simple(second) == 1) or (
+            second is source and _match_immediate_simple(first) == 0
+        ):
+            return True
+    return False
 
 
 def _isel_low_bit_mask(ctx: X86ISel, llvm_and: Operation) -> Value | None:
