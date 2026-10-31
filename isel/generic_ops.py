@@ -32,10 +32,74 @@ from mir.symbol import SymbolName
 from .abi_extensions import ABIExtension
 
 
-def _name(name: str, traits: Sequence[Trait] = ()) -> MIOperationName:
-    # Generic operands and payloads are described by semantic types and the
-    # generic dialect, rather than fixed register specs or a property layout.
-    result = MIOperationName(name, None, object, [], namespace="generic")
+@dataclass(slots=True, frozen=True)
+class IntConstant:
+    """Signed integer value to materialize in the result's carrier type.
+
+    Narrow iN constants retain their signed source value (i1 stays 0 or 1),
+    making their carrier extension explicit without an LLVM constant payload.
+    """
+
+    value: int
+
+
+@dataclass(slots=True, frozen=True)
+class FloatConstant:
+    """Exact encoding; the result type identifies the floating-point format."""
+
+    bits: int
+
+
+@dataclass(slots=True)
+class LLVMSource:
+    """Information not represented by MIR's SSA operands and CFG edges."""
+
+    value: LLVMValue = field(repr=False)
+    # As `MIOperationProperties.successor_probabilities`, for a terminator.
+    successor_probabilities: tuple[int, ...] | None = field(default=None, repr=False)
+
+    def symbol_references(
+        self, _kind: OperationName
+    ) -> Iterable[GlobalValue | SymbolName]:
+        """The globals of a payload."""
+        if isinstance(self.value, Constant):
+            yield from constant_globals(self.value)
+
+
+@dataclass(slots=True)
+class GenericAttributes(MIOperationProperties):
+    attributes: dict[str, Any] = field(default_factory=dict)
+    source: object = field(default=None, repr=False)
+    #: The operation the attributes were parsed for. Like an LLVM
+    #: instruction's fields, they say nothing about an operation of another
+    #: kind that a pass builds on them.
+    kind: OperationName | None = field(default=None, repr=False)
+
+    def symbol_references(
+        self, kind: OperationName
+    ) -> Iterable[GlobalValue | SymbolName]:
+        """The globals that the attributes of an operation of `kind` name,
+        as the printer writes them: those kept for that kind or for any,
+        objects in constants and names in `symbol`."""
+        attributes: GenericAttributes | object = self
+        while isinstance(attributes, GenericAttributes):
+            if attributes.kind is None or attributes.kind is kind:
+                for key, value in attributes.attributes.items():
+                    if key == "symbol" and isinstance(value, str):
+                        yield SymbolName(value)
+                    else:
+                        yield from constant_globals(value)
+            attributes = attributes.source
+
+
+def _name(
+    name: str,
+    traits: Sequence[Trait] = (),
+    *,
+    properties_type: type = GenericAttributes,
+) -> MIOperationName:
+    # Generic operands use semantic types rather than fixed register specs.
+    result = MIOperationName(name, None, properties_type, [], namespace="generic")
     result.traits.update(traits)
     return result
 
@@ -141,40 +205,22 @@ I_Or = _name("or")
 I_Xor = _name("xor")
 
 # Undef and poison have no payload; their result carries their type.
-I_UndefValue = _name("undef")
-I_PoisonValue = _name("poison")
-I_IConst = _name("iconst")
-I_FConst = _name("fconst")
-
-
-@dataclass(slots=True, frozen=True)
-class IntConstant:
-    """Signed integer value to materialize in the result's carrier type.
-
-    Narrow iN constants retain their signed source value (i1 stays 0 or 1),
-    making their carrier extension explicit without an LLVM constant payload.
-    """
-
-    value: int
-
-
-@dataclass(slots=True, frozen=True)
-class FloatConstant:
-    """Exact encoding; the result type identifies the floating-point format."""
-
-    bits: int
+I_UndefValue = _name("undef", properties_type=type(None))
+I_PoisonValue = _name("poison", properties_type=type(None))
+I_IConst = _name("iconst", properties_type=IntConstant)
+I_FConst = _name("fconst", properties_type=FloatConstant)
 
 
 # Other constants and globals remain opaque definitions in the entry block.
-I_Constant = _name("constant")
-I_Global = _name("global")
+I_Constant = _name("constant", properties_type=LLVMSource)
+I_Global = _name("global", properties_type=LLVMSource)
 # The address of a thread-local variable in the running thread, its payload
 # the variable as for I_Global. Unlike a global's, this is no link-time
 # constant, and targets expand it into their TLS access sequences before
 # selection. It is pure: a thread's variables stay where they are while a
 # function runs (LLVM's llvm.threadlocal.address is the same value).
-I_ThreadLocal = _name("thread_local")
-I_MetadataAsValue = _name("metadata_as_value")
+I_ThreadLocal = _name("thread_local", properties_type=LLVMSource)
+I_MetadataAsValue = _name("metadata_as_value", properties_type=LLVMSource)
 
 
 def generic_operation_spelling(operation: OperationName) -> str:
@@ -213,48 +259,6 @@ class LegalizedScalarType(RegisterValueType):
     abi_extension: ABIExtension | None = field(
         default=None, kw_only=True, compare=False
     )
-
-
-@dataclass(slots=True)
-class LLVMSource:
-    """Information not represented by MIR's SSA operands and CFG edges."""
-
-    value: LLVMValue = field(repr=False)
-    # As `MIOperationProperties.successor_probabilities`, for a terminator.
-    successor_probabilities: tuple[int, ...] | None = field(default=None, repr=False)
-
-    def symbol_references(
-        self, _kind: OperationName
-    ) -> Iterable[GlobalValue | SymbolName]:
-        """The globals of a payload."""
-        if isinstance(self.value, Constant):
-            yield from constant_globals(self.value)
-
-
-@dataclass(slots=True)
-class GenericAttributes(MIOperationProperties):
-    attributes: dict[str, Any] = field(default_factory=dict)
-    source: object = field(default=None, repr=False)
-    #: The operation the attributes were parsed for. Like an LLVM
-    #: instruction's fields, they say nothing about an operation of another
-    #: kind that a pass builds on them.
-    kind: OperationName | None = field(default=None, repr=False)
-
-    def symbol_references(
-        self, kind: OperationName
-    ) -> Iterable[GlobalValue | SymbolName]:
-        """The globals that the attributes of an operation of `kind` name,
-        as the printer writes them: those kept for that kind or for any,
-        objects in constants and names in `symbol`."""
-        attributes: GenericAttributes | object = self
-        while isinstance(attributes, GenericAttributes):
-            if attributes.kind is None or attributes.kind is kind:
-                for key, value in attributes.attributes.items():
-                    if key == "symbol" and isinstance(value, str):
-                        yield SymbolName(value)
-                    else:
-                        yield from constant_globals(value)
-            attributes = attributes.source
 
 
 # What an attribute reads as where an operation does not have it. The MIR

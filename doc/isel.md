@@ -976,7 +976,10 @@ emitter may explicitly implement an expansion, and `NO_CODE` operations are
 removed from the emitted stream. An empty assembly string is a valid empty
 template; it is not the sentinel for missing lowering.
 
-Generic opcodes retain semantic operands and dialect-defined property payloads.
+Generic opcodes retain semantic operands. Their property type defaults to
+`GenericAttributes`; integer and floating constants use `IntConstant` and
+`FloatConstant`, other constant/global/metadata payloads use `LLVMSource`, and
+undef/poison have no properties (`NoneType`). The verifier checks those types.
 They do not acquire the `MI_OPERATION` trait, which marks operations whose
 operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the

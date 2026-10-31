@@ -40,6 +40,7 @@ from llvm_ir.float_format import (
 from llvm_ir.globals import GlobalValue, GlobalVariable
 from llvm_ir.instructions import (
     FLAG_KEYWORDS,
+    MetadataAsValue,
     OperandBundle,
 )
 from llvm_ir.thread_local import ThreadLocalMode
@@ -529,6 +530,11 @@ def parse_properties(parse: Parser, name: OperationName) -> object:
         values = _parse_global(parse, name)
     else:
         values = _parse_fields(parse, RBRACKET) if parse.maybe(LBRACKET) else {}
+    if name is ops.I_MetadataAsValue:
+        if values:
+            raise parse.fail("g.metadata_as_value takes no attributes")
+        # Its textual form retains the metadata type, without debug payloads.
+        return LLVMSource(MetadataAsValue(lt.typ_metadata, None))
     if name in (ops.I_Constant, ops.I_Global, ops.I_ThreadLocal):
         key = "global" if name in (ops.I_Global, ops.I_ThreadLocal) else "constant"
         if key not in values or not isinstance(values[key], str):

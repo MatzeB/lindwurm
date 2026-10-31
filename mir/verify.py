@@ -584,7 +584,7 @@ def _check_operation(
         ):
             ctx.error(
                 f"Wrong properties type: got {type(properties)} "
-                f"expected {type(name.properties_type)}"
+                f"expected {name.properties_type}"
             )
             return
 
