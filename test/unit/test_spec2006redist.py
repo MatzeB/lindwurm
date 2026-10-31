@@ -1,19 +1,25 @@
-"""The tests bench_suites/spec2006redist writes: bench.py accepts each, and
-every reference they name is committed. No SPEC sources are needed: the
-tests are configured without the programs, against an empty checkout."""
+"""The tests the SPEC CPU2006 suite writes: bench.py accepts each, and every
+reference they name is committed. The suite lives in the compilerbench
+repository, at ~/dev/compilerbench/spec2006-redist or where
+$SPEC2006_REDIST_SUITE names it; without it the tests skip. No SPEC sources
+are needed: the tests are configured without the programs, against an empty
+checkout."""
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from test.unit.test_bench import ROOT, bench
+from test.unit.test_bench import bench
 
-SUITE = ROOT / "bench_suites" / "spec2006redist"
+SUITE = Path(
+    os.environ.get("SPEC2006_REDIST_SUITE", "~/dev/compilerbench/spec2006-redist")
+).expanduser()
 PROGRAMS = ("403.gcc", "445.gobmk", "456.hmmer", "462.libquantum")
 
 
@@ -21,6 +27,8 @@ PROGRAMS = ("403.gcc", "445.gobmk", "456.hmmer", "462.libquantum")
 def workload(tmp_path_factory: pytest.TempPathFactory) -> Path:
     if not shutil.which("cmake") or not shutil.which("ninja"):
         pytest.skip("needs cmake and ninja")
+    if not (SUITE / "CMakeLists.txt").is_file():
+        pytest.skip(f"no SPEC CPU2006 suite at {SUITE}")
     root = tmp_path_factory.mktemp("spec")
     (root / "modified").mkdir()
     build = tmp_path_factory.mktemp("build")

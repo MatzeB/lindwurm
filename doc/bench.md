@@ -721,15 +721,17 @@ Frozen compiler identities and results belong in `doc/benchmark_log.md`.
 
 ### SPEC CPU2006 (redistributable sources)
 
-`bench_suites/spec2006redist` is such a suite: 403.gcc, 445.gobmk,
+`~/dev/compilerbench/spec2006-redist` is such a suite: 403.gcc, 445.gobmk,
 456.hmmer and 462.libquantum from the SPEC-modified sources of
 [spec-cpu2006-redist](https://github.com/miyuki/spec-cpu2006-redist), which
 its flake fetches at a pinned revision, 37 workloads over the test, train
-and ref inputs:
+and ref inputs. None of SPEC's sources are in either repository.
+`test/unit/test_spec2006redist.py` checks the tests it writes, from that
+directory or the one `$SPEC2006_REDIST_SUITE` names, and skips without it.
 
 ```sh
-python scripts/bench.py --external-flake spec=bench_suites/spec2006redist
-python scripts/bench.py --external-flake spec=bench_suites/spec2006redist \
+python scripts/bench.py --external-flake spec=~/dev/compilerbench/spec2006-redist
+python scripts/bench.py --external-flake spec=~/dev/compilerbench/spec2006-redist \
   -c llpc -c llc 445.gobmk/train ref.166
 ```
 

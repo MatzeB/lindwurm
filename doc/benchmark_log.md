@@ -41,6 +41,9 @@ of the pinned core was busy. Unless an entry says otherwise:
 - **External suites**: entries name them `~/dev/<name>_bench`; since
   2026-10-31 they are `~/dev/compilerbench/<name>`, whose history keeps the
   commits the entries name.
+- **SPEC 2006**: entries name the suite `bench_suites/spec2006redist`; since
+  2026-10-31 it is `~/dev/compilerbench/spec2006-redist`, with the same
+  flake, lock and references.
 
 
 

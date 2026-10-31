@@ -699,7 +699,7 @@ gets worse and each of them is explained. The ledger:
   the same commit; a combination is its own configuration. llc runs beside
   them for the remaining gap.
 - **Corpus.** SPEC CPU2006's 403.gcc, 445.gobmk, 456.hmmer and 462.libquantum
-  train workloads (`bench_suites/spec2006redist`), zstd
+  train workloads (`~/dev/compilerbench/spec2006-redist`), zstd
   (`~/dev/compilerbench/zstd`), the function kernels
   (`~/dev/compilerbench/function`) and the LLVM test suite, each with its output
   check. The test suite's default set is a smoke test; a change of default needs
