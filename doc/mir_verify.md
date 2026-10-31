@@ -17,7 +17,11 @@ register assignments, and clobber masks. It neither imports the allocator nor
 uses its liveness, flow events, spill records, or original-value maps.
 
 Each operation's properties must match its opcode's declared machine property
-class. Generic arithmetic, bitwise operations and shifts additionally check
+class. Generic comparisons require the existing LLVM `Predicate` enum and
+check its family for `icmp` or `fcmp`, including the shared unsigned relations.
+Their flag masks come from LLVM's allowed-flag table, and an explicit
+computation width must be positive. Generic arithmetic, bitwise operations and
+shifts additionally check
 `BinOpProperties.flags` against the opcode's allowed mask from the LLVM parser's
 flag table. An explicit `operation_bits` width must be a positive integer.
 These checks run before register allocation too; the record shape is shared,

@@ -989,6 +989,36 @@ operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the
 Python opcode class.
 
+## Comparison properties
+
+`icmp` and `fcmp` use one `CompareProperties` class with a required
+`pred: llvm_ir.instructions.Predicate`. This is the LLVM enum itself, also
+used by the frontend and the existing MIR named constants; there is no second
+predicate enum or integer encoding. Read it with
+`op.props(CompareProperties).pred`. MIR keeps its `pred=$g.slt` spelling.
+
+The opcode decides which enum members are valid. The unsigned relations
+`ult`, `ugt`, `ule` and `uge` belong to both families, with the floating-point
+forms meaning unordered comparisons. `fcmp` also accepts its always-true and
+always-false predicates. The family sets live with `Predicate` in `llvm_ir`
+and are shared by the LLVM parser and MIR verifier.
+
+`flags` has the existing integer bitset representation: `icmp` permits
+`samesign`, and `fcmp` permits fast-math flags. The MIR verifier uses LLVM's
+existing allowed-flag table for both. An explicit positive `operation_bits`
+records the width selected by integer comparison legalization. That pass
+copies the record, preserving predicates, flags and value facts without
+mutating a record another operation may share, and skips a recorded width.
+The recognized `nonnull`, `range` and `unpredictable` facts remain fields.
+
+Transfer, parsing and rewrite builders construct the record directly.
+Rebuilding the same opcode copies fields with explicit overrides. Building
+a different comparison requires its own predicate; a comparison's fields do
+not become properties of an unrelated operation. No dictionary or source
+chain is retained. Parsing requires an enum-valued predicate, and verification
+rejects predicates or flags from the wrong family. Old capture inputs must
+omit stale call-only fields on comparisons.
+
 ## Binary operation properties
 
 Arithmetic, bitwise operations and shifts use one `BinOpProperties` class.
