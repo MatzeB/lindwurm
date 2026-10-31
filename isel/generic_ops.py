@@ -18,7 +18,13 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import AtomicOrdering, OperandBundle, Predicate, TailCallKind
+from llvm_ir.instructions import (
+    AtomicOrdering,
+    LandingPadClause,
+    OperandBundle,
+    Predicate,
+    TailCallKind,
+)
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
@@ -143,6 +149,38 @@ class CompareProperties(MIOperationProperties):
 
 
 @dataclass(slots=True)
+class BranchProperties(MIOperationProperties):
+    """Branch hints; conditions, cases and successors live in operands/edges.
+
+    Edge probabilities belong to MIBlockProperties rather than this record.
+    """
+
+    unpredictable: bool = False
+
+
+@dataclass(slots=True)
+class IndicesProperties(MIOperationProperties):
+    """A constant aggregate index path, or one index selecting an integer limb."""
+
+    indices: tuple[int, ...]
+
+
+@dataclass(slots=True)
+class LandingPadProperties(MIOperationProperties):
+    """LLVM clause kinds paired with SSA operands, and the cleanup marker."""
+
+    clauses: tuple[LandingPadClause, ...]
+    cleanup: bool = False
+
+
+@dataclass(slots=True)
+class CatchSwitchProperties(MIOperationProperties):
+    """Whether all outgoing edges are handlers, with no local unwind edge."""
+
+    unwinds_to_caller: bool = False
+
+
+@dataclass(slots=True)
 class GetElementPtrProperties(MIOperationProperties):
     """The LLVM source element type and GEP-specific wrap promises."""
 
@@ -250,8 +288,8 @@ def _binop(name: str, llvm_kind: type[llvm_instructions.BinOp]) -> MIOperationNa
 I_Alloca = _name("alloca", properties_type=AllocaProperties)
 I_Return = _name("return", (TERMINATOR,))
 I_Unreachable = _name("unreachable", (TERMINATOR,))
-I_Br = _name("br", (TERMINATOR,), properties_type=GenericAttributes)
-I_Switch = _name("switch", (TERMINATOR,), properties_type=GenericAttributes)
+I_Br = _name("br", (TERMINATOR,), properties_type=BranchProperties)
+I_Switch = _name("switch", (TERMINATOR,), properties_type=BranchProperties)
 # The index is in range; entries in the block's MIJumpTable name successor slots.
 I_JumpTable = _name("jump_table", (TERMINATOR, JUMP_TABLE_DISPATCH))
 # Integer bit test, returning i1. The index is taken modulo the word width.
@@ -280,10 +318,12 @@ I_InlineAsmCallBr = _name(
 I_Invoke = _name("invoke", (TERMINATOR,), properties_type=CallProperties)
 # The pads describe their block to the unwinder, read or not; they take no
 # state, so dead code removal (mir/dead_code.py) needs to be told.
-I_LandingPad = _name("landing_pad", (KEEP,), properties_type=GenericAttributes)
+I_LandingPad = _name("landing_pad", (KEEP,), properties_type=LandingPadProperties)
 I_Resume = _name("resume", (TERMINATOR,))
 I_IndirectBr = _name("indirect_br", (TERMINATOR, BLOCK_ADDRESS_BRANCH))
-I_CatchSwitch = _name("catch_switch", (TERMINATOR,), properties_type=GenericAttributes)
+I_CatchSwitch = _name(
+    "catch_switch", (TERMINATOR,), properties_type=CatchSwitchProperties
+)
 I_CatchPad = _name("catch_pad", (KEEP,))
 I_CleanupPad = _name("cleanup_pad", (KEEP,))
 I_CatchRet = _name("catch_ret", (TERMINATOR,))
@@ -305,14 +345,16 @@ COMPARE_ALLOWED_FLAGS: dict[OperationName, int] = {
     I_FCmp: llvm_instructions.ALLOWED_FLAGS[llvm_instructions.FCmp],
 }
 COMPARE_OPERATIONS = frozenset(COMPARE_PREDICATES)
+BRANCH_OPERATIONS = frozenset((I_Br, I_Switch))
 I_FNeg = _name("fneg", properties_type=GenericAttributes)
 I_Freeze = _name("freeze")
 I_VAArg = _name("va_arg")
-I_ExtractValue = _name("extract_value", properties_type=GenericAttributes)
-I_InsertValue = _name("insert_value", properties_type=GenericAttributes)
+I_ExtractValue = _name("extract_value", properties_type=IndicesProperties)
+I_InsertValue = _name("insert_value", properties_type=IndicesProperties)
 # Little-endian integer parts, retained at CFG and calling-convention boundaries.
 I_JoinIntegers = _name("join_integers")
-I_ExtractInteger = _name("extract_integer", properties_type=GenericAttributes)
+I_ExtractInteger = _name("extract_integer", properties_type=IndicesProperties)
+INDICES_OPERATIONS = frozenset((I_ExtractValue, I_InsertValue, I_ExtractInteger))
 # Upper half of the unsigned product of two equal-width integer operands.
 I_UMulHigh = _name("umul_high")
 # A link of a carry chain, LLVM's UADDO_CARRY and USUBO_CARRY: `a + b +
@@ -534,6 +576,22 @@ def generic_properties(
         return MIOperationProperties(**attributes)
     origin = source if isinstance(source, Operation) else None
     source = origin.properties if origin is not None else source
+    if name in BRANCH_OPERATIONS:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(BranchProperties), **attributes)
+        return BranchProperties(**attributes)
+    if name in INDICES_OPERATIONS:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(IndicesProperties), **attributes)
+        return IndicesProperties(**attributes)
+    if name is I_LandingPad:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(LandingPadProperties), **attributes)
+        return LandingPadProperties(**attributes)
+    if name is I_CatchSwitch:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(CatchSwitchProperties), **attributes)
+        return CatchSwitchProperties(**attributes)
     if name is I_GetElementPtr:
         if origin is not None and origin.name is name:
             return replace(origin.props(GetElementPtrProperties), **attributes)

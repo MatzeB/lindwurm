@@ -66,7 +66,7 @@ def test_probabilities_survive_terminator_property_replacement() -> None:
     block = function.entry()
     assert isinstance(block.properties, MIBlockProperties)
     assert block.properties.successor_probabilities == EDGE_PROBABILITIES
-    block.terminator().properties = ops.GenericAttributes()
+    block.terminator().properties = ops.BranchProperties()
     assert successor_probabilities(block) == EDGE_PROBABILITIES
     assert not hasattr(block.terminator().properties, "successor_probabilities")
     _check(function)

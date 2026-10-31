@@ -152,7 +152,9 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
         parts = tuple(selected)
     elif g.matches(source_value, generic_ops.I_InsertValue):
         aggregate, member = g.data_inputs(g.operation(source_value))
-        (index,) = g.attr(source_value, "indices")
+        (index,) = (
+            g.operation(source_value).props(generic_ops.IndicesProperties).indices
+        )
         replaced = list(aggregate_parts(ctx, aggregate))
         value = isel._isel_value_now(ctx, member)
         assert value is not None
@@ -168,9 +170,10 @@ def aggregate_parts(ctx: X86ISel, source_value: Value) -> tuple[Value, ...]:
 
 def extract_value(ctx: X86ISel, source_value: Operation) -> Value:
     (aggregate,) = g.data_inputs(source_value)
-    if len(g.attr(source_value, "indices")) != 1:
+    indices = source_value.props(generic_ops.IndicesProperties).indices
+    if len(indices) != 1:
         raise Exception("extractvalue of a nested struct")
-    return aggregate_parts(ctx, aggregate)[g.attr(source_value, "indices")[0]]
+    return aggregate_parts(ctx, aggregate)[indices[0]]
 
 
 def parameter_block_arguments(
@@ -247,7 +250,9 @@ def landing_pad_actions(landing_pad: Operation) -> LandingPadActions:
         )
         for kind, value in landing_pad_clauses(landing_pad)
     )
-    return LandingPadActions(bool(g.attr(landing_pad, "cleanup")), clauses)
+    return LandingPadActions(
+        landing_pad.props(generic_ops.LandingPadProperties).cleanup, clauses
+    )
 
 
 def function_exceptions(function: MIFunction) -> FunctionExceptions | None:

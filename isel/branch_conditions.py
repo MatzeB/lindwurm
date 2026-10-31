@@ -34,7 +34,7 @@ from ir.ir import (
     successor_blocks,
 )
 from ir.mutate import invalidate_operation, set_edge_source
-from isel.generic_ops import CompareProperties, GenericAttributes
+from isel.generic_ops import BranchProperties, CompareProperties
 from isel.rewrite import emit, emit_before
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
@@ -447,7 +447,7 @@ def split_branch_conditions(function: MIFunction, policy: BranchSplitPolicy) -> 
             or taken.dest is not_taken.dest
             or not _single_use(condition)
             or taken.operands[0].value is not not_taken.operands[0].value
-            or g.attr(branch, "unpredictable")
+            or branch.props(BranchProperties).unpredictable
         ):
             continue
         is_and, first, second = parts
@@ -552,9 +552,7 @@ def _split(
                 block.operations.remove(operation)
                 operation.block = source
                 source.operations.append(operation)
-            test_branch = emit(source, ops.I_Br, typ_void, (leaf,))
-            assert isinstance(test_branch.properties, GenericAttributes)
-            test_branch.properties.source = branch.properties
+            emit(source, ops.I_Br, typ_void, (leaf,), source=branch)
         source_state = state if source is block else source.arguments[0]
         if position < len(tests):
             onward: BlockEdge = source.add_successor(tests[position], (source_state,))

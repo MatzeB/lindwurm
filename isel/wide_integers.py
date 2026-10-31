@@ -893,7 +893,7 @@ def lower_wide_integers(
                 value = operation.operands[0].value
                 if value.owner.name is ops.I_JoinIntegers:
                     assert isinstance(value.owner, Operation)
-                    index = g.attr(operation, "indices")[0]
+                    index = operation.props(ops.IndicesProperties).indices[0]
                     replace_pure(operation, value.owner.operands[index].value)
     _remove_unread(function, existing)
 

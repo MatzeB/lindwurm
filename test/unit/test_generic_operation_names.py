@@ -61,6 +61,10 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.AllocaProperties(IntegerType(8)),
         g.GetElementPtrProperties(IntegerType(8)),
         g.StoreProperties(),
+        g.BranchProperties(),
+        g.IndicesProperties((0,)),
+        g.LandingPadProperties(()),
+        g.CatchSwitchProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     second = (
@@ -73,6 +77,10 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.AllocaProperties(IntegerType(8)),
         g.GetElementPtrProperties(IntegerType(8)),
         g.StoreProperties(),
+        g.BranchProperties(),
+        g.IndicesProperties((0,)),
+        g.LandingPadProperties(()),
+        g.CatchSwitchProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     for left, right in zip(first, second, strict=True):
@@ -89,6 +97,13 @@ def test_generic_operation_property_types() -> None:
         g.I_GetElementPtr: g.GetElementPtrProperties,
         g.I_Load: g.LoadProperties,
         g.I_Store: g.StoreProperties,
+        g.I_Br: g.BranchProperties,
+        g.I_Switch: g.BranchProperties,
+        g.I_ExtractValue: g.IndicesProperties,
+        g.I_InsertValue: g.IndicesProperties,
+        g.I_ExtractInteger: g.IndicesProperties,
+        g.I_LandingPad: g.LandingPadProperties,
+        g.I_CatchSwitch: g.CatchSwitchProperties,
         g.I_ICmp: g.CompareProperties,
         g.I_FCmp: g.CompareProperties,
         g.I_BuiltinCall: g.BuiltinCallProperties,

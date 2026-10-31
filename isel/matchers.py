@@ -26,12 +26,16 @@ from isel.generic_ops import DEFAULT_ATTRIBUTES as _DEFAULT_ATTRIBUTES
 from isel.generic_ops import (
     AllocaProperties,
     BinOpProperties,
+    BranchProperties,
     BuiltinCallProperties,
     CallProperties,
     CastProperties,
+    CatchSwitchProperties,
     CompareProperties,
     GenericAttributes,
     GetElementPtrProperties,
+    IndicesProperties,
+    LandingPadProperties,
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
@@ -155,6 +159,30 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
         if (source.kind is None or source.kind is kind) and name in source.attributes:
             return source.attributes[name]
         source = source.source
+    if isinstance(source, BranchProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind in ops.BRANCH_OPERATIONS
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
+    if isinstance(source, IndicesProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind in ops.INDICES_OPERATIONS
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
+    if isinstance(source, LandingPadProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind is ops.I_LandingPad
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
+    if isinstance(source, CatchSwitchProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind is ops.I_CatchSwitch
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
     if isinstance(source, GetElementPtrProperties):
         return (
             getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))

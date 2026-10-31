@@ -369,7 +369,10 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   element type and wrap promises. Allocations use `AllocaProperties` with a required
   LLVM allocated type. Loads/stores use `LoadProperties`/`StoreProperties`,
   sharing `MemoryAccessProperties` and LLVM's `AtomicOrdering`. Comparisons use `CompareProperties` with the existing
-  LLVM `Predicate` enum. Generic binops use `BinOpProperties`, casts use
+  LLVM `Predicate` enum. Branch hints use `BranchProperties`, aggregate/limb
+  paths use `IndicesProperties`, and exception markers use
+  `LandingPadProperties`/`CatchSwitchProperties` (with LLVM clause enums).
+  Generic binops use `BinOpProperties`, casts use
   `CastProperties`, and calls use their
   corresponding `CallProperties` classes in `isel/generic_ops.py`.
   Operations fully described by operands, result types and edges use plain

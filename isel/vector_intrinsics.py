@@ -249,11 +249,11 @@ def _with_overflow(operation: Operation) -> None:
         if not isinstance(use, OpOperand):
             continue
         user = use.owner
-        if user.name is ops.I_ExtractValue and g.attr(user, "indices") in ((0,), (1,)):
-            replace_uses_with(
-                user.results[0], parts[g.attr(user, "indices")[0]].results[0]
-            )
-            invalidate_operation(user)
+        if user.name is ops.I_ExtractValue:
+            indices = user.props(ops.IndicesProperties).indices
+            if indices in ((0,), (1,)):
+                replace_uses_with(user.results[0], parts[indices[0]].results[0])
+                invalidate_operation(user)
     for part in parts:
         _forward_lanes(part)
     if g.result_value(operation).uses:

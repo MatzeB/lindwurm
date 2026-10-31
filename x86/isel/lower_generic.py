@@ -66,7 +66,7 @@ from llvm_ir.constants import (
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.float_format import FORMATS, FloatClass, decode
 from llvm_ir.gep import decompose_gep
-from llvm_ir.instructions import TailCallKind
+from llvm_ir.instructions import LandingPadClause, TailCallKind
 from llvm_ir.types import (
     FunctionType,
     IntegerType,
@@ -479,14 +479,16 @@ def clause_type_infos(value: Value) -> tuple[object, ...]:
     )
 
 
-def landing_pad_clauses(landing_pad: Operation) -> list[tuple[object, Value]]:
+def landing_pad_clauses(landing_pad: Operation) -> list[tuple[LandingPadClause, Value]]:
     """The clause kinds of a generic `landing_pad` with their values."""
     values = [
         operand.value
         for operand in landing_pad.operands
         if operand.value.type is not type_state
     ]
-    return list(zip(g.attr(landing_pad, "clauses"), values, strict=True))
+    return list(
+        zip(landing_pad.props(ops.LandingPadProperties).clauses, values, strict=True)
+    )
 
 
 def exception_type_ids(function: MIFunction) -> dict[object, int]:

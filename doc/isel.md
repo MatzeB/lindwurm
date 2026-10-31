@@ -1013,10 +1013,40 @@ promises. Jump tables and successor probabilities remain block properties.
 
 Having no instruction flags does not always mean having no properties:
 aggregate extraction/insertion and `extract_integer` need indices, and
-exception handlers can need clause or unwind information. Branches retain
-`unpredictable` metadata. These operations, atomics, gathers, debug records,
-`select`, and `fneg` still explicitly use `GenericAttributes` until they get
-schemas of their own.
+exception handlers can need clause or unwind information. Their typed schemas
+are described below. Atomics, gathers, debug records, `select`, and `fneg`
+still explicitly use `GenericAttributes` until they get schemas of their own.
+
+## Branch, aggregate and exception properties
+
+`br` and `switch` use `BranchProperties`, containing only the boolean
+`unpredictable` hint. Conditions, switch case values and destinations remain
+SSA operands and CFG edges; successor probabilities remain on
+`MIBlockProperties`. Branch splitting copies hints through the typed builder,
+without linking the new branch to the old operation's properties. A branch
+emitted for another opcode starts with its own defaults.
+
+`extract_value`, `insert_value` and `extract_integer` share
+`IndicesProperties`. Its required `indices` tuple is a nonempty path of
+nonnegative integer indices. Aggregate operations can have nested paths;
+integer extraction uses exactly one limb index. Rebuilding the same opcode
+copies its path, while creating a different opcode requires an explicit path.
+The existing `indices=(...)` MIR spelling is unchanged.
+
+`landing_pad` uses `LandingPadProperties`: a required tuple of the existing
+LLVM `LandingPadClause` enum values and a boolean `cleanup` marker. Each clause
+kind pairs with one non-state SSA operand. An empty tuple still prints as
+`clauses=()`, including for cleanup-only pads. `catch_switch` uses
+`CatchSwitchProperties`, with a boolean `unwinds_to_caller` marker indicating
+whether its outgoing edges have no local unwind destination. False is the
+existing MIR default; the edges retain their current order and meaning.
+
+Transfer, parsing and builders all construct these records. The verifier
+checks the booleans, index tuples and LLVM clause enums, including the number
+of clause operands. None of the records retains an attribute dictionary,
+LLVM instruction or origin chain. Matching and simplification queries expose
+the fields only for the corresponding opcode family; indices or exception
+markers cannot become attributes of another instruction through provenance.
 
 ## GEP properties
 

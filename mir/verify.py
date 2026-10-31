@@ -36,22 +36,31 @@ from ir.verify import (
 )
 from isel.generic_ops import (
     BINOP_ALLOWED_FLAGS,
+    BRANCH_OPERATIONS,
     COMPARE_ALLOWED_FLAGS,
     COMPARE_OPERATIONS,
     COMPARE_PREDICATES,
+    INDICES_OPERATIONS,
     MEMORY_OPERATIONS,
     AllocaProperties,
     BinOpProperties,
+    BranchProperties,
+    CatchSwitchProperties,
     CompareProperties,
     GetElementPtrProperties,
     I_Alloca,
+    I_CatchSwitch,
+    I_ExtractInteger,
     I_GetElementPtr,
+    I_LandingPad,
+    IndicesProperties,
+    LandingPadProperties,
     MemoryAccessProperties,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Argument
-from llvm_ir.instructions import AtomicOrdering, Predicate
+from llvm_ir.instructions import AtomicOrdering, LandingPadClause, Predicate
 from llvm_ir.types import Type as LLVMType
 from mir.protocols import implements
 from mir.register import (
@@ -604,6 +613,48 @@ def _check_operation(
                 f"expected {name.properties_type}"
             )
             return
+
+        if (
+            name in BRANCH_OPERATIONS
+            and type(operation.props(BranchProperties).unpredictable) is not bool
+        ):
+            ctx.error("Branch unpredictable hint must be boolean")
+
+        if name in INDICES_OPERATIONS:
+            indices = operation.props(IndicesProperties).indices
+            if (
+                not isinstance(indices, tuple)
+                or not indices
+                or any(type(index) is not int or index < 0 for index in indices)
+            ):
+                ctx.error("Indices must be a nonempty tuple of nonnegative integers")
+            elif name is I_ExtractInteger and len(indices) != 1:
+                ctx.error("Integer extraction requires exactly one limb index")
+
+        if name is I_LandingPad:
+            properties = operation.props(LandingPadProperties)
+            if type(properties.cleanup) is not bool:
+                ctx.error("Landing pad cleanup marker must be boolean")
+            if not isinstance(properties.clauses, tuple) or any(
+                not isinstance(clause, LandingPadClause)
+                for clause in properties.clauses
+            ):
+                ctx.error(
+                    "Landing pad clauses must be a tuple of LLVM "
+                    "LandingPadClause values"
+                )
+            elif len(properties.clauses) != sum(
+                not isinstance(operand.value.type, StateType)
+                for operand in operation.operands
+            ):
+                ctx.error("Landing pad requires one clause kind per clause operand")
+
+        if (
+            name is I_CatchSwitch
+            and type(operation.props(CatchSwitchProperties).unwinds_to_caller)
+            is not bool
+        ):
+            ctx.error("Catch switch unwind marker must be boolean")
 
         if name is I_GetElementPtr:
             properties = operation.props(GetElementPtrProperties)
