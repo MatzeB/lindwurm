@@ -26,6 +26,7 @@ from isel.generic_ops import (
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
+    MemoryAccessProperties,
 )
 from isel.generic_symbols import SYMBOL_PREFIXES
 from llvm_ir import types as lt
@@ -177,7 +178,13 @@ def _attributes(operation: Operation) -> dict[str, Any]:
         source = source.source
     if isinstance(
         operation.properties,
-        (CallProperties, CastProperties, BinOpProperties, CompareProperties),
+        (
+            CallProperties,
+            CastProperties,
+            BinOpProperties,
+            CompareProperties,
+            MemoryAccessProperties,
+        ),
     ):
         result = {
             item.name: getattr(operation.properties, item.name)

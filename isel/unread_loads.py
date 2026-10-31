@@ -13,11 +13,11 @@ keeps the even lanes of an interleaved load leaves the odd pieces unread.
 from __future__ import annotations
 
 from ir.ir import Operation
+from isel.generic_ops import MemoryAccessProperties
 from mir.dead_code import remove_dead_code
 from mir.mifunction import MIFunction
 
 from . import generic_ops as ops
-from . import matchers as g
 
 
 def unordered_load(operation: Operation) -> bool:
@@ -25,8 +25,8 @@ def unordered_load(operation: Operation) -> bool:
     atomic."""
     return (
         operation.name is ops.I_Load
-        and not g.attr(operation, "volatile")
-        and g.attr(operation, "ordering") is None
+        and not operation.props(MemoryAccessProperties).volatile
+        and operation.props(MemoryAccessProperties).ordering is None
     )
 
 

@@ -8,7 +8,6 @@ from ir.ir import Operation, OperationName
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
-    GenericAttributes,
     LegalizedScalarType,
     LLVMSourceProperties,
 )
@@ -140,7 +139,7 @@ def _legalize_float_constant(
     block.operations[position:position] = (address, arbitrary)
     # Keep the data result identity, including its current type and uses.
     operation.name = ops.I_Load
-    operation.properties = GenericAttributes({"align": entry.alignment})
+    operation.properties = ops.LoadProperties(align=entry.alignment)
     operation.add_operand(pointer)
     operation.add_operand(state)
     operation.add_result(type_state)  # Unused: nothing can modify the pool.

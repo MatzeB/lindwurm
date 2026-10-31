@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from ir.ir import Block, Operation, Value
 from isel import matchers as g
+from isel.generic_ops import MemoryAccessProperties
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from llvm_ir.instructions import AtomicOrdering
 from llvm_ir.types import IntegerType, PointerType, StructType, Type
@@ -215,7 +216,10 @@ def _locked(
 def select_seq_cst_store(ctx: X86ISel, store: Operation) -> Value | None:
     """A `seq_cst` store of an integer or pointer as XCHG, whose implicit
     lock keeps later loads behind it; None for any other store."""
-    if g.attr(store, "ordering") is not AtomicOrdering.SEQUENTIALLY_CONSISTENT:
+    if (
+        store.props(MemoryAccessProperties).ordering
+        is not AtomicOrdering.SEQUENTIALLY_CONSISTENT
+    ):
         return None
     value, pointer = g.data_inputs(store)
     typ = g.value_type(value)

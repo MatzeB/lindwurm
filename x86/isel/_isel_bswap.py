@@ -5,6 +5,7 @@ from __future__ import annotations
 from ir.ir import Operation, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import MemoryAccessProperties
 from isel.isel import isel_map_state, isel_parent
 from mir.mioperation import new_mi_operation
 
@@ -59,15 +60,18 @@ def byte_swap(ctx: X86ISel, anchor: Operation, source: Value, bits: int) -> Valu
 def select_store(ctx: X86ISel, store: Operation) -> Value | None:
     if (
         X86Feature.FeatureMOVBE not in ctx.policy.features
-        or g.attr(store, "volatile")
-        or g.attr(store, "ordering") is not None
+        or store.props(MemoryAccessProperties).volatile
+        or store.props(MemoryAccessProperties).ordering is not None
     ):
         return None
     value, pointer = g.data_inputs(store)
     if not g.matches(value, ops.I_BSwap) or len(value.uses) != 1:
         return None
     bits = isel._gpr_bits(value)
-    if bits not in _STORES or (g.attr(store, "memory_bits") or bits) != bits:
+    if (
+        bits not in _STORES
+        or (store.props(MemoryAccessProperties).memory_bits or bits) != bits
+    ):
         return None
     op = _STORES[bits]
     mi = new_mi_operation(op, isel_parent(ctx, store))

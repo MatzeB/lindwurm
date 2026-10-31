@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from ir.ir import Block, Operation, OperationName, OpOperand, Value
 from isel import generic_ops
 from isel import matchers as g
-from isel.generic_ops import CompareProperties, LLVMValueType
+from isel.generic_ops import CompareProperties, LLVMValueType, MemoryAccessProperties
 from isel.isel import Forward, isel_map_state, isel_map_value, isel_parent
 from isel.magic_division import is_power_of_two, signed_division, unsigned_division
 from isel.masked_memory import masked_parts
@@ -747,8 +747,8 @@ def _load_splats(ctx: X86ISel, load: Operation) -> list[Operation]:
     typ = g.value_type(load.results[0])
     if (
         typ not in (typ_float, typ_double)
-        or g.attr(load, "volatile")
-        or g.attr(load, "ordering") is not None
+        or load.props(MemoryAccessProperties).volatile
+        or load.props(MemoryAccessProperties).ordering is not None
     ):
         return []
     splats = []

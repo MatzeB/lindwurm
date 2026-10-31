@@ -14,10 +14,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
 
 from ir.ir import Operation, OperationName, Value
-from isel.generic_ops import GenericAttributes
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.instructions import FLAG_DISJOINT, Predicate, Store
@@ -77,32 +75,6 @@ def legalize_type(
     if width is None:
         return LLVMValueType(source_type)
     return LegalizedScalarType(source_type, width)
-
-
-def _properties(operation: Operation) -> object:
-    source = operation.properties
-    while isinstance(source, GenericAttributes):
-        source = source.source
-    return source
-
-
-def _set_attributes(operation: Operation, **decided: Any) -> None:
-    """Record what legalization decided among the operation's own
-    attributes, as the parser reads them from `bits=` and the like. They go
-    in front of the others, which other operations may share."""
-    operation.properties = GenericAttributes(
-        attributes=decided, source=operation.properties, kind=operation.name
-    )
-
-
-def _flags(operation: Operation) -> int | None:
-    """The flags of an operation that is still to legalize; None for one
-    without attributes, or one legalized already."""
-    if not isinstance(operation.properties, GenericAttributes) or (
-        g.attr(operation, "operation_bits") is not None
-    ):
-        return None
-    return g.attr(operation, "flags", 0) or 0
 
 
 def _logical_bits(value: Value) -> int | None:
@@ -294,7 +266,8 @@ def _legalize_load(
 ) -> bool:
     assert len(operation.operands) in (1, 2)
     assert len(operation.results) in (1, 2)
-    if _flags(operation) is None or g.attr(operation, "memory_bits") is not None:
+    properties = operation.props(ops.MemoryAccessProperties)
+    if properties.memory_bits is not None:
         return False
     typ = g.value_type(operation.results[0])
     if not isinstance(typ, IntegerType):
@@ -302,9 +275,9 @@ def _legalize_load(
     width = policy.memory_bits(typ.bits)
     if width is None:
         return False
-    if g.attr(operation, "ordering") is not None and width != typ.bits:
+    if properties.ordering is not None and width != typ.bits:
         raise ValueError(f"Atomic i{typ.bits} memory access is not legalized")
-    _set_attributes(operation, memory_bits=width)
+    operation.properties = replace(properties, memory_bits=width)
     return True
 
 
@@ -313,7 +286,8 @@ def _legalize_store(
 ) -> bool:
     assert len(operation.operands) in (2, 3)
     assert len(operation.results) in (0, 1)
-    if _flags(operation) is None or g.attr(operation, "memory_bits") is not None:
+    properties = operation.props(ops.MemoryAccessProperties)
+    if properties.memory_bits is not None:
         return False
     typ = g.value_type(operation.operands[Store.OP_value].value)
     if not isinstance(typ, IntegerType):
@@ -321,7 +295,7 @@ def _legalize_store(
     width = policy.memory_bits(typ.bits)
     if width is None:
         return False
-    if g.attr(operation, "ordering") is not None and width != typ.bits:
+    if properties.ordering is not None and width != typ.bits:
         raise ValueError(f"Atomic i{typ.bits} memory access is not legalized")
     if width != typ.bits:
         value = operation.operands[Store.OP_value].value
@@ -332,7 +306,7 @@ def _legalize_store(
             operation.operands[Store.OP_value].set(
                 _masked_value(operation, value, value_type)
             )
-    _set_attributes(operation, memory_bits=width)
+    operation.properties = replace(properties, memory_bits=width)
     return True
 
 

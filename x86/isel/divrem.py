@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import MemoryAccessProperties
 from isel.mir_state import input_state
 from llvm_ir.types import IntegerType
 from mir.mifunction import MIFunction
@@ -38,8 +39,8 @@ _COMPLEMENT: dict[OperationName, OperationName] = {
 def _ordinary_memory(operation: Operation) -> bool:
     return (
         operation.name in (ops.I_Load, ops.I_Store)
-        and not g.attr(operation, "volatile")
-        and g.attr(operation, "ordering") is None
+        and not operation.props(MemoryAccessProperties).volatile
+        and operation.props(MemoryAccessProperties).ordering is None
     )
 
 

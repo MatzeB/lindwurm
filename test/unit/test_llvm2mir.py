@@ -12,7 +12,6 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import (
     CALL_OPERATIONS,
-    GenericAttributes,
     I_Add,
     I_Alloca,
     I_CleanupPad,
@@ -84,8 +83,7 @@ def test_transfer_phi_constants_and_state_edges() -> None:
     add = next(op for op in left if op.name is I_Add)
 
     # A copy of the instruction's fields, not the instruction.
-    assert isinstance(load.properties, GenericAttributes)
-    assert load.properties.kind is I_Load
+    assert isinstance(load.properties, ops.LoadProperties)
     assert load.operands[-1].value is entry.arguments[0]
     assert store.operands[-1].value is load.results[-1]
     assert entry.outs[0].operands[0].value is store.results[-1]

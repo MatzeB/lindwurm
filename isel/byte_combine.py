@@ -18,6 +18,7 @@ from ir.ir import Operation, OpOperand, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import MemoryAccessProperties
 from isel.rewrite import emit_before, input_state, replace_pure
 from isel.store_merging import base_offset
 from llvm_ir.data_layout import DataLayout
@@ -51,7 +52,10 @@ def rewrite_bswap(call: Operation) -> bool:
 
 
 def _simple(access: Operation) -> bool:
-    return not g.attr(access, "volatile") and g.attr(access, "ordering") is None
+    return (
+        not access.props(MemoryAccessProperties).volatile
+        and access.props(MemoryAccessProperties).ordering is None
+    )
 
 
 def _same_base(a: Value, b: Value) -> bool:
@@ -206,16 +210,15 @@ def _combine_load(root: Operation, layout: DataLayout, max_bytes: int) -> bool:
     if _depends_on([pointer, state], set(loads)):
         return False
     typ = IntegerType(8 * count)
-    # Explicit attributes avoid inheriting narrow range/TBAA/invariant metadata.
+    # The combined load owns its access attributes, without an origin chain.
     load = emit_before(
         root,
         ops.I_Load,
         typ,
         (pointer,),
-        align=g.attr(first, "align") or 1,
+        align=first.props(MemoryAccessProperties).align or 1,
         volatile=False,
         ordering=None,
-        metadata=[],
     )
     load.add_operand(state)
     output = load.add_result(type_state)
@@ -297,10 +300,9 @@ def _merge_stores(stores: list[Operation], layout: DataLayout) -> bool:
         ops.I_Store,
         typ_void,
         (source, pointer),
-        align=g.attr(first, "align") or 1,
+        align=first.props(MemoryAccessProperties).align or 1,
         volatile=False,
         ordering=None,
-        metadata=[],
     )
     merged.add_operand(state)
     output = merged.add_result(type_state)

@@ -282,7 +282,6 @@ def _emit(
         state=state,
         before=ctx.anchor,
         source=ctx.anchor.properties,
-        flags=0,
         **memory_attributes(align),
     )
 

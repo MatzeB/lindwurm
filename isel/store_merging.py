@@ -15,6 +15,7 @@ from ir.ir import Operation, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
+from isel.generic_ops import MemoryAccessProperties
 from isel.rewrite import emit_before, input_state
 from llvm_ir.constants import ConstantInt
 from llvm_ir.data_layout import DataLayout
@@ -47,7 +48,10 @@ def base_offset(pointer: Value, layout: DataLayout) -> tuple[Value, int]:
 def _mergeable(
     store: Operation, layout: DataLayout
 ) -> tuple[Value, int, int, int] | None:
-    if g.attr(store, "volatile") or g.attr(store, "ordering") is not None:
+    if (
+        store.props(MemoryAccessProperties).volatile
+        or store.props(MemoryAccessProperties).ordering is not None
+    ):
         return None
     value, pointer = g.data_inputs(store)
     typ = g.value_type(value)
@@ -95,7 +99,7 @@ def _merge(second: Operation, layout: DataLayout, max_bytes: int) -> bool:
         ops.I_Store,
         typ_void,
         (ConstantInt(typ, bits), pointer.operands[1].value),
-        align=g.attr(pointer, "align"),
+        align=pointer.props(MemoryAccessProperties).align,
     )
     merged.add_operand(input_state(first))
     result = merged.add_result(type_state)

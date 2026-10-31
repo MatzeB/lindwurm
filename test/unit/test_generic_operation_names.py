@@ -57,6 +57,8 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.CastProperties(),
         g.BinOpProperties(),
         g.CompareProperties(Predicate.EQ),
+        g.LoadProperties(),
+        g.StoreProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     second = (
@@ -65,6 +67,8 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.CastProperties(),
         g.BinOpProperties(),
         g.CompareProperties(Predicate.EQ),
+        g.LoadProperties(),
+        g.StoreProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     for left, right in zip(first, second, strict=True):
@@ -77,6 +81,8 @@ def test_generic_operation_property_types() -> None:
     special = {
         g.I_Call: g.CallProperties,
         g.I_Invoke: g.CallProperties,
+        g.I_Load: g.LoadProperties,
+        g.I_Store: g.StoreProperties,
         g.I_ICmp: g.CompareProperties,
         g.I_FCmp: g.CompareProperties,
         g.I_BuiltinCall: g.BuiltinCallProperties,

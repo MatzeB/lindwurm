@@ -34,7 +34,7 @@ from isel.expand import (
     expand_odd_bitreverse,
     expand_three_way_compare,
 )
-from isel.generic_ops import BuiltinCallProperties
+from isel.generic_ops import BuiltinCallProperties, MemoryAccessProperties
 from isel.libcalls import expand_memory_intrinsic
 from isel.negation import push_negations
 from isel.rewrite import (
@@ -641,10 +641,13 @@ def _split_odd_memory(_ctx: X86LoweringContext, operation: Operation) -> bool:
         return False
     if not 16 < original.bits < 64:
         return False
-    if g.attr(operation, "volatile") or g.attr(operation, "ordering") is not None:
+    if (
+        operation.props(MemoryAccessProperties).volatile
+        or operation.props(MemoryAccessProperties).ordering is not None
+    ):
         raise ValueError(f"Volatile or atomic i{original.bits} access is not split")
     typ = IntegerType((original.bits + 7) // 8 * 8)
-    align = g.attr(operation, "align") or 1
+    align = operation.props(MemoryAccessProperties).align or 1
     state = input_state(operation)
     address = operation.operands[0 if loading else 1].value
     value: Value | Operation | None = None
@@ -660,7 +663,6 @@ def _split_odd_memory(_ctx: X86LoweringContext, operation: Operation) -> bool:
             "align": gcd(align, offset) if offset else align,
             "volatile": False,
             "ordering": None,
-            "elementwise": False,
         }
         if loading:
             piece = emit_before(

@@ -32,8 +32,8 @@ from ir.ir import INVALID_BLOCK, Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import CompareProperties, LLVMValueType
-from isel.rewrite import as_value, emit_before, input_state, replace_pure
+from isel.generic_ops import CompareProperties, LLVMValueType, MemoryAccessProperties
+from isel.rewrite import as_value, emit, emit_before, input_state, replace_pure
 from llvm_ir.constants import (
     Constant,
     ConstantExpr,
@@ -593,7 +593,7 @@ def _split_memory(
     load = operation.name is ops.I_Load
     typ = g.value_type(operation.results[0] if load else inputs[0])
     assert isinstance(typ, IntegerType)
-    if g.attr(operation, "ordering") is not None:
+    if operation.props(MemoryAccessProperties).ordering is not None:
         raise ValueError(
             f"Atomic i{typ.bits} accesses require atomic wide-integer lowering"
         )
@@ -602,10 +602,14 @@ def _split_memory(
     pointer = inputs[0] if load else inputs[1]
     words = None if load else _parts(operation, inputs[0])
     state = incoming = input_state(operation)
-    parallel = parallel_loads and load and not g.attr(operation, "volatile", False)
+    parallel = (
+        parallel_loads and load and not operation.props(MemoryAccessProperties).volatile
+    )
     reads: list[Value] = []
     results: list[Value | None] = [None] * -(-typ.bits // 64)
-    alignment = g.attr(operation, "align", 0) or layout.abi_alignment(typ)
+    alignment = operation.props(MemoryAccessProperties).align or layout.abi_alignment(
+        typ
+    )
     size = layout.store_size(typ)
     offset = 0
     while offset < size:
@@ -635,17 +639,15 @@ def _split_memory(
             if piece_type != I64:
                 word = _emit(operation, ops.I_Trunc, word, typ=piece_type)
             operands = [word, address, state]
-        part = emit_before(
-            operation,
+        part = emit(
+            operation.block,
             operation.name,
             piece_type if load else typ_void,
             operands,
+            before=operation,
             align=gcd(alignment, offset),
-            volatile=g.attr(operation, "volatile", False),
+            volatile=operation.props(MemoryAccessProperties).volatile,
         )
-        assert isinstance(part.properties, ops.GenericAttributes)
-        part.properties.source = None
-        part.properties.kind = part.name
         state = part.add_result(type_state)
         if parallel:
             reads.append(state)

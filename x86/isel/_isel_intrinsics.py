@@ -44,6 +44,7 @@ from __future__ import annotations
 from ir.ir import Block, Operation, Value
 from isel import generic_ops
 from isel import matchers as g
+from isel.generic_ops import MemoryAccessProperties
 from isel.isel import (
     Forward,
     isel_map_state,
@@ -199,7 +200,7 @@ def _count_value(
     if match is not None:
         load, address = match
         bits = g.integer_bits(source_value)
-        if (g.attr(load, "memory_bits") or bits) == bits:
+        if (load.props(MemoryAccessProperties).memory_bits or bits) == bits:
             operation = new_mi_operation(memory, block)
             isel._isel_state_op(
                 ctx, operation, memory.OP_state, isel._state_input(ctx, load)

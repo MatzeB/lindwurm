@@ -42,7 +42,7 @@ from ir.mutate import (
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
-from isel.generic_ops import CompareProperties, LLVMValueType
+from isel.generic_ops import CompareProperties, LLVMValueType, MemoryAccessProperties
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
 from isel.rewrite import as_value, emit_before, insert_before, replace_pure
@@ -488,9 +488,12 @@ def _problem(ctx: Context, operation: Operation, lanes: bool) -> str | None:
     name = operation.name
     if name in (ops.I_Load, ops.I_Store):
         if (
-            g.attr(operation, "volatile")
-            or g.attr(operation, "ordering") is not None
-            or g.attr(operation, "elementwise", False)
+            operation.props(MemoryAccessProperties).volatile
+            or operation.props(MemoryAccessProperties).ordering is not None
+            or (
+                operation.name is ops.I_Load
+                and operation.props(ops.LoadProperties).elementwise
+            )
         ):
             return "Cannot split volatile or atomic vector memory"
         # Packed lanes became integer accesses (`_packed_memory()`).
@@ -564,7 +567,7 @@ def _emit(
     # Attributes describe the new instruction; LLVM source is provenance.
     attrs: dict[str, object] = dict(attributes or {})
     if align is not None:
-        attrs.update(align=align, volatile=False, ordering=None, elementwise=False)
+        attrs.update(align=align, volatile=False, ordering=None)
     properties = (
         build_call_properties(name, attrs, anchor.properties)
         if name in ops.CALL_OPERATIONS
@@ -595,7 +598,7 @@ def _address(ctx: Context, anchor: Operation, base: Value, offset: int) -> Value
 
 
 def _alignment(ctx: Context, operation: Operation, offset: int) -> int:
-    align = g.attr(operation, "align")
+    align = operation.props(MemoryAccessProperties).align
     if not align:
         typ = (
             g.value_type(operation.results[0])
@@ -1456,8 +1459,8 @@ def _narrowable_load(value: Value) -> bool:
     return (
         isinstance(owner, Operation)
         and owner.name is ops.I_Load
-        and not g.attr(owner, "volatile")
-        and g.attr(owner, "ordering") is None
+        and not owner.props(MemoryAccessProperties).volatile
+        and owner.props(MemoryAccessProperties).ordering is None
         and _only_extended(value)
     )
 
@@ -2827,7 +2830,10 @@ def _packed_memory(operation: Operation) -> bool:
         not isinstance(typ, VectorType)
         or not isinstance(typ.element_type, IntegerType)
         or typ.element_type.bits % 8 == 0
-        or g.attr(operation, "elementwise", False)
+        or (
+            operation.name is ops.I_Load
+            and operation.props(ops.LoadProperties).elementwise
+        )
     ):
         return False
     integer = IntegerType(typ.element_type.bits * typ.num_elements)

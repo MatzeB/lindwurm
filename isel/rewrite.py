@@ -24,6 +24,7 @@ from isel.generic_ops import (
     CompareProperties,
     GenericAttributes,
     LLVMValueType,
+    MemoryAccessProperties,
     constant_operation_name,
     constant_properties,
     generic_properties,
@@ -161,7 +162,14 @@ def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
     assert operation is not None
     properties = operation.properties
     if isinstance(
-        properties, (CallProperties, CastProperties, BinOpProperties, CompareProperties)
+        properties,
+        (
+            CallProperties,
+            CastProperties,
+            BinOpProperties,
+            CompareProperties,
+            MemoryAccessProperties,
+        ),
     ):
         setattr(properties, name, item)
         return
@@ -249,13 +257,10 @@ class MemoryAttributes(TypedDict, total=False):
     align: int
     volatile: bool
     ordering: None
-    elementwise: bool
 
 
 def memory_attributes(align: int | None) -> MemoryAttributes:
     """Attributes of an ordinary memory access, empty for a pure operation."""
     return (
-        {}
-        if align is None
-        else {"align": align, "volatile": False, "ordering": None, "elementwise": False}
+        {} if align is None else {"align": align, "volatile": False, "ordering": None}
     )

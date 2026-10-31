@@ -27,6 +27,11 @@ flag table. An explicit `operation_bits` width must be a positive integer.
 These checks run before register allocation too; the record shape is shared,
 while the opcode decides which promises it may carry.
 
+Load/store records additionally require integer nonnegative alignment, boolean
+volatility, LLVM `AtomicOrdering` values for explicit ordering, byte-valued
+synchronization scopes, and positive explicit memory widths. Target atomic
+lowering retains its ordering-support diagnostics.
+
 A block's properties must be `None` or an instance of `MIBlockProperties`
 (including subclasses). That object owns alignment, landing-pad information
 and successor probabilities. The verifier checks explicit probability tuples

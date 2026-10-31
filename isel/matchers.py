@@ -33,6 +33,7 @@ from isel.generic_ops import (
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
+    MemoryAccessProperties,
 )
 from llvm_ir.constants import Constant, ConstantInt
 from llvm_ir.function import Function
@@ -152,6 +153,12 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
         if (source.kind is None or source.kind is kind) and name in source.attributes:
             return source.attributes[name]
         source = source.source
+    if isinstance(source, MemoryAccessProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind in ops.MEMORY_OPERATIONS
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
     if isinstance(source, CompareProperties):
         return (
             getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))

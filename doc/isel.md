@@ -989,6 +989,29 @@ operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the
 Python opcode class.
 
+## Memory access properties
+
+`load` and `store` use distinct `LoadProperties` and `StoreProperties` records,
+with a shared `MemoryAccessProperties` base for `align`, `volatile`, `ordering`,
+`sync_scope` and the optional legalized `memory_bits`. `ordering` reuses LLVM's
+`AtomicOrdering` enum; the synchronization scope is bytes or absent. The value
+and pointer types remain on SSA operands/results. Neither record retains a
+dictionary or provenance chain.
+
+Only loads carry `elementwise` and the recognized `nonnull`, `range` and
+`unpredictable` value facts. Stores do not acquire load facts through a source
+record. Ordinary access builders need no instruction flags or empty metadata
+lists. Transfer and standalone MIR parsing construct the same schemas, and
+field consumers use `op.props(LoadProperties)`, `op.props(StoreProperties)` or
+the shared base where opcode dispatch already admits either.
+
+Scalar legalization copies the access record when assigning `memory_bits`,
+keeping ordering, scope, volatility and alignment without mutating shared
+records. Explicit widths make repeated legalization a no-op. Wide-integer
+pieces are fresh accesses with only their explicitly supplied attributes,
+matching the splitter's existing rule that whole-load value facts do not
+implicitly describe a piece. MIR spelling remains unchanged.
+
 ## Comparison properties
 
 `icmp` and `fcmp` use one `CompareProperties` class with a required

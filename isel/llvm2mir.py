@@ -5,7 +5,7 @@ machine instructions. A leading state argument on every block and planned
 state dependencies preserve LLVM's observable order for later selection and
 scheduling. Optional policies detach provably independent loads and calls.
 Instruction fields are copied into MIR properties: typed records for casts,
-binary operations, comparisons and calls, attribute dictionaries for
+binary operations, comparisons, calls and memory accesses, dictionaries for
 operations not yet given a schema.
 No property record retains the original LLVM instruction.
 Lifetime intrinsic signatures are checked before state policies can make

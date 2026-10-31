@@ -26,7 +26,7 @@ from ir.ir import (
     value_block,
 )
 from ir.mutate import invalidate_operation, remove_block_argument, replace_uses_with
-from isel.generic_ops import CompareProperties
+from isel.generic_ops import CompareProperties, MemoryAccessProperties
 from llvm_ir.attributes import Attribute
 from llvm_ir.constants import (
     ConstantAggregateZero,
@@ -57,7 +57,7 @@ from .address_arguments import factor_address_arguments
 from .byte_combine import combine_byte_accesses, rewrite_bswap
 from .constant_selects import fold_constant_select, split_factor
 from .demanded_bits import demanded_low_bits, signed_low_bits
-from .generic_ops import GenericAttributes, LLVMSourceProperties, LLVMValueType
+from .generic_ops import LLVMSourceProperties, LLVMValueType
 from .relative_loads import rewrite_relative_load
 from .rewriter import RewriteContext
 from .simplify.floating import is_fp_two
@@ -1030,8 +1030,8 @@ def _extend_load_for_its_users(
         or not isinstance(wide, IntegerType)
         or narrow.bits not in (8, 16, 32)
         or wide.bits > 64
-        or g.attr(load, "volatile")
-        or g.attr(load, "ordering") is not None
+        or load.props(MemoryAccessProperties).volatile
+        or load.props(MemoryAccessProperties).ordering is not None
         # A 32-bit load zero-extends to 64 bits by itself.
         or (operation.name is ops.I_ZExt and narrow.bits == 32)
     ):
@@ -1140,8 +1140,8 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     if (
         operation.name is not ops.I_Load
         or not ctx.layout.little_endian
-        or g.attr(operation, "volatile")
-        or g.attr(operation, "ordering") is not None
+        or operation.props(MemoryAccessProperties).volatile
+        or operation.props(MemoryAccessProperties).ordering is not None
     ):
         return False
     loaded = operation.results[0]
@@ -1171,10 +1171,7 @@ def _narrow_loaded_bits(ctx: GenericRewriteContext, operation: Operation) -> boo
     narrow = Operation(
         ops.I_Load,
         operation.block,
-        GenericAttributes(
-            attributes={"align": g.attr(operation, "align")},
-            kind=ops.I_Load,
-        ),
+        ops.LoadProperties(align=operation.props(ops.LoadProperties).align),
     )
     for operand in operation.operands:
         narrow.add_operand(operand.value)
@@ -1214,8 +1211,8 @@ def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bo
         or not isinstance(load, Operation)
         or load.name is not ops.I_Load
         or len(shifted.uses) != 1
-        or g.attr(load, "volatile")
-        or g.attr(load, "ordering") is not None
+        or load.props(MemoryAccessProperties).volatile
+        or load.props(MemoryAccessProperties).ordering is not None
     ):
         return False
     typ = g.value_type(shifted)
@@ -1235,15 +1232,12 @@ def _narrow_shifted_load(ctx: GenericRewriteContext, operation: Operation) -> bo
     index = IntegerType(ctx.layout.index_size_bits(pointer.address_space_id))
     offset = ctx.constant(load, index, count // 8)
     moved = ctx.emit(load, ops.I_PtrAdd, (address, offset), LLVMValueType(pointer))
-    align = g.attr(load, "align") or 1
+    align = load.props(MemoryAccessProperties).align or 1
     narrow = Operation(
         ops.I_Load,
         load.block,
-        GenericAttributes(
-            # The largest power of two dividing both.
-            attributes={"align": min(align, (count // 8) & -(count // 8))},
-            kind=ops.I_Load,
-        ),
+        # The largest power of two dividing both.
+        ops.LoadProperties(align=min(align, (count // 8) & -(count // 8))),
     )
     for operand in load.operands:
         narrow.add_operand(moved if operand.value is address else operand.value)
@@ -1461,8 +1455,8 @@ def _extends_for_free(
         and load.name is ops.I_Load
         and isinstance(narrow, IntegerType)
         and narrow.bits in (8, 16, 32)
-        and not g.attr(load, "volatile")
-        and g.attr(load, "ordering") is None
+        and not load.props(MemoryAccessProperties).volatile
+        and load.props(MemoryAccessProperties).ordering is None
     ):
         return True
     loops = ctx.loops()

@@ -34,7 +34,12 @@ from isel.branch_conditions import logical_parts
 from isel.calling_convention import StackBlock
 from isel.demanded_bits import demanded_low_bits, signed_low_bits
 from isel.extension import ExtensionKind, KnownExtensions
-from isel.generic_ops import CompareProperties, LegalizedScalarType, LLVMValueType
+from isel.generic_ops import (
+    CompareProperties,
+    LegalizedScalarType,
+    LLVMValueType,
+    MemoryAccessProperties,
+)
 from isel.isel import (
     Forward,
     WorklistSSAValue,
@@ -769,13 +774,16 @@ def _match_load_address_operand(
     load = source_value.owner
     if load.name is not generic_ops.I_Load:
         return None
-    if g.attr(load, "ordering") is not None or (
-        g.attr(load, "volatile") and (not preserve_volatile or hoist_consumer is None)
+    if load.props(MemoryAccessProperties).ordering is not None or (
+        load.props(MemoryAccessProperties).volatile
+        and (not preserve_volatile or hoist_consumer is None)
     ):
         return None
     if len(source_value.uses) != 1:
         return None
-    if not g.attr(load, "volatile") and _is_independent_load(ctx, load):
+    if not load.props(MemoryAccessProperties).volatile and _is_independent_load(
+        ctx, load
+    ):
         # Keep shared reads available for placement to hoist and retain in a
         # register. A sole reader can fold without contracting the unused state
         # output, including across blocks, for legalized constant-pool loads.
@@ -3622,7 +3630,7 @@ def _isel_fp_binary(ctx: X86ISel, instruction: Operation) -> Value:
             if (
                 not isinstance(candidate_load, Operation)
                 or candidate_load.name is not generic_ops.I_Load
-                or not g.attr(candidate_load, "volatile")
+                or not candidate_load.props(MemoryAccessProperties).volatile
             ):
                 continue
             folded = _match_load_address_operand(
@@ -3877,7 +3885,9 @@ def _isel_fp_conversion(ctx: X86ISel, instruction: Operation) -> Value:
         if match is not None:
             load, address = match
             assert isinstance(source_type, LLVMIntegerType)
-            if (g.attr(load, "memory_bits") or source_type.bits) == source_type.bits:
+            if (
+                load.props(MemoryAccessProperties).memory_bits or source_type.bits
+            ) == source_type.bits:
                 avx = X86Feature.FeatureAVX in ctx.policy.features
                 if avx:
                     memory = VEX_INT_MEMORY_CONVERSIONS[memory]
@@ -6080,7 +6090,7 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
     )
 
     if source_type is typ_x86_fp80:
-        if g.attr(llvm_load, "ordering") is not None:
+        if llvm_load.props(MemoryAccessProperties).ordering is not None:
             raise ValueError("Atomic fp80 loads are not implemented")
         op = _isel_fp80.opcodes.LOAD80
         operation = new_mi_operation(op, isel_parent(ctx, llvm_load))
@@ -6094,17 +6104,17 @@ def _isel_load(ctx: X86ISel, llvm_load: Operation) -> tuple[Value, Value]:
         return state, value
 
     if isinstance(source_type, LLVMVectorType):
-        if g.attr(llvm_load, "ordering") is not None or g.attr(
+        if llvm_load.props(MemoryAccessProperties).ordering is not None or g.attr(
             llvm_load, "elementwise"
         ):
             raise ValueError("Atomic vector loads are not implemented")
         bits = vector_bits(source_type)
     elif source_type in (typ_float, typ_double):
-        if g.attr(llvm_load, "ordering") is not None:
+        if llvm_load.props(MemoryAccessProperties).ordering is not None:
             raise ValueError("Atomic floating-point loads are not implemented")
         bits = _float_bits(source_type)
     elif isinstance(source_type, LLVMIntegerType):
-        bits = g.attr(llvm_load, "memory_bits") or source_type.bits
+        bits = llvm_load.props(MemoryAccessProperties).memory_bits or source_type.bits
     elif isinstance(llvm_load.results[0].type, LegalizedScalarType):
         bits = llvm_load.results[0].type.carrier_bits
     else:
@@ -6295,8 +6305,8 @@ def _match_read_modify_write(
         kind is None
         or (not isinstance(source_type, LLVMIntegerType))
         or (source_type.bits not in (8, 16, 32, 64))
-        or (g.attr(llvm_store, "ordering") is not None)
-        or g.attr(llvm_store, "volatile")
+        or (llvm_store.props(MemoryAccessProperties).ordering is not None)
+        or llvm_store.props(MemoryAccessProperties).volatile
         or (value in ctx.value_map)
     ):
         return None
@@ -6321,8 +6331,8 @@ def _match_read_modify_write(
         load is None
         or load.name is not generic_ops.I_Load
         or not _same_address(ctx, load.operands[0].value, llvm_ptr)
-        or g.attr(load, "ordering") is not None
-        or g.attr(load, "volatile")
+        or load.props(MemoryAccessProperties).ordering is not None
+        or load.props(MemoryAccessProperties).volatile
         or (len(g.data_uses(load)) != 1)
         or (g.result_value(load) in ctx.value_map)
         or (load in ctx.state_map and llvm_store not in ctx.state_map)
@@ -6414,7 +6424,10 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
     read_modify_write = _match_read_modify_write(ctx, llvm_store)
     if read_modify_write is not None:
         return _isel_read_modify_write(ctx, read_modify_write)
-    if g.attr(llvm_store, "ordering") is None and not g.attr(llvm_store, "volatile"):
+    if (
+        llvm_store.props(MemoryAccessProperties).ordering is None
+        and not llvm_store.props(MemoryAccessProperties).volatile
+    ):
         lane = _isel_vectors.select_lane_store(ctx, llvm_store)
         if lane is not None:
             return lane
@@ -6426,7 +6439,7 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
     )
 
     if source_type is typ_x86_fp80:
-        if g.attr(llvm_store, "ordering") is not None:
+        if llvm_store.props(MemoryAccessProperties).ordering is not None:
             raise ValueError("Atomic fp80 stores are not implemented")
         op = _isel_fp80.opcodes.STORE80
         operation = new_mi_operation(op, isel_parent(ctx, llvm_store))
@@ -6438,7 +6451,9 @@ def _isel_store(ctx: X86ISel, llvm_store: Operation) -> Value:
 
     floating = source_type in (typ_float, typ_double)
     vector = isinstance(source_type, LLVMVectorType)
-    if (floating or vector) and g.attr(llvm_store, "ordering") is not None:
+    if (floating or vector) and llvm_store.props(
+        MemoryAccessProperties
+    ).ordering is not None:
         raise ValueError("Atomic floating-point/vector stores are not implemented")
     bits = (
         vector_bits(source_type)

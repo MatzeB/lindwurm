@@ -18,7 +18,7 @@ from llvm_ir.attributes import Attribute
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
-from llvm_ir.instructions import OperandBundle, Predicate, TailCallKind
+from llvm_ir.instructions import AtomicOrdering, OperandBundle, Predicate, TailCallKind
 from llvm_ir.linkage import Linkage
 from llvm_ir.types import FunctionType, IntegerType, PointerType
 from llvm_ir.types import Type as LLVMType
@@ -143,6 +143,30 @@ class CompareProperties(MIOperationProperties):
 
 
 @dataclass(slots=True)
+class MemoryAccessProperties(MIOperationProperties):
+    """Load/store access attributes and an optional legalized memory width."""
+
+    align: int = 0
+    volatile: bool = False
+    ordering: AtomicOrdering | None = None
+    sync_scope: bytes | None = None
+    memory_bits: int | None = None
+
+
+@dataclass(slots=True)
+class LoadProperties(MemoryAccessProperties):
+    elementwise: bool = False
+    nonnull: bool = False
+    range: tuple[int, ...] | None = None
+    unpredictable: bool = False
+
+
+@dataclass(slots=True)
+class StoreProperties(MemoryAccessProperties):
+    pass
+
+
+@dataclass(slots=True)
 class CallProperties(MIOperationProperties):
     """Shared call metadata, materialized without a dictionary or origin chain."""
 
@@ -213,11 +237,12 @@ I_JumpTable = _name("jump_table", (TERMINATOR, JUMP_TABLE_DISPATCH))
 I_BitTest = _name("bit_test")
 # Reverse bytes within the logical integer width, independently of its carrier.
 I_BSwap = _name("bswap")
-I_Load = _name("load")
+I_Load = _name("load", properties_type=LoadProperties)
 # A masked gather the target selects as it is (isel/gather.py): lane i loads
 # from `base + sext(index[i]) * scale` where the mask is set.
 I_Gather = _name("gather")
-I_Store = _name("store")
+I_Store = _name("store", properties_type=StoreProperties)
+MEMORY_OPERATIONS = frozenset((I_Load, I_Store))
 I_AtomicCmpXchg = _name("atomic_cmp_xchg")
 I_AtomicRMW = _name("atomic_rmw")
 I_Fence = _name("fence")
@@ -471,7 +496,14 @@ def generic_properties(
     name: OperationName,
     attributes: dict[str, Any],
     source: object = None,
-) -> BinOpProperties | CastProperties | CompareProperties | GenericAttributes:
+) -> (
+    BinOpProperties
+    | CastProperties
+    | CompareProperties
+    | LoadProperties
+    | StoreProperties
+    | GenericAttributes
+):
     """Build non-call instruction properties from builder/parser attributes.
 
     An operation passed as source supplies provenance for dynamic properties.
@@ -482,6 +514,14 @@ def generic_properties(
     """
     origin = source if isinstance(source, Operation) else None
     source = origin.properties if origin is not None else source
+    if name is I_Load:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(LoadProperties), **attributes)
+        return LoadProperties(**attributes)
+    if name is I_Store:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(StoreProperties), **attributes)
+        return StoreProperties(**attributes)
     if name in COMPARE_OPERATIONS:
         if origin is not None and origin.name is name:
             return replace(origin.props(CompareProperties), **attributes)

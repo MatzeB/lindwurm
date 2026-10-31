@@ -39,13 +39,15 @@ from isel.generic_ops import (
     COMPARE_ALLOWED_FLAGS,
     COMPARE_OPERATIONS,
     COMPARE_PREDICATES,
+    MEMORY_OPERATIONS,
     BinOpProperties,
     CompareProperties,
+    MemoryAccessProperties,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantFP, ConstantInt, UndefValue
 from llvm_ir.function import Argument
-from llvm_ir.instructions import Predicate
+from llvm_ir.instructions import AtomicOrdering, Predicate
 from mir.protocols import implements
 from mir.register import (
     Register,
@@ -597,6 +599,24 @@ def _check_operation(
                 f"expected {name.properties_type}"
             )
             return
+
+        if name in MEMORY_OPERATIONS:
+            properties = operation.props(MemoryAccessProperties)
+            if type(properties.align) is not int or properties.align < 0:
+                ctx.error("Memory alignment must be a nonnegative integer")
+            if type(properties.volatile) is not bool:
+                ctx.error("Memory volatility must be boolean")
+            if properties.ordering is not None and not isinstance(
+                properties.ordering, AtomicOrdering
+            ):
+                ctx.error("Memory ordering must be an LLVM AtomicOrdering")
+            if properties.sync_scope is not None and not isinstance(
+                properties.sync_scope, bytes
+            ):
+                ctx.error("Memory synchronization scope must be bytes")
+            width = properties.memory_bits
+            if width is not None and (type(width) is not int or width <= 0):
+                ctx.error("Memory access width must be a positive integer")
 
         if name in COMPARE_OPERATIONS:
             properties = operation.props(CompareProperties)
