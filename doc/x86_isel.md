@@ -1252,7 +1252,7 @@ for one variable, which it does, where llc calls again.
   the memory operand. `llvm.x86.bmi.bzhi.32`/`.64`, which only code
   compiled for BMI2 calls, is `bzhi`, and `llvm.x86.bmi.bextr.32`/`.64`,
   for BMI, is `bextr`.
-- **Clear-lowest-bit and highest-bit-index idioms**: for scalar i32/i64,
+- **Lowest-bit and highest-bit-index idioms**: for scalar i32/i64,
   `x & (x - 1)` selects BMI's BLSR when the decrement has one use. Both
   AND operand orders, `add x, -1` (either order) and `sub x, 1` match.
   Zero still produces zero; overflow flags on the source decrement only
@@ -1260,11 +1260,19 @@ for one variable, which it does, where llc calls again.
   and targets without BMI keep ordinary selection. A compare-only AND can
   still select TEST through the earlier comparison folding path.
 
+  `x & -x` selects BLSI, the lowest set bit, when the negation (`sub 0, x`)
+  has one use, and `x ^ (x - 1)` BLSMSK, the bits up to and including it,
+  when the decrement does, in the same forms and widths as BLSR.
+
   BLSR's ZF and SF describe the result, so zero/sign consumers may reuse
   them and the scheduler may reconstruct them with TEST. CF instead tests
   whether the input was zero, and PF is undefined: BLSR is deliberately
-  classified as a partial flag producer. Other conditions retain their
-  own comparison, including signed-greater even though BLSR clears OF.
+  classified as a partial flag producer. BLSI and BLSMSK are too: BLSI's
+  CF says whether its input was nonzero, and BLSMSK clears ZF, which is
+  right for its result, never zero. Other conditions retain their own
+  comparison, including signed-greater even though these clear OF. LLVM
+  also selects the three for 8- and 16-bit values in 32-bit registers;
+  we do not yet.
   See the [Intel instruction reference](https://cdrdv2-public.intel.com/835757/325383-sdm-vol-2abcd.pdf).
 
   `ctlz(x, true) xor (width - 1)` selects BSR directly for i32/i64 when

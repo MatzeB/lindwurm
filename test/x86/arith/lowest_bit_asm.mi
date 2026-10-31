@@ -1,0 +1,663 @@
+// RUN: --start-before=x86.isel.call_rewrites.x86_rewrite_libcalls --check-regalloc
+// Keep: BLSI and BLSMSK as llc selects them, and where they must not be:
+// shared intermediates, narrow widths, CPUs without BMI. lowest_bit.ll is
+// the input; cg.lowest_bit.t runs lowest_bit_check.ll.
+target triple = "x86_64-unknown-linux-gnu"
+target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+data {
+declare i32 @lowest32(i32) #0
+declare i32 @lowest_commute32(i32) #0
+declare i1 @lowest_zero32(i32) #0
+declare i1 @lowest_sign32(i32) #0
+declare i1 @lowest_positive32(i32) #0
+declare i32 @lowest_select32(i32, i32) #0
+declare i32 @lowest_shared32(i32, ptr) #0
+declare i32 @lowest_base32(i32) #1
+declare i32 @mask32(i32) #0
+declare i32 @mask_commute32(i32) #0
+declare i32 @mask_sub32(i32) #0
+declare i1 @mask_small32(i32) #0
+declare i1 @mask_zero32(i32) #0
+declare i32 @mask_shared32(i32, ptr) #0
+declare i32 @mask_base32(i32) #1
+declare i64 @lowest64(i64) #0
+declare i64 @lowest_commute64(i64) #0
+declare i1 @lowest_zero64(i64) #0
+declare i1 @lowest_sign64(i64) #0
+declare i1 @lowest_positive64(i64) #0
+declare i64 @lowest_select64(i64, i64) #0
+declare i64 @lowest_shared64(i64, ptr) #0
+declare i64 @lowest_base64(i64) #1
+declare i64 @mask64(i64) #0
+declare i64 @mask_commute64(i64) #0
+declare i64 @mask_sub64(i64) #0
+declare i1 @mask_small64(i64) #0
+declare i1 @mask_zero64(i64) #0
+declare i64 @mask_shared64(i64, ptr) #0
+declare i64 @mask_base64(i64) #1
+declare i8 @lowest_narrow8(i8) #0
+declare i16 @mask_narrow16(i16) #0
+attributes #0 = { "target-features"="+bmi" }
+attributes #1 = { "target-features"="-bmi" }
+}
+g = import generic
+func @lowest32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %n:llvm<i32> = g.sub %1, %x
+    %r:llvm<i32> = g.and %x, %n
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// lowest32:
+// 	.cfi_startproc
+// 	blsil	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_commute32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %n:llvm<i32> = g.sub %1, %x
+    %r:llvm<i32> = g.and %n, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// lowest_commute32:
+// 	.cfi_startproc
+// 	blsil	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_zero32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %n:llvm<i32> = g.sub %2, %x
+    %r:llvm<i32> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// lowest_zero32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	negl	%eax
+// 	testl	%eax, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_sign32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %n:llvm<i32> = g.sub %2, %x
+    %r:llvm<i32> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// lowest_sign32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	negl	%eax
+// 	testl	%eax, %edi
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_positive32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %n:llvm<i32> = g.sub %2, %x
+    %r:llvm<i32> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// lowest_positive32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	negl	%eax
+// 	testl	%eax, %edi
+// 	setg	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_select32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %y:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [0]
+    %n:llvm<i32> = g.sub %2, %x
+    %r:llvm<i32> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %s:llvm<i32> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %y, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// lowest_select32:
+// 	.cfi_startproc
+// 	blsil	%edi, %eax
+// 	cmovel	%esi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_shared32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [0]
+    %n:llvm<i32> = g.sub %1, %x
+    %2:state = g.store %n, %out, %0
+    %r:llvm<i32> = g.and %x, %n
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// lowest_shared32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	negl	%eax
+// 	movl	%eax, (%rsi)
+// 	andl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_base32 {
+  attributes "target-features"="-bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %n:llvm<i32> = g.sub %1, %x
+    %r:llvm<i32> = g.and %x, %n
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// lowest_base32:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	negl	%eax
+// 	andl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %1
+    %r:llvm<i32> = g.xor %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// mask32:
+// 	.cfi_startproc
+// 	blsmskl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_commute32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %1, %x
+    %r:llvm<i32> = g.xor %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// mask_commute32:
+// 	.cfi_startproc
+// 	blsmskl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sub32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [1]
+    %d:llvm<i32> = g.sub %x, %1
+    %r:llvm<i32> = g.xor %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// mask_sub32:
+// 	.cfi_startproc
+// 	blsmskl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_small32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [16]
+    %2:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %2
+    %r:llvm<i32> = g.xor %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// mask_small32:
+// 	.cfi_startproc
+// 	blsmskl	%edi, %edi
+// 	cmpl	$16, %edi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_zero32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [0]
+    %2:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %2
+    %r:llvm<i32> = g.xor %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// mask_zero32:
+// 	.cfi_startproc
+// 	blsmskl	%edi, %edi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_shared32 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i32>, %out:llvm<ptr>):
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %1
+    %2:state = g.store %d, %out, %0
+    %r:llvm<i32> = g.xor %x, %d
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i32>):
+}
+// ```output
+// mask_shared32:
+// 	.cfi_startproc
+// 	leal	-1(%rdi), %eax
+// 	movl	%eax, (%rsi)
+// 	xorl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_base32 {
+  attributes "target-features"="-bmi"
+  ^entry(%0:state, %x:llvm<i32>):
+    %1:llvm<i32> = g.iconst [-1]
+    %d:llvm<i32> = g.add %x, %1
+    %r:llvm<i32> = g.xor %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i32>):
+}
+// ```output
+// mask_base32:
+// 	.cfi_startproc
+// 	leal	-1(%rdi), %eax
+// 	xorl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %n:llvm<i64> = g.sub %1, %x
+    %r:llvm<i64> = g.and %x, %n
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// lowest64:
+// 	.cfi_startproc
+// 	blsiq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_commute64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %n:llvm<i64> = g.sub %1, %x
+    %r:llvm<i64> = g.and %n, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// lowest_commute64:
+// 	.cfi_startproc
+// 	blsiq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_zero64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %n:llvm<i64> = g.sub %2, %x
+    %r:llvm<i64> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// lowest_zero64:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	negq	%rax
+// 	testq	%rax, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_sign64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %n:llvm<i64> = g.sub %2, %x
+    %r:llvm<i64> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.slt] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// lowest_sign64:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	negq	%rax
+// 	testq	%rax, %rdi
+// 	sets	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_positive64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %n:llvm<i64> = g.sub %2, %x
+    %r:llvm<i64> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.sgt] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// lowest_positive64:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	negq	%rax
+// 	testq	%rax, %rdi
+// 	setg	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_select64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>, %y:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [0]
+    %n:llvm<i64> = g.sub %2, %x
+    %r:llvm<i64> = g.and %x, %n
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    %s:llvm<i64> = g.select [probabilities=(0x30000000, 0x50000000)] %c, %y, %r
+    g.return
+    > ^exit %0, %s
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// lowest_select64:
+// 	.cfi_startproc
+// 	blsiq	%rdi, %rax
+// 	cmoveq	%rsi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_shared64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [0]
+    %n:llvm<i64> = g.sub %1, %x
+    %2:state = g.store %n, %out, %0
+    %r:llvm<i64> = g.and %x, %n
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// lowest_shared64:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	negq	%rax
+// 	movq	%rax, (%rsi)
+// 	andq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_base64 {
+  attributes "target-features"="-bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %n:llvm<i64> = g.sub %1, %x
+    %r:llvm<i64> = g.and %x, %n
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// lowest_base64:
+// 	.cfi_startproc
+// 	movq	%rdi, %rax
+// 	negq	%rax
+// 	andq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %1
+    %r:llvm<i64> = g.xor %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask64:
+// 	.cfi_startproc
+// 	blsmskq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_commute64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %1, %x
+    %r:llvm<i64> = g.xor %d, %x
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask_commute64:
+// 	.cfi_startproc
+// 	blsmskq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_sub64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [1]
+    %d:llvm<i64> = g.sub %x, %1
+    %r:llvm<i64> = g.xor %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask_sub64:
+// 	.cfi_startproc
+// 	blsmskq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_small64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [16]
+    %2:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %2
+    %r:llvm<i64> = g.xor %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.ult] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// mask_small64:
+// 	.cfi_startproc
+// 	blsmskq	%rdi, %rdi
+// 	cmpq	$16, %rdi
+// 	setb	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_zero64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [0]
+    %2:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %2
+    %r:llvm<i64> = g.xor %x, %d
+    %c:llvm<i1> = g.icmp [pred=$g.eq] %r, %1
+    g.return
+    > ^exit %0, %c
+  ^exit(%3:state, %4:llvm<i1>):
+}
+// ```output
+// mask_zero64:
+// 	.cfi_startproc
+// 	blsmskq	%rdi, %rdi
+// 	sete	%al
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_shared64 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i64>, %out:llvm<ptr>):
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %1
+    %2:state = g.store %d, %out, %0
+    %r:llvm<i64> = g.xor %x, %d
+    g.return
+    > ^exit %2, %r
+  ^exit(%3:state, %4:llvm<i64>):
+}
+// ```output
+// mask_shared64:
+// 	.cfi_startproc
+// 	leaq	-1(%rdi), %rax
+// 	movq	%rax, (%rsi)
+// 	xorq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_base64 {
+  attributes "target-features"="-bmi"
+  ^entry(%0:state, %x:llvm<i64>):
+    %1:llvm<i64> = g.iconst [-1]
+    %d:llvm<i64> = g.add %x, %1
+    %r:llvm<i64> = g.xor %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i64>):
+}
+// ```output
+// mask_base64:
+// 	.cfi_startproc
+// 	leaq	-1(%rdi), %rax
+// 	xorq	%rdi, %rax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @lowest_narrow8 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i8>):
+    %1:llvm<i8> = g.iconst [0]
+    %n:llvm<i8> = g.sub %1, %x
+    %r:llvm<i8> = g.and %x, %n
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i8>):
+}
+// ```output
+// lowest_narrow8:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	negl	%eax
+// 	andl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```
+func @mask_narrow16 {
+  attributes "target-features"="+bmi"
+  ^entry(%0:state, %x:llvm<i16>):
+    %1:llvm<i16> = g.iconst [-1]
+    %d:llvm<i16> = g.add %x, %1
+    %r:llvm<i16> = g.xor %x, %d
+    g.return
+    > ^exit %0, %r
+  ^exit(%2:state, %3:llvm<i16>):
+}
+// ```output
+// mask_narrow16:
+// 	.cfi_startproc
+// 	movl	%edi, %eax
+// 	decl	%eax
+// 	xorl	%edi, %eax
+// 	retq
+// 	.cfi_endproc
+// ```

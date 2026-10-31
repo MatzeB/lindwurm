@@ -2889,8 +2889,8 @@ Additional local leads include losses inside applications that win overall:
   beneficial cold-default placement while simplifying that arithmetic.
 - **Lambda `var_node::reduce_vars`:** an indirect call followed by return
   versus an indirect tail jump. Prove ABI/unwind legality; medium.
-- **Obsequi `pack_safe`:** `x & -x` remains move/negate/and where llc uses
-  BMI1 `blsi`. Small feature-gated combine; other spills/control flow remain.
+- **Obsequi `pack_safe`:** `x & -x` is now BMI1 `blsi`, as llc selects it;
+  other spills/control flow remain.
 - **PENNANT `calcVols`:** the historical negative-addend FMA mechanism is
   addressed; FP predicate accumulation still uses boolean materialization
   and addition versus flags-based accumulation. Medium, with NaN/condition
