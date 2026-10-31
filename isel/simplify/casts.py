@@ -13,6 +13,7 @@ from fractions import Fraction
 
 from ir.ir import Operation, OperationName, Value
 from isel.generic_ops import (
+    GetElementPtrProperties,
     I_AddrSpaceCast,
     I_BitCast,
     I_FPExt,
@@ -30,7 +31,6 @@ from isel.generic_ops import (
     I_Trunc,
     I_UIToFP,
     I_ZExt,
-    LLVMSourceProperties,
 )
 from llvm_ir.constants import (
     Constant,
@@ -52,7 +52,7 @@ from llvm_ir.float_format import (
     encode_nan,
     float_type_bits,
 )
-from llvm_ir.instructions import FLAG_NONNULL, FLAG_NSW, FLAG_NUW, GetElementPtr
+from llvm_ir.instructions import FLAG_NONNULL, FLAG_NSW, FLAG_NUW
 from llvm_ir.types import IntegerType, PointerType, VectorType, typ_ppc_fp128
 from llvm_ir.types import Type as LLVMType
 
@@ -423,11 +423,8 @@ def _ptradd_parts(value: Value) -> tuple[Value, Value] | None:
     assert isinstance(operation, Operation)
     operands = operation.operands
     if name is I_GetElementPtr:
-        source = operation.properties
-        assert isinstance(source, LLVMSourceProperties)
-        gep = source.value
-        assert isinstance(gep, GetElementPtr)
-        if len(operands) != 2 or gep.source_element_type != IntegerType(8):
+        properties = operation.props(GetElementPtrProperties)
+        if len(operands) != 2 or properties.source_element_type != IntegerType(8):
             return None
     return operands[0].value, operands[1].value
 

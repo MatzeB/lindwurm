@@ -42,7 +42,12 @@ from ir.mutate import (
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.calls import build_call_properties, specialize_call
-from isel.generic_ops import CompareProperties, LLVMValueType, MemoryAccessProperties
+from isel.generic_ops import (
+    CompareProperties,
+    GetElementPtrProperties,
+    LLVMValueType,
+    MemoryAccessProperties,
+)
 from isel.generic_print import type_text
 from isel.masked_memory import MaskedKind, masked_kind, masked_parts, masked_signature
 from isel.rewrite import as_value, emit_before, insert_before, replace_pure
@@ -1635,7 +1640,7 @@ def _gep(
     each row's)."""
     assert isinstance(typ, PointerType)
     base = inputs[0]
-    current = g.attr(anchor, "source_element_type")
+    current = anchor.props(GetElementPtrProperties).source_element_type
     assert isinstance(current, Type)
     ctx.layout.alloc_size(current)
     bits = ctx.layout.index_size_bits(typ.address_space_id)

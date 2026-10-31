@@ -37,6 +37,10 @@ and boolean allocation promises and lowering state. Parsing requires the
 allocated type explicitly, and target lowering keeps its unsupported-promise
 diagnostics.
 
+GEP records require an LLVM source element type and boolean `inbounds`, `nusw`
+and `nuw` promises. The pointer and index types remain ordinary SSA types;
+parsing requires the source element type explicitly.
+
 A block's properties must be `None` or an instance of `MIBlockProperties`
 (including subclasses). That object owns alignment, landing-pad information
 and successor probabilities. The verifier checks explicit probability tuples

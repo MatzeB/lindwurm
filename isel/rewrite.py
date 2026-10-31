@@ -24,6 +24,7 @@ from isel.generic_ops import (
     CastProperties,
     CompareProperties,
     GenericAttributes,
+    GetElementPtrProperties,
     LLVMValueType,
     MemoryAccessProperties,
     constant_operation_name,
@@ -165,6 +166,7 @@ def set_attribute(value: Value | Operation, name: str, item: Any) -> None:
     if isinstance(
         properties,
         (
+            GetElementPtrProperties,
             AllocaProperties,
             CallProperties,
             CastProperties,

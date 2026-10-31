@@ -989,6 +989,26 @@ operand constraints and fixed register/state specs are enforced.
 Parsing and selection distinguish those roles by the trait, rather than the
 Python opcode class.
 
+## GEP properties
+
+`gep` uses `GetElementPtrProperties`: a required LLVM `source_element_type`
+and the boolean promises `inbounds`, `nusw` and `nuw`. The fields match the
+frontend model, without a second type encoding or flag enum. The base pointer,
+indices and result address space remain in SSA. `ptr_add` stays a distinct,
+unflagged byte-address operation and does not acquire a GEP record.
+
+Transfer, constant-expression expansion, builders and standalone MIR construct
+the same record. `g.gep_of()` reads the typed fields when making the temporary
+LLVM view used by offset planning; no original LLVM instruction is required.
+Vector legalization, gather decomposition, nonnull reasoning and pointer-cast
+simplification read the same properties. The record retains no dictionary or
+provenance chain, and rebuilding another opcode does not inherit its promises.
+
+MIR retains `source_element_type=llvm<...>` and boolean flag spellings. Parsing
+requires the source type, and verification checks the LLVM type and boolean
+promises. These checks preserve the frontend's distinction between explicit
+`inbounds`, `nusw` and `nuw` fields rather than rewriting their spelling.
+
 ## Allocation properties
 
 `alloca` uses `AllocaProperties` with a required LLVM `allocated_type`, integer

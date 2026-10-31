@@ -143,6 +143,16 @@ class CompareProperties(MIOperationProperties):
 
 
 @dataclass(slots=True)
+class GetElementPtrProperties(MIOperationProperties):
+    """The LLVM source element type and GEP-specific wrap promises."""
+
+    source_element_type: LLVMType
+    inbounds: bool = False
+    nusw: bool = False
+    nuw: bool = False
+
+
+@dataclass(slots=True)
 class AllocaProperties(MIOperationProperties):
     """Allocated element type, alignment and stack-allocation promises."""
 
@@ -278,7 +288,7 @@ I_CatchPad = _name("catch_pad", (KEEP,))
 I_CleanupPad = _name("cleanup_pad", (KEEP,))
 I_CatchRet = _name("catch_ret", (TERMINATOR,))
 I_CleanupRet = _name("cleanup_ret", (TERMINATOR,))
-I_GetElementPtr = _name("gep")
+I_GetElementPtr = _name("gep", properties_type=GetElementPtrProperties)
 I_PtrAdd = _name("ptr_add")
 I_ExtractElement = _name("extract_element")
 I_InsertElement = _name("insert_element")
@@ -512,6 +522,7 @@ def generic_properties(
     | BinOpProperties
     | CastProperties
     | CompareProperties
+    | GetElementPtrProperties
     | LoadProperties
     | StoreProperties
     | GenericAttributes
@@ -526,6 +537,10 @@ def generic_properties(
     """
     origin = source if isinstance(source, Operation) else None
     source = origin.properties if origin is not None else source
+    if name is I_GetElementPtr:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(GetElementPtrProperties), **attributes)
+        return GetElementPtrProperties(**attributes)
     if name is I_Alloca:
         if origin is not None and origin.name is name:
             return replace(origin.props(AllocaProperties), **attributes)

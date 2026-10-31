@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from isel.generic_ops import (
+    GetElementPtrProperties,
     I_Add,
     I_AShr,
     I_GetElementPtr,
@@ -170,7 +171,7 @@ def _byte_offset(target: Term, base: Term) -> Term | None:
         if not same(operation.operands[0].value, base):
             continue
         if name is I_GetElementPtr:
-            source = property_attribute(operation, "source_element_type")
+            source = operation.props(GetElementPtrProperties).source_element_type
             if source != _I8:
                 continue
         return operation.operands[1].value

@@ -10,7 +10,9 @@ import pytest
 
 from ir.ir import Block, Operation
 from isel import generic_ops as ops
+from isel import matchers as g
 from isel.generic_ops import LoadProperties, MemoryAccessProperties, StoreProperties
+from isel.generic_simplify import simplify, simplify_context
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
 from isel.rewrite import emit_before
 from llvm_ir.instructions import AtomicOrdering
@@ -253,3 +255,94 @@ def test_alloca_promises_are_retained_in_typed_fields() -> None:
         replace(_roundtrip(function).entry().operations[0].props(ops.AllocaProperties))
         == properties
     )
+
+
+@pytest.mark.parametrize(
+    "promises", ["", "inbounds", "nusw", "nuw", "nusw nuw", "inbounds nuw"]
+)
+@pytest.mark.parametrize("vector", [False, True])
+def test_gep_required_type_flags_and_view(promises: str, vector: bool) -> None:
+    pointer = "<2 x ptr>" if vector else "ptr"
+    index = "<2 x i64>" if vector else "i64"
+    function = _transfer(f"""
+      define {pointer} @address({pointer} %base, {index} %index) {{
+        %result = getelementptr {promises} i32, {pointer} %base, {index} %index
+        ret {pointer} %result
+      }}
+    """)
+    (gep,) = [
+        op for block in function for op in block if op.name is ops.I_GetElementPtr
+    ]
+    properties = gep.props(ops.GetElementPtrProperties)
+    assert_type(properties.source_element_type, LLVMType)
+    assert properties.source_element_type == IntegerType(32)
+    flags = promises.split()
+    assert properties.inbounds == ("inbounds" in flags)
+    assert properties.nusw == ("nusw" in flags)
+    assert properties.nuw == ("nuw" in flags)
+    assert not hasattr(properties, "source") and not hasattr(properties, "attributes")
+    view = g.gep_of(gep)
+    assert view.source_element_type is properties.source_element_type
+    assert view.inbounds == properties.inbounds
+    assert view.nusw == properties.nusw and view.nuw == properties.nuw
+    restored = _roundtrip(function)
+    (gep,) = [
+        op for block in restored for op in block if op.name is ops.I_GetElementPtr
+    ]
+    assert replace(gep.props(ops.GetElementPtrProperties)) == properties
+    copied = ops.generic_properties(ops.I_GetElementPtr, {"nuw": True}, gep)
+    assert isinstance(copied, ops.GetElementPtrProperties)
+    assert copied is not properties and copied.nuw
+
+
+@pytest.mark.parametrize("fields", ["", "source_element_type=0"])
+def test_gep_parser_requires_llvm_source_type(fields: str) -> None:
+    with pytest.raises(ParseError, match="requires an LLVM source_element_type"):
+        parse_mir_fragment(
+            StringIO(f"""func @bad {{
+  ^entry(%base:llvm<ptr>, %index:llvm<i64>):
+    %result:llvm<ptr> = g.gep [{fields}] %base, %index
+}}
+""")
+        )
+
+
+def test_gep_promises_are_boolean() -> None:
+    (function,) = parse_mir_fragment(
+        StringIO("""func @bad {
+  ^entry(%s:state, %p:llvm<ptr>, %i:llvm<i64>):
+    %r:llvm<ptr> = g.gep [source_element_type=llvm<i8>, inbounds=1] %p, %i
+    g.return
+    > ^exit %s, %r
+  ^exit(%end:state, %result:llvm<ptr>):
+}
+""")
+    )
+    context = MIVerifyContext()
+    check_function(context, function)
+    assert len(context.errors) == 1
+    assert "GEP wrap promises must be boolean" in context.errors[0]
+
+
+def test_gep_byte_offset_simplification_reads_typed_properties() -> None:
+    function = _transfer("""
+      define i64 @address(ptr %p, i64 %x) {
+        %base = ptrtoaddr ptr %p to i64
+        %offset = sub i64 %x, %base
+        %pointer = getelementptr i8, ptr %p, i64 %offset
+        %result = ptrtoaddr ptr %pointer to i64
+        ret i64 %result
+      }
+    """)
+    casts = [op for block in function for op in block if op.name is ops.I_PtrToAddr]
+    operation = casts[-1]
+    typ = operation.results[0].type
+    assert isinstance(typ, ops.LLVMValueType)
+    result = simplify(
+        simplify_context(function),
+        operation.name,
+        g.data_inputs(operation),
+        typ,
+        operation,
+    )
+    assert result is function.entry().arguments[2]

@@ -14,6 +14,7 @@ from ir.ir import Operation, OperationName, Value
 from isel import matchers as g
 from isel.generic_ops import (
     AllocaProperties,
+    GetElementPtrProperties,
     I_Add,
     I_AddrSpaceCast,
     I_Alloca,
@@ -205,8 +206,10 @@ def _operation_nonzero(ctx: SimplifyContext, operation: Operation, depth: int) -
         return not null_is_valid(ctx, term_type(operation.results[0]))
     if name is I_GetElementPtr or name is I_PtrAdd:
         # An inbounds or nuw GEP of a nonnull pointer stays nonnull.
-        inbounds = bool(g.attr(operation, "inbounds") or g.attr(operation, "nuw"))
-        if name is I_PtrAdd:
+        if name is I_GetElementPtr:
+            properties = operation.props(GetElementPtrProperties)
+            inbounds = properties.inbounds or properties.nuw
+        else:
             inbounds = bool(flags & FLAG_NUW)
         result = operation.results[0]
         return (

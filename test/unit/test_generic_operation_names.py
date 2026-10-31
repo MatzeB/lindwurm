@@ -59,6 +59,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.CompareProperties(Predicate.EQ),
         g.LoadProperties(),
         g.AllocaProperties(IntegerType(8)),
+        g.GetElementPtrProperties(IntegerType(8)),
         g.StoreProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
@@ -70,6 +71,7 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.CompareProperties(Predicate.EQ),
         g.LoadProperties(),
         g.AllocaProperties(IntegerType(8)),
+        g.GetElementPtrProperties(IntegerType(8)),
         g.StoreProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
@@ -84,6 +86,7 @@ def test_generic_operation_property_types() -> None:
         g.I_Call: g.CallProperties,
         g.I_Invoke: g.CallProperties,
         g.I_Alloca: g.AllocaProperties,
+        g.I_GetElementPtr: g.GetElementPtrProperties,
         g.I_Load: g.LoadProperties,
         g.I_Store: g.StoreProperties,
         g.I_ICmp: g.CompareProperties,

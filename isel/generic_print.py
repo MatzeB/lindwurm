@@ -24,6 +24,7 @@ from isel.generic_ops import (
     CastProperties,
     CompareProperties,
     GenericAttributes,
+    GetElementPtrProperties,
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
@@ -180,6 +181,7 @@ def _attributes(operation: Operation) -> dict[str, Any]:
     if isinstance(
         operation.properties,
         (
+            GetElementPtrProperties,
             AllocaProperties,
             CallProperties,
             CastProperties,

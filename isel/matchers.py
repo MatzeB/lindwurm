@@ -31,6 +31,7 @@ from isel.generic_ops import (
     CastProperties,
     CompareProperties,
     GenericAttributes,
+    GetElementPtrProperties,
     LegalizedScalarType,
     LLVMSourceProperties,
     LLVMValueType,
@@ -154,6 +155,12 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
         if (source.kind is None or source.kind is kind) and name in source.attributes:
             return source.attributes[name]
         source = source.source
+    if isinstance(source, GetElementPtrProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind is ops.I_GetElementPtr
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
     if isinstance(source, AllocaProperties):
         return (
             getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
@@ -285,14 +292,15 @@ def gep_of(operation: Operation) -> GetElementPtr:
             operands.append(payload_value)
         else:
             operands.append(LLVMValue(type=typ))
+    properties = operation.props(GetElementPtrProperties)
     return GetElementPtr(
         type=value_type(operation.results[0]),
         _parent=None,
         operands=operands,
-        source_element_type=attr(operation, "source_element_type"),
-        inbounds=attr(operation, "inbounds", False),
-        nusw=attr(operation, "nusw", False),
-        nuw=attr(operation, "nuw", False),
+        source_element_type=properties.source_element_type,
+        inbounds=properties.inbounds,
+        nusw=properties.nusw,
+        nuw=properties.nuw,
     )
 
 

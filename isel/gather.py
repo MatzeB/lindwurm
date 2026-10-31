@@ -41,7 +41,7 @@ from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
-from isel.generic_ops import GenericAttributes, LLVMValueType
+from isel.generic_ops import GenericAttributes, GetElementPtrProperties, LLVMValueType
 from isel.rewrite import as_value
 from llvm_ir.constants import (
     Constant,
@@ -145,7 +145,7 @@ def _add_gep(
         current = gep.source_element_type
     else:
         pointer, *indices = g.data_inputs(gep)
-        current = g.attr(gep, "source_element_type")
+        current = gep.props(GetElementPtrProperties).source_element_type
     assert isinstance(current, Type)
     for position, index in enumerate(indices):
         vector = isinstance(g.value_type(index), VectorType)

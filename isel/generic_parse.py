@@ -645,6 +645,10 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
         except TypeError as error:
             raise parse.fail(str(error)) from error
     else:
+        if name is ops.I_GetElementPtr and not isinstance(
+            values.get("source_element_type"), lt.Type
+        ):
+            raise parse.fail("GEP requires an LLVM source_element_type")
         if name is ops.I_Alloca and not isinstance(
             values.get("allocated_type"), lt.Type
         ):

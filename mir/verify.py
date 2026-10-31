@@ -43,7 +43,9 @@ from isel.generic_ops import (
     AllocaProperties,
     BinOpProperties,
     CompareProperties,
+    GetElementPtrProperties,
     I_Alloca,
+    I_GetElementPtr,
     MemoryAccessProperties,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
@@ -602,6 +604,16 @@ def _check_operation(
                 f"expected {name.properties_type}"
             )
             return
+
+        if name is I_GetElementPtr:
+            properties = operation.props(GetElementPtrProperties)
+            if not isinstance(properties.source_element_type, LLVMType):
+                ctx.error("GEP source element type must be an LLVM type")
+            if any(
+                type(flag) is not bool
+                for flag in (properties.inbounds, properties.nusw, properties.nuw)
+            ):
+                ctx.error("GEP wrap promises must be boolean")
 
         if name is I_Alloca:
             properties = operation.props(AllocaProperties)
