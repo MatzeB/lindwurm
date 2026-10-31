@@ -836,6 +836,11 @@ and accept `I_And`/`I_Or` of `i1` as well as their logical forms,
   DAGCombiner's normalization to select sequences, which x86 wants without
   CCMP: two compares and two conditional moves instead of two `setcc`, their
   combination and a test.
+  It is a rewrite rule, `R_SPLIT_SELECT_CONDITIONS`, keyed on `I_Select`:
+  a select it splits keeps splitting while its new condition is an and/or,
+  and so does each inner select it makes, which the scan would not visit
+  because they are inserted in front of it. One scan therefore suffices,
+  and x86 runs it alone, before splitting branches.
 - **Branches:** a conditional branch on an and/or with no other use gets
   one branch per part (SelectionDAGBuilder::FindMergedConditions()). The
   parts branch in order, each after the first in a new block: an `and`

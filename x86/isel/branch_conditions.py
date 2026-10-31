@@ -10,10 +10,11 @@ from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.branch_conditions import (
+    R_SPLIT_SELECT_CONDITIONS,
     BranchSplitPolicy,
     split_branch_conditions,
-    split_select_conditions,
 )
+from isel.rewrite import RewriteContext, apply_rewrites, rewrites_of
 from llvm_ir.types import is_floating_point_type
 from mir.mifunction import MIFunction
 
@@ -76,6 +77,8 @@ BRANCH_SPLIT_POLICY = BranchSplitPolicy(latency=latency)
 def split_x86_conditions(function: MIFunction) -> bool:
     """Select and branch on the parts of an and/or as LLVM's x86 lowering
     does."""
-    selects = split_select_conditions(function)
+    selects = apply_rewrites(
+        rewrites_of(R_SPLIT_SELECT_CONDITIONS), RewriteContext(function)
+    )
     branches = split_branch_conditions(function, BRANCH_SPLIT_POLICY)
     return selects or branches

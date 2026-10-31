@@ -1,8 +1,8 @@
 """Branch and select on the parts of a logical and/or in generic MIR.
 
-`split_select_conditions()` rewrites `select (and c1, c2), x, y` into
-`select c1, (select c2, x, y), y`, and `select (or c1, c2), x, y` into
-`select c1, x, (select c2, x, y)`: a chain of conditional moves instead of
+`R_SPLIT_SELECT_CONDITIONS`, a rewrite rule, rewrites `select (and c1, c2),
+x, y` into `select c1, (select c2, x, y), y`, and `select (or c1, c2), x, y`
+into `select c1, x, (select c2, x, y)`: a chain of conditional moves instead of
 materializing both conditions and combining them (DAGCombiner's
 normalization to select sequences). `split_branch_conditions()` gives a
 branch on such a condition one branch per part, in new blocks, the way
@@ -35,6 +35,7 @@ from ir.ir import (
 )
 from ir.mutate import invalidate_operation, set_edge_source
 from isel.generic_ops import BranchProperties, CompareProperties
+from isel.rewrite import RewriteContext, RewriteRule
 from isel.rewrite_utils import emit, emit_before
 from llvm_ir.constants import ConstantPointerNull
 from llvm_ir.instructions import Predicate
@@ -90,21 +91,14 @@ def _single_use(value: Value) -> bool:
     return len(value.uses) == 1
 
 
-def split_select_conditions(function: MIFunction) -> bool:
-    """Turn selects of scalar integers, pointers and floating-point values on a
-    single-use and/or into chains of selects; return whether MIR changed."""
-    worklist = [
-        operation
-        for block in function
-        for operation in block
-        if operation.name is ops.I_Select
-    ]
+def _split_select(_ctx: RewriteContext, root: Operation) -> bool:
+    """Turn a select of a scalar integer, pointer or floating-point value on a
+    single-use and/or into a chain of selects, and so the inner selects of
+    that chain whose conditions are and/or as well."""
+    worklist = [root]
     changed = False
     while worklist:
         select = worklist.pop()
-        # An invalidated operation is no longer a select.
-        if select.name is not ops.I_Select:
-            continue
         typ = g.value_type(select.results[0])
         # An i1 select may itself be a logical and/or; rewriting it would only
         # produce another.
@@ -127,6 +121,9 @@ def split_select_conditions(function: MIFunction) -> bool:
         worklist += (select, inner)
         changed = True
     return changed
+
+
+R_SPLIT_SELECT_CONDITIONS = RewriteRule(_split_select, operations=(ops.I_Select,))
 
 
 @dataclass(slots=True, frozen=True)
