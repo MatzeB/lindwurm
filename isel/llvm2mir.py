@@ -836,8 +836,8 @@ def llvm2mir(
         if isinstance(instruction, Select):
             # For the branch a select may become, while its LLVM condition is
             # at hand.
-            assert isinstance(properties, GenericAttributes)
-            properties.attributes["probabilities"] = select_probabilities(instruction)
+            assert isinstance(properties, ops.SelectProperties)
+            properties.probabilities = select_probabilities(instruction)
         if operation.name in ops.SPECIAL_CALLS:
             target = instruction.operands[0]
             assert isinstance(target, (Function, InlineAsm))

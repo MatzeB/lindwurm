@@ -25,6 +25,7 @@ from isel.generic_ops import (
     CastProperties,
     CatchSwitchProperties,
     CompareProperties,
+    FNegProperties,
     GenericAttributes,
     GetElementPtrProperties,
     IndicesProperties,
@@ -33,6 +34,7 @@ from isel.generic_ops import (
     LLVMSourceProperties,
     LLVMValueType,
     MemoryAccessProperties,
+    SelectProperties,
 )
 from isel.generic_symbols import SYMBOL_PREFIXES
 from llvm_ir import types as lt
@@ -195,6 +197,8 @@ def _attributes(operation: Operation) -> dict[str, Any]:
             BranchProperties,
             CatchSwitchProperties,
             CompareProperties,
+            FNegProperties,
+            SelectProperties,
             MemoryAccessProperties,
         ),
     ):

@@ -65,6 +65,8 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.IndicesProperties((0,)),
         g.LandingPadProperties(()),
         g.CatchSwitchProperties(),
+        g.SelectProperties(),
+        g.FNegProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     second = (
@@ -81,6 +83,8 @@ def test_generic_properties_inherit_independent_machine_state() -> None:
         g.IndicesProperties((0,)),
         g.LandingPadProperties(()),
         g.CatchSwitchProperties(),
+        g.SelectProperties(),
+        g.FNegProperties(),
         g.LLVMSourceProperties(MetadataAsValue(typ_metadata, None)),
     )
     for left, right in zip(first, second, strict=True):
@@ -104,6 +108,8 @@ def test_generic_operation_property_types() -> None:
         g.I_ExtractInteger: g.IndicesProperties,
         g.I_LandingPad: g.LandingPadProperties,
         g.I_CatchSwitch: g.CatchSwitchProperties,
+        g.I_Select: g.SelectProperties,
+        g.I_FNeg: g.FNegProperties,
         g.I_ICmp: g.CompareProperties,
         g.I_FCmp: g.CompareProperties,
         g.I_BuiltinCall: g.BuiltinCallProperties,

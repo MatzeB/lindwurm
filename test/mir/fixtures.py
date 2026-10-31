@@ -9,15 +9,33 @@ from __future__ import annotations
 from io import StringIO
 from typing import Any, TextIO
 
+from isel.generic_parse import _parse_value
 from isel.llvm2mir import llvm2mir
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.function import Function
 from mir.mifunction import MIFunction
 from mir.mimodule import MIModule
+from mir.parse import Parser
 from mir.print import print_target
-from x86.parse import parse_mir
+from mir.scan import EOS, Scanner
+from x86.parse import parse_context, parse_mir
 from x86.print import print_context
 from x86.target_info import effective_target
+
+
+def parse_generic_attribute(text: str) -> object:
+    """Decode one attribute value with the aliases the fragment tests import.
+
+    Lexical tests do not need to add arbitrary fields to a real opcode.
+    """
+    scanner = Scanner(StringIO(text))
+    scanner.begin()
+    parser = Parser(scanner, parse_context())
+    parser.dialect_imports = {"g": "generic", "x": "x86"}
+    parser.advance()
+    value = _parse_value(parser)
+    parser.expect(EOS)
+    return value
 
 
 def parse_mir_fragment(stream: TextIO) -> list[MIFunction]:

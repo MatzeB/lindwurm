@@ -10,8 +10,8 @@ from ir.ir import Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import LegalizedScalarType, LLVMValueType
+from isel.generic_print import _format_value
 from isel.legalize import legalize_scalar_operations, legalize_scalar_types
-from isel.rewrite import set_attribute
 from llvm_ir.globals import GlobalValue
 from llvm_ir.instructions import FLAG_NSW, AtomicOrdering, Predicate, TailCallKind
 from llvm_ir.types import IntegerType, PointerType
@@ -20,7 +20,7 @@ from mir.mifunction import MIFunction, get_value_name
 from mir.parse import ParseError
 from mir.print import print_function
 from mir.verify import MIVerifyContext, check_function
-from test.mir.fixtures import parse_mir_fragment
+from test.mir.fixtures import parse_generic_attribute, parse_mir_fragment
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.registers import R_RDI, X86SubReg
 from x86.isel.abi_phases import materialize_x86_abi, plan_x86_abi
@@ -128,7 +128,7 @@ def test_carrier_identity_and_abi_annotations() -> None:
     assert typ.register_constraint.subregister_index is X86SubReg.sub_32bit
 
 
-def test_float_bits_and_strings_do_not_require_str_monkeypatches() -> None:
+def test_float_bits_do_not_require_str_monkeypatches() -> None:
     module = parse(
         StringIO("""
         define double @"scheduled"(i1 %"true") {
@@ -141,11 +141,8 @@ def test_float_bits_and_strings_do_not_require_str_monkeypatches() -> None:
     )
     assert module is not None
     function = llvm2mir(module.functions[0])
-    select = _ops(function, ops.I_Select)[0]
-    set_attribute(select, "note", 'true\n"quoted"\\text\t')
     parsed = _roundtrip(function)
     assert parsed.name == "scheduled" and get_value_name(parsed.entry()) == "frame"
-    assert g.attr(_ops(parsed, ops.I_Select)[0], "note") == 'true\n"quoted"\\text\t'
     constants = [
         g.float_constant_bits(op.results[0]) for op in _ops(parsed, ops.I_FConst)
     ]
@@ -153,6 +150,11 @@ def test_float_bits_and_strings_do_not_require_str_monkeypatches() -> None:
         0x8000000000000000,
         0x7FF8000000000042,
     }
+
+
+def test_attribute_strings_roundtrip() -> None:
+    value = 'true\n"quoted"\\text\t'
+    assert parse_generic_attribute(_format_value(value)) == value
 
 
 def test_symbol_properties_and_type_identity() -> None:

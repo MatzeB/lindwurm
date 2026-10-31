@@ -8,22 +8,14 @@ from io import StringIO
 
 import pytest
 
-from isel.generic_ops import GenericAttributes
+from isel.generic_print import _format_value
 from isel.generic_symbols import SYMBOL_NAMESPACES, UNQUALIFIED_SYMBOLS
 from llvm_print.print import format_name
 from mir.parse import ParseError
 from mir.print import print_function
-from test.mir.fixtures import parse_mir_fragment
+from test.mir.fixtures import parse_generic_attribute, parse_mir_fragment
 from x86.parse import parse_mir
 from x86.print import print_context
-
-
-def _generic(symbol: str) -> str:
-    return f"""func @f {{
-  ^entry(%condition:llvm<i1>, %x:llvm<i32>):
-    %result:llvm<i32> = g.select [symbol={symbol}] %condition, %x, %x
-}}
-"""
 
 
 def _machine(symbol: str) -> str:
@@ -48,14 +40,9 @@ def test_generic_named_constants(
     alias = "g" if dialect == "generic" else "x"
     member = value.name.lower()
     text = f"${alias}.{member}" if unqualified else f"${alias}.{kind}.{member}"
-    source = _generic(f"${alias}.{kind}.{member}")
-    (function,) = parse_mir_fragment(StringIO(source))
-    properties = function.entry().operations[0].properties
-    assert isinstance(properties, GenericAttributes)
-    assert properties.attributes["symbol"] is value
-    out = StringIO()
-    print_function(print_context(out), function)
-    assert f"symbol={text}" in out.getvalue()
+    decoded = parse_generic_attribute(f"${alias}.{kind}.{member}")
+    assert decoded is value
+    assert _format_value(decoded) == text
 
 
 @pytest.mark.parametrize(
@@ -71,7 +58,7 @@ def test_generic_named_constants(
 )
 def test_bad_symbol_diagnostics(symbol: str, message: str) -> None:
     with pytest.raises(ParseError, match=re.escape(message)):
-        parse_mir_fragment(StringIO(_generic(symbol)))
+        parse_generic_attribute(symbol)
 
 
 def test_unqualified_members_are_pairwise_distinct_per_dialect() -> None:
@@ -87,11 +74,8 @@ def test_unqualified_members_are_pairwise_distinct_per_dialect() -> None:
 
 
 def test_qualified_alias_of_unqualified_constant_prints_canonically() -> None:
-    source = _generic("$g.predicate.slt")
-    (function,) = parse_mir_fragment(StringIO(source))
-    out = StringIO()
-    print_function(print_context(out), function)
-    assert "symbol=$g.slt" in out.getvalue()
+    decoded = parse_generic_attribute("$g.predicate.slt")
+    assert _format_value(decoded) == "$g.slt"
 
 
 def test_condition_code_requires_its_namespace() -> None:
@@ -102,7 +86,11 @@ def test_condition_code_requires_its_namespace() -> None:
 
 
 def test_legacy_operation_spelling_names_its_replacement() -> None:
-    source = _generic("1").replace("g.select", "I_Select")
+    source = """func @f {
+  ^entry(%c:llvm<i1>, %x:llvm<i32>):
+    %result:llvm<i32> = I_Select %c, %x, %x
+}
+"""
     with pytest.raises(ParseError, match=r"use 'g.select'"):
         parse_mir_fragment(StringIO(source))
 

@@ -10,7 +10,7 @@ from ir.ir import Block, Operation
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.rewrite import emit_before, set_attribute
-from llvm_ir.instructions import FLAG_NUW
+from llvm_ir.instructions import FLAG_NNAN, FLAG_NUW
 from llvm_ir.types import FunctionType, IntegerType
 from llvm_parse.parser import parse
 from mir.mioperation import MIOperationProperties
@@ -30,9 +30,7 @@ from test.mir.fixtures import parse_mir_fragment, transfer_to_mir
 def test_empty_properties_drop_origins_and_reject_attributes(
     opcode: ops.MIOperationName,
 ) -> None:
-    anchor = Operation(
-        ops.I_Select, Block(), ops.GenericAttributes({"flags": FLAG_NUW})
-    )
+    anchor = Operation(ops.I_Select, Block(), ops.SelectProperties(flags=FLAG_NNAN))
     first = ops.generic_properties(opcode, {}, anchor)
     second = ops.generic_properties(opcode, {}, anchor)
     assert type(first) is MIOperationProperties

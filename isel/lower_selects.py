@@ -292,7 +292,7 @@ def lower_selects(function: MIFunction, policy: SelectLoweringPolicy) -> bool:
             )
             or isinstance(g.value_type(select.results[0]), VectorType)
             or true_value is false_value
-            or g.attr(select, "unpredictable")
+            or select.props(ops.SelectProperties).unpredictable
         ):
             continue
         true_slice = _slice(select, 1, policy.max_slice_size)

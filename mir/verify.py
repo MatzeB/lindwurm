@@ -40,22 +40,28 @@ from isel.generic_ops import (
     COMPARE_ALLOWED_FLAGS,
     COMPARE_OPERATIONS,
     COMPARE_PREDICATES,
+    FNEG_ALLOWED_FLAGS,
     INDICES_OPERATIONS,
     MEMORY_OPERATIONS,
+    SELECT_ALLOWED_FLAGS,
     AllocaProperties,
     BinOpProperties,
     BranchProperties,
     CatchSwitchProperties,
     CompareProperties,
+    FNegProperties,
     GetElementPtrProperties,
     I_Alloca,
     I_CatchSwitch,
     I_ExtractInteger,
+    I_FNeg,
     I_GetElementPtr,
     I_LandingPad,
+    I_Select,
     IndicesProperties,
     LandingPadProperties,
     MemoryAccessProperties,
+    SelectProperties,
 )
 from llvm_ir.basic_block import BasicBlock, Instruction
 from llvm_ir.constants import ConstantFP, ConstantInt, UndefValue
@@ -613,6 +619,40 @@ def _check_operation(
                 f"expected {name.properties_type}"
             )
             return
+
+        if name is I_Select:
+            properties = operation.props(SelectProperties)
+            if (
+                type(properties.flags) is not int
+                or properties.flags & ~SELECT_ALLOWED_FLAGS
+            ):
+                ctx.error("Select flags do not apply to this opcode")
+            if type(properties.unpredictable) is not bool:
+                ctx.error("Select unpredictable hint must be boolean")
+            probabilities = properties.probabilities
+            if probabilities is not None:
+                if (
+                    not isinstance(probabilities, tuple)
+                    or len(probabilities) != 2
+                    or any(
+                        type(p) is not int or not 0 <= p <= 1 << 31
+                        for p in probabilities
+                    )
+                ):
+                    ctx.error(
+                        "Select probabilities must be two integer numerators "
+                        "in [0, 2^31]"
+                    )
+                elif abs(sum(probabilities) - (1 << 31)) > 2:
+                    ctx.error("Select probabilities do not sum to 1")
+
+        if name is I_FNeg:
+            properties = operation.props(FNegProperties)
+            if (
+                type(properties.flags) is not int
+                or properties.flags & ~FNEG_ALLOWED_FLAGS
+            ):
+                ctx.error("Floating negation flags do not apply to this opcode")
 
         if (
             name in BRANCH_OPERATIONS

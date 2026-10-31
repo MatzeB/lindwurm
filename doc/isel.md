@@ -1014,8 +1014,8 @@ promises. Jump tables and successor probabilities remain block properties.
 Having no instruction flags does not always mean having no properties:
 aggregate extraction/insertion and `extract_integer` need indices, and
 exception handlers can need clause or unwind information. Their typed schemas
-are described below. Atomics, gathers, debug records, `select`, and `fneg`
-still explicitly use `GenericAttributes` until they get schemas of their own.
+are described below. Atomics, gathers and debug records still explicitly use
+`GenericAttributes` until they get schemas of their own.
 
 ## Branch, aggregate and exception properties
 
@@ -1047,6 +1047,29 @@ of clause operands. None of the records retains an attribute dictionary,
 LLVM instruction or origin chain. Matching and simplification queries expose
 the fields only for the corresponding opcode family; indices or exception
 markers cannot become attributes of another instruction through provenance.
+
+## Select and floating negation properties
+
+`select` uses `SelectProperties`: LLVM fast-math flag bits, a boolean
+`unpredictable` hint and optional `probabilities`. The probabilities describe
+a future branch on the condition, with true first and false second; they stay
+on the select until branch lowering transfers them to block metadata. They
+are two integer numerators with denominator `2^31`. The verifier checks their
+range and sum, allowing the same rounding tolerance as block probabilities.
+The MIR spelling stays `probabilities=(...)`, with hexadecimal numerators.
+
+`fneg` uses `FNegProperties`, containing its LLVM fast-math flag bits. Both
+opcodes derive their allowed flags from the frontend's existing LLVM flag
+table. LLVM transfer, parsing, matching, negation rewrites and select lowering
+share the same records. Builders copy a record only when rebuilding the same
+opcode; a new operation starts with its own flags and hints unless its
+builder supplies them explicitly.
+
+These records have no dictionary or provenance chain. In particular, a
+select expanded from an intrinsic has no call-signature fields. Arbitrary
+attributes are rejected by constructors and MIR parsing; lexical tests of
+attribute strings, null and symbolic constants use the attribute decoder
+without attaching fake fields to a real instruction.
 
 ## GEP properties
 

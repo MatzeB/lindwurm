@@ -372,6 +372,8 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   LLVM `Predicate` enum. Branch hints use `BranchProperties`, aggregate/limb
   paths use `IndicesProperties`, and exception markers use
   `LandingPadProperties`/`CatchSwitchProperties` (with LLVM clause enums).
+  Selects use `SelectProperties` for fast-math flags and branch hints;
+  floating negation uses `FNegProperties`. Both reuse LLVM's flag table.
   Generic binops use `BinOpProperties`, casts use
   `CastProperties`, and calls use their
   corresponding `CallProperties` classes in `isel/generic_ops.py`.

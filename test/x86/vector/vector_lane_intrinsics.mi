@@ -226,42 +226,42 @@ func @smax_v8i32 {
     %48:i32 = g.freeze %1
     %49:i32 = g.freeze %24
     %50:i32<i1> = g.icmp [pred=$g.sgt] %48, %49
-    %51:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %50, %48, %49
+    %51:i32 = g.select %50, %48, %49
     %52:i64<ptr> = g.global [@llvm.smax.i32]
     %53:i32 = g.freeze %4
     %54:i32 = g.freeze %27
     %55:i32<i1> = g.icmp [pred=$g.sgt] %53, %54
-    %56:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %55, %53, %54
+    %56:i32 = g.select %55, %53, %54
     %57:i64<ptr> = g.global [@llvm.smax.i32]
     %58:i32 = g.freeze %7
     %59:i32 = g.freeze %30
     %60:i32<i1> = g.icmp [pred=$g.sgt] %58, %59
-    %61:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %60, %58, %59
+    %61:i32 = g.select %60, %58, %59
     %62:i64<ptr> = g.global [@llvm.smax.i32]
     %63:i32 = g.freeze %10
     %64:i32 = g.freeze %33
     %65:i32<i1> = g.icmp [pred=$g.sgt] %63, %64
-    %66:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %65, %63, %64
+    %66:i32 = g.select %65, %63, %64
     %67:i64<ptr> = g.global [@llvm.smax.i32]
     %68:i32 = g.freeze %13
     %69:i32 = g.freeze %36
     %70:i32<i1> = g.icmp [pred=$g.sgt] %68, %69
-    %71:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %70, %68, %69
+    %71:i32 = g.select %70, %68, %69
     %72:i64<ptr> = g.global [@llvm.smax.i32]
     %73:i32 = g.freeze %16
     %74:i32 = g.freeze %39
     %75:i32<i1> = g.icmp [pred=$g.sgt] %73, %74
-    %76:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %75, %73, %74
+    %76:i32 = g.select %75, %73, %74
     %77:i64<ptr> = g.global [@llvm.smax.i32]
     %78:i32 = g.freeze %19
     %79:i32 = g.freeze %42
     %80:i32<i1> = g.icmp [pred=$g.sgt] %78, %79
-    %81:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %80, %78, %79
+    %81:i32 = g.select %80, %78, %79
     %82:i64<ptr> = g.global [@llvm.smax.i32]
     %83:i32 = g.freeze %22
     %84:i32 = g.freeze %45
     %85:i32<i1> = g.icmp [pred=$g.sgt] %83, %84
-    %86:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %85, %83, %84
+    %86:i32 = g.select %85, %83, %84
     %87:state = g.store [align=4] %51, %out, %109
     %88:i64 = g.iconst [4]
     %89:i64<ptr> = g.ptr_add %out, %88
@@ -380,42 +380,42 @@ func @umax_v8i32 {
     %48:i32 = g.freeze %1
     %49:i32 = g.freeze %24
     %50:i32<i1> = g.icmp [pred=$g.ugt] %48, %49
-    %51:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %50, %48, %49
+    %51:i32 = g.select %50, %48, %49
     %52:i64<ptr> = g.global [@llvm.umax.i32]
     %53:i32 = g.freeze %4
     %54:i32 = g.freeze %27
     %55:i32<i1> = g.icmp [pred=$g.ugt] %53, %54
-    %56:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %55, %53, %54
+    %56:i32 = g.select %55, %53, %54
     %57:i64<ptr> = g.global [@llvm.umax.i32]
     %58:i32 = g.freeze %7
     %59:i32 = g.freeze %30
     %60:i32<i1> = g.icmp [pred=$g.ugt] %58, %59
-    %61:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %60, %58, %59
+    %61:i32 = g.select %60, %58, %59
     %62:i64<ptr> = g.global [@llvm.umax.i32]
     %63:i32 = g.freeze %10
     %64:i32 = g.freeze %33
     %65:i32<i1> = g.icmp [pred=$g.ugt] %63, %64
-    %66:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %65, %63, %64
+    %66:i32 = g.select %65, %63, %64
     %67:i64<ptr> = g.global [@llvm.umax.i32]
     %68:i32 = g.freeze %13
     %69:i32 = g.freeze %36
     %70:i32<i1> = g.icmp [pred=$g.ugt] %68, %69
-    %71:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %70, %68, %69
+    %71:i32 = g.select %70, %68, %69
     %72:i64<ptr> = g.global [@llvm.umax.i32]
     %73:i32 = g.freeze %16
     %74:i32 = g.freeze %39
     %75:i32<i1> = g.icmp [pred=$g.ugt] %73, %74
-    %76:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %75, %73, %74
+    %76:i32 = g.select %75, %73, %74
     %77:i64<ptr> = g.global [@llvm.umax.i32]
     %78:i32 = g.freeze %19
     %79:i32 = g.freeze %42
     %80:i32<i1> = g.icmp [pred=$g.ugt] %78, %79
-    %81:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %80, %78, %79
+    %81:i32 = g.select %80, %78, %79
     %82:i64<ptr> = g.global [@llvm.umax.i32]
     %83:i32 = g.freeze %22
     %84:i32 = g.freeze %45
     %85:i32<i1> = g.icmp [pred=$g.ugt] %83, %84
-    %86:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %85, %83, %84
+    %86:i32 = g.select %85, %83, %84
     %87:state = g.store [align=4] %51, %out, %109
     %88:i64 = g.iconst [4]
     %89:i64<ptr> = g.ptr_add %out, %88
@@ -518,22 +518,22 @@ func @umin_v4i64 {
     %24:i64 = g.freeze %1
     %25:i64 = g.freeze %12
     %26:i32<i1> = g.icmp [pred=$g.ult] %24, %25
-    %27:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %26, %24, %25
+    %27:i64 = g.select %26, %24, %25
     %28:i64<ptr> = g.global [@llvm.umin.i64]
     %29:i64 = g.freeze %4
     %30:i64 = g.freeze %15
     %31:i32<i1> = g.icmp [pred=$g.ult] %29, %30
-    %32:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %31, %29, %30
+    %32:i64 = g.select %31, %29, %30
     %33:i64<ptr> = g.global [@llvm.umin.i64]
     %34:i64 = g.freeze %7
     %35:i64 = g.freeze %18
     %36:i32<i1> = g.icmp [pred=$g.ult] %34, %35
-    %37:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %36, %34, %35
+    %37:i64 = g.select %36, %34, %35
     %38:i64<ptr> = g.global [@llvm.umin.i64]
     %39:i64 = g.freeze %10
     %40:i64 = g.freeze %21
     %41:i32<i1> = g.icmp [pred=$g.ult] %39, %40
-    %42:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %41, %39, %40
+    %42:i64 = g.select %41, %39, %40
     %43:state = g.store [align=8] %27, %out, %53
     %44:i64 = g.iconst [8]
     %45:i64<ptr> = g.ptr_add %out, %44
@@ -607,15 +607,15 @@ func @smin_v4i32_constant {
     %21:i64<ptr> = g.global [@llvm.smin.i32]
     %22:i32 = g.freeze %8
     %23:i32<i1> = g.icmp [pred=$g.slt] %22, %2
-    %24:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %23, %22, %2
+    %24:i32 = g.select %23, %22, %2
     %25:i64<ptr> = g.global [@llvm.smin.i32]
     %26:i32 = g.freeze %11
     %27:i32<i1> = g.icmp [pred=$g.slt] %26, %3
-    %28:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %27, %26, %3
+    %28:i32 = g.select %27, %26, %3
     %29:i64<ptr> = g.global [@llvm.smin.i32]
     %30:i32 = g.freeze %14
     %31:i32<i1> = g.icmp [pred=$g.slt] %30, %4
-    %32:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %31, %30, %4
+    %32:i32 = g.select %31, %30, %4
     %33:state = g.store [align=4] %20, %out, %43
     %34:i64 = g.iconst [4]
     %35:i64<ptr> = g.ptr_add %out, %34
@@ -981,37 +981,37 @@ func @reduce_smax_v8i32 {
     %32:i32 = g.freeze %1
     %33:i32 = g.freeze %5
     %34:i32<i1> = g.icmp [pred=$g.sgt] %32, %33
-    %35:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %34, %32, %33
+    %35:i32 = g.select %34, %32, %33
     %36:i64<ptr> = g.global [@llvm.smax.i32]
     %37:i32 = g.freeze %35
     %38:i32 = g.freeze %9
     %39:i32<i1> = g.icmp [pred=$g.sgt] %37, %38
-    %40:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %39, %37, %38
+    %40:i32 = g.select %39, %37, %38
     %41:i64<ptr> = g.global [@llvm.smax.i32]
     %42:i32 = g.freeze %40
     %43:i32 = g.freeze %13
     %44:i32<i1> = g.icmp [pred=$g.sgt] %42, %43
-    %45:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %44, %42, %43
+    %45:i32 = g.select %44, %42, %43
     %46:i64<ptr> = g.global [@llvm.smax.i32]
     %47:i32 = g.freeze %45
     %48:i32 = g.freeze %17
     %49:i32<i1> = g.icmp [pred=$g.sgt] %47, %48
-    %50:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %49, %47, %48
+    %50:i32 = g.select %49, %47, %48
     %51:i64<ptr> = g.global [@llvm.smax.i32]
     %52:i32 = g.freeze %50
     %53:i32 = g.freeze %21
     %54:i32<i1> = g.icmp [pred=$g.sgt] %52, %53
-    %55:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %54, %52, %53
+    %55:i32 = g.select %54, %52, %53
     %56:i64<ptr> = g.global [@llvm.smax.i32]
     %57:i32 = g.freeze %55
     %58:i32 = g.freeze %25
     %59:i32<i1> = g.icmp [pred=$g.sgt] %57, %58
-    %60:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %59, %57, %58
+    %60:i32 = g.select %59, %57, %58
     %61:i64<ptr> = g.global [@llvm.smax.i32]
     %62:i32 = g.freeze %60
     %63:i32 = g.freeze %29
     %64:i32<i1> = g.icmp [pred=$g.sgt] %62, %63
-    %65:i32 = g.select [function_type=llvm<"i32 (i32, i32)">, num_arguments=2] %64, %62, %63
+    %65:i32 = g.select %64, %62, %63
     %66:state = g.state_join %2:state, %6:state, %10:state, %14:state, %18:state, %22:state, %26:state, %30:state
     g.return
     > ^exit %66, %65
@@ -1067,17 +1067,17 @@ func @reduce_umin_v4i64 {
     %16:i64 = g.freeze %1
     %17:i64 = g.freeze %5
     %18:i32<i1> = g.icmp [pred=$g.ult] %16, %17
-    %19:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %18, %16, %17
+    %19:i64 = g.select %18, %16, %17
     %20:i64<ptr> = g.global [@llvm.umin.i64]
     %21:i64 = g.freeze %19
     %22:i64 = g.freeze %9
     %23:i32<i1> = g.icmp [pred=$g.ult] %21, %22
-    %24:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %23, %21, %22
+    %24:i64 = g.select %23, %21, %22
     %25:i64<ptr> = g.global [@llvm.umin.i64]
     %26:i64 = g.freeze %24
     %27:i64 = g.freeze %13
     %28:i32<i1> = g.icmp [pred=$g.ult] %26, %27
-    %29:i64 = g.select [function_type=llvm<"i64 (i64, i64)">, num_arguments=2] %28, %26, %27
+    %29:i64 = g.select %28, %26, %27
     %30:state = g.state_join %2:state, %6:state, %10:state, %14:state
     g.return
     > ^exit %30, %29

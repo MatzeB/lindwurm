@@ -149,6 +149,22 @@ class CompareProperties(MIOperationProperties):
 
 
 @dataclass(slots=True)
+class SelectProperties(MIOperationProperties):
+    """Fast-math flags and hints for a branch on the condition, true first."""
+
+    flags: int = 0
+    probabilities: tuple[int, ...] | None = None
+    unpredictable: bool = False
+
+
+@dataclass(slots=True)
+class FNegProperties(MIOperationProperties):
+    """LLVM fast-math promises on an exact floating-point sign flip."""
+
+    flags: int = 0
+
+
+@dataclass(slots=True)
 class BranchProperties(MIOperationProperties):
     """Branch hints; conditions, cases and successors live in operands/edges.
 
@@ -333,7 +349,8 @@ I_PtrAdd = _name("ptr_add")
 I_ExtractElement = _name("extract_element")
 I_InsertElement = _name("insert_element")
 I_ShuffleVector = _name("shuffle_vector")
-I_Select = _name("select", properties_type=GenericAttributes)
+I_Select = _name("select", properties_type=SelectProperties)
+SELECT_ALLOWED_FLAGS = llvm_instructions.ALLOWED_FLAGS[llvm_instructions.Select]
 I_ICmp = _name("icmp", properties_type=CompareProperties)
 I_FCmp = _name("fcmp", properties_type=CompareProperties)
 COMPARE_PREDICATES: dict[OperationName, frozenset[Predicate]] = {
@@ -346,7 +363,8 @@ COMPARE_ALLOWED_FLAGS: dict[OperationName, int] = {
 }
 COMPARE_OPERATIONS = frozenset(COMPARE_PREDICATES)
 BRANCH_OPERATIONS = frozenset((I_Br, I_Switch))
-I_FNeg = _name("fneg", properties_type=GenericAttributes)
+I_FNeg = _name("fneg", properties_type=FNegProperties)
+FNEG_ALLOWED_FLAGS = llvm_instructions.ALLOWED_FLAGS[llvm_instructions.FNeg]
 I_Freeze = _name("freeze")
 I_VAArg = _name("va_arg")
 I_ExtractValue = _name("extract_value", properties_type=IndicesProperties)
@@ -576,6 +594,14 @@ def generic_properties(
         return MIOperationProperties(**attributes)
     origin = source if isinstance(source, Operation) else None
     source = origin.properties if origin is not None else source
+    if name is I_Select:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(SelectProperties), **attributes)
+        return SelectProperties(**attributes)
+    if name is I_FNeg:
+        if origin is not None and origin.name is name:
+            return replace(origin.props(FNegProperties), **attributes)
+        return FNegProperties(**attributes)
     if name in BRANCH_OPERATIONS:
         if origin is not None and origin.name is name:
             return replace(origin.props(BranchProperties), **attributes)

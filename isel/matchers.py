@@ -32,6 +32,7 @@ from isel.generic_ops import (
     CastProperties,
     CatchSwitchProperties,
     CompareProperties,
+    FNegProperties,
     GenericAttributes,
     GetElementPtrProperties,
     IndicesProperties,
@@ -40,6 +41,7 @@ from isel.generic_ops import (
     LLVMSourceProperties,
     LLVMValueType,
     MemoryAccessProperties,
+    SelectProperties,
 )
 from llvm_ir.constants import Constant, ConstantInt
 from llvm_ir.function import Function
@@ -159,6 +161,18 @@ def attr(value: Value | Operation, name: str, default: Any = None) -> Any:
         if (source.kind is None or source.kind is kind) and name in source.attributes:
             return source.attributes[name]
         source = source.source
+    if isinstance(source, SelectProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind is ops.I_Select
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
+    if isinstance(source, FNegProperties):
+        return (
+            getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
+            if kind is ops.I_FNeg
+            else _DEFAULT_ATTRIBUTES.get(name, default)
+        )
     if isinstance(source, BranchProperties):
         return (
             getattr(source, name, _DEFAULT_ATTRIBUTES.get(name, default))
@@ -299,7 +313,7 @@ def noundef_argument(value: object) -> bool:
 
 def select_probabilities(operation: Operation) -> tuple[int, ...] | None:
     """Probabilities of a future branch on this select's condition."""
-    return attr(operation, "probabilities")
+    return operation.props(SelectProperties).probabilities
 
 
 def gep_of(operation: Operation) -> GetElementPtr:

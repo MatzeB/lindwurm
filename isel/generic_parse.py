@@ -665,8 +665,8 @@ def parse_properties(parse: Parser, name: OperationName, block: Block) -> object
             properties.kind = name
     if probabilities is not None:
         if name is ops.I_Select:
-            assert isinstance(properties, GenericAttributes)
-            properties.attributes["probabilities"] = probabilities
+            assert isinstance(properties, ops.SelectProperties)
+            properties.probabilities = probabilities
         elif name.has_trait(TERMINATOR):
             set_successor_probabilities(block, probabilities)
         else:
