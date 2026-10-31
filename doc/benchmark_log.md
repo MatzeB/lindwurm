@@ -48,6 +48,49 @@ of the pinned core was busy. Unless an entry says otherwise:
 
 
 
+## 2026-10-31: BMI1 selections, executed instructions
+
+`claude11_bmi1` (`ddd97928`..`26b3240b`, now main) against its base
+`8af5aa31`, llpc both, from the same `clang -O3 -march=native` IR of the
+flake's LLVM 23.1.0, on an AMD EPYC Genoa (Zen 4, TuningFastBEXTR) VM:
+BEXTR for bit fields in loops, BLSI and BLSMSK, loads folded into them and
+into BLSR and the bit counts, and zero and subset tests from the flags of
+ANDN, BLSR, BLSI and BZHI. Executed instructions by DynamoRIO, one
+position; every run matched its reference. The default selection of 125
+programs is unchanged in every function (`Shootout/methcall` failed to
+build with clang on both sides). The external suites of compilerbench
+`243e31d`:
+
+| Workload | base | new | new/base |
+|---|---:|---:|---:|
+| doom/demos | 15,483,503,891 | 14,580,483,987 | 0.942 |
+| doom/fullscreen | 16,967,792,240 | 15,855,522,232 | 0.934 |
+| quake2/demo | 13,454,521,596 | 13,445,650,756 | 0.999 |
+| quake2/demo-640 | 13,230,850,420 | 13,226,539,663 | 1.000 |
+| spec2006/462.libquantum/train.143_25 | 7,328,060,021 | 6,340,927,530 | 0.865 |
+| spec2006/462.libquantum/test.33_5 | 190,060,133 | 167,393,427 | 0.881 |
+| spec2006/445.gobmk/train.arend | 169,995,285,137 | 169,977,552,777 | 1.000 |
+| spec2006/403.gcc/test.cccp | 4,222,688,594 | 4,222,011,800 | 1.000 |
+| spec2006/403.gcc/train.integrate | 3,079,535,494 | 3,079,234,391 | 1.000 |
+
+The other workloads of gobmk change by less than 18M, hmmer by under
+100 instructions. Doom gains from BEXTR in its column and span loops,
+libquantum from the subset test, which shortens `quantum_toffoli` by 22%,
+gobmk from `hashtable_partially_clear` (-2.6%).
+
+Of 350 changed functions 94 are longer, by 9,581,678 instructions in all,
+and every one of them in 403.gcc but 11,878 and 5,939 in Quake 2's demo
+and demo-640. The longest growth is `find_base_value` (+12.1%, +1,337,255
+in test.cccp), then `mark_used_regs` (+0.9%), `find_base_term` (+4.1%),
+`apply_change_group` (+9.5%), `memrefs_conflict_p` (+3.7%), `cse_insn`
+(+0.4%), `purge_addressof_1` (+4.2%) and `find_regno_note` (+6.8%), alike
+in train.integrate. 403.gcc has 351 BEXTRs now. In `find_base_value`, the
+one traced, they read RTL mode fields in a loop that also calls functions:
+the shared control word then needs a callee-saved register, which costs a
+push and a pop on every entry; the others show the same pushes or more
+spills. Each 403.gcc workload still nets fewer instructions (-676,794
+and -301,103), the shorter functions outweighing these.
+
 ## 2026-10-31: Doom and Quake 2 against llc, executed instructions
 
 llparse `f45682d0` (the backend; later commits on the branch change only
