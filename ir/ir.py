@@ -230,7 +230,7 @@ class Operation(ValueProducer):
     block: Block = INVALID_BLOCK
     operands: list[OpOperand] = field(init=False, default_factory=list)
     results: list[Value] = field(init=False, default_factory=list)
-    properties: Any = None
+    properties: object = None
 
     def props[P](self, properties_type: type[P]) -> P:
         """The existing properties, checked against the requested class."""

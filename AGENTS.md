@@ -364,9 +364,13 @@ would not import. The `.t` files need bash, `cc` and grep (`grep -qw flag
   unresolved or cleared operands use `INVALID_VALUE`, and detached operations
   use `INVALID_BLOCK`. Compare these sentinels by identity; they are not valid
   IR definitions, and `INVALID_VALUE` never collects uses.
-- **Typed properties**: `op.props(PropertiesType)` checks `isinstance` and
+- **Typed properties**: `Operation.properties` is `object`, so narrow it
+  before reading fields. `op.props(PropertiesType)` checks `isinstance` and
   returns the existing properties with the requested static type. Use it
-  instead of repeating a property read and a narrowing assertion.
+  instead of repeating a property read and a narrowing assertion. When opcode
+  or trait dispatch establishes a shared field contract across generated
+  property classes, cast to the narrow protocol in `x86/operands.py` or
+  `mir/mioperation.py`; do not cast to `Any`.
 - **Clobbers and calls are two traits**: `MI_CLOBBERS` says an operation
   overwrites the registers of its properties' `clobbers` mask, which
   `clobbered_register_units()` reads; allocation, scheduling, placement and

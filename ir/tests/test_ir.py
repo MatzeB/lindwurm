@@ -171,6 +171,7 @@ class _OtherProperties:
 def test_props_returns_the_same_object_with_a_static_type() -> None:
     properties = _Properties(7)
     operation = Operation(OperationName("op"), properties=properties)
+    assert_type(operation.properties, object)
     result = operation.props(_Properties)
     assert_type(result, _Properties)
     assert result is properties
