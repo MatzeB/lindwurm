@@ -155,7 +155,7 @@ def parallel_moves(
     return result
 
 
-_TRANSFER = mioperation_name("TwoPhaseTransfer", "", MIOperationProperties, ())
+_TRANSFER = mioperation_name("TwoPhaseTransfer", None, MIOperationProperties, ())
 
 
 @dataclass(slots=True)

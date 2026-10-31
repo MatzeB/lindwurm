@@ -48,7 +48,6 @@ from mir.mioperation import (
     RegisterClassOperand,
     RegisterClassResult,
     WriteRegister,
-    is_mi_operation,
     operand_constraints,
 )
 from mir.register import (
@@ -783,7 +782,7 @@ def _emit_operation(
     """Emit an operation, omitting fallthroughs and expanding branches as needed."""
     out = ctx.out
     if (
-        not is_mi_operation(operation)
+        not isinstance(operation.name, MIOperationName)
         or operation.name is ARBITRARY
         or operation.has_trait(NO_CODE)
     ):
@@ -831,17 +830,19 @@ def _emit_operation(
     _check_high_byte_encoding(operation)
     invoke_begin = _begin_call_site(ctx, operation)
     out.write("\t")
-    template = ctx.fp80_plan.templates.get(operation) or (
-        fp80_expression.assembly(operation.properties.program)
-        if isinstance(operation.properties, fp80_expression.ExpressionProperties)
-        else (
-            operation_name.asmstring
-            or (ctx.avx and _AVX_PSEUDO_ASMSTRINGS.get(operation_name))
-            or (ctx.rtlib_use_got and _GOT_PSEUDO_ASMSTRINGS.get(operation_name))
-            or _PSEUDO_ASMSTRINGS.get(operation_name)
-        )
-    )
-    assert template, f"Unlowered operation: {operation_name.name}"
+    template = ctx.fp80_plan.templates.get(operation)
+    if template is None:
+        if isinstance(operation.properties, fp80_expression.ExpressionProperties):
+            template = fp80_expression.assembly(operation.properties.program)
+        else:
+            template = operation_name.asmstring
+            if template is None and ctx.avx:
+                template = _AVX_PSEUDO_ASMSTRINGS.get(operation_name)
+            if template is None and ctx.rtlib_use_got:
+                template = _GOT_PSEUDO_ASMSTRINGS.get(operation_name)
+            if template is None:
+                template = _PSEUDO_ASMSTRINGS.get(operation_name)
+    assert template is not None, f"Unlowered operation: {operation_name.name}"
     asmstring = _att_asmstring(template)
     if operation_name.has_trait(LOCK_PREFIX):
         asmstring = f"lock\t{asmstring}"

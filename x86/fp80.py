@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from itertools import product
 
+from ir.ir import OperationName
 from isel import generic_ops
 from llvm_ir.instructions import Predicate
 from llvm_ir.types import typ_double, typ_float
@@ -72,7 +73,7 @@ def _opcode(
     )
 
 
-BINARY = {
+BINARY: dict[OperationName, MIOperationName] = {
     kind: _opcode(
         f"X87_{mnemonic.upper()}80",
         (

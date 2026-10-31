@@ -53,7 +53,7 @@ class ArbitraryProperties(MIOperationProperties):
 
 ARBITRARY = mioperation_name(
     "arbitrary",
-    "",
+    None,
     ArbitraryProperties,
     (KEEP, UNSCHEDULED),
     namespace="generic",

@@ -872,7 +872,7 @@ from x86.gen import registers
 
         out.write(f"I_{name} = mioperation_name(\n")
         out.write(f"    name={as_str(name)},\n")
-        out.write(f"    asmstring={as_str(asmstring)},\n")
+        out.write(f"    asmstring={as_str(asmstring) if asmstring else 'None'},\n")
         out.write(f"    properties_type={data_type},\n")
         out.write(f"    traits={as_tuple(traits)},\n")
         out.write('    namespace="x86",\n')

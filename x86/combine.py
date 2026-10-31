@@ -545,7 +545,9 @@ def _zeroes_upper_half(value: Value) -> bool:
     return (
         isinstance(producer, Operation)
         and is_mi_operation(producer)
-        and producer.name.asmstring.startswith("v")  # ty: ignore[unresolved-attribute]
+        and isinstance(producer.name, MIOperationName)
+        and producer.name.asmstring is not None
+        and producer.name.asmstring.startswith("v")
         and isinstance(constraint, RegisterClassResult)
         and constraint.register_class is CLS_VR128
         and constraint.subregister_index is None

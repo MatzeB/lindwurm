@@ -69,7 +69,7 @@ class ReferencesFrame(Protocol):
 # after register allocation; KEEP prevents removal when it has no SSA users.
 FRAME_SETUP = mioperation_name(
     "frame_setup",
-    "",
+    None,
     MIOperationProperties,
     (UNSCHEDULED, KEEP),
     namespace="generic",

@@ -8,11 +8,11 @@ SSA operands and control flow belong to MIR.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from ir.ir import KEEP, TERMINATOR, OperationName
+from ir.ir import KEEP, TERMINATOR, OperationName, Trait
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, PoisonValue, UndefValue
 from llvm_ir.dll_storage_class import DLLStorageClass
 from llvm_ir.globals import GlobalValue
@@ -25,28 +25,28 @@ from llvm_ir.values import Value as LLVMValue
 from llvm_ir.visibility import Visibility
 from mir.block_address import BLOCK_ADDRESS_BRANCH
 from mir.jump_table import JUMP_TABLE_DISPATCH
-from mir.mioperation import MIOperationProperties, RegisterValueType
+from mir.mioperation import MIOperationName, MIOperationProperties, RegisterValueType
 from mir.module_data import constant_globals
 from mir.symbol import SymbolName
 
 from .abi_extensions import ABIExtension
 
 
-def _name(name: str, *, terminator: bool = False) -> OperationName:
-    result = OperationName(name, namespace="generic")
-    if terminator:
-        result.traits.add(TERMINATOR)
+def _name(name: str, traits: Sequence[Trait] = ()) -> MIOperationName:
+    # Generic operands and payloads are described by semantic types and the
+    # generic dialect, rather than fixed register specs or a property layout.
+    result = MIOperationName(name, None, object, [], namespace="generic")
+    result.traits.update(traits)
     return result
 
 
 I_Alloca = _name("alloca")
-I_Return = _name("return", terminator=True)
-I_Unreachable = _name("unreachable", terminator=True)
-I_Br = _name("br", terminator=True)
-I_Switch = _name("switch", terminator=True)
+I_Return = _name("return", (TERMINATOR,))
+I_Unreachable = _name("unreachable", (TERMINATOR,))
+I_Br = _name("br", (TERMINATOR,))
+I_Switch = _name("switch", (TERMINATOR,))
 # The index is in range; entries in the block's MIJumpTable name successor slots.
-I_JumpTable = _name("jump_table", terminator=True)
-I_JumpTable.traits.add(JUMP_TABLE_DISPATCH)
+I_JumpTable = _name("jump_table", (TERMINATOR, JUMP_TABLE_DISPATCH))
 # Integer bit test, returning i1. The index is taken modulo the word width.
 I_BitTest = _name("bit_test")
 # Reverse bytes within the logical integer width, independently of its carrier.
@@ -63,22 +63,19 @@ I_DbgRecord = _name("dbg_record")
 I_Call = _name("call")
 I_BuiltinCall = _name("builtin_call")
 I_InlineAsmCall = _name("inline_asm_call")
-I_BuiltinCallBr = _name("builtin_call_br", terminator=True)
-I_InlineAsmCallBr = _name("inline_asm_call_br", terminator=True)
-I_Invoke = _name("invoke", terminator=True)
-I_LandingPad = _name("landing_pad")
-I_Resume = _name("resume", terminator=True)
-I_IndirectBr = _name("indirect_br", terminator=True)
-I_IndirectBr.traits.add(BLOCK_ADDRESS_BRANCH)
-I_CatchSwitch = _name("catch_switch", terminator=True)
-I_CatchPad = _name("catch_pad")
-I_CleanupPad = _name("cleanup_pad")
+I_BuiltinCallBr = _name("builtin_call_br", (TERMINATOR,))
+I_InlineAsmCallBr = _name("inline_asm_call_br", (TERMINATOR,))
+I_Invoke = _name("invoke", (TERMINATOR,))
 # The pads describe their block to the unwinder, read or not; they take no
 # state, so dead code removal (mir/dead_code.py) needs to be told.
-for _pad in (I_LandingPad, I_CatchPad, I_CleanupPad):
-    _pad.traits.add(KEEP)
-I_CatchRet = _name("catch_ret", terminator=True)
-I_CleanupRet = _name("cleanup_ret", terminator=True)
+I_LandingPad = _name("landing_pad", (KEEP,))
+I_Resume = _name("resume", (TERMINATOR,))
+I_IndirectBr = _name("indirect_br", (TERMINATOR, BLOCK_ADDRESS_BRANCH))
+I_CatchSwitch = _name("catch_switch", (TERMINATOR,))
+I_CatchPad = _name("catch_pad", (KEEP,))
+I_CleanupPad = _name("cleanup_pad", (KEEP,))
+I_CatchRet = _name("catch_ret", (TERMINATOR,))
+I_CleanupRet = _name("cleanup_ret", (TERMINATOR,))
 I_GetElementPtr = _name("gep")
 I_PtrAdd = _name("ptr_add")
 I_ExtractElement = _name("extract_element")

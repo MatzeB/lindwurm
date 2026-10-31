@@ -23,7 +23,7 @@ from .mioperation import ControlFlowShape, MIOperationProperties, mioperation_na
 
 LOOP_INFINITE = mioperation_name(
     "loop_infinite",
-    "",
+    None,
     MIOperationProperties,
     (TERMINATOR,),
     control_flow=ControlFlowShape.ALWAYS,

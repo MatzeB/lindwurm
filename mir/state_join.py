@@ -29,7 +29,7 @@ from .traits import NO_CODE
 
 STATE_JOIN = mioperation_name(
     "state_join",
-    "",
+    None,
     MIOperationProperties,
     (NO_CODE,),
     namespace="generic",

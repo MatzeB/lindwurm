@@ -113,7 +113,7 @@ class InlineAsmProperties(MIOperationProperties):
 
 I_INLINEASM = mioperation_name(
     "INLINEASM",
-    "",
+    None,
     InlineAsmProperties,
     (MI_CLOBBERS,),
     namespace="x86",

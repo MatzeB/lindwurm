@@ -11,7 +11,7 @@ metadata arguments.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from ir.ir import OperationName
@@ -408,7 +408,10 @@ def frem(
     return None
 
 
-_BINARY = {
+_BINARY: dict[
+    OperationName,
+    Callable[[SimplifyContext, Term, Term, LLVMType, int], Simplified | None],
+] = {
     I_FAdd: fadd,
     I_FSub: fsub,
     I_FMul: fmul,

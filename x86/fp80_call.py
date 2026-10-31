@@ -56,6 +56,7 @@ def opcode(
         "OP_cw": AddressOperand("cw", 16),
         "OP_trunc_cw": AddressOperand("trunc_cw", 16),
     }
+    assert native.asmstring is not None
     assembly = [native.asmstring]
     for (index, bits), slot in zip(results, ("a", "b"), strict=False):
         suffix = {32: "s", 64: "l", 80: "t"}[bits]

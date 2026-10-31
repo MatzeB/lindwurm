@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from functools import partial
 from math import gcd
 
-from ir.ir import Operation, Value
+from ir.ir import Operation, OperationName, Value
 from ir.mutate import invalidate_operation, replace_uses_with
 from isel import generic_ops as ops
 from isel import matchers as g
@@ -329,7 +329,7 @@ def _lower_constant(ctx: X86LoweringContext, operation: Operation) -> bool:
     return False
 
 
-_I128_DIVISION = {
+_I128_DIVISION: dict[OperationName, str] = {
     ops.I_SDiv: "__divti3",
     ops.I_UDiv: "__udivti3",
     ops.I_SRem: "__modti3",

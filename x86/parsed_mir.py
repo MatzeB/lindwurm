@@ -17,7 +17,7 @@ from llvm_ir.linkage import Linkage
 from llvm_ir.module import Module
 from llvm_ir.types import FunctionType, PointerType, Type, typ_void
 from mir.mifunction import MIFunction
-from mir.mioperation import MIOperationName
+from mir.mioperation import is_mi_operation
 from mir.mistate import StateType
 from x86.isel.legalize import pool_name_prefix
 from x86.policy import decide_frame_pointer, mir_policy
@@ -88,7 +88,7 @@ def _has_generic_mir(function: MIFunction) -> bool:
     for block in function:
         values = [*block.arguments]
         for operation in block:
-            if not isinstance(operation.name, MIOperationName):
+            if not is_mi_operation(operation):
                 return True
             values.extend(operation.results)
         if any(

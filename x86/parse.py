@@ -12,6 +12,7 @@ from mir.arbitrary import ARBITRARY
 from mir.infinite_loops import LOOP_INFINITE
 from mir.mimodule import MIModule
 from mir.mioperation import (
+    MI_OPERATION,
     FixedRegisterOperand,
     FixedRegisterResult,
     MIOperationName,
@@ -511,8 +512,9 @@ def _parse_inline_asm(parse: Parser) -> InlineAsmProperties:
 def parse_properties(parse: Parser, name: OperationName) -> Any:
     """The `print_attributes` hook read backwards: `[value, ...]` in field
     order, for an opcode with properties."""
-    if not isinstance(name, MIOperationName):
+    if not name.has_trait(MI_OPERATION):
         return generic_parse.parse_properties(parse, name)
+    assert isinstance(name, MIOperationName)
     if name is I_TRAP_KEEP:
         return _parse_trap(parse)
     if name is I_INLINEASM:
@@ -572,9 +574,10 @@ def finish_operation(parse: Parser, operation: Operation) -> None:
     takes it from when isel builds the operation in the first place.
     """
     name = operation.name
-    if not isinstance(name, MIOperationName):
+    if not name.has_trait(MI_OPERATION):
         generic_parse.finish_operation(parse, operation)
         return
+    assert isinstance(name, MIOperationName)
     constraints = operand_constraints(operation)
     results = operation.results
     if name is I_INLINEASM:

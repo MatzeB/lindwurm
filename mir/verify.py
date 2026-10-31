@@ -620,7 +620,7 @@ def _check_operation(
             check_op_operand(ctx, operation, operand, index)
             constraint = constraints[index] if index < num_constraints else None
             _check_op_operand(ctx, operation, operand, constraint)
-        if isinstance(name, MIOperationName):
+        if is_mi_operation(operation):
             _check_operand_specs(ctx, operation)
 
         function = block.parent

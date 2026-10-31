@@ -968,6 +968,20 @@ source element types into byte arrays
 always makes the scale arithmetic. LLVM's SelectionDAG and GlobalISel still
 take general GEPs; the explicit normal form is this project's choice.
 
+## Generic operation names
+
+Generic MIR opcodes use `MIOperationName` with `asmstring=None`: a pseudo
+instruction must be lowered, rewritten or removed before emission. A target
+emitter may explicitly implement an expansion, and `NO_CODE` operations are
+removed from the emitted stream. An empty assembly string is a valid empty
+template; it is not the sentinel for missing lowering.
+
+Generic opcodes retain semantic operands and dialect-defined property payloads.
+They do not acquire the `MI_OPERATION` trait, which marks operations whose
+operand constraints and fixed register/state specs are enforced.
+Parsing and selection distinguish those roles by the trait, rather than the
+Python opcode class.
+
 ## Call kinds and properties
 
 Transfer distinguishes ordinary calls (`I_Call`), LLVM intrinsic calls

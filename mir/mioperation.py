@@ -109,6 +109,8 @@ type ResultConstraintType = (
     FixedRegisterResult | RegisterClassResult | StateType | StackContentsType
 )
 
+# Machine operand specifications and constraints, rather than semantic
+# generic operands; not every MIOperationName carries this trait.
 MI_OPERATION = Trait("MI_OPERATION")
 # The operation overwrites the registers of its properties' `clobbers` mask
 # (clobbered_register_units()): calls, and inline assembly.
@@ -194,7 +196,9 @@ class ControlFlowShape(Enum):
 
 @dataclass(slots=False, frozen=True)
 class MIOperationName(OperationName):
-    asmstring: str
+    # None marks a pseudo instruction that must be lowered, rewritten or
+    # removed before emission (or handled explicitly by the target emitter).
+    asmstring: str | None
     properties_type: type
     operands_results: list[MIOperandSpec]
     control_flow: ControlFlowShape = ControlFlowShape.NONE
@@ -213,7 +217,7 @@ class MIOperationName(OperationName):
 
 def mioperation_name(
     name: str,
-    asmstring: str,
+    asmstring: str | None,
     properties_type: type,
     traits: tuple[Trait, ...],
     *,

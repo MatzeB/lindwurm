@@ -32,7 +32,7 @@ class LifetimeProperties(MIOperationProperties):
 
 LIFETIME_START = mioperation_name(
     "LIFETIME_START",
-    "",
+    None,
     LifetimeProperties,
     (NO_CODE,),
     namespace="x86",
@@ -42,7 +42,7 @@ LIFETIME_START = mioperation_name(
 )
 LIFETIME_END = mioperation_name(
     "LIFETIME_END",
-    "",
+    None,
     LifetimeProperties,
     (NO_CODE,),
     namespace="x86",

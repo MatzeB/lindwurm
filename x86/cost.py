@@ -108,6 +108,7 @@ class X86CostModel:
             isinstance(name, MIOperationName) and fp80_call.is_call(name)
         ):
             assert isinstance(name, MIOperationName)
+            assert name.asmstring is not None
             return self._expansion_cost(name, name.asmstring)
         return (
             self.instruction

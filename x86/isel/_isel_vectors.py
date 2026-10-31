@@ -3599,18 +3599,18 @@ def select_value(ctx: X86ISel, value: Operation) -> Value | Forward | None:
         generic_ops.I_Xor,
     ):
         width = element_bits(typ)
-        floating = {
+        floating: dict[OperationName, tuple[MIOperationName, MIOperationName]] = {
             generic_ops.I_FAdd: (ins.I_ADDPSrr, ins.I_ADDPDrr),
             generic_ops.I_FSub: (ins.I_SUBPSrr, ins.I_SUBPDrr),
             generic_ops.I_FMul: (ins.I_MULPSrr, ins.I_MULPDrr),
             generic_ops.I_FDiv: (ins.I_DIVPSrr, ins.I_DIVPDrr),
         }
-        bitwise = {
+        bitwise: dict[OperationName, MIOperationName] = {
             generic_ops.I_And: ins.I_ANDPSrr,
             generic_ops.I_Or: ins.I_ORPSrr,
             generic_ops.I_Xor: ins.I_XORPSrr,
         }
-        integer = {
+        integer: dict[OperationName, tuple[MIOperationName, ...]] = {
             generic_ops.I_Add: (
                 ins.I_PADDBrr,
                 ins.I_PADDWrr,

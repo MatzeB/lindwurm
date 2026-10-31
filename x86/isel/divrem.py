@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ir.ir import Operation, Value
+from ir.ir import Operation, OperationName, Value
 from isel import generic_ops as ops
 from isel import matchers as g
 from isel.mir_state import input_state
@@ -27,7 +27,7 @@ class DivisionPair:
     second: Operation = field(repr=False)
 
 
-_COMPLEMENT = {
+_COMPLEMENT: dict[OperationName, OperationName] = {
     ops.I_UDiv: ops.I_URem,
     ops.I_URem: ops.I_UDiv,
     ops.I_SDiv: ops.I_SRem,

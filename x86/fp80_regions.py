@@ -329,6 +329,7 @@ def plan(function: MIFunction) -> RegionPlan:
                 if isinstance(operation.properties, expression.ExpressionProperties)
                 else operation.name.asmstring
             )
+            assert original is not None
             saving += weight * (_cost(original) - _cost(template))
             result.templates[operation] = template
             if keep:

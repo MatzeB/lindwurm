@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from ir.ir import Block, Operation, Value
+from ir.ir import Block, Operation, OperationName, Value
 from isel import generic_ops
 from isel import matchers as g
 from isel.isel import Forward, isel_parent
@@ -173,14 +173,13 @@ def _append_expression(ctx: X86ISel, expression: _Expression, value: Value) -> b
                 ctx, expression, lhs
             ):
                 return False
-            expression.program.append(
-                {
-                    generic_ops.I_FAdd: "add",
-                    generic_ops.I_FSub: "sub",
-                    generic_ops.I_FMul: "mul",
-                    generic_ops.I_FDiv: "div",
-                }[name]
-            )
+            mnemonics: dict[OperationName, str] = {
+                generic_ops.I_FAdd: "add",
+                generic_ops.I_FSub: "sub",
+                generic_ops.I_FMul: "mul",
+                generic_ops.I_FDiv: "div",
+            }
+            expression.program.append(mnemonics[name])
             expression.depth -= 1
             expression.operations += 1
             return True

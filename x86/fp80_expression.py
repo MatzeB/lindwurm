@@ -71,7 +71,7 @@ class ExpressionProperties(ScratchProperties):
 OPCODES: dict[str, MIOperationName] = {
     kind: mioperation_name(
         f"X87_EXPR{kind}",
-        "",
+        None,
         ExpressionProperties,
         (),
         namespace="x86",
@@ -159,6 +159,7 @@ def assembly(
             # Reuse the standalone predicate's boolean materialization,
             # after its two already-loaded x87 operands.
             template = COMPARE[predicate].asmstring
+            assert template is not None
             start = template.index("fucomip")
             code.append(template[start:])
             sources[:] = sources[-base:] if base else []
