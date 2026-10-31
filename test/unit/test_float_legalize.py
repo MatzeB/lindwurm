@@ -12,10 +12,12 @@ from isel import generic_ops as ops
 from isel import matchers as g
 from isel.generic_ops import LegalizedScalarType
 from isel.legalize import (
-    ScalarLegalizationPolicy,
+    SCALAR_LEGALIZATION_RULES,
+    ScalarLegalizationContext,
     legalize_scalar_operations,
     legalize_scalar_types,
 )
+from isel.rewrite import RewriteRule
 from llvm_ir.constants import ConstantFP
 from llvm_ir.globals import GlobalVariable
 from llvm_ir.transform import set_operand
@@ -100,16 +102,16 @@ def test_target_can_override_float_constant_rule() -> None:
     module = parse(StringIO("define double @f() { ret double 1.5 }"))
     assert module is not None
     function = llvm2mir(module.functions[0])
-    policy = X86ScalarLegalization()
     seen: list[Operation] = []
 
-    def keep(
-        _function: MIFunction, operation: Operation, _policy: ScalarLegalizationPolicy
-    ) -> bool:
+    def keep(_ctx: ScalarLegalizationContext, operation: Operation) -> bool:
         seen.append(operation)
         return False
 
-    policy.set_legalizer(ops.I_FConst, keep)
+    # The generic rules with this one instead of the constant pool's.
+    policy = X86ScalarLegalization(
+        (*SCALAR_LEGALIZATION_RULES, RewriteRule(keep, operations=(ops.I_FConst,)))
+    )
     assert not legalize_scalar_operations(function, policy)
     assert len(seen) == 1
     assert seen[0].properties == ops.FConstProperties(0x3FF8000000000000)

@@ -104,7 +104,7 @@ defines the constant at the start of the entry block, as LLVM-to-MIR
 transfer does (placement moves it later), with the planned result type, so
 legalized results get their carrier. Without a legalization policy in the
 context that is the transfer's form. With one, the new definition goes
-through the policy's legalizers (`legalize_operation()`), so it takes exactly
+through the policy's rules (`legalize_operation()`), so it takes exactly
 the form, including target overrides, that legalization gives every other
 constant.
 

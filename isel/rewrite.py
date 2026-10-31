@@ -5,7 +5,9 @@ name, exact or by prefix, are dispatched by one rule that `on_call()` and
 `on_call_prefix()` install at the head of the call operations' chains, so a
 call tries its callee's chain before the other rules of its opcode. Callee
 keys do not overlap: a name selects at most one of them. The first rule that
-returns True wins; a declining rule must not mutate MIR.
+returns True wins; a declining rule must not mutate MIR. A rule that changes
+its operation's opcode in place hands it on to the chain of the new name,
+and rules that change opcodes in a cycle raise.
 
 Modules export rules as `RewriteRule` constants named `R_*`, each with its
 keys; a client builds its registry from the ones it wants with
@@ -14,6 +16,7 @@ keys; a client builds its registry from the ones it wants with
 `apply_rewrites()` follows per-block operation snapshots, optionally
 rescanning the whole function to a fixpoint. `rewrite_calls()` takes one
 snapshot of the calls: emitted calls are not revisited, even in new blocks.
+`rewrite_operation()` applies the rules to one operation, as a scan would.
 An erased operation is named INVALID and has no rules, so dispatch skips
 stale snapshot entries by itself.
 
@@ -186,6 +189,41 @@ def _apply[C: RewriteContext](
     return any(rule(ctx, operation) for rule in rules)
 
 
+def _apply_renamed[C: RewriteContext](
+    rewrites: Rewrites[C], ctx: C, operation: Operation, name: OperationName
+) -> None:
+    """Follow `operation`, which a rule of `name` renamed in place, through
+    the chains of its new names until one leaves the name as it is."""
+    seen: set[OperationName] | None = None
+    while (current := operation.name) is not name:
+        # An erased operation is named INVALID, which has no rules.
+        rules = rewrites.rules(current)
+        if not rules:
+            return
+        if seen is None:
+            seen = {name}
+        if current in seen:
+            raise RuntimeError(f"Rewrites change opcodes in a cycle: {current.name}")
+        seen.add(current)
+        name = current
+        if not _apply(ctx, operation, rules):
+            return
+
+
+def rewrite_operation[C: RewriteContext](
+    rewrites: Rewrites[C], ctx: C, operation: Operation
+) -> bool:
+    """Apply the chain of `operation`'s name, and of the names its rules
+    give it; return whether one handled it."""
+    name = operation.name
+    rules = rewrites.rules(name)
+    if not rules or not _apply(ctx, operation, rules):
+        return False
+    if operation.name is not name:
+        _apply_renamed(rewrites, ctx, operation, name)
+    return True
+
+
 def apply_rewrites[C: RewriteContext](
     rewrites: Rewrites[C], ctx: C, *, fixpoint: bool = False
 ) -> bool:
@@ -208,6 +246,8 @@ def apply_rewrites[C: RewriteContext](
                 rules = rewrites.rules(name)
                 if rules and _apply(ctx, operation, rules):
                     rewritten.append(name)
+                    if operation.name is not name:
+                        _apply_renamed(rewrites, ctx, operation, name)
         if not rewritten:
             return changed
         changed = True
@@ -237,7 +277,5 @@ def rewrite_calls[C: RewriteContext](rewrites: Rewrites[C], ctx: C) -> bool:
     ]
     changed = False
     for operation in calls:
-        rules = rewrites.rules(operation.name)
-        if rules and _apply(ctx, operation, rules):
-            changed = True
+        changed |= rewrite_operation(rewrites, ctx, operation)
     return changed

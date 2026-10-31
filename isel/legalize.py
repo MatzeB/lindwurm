@@ -7,13 +7,16 @@ Memory access and comparison widths are separate choices. Local extension
 proofs avoid creating obvious redundant SExt/ZExt operations; broader
 simplification remains a later concern.
 
+The operation legalizers are `R_LEGALIZE_*` rewrite rules; a policy runs the
+ones it is given, `SCALAR_LEGALIZATION_RULES` by default.
+
 Function-level layout queries require an owning MIR module.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 
 from ir.ir import Operation, OperationName, Value
 from llvm_ir.constants import ConstantPointerNull
@@ -28,6 +31,13 @@ from . import generic_ops as ops
 from . import matchers as g
 from .abi_extensions import ExtensionKind
 from .generic_ops import LegalizedScalarType, LLVMSourceProperties, LLVMValueType
+from .rewrite import (
+    RewriteContext,
+    RewriteRule,
+    apply_rewrites,
+    rewrite_operation,
+    rewrites_of,
+)
 
 
 def legalize_scalar_types(
@@ -89,7 +99,7 @@ def _logical_bits(value: Value) -> int | None:
 
 
 def _legalize_null_pointer(
-    _function: MIFunction, operation: Operation, _policy: ScalarLegalizationPolicy
+    _ctx: ScalarLegalizationContext, operation: Operation
 ) -> bool:
     assert not operation.operands and len(operation.results) == 1
     source = operation.properties
@@ -105,15 +115,23 @@ def _legalize_null_pointer(
     return True
 
 
-def _legalize_undefined(
-    _function: MIFunction, operation: Operation, _policy: ScalarLegalizationPolicy
-) -> bool:
+R_LEGALIZE_NULL_POINTER = RewriteRule(
+    _legalize_null_pointer, operations=(ops.I_Constant,)
+)
+
+
+def _legalize_undefined(_ctx: ScalarLegalizationContext, operation: Operation) -> bool:
     assert not operation.operands and len(operation.results) == 1
     if not isinstance(operation.results[0].type, LegalizedScalarType):
         return False
     operation.name = ARBITRARY
     operation.properties = ArbitraryProperties()
     return True
+
+
+R_LEGALIZE_UNDEFINED = RewriteRule(
+    _legalize_undefined, operations=(ops.I_UndefValue, ops.I_PoisonValue)
+)
 
 
 def known_extended(value: Value, kind: ExtensionKind, width: int) -> bool:
@@ -203,9 +221,8 @@ def extend_before(
     return result
 
 
-def _legalize_binary(
-    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
-) -> bool:
+def _legalize_binary(ctx: ScalarLegalizationContext, operation: Operation) -> bool:
+    policy = ctx.policy
     assert len(operation.results) == 1
     assert len(operation.operands) == 2
     bits = _logical_bits(operation.results[0])
@@ -226,6 +243,11 @@ def _legalize_binary(
     return True
 
 
+R_LEGALIZE_BINARY = RewriteRule(
+    _legalize_binary,
+    operations=(ops.I_Add, ops.I_Sub, ops.I_Mul, ops.I_And, ops.I_Or, ops.I_Xor),
+)
+
 _SIGNED_PREDICATES = (
     Predicate.SLT,
     Predicate.SLE,
@@ -234,9 +256,8 @@ _SIGNED_PREDICATES = (
 )
 
 
-def _legalize_compare(
-    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
-) -> bool:
+def _legalize_compare(ctx: ScalarLegalizationContext, operation: Operation) -> bool:
+    policy = ctx.policy
     assert len(operation.operands) == 2
     assert len(operation.results) == 1
     properties = operation.props(ops.CompareProperties)
@@ -261,9 +282,11 @@ def _legalize_compare(
     return True
 
 
-def _legalize_load(
-    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
-) -> bool:
+R_LEGALIZE_COMPARE = RewriteRule(_legalize_compare, operations=(ops.I_ICmp,))
+
+
+def _legalize_load(ctx: ScalarLegalizationContext, operation: Operation) -> bool:
+    policy = ctx.policy
     assert len(operation.operands) in (1, 2)
     assert len(operation.results) in (1, 2)
     properties = operation.props(ops.MemoryAccessProperties)
@@ -281,9 +304,11 @@ def _legalize_load(
     return True
 
 
-def _legalize_store(
-    _function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
-) -> bool:
+R_LEGALIZE_LOAD = RewriteRule(_legalize_load, operations=(ops.I_Load,))
+
+
+def _legalize_store(ctx: ScalarLegalizationContext, operation: Operation) -> bool:
+    policy = ctx.policy
     assert len(operation.operands) in (2, 3)
     assert len(operation.results) in (0, 1)
     properties = operation.props(ops.MemoryAccessProperties)
@@ -310,33 +335,37 @@ def _legalize_store(
     return True
 
 
-type Legalizer = Callable[[MIFunction, Operation, ScalarLegalizationPolicy], bool]
+R_LEGALIZE_STORE = RewriteRule(_legalize_store, operations=(ops.I_Store,))
+
+# The generic constant, undef/poison, binary, comparison, load and store rules.
+SCALAR_LEGALIZATION_RULES = (
+    R_LEGALIZE_NULL_POINTER,
+    R_LEGALIZE_UNDEFINED,
+    R_LEGALIZE_BINARY,
+    R_LEGALIZE_COMPARE,
+    R_LEGALIZE_LOAD,
+    R_LEGALIZE_STORE,
+)
+
+
+@dataclass(slots=True)
+class ScalarLegalizationContext(RewriteContext):
+    policy: ScalarLegalizationPolicy = field(repr=False)
 
 
 class ScalarLegalizationPolicy:
-    """Target scalar carrier choices and overridable scalar operation handlers."""
+    """Target scalar carrier choices and the operation rules, by default
+    `SCALAR_LEGALIZATION_RULES`; a target passes its own selection."""
 
-    __slots__ = ("legalizers",)
+    __slots__ = ("rewrites",)
 
-    def __init__(self) -> None:
-        self.legalizers: dict[OperationName, Legalizer] = {
-            ops.I_Constant: _legalize_null_pointer,
-            ops.I_UndefValue: _legalize_undefined,
-            ops.I_PoisonValue: _legalize_undefined,
-            ops.I_Add: _legalize_binary,
-            ops.I_Sub: _legalize_binary,
-            ops.I_Mul: _legalize_binary,
-            ops.I_And: _legalize_binary,
-            ops.I_Or: _legalize_binary,
-            ops.I_Xor: _legalize_binary,
-            ops.I_ICmp: _legalize_compare,
-            ops.I_Load: _legalize_load,
-            ops.I_Store: _legalize_store,
-        }
-
-    def set_legalizer(self, name: OperationName, legalizer: Legalizer) -> None:
-        """Replace a default rule or register a target-specific operation."""
-        self.legalizers[name] = legalizer
+    def __init__(
+        self,
+        rules: Iterable[
+            RewriteRule[ScalarLegalizationContext]
+        ] = SCALAR_LEGALIZATION_RULES,
+    ) -> None:
+        self.rewrites = rewrites_of(*rules)
 
     def carrier_bits(self, source_bits: int) -> int | None:
         raise NotImplementedError
@@ -360,25 +389,14 @@ class ScalarLegalizationPolicy:
 def legalize_operation(
     function: MIFunction, operation: Operation, policy: ScalarLegalizationPolicy
 ) -> bool:
-    """Redispatch when a rewrite changes opcode, e.g. g.constant -> g.fconst."""
-    changed = False
-    seen: set[OperationName] = set()
-    while (rule := policy.legalizers.get(operation.name)) is not None:
-        name = operation.name
-        assert name not in seen, "Cycle in scalar legalization rules"
-        seen.add(name)
-        changed |= rule(function, operation, policy)
-        if operation.name is name:
-            break
-    return changed
+    """Legalize one operation as `legalize_scalar_operations()` would."""
+    return rewrite_operation(
+        policy.rewrites, ScalarLegalizationContext(function, policy), operation
+    )
 
 
 def legalize_scalar_operations(
     function: MIFunction, policy: ScalarLegalizationPolicy
 ) -> bool:
     """Apply target scalar operation, constant and memory rules."""
-    changed = False
-    for block in function:
-        for operation in tuple(block.operations):
-            changed |= legalize_operation(function, operation, policy)
-    return changed
+    return apply_rewrites(policy.rewrites, ScalarLegalizationContext(function, policy))

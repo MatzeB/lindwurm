@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import fields, is_dataclass
 
 from ir.ir import Operation, OperationName
@@ -12,8 +13,12 @@ from isel.generic_ops import (
     LLVMSourceProperties,
 )
 from isel.generic_rewrite import GENERIC_RULES, R_FOLD_CONSTANT_SELECT
-from isel.legalize import ScalarLegalizationPolicy
-from isel.rewrite import rewrites_of
+from isel.legalize import (
+    SCALAR_LEGALIZATION_RULES,
+    ScalarLegalizationContext,
+    ScalarLegalizationPolicy,
+)
+from isel.rewrite import RewriteRule, rewrites_of
 from isel.wide_integers import WideIntegerPolicy
 from llvm_ir.constants import ConstantFP, ConstantInt, ConstantVector
 from llvm_ir.data_layout import DataLayout
@@ -120,8 +125,9 @@ def vector_pool_entry(
 
 
 def _legalize_float_constant(
-    function: MIFunction, operation: Operation, _policy: ScalarLegalizationPolicy
+    ctx: ScalarLegalizationContext, operation: Operation
 ) -> bool:
+    function = ctx.function
     assert not operation.operands and len(operation.results) == 1
     assert isinstance(operation.properties, ops.FConstProperties)
     typ = g.value_type(operation.results[0])
@@ -148,10 +154,18 @@ def _legalize_float_constant(
     return True
 
 
+R_POOL_FLOAT_CONSTANTS = RewriteRule(
+    _legalize_float_constant, operations=(ops.I_FConst,)
+)
+# The generic rules, and nonzero float and double constants from the pool.
+X86_SCALAR_RULES = (*SCALAR_LEGALIZATION_RULES, R_POOL_FLOAT_CONSTANTS)
+
+
 class X86ScalarLegalization(ScalarLegalizationPolicy):
-    def __init__(self) -> None:
-        super().__init__()
-        self.set_legalizer(ops.I_FConst, _legalize_float_constant)
+    def __init__(
+        self, rules: Iterable[RewriteRule[ScalarLegalizationContext]] = X86_SCALAR_RULES
+    ) -> None:
+        super().__init__(rules)
 
     def carrier_bits(self, source_bits: int) -> int | None:
         if 1 <= source_bits <= 32:

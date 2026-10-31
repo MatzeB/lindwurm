@@ -18,11 +18,12 @@ from isel.generic_ops import (
 )
 from isel.generic_print import print_context, print_type
 from isel.legalize import (
-    ScalarLegalizationPolicy,
+    ScalarLegalizationContext,
     known_extended,
     legalize_scalar_operations,
     legalize_scalar_types,
 )
+from isel.rewrite import RewriteRule
 from llvm_ir.constants import Constant, ConstantFP, ConstantInt, UndefValue
 from llvm_ir.data_layout import DataLayout
 from llvm_ir.types import IntegerType, PointerType, typ_double
@@ -36,7 +37,11 @@ from mir.verify import MIVerifyContext, check_function
 from test.mir.fixtures import transfer_to_mir as llvm2mir
 from x86.gen.registers import R_RAX, R_RDI, R_RSI
 from x86.isel.abi_phases import ABIPlan, materialize_x86_abi, plan_x86_abi
-from x86.isel.legalize import X86_SCALAR_LEGALIZATION, X86ScalarLegalization
+from x86.isel.legalize import (
+    X86_SCALAR_LEGALIZATION,
+    X86_SCALAR_RULES,
+    X86ScalarLegalization,
+)
 
 
 def _check(function: MIFunction) -> None:
@@ -66,10 +71,9 @@ def _call_register(call: Operation, index: int) -> Register:
     return constraint.expected_register
 
 
-def _skip_add(
-    _function: MIFunction, _operation: Operation, _policy: ScalarLegalizationPolicy
-) -> bool:
-    return False
+def _keep_add(_ctx: ScalarLegalizationContext, _operation: Operation) -> bool:
+    """Handle an add by leaving it, ahead of the generic binary rule."""
+    return True
 
 
 class _LayoutPointerPolicy(X86ScalarLegalization):
@@ -507,8 +511,9 @@ def test_target_can_override_one_legalizer() -> None:
     assert module is not None
     function = llvm2mir(module.functions[0])
     legalize_scalar_types(function, X86_SCALAR_LEGALIZATION)
-    policy = X86ScalarLegalization()
-    policy.set_legalizer(ops.I_Add, _skip_add)
+    policy = X86ScalarLegalization(
+        (RewriteRule(_keep_add, operations=(ops.I_Add,)), *X86_SCALAR_RULES)
+    )
     legalize_scalar_operations(function, policy)
     add = next(op for op in function.entry() if op.name is ops.I_Add)
     compare = next(op for op in function.entry() if op.name is ops.I_ICmp)

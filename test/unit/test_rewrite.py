@@ -22,6 +22,7 @@ from isel.rewrite import (
     Rewrites,
     apply_rewrites,
     rewrite_calls,
+    rewrite_operation,
     rewrites_of,
 )
 from isel.rewrite_utils import as_value, emit_before, replace_call, replace_pure
@@ -487,6 +488,49 @@ def test_fixpoint_of_rules_that_undo_each_other_raises() -> None:
     rewrites.on_operation(ops.I_Sub, _sub_to_add)
     with pytest.raises(RuntimeError, match="did not settle"):
         apply_rewrites(rewrites, RewriteContext(function), fixpoint=True)
+
+
+def _rename_add(ctx: ArithmeticContext, operation: Operation) -> bool:
+    ctx.seen.append("add")
+    operation.name = ops.I_Sub
+    return True
+
+
+def _keep_sub(ctx: ArithmeticContext, _operation: Operation) -> bool:
+    ctx.seen.append("sub")
+    return False
+
+
+def _rename_sub(ctx: ArithmeticContext, operation: Operation) -> bool:
+    ctx.seen.append("sub")
+    operation.name = ops.I_Add
+    return True
+
+
+@pytest.mark.parametrize("single", [False, True])
+def test_in_place_opcode_change_runs_the_new_names_rules(single: bool) -> None:
+    function = _function(ARITHMETIC)
+    ctx = ArithmeticContext(function, [])
+    rewrites = Rewrites[ArithmeticContext]()
+    rewrites.on_operation(ops.I_Add, _rename_add)
+    rewrites.on_operation(ops.I_Sub, _keep_sub)
+    if single:
+        add = next(op for op in function.entry() if op.name is ops.I_Add)
+        assert rewrite_operation(rewrites, ctx, add)
+    else:
+        assert apply_rewrites(rewrites, ctx)
+    assert ctx.seen == ["add", "sub"]
+    assert not apply_rewrites(rewrites, ctx)
+    assert ctx.seen == ["add", "sub", "sub"]
+
+
+def test_in_place_opcode_cycle_raises() -> None:
+    function = _function(ARITHMETIC)
+    rewrites = Rewrites[ArithmeticContext]()
+    rewrites.on_operation(ops.I_Add, _rename_add)
+    rewrites.on_operation(ops.I_Sub, _rename_sub)
+    with pytest.raises(RuntimeError, match="in a cycle: add"):
+        apply_rewrites(rewrites, ArithmeticContext(function, []))
 
 
 def test_rewrite_calls_refuses_rules_of_other_operations() -> None:

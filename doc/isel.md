@@ -527,19 +527,18 @@ before), and aggregate or constant-expression payloads remain opaque.
 Floating-point constants are `I_FConst` from the transfer on, whose
 `FConstProperties` retain the exact encoding. Their value type stays
 `LLVMValueType`: choosing a materialization does not change the
-floating-point representation. A target registers an `I_FConst` handler in
-the same policy dictionary. The driver redispatches when a handler changes
-the opcode, so a null pointer that becomes an `I_IConst` immediately reaches
-the `I_IConst` handler. Remaining legal constants are left for selection;
+floating-point representation. A target adds an `I_FConst` rule to its
+policy's rules. A rule that changes the opcode hands the operation on to the
+rules of the new one, so a constant x86 turns into an `I_Load` reaches the
+load rule in the same visit. Remaining legal constants are left for selection;
 x86 expands nonzero `float` and `double` encodings into ordinary `I_Load`
 operations and selects an `x86_fp80` one as its bits. Negative zero,
 infinities and NaN payloads keep their exact bits.
 
 Pool entries belong to `MIFunction.constant_pool`, not to the source LLVM module.
 An address uses an ordinary `I_Global` with a legalized pointer result; a load
-uses ARBITRARY incoming state and leaves its outgoing state unused. Constants
-created during selection use the same policy through `legalize_scalar_constant()`.
-Selection preserves the MIR pool, including these late additions. The x86
+uses ARBITRARY incoming state and leaves its outgoing state unused.
+Selection preserves the MIR pool. The x86
 materialization policy and load folding are described in `doc/x86_isel.md`.
 
 Null pointers with a legalized scalar type also become `I_IConst(0)`;
@@ -549,18 +548,21 @@ is legalized. These definitions have no register class until selection.
 Unsupported types keep their original operations. A freeze consuming an
 arbitrary value must still choose stable bits.
 
-Constants exposed later from opaque aggregates or constant expressions use
-`legalize_scalar_constant()` before selection dispatch. It shares the type
-choices and operation handlers with the whole-function passes. `legalize_type()`
-also supplies carrier types for aggregate members exposed during selection.
+A constant that simplification creates after legalization goes through the
+same rules, one operation at a time (`legalize_operation()`,
+doc/generic_simplify.md). `legalize_type()` supplies carrier types for
+aggregate members exposed during selection.
 
-`ScalarLegalizationPolicy` owns a dictionary from `OperationName` to
-legalizer functions. It installs the generic constant, undef/poison, binary,
-comparison, load, and store handlers by default. The x86 policy supplies
-width choices and can replace an individual entry through `set_legalizer()`. The
-driver dispatches by operation name and redispatches after opcode changes;
-each handler asserts its required operand and result shape. Rewrites that
-cycle between opcodes are rejected.
+The operation legalizers are rewrite rules (isel/rewrite.py), exported as
+`R_LEGALIZE_*` constants: null pointers, undef/poison, the binary
+operations, comparisons, loads and stores, together
+`SCALAR_LEGALIZATION_RULES`. `ScalarLegalizationPolicy` builds its registry
+from the rules it is given, by default those; x86's policy adds
+`R_POOL_FLOAT_CONSTANTS` (`X86_SCALAR_RULES`), and a policy that wants a
+rule of its own ahead of or instead of a generic one passes that list. The
+rules take a `ScalarLegalizationContext`, the function with the policy whose
+width choices they ask, and `legalize_scalar_operations()` is one scan of
+`apply_rewrites()`; each rule asserts its required operand and result shape.
 
 `legalize_scalar_operations()` handles constants and integer add, subtract,
 multiply, AND, OR, and XOR at narrow and native widths. Each handled operation
@@ -1368,7 +1370,12 @@ when it reaches that block. Emitted operations in that block wait for
 another scan, as do blocks a rule adds; operations added to a later block
 can be visited in the current scan. An erased snapshot entry is named
 `INVALID`, which has no rules, so dispatch skips it without a further check.
-Fixpoint mode repeats complete function scans until none changes anything,
+A rule that changes its operation's opcode in place, as scalar legalization's
+constants do, hands the operation on to the chain of the new name in the
+same visit, until a chain leaves the name alone or has no rules; a name met
+twice on the way raises, as rules that change opcodes in a cycle would never
+stop. `rewrite_operation()` applies the chains to one operation the same
+way, for a pass that makes a single operation outside a scan. Fixpoint mode repeats complete function scans until none changes anything,
 preserving the old lowering loops' order rather than using a worklist.
 Callbacks must converge: after a fixed number of scans the runner raises,
 naming the operations whose rules still changed something, rather than
