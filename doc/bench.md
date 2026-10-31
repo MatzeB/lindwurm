@@ -260,8 +260,8 @@ Selection sizes and review measurements belong in `doc/benchmark_log.md`.
 
 ## External suites
 
-The external suites in `~/dev/compilerbench`, `zstd`, `zlib`, `bzip2`,
-`xz`, `openssl` and `cpython`, each its own repository, are
+The external suites `zstd`, `zlib`, `bzip2`, `xz`, `openssl` and `cpython`,
+directories of the one repository `~/dev/compilerbench`, are
 **not part of default or full benchmark rounds**. Run them only when the user
 explicitly asks for that suite. The examples below describe opt-in commands, not an
 automatic extension of the default selection.
@@ -577,7 +577,7 @@ DynamoRIO supports that code on capable hardware. For explicit
 
 ### zlib on the shared compression corpora
 
-`~/dev/compilerbench/zlib` is a separate repository with the same split-flake
+`~/dev/compilerbench/zlib` is a separate suite with the same split-flake
 contract and the same restored, checksum-verified Silesia/Canterbury corpus
 derivation as `compilerbench/zstd`. Its README records source commits, fetch
 hashes and licenses. The `sources` package supplies zlib's portable C
